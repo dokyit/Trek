@@ -30,6 +30,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::sync::Mutex;
+use trek_i18n::t;
 
 pub(super) type Job = Box<dyn FnOnce() + Send>;
 
@@ -995,7 +996,10 @@ fn open_auth_window(ext: &str, name: &str, url: &str, reply: Box<dyn FnOnce(Valu
             false,
         );
         window.setReleasedWhenClosed(false);
-        window.setTitle(&NSString::from_str(&format!("{name}: sign in")));
+        window.setTitle(&NSString::from_str(&t!(
+            "browser-extension-sign-in",
+            name = name
+        )));
         // The Browser's website data (the default store): a session there counts here.
         let config = WKWebViewConfiguration::new(mtm);
         config.setApplicationNameForUserAgent(Some(&NSString::from_str(

@@ -16,6 +16,7 @@
 //! (`trek_passkeys::Authenticator`). The bar is Trek's, not the page's: no script, and no agent's
 //! browser tool, can press it.
 
+use super::asks::{BAR_HEIGHT, BAR_SETTLES};
 use super::owed::Owed;
 use super::{BrowserPanel, Msg, agent_core as core};
 use crate::scale::{text, to_rems};
@@ -37,7 +38,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use trek_agents::Decision;
-use trek_passkeys::ceremony::account_words;
+use trek_i18n::{Said, said, t};
+use trek_passkeys::store::named;
 use trek_passkeys::{Error, Origin, Passkey, Request, Store};
 use wry::WebViewExtMacOS as _;
 
@@ -240,23 +242,10 @@ pub(super) struct BarWords {
     pub headline: String,
     pub note: String,
     /// The button that says no, if any.
-    pub no: Option<&'static str>,
+    pub no: Option<String>,
     /// The buttons that say yes: one, or one per account.
     pub yes: Vec<String>,
 }
-
-/// The bar's height, whatever it says. The page's view is laid out under the bar, so a page
-/// can measure how tall it is: one height for every request means the measurement says only
-/// that a request is on the bar, which the page that made it knows already, and never whether
-/// Trek keeps a passkey for it.
-pub(super) const BAR_HEIGHT: f32 = 96.;
-
-/// The no-passkey bar's button, when Trek keeps a password the page could take: the
-/// saved-password bar.
-const USE_PASSWORD: &str = "Use Saved Password";
-
-/// How long the bar's buttons ignore clicks after what it asks changes.
-pub(super) const BAR_SETTLES: Duration = Duration::from_millis(400);
 
 /// What a page is told when a request ends without a credential, whatever ended it (the user's
 /// Cancel, no passkey to use, a refused Touch ID, the page gone): one answer, so it says nothing
@@ -286,97 +275,91 @@ impl PasskeyAsk {
 
     /// What the bar says for this request at this stage (`None`: it isn't on the bar).
     fn words(&self) -> Option<BarWords> {
-        // The computer by the name Trek's word table gives it; iCloud Keychain by Apple's own.
-        let here = crate::words::words().this_computer;
-        let elsewhere = "iCloud Keychain or a password manager"; // words: ok
-        let confirms = format!(
-            "Touch ID or your password confirms it. The passkey is one Trek keeps on {here}."
-        );
         let site = self.site();
-        let just = |headline: String, note: &str| BarWords {
-            headline,
-            note: note.to_string(),
-            no: None,
-            yes: vec![],
-        };
+        let cancel = || Some(t!("connections-cancel"));
         match &self.stage {
             Stage::Quiet | Stage::Offer => return None,
             Stage::Verifying => {
-                let what = match &self.request {
-                    Request::Create(_) => "create the passkey",
-                    Request::Get(_) => "use your passkey",
-                };
-                return Some(just(
-                    format!("On {site}: confirm it’s you to {what}"),
-                    "Touch ID or your Mac’s password, in the system’s own prompt.",
-                ));
+                return Some(BarWords {
+                    headline: match &self.request {
+                        Request::Create(_) => t!("browser-passkey-confirm-create", site = site),
+                        Request::Get(_) => t!("browser-passkey-confirm-use", site = site),
+                    },
+                    note: t!("browser-system-prompt"),
+                    no: None,
+                    yes: vec![],
+                });
             }
             Stage::Card { .. } => {
                 return Some(BarWords {
-                    no: Some("Cancel"),
-                    ..just(
-                        format!("On {site}: an agent’s passkey request waits on its thread"),
-                        "Allow or deny it on the thread’s approval card.",
-                    )
+                    headline: t!("browser-passkey-on-thread", site = site),
+                    note: t!("browser-passkey-on-thread-note"),
+                    no: cancel(),
+                    yes: vec![],
                 });
             }
             Stage::Bar => {}
         }
         Some(match &self.request {
             Request::Create(_) if self.already => BarWords {
-                no: Some("Cancel"),
-                yes: vec!["OK".into()],
-                ..just(
-                    format!("On {site}: Trek already has a passkey for this account"),
-                    "Nothing will be added. Sign in with it, or delete it in Settings › Passwords & Keys first.",
-                )
+                headline: t!("browser-passkey-already", site = site),
+                note: t!("browser-passkey-already-note"),
+                no: cancel(),
+                yes: vec![t!("settings-shortcuts-refused-ok")],
             },
             Request::Create(c) => BarWords {
-                no: Some("Cancel"),
-                yes: vec!["Continue".into()],
-                ..just(
-                    format!(
-                        "On {site}: create a passkey for “{}”?",
-                        account_words(&c.user_name, &c.user_display_name)
-                    ),
-                    &format!(
-                        "Trek keeps it on {here} and signs you in with it in this browser{}. It is not saved to {elsewhere}.",
-                        if self.replaces {
-                            ", in place of the passkey it has for this account now"
-                        } else {
-                            ""
-                        }
-                    ),
-                )
+                headline: t!(
+                    "browser-passkey-create",
+                    site = site,
+                    account = new_account(&c.user_name, &c.user_display_name)
+                        .shown()
+                        .into_owned()
+                ),
+                note: if self.replaces {
+                    t!("browser-passkey-replace-note")
+                } else {
+                    t!("browser-passkey-create-note")
+                },
+                no: cancel(),
+                yes: vec![t!("server-continue")],
             },
             Request::Get(_) if self.candidates.is_empty() => BarWords {
-                no: Some("Cancel"),
+                headline: t!("browser-passkey-none", site = site),
+                note: t!("browser-passkey-none-note"),
+                no: cancel(),
                 yes: vec![],
-                ..just(
-                    format!("On {site}: Trek has no passkey for this site"),
-                    "Sign in another way and add a passkey in the account’s security settings: Trek keeps it for next time.",
-                )
             },
             Request::Get(g) => {
-                let no = Some(if g.conditional { "Not Now" } else { "Cancel" });
-                if let [one] = self.candidates.as_slice() {
-                    BarWords {
-                        no,
-                        yes: vec![if g.conditional { "Sign In" } else { "Continue" }.into()],
-                        ..just(
-                            format!("On {site}: sign in as “{}”?", one.account()),
-                            &confirms,
-                        )
-                    }
-                } else {
-                    BarWords {
-                        no,
-                        yes: self.candidates.iter().map(Passkey::account).collect(),
-                        ..just(
-                            format!("On {site}: sign in with a passkey. Which account?"),
-                            &confirms,
-                        )
-                    }
+                let (headline, yes) = match self.candidates.as_slice() {
+                    [one] => (
+                        t!(
+                            "browser-passkey-sign-in-as",
+                            site = site,
+                            account = kept_account(one).shown().into_owned()
+                        ),
+                        vec![if g.conditional {
+                            t!("browser-passkey-sign-in")
+                        } else {
+                            t!("server-continue")
+                        }],
+                    ),
+                    several => (
+                        t!("browser-passkey-sign-in-which", site = site),
+                        several
+                            .iter()
+                            .map(|p| kept_account(p).shown().into_owned())
+                            .collect(),
+                    ),
+                };
+                BarWords {
+                    headline,
+                    note: t!("browser-passkey-kept-note"),
+                    no: if g.conditional {
+                        Some(t!("browser-not-now"))
+                    } else {
+                        cancel()
+                    },
+                    yes,
                 }
             }
         })
@@ -385,36 +368,40 @@ impl PasskeyAsk {
     /// What an agent thread's approval card asks (after "<Agent> wants to:").
     fn card(&self, page: &str) -> core::Ask {
         let site = self.site().to_string();
-        let (title, what) = match &self.request {
+        let (title, detail) = match &self.request {
             Request::Create(c) => (
-                format!(
-                    "Create a passkey on {site} for “{}”",
-                    account_words(&c.user_name, &c.user_display_name)
+                said!(
+                    "browser-allow-passkey-create",
+                    site = &site,
+                    account = new_account(&c.user_name, &c.user_display_name)
                 ),
-                format!(
-                    "adds a passkey to that account, kept in Trek on {}",
-                    crate::words::words().this_computer
-                ),
+                said!("browser-allow-passkey-create-note", page = page),
             ),
             Request::Get(_) => (
                 match self.candidates.as_slice() {
-                    [one] => format!(
-                        "Sign in to {site} with your passkey for “{}”",
-                        one.account()
+                    [one] => said!(
+                        "browser-allow-passkey-use",
+                        site = &site,
+                        account = kept_account(one)
                     ),
-                    _ => format!("Sign in to {site} with one of your passkeys"),
+                    _ => said!("browser-allow-passkey-use-one", site = &site),
                 },
-                "signs the Browser in to that account".to_string(),
+                said!("browser-allow-passkey-use-note", page = page),
             ),
         };
-        core::passkey_ask(
-            title,
-            format!(
-                "A page in the Browser ({page}) asked for it while the agent was using the Browser. Allowing it {what}; Touch ID confirms it. It is asked each time."
-            ),
-            site,
-        )
+        core::passkey_ask(title, detail, site)
     }
+}
+
+/// The account a site asks a passkey for, as the user reads it.
+fn new_account(user_name: &str, display_name: &str) -> Said {
+    named(user_name, display_name).map_or_else(|| said!("browser-passkey-your-account"), Said::from)
+}
+
+/// The account a passkey Trek keeps is for, as the user reads it.
+fn kept_account(passkey: &Passkey) -> Said {
+    named(&passkey.user_name, &passkey.user_display_name)
+        .map_or_else(|| said!("browser-passkey-an-account"), Said::from)
 }
 
 /// The request a page takes back (`{"kind": "cancel", "of": "<its id>"}`), if `body` is one.
@@ -532,15 +519,6 @@ impl BrowserPanel {
         cx.notify();
     }
 
-    /// The thread whose agent a request arriving now is put down to (`Driver::passkey_thread`):
-    /// one whose call is under way or just ended, or whose turn is still running, however long
-    /// ago its last call was (a page can wait before it asks).
-    pub(super) fn passkey_agent(&self, cx: &App) -> Option<String> {
-        let workspace = self.workspace.read(cx);
-        self.agent
-            .passkey_thread(|thread| workspace.browser_turn_running(thread))
-    }
-
     /// Put `card` on `thread`'s approval card and wait for the user there: the card's request
     /// id, or `None` when the thread has no card to put it on (the bar asks instead).
     fn passkey_card(
@@ -552,7 +530,7 @@ impl BrowserPanel {
     ) -> Option<String> {
         let workspace = self.workspace.clone();
         let (request, rx) = workspace.update(cx, |ws, cx| {
-            ws.browser_ask_each_time(thread, card.title.clone(), card.detail.clone(), cx)
+            ws.browser_ask_each_time(thread, card.title.into(), card.detail.into(), cx)
         });
         if !workspace.read(cx).browser_ask_pending(thread, &request) {
             return None;
@@ -782,25 +760,19 @@ impl BrowserPanel {
                 if let Some(passkey) = made {
                     settle_created(passkey.clone(), delivered);
                     if delivered {
-                        let w = crate::words::words();
+                        let account = kept_account(&passkey).shown().into_owned();
+                        let site = &passkey.rp_id;
                         // A key the Secure Enclave didn't make is said to be elsewhere.
-                        let place = if passkey.key.starts_with("keychain:") {
-                            format!(
-                                " (in {}: {} has no Secure Enclave)",
-                                w.your_credential_store, w.this_computer
+                        let saved = if passkey.key.starts_with("keychain:") {
+                            t!(
+                                "browser-passkey-saved-keychain",
+                                account = account,
+                                site = site
                             )
                         } else {
-                            String::new()
+                            t!("browser-passkey-saved", account = account, site = site)
                         };
-                        self.toast(
-                            format!(
-                                "Passkey for {} on {} saved in Trek on {}{place}",
-                                passkey.account(),
-                                passkey.rp_id,
-                                w.this_computer
-                            ),
-                            cx,
-                        );
+                        self.toast(saved, cx);
                     }
                 }
             }
@@ -836,7 +808,7 @@ impl BrowserPanel {
     fn bar_words(&self, ask: &PasskeyAsk) -> Option<BarWords> {
         let mut words = ask.words()?;
         if self.no_passkey_bar(ask) && self.password_fillable(ask.tab) {
-            words.yes.push(USE_PASSWORD.into());
+            words.yes.push(t!("browser-passkey-use-password"));
         }
         Some(words)
     }
@@ -975,7 +947,7 @@ impl BrowserPanel {
                     },
                     "headline": words.as_ref().map(|w| w.headline.clone()),
                     "note": words.as_ref().map(|w| w.note.clone()),
-                    "no": words.as_ref().and_then(|w| w.no),
+                    "no": words.as_ref().and_then(|w| w.no.clone()),
                     "yes": words.as_ref().map(|w| w.yes.clone()),
                 })
             }).collect::<Vec<_>>(),
@@ -1061,8 +1033,11 @@ mod tests {
             "publicKey": { "challenge": "AAAA", "rpId": "example.com" } })
     }
 
-    fn buttons(words: &BarWords) -> (Option<&'static str>, Vec<&str>) {
-        (words.no, words.yes.iter().map(String::as_str).collect())
+    fn buttons(words: &BarWords) -> (Option<&str>, Vec<&str>) {
+        (
+            words.no.as_deref(),
+            words.yes.iter().map(String::as_str).collect(),
+        )
     }
 
     #[test]

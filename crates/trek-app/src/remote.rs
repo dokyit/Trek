@@ -134,6 +134,12 @@ pub struct Remote {
 }
 
 impl Remote {
+    /// What to install so a phone finds this computer again by itself, where that's missing.
+    #[cfg(target_os = "linux")]
+    pub fn finds_note(&self) -> Option<&'static str> {
+        self.advert.as_ref()?.needs()
+    }
+
     /// Take the paired devices from the server again.
     pub fn read_devices(&mut self) {
         self.devices = self.handle.devices();
@@ -499,22 +505,30 @@ impl AddressInputs {
     pub(crate) fn read() -> Self {
         Self {
             interfaces: interface_addresses(),
-            default_route: default_route_ipv4(),
+            default_route: default_route_ipv4().unwrap_or_default(),
         }
+    }
+
+    /// [`read`](Self::read), to compare with an earlier one: `None` when it can't be told now (no
+    /// socket can be opened), which is no change of network.
+    pub(crate) fn look() -> Option<Self> {
+        Some(Self {
+            default_route: default_route_ipv4().ok()?,
+            interfaces: interface_addresses(),
+        })
     }
 }
 
-/// The IPv4 address the operating system would use for its default route. UDP `connect` only
-/// asks the routing table for a source address; it sends no packet.
-fn default_route_ipv4() -> Option<Ipv4Addr> {
-    std::net::UdpSocket::bind("0.0.0.0:0")
-        .and_then(|socket| socket.connect("1.1.1.1:9").map(|_| socket))
-        .and_then(|socket| socket.local_addr())
-        .ok()
-        .and_then(|address| match address.ip() {
-            IpAddr::V4(ip) if !ip.is_loopback() => Some(ip),
-            _ => None,
-        })
+/// The IPv4 address the operating system would use for its default route, `None` without one. UDP
+/// `connect` only asks the routing table for a source address; it sends no packet. An error is
+/// having no socket to ask with.
+fn default_route_ipv4() -> std::io::Result<Option<Ipv4Addr>> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
+    let address = (socket.connect("1.1.1.1:9")).and_then(|()| socket.local_addr());
+    Ok(address.ok().and_then(|address| match address.ip() {
+        IpAddr::V4(ip) if !ip.is_loopback() => Some(ip),
+        _ => None,
+    }))
 }
 
 /// This Mac's tailnet address as Tailscale gives it (`tailscale ip -4`), when it's running.
@@ -1667,7 +1681,10 @@ impl Workspace {
         self.commit_switch_in(&scope, &req.text, cx);
         // Typed on the phone as on the Mac: waiting on an approval or a plan, the words decline
         // it and go now, rather than wait behind the very card they answer.
+        // Another computer has a row for what waits, as this one has; not every phone does.
+        self.from_phone = !req.shows_steers;
         self.send_typed_to(&req.thread_id, text, images, follow, cx);
+        self.from_phone = false;
         Ok(None)
     }
 
@@ -1752,11 +1769,12 @@ impl Workspace {
         }
         // Held, as the Mac's composer holds a pick of another agent: it moves with the next
         // message (with nothing said yet, it moves now). Unheld, as phones always moved it: now.
+        // Either way it's the user's pick, for one of this computer's threads.
         if req.hold {
-            self.choose_prefs_in(&scope, prefs, cx);
+            self.pick_prefs_in(&scope, prefs, cx);
             self.threads_gen += 1;
         } else {
-            self.set_prefs_in(&scope, prefs, cx);
+            self.pick_prefs_now_in(&scope, prefs, cx);
         }
         Ok(())
     }
@@ -4294,11 +4312,11 @@ fn follow_addresses(
             cx.background_executor().timer(ADDRESSES_EVERY).await;
             let now = cx
                 .background_executor()
-                .spawn(async { AddressInputs::read() })
+                .spawn(async { AddressInputs::look() })
                 .await;
-            if now == seen {
+            let Some(now) = now.filter(|now| *now != seen) else {
                 continue;
-            }
+            };
             seen = now;
             let input = seen.clone();
             let found = cx

@@ -197,6 +197,9 @@ webview2-com = "0.38"
 windows-61 = { package = "windows", version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The Browser's saved passwords, sealed under a key in the desktop's keyring, and polkit's question
+# that it's the user.
+trek-passkeys = { path = "../trek-passkeys" }
 # The ad blocker's engine, as on macOS (above).
 adblock = { version = "0.13", default-features = false, features = ["content-blocking", "css-validation", "embedded-domain-resolver", "full-regex-handling", "resource-assembler"] }
 # The iPhone tool's words for what a computer lacks to use one (`setup`), which build anywhere:
@@ -211,6 +214,10 @@ webkit2gtk = { version = "2.0", features = ["v2_40"] }
 # Browser use: the answer of Trek's script in its own script world (`browser/isolated.rs`), a
 # JavaScriptCore value. The version webkit2gtk hands it over as.
 javascriptcore = { package = "javascriptcore-rs", version = "1.1" }
+# The phone server announced on the network through Avahi, on the system bus
+# (`remote/bonjour/avahi.rs`): the version ashpd and AT-SPI's bus use.
+zbus = "5"
+futures.workspace = true
 # The capture build's `shot`: the window's pixels from the X server (GPUI's Linux renderer has no
 # offscreen render of a frame). The version GPUI's X11 platform talks to the server with.
 x11rb = { version = "0.13", features = ["allow-unsafe-code"] }
@@ -220,6 +227,9 @@ x11rb = { version = "0.13", features = ["allow-unsafe-code"] }
 embed-resource = "3"
 
 [dev-dependencies]
+# The shared part of the Browser's saved passwords is tested everywhere (`panels/browser/passwords.rs`);
+# only the Mac's app and Linux's have it.
+trek-passkeys = { path = "../trek-passkeys" }
 # Headless UI tests (tests/): GPUI's test platform, plus CoreText from the macOS platform so
 # text lays out as it does in the app.
 gpui-kit = { workspace = true, features = ["test-support"] }
@@ -241,6 +251,8 @@ gpui_macos = { package = "gpui-pre-macos", version = "=0.3.7" }
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The Linux twin of gpui_macos: cosmic-text, so the tests' text lays out as in the app.
 gpui_linux = { package = "gpui-pre-linux", version = "=0.3.7" }
+# A bus with a stand-in for Avahi at its other end (`remote/bonjour/avahi.rs`).
+zbus = { version = "5", features = ["p2p"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # The Windows twin of gpui_macos: DirectWrite, so the tests' text lays out as in the app.

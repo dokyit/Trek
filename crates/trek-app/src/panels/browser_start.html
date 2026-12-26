@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" style="/*VARS*/">
+<html lang="[[lang]]" style="/*VARS*/">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>New Tab</title>
+<title>[[title]]</title>
 <style>
   /*FONTS*/
   /* docs/CONTROLS.md, as a page: its colours, corners and type are the theme's (`page_vars`). */
@@ -102,47 +102,53 @@
   <form id="form" autocomplete="off">
     <label class="search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-      <input id="q" name="q" placeholder="Search Google or enter an address" spellcheck="false" autocapitalize="off" autocorrect="off">
+      <input id="q" name="q" placeholder="[[search]]" spellcheck="false" autocapitalize="off" autocorrect="off">
       <span class="kbd">↵</span>
     </label>
   </form>
-  <p class="hint">Type a port like <code>3000</code> to open <code>localhost:3000</code></p>
+  <p class="hint">[[hint]]</p>
 
   <section>
     <div class="head">
-      <h2>Local servers</h2>
-      <button id="rescan" type="button" title="Scan again">
+      <h2>[[servers]]</h2>
+      <button id="rescan" type="button" title="[[scan]]">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-        <span>Rescan</span>
+        <span>[[rescan]]</span>
       </button>
     </div>
-    <div class="list" id="servers">
-      <div class="empty">Looking for dev servers…</div>
+    <div class="list" id="servers" data-none="[[no-servers]]">
+      <div class="empty">[[looking]]</div>
     </div>
   </section>
 
   <section>
-    <div class="head"><h2>Quick links</h2></div>
+    <div class="head"><h2>[[links]]</h2></div>
     <div class="grid" id="links"></div>
   </section>
 </main>
 
-<main id="failed" class="error" hidden>
+<main id="failed" class="error" data-tab="[[reach-tab]]" hidden>
   <div class="badge">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20"/><path d="m4.9 4.9 14.2 14.2"/></svg>
   </div>
-  <h1 id="failed-title">Can’t reach this page</h1>
+  <h1 id="failed-title">[[reach]]</h1>
   <p><span class="url" id="failed-url"></span></p>
-  <p style="margin-top:10px" id="failed-why">Check the address, or make sure the server is running.</p>
+  <p style="margin-top:10px" id="failed-why">[[check]]</p>
   <div class="actions">
-    <button class="btn primary" id="retry" type="button">Try again</button>
-    <button class="btn" id="home" type="button">New tab</button>
+    <button class="btn primary" id="retry" type="button">[[again]]</button>
+    <button class="btn" id="home" type="button">[[new-tab]]</button>
   </div>
 </main>
 
 <script>
 (() => {
-  const post = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (_) {} };
+  const post = (o) => {
+    const said = JSON.stringify(o);
+    try { window.ipc.postMessage(said); } catch (_) {}
+    // On Linux Trek's own script world hears it (`webkitgtk.rs`).
+    document.documentElement.dataset.trekSays = said;
+    document.dispatchEvent(new Event('trek-says'));
+  };
   const go = (q) => post({ t: 'go', q });
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -154,7 +160,7 @@
     const params = new URLSearchParams(location.search);
     if (params.get('h')) $('failed-title').textContent = params.get('h');
     if (params.get('why')) $('failed-why').textContent = params.get('why');
-    document.title = 'Can’t reach page';
+    document.title = $('failed').dataset.tab;
     $('start').hidden = true;
     $('failed').hidden = false;
     $('failed-url').textContent = url;
@@ -180,7 +186,7 @@
     $('rescan').classList.remove('spin');
     const list = $('servers');
     if (!servers.length) {
-      list.innerHTML = '<div class="empty"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></svg>No dev servers running on common ports.</div>';
+      list.innerHTML = '<div class="empty"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></svg>' + esc(list.dataset.none) + '</div>';
       return;
     }
     list.innerHTML = servers.map((s) => {

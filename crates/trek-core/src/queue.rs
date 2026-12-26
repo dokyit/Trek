@@ -3,6 +3,8 @@
 //! back. One another thread's agent sent (`send_to_thread`) keeps its sender, since it's handled
 //! differently wherever the queue is cut short: it never turns into the user's own draft.
 
+use crate::store::{Item, ResumePoint, Store};
+use crate::transcript::Transcript;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
@@ -27,6 +29,63 @@ pub struct Queued {
     /// is, and `from` is the first's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mixed: bool,
+    /// It was sent into a running turn, and goes in the transcript once it's read: as what row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<Box<Row>>,
+}
+
+/// The transcript row a message waits to get. Its id is given as the message goes, so that
+/// whoever puts it in the transcript, now or after a crash, can tell whether it's there already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Row {
+    pub id: String,
+    /// When it was sent.
+    pub at: i64,
+    /// The transcript's last row as it was sent, but for a failure: this one goes after that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// Where the agent's session stood then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<ResumePoint>,
+}
+
+/// Put in `thread`'s stored transcript those of `messages` that waited to be read as Trek went,
+/// and aren't in it. For launch, once the turn they were sent into is closed.
+pub fn list_unread(store: &Store, thread: &str, messages: &[Queued]) -> anyhow::Result<()> {
+    if messages.iter().all(|q| q.row.is_none()) {
+        return Ok(());
+    }
+    let rows = store.items_with_ids(thread)?;
+    // With nothing stored, the history is still the agent's own (an imported thread): these alone
+    // would hide it.
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let mut items = Transcript::stored(rows);
+    for q in messages {
+        let Some(row) = q.row.as_ref().filter(|r| items.position(&r.id).is_none()) else {
+            continue;
+        };
+        // Rows after it would be stored anew, which removes the old: refused under a newer schema.
+        let ix = match store.newer_schema() {
+            Some(_) => items.len(),
+            None => items.before_end(row.after.as_deref()),
+        };
+        let item = Item::User {
+            text: q.text.clone(),
+            images: q.images.iter().map(|p| p.display().to_string()).collect(),
+            at: Some(row.at),
+            // What the agent did since it was sent is in the transcript ahead of it, and how far
+            // its session has that isn't known: a rewind to it starts from a recap.
+            resume: row.resume.clone().map(|p| ResumePoint { after: None, ..p }),
+            aside: false,
+        };
+        items.insert_as(row.id.clone(), ix, item);
+    }
+    if items.is_dirty() {
+        store.save_transcript(thread, &mut items)?;
+    }
+    Ok(())
 }
 
 impl Queued {
@@ -390,6 +449,77 @@ mod tests {
         // And it's still known after a restart.
         let kept = serde_json::to_string(&q[0]).unwrap();
         assert!(q[0].mixed && serde_json::from_str::<Queued>(&kept).unwrap() == q[0]);
+    }
+
+    /// Trek crashed with messages waiting to be read: the next launch puts each in the chat, where
+    /// the turn ended, and the one after adds nothing.
+    #[test]
+    fn what_wasnt_read_as_trek_went_is_listed_once() {
+        use crate::types::{AgentId, Effort, HandHolding};
+        let store = Store::in_memory().unwrap();
+        let thread = |items: Vec<Item>| {
+            let t = store
+                .create_thread(
+                    None,
+                    AgentId::ClaudeCode,
+                    None,
+                    Effort::High,
+                    HandHolding::Auto,
+                )
+                .unwrap();
+            store
+                .save_transcript(&t.id, &mut Transcript::unsaved(items))
+                .unwrap();
+            t.id
+        };
+        let said = |t: &str| Item::Assistant { text: t.into() };
+        let stop = Item::Notice {
+            text: crate::store::interrupted_by_quit(),
+        };
+        let id = thread(vec![said("On it."), stop.clone()]);
+        let waiting = |text: &str| Queued {
+            row: Some(Box::new(Row {
+                id: crate::transcript::new_id(),
+                at: 5,
+                after: None,
+                resume: Some(ResumePoint {
+                    session: "s".into(),
+                    after: Some("sent".into()),
+                }),
+            })),
+            ..Queued::new(text, vec![])
+        };
+        let messages = [
+            Queued::new("listed", vec![]),
+            waiting("one"),
+            waiting("two"),
+        ];
+        for _ in 0..2 {
+            list_unread(&store, &id, &messages).unwrap();
+            let items = store.items(&id).unwrap();
+            let texts: Vec<_> = (items.iter())
+                .map(|i| match i {
+                    Item::User {
+                        text, at, resume, ..
+                    } => {
+                        assert_eq!(*at, Some(5));
+                        assert_eq!(resume.as_ref().unwrap().after, None);
+                        text.clone()
+                    }
+                    Item::Assistant { text } => text.clone(),
+                    i if *i == stop => "stop".into(),
+                    i => panic!("{i:?}"),
+                })
+                .collect();
+            assert_eq!(texts, ["On it.", "one", "two", "stop"]);
+        }
+        // An imported thread's history is the agent's own: these alone would hide it.
+        let imported = thread(vec![]);
+        list_unread(&store, &imported, &messages).unwrap();
+        assert!(store.items(&imported).unwrap().is_empty());
+        // And it's still known after a restart.
+        let kept = serde_json::to_string(&messages[1]).unwrap();
+        assert_eq!(serde_json::from_str::<Queued>(&kept).unwrap(), messages[1]);
     }
 
     #[test]

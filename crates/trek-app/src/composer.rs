@@ -2005,7 +2005,7 @@ impl Composer {
                 .tip("Goes on now in a new session there, from a recap of this thread")
                 .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                     ws.update(cx, |ws, cx| {
-                        ws.continue_on_account(&id, account.clone(), cx)
+                        ws.pick_continue_on_account(&id, account.clone(), cx)
                     })
                 })
                 .into_any_element(),

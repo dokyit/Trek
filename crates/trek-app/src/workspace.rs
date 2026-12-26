@@ -373,8 +373,8 @@ pub struct Prefs {
 /// somewhere else.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DraftPicks {
-    /// With its model, which is one of its own.
-    agent: Option<(AgentId, Option<String>)>,
+    /// With its model and account, which are its own.
+    agent: Option<(AgentId, Option<String>, Option<String>)>,
     effort: Option<Effort>,
     hand_holding: Option<HandHolding>,
     worktree: Option<bool>,
@@ -383,8 +383,9 @@ pub struct DraftPicks {
 impl DraftPicks {
     /// The composer's choices went from `before` to `now` by the user's hand.
     fn note(&mut self, before: &Prefs, now: &Prefs) {
-        if (&before.agent, &before.model) != (&now.agent, &now.model) {
-            self.agent = Some((now.agent.clone(), now.model.clone()));
+        let runs_on = |p: &Prefs| (p.agent.clone(), p.model.clone(), p.account.clone());
+        if runs_on(before) != runs_on(now) {
+            self.agent = Some(runs_on(now));
         }
         if before.effort != now.effort {
             self.effort = Some(now.effort);
@@ -624,6 +625,11 @@ pub struct LiveThread {
     /// conversation again, and nothing it says as it starts that the thread has shown is shown
     /// twice.
     pub reaped: bool,
+    /// Its session is starting because the user typed (`Workspace::warm_thread`): the errors it
+    /// gave, shown (`warmed`) once it's up or anything is asked of it. They're nobody's answer yet.
+    warming: Option<Vec<Said>>,
+    /// When a session last ended by itself between turns: typing on doesn't start the next at once.
+    warm_failed: Option<Instant>,
     /// Its session is one started again after `reaped`: the notes an agent gives as a session
     /// starts (an MCP server left out, say) are in the transcript already.
     revived: bool,
@@ -1799,6 +1805,14 @@ impl LiveThread {
         kind.map(|k| (k, asked.unwrap_or_else(now_ms)))
     }
 
+    /// Its session, started as the user typed, is up or has been asked something: what goes wrong
+    /// is theirs to see, and what already did.
+    fn warmed(&mut self) {
+        for text in self.warming.take().unwrap_or_default() {
+            self.items.push(Item::Error { text });
+        }
+    }
+
     /// Drop prompts offered after their turn: a new message answers them instead.
     fn drop_after_turn(&mut self) {
         let stale: Vec<String> = self
@@ -2296,6 +2310,10 @@ pub const RESTART_GRACE: Duration = Duration::from_secs(10);
 /// the next such turn ends without another.
 const WOKE_ALERT_GAP: Duration = Duration::from_secs(10 * 60);
 
+/// How long after a session started as the user typed didn't start, typing on starts another
+/// (`Workspace::warm_thread`).
+const WARM_AGAIN: Duration = Duration::from_secs(30);
+
 /// How long an agent has to act on a stop before Trek ends the turn itself (`force_stop`):
 /// longer than any of them takes to wind a tool down.
 pub const STOP_GRACE: Duration = Duration::from_secs(20);
@@ -2484,6 +2502,11 @@ enum Next {
 pub struct Workspace {
     /// The message being sent is the user's own typing (`send_typed`), for `send_as` to take.
     typed_reply: bool,
+    /// The message being sent is from a phone, for `deliver` to take: it may show no row for one
+    /// that waits (`steers`).
+    pub(crate) from_phone: bool,
+    /// The request under way is Muse's (`muse_through`): what it picks isn't the user's pick.
+    pub(crate) muse_asks: bool,
     /// The message being sent is a retry's, for `deliver` to take: it adds no row.
     quiet_prompt: Option<recover::Quiet>,
     pub store: Store,
@@ -2815,9 +2838,9 @@ pub struct Workspace {
     /// Where a file opened on its own (Agents mode, from the Explorer) goes back to when it's
     /// closed: the screen it was opened from.
     editor_back: Option<Route>,
-    /// Composer defaults as last copied into `draft_prefs` (agent, model, effort, hand-holding),
+    /// Composer defaults as last copied into `draft_prefs` (`default_prefs_key`),
     /// so `save_settings` can tell when the user changed them.
-    applied_defaults: (String, Option<String>, Effort, HandHolding),
+    applied_defaults: DefaultPrefs,
     /// Windows: whether the scheduled task that updates Trek while it's closed was last set up
     /// (`Some(true)`) or taken away, as Settings › Updates had it; `None` before it was.
     #[cfg(windows)]
@@ -3212,11 +3235,13 @@ impl Workspace {
             plan: false,
             fast: false,
             worktree: false,
-            account: None,
+            account: settings.general.default_account.clone(),
         };
         let store_for_loads = store.clone();
         let mut this = Self {
             typed_reply: false,
+            from_phone: false,
+            muse_asks: false,
             quiet_prompt: None,
             store,
             settings,
@@ -4063,34 +4088,46 @@ impl Workspace {
         .detach();
     }
 
-    /// Copy the default agent, model, effort and hand-holding from settings into the draft
+    /// Copy the default agent, account, model, effort and hand-holding from settings into the draft
     /// composer, so the next new thread starts with them. Only fields that changed in settings
-    /// since the last apply are copied; the draft's other picks (plan, fast) are kept.
+    /// since the last apply are copied; the draft's other picks (plan, fast) are kept, and so is
+    /// what was picked for the unsent thread on screen: the change may be a pick in another window.
     /// `save_settings` calls this on its own when the defaults change.
     pub fn apply_default_prefs(&mut self, cx: &mut Context<Self>) {
-        let (agent, model, effort, hand) = default_prefs_key(&self.settings);
-        let (old_agent, old_model, old_effort, old_hand) = std::mem::replace(
-            &mut self.applied_defaults,
-            (agent.clone(), model.clone(), effort, hand),
-        );
+        let defaults = default_prefs_key(&self.settings);
+        let (old_agent, old_model, old_effort, old_hand, old_account) =
+            std::mem::replace(&mut self.applied_defaults, defaults.clone());
+        let (agent, model, effort, hand, account) = defaults;
         let agent_id = AgentId::from_key(&agent);
+        let picks = match &self.route {
+            Route::Draft { project: Some(p) } => self.draft_picks.get(p).cloned(),
+            _ => None,
+        }
+        .unwrap_or_default();
+        let none = DraftPicks::default();
         // The editor's new chats start from the same defaults as the harness's drafts.
-        for p in [
-            &mut self.draft_prefs,
-            &mut self.ide_chat.draft_prefs,
-            &mut self.side_chat.draft_prefs,
+        for (p, picks) in [
+            (&mut self.draft_prefs, &picks),
+            (&mut self.ide_chat.draft_prefs, &none),
+            (&mut self.side_chat.draft_prefs, &none),
         ] {
-            if agent != old_agent && p.agent != agent_id {
+            let agent_picked = picks.agent.is_some();
+            if agent != old_agent && p.agent != agent_id && !agent_picked {
                 p.agent = agent_id.clone();
                 p.model = model.clone();
+                p.account = account.clone();
             }
-            if model != old_model {
+            // A model and an account are their agent's: a draft on another keeps its own.
+            if model != old_model && p.agent == agent_id && !agent_picked {
                 p.model = model.clone();
             }
-            if effort != old_effort {
+            if account != old_account && p.agent == agent_id && !agent_picked {
+                p.account = account.clone();
+            }
+            if effort != old_effort && picks.effort.is_none() {
                 p.effort = effort;
             }
-            if hand != old_hand {
+            if hand != old_hand && picks.hand_holding.is_none() {
                 p.hand_holding = hand;
             }
         }
@@ -4584,6 +4621,9 @@ impl Workspace {
                 self.refresh_verification(&p.clone(), cx);
             }
         }
+        if route == (Route::Draft { project: None }) && self.route != route {
+            self.apply_last_selected();
+        }
         if route == Route::Settings(SettingsPage::Project) && self.route != route {
             // Shown as last recorded until the look through every project is back.
             self.refresh_all_verification(cx);
@@ -4873,18 +4913,24 @@ impl Workspace {
     }
 
     /// What was picked for the unsent thread in `project`, back over the defaults, as far as it can
-    /// still be had (an agent signed out since, Full access locked again).
+    /// still be had (an agent or account signed out since, Full access locked again).
     fn apply_draft_picks(&mut self, project: &Path) {
         let Some(picks) = self.draft_picks.get(project).cloned() else {
             return;
         };
         let agent_there = |a: &AgentId| self.ready_agents().contains(a);
-        let agent = picks.agent.filter(|(a, _)| agent_there(a));
+        let agent = (picks.agent)
+            .filter(|(a, ..)| agent_there(a))
+            .map(|(a, model, account)| {
+                let account = self.account_to_start_on(&a, account);
+                (a, model, account)
+            });
         let unlocked = self.settings.permissions.full_access_unlocked;
         let p = &mut self.draft_prefs;
-        if let Some((agent, model)) = agent {
+        if let Some((agent, model, account)) = agent {
             p.agent = agent;
             p.model = model;
+            p.account = account;
         }
         if let Some(effort) = picks.effort {
             p.effort = effort;
@@ -4938,6 +4984,12 @@ impl Workspace {
         {
             p.hand_holding = HandHolding::Auto;
         }
+        // (The project's own agent may not be the one the account is of.)
+        let p = &self.draft_prefs;
+        self.draft_prefs.account = match g.last_selected {
+            true => self.account_to_start_on(&p.agent, g.default_account.clone()),
+            false => self.account_on(&p.agent, p.account.clone()),
+        };
     }
 
     /// Run one of a project's actions in a terminal tab in `dir`: the project's folder (wherever
@@ -5501,6 +5553,13 @@ impl Workspace {
                 // go with it, as does a turn it was running. What it spent stays the thread's.
                 let mut cut = false;
                 if switched {
+                    // What waited to be read goes in the chat, which the new agent is handed.
+                    if live.land_steers() {
+                        cut = true;
+                        if let Some(ipc) = &self.ipc {
+                            ipc.user_wrote(&id, false);
+                        }
+                    }
                     live.billing = None;
                     // What the old agent hadn't read is stopped with it, as by Stop.
                     live.forget_sent();
@@ -5549,6 +5608,7 @@ impl Workspace {
                     let in_place = at_launch && !relaunch && live.turn_started.is_none();
                     live.relaunch |= at_launch && !relaunch && !in_place;
                     if in_place && before.agent == prefs.agent {
+                        live.warmed();
                         let _ = tx.try_send(Command::SetModes {
                             plan: prefs.plan,
                             fast: fast_tier,
@@ -5567,6 +5627,7 @@ impl Workspace {
                         }
                         if before.model != prefs.model || before.effort != prefs.effort {
                             if let Some(m) = prefs.model.clone() {
+                                live.warmed();
                                 let _ = tx.try_send(Command::SetModel {
                                     model: m,
                                     effort: prefs.effort,
@@ -6669,7 +6730,9 @@ impl Workspace {
             None if !warm => {}
             // Use the session that was started while the message was being typed, if it still fits.
             None => match self.warm.take() {
-                Some((k, handle, _)) if k == key => {
+                // One that has ended (it couldn't start, say) would only fail the message with
+                // what went wrong then.
+                Some((k, handle, _)) if k == key && !handle.commands.is_closed() => {
                     // A new session, given the project notes the key says.
                     let notes = k.7.filter(|_| {
                         !self
@@ -6785,9 +6848,11 @@ impl Workspace {
             images,
             from,
             mixed,
+            row: _,
         } = message;
         // The user's own typing, not a message Trek or another agent is sending (`send_typed`).
         let typed = std::mem::take(&mut self.typed_reply);
+        let from_phone = std::mem::take(&mut self.from_phone);
         // A retry: the agent gets it, and the transcript gets nothing new.
         let quiet = std::mem::take(&mut self.quiet_prompt);
         // What agents were given in secret stays out of every message, whoever sends it (an
@@ -6853,6 +6918,7 @@ impl Workspace {
                 images,
                 from,
                 mixed,
+                row: None,
             };
             self.queue_push(&id, held, cx);
             return;
@@ -6938,6 +7004,7 @@ impl Workspace {
             images,
             from,
             mixed,
+            row: None,
         };
         let message = match running {
             false => match self.send_while_paused(&id, message, cx) {
@@ -6992,9 +7059,29 @@ impl Workspace {
         if gone.is_none() {
             self.ensure_session(&id, cx);
         }
+        // Only the user's own words get a row, should they have to wait: sent into the running
+        // turn, they go in the transcript once the agent has read them (`steers`).
+        let users = quiet.is_none() && sender.is_none();
+        let steer = (running && users)
+            .then(|| self.steer(&id, &text, &images, resume.clone(), from_phone, cx))
+            .flatten();
+        let row = steer.as_ref().and_then(|s| s.row_to_come());
+        let waits = row.is_some();
+        // Kept with the message: a crash before it's read would leave it out of the transcript.
+        if let Some(q) = said.last_mut() {
+            q.row = row;
+        }
         let live = self.live.entry(id.clone()).or_default();
         live.drop_after_turn();
-        let ix = quiet.is_none().then(|| {
+        live.warmed();
+        // What was sent into the turn before and wasn't read goes ahead of this one.
+        if !running
+            && live.steers_turn_begins()
+            && let Some(ipc) = &self.ipc
+        {
+            ipc.user_wrote(&id, false);
+        }
+        let ix = (quiet.is_none() && !waits).then(|| {
             live.items.push(Item::User {
                 text: text.clone(),
                 images: images.iter().map(|p| p.display().to_string()).collect(),
@@ -7023,8 +7110,11 @@ impl Workspace {
                 aside: true,
             });
         }
-        live.streaming = None;
-        live.reasoning = None;
+        // With no row under it, what the agent is in the middle of saying goes on where it is.
+        if !running || ix.is_some() || waited.is_some() {
+            live.streaming = None;
+            live.reasoning = None;
+        }
         // A turn starting: the message it starts from (a review of its changes may open there).
         let started = (!running)
             .then(|| ix.and_then(|ix| live.items.id_at(ix)).map(str::to_string))
@@ -7033,11 +7123,6 @@ impl Workspace {
         let mut was_stopped = false;
         if !running {
             live.turn_started = Some(Instant::now());
-            if live.steers_turn_begins()
-                && let Some(ipc) = &self.ipc
-            {
-                ipc.user_wrote(&id, false);
-            }
             live.turn_error = false;
             live.wrap_up = None;
             live.stopped_out = None;
@@ -7110,12 +7195,10 @@ impl Workspace {
             _ => prompt,
         };
         let sent = Unheard::new(said, Queued::new(prompt.clone(), images.clone()));
-        // Only the user's own words get a row, should they have to wait.
-        let users = quiet.is_none() && sender.is_none();
         if running {
             // Whatever the agent is waiting on, it reads the user's own words within seconds.
-            if users {
-                self.steer_sent(&id, &text, &sent.sent, cx);
+            if let Some(steer) = steer {
+                self.steer_sent(&id, steer, &sent.sent, cx);
             }
             if let Some(l) = self.live.get_mut(&id) {
                 l.sent_into.push(sent);
@@ -7436,6 +7519,7 @@ impl Workspace {
         live.stderr = Some(handle.log);
         live.reopens = handle.reopens;
         live.relaunch = false;
+        live.warming = None;
         live.last_active = Some(cx.background_executor().now());
         // A new process says how it's billed again (the login may have changed since). One
         // opened again after an idle stop keeps what it had until it says: nothing on screen
@@ -7645,7 +7729,19 @@ impl Workspace {
         let now = cx.background_executor().now();
         match self.live.get_mut(id).filter(|l| l.commands.is_some()) {
             Some(live) => live.last_active = Some(now),
-            None => self.ensure_session(id, cx),
+            None => {
+                // This runs for every key pressed. Whatever kept the last one from starting is
+                // likely still so, and each try costs a process and its servers' connections: a
+                // message, when it goes, starts one all the same.
+                let failed = self.live.get(id).and_then(|l| l.warm_failed);
+                if failed.is_some_and(|at| now.duration_since(at) < WARM_AGAIN) {
+                    return;
+                }
+                self.ensure_session(id, cx);
+                if let Some(live) = self.live.get_mut(id).filter(|l| l.commands.is_some()) {
+                    live.warming = Some(vec![]);
+                }
+            }
         }
     }
 
@@ -7780,6 +7876,8 @@ impl Workspace {
         });
         // Something a message of the user's may have waited for.
         let mut steers_moved = false;
+        // One was read, and is in the transcript now.
+        let mut steer_landed = false;
         let mut steer_waits = false;
         // What the pause would send again, to tell which messages the agent has are of those.
         let mut in_pause: Vec<Unheard> = vec![];
@@ -7867,7 +7965,9 @@ impl Workspace {
                         continue;
                     }
                     AgentEvent::Read(text) => {
-                        live.steer_read(&text, cx.background_executor().now());
+                        let landed = live.steer_read(&text);
+                        steer_landed |= landed;
+                        appended &= !landed;
                         steers_moved = true;
                         continue;
                     }
@@ -7912,6 +8012,7 @@ impl Workspace {
                         .stopped_out
                         .is_some_and(|at| at.elapsed() < STOPPED_ECHO);
                     live.self_started = true;
+                    live.warmed();
                     live.turn_started = Some(Instant::now());
                     if live.steers_turn_begins()
                         && let Some(ipc) = &self.ipc
@@ -8148,6 +8249,7 @@ impl Workspace {
                     }
                     AgentEvent::Started { native_id, model } => {
                         started = true;
+                        live.warmed();
                         started_on = model.clone();
                         live.session_model = model.or(live.session_model.take());
                         if !native_id.is_empty() {
@@ -8493,6 +8595,9 @@ impl Workspace {
                     // Shown, and that's all: agents report trouble that ends nothing this way too
                     // (an image they couldn't read, a model change they turned down). A turn that
                     // fails says so as it completes, or its session ends (`Exited`).
+                    AgentEvent::Error(e) if live.warming.is_some() => {
+                        live.warming.get_or_insert_default().push(e);
+                    }
                     AgentEvent::Error(e) => {
                         live.streaming = None;
                         live.reasoning = None;
@@ -8501,6 +8606,14 @@ impl Workspace {
                     }
                     AgentEvent::Exited => {
                         continue_queue = false;
+                        // Started ahead of a message that never came: nothing the user did
+                        // failed, so nothing is said. One Trek ended itself may start again.
+                        if live.commands.is_some() && live.turn_started.is_none() {
+                            live.warm_failed = Some(cx.background_executor().now());
+                        }
+                        for e in live.warming.take().unwrap_or_default() {
+                            tracing::info!("the session warmed up for {id} didn't start: {e}");
+                        }
                         live.commands = None;
                         live.process_gone(says || reads && live.turn_started.is_some());
                         // What it ran in the background went with it.
@@ -8566,6 +8679,10 @@ impl Workspace {
         }
         if steers_moved {
             self.steers_moved(id, cx);
+        }
+        // Saved at once: from here on it's no longer kept as waiting (`keep_waiting`).
+        if steer_landed {
+            self.persist_items(id, cx);
         }
         // What the turn ended on, as it said it: kept with its stop. A turn that failed for a
         // reason that passes (the network, a crash, the output limit) is taken up again
@@ -10107,6 +10224,7 @@ impl Workspace {
         {
             self.ensure_session(id, cx);
             if let Some(live) = self.live.get_mut(id).filter(|l| l.commands.is_some()) {
+                live.warmed();
                 live.turn_started = Some(Instant::now());
                 live.tasks.retain(|t| t.done.is_none());
                 if live.steers_turn_begins()
@@ -11294,6 +11412,12 @@ impl Workspace {
             live.forget_sent();
             live.permissions.clear();
             live.picks.clear();
+            if live.land_steers() {
+                cut = true;
+                if let Some(ipc) = &self.ipc {
+                    ipc.user_wrote(id, false);
+                }
+            }
             if live.turn_started.take().is_some() {
                 live.close_turn(false);
                 live.streaming = None;
@@ -14116,14 +14240,18 @@ fn hold_data_folder() -> bool {
     }
 }
 
+/// The default agent, model, effort, hand-holding and account.
+type DefaultPrefs = (String, Option<String>, Effort, HandHolding, Option<String>);
+
 /// The settings that seed a new thread's composer.
-fn default_prefs_key(s: &Settings) -> (String, Option<String>, Effort, HandHolding) {
+fn default_prefs_key(s: &Settings) -> DefaultPrefs {
     let g = &s.general;
     (
         g.default_agent.clone(),
         g.default_model.clone(),
         g.default_effort,
         g.hand_holding,
+        g.default_account.clone(),
     )
 }
 
@@ -14679,7 +14807,9 @@ mod tests {
 
     #[test]
     fn a_thread_that_started_takes_only_what_it_was_sent_with() {
+        let on = |account: &str| Some((AgentId::ClaudeCode, None, Some(account.to_string())));
         let sent = DraftPicks {
+            agent: on("work"),
             effort: Some(Effort::High),
             worktree: Some(true),
             ..Default::default()
@@ -14689,6 +14819,7 @@ mod tests {
         assert_eq!(now, DraftPicks::default());
         // Picked while it was on its way: that one is for the next thread, the rest isn't.
         let mut now = DraftPicks {
+            agent: on("home"),
             worktree: Some(false),
             hand_holding: Some(HandHolding::default()),
             ..sent.clone()
@@ -14697,6 +14828,7 @@ mod tests {
         assert_eq!(
             now,
             DraftPicks {
+                agent: on("home"),
                 worktree: Some(false),
                 hand_holding: Some(HandHolding::default()),
                 ..Default::default()

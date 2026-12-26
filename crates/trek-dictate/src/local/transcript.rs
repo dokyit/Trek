@@ -281,6 +281,11 @@ pub fn babbled(samples: usize, segments: &[Segment]) -> bool {
     words as f32 > WORDS_A_SECOND * samples as f32 / RATE as f32 + 4.
 }
 
+/// Any of `segments` has a word in it ([`clean`]).
+pub fn worded(segments: &[Segment]) -> bool {
+    segments.iter().any(|s| !clean(&s.text).is_empty())
+}
+
 /// What Whisper reads before decoding a pass again, for the style it writes in. Left to itself
 /// Whisper sometimes writes English plainly, all lowercase and without stops ("use the chain
 /// rule to find the derivative of sine of x squared"), where the Mac's recognizer punctuates

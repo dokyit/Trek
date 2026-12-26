@@ -69,6 +69,8 @@ settings-general-language-system-is = Wie im System ({ $language })
 
 settings-general-agent = Agent
 settings-general-agent-note = Neue Threads starten mit diesem Agenten. Jeder installierte Agent ist in der Eingabe nur einen Klick entfernt.
+settings-general-agent-last = Zuletzt gewählt
+settings-general-agent-last-note = Neue Threads starten mit dem Agenten, dem Konto, dem Modell und dem Denkaufwand, die Sie zuletzt in der Eingabe gewählt haben.
 settings-general-model = Modell
 settings-general-model-note = Lassen Sie den Standard des Agenten, um seiner Empfehlung zu folgen.
 settings-general-model-default = Standard des Agenten

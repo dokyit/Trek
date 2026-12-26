@@ -247,9 +247,9 @@ pub fn update_prefs<H: PickerHost>(host: &H, cx: &mut App, f: impl FnOnce(&mut P
     let holds = host.holds_switches();
     host.workspace().update(cx, |ws, cx| {
         if holds {
-            ws.choose_prefs_in(&scope, p, cx);
+            ws.pick_prefs_in(&scope, p, cx);
         } else {
-            ws.set_prefs_in(&scope, p, cx);
+            ws.pick_prefs_now_in(&scope, p, cx);
         }
     });
 }

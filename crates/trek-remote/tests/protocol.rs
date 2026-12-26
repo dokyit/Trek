@@ -752,6 +752,7 @@ fn spec_actions() {
             images: vec![],
             consult: None,
             files: vec![],
+            shows_steers: false,
         })
     );
     let queued: ClientEnvelope =
@@ -2209,6 +2210,7 @@ fn files_from_the_phone_go_up_in_pieces() {
         images: vec![],
         consult: None,
         files: vec![],
+        shows_steers: false,
     };
     assert!(serde_json::to_value(&plain).unwrap().get("files").is_none());
     assert!(feature::ALL.contains(&feature::UPLOADS));

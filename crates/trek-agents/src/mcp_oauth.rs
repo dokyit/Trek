@@ -1192,13 +1192,20 @@ pub fn in_turn<T: Send + 'static>(
 /// in again meanwhile). The access token to call with: the fresh one, or the sign-in saved
 /// since.
 fn keep_renewed(server: &str, was: &Saved, fresh: &Saved) -> Result<String, Refused> {
-    let now = trek_core::settings::secrets::mcp_sign_in(server).and_then(|t| Saved::parse(&t));
+    use trek_core::settings::secrets;
+    let now = secrets::mcp_sign_in(server).and_then(|t| Saved::parse(&t));
     match now {
-        None => Err(Refused::SignInAgain("it was signed out".into())),
+        None if secrets::mcp_signed_out(server) => {
+            Err(Refused::SignInAgain("it was signed out".into()))
+        }
         Some(now) if now.client_id != was.client_id || now.refresh != was.refresh => Ok(now.access),
-        Some(_) => {
-            if trek_core::settings::secrets::set_mcp_sign_in(server, &fresh.text()).is_err() {
-                tracing::warn!("couldn't keep the renewed sign-in of MCP server {server}");
+        // The same, or one that can't be read just now: `was` is spent, so `fresh` is all there is.
+        _ => {
+            let kept = secrets::set_renewed_mcp_sign_in(server, &fresh.text());
+            if kept.is_err() {
+                tracing::warn!(
+                    "couldn't save the renewed sign-in of MCP server {server} yet: kept until it can be"
+                );
             }
             Ok(fresh.access.clone())
         }
@@ -1279,6 +1286,14 @@ mod tests {
             "b1"
         );
         assert_eq!(saved(), Some(b));
+        // One that can't be read just now isn't signed out: what the renewal gave is all there is,
+        // the token before it being spent.
+        let head = trek_core::settings::secrets::mcp_sign_in_account(server, 0);
+        trek_core::keychain::plant_locked(&head, "1\nunreadable");
+        assert_eq!(saved(), None);
+        let c = signed("c1", "rc");
+        assert_eq!(keep_renewed(server, &renewed, &c).unwrap(), "c1");
+        assert_eq!(saved(), Some(c));
         delete_mcp_sign_in(server);
     }
     use std::sync::atomic::{AtomicUsize, Ordering};

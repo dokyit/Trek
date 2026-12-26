@@ -102,6 +102,7 @@ fn phone_send(
         images: vec![],
         consult: None,
         files: vec![],
+        shows_steers: false,
     };
     move |reply| tr::HostRequest::Send { req, reply }
 }

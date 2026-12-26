@@ -14,6 +14,7 @@ use crate::rp::{self, Origin};
 use crate::store::{Passkey, Store};
 use crate::wire::{self, Ceremony, b64, flags, unb64};
 use serde_json::{Value, json};
+use trek_i18n::{Said, t};
 
 /// Why a ceremony ended without a credential: the exception the page's promise rejects with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,7 +270,7 @@ fn parse_get(origin: &Origin, options: &Value, conditional: bool) -> Result<Get,
     })
 }
 
-fn storage(e: String) -> Error {
+fn storage(e: Said) -> Error {
     tracing::warn!("passkeys: {e}");
     Error::not_allowed("Trek's passkeys can't be read.")
 }
@@ -307,16 +308,16 @@ impl Create {
                 "A passkey for this account is already kept here.",
             ));
         }
-        let reason = format!(
-            "create a passkey for {} on {}",
-            account_words(&self.user_name, &self.user_display_name),
-            self.rp_id
+        let reason = t!(
+            "browser-passkey-reason-create",
+            account = account_words(&self.user_name, &self.user_display_name),
+            site = &self.rp_id
         );
         let key = auth.create(&reason)?;
         let mut id = [0u8; 32];
         if let Err(e) = getrandom::fill(&mut id) {
             auth.forget(&key.handle);
-            return Err(KeyError::Failed(format!("no random numbers: {e}")).into());
+            return Err(KeyError::Failed(format!("no random numbers: {e}").into()).into());
         }
         let auth_data =
             wire::authenticator_data(&self.rp_id, flags::UP | flags::UV, Some((&id, &key.point)));
@@ -439,7 +440,11 @@ impl Get {
         let client_data = wire::client_data_json(Ceremony::Get, &self.challenge, &self.origin);
         let mut message = auth_data.clone();
         message.extend_from_slice(&wire::sha256(&client_data));
-        let reason = format!("sign in to {} as {}", self.rp_id, passkey.account());
+        let reason = t!(
+            "browser-passkey-reason-sign-in",
+            site = &self.rp_id,
+            account = passkey.account()
+        );
         let signature = auth.sign(&passkey.key, &message, &reason)?;
         if let Err(e) = store.used(&passkey.id, now) {
             tracing::warn!("passkeys: couldn't note the use: {e}");
@@ -468,7 +473,8 @@ impl Get {
 /// An account in a sentence: its user name, else its display name, as one short line
 /// (`store::named`).
 pub fn account_words(user_name: &str, display_name: &str) -> String {
-    crate::store::named(user_name, display_name).unwrap_or_else(|| "your account".into())
+    crate::store::named(user_name, display_name)
+        .unwrap_or_else(|| t!("browser-passkey-your-account"))
 }
 
 #[cfg(test)]

@@ -26,6 +26,7 @@ notice-restarted = Trek restarted { $agent } to carry on.
 notice-asked-to-carry-on = Trek asked it to carry on.
 error-gave-up = Trek kept trying and gave up; send a message to try again.
 error-disk-full = The disk is full, so the agent couldn't start its tools. Free some space, then send again.
+error-too-many-files = Trek has too many files open, so the agent couldn't start. Stop some agents, or quit Trek and open it again, then send again.
 error-provider-refused = The provider refused the request: { $message }
 error-provider-refused-status = The provider refused the request ({ $status }): { $message }
 error-other-model = Pick another model for this thread, or sign the agent in with an account that has it.

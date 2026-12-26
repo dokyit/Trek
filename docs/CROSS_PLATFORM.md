@@ -321,7 +321,8 @@ same code, done there too, or recorded in the ledger.
 ### What WebKitGTK can't do
 
 On Linux the Browser is WebKitGTK (`webkit2gtk-4.1`, its GTK 3 build). Two of the Browser's features
-need something it doesn't have. Checked on 2026-12-24 against WebKitGTK's release notes, API
+need something it doesn't have (and a page can't call over WebRTC or share the screen there: Trek
+leaves the first off, as WebKitGTK does, and refuses the second). Checked on 2026-12-24 against WebKitGTK's release notes, API
 reference and bug tracker, up to 2.54.6, the newest stable release:
 
 - **Extensions.** WebKitGTK runs none. [2.52](https://webkitgtk.org/2026/03/18/webkitgtk-2.52-highlights.html)

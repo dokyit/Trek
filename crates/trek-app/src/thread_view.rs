@@ -1982,11 +1982,11 @@ impl ThreadView {
     /// Everything the agent said between the user's message before `ix` and `ix`.
     fn response_text(items: &[Item], ix: usize) -> String {
         let ix = ix.min(items.len());
-        let start = items[..ix]
-            .iter()
-            .rposition(|i| matches!(i, Item::User { .. }))
-            .map_or(0, |u| u + 1);
-        items[start..ix]
+        // With the turn's end at `ix`: a message the agent hadn't read stands just before it.
+        let start = trek_core::rewind::answer_start(&items[..items.len().min(ix + 1)], |i| {
+            matches!(i, Item::User { .. })
+        });
+        items[start.min(ix)..ix]
             .iter()
             .filter_map(|i| {
                 if let Item::Assistant { text } = i {

@@ -716,12 +716,11 @@ impl SettingsView {
         self.probe_password_managers(cx);
         let mut out = self.managers_section(cx);
         out.extend(self.saved_in_trek_section(cx));
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        out.extend(self.website_passwords_section(s, cx));
         #[cfg(target_os = "macos")]
-        {
-            out.extend(self.website_passwords_section(s, cx));
-            out.extend(self.passkeys_section(cx));
-        }
-        #[cfg(not(target_os = "macos"))]
+        out.extend(self.passkeys_section(cx));
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let _ = s;
         out.extend(self.secrets_activity_section(cx));
         out
@@ -795,10 +794,14 @@ impl SettingsView {
         rows.push(Self::plain_row(
             Self::icon_mark(IconName::Plus, cx),
             "Add a key",
-            format!(
-                "Kept in {}, for Trek only",
-                crate::words::words().your_credential_store
-            ),
+            if cfg!(target_os = "linux") {
+                t!("managers-key-place-keyring")
+            } else {
+                format!(
+                    "Kept in {}, for Trek only",
+                    crate::words::words().your_credential_store
+                )
+            },
             Button::new("secrets-keychain-setup")
                 .small()
                 .outline()

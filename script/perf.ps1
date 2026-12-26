@@ -165,8 +165,9 @@ function Measure-Startup($Bin, [int]$Run, [switch]$Seeded) {
         # The wall clock of the first paint, less the process's own start: the loader's time too.
         $launched = [DateTimeOffset]::new($t.Proc.StartTime).ToUnixTimeMilliseconds()
         $v = @{ from_process_start_ms = ([double]$s.at - $launched) }
-        # Each phase is when it ended, in ms after `main` began (see main.rs).
-        foreach ($p in $s.PSObject.Properties) { if ($p.Name -notin 'Kind', 'at') { $v["$($p.Name)_ms"] = $p.Value } }
+        # Each phase is when it ended, in ms after `main` began (see main.rs); the line's last word is
+        # which Trek it was.
+        foreach ($p in $s.PSObject.Properties) { if ($p.Name -notin 'Kind', 'at', 'version') { $v["$($p.Name)_ms"] = $p.Value } }
         Add-Result $name $Run $v
     } finally { $null = Stop-Trek $t }
 }

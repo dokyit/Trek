@@ -19,7 +19,7 @@ pub(crate) mod mcp_groups;
 pub(crate) mod mcp_servers;
 pub(crate) mod mobile;
 mod pages;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod passwords;
 mod plugins;
 pub mod privacy;
@@ -486,7 +486,7 @@ pub struct SettingsView {
     skills: Probe<Vec<trek_core::skills::Skill>>,
     skill_filter: Entity<InputState>,
     /// Settings › Passwords & Keys: what the Browser signs in with.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     passwords: passwords::Page,
     skill_name: Entity<InputState>,
     skill_desc: Entity<InputState>,
@@ -569,6 +569,25 @@ pub struct SettingsView {
 /// then it can be tried again. (Sign-ins are the workspace's, as a phone opens them too:
 /// `Workspace::login_opened`.)
 type Started = std::rc::Rc<std::cell::RefCell<HashMap<String, std::time::Instant>>>;
+
+/// Put `text`, a secret, on the clipboard, and clear it after a minute if it's still there. (A Mac's
+/// is kept from clipboard history too: `passwords::copy_concealed`.)
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn copy_for_a_minute(text: &str, cx: &mut App) {
+    let text = zeroize::Zeroizing::new(text.to_string());
+    cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_secs(60))
+            .await;
+        let read = cx.update(|cx| cx.read_from_clipboard_async());
+        let now = read.await.ok().flatten().and_then(|c| c.text());
+        if now.as_deref() == Some(text.as_str()) {
+            cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(String::new())));
+        }
+    })
+    .detach();
+}
 
 /// Tools › Browser › Keep tabs between launches: what it keeps on this platform
 /// (`trek_core::browser_tabs`).
@@ -770,9 +789,9 @@ impl SettingsView {
         let skill_desc =
             cx.new(|cx| InputState::new(window, cx).placeholder("When should an agent use it?"));
         subs.push(cx.observe(&skill_filter, |_, _, cx| cx.notify()));
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let passwords = passwords::Page::new(window, cx);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         subs.push(cx.observe(passwords.search(), |_, _, cx| cx.notify()));
         // The Browser's ad blocker: an import or a compile under way, done, or failed.
         let adblock = crate::panels::browser_adblock::AdBlocker::get(cx);
@@ -838,7 +857,7 @@ impl SettingsView {
                 this.icon_file.invalidate();
             }
             // Leaving the page hides a shown password and drops an edit under way.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             if route != Route::Settings(SettingsPage::Passwords) {
                 this.passwords.leave();
             }
@@ -1033,7 +1052,7 @@ impl SettingsView {
             action_command,
             skills: Probe::default(),
             skill_filter,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             passwords,
             skill_name,
             skill_desc,
@@ -1331,7 +1350,7 @@ impl SettingsView {
         let blocker = blocker.read(cx);
         let (imported, busy, error) = (
             blocker.imported.clone(),
-            blocker.busy,
+            blocker.busy.clone(),
             blocker.error.clone(),
         );
         let theme = cx.theme().clone();
@@ -1355,8 +1374,8 @@ impl SettingsView {
         } else {
             "Block ads with your own copy of uBlock Origin: pick its folder, or a .zip or .crx of it."
         };
-        let extra = match (busy, &error) {
-            (Some(busy), _) => Some(status(busy.to_string(), false)),
+        let extra = match (&busy, &error) {
+            (Some(busy), _) => Some(status(busy.clone(), false)),
             (None, Some(e)) => Some(status(e.clone(), true)),
             (None, None) => None,
         };
@@ -1478,7 +1497,7 @@ impl SettingsView {
                         .id("passkeys-error")
                         .text_size(px(text::BODY))
                         .text_color(cx.theme().red)
-                        .child(why)
+                        .child(why.shown().into_owned())
                         .into_any_element(),
                 ];
             }

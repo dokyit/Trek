@@ -3441,6 +3441,12 @@ pub fn click_web_view(web: &wry::WebView, x: f64, y: f64) -> Result<(), String> 
     native::click_web_view(web, x, y)
 }
 
+/// `keys` pressed in web view `web` as the user's own (the capture build's `browser press`).
+#[cfg(all(feature = "shots", target_os = "linux"))]
+pub fn press_in_web_view(web: &wry::WebView, keys: &str) -> Result<(), String> {
+    native::press_in_web_view(web, keys)
+}
+
 /// The capture build's `artifacts click-page x y`: a click of the user's own, as the system
 /// delivers one, at (`x`, `y`) of the first live card's page.
 #[cfg(feature = "shots")]

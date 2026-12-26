@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use trek_i18n::t;
 
 /// Trek's own name for the channel (`trek-shim.js` sends to it).
 pub const APP: &str = "dev.trek.browser";
@@ -121,7 +122,10 @@ impl Notice {
     /// never only Trek's: an extension with no name is named by its id).
     pub fn headline(&self) -> String {
         let from = match self.from.trim() {
-            "" => format!("Extension {}", self.ext.chars().take(8).collect::<String>()),
+            "" => t!(
+                "browser-extension-unnamed",
+                id = self.ext.chars().take(8).collect::<String>()
+            ),
             f => f.to_string(),
         };
         match self.title.trim() {
@@ -418,10 +422,10 @@ pub fn ask_line(host: &Host) -> String {
     } else {
         format!("{} ({program})", host.description.trim())
     };
-    format!(
-        "Start {what}, a program on {} outside Trek, and exchange messages with it ({})",
-        crate::words::words().this_computer,
-        host.path.display()
+    t!(
+        "browser-can-start-program",
+        program = what,
+        path = host.path.display().to_string()
     )
 }
 

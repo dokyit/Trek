@@ -4,8 +4,8 @@
 #
 #   --with-run-tools  also what runs Trek with no display of its own and checks it there: Xvfb,
 #                     Weston, Mesa's software Vulkan (lavapipe), a session bus, a keyring, and
-#                     the tools that look at the screen, and a sound server and a voice to
-#                     dictate with (virtual-mic.sh).
+#                     the tools that look at the screen, a sound server and a voice to
+#                     dictate with (virtual-mic.sh), and Avahi, which announces the phone server.
 #   --with-packaging  what script/bundle-linux.sh needs besides its pinned downloads (the .deb's
 #                     tools, the desktop file's check, the icons' renderer).
 #   --with-test-fonts what trek-app's text tests lay out besides Latin, as a desktop has fonts for
@@ -29,7 +29,7 @@ build="build-essential pkg-config cmake clang libclang-dev git curl ca-certifica
 run="xvfb xauth x11-utils x11-xserver-utils xdotool imagemagick weston mesa-vulkan-drivers
   vulkan-tools libgl1-mesa-dri dbus dbus-x11 gnome-keyring libsecret-tools xdg-utils
   fonts-dejavu-core fonts-noto-color-emoji fonts-wqy-microhei python3 procps psmisc zsh
-  at-spi2-core python3-gi gir1.2-gtk-3.0 pulseaudio pulseaudio-utils espeak-ng"
+  at-spi2-core python3-gi gir1.2-gtk-3.0 pulseaudio pulseaudio-utils espeak-ng avahi-daemon"
 
 packaging="desktop-file-utils dpkg-dev librsvg2-bin"
 

@@ -89,6 +89,31 @@ pub fn ends_turn(item: &Item) -> bool {
     }
 }
 
+/// Where in `items` what the agent said last begins: after the last message it had, one of those
+/// `asked` counts. A message its turn ended without reading stands between the agent's words and
+/// the turn's end (`Transcript::before_end`): that isn't one it answers.
+pub fn answer_start(items: &[Item], asked: impl Fn(&Item) -> bool) -> usize {
+    let user = |i: &Item| matches!(i, Item::User { .. });
+    let last = (items.iter())
+        .rposition(|i| !ends_turn(i) && !matches!(i, Item::Notice { .. }))
+        .map_or(0, |ix| ix + 1);
+    let said = (items[..last].iter())
+        .rposition(|i| !user(i))
+        .map_or(0, |ix| ix + 1);
+    let over = items[last..].iter().any(ends_turn);
+    let worked = said.checked_sub(1).is_some_and(|ix| {
+        matches!(
+            items[ix],
+            Item::Assistant { .. } | Item::Tool { .. } | Item::Reasoning { .. }
+        )
+    });
+    let upto = match over && worked {
+        true => said,
+        false => items.len(),
+    };
+    items[..upto].iter().rposition(asked).map_or(0, |ix| ix + 1)
+}
+
 /// Longest the first message runs in a recap.
 const RECAP_FIRST: usize = 1_500;
 /// Longest any other message runs in a recap.
@@ -397,6 +422,31 @@ mod tests {
             session: session.into(),
             after: after.map(String::from),
         }
+    }
+
+    #[test]
+    fn an_answer_isnt_for_a_message_its_turn_never_read() {
+        let error = || Item::Error { text: "x".into() };
+        let from = |items: &[Item]| answer_start(items, |i| matches!(i, Item::User { .. }));
+        assert_eq!(from(&[]), 0);
+        assert_eq!(from(&[user("a"), said("1"), end()]), 1);
+        // Read, it's what the rest answers.
+        assert_eq!(
+            from(&[user("a"), said("1"), user("b"), said("2"), end()]),
+            3
+        );
+        // Unread: one, or several.
+        for last in [end(), error()] {
+            assert_eq!(from(&[user("a"), said("1"), user("b"), last.clone()]), 1);
+            assert_eq!(from(&[user("a"), said("1"), user("b"), user("c"), last]), 1);
+        }
+        // Its own turn failed before it said anything, or is still on.
+        assert_eq!(from(&[user("a"), said("1"), end(), user("b"), error()]), 4);
+        assert_eq!(from(&[user("a"), said("1"), end(), user("b")]), 4);
+        // Trek's word on something else ends nothing: the turn goes on, and answers the message.
+        let notice = Item::Notice { text: "x".into() };
+        assert_eq!(from(&[user("a"), said("1"), user("b"), notice.clone()]), 3);
+        assert_eq!(from(&[user("a"), said("1"), user("b"), notice, end()]), 1);
     }
 
     #[test]

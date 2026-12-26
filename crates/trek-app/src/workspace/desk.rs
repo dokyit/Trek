@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use trek_core::bots::access::{self, Access, Grant};
-use trek_core::bots::store::Weekly;
+use trek_core::bots::store::{TrekBot, Weekly};
 use trek_core::desk::{self, Desk, Draft, Kind, Wanted, facts, github, mail, page, store};
 use trek_core::settings::McpServerConfig;
 use trek_core::staff::{self, Outward};
@@ -754,31 +754,38 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Run the weekly checks that are due: of a bot that still has the CV, isn't paused and isn't
+    /// Whether `b` was given `what` of the desk.
+    fn reads(b: &trek_core::bots::Bot, what: &str) -> bool {
+        (b.trek.as_ref())
+            .and_then(|t| t.access.as_ref())
+            .is_some_and(|a| a.has(access::Conn::named(what)))
+    }
+
+    /// Whether `b`'s weekly check is due: of a bot that still has the CV, isn't paused and isn't
     /// held with the staff (its place on it, its limits).
+    pub(super) fn weekly_due(&self, b: &trek_core::bots::Bot, now: i64) -> bool {
+        !self.bot_halted(b)
+            && Self::reads(b, desk::CV)
+            && (b.trek.as_ref().and_then(|t| t.weekly)).is_some_and(|w| w.schedule.due(now, w.last))
+    }
+
+    /// Run the weekly checks that are due.
     pub(super) fn weekly_tick(&mut self, now: i64, cx: &mut Context<Self>) {
         let due: Vec<(String, bool)> = self
             .bots
             .bots
             .iter()
-            .filter(|b| !self.bot_halted(b))
-            .filter_map(|b| {
-                let t = b.trek.as_ref()?;
-                let has = |s| (t.access.as_ref()).is_some_and(|a| a.has(access::Conn::named(s)));
-                let due = t.weekly.is_some_and(|w| w.schedule.due(now, w.last));
-                (due && has(desk::CV)).then(|| (b.id.clone(), has(desk::PROFILE)))
-            })
+            .filter(|b| self.weekly_due(b, now))
+            .map(|b| (b.id.clone(), Self::reads(b, desk::PROFILE)))
             .collect();
         for (id, profile) in due {
-            // This run is had, whether or not it starts, as a routine's is.
-            if let Some(w) = self
-                .bot_mut(&id)
-                .and_then(|b| b.trek.as_mut())
-                .and_then(|t| t.weekly.as_mut())
-            {
-                w.last = now;
+            let ran = |t: &mut TrekBot, at: Option<i64>| {
+                let w = t.weekly.as_mut()?;
+                Some(std::mem::replace(&mut w.last, at?))
+            };
+            if !self.bot_run_is_had(&id, now, ran, cx) {
+                continue;
             }
-            self.bots_save();
             self.bot_note(&id, "Its weekly check", false);
             self.bot_start_thread(&id, &desk::weekly_ask(profile), vec![], false, cx);
         }

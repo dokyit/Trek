@@ -919,11 +919,16 @@ async fn check_resume_point(mut config: SessionConfig) -> (SessionConfig, Option
         return (config, None);
     };
     let found =
-        tokio::task::spawn_blocking(move || trek_core::import::claude::has_message(&id, &at))
-            .await
-            .unwrap_or(false);
-    if found {
-        return (config, None);
+        tokio::task::spawn_blocking(move || trek_core::import::claude::has_message(&id, &at)).await;
+    match found {
+        Ok(Ok(false)) => {}
+        Ok(Ok(true)) => return (config, None),
+        // Not known to be gone: asked for as it is, rather than given up for a recap.
+        Ok(Err(e)) => {
+            tracing::warn!("claude: couldn't look for the point to resume at: {e}");
+            return (config, None);
+        }
+        Err(_) => return (config, None),
     }
     tracing::warn!(
         "claude: session {:?} has no message {:?} to resume at; starting afresh",

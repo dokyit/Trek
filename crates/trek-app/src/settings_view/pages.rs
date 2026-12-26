@@ -489,17 +489,28 @@ impl SettingsView {
             }
         };
         let w = self.workspace.clone();
+        let last_selected = s.general.last_selected;
+        // `None`: the last selected in the composer.
+        let mut agent_options: Vec<(Option<AgentId>, String)> =
+            vec![(None, t!("settings-general-agent-last"))];
+        agent_options.extend(agents.iter().map(|a| (Some(a.clone()), a.display_name())));
         let agent_picker = picker(
             "def-agent",
-            Some(ui::agent_logo(&current, px(14.), cx)),
-            current.display_name(),
-            agents
-                .iter()
-                .map(|a| (a.clone(), a.display_name()))
-                .collect(),
-            Some(current.clone()),
-            move |a: AgentId, cx| {
+            (!last_selected).then(|| ui::agent_logo(&current, px(14.), cx)),
+            if last_selected {
+                t!("settings-general-agent-last")
+            } else {
+                current.display_name()
+            },
+            agent_options,
+            Some((!last_selected).then(|| current.clone())),
+            move |a: Option<AgentId>, cx| {
                 w.update(cx, |ws, cx| {
+                    let Some(a) = a else {
+                        ws.settings.general.last_selected = true;
+                        return ws.save_settings(cx);
+                    };
+                    ws.settings.general.fix_default();
                     ws.settings.general.default_agent = a.key();
                     ws.settings.general.default_model = None;
                     if matches!(ws.route, Route::Draft { .. }) {
@@ -555,31 +566,43 @@ impl SettingsView {
             cx,
         );
 
+        // With "Last selected", the model and effort come from the composer with the agent.
+        let fixed = if last_selected {
+            vec![]
+        } else {
+            vec![
+                Self::row(
+                    t!("settings-general-model"),
+                    t!("settings-general-model-note"),
+                    model_picker,
+                    cx,
+                ),
+                Self::row(
+                    t!("settings-general-effort"),
+                    t!("settings-general-effort-note"),
+                    effort_picker,
+                    cx,
+                ),
+            ]
+        };
         let language_row = self.language_row(s, cx);
 
         vec![
             ui::group(
                 language_row
                     .into_iter()
+                    .chain(std::iter::once(Self::row(
+                        t!("settings-general-agent"),
+                        if last_selected {
+                            t!("settings-general-agent-last-note")
+                        } else {
+                            t!("settings-general-agent-note")
+                        },
+                        agent_picker,
+                        cx,
+                    )))
+                    .chain(fixed)
                     .chain(vec![
-                        Self::row(
-                            t!("settings-general-agent"),
-                            t!("settings-general-agent-note"),
-                            agent_picker,
-                            cx,
-                        ),
-                        Self::row(
-                            t!("settings-general-model"),
-                            t!("settings-general-model-note"),
-                            model_picker,
-                            cx,
-                        ),
-                        Self::row(
-                            t!("settings-general-effort"),
-                            t!("settings-general-effort-note"),
-                            effort_picker,
-                            cx,
-                        ),
                         Self::row(
                             t!("settings-general-recap"),
                             t!("settings-general-recap-note"),

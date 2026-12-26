@@ -98,6 +98,38 @@ async fn bot_thread(trek: &Trek, cx: &mut TestAppContext) -> (String, String) {
     (bot, thread)
 }
 
+/// An agent a bot's thread can't move to is refused as it's picked: nothing waits for the next
+/// message, and new threads don't start on it.
+#[test]
+fn an_agent_a_bots_thread_refuses_is_no_pick() {
+    run(async |cx| {
+        let trek = trek_with_connections(cx);
+        let (_, thread) = bot_thread(&trek, cx).await;
+        let scope = trek_app::workspace::Scope::Thread(thread.clone());
+        let failures = common::toasts(&trek, cx);
+        trek.update(cx, |ws, cx| {
+            ws.settings.general.last_selected = true;
+            let before = ws.settings.general.clone();
+            let was = ws.chosen_prefs_in(&scope);
+            let prefs = trek_app::workspace::Prefs {
+                agent: trek_core::AgentId::from_key("acp:cursor"),
+                model: None,
+                ..was.clone()
+            };
+            ws.pick_prefs_in(&scope, prefs, cx);
+            assert!(ws.pending_switch(&thread).is_none());
+            assert_eq!(ws.chosen_prefs_in(&scope), was);
+            assert_eq!(ws.settings.general, before);
+        });
+        cx.run_until_parked();
+        let said = failures.borrow().clone();
+        assert!(
+            said.iter().any(|(m, _)| m.contains("Bots can't run on")),
+            "{said:?}"
+        );
+    });
+}
+
 #[test]
 fn a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given() {
     run(async |cx| {

@@ -432,6 +432,8 @@ impl Workspace {
             .iter_mut()
             .filter(|(id, _)| !crate::machines::is_remote(id))
         {
+            // What the user sent into the turn and wasn't read yet is kept with what was said.
+            live.land_steers();
             if live.turn_started.is_some() && live.turn_started == live.stop_asked {
                 live.turn_started = None;
                 live.forget_sent();

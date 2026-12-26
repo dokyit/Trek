@@ -1,6 +1,7 @@
 //! A Bonjour record looked up as a phone finds one (`bonjour found`): resolved through the
 //! system's own DNS-SD, the same responder Trek registered it with (`remote::bonjour`). Windows
-//! asks its DNS client (DnsServiceResolve); a Mac asks mDNSResponder through `dns-sd`.
+//! asks its DNS client (DnsServiceResolve); a Mac asks mDNSResponder through `dns-sd`; Linux asks
+//! Avahi (ResolveService).
 
 use std::time::Duration;
 
@@ -152,5 +153,56 @@ pub fn resolve(name: &str, wait: Duration) -> anyhow::Result<Found> {
     let _ = child.wait();
     found.ok_or_else(|| {
         anyhow::anyhow!("dns-sd found no {name} within {wait:?} (it said {lines:?})")
+    })
+}
+
+/// The record of service instance `name`, within `wait`, as Avahi has it from the network.
+#[cfg(target_os = "linux")]
+pub fn resolve(name: &str, wait: Duration) -> anyhow::Result<Found> {
+    use crate::remote::bonjour::{SERVICE, avahi};
+    /// Interface, protocol, name, type, domain, host, the address's protocol, address, port, TXT
+    /// entries, flags.
+    type Resolved = (
+        i32,
+        i32,
+        String,
+        String,
+        String,
+        String,
+        i32,
+        String,
+        u16,
+        Vec<Vec<u8>>,
+        u32,
+    );
+    let answer = futures::executor::block_on(async {
+        avahi::system_bus(wait)
+            .await?
+            .call_method(
+                Some("org.freedesktop.Avahi"),
+                "/",
+                Some("org.freedesktop.Avahi.Server"),
+                "ResolveService",
+                &(
+                    avahi::ANY,
+                    avahi::ANY,
+                    name,
+                    SERVICE,
+                    "local",
+                    avahi::ANY,
+                    0u32,
+                ),
+            )
+            .await
+    })
+    .map_err(|e| anyhow::anyhow!("Avahi found no {name} within {wait:?}: {e}"))?;
+    let found: Resolved = answer.body().deserialize()?;
+    Ok(Found {
+        port: found.8,
+        entries: found
+            .9
+            .iter()
+            .map(|entry| String::from_utf8_lossy(entry).into_owned())
+            .collect(),
     })
 }

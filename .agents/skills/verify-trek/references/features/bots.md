@@ -106,7 +106,7 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 
 - The character and picture picker (`bot-avatars`, `bot-avatar#<n>`, `bot-outfit#<n>`, `bot-shuffle`, `bot-avatar-image`).
 - Name, role and standing instructions, or the platform's own fields (Telegram's descriptions and commands, a model). Save is `bot-save`; read back is `bot-reload`.
-- A Trek bot's schedule and what it does then.
+- A Trek bot's schedule and what it does then. A run is written down before it starts, and one that can't be, or whose agent can't run now, waits and happens once later; the bot says why until then. A bot never takes another agent in place of its own.
 - A Telegram bot's own section: how reading it goes (`bot-reading`), **Answered by** (`bot-answers`), **Approve from Telegram** (`bot-approve-chat`), the people paired (`bot-people`, `bot-person#<n>`, **Unpair** `bot-unpair#<n>`), and the pairing card (`bot-pair-card`; **Pair someone else** `bot-pair` opens it again).
 - A Trek bot's **Chat apps**: the chat app bots it answers for (`bot-reached#<n>`, **Open** `bot-reached-open#<n>`) and **Connect Telegram** (`bot-connect-telegram`), which opens Connect on Telegram and makes this bot the one that answers.
 - A Grok Bot routine's **Replies** (docs/bot-replies.md): the relay's address (`bot-replies-relay`), **Turn on replies** (`bot-replies-on`, with its error beside it, `bot-replies-error`), or once on, **Turn off** (`bot-replies-off`); and the instructions to paste into the routine (`bot-replies-instructions`, shown whole), with **Copy** (`bot-replies-copy`).

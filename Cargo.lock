@@ -10561,6 +10561,7 @@ dependencies = [
  "core-graphics 0.24.0",
  "ctor",
  "embed-resource",
+ "futures",
  "gpui-kit",
  "gpui-pre-linux",
  "gpui-pre-macos",
@@ -10655,6 +10656,7 @@ dependencies = [
  "windows 0.62.2",
  "windows-sys 0.61.2",
  "x11rb",
+ "zbus 5.19.0",
  "zeroize",
  "zip",
 ]
@@ -10717,6 +10719,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "dbus-secret-service",
  "directories",
  "flate2",
  "futures",
@@ -10980,6 +10983,7 @@ dependencies = [
  "sha2 0.11.3",
  "tracing",
  "trek-core",
+ "trek-i18n",
  "zeroize",
 ]
 

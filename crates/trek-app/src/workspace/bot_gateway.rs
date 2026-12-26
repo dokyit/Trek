@@ -971,14 +971,16 @@ impl Workspace {
             text.push_str(&format!("\n\nAttached file: {}", path.display()));
         }
         let text = text.trim().to_string();
-        self.bot_clear_error(&answers.id, cx);
+        // Not what a run of its still waits for.
+        if !self.bot_run_is_waiting(&answers.id) {
+            self.bot_clear_error(&answers.id, cx);
+        }
         let thread = match self.bot_chat_thread(&bot, &said.chat) {
             Some(thread) => {
-                self.bot_apply_prefs(&answers, &thread, cx);
-                if let Some(why) = self
-                    .thread(&thread)
-                    .and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()))
-                {
+                if let Some(why) = self.bot_apply_prefs(&answers, &thread, cx).or_else(|| {
+                    (self.thread(&thread))
+                        .and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()))
+                }) {
                     return self.gateway_say(
                         id,
                         &said.chat,

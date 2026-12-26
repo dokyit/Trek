@@ -521,6 +521,18 @@ impl SettingsView {
                 out.push(Self::note(&note, cx));
             }
         }
+        // Linux: nothing to announce this computer with, so a phone can't find it again.
+        #[cfg(target_os = "linux")]
+        if let Some(note) = self
+            .workspace
+            .read(cx)
+            .remote
+            .as_ref()
+            .and_then(|r| r.finds_note())
+        {
+            out.push(div().h(px(8.)).into_any_element());
+            out.push(Self::note(note, cx));
+        }
         // Windows Firewall keeping phones out on a network this PC is on, which nothing else says
         // (`remote::firewall`): read when the page opens, and again on Check again. Only for a
         // server listening on a network (a loopback one is asked nothing).

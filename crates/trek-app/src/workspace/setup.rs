@@ -817,6 +817,7 @@ impl Workspace {
         }
         self.settings.general.default_agent = agent.key();
         self.settings.general.default_model = Some(model);
+        self.settings.general.default_account = None;
         self.save_settings(cx);
         cx.emit(WorkspaceEvent::Toast {
             message: "You're set up with a free model. Ask it anything.".into(),
@@ -911,8 +912,9 @@ impl Workspace {
         }
         if !rehearsed && self.settings.general.default_agent != agent.key() {
             self.settings.general.default_agent = agent.key();
-            // The model was the agent's before it (Start free's, say).
+            // The model was the agent's before it (Start free's, say), and so was the account.
             self.settings.general.default_model = None;
+            self.settings.general.default_account = None;
             self.save_settings(cx);
         }
         cx.emit(WorkspaceEvent::Toast {

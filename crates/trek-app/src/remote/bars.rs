@@ -133,7 +133,7 @@ impl Workspace {
                         next.label
                     )));
                 }
-                self.continue_on_account(id, account, cx);
+                self.pick_continue_on_account(id, account, cx);
             }
             tr::ThreadAction::EndMuseHour => self.muse_end_hour(id, cx),
             tr::ThreadAction::StayOnAgent => {

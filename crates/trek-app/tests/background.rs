@@ -168,6 +168,82 @@ fn an_answer_with_a_server_left_running_is_done_not_working() {
     });
 }
 
+/// A name too long for its row shows whole under the pointer; one that fits has nothing to add.
+#[test]
+fn a_cut_name_shows_whole_in_a_tooltip() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "mock:server");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        let hover = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.render(cx);
+            let name = trek.bounds(cx, ("bg-name", 0usize)).expect("the row");
+            for position in [gpui_kit::Point::default(), name.center()] {
+                trek.window(cx, |window, cx| {
+                    window.dispatch_event(
+                        gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                            position,
+                            pressed_button: None,
+                            modifiers: Default::default(),
+                        }),
+                        cx,
+                    )
+                });
+            }
+            cx.executor().advance_clock(Duration::from_secs(1));
+            trek.render(cx);
+            trek.visible(cx, "whole-text")
+        };
+        assert!(!hover(&trek, cx), "it fits");
+        trek.update(cx, |ws, cx| {
+            let live = ws.live.get_mut(&id).expect("live");
+            live.background[0].task.title = "npm run dev -- --host 0.0.0.0 ".repeat(8);
+            cx.notify();
+        });
+        assert!(hover(&trek, cx), "it's cut");
+        // However long, it's all in the window: on as many lines as it takes.
+        for title in ["npm run dev -- ".repeat(60), "x".repeat(900)] {
+            trek.update(cx, |ws, cx| {
+                let live = ws.live.get_mut(&id).expect("live");
+                live.background[0].task.title = title;
+                cx.notify();
+            });
+            assert!(hover(&trek, cx));
+            let tip = trek.bounds(cx, "whole-text").expect("the tooltip").size;
+            assert!(tip.width <= gpui_kit::px(480.), "{tip:?}");
+            assert!(tip.height > gpui_kit::px(60.), "{tip:?}");
+        }
+    });
+}
+
+/// Codex names what it runs by the command itself, which may be a script of several lines: the row
+/// is one line, as tall as any other, and its tooltip has the script as written.
+#[test]
+fn a_name_of_several_lines_is_drawn_on_one() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "mock:server");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.render(cx);
+        let row = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.bounds(cx, ("bg-name", 0usize))
+                .expect("the row")
+                .size
+                .height
+        };
+        let one_line = row(&trek, cx);
+        for title in ["cat <<'EOF'\none\r\ntwo\rEOF", "\nmake\n\n\nmake test\n"] {
+            trek.update(cx, |ws, cx| {
+                let live = ws.live.get_mut(&id).expect("live");
+                live.background[0].task.title = title.into();
+                cx.notify();
+            });
+            trek.render(cx);
+            assert_eq!(row(&trek, cx), one_line, "{title:?}");
+        }
+    });
+}
+
 #[test]
 fn background_work_that_ends_quietly_changes_nothing() {
     run(async |cx| {

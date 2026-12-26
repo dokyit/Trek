@@ -130,6 +130,334 @@ fn a_new_thread_runs_on_the_account_picked_for_it() {
     });
 }
 
+/// With "Last selected", an account picked in a thread is the one new threads start on, in a
+/// project or not, until it's removed or a default is fixed.
+#[test]
+fn new_threads_start_on_the_last_selected_account() {
+    run(async |cx| {
+        let trek = open_with(cx, |s| s.general.last_selected = true);
+        let work = add(&trek, cx, &mock(), "Work");
+        let pick = |trek: &Trek, cx: &mut TestAppContext| {
+            let id = trek.quiet_thread(cx);
+            trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id), cx));
+            trek.render(cx);
+            for id in ["model-pill", "mm-account"] {
+                trek.click(cx, id);
+                trek.render(cx);
+            }
+            trek.click(cx, format!("account-{work}"));
+        };
+        let draft_in = |trek: &Trek, cx: &mut TestAppContext, project| {
+            trek.update(cx, |ws, cx| {
+                ws.navigate(Route::Draft { project }, cx);
+                ws.prefs().account
+            })
+        };
+        let saved = || {
+            trek_core::settings::Settings::load()
+                .general
+                .default_account
+        };
+        pick(&trek, cx);
+        assert_eq!(saved().as_ref(), Some(&work), "saved for the next launch");
+        let project = trek.project.clone();
+        assert_eq!(
+            draft_in(&trek, cx, Some(project.clone())).as_ref(),
+            Some(&work)
+        );
+        assert_eq!(draft_in(&trek, cx, None).as_ref(), Some(&work));
+
+        // A project on another agent starts on that one's normal login.
+        let relay = AgentId::Direct(trek_core::catalog::MOCK_RELAY_PROVIDER.into());
+        trek.update(cx, |ws, cx| {
+            assert!(ws.ready_agents().contains(&relay));
+            ws.update_project_prefs(&project, |p| p.agent = Some(relay.key()), cx);
+        });
+        assert_eq!(draft_in(&trek, cx, Some(project)), None);
+        assert_eq!(draft_in(&trek, cx, None).as_ref(), Some(&work));
+
+        trek.update(cx, |ws, cx| {
+            ws.settings.general.fix_default();
+            ws.save_settings(cx);
+        });
+        assert_eq!(draft_in(&trek, cx, None), None, "a fixed default has none");
+
+        trek.update(cx, |ws, cx| {
+            ws.settings.general.last_selected = true;
+            ws.save_settings(cx);
+        });
+        pick(&trek, cx);
+        assert_eq!(saved().as_ref(), Some(&work));
+        trek.update(cx, |ws, cx| ws.remove_account(&work, cx));
+        assert_eq!(saved(), None);
+        assert_eq!(draft_in(&trek, cx, None), None);
+    });
+}
+
+/// The draft in `project` as the composer shows it: its agent and account.
+fn draft_in(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    project: Option<std::path::PathBuf>,
+) -> (AgentId, Option<String>) {
+    trek.update(cx, |ws, cx| {
+        ws.navigate(Route::Draft { project }, cx);
+        let p = ws.prefs();
+        (p.agent, p.account)
+    })
+}
+
+fn relay() -> AgentId {
+    AgentId::Direct(trek_core::catalog::MOCK_RELAY_PROVIDER.into())
+}
+
+/// An agent picked for an unsent thread comes back with the account it was picked on, and the
+/// message goes out there. One removed or signed out since leaves the agent on its normal login.
+#[test]
+fn an_unsent_thread_keeps_the_account_picked_for_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let work = add(&trek, cx, &relay(), "Work");
+        let project = trek.project.clone();
+        let pick = |trek: &Trek, cx: &mut TestAppContext, agent: AgentId, account| {
+            trek.update(cx, |ws, cx| {
+                let prefs = Prefs {
+                    agent,
+                    account,
+                    ..ws.prefs()
+                };
+                ws.set_prefs(prefs, cx)
+            });
+        };
+        draft_in(&trek, cx, Some(project.clone()));
+        pick(&trek, cx, relay(), Some(work.clone()));
+        // Another agent in a new thread somewhere else.
+        draft_in(&trek, cx, None);
+        pick(&trek, cx, mock(), None);
+        let there = (relay(), Some(work.clone()));
+        assert_eq!(draft_in(&trek, cx, Some(project.clone())), there);
+
+        // Signed out since: the agent stays, on its normal login.
+        reports(&trek, cx, &work, AgentStatus::default());
+        draft_in(&trek, cx, None);
+        assert_eq!(draft_in(&trek, cx, Some(project.clone())), (relay(), None));
+        // One that couldn't be asked isn't known to be signed out.
+        let failed = AgentStatus {
+            error: Some("No network".into()),
+            ..Default::default()
+        };
+        reports(&trek, cx, &work, failed);
+        draft_in(&trek, cx, None);
+        assert_eq!(draft_in(&trek, cx, Some(project.clone())), there);
+        reports(&trek, cx, &work, signed_in(1., None));
+        draft_in(&trek, cx, None);
+        assert_eq!(draft_in(&trek, cx, Some(project.clone())), there);
+
+        let id = trek.send(cx, "hello");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        assert_eq!(account_of(&trek, cx, &id).as_ref(), Some(&work));
+        // Sent: the project's next thread starts on its defaults again.
+        draft_in(&trek, cx, None);
+        assert_eq!(draft_in(&trek, cx, Some(project.clone())).0, mock());
+
+        pick(&trek, cx, relay(), Some(work.clone()));
+        draft_in(&trek, cx, None);
+        trek.update(cx, |ws, cx| ws.remove_account(&work, cx));
+        assert_eq!(draft_in(&trek, cx, Some(project)), (relay(), None));
+    });
+}
+
+/// What's picked in one place is what new threads start with, but not one with picks of its own,
+/// nor one on another agent: a model and an account are their agent's.
+#[test]
+fn a_pick_elsewhere_leaves_an_unsent_threads_own() {
+    use trek_core::Effort;
+    run(async |cx| {
+        let trek = open_with(cx, |s| s.general.last_selected = true);
+        let work = add(&trek, cx, &mock(), "Work");
+        let home = add(&trek, cx, &mock(), "Home");
+        let elsewhere = Scope::Thread(trek.quiet_thread(cx));
+        let project = trek.project.clone();
+        draft_in(&trek, cx, Some(project.clone()));
+        trek.update(cx, |ws, cx| {
+            let prefs = Prefs {
+                account: Some(work.clone()),
+                effort: Effort::High,
+                ..ws.prefs()
+            };
+            ws.set_prefs(prefs, cx);
+            ws.ide_chat.draft_prefs.agent = relay();
+            ws.ide_chat.draft_prefs.model = Some("relay-swift".into());
+        });
+        trek.update(cx, |ws, cx| {
+            let prefs = Prefs {
+                model: Some("mock-deep".into()),
+                account: Some(home.clone()),
+                effort: Effort::Low,
+                ..ws.prefs_in(&elsewhere)
+            };
+            ws.pick_prefs_in(&elsewhere, prefs, cx);
+        });
+        trek.read(cx, |ws, _| {
+            let g = &ws.settings.general;
+            assert_eq!(g.default_account.as_ref(), Some(&home));
+            assert_eq!(g.default_model.as_deref(), Some("mock-deep"));
+            let p = ws.prefs();
+            assert_eq!(p.account.as_ref(), Some(&work), "on screen, as picked");
+            assert_ne!(p.model.as_deref(), Some("mock-deep"));
+            assert_eq!(p.effort, Effort::High);
+            let p = ws.prefs_in(&Scope::Ide);
+            assert_eq!(
+                (p.agent, p.model.as_deref()),
+                (relay(), Some("relay-swift"))
+            );
+        });
+
+        // A new thread elsewhere starts on the last one, while it's signed in.
+        let new_thread = |cx: &mut TestAppContext| {
+            draft_in(&trek, cx, Some(project.clone()));
+            draft_in(&trek, cx, None)
+        };
+        assert_eq!(new_thread(cx), (mock(), Some(home.clone())));
+        reports(&trek, cx, &home, AgentStatus::default());
+        assert_eq!(new_thread(cx), (mock(), None));
+        reports(&trek, cx, &home, signed_in(1., None));
+        assert_eq!(new_thread(cx), (mock(), Some(home.clone())));
+
+        // In the editor's composer a pick applies at once, and counts all the same.
+        trek.update(cx, |ws, cx| {
+            let prefs = Prefs {
+                effort: Effort::Medium,
+                ..ws.prefs_in(&Scope::Ide)
+            };
+            ws.pick_prefs_now_in(&Scope::Ide, prefs, cx);
+        });
+        let effort = trek.read(cx, |ws, _| ws.settings.general.default_effort);
+        assert_eq!(effort, Effort::Medium);
+    });
+}
+
+/// "Continue on another account" is a pick of that account when the user presses it, and not when
+/// Trek moves the thread by itself. In a thread on another agent than new threads start on, it
+/// says nothing of theirs.
+#[test]
+fn continuing_on_another_account_is_a_pick_only_by_hand() {
+    run(async |cx| {
+        let trek = open_with(cx, |s| s.general.last_selected = true);
+        let work = add(&trek, cx, &mock(), "Work");
+        reports(&trek, cx, &work, signed_in(10., None));
+        let default = |cx: &TestAppContext| {
+            trek.read(cx, |ws, _| ws.settings.general.default_account.clone())
+        };
+        trek.update(cx, |ws, _| {
+            ws.settings.general.continue_on_other_account = true
+        });
+        let id = trek.send(cx, "mock:limit 3600");
+        let thread = id.clone();
+        trek.wait(cx, "the thread to move by itself", |ws| {
+            ws.thread(&thread).is_some_and(|t| t.account.is_some())
+        })
+        .await;
+        assert_eq!(default(cx), None, "Trek moved it");
+        trek.update(cx, |ws, cx| {
+            ws.settings.general.continue_on_other_account = false;
+            ws.interrupt(&id, cx);
+            ws.navigate(Route::Draft { project: None }, cx);
+        });
+
+        let id = hit_limit(&trek, cx, "mock:limit 3600").await;
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+        trek.render(cx);
+        trek.click(cx, "limit-continue");
+        assert_eq!(account_of(&trek, cx, &id).as_ref(), Some(&work));
+        assert_eq!(default(cx).as_ref(), Some(&work));
+    });
+}
+
+/// What a change of `Prefs` in a composer leaves as the defaults, with "Last selected" on.
+#[test]
+fn only_what_was_picked_becomes_the_default() {
+    use trek_core::Effort;
+    run(async |cx| {
+        let trek = open_with(cx, |s| {
+            s.general.last_selected = true;
+            s.general.default_model = Some("mock-deep".into());
+        });
+        let work = add(&trek, cx, &mock(), "Work");
+        let home = add(&trek, cx, &relay(), "Home");
+        trek.update(cx, |ws, _| {
+            ws.settings.general.default_account = Some(work.clone())
+        });
+        let defaults = |cx: &TestAppContext| {
+            trek.read(cx, |ws, _| {
+                let g = &ws.settings.general;
+                (
+                    AgentId::from_key(&g.default_agent),
+                    g.default_model.clone(),
+                    g.default_effort,
+                    g.default_account.clone(),
+                )
+            })
+        };
+        let (_, _, effort, _) = defaults(cx);
+        assert_ne!(effort, Effort::Low);
+        // A thread on another agent, model and account than the defaults.
+        let id = trek.quiet_thread(cx);
+        let scope = Scope::Thread(id.clone());
+        trek.update(cx, |ws, cx| {
+            let prefs = Prefs {
+                agent: relay(),
+                model: None,
+                account: None,
+                ..ws.prefs_in(&scope)
+            };
+            ws.set_prefs_in(&scope, prefs, cx);
+        });
+        let pick = |cx: &mut TestAppContext, f: &dyn Fn(&mut Prefs)| {
+            trek.update(cx, |ws, cx| {
+                let mut prefs = ws.chosen_prefs_in(&scope);
+                f(&mut prefs);
+                ws.pick_prefs_in(&scope, prefs, cx);
+            });
+        };
+        let deep = Some("mock-deep".to_string());
+        pick(cx, &|p| p.effort = Effort::Low);
+        let kept = (mock(), deep.clone(), Effort::Low, Some(work.clone()));
+        assert_eq!(defaults(cx), kept, "the effort alone");
+        pick(cx, &|p| p.account = Some(home.clone()));
+        assert_eq!(
+            defaults(cx),
+            kept,
+            "an account of an agent that isn't the default"
+        );
+        pick(cx, &|p| p.model = Some("relay-swift".into()));
+        assert_eq!(
+            defaults(cx),
+            (
+                relay(),
+                Some("relay-swift".into()),
+                Effort::Low,
+                Some(home.clone())
+            ),
+            "a model comes with its agent, on the account it was picked on"
+        );
+        pick(cx, &|p| p.account = None);
+        assert_eq!(defaults(cx).3, None, "back to the normal login");
+
+        // Picked back in another agent's thread, the default agent is on the login shown there.
+        trek.update(cx, |ws, _| {
+            let g = &mut ws.settings.general;
+            g.default_agent = mock().key();
+            g.default_model = deep.clone();
+            g.default_account = Some(work.clone());
+        });
+        pick(cx, &|p| {
+            (p.agent, p.model, p.account) = (mock(), deep.clone(), None);
+        });
+        assert_eq!(defaults(cx), (mock(), deep.clone(), Effort::Low, None));
+    });
+}
+
 #[test]
 fn another_account_picks_the_thread_up_from_a_recap() {
     run(async |cx| {
@@ -485,6 +813,45 @@ fn the_context_card_reads_the_chosen_account_before_the_next_message() {
         assert_eq!(reads.get(), 2, "opening the card refreshes Work");
         assert!(trek.visible(cx, "context-limit-provider"));
         assert!(trek.visible(cx, "context-limit-session"));
+    });
+}
+
+/// An account whose limits don't come keeps the last ones, said to be the last.
+#[test]
+fn an_accounts_last_limits_stay_when_they_dont_come() {
+    run(async |cx| {
+        let trek = open(cx);
+        add(&trek, cx, &mock(), "Work");
+        let late = Rc::new(std::cell::Cell::new(false));
+        let fetch: AccountFetch = Rc::new({
+            let late = late.clone();
+            move |_, _| {
+                let mut said = signed_in(30., None);
+                if late.get() {
+                    said.limits.clear();
+                    said.error = Some(trek_agents::USAGE_LATE.into());
+                }
+                let (tx, rx) = async_channel::bounded(1);
+                tx.try_send(Ok(said)).unwrap();
+                rx
+            }
+        });
+        let read = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.update(cx, |ws, cx| ws.refresh_usage_now(cx));
+            cx.run_until_parked();
+            trek.read(cx, |ws, _| ws.account_rows(&mock()).remove(0))
+        };
+        trek.update(cx, |ws, _| {
+            ws.settings.usage.shown = Some(vec![mock().key()]);
+            ws.accounts.fetch = Some(fetch);
+        });
+        let row = read(&trek, cx);
+        assert_eq!((row.limits.len(), row.error), (1, None));
+        late.set(true);
+        let row = read(&trek, cx);
+        assert_eq!(row.limits.len(), 1);
+        assert_eq!(row.limits[0].percent, 30.);
+        assert!(row.error.is_some_and(|e| e.contains("last reading")));
     });
 }
 

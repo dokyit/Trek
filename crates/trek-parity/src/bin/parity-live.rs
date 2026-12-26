@@ -42,7 +42,8 @@ const FROM_THE_START: &[&str] = &[
 /// module is missing, for the language server); `{data}`, the app's data
 /// folder; `{repo}`, the checkout this driver was built from, and `{repo-url}` the same as a
 /// `file:` address (for a page of the checkout's to open in the Browser); `{web}`, the address
-/// of the Browser's hostile pages served from a web origin (`serve_pages`), `{web2}` the same
+/// of the Browser's hostile pages served from a web origin (`serve_pages`; `{webhost}`, that
+/// without its `http://`), `{web2}` the same
 /// pages from a second origin (another port) and `{web3}` from a third (that port by its other
 /// name, `localhost`), for a page that frames another site's; `{/}`, this platform's path
 /// separator (an Explorer row's id is its path).
@@ -54,6 +55,7 @@ fn fill(step: &str, project: &Path, web: &Pages) -> String {
         .replace("{data}", &data.to_string_lossy())
         .replace("{repo-url}", &file_url(&repo))
         .replace("{web}", &web.first)
+        .replace("{webhost}", web.first.trim_start_matches("http://"))
         .replace("{web2}", &web.second)
         .replace("{web3}", &web.second.replace("127.0.0.1", "localhost"))
         .replace("{repo}", &repo.to_string_lossy())

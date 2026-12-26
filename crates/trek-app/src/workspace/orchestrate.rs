@@ -1567,6 +1567,11 @@ impl Workspace {
             live.queued.clear();
             live.forget_sent();
             live.permissions.clear();
+            if live.land_steers()
+                && let Some(ipc) = &self.ipc
+            {
+                ipc.user_wrote(child, false);
+            }
             if live.turn_started.take().is_some() {
                 live.close_turn(false);
                 live.streaming = None;

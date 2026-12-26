@@ -188,8 +188,8 @@ from the commit being released, and:
 | Check | Passes when | If it doesn't |
 |---|---|---|
 | `beta` | the tag `v<version>-beta.N` is the newest beta of that version and is only the version bump of a commit | a later beta supersedes this one: promote that |
-| `published` | the beta feed (`beta.json`) carries it for Apple silicon and Windows | its release run hasn't finished, or failed |
-| `ci` | CI passed on that commit | |
+| `published` | the beta feed (`beta.json`) carries it for Apple silicon, Windows and Linux (x86_64 and Arm) | its release run hasn't finished, or failed: `gh run rerun <run id> --failed` finishes it |
+| `ci` | CI passed on that commit, on macOS, Windows and Linux | |
 | `live` | a Live run passed on macOS, Windows and Linux, of that commit (every push to `main` starts one) or of the beta's tag | `gh workflow run live.yml --ref v<beta>` (a later push to `main` cancels an earlier one's run) |
 | `verify` | `ci` and `live` passed, or the tag's commit has the status `verify-trek`: success; never while that status is a failure | get `ci` and `live` to pass; for a recorded failure, fix it and cut the next beta, or if it was that machine's own, run `release verify` there again |
 | `long run` | a run of `odd-texts.yml` on that commit or the beta's tag tried random texts for 10 minutes or more, and none stopped Trek. `release.yml` starts one on each beta's tag | one that failed stands, whatever ran since: fix it, cut the next beta. None yet: `gh workflow run odd-texts.yml --ref v<beta>` |
@@ -572,7 +572,7 @@ that names no job that had to pass, or a run that tested only what its change to
 other than `full`) never counts for a pull request. Nor does a run where a job the record names
 (the one that wrote it, and CI result) didn't succeed, and on every run each platform's group needs
 at least one job that succeeded: a run whose first job failed skips everything after it, and a
-group of skipped jobs ran nothing.
+group of skipped jobs ran nothing. None of Linux's may be skipped: a full run skips none of them.
 
 **What the gate trusts.** The record is written by the run's own workflow, from the tree it tested:
 a run whose tree is the release's ran the release's own `ci.yml` and `ci-gate.py`. The gate can't
@@ -768,12 +768,27 @@ keeps it.
 ## Linux (a preview)
 
 The `linux` jobs (x86_64 and Arm) build with `script/release-linux.sh --build-only` alongside the others,
-and `publish-linux` joins the release last, after the Intel publish. Nothing the Mac, Intel or Windows
-jobs do waits for them, so a Linux failure leaves those whole and Linux missing:
+and `publish-linux` joins the release last, after the Intel publish. What stops a release, or Linux's
+part in it:
 
-- **CI.** The gate (`ci-passed`) wants a CI run of the commit's code ("The CI gate") where every job without "Linux" in its
-  name passed. Whether the Linux ones passed too goes to the `linux` jobs, whose first step stops
-  them, saying why, when they didn't.
+- **CI.** The gate (`ci-passed`) wants a CI run of the commit's code ("The CI gate") that passed on
+  every platform, and asks for the jobs with "Linux" in their names by that name: one that failed, was
+  cancelled or was skipped, and nothing is built. The nightly and the beta gate ask the same. A run that
+  isn't enforced (a dry run, `skip_ci_check`) goes on and builds every platform; only when CI passed but
+  had skipped a Linux job do the `linux` ones stop at their first step.
+- **The packages open.** Each `linux` job opens what it built before handing it on: the `.deb` installed
+  with apt, the AppImage and the tarball, on a virtual screen (`script/linux/open-packages.py`; tests:
+  `python3 script/tests/open-packages.py`). A package passes when Trek itself logs that its main window's
+  first frame is painted and which version it is (`TREK_PERF=1`), and stays up without a panic. A check
+  that can't run fails. It doesn't look at the picture, and says nothing about a system other than the runner's (Ubuntu 22.04, X11), or
+  about a library the package forgot to ask for, since the runner has those the build needed.
+- **On clean systems.** `linux-packages.yml` finds such a library: on a pull request that changes what makes
+  or opens the packages, it builds them for x86_64 (unsigned, published nowhere) and opens them on Ubuntu
+  22.04, Ubuntu 24.04 and Debian 12 systems that have only what the `.deb` asks apt for. It is no part of a
+  release, and doesn't try Fedora or Arch, whose users have the AppImage and the tarball.
+- **The beta.** A beta without both Linux builds in its feed isn't promoted to stable (`published` in
+  "The beta gate").
+- **The limit.** The Mac publishes as soon as its own build is done, so a Linux build that fails after that leaves the release out without Linux (as a Windows one leaves it without Windows) until the failed jobs are run again.
 - **Both or neither.** `publish-linux` runs only when both architectures built, so the release
   carries Linux whole or not at all.
 - **The body.** The Mac writes the install block without Linux's bullet; `release-linux.sh --publish`
@@ -782,8 +797,8 @@ jobs do waits for them, so a Linux failure leaves those whole and Linux missing:
   from that beta's Linux publish.
 - **The check.** "Every platform released" has a step for the Mac and Windows and one for Linux
   (preview). Without Linux the second is red and the first says the rest is whole. A Linux build
-  that failed on its own (a runner, a download) finishes with `gh run rerun <run id> --failed`; when
-  CI's Linux jobs had failed, this commit has no Linux build, and the next release carries it.
+  that failed on its own (a runner, a download) finishes with `gh run rerun <run id> --failed`; one whose
+  packages don't open needs a fix and the next release.
 - **The site** shows its Linux card, marked Preview, only once the latest release has a Linux AppImage.
 
 ## Checksums, Homebrew, winget and npm
@@ -853,9 +868,12 @@ checking that the GNU build ID (Ubuntu's linker adds one; it matches a `.debug` 
 dSYM) is the same in both. The AppImage, .deb and tarball get the stripped ones. `trek.debug` and
 `trek-mcp.debug` go into `Trek-<version>-linux-<arch>.debug.tar.gz`, on the release (publish-linux
 uploads it with the packages) and as `trek-symbols-<version>-linux-<arch>`; "Every platform
-released" wants it. `agent-cli symbolicate` reads Mac reports only: for a Linux backtrace,
-`addr2line -e trek.debug -f -i -C <offset>…` (the offsets from the backtrace's addresses minus the
-load address in `/proc/<pid>/maps`), or `gdb trek` with the `.debug` beside it.
+released" wants it. `agent-cli symbolicate` reads Mac reports only: for a Linux one,
+`addr2line -e trek.debug -f -i -C <offset>…`, or `gdb trek` with the `.debug` beside it. A freeze file
+has the offsets themselves (`trek+0x52d1a4`); a panic's backtrace has addresses, whose offsets are
+what's left after the load address in the line above them (`Trek 0.4.64 (x86_64), trek <build ID> at
+0x…`). That build ID is `readelf -n trek.debug`'s. An innermost frame's offset is where the thread
+was; the others are where a call returns to, so one less names the line of the call.
 
 ## Sentry
 

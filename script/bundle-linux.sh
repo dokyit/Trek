@@ -200,6 +200,8 @@ if [[ ,$formats, == *,deb,* ]]; then
   mkdir -p "$pkg/usr/bin"
   ln -s ../lib/trek/trek "$pkg/usr/bin/trek"
   install_share "$pkg/usr" /usr/bin/trek
+  # How Trek asks that it's the user, through polkit (`trek_passkeys::polkit`).
+  install -Dm644 script/linux/$app_id.policy "$pkg/usr/share/polkit-1/actions/$app_id.policy"
   # Debian's place for a package's licence (copyright), and the notices beside it.
   install -Dm644 LICENSE "$pkg/usr/share/doc/trek/copyright"
   install -Dm644 NOTICE "$pkg/usr/share/doc/trek/NOTICE"
@@ -212,8 +214,8 @@ Architecture: $deb_arch
 Maintainer: Trek <support@trekdesktop.com>
 Installed-Size: $size
 Depends: libc6 (>= 2.35), libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0, libsoup-3.0-0, libxkbcommon-x11-0, libxcb1, libfontconfig1, libdbus-1-3, git
-Recommends: libayatana-appindicator3-1, libpulse0, xdg-utils, ca-certificates
-Suggests: gnome-keyring
+Recommends: polkitd | policykit-1, libayatana-appindicator3-1, libpulse0, xdg-utils, ca-certificates
+Suggests: avahi-daemon, gnome-keyring
 Section: devel
 Priority: optional
 Homepage: https://trekdesktop.com

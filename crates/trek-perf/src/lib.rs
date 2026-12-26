@@ -3,7 +3,9 @@
 //!
 //! - `perf: startup` once, when the main window's first frame is painted: milliseconds since
 //!   `main` began, the phases on the way, and the wall clock (`at`, unix ms) so a driver can
-//!   add the time before `main` (the loader) from the process's own start time;
+//!   add the time before `main` (the loader) from the process's own start time. It ends with
+//!   Trek's version: a release's Linux packages are opened until each has said this
+//!   (`script/linux/open-packages.py`);
 //! - `perf: basecamp` for each pass over the store Basecamp makes (`basecamp.rs`);
 //! - `perf: frames|scroll|type` for the `perf` commands of a `shots` build (`shots.rs`).
 //!
@@ -123,8 +125,9 @@ fn painted() {
             .map(|(name, d)| format!(" {name}={}", ms(*d)))
             .collect();
         tracing::info!(
-            "perf: startup first_frame={}{phases} at={at}",
-            ms(since_start())
+            "perf: startup first_frame={}{phases} at={at} version={}",
+            ms(since_start()),
+            env!("CARGO_PKG_VERSION")
         );
     }
 }

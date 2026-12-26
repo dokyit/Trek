@@ -3,11 +3,15 @@
 //! another app opens), what Trek answers for an agent at work, which addresses the view loads
 //! itself and which go to the system, what a failed load says, and how big a popup's sheet is.
 //! `webkit.rs` feeds these from WebKit's delegates (macOS), `webview2.rs` from WebView2's events
-//! (Windows); the panel shows them.
+//! (Windows), `webkitgtk.rs` from WebKitGTK's signals (Linux); the panel shows them.
 
-// The bar is fed by WebKit on the Mac (`webkit.rs`) and WebView2 on Windows (`webview2.rs`);
-// elsewhere nothing constructs these.
-#![cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+// Elsewhere nothing constructs these.
+#![cfg_attr(
+    not(any(target_os = "macos", target_os = "linux", windows)),
+    allow(dead_code)
+)]
+
+use trek_i18n::{Said, said, t};
 
 /// Something a page waits on the user for, shown in a bar above it until answered.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +49,24 @@ pub enum AskKind {
     },
 }
 
+/// The bar's height, whatever it says. The page's view is laid out under the bar, so a page
+/// can measure how tall it is: one height for every request means the measurement says only
+/// that a request is on the bar, which the page that made it knows already, and never whether
+/// Trek keeps a passkey for it.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) const BAR_HEIGHT: f32 = 96.;
+
+/// How long the bar's buttons ignore clicks after what it asks changes.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) const BAR_SETTLES: std::time::Duration = std::time::Duration::from_millis(400);
+
+impl AskKind {
+    /// An address the page wanted opened elsewhere: Trek stopped it, and the page waits for nothing.
+    pub fn is_link(&self) -> bool {
+        matches!(self, Self::OpenApp { .. } | Self::OpenFile { .. })
+    }
+}
+
 /// The user's answer: the bar's main button (OK, Allow, Open), the other one (Cancel, Don't
 /// Allow, or the bar dismissed), or a `prompt`'s text.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,33 +77,43 @@ pub enum Reply {
 }
 
 impl Ask {
+    /// Whether the question is over once its tab shows another page, on `site`. An address
+    /// handed elsewhere stays the user's to answer while the tab is on the site that asked (a page
+    /// often goes on by itself behind that question).
+    pub fn ends_on(&self, site: &str) -> bool {
+        // `app.example.com` and `example.com` are one site here.
+        let within = |a: &str, b: &str| a.strip_suffix(b).is_some_and(|sub| sub.ends_with('.'));
+        let same = self.site == site || within(&self.site, site) || within(site, &self.site);
+        !self.kind.is_link() || site.is_empty() || self.site.is_empty() || !same
+    }
+
     /// The bar's line.
     pub fn headline(&self) -> String {
         let site = if self.site.is_empty() {
-            "This page"
+            t!("browser-ask-this-page")
         } else {
-            &self.site
+            self.site.clone()
         };
         match &self.kind {
             AskKind::Alert(_) | AskKind::Confirm(_) | AskKind::Prompt { .. } => {
-                format!("{site} says")
+                t!("browser-ask-says", site = site)
             }
-            AskKind::Camera => format!("{site} wants to use your camera"),
-            AskKind::Microphone => format!("{site} wants to use your microphone"),
-            AskKind::CameraAndMicrophone => {
-                format!("{site} wants to use your camera and microphone")
+            AskKind::Camera => t!("browser-ask-camera", site = site),
+            AskKind::Microphone => t!("browser-ask-microphone", site = site),
+            AskKind::CameraAndMicrophone => t!("browser-ask-camera-microphone", site = site),
+            AskKind::Location => t!("browser-ask-location", site = site),
+            AskKind::OpenApp { app: Some(app), .. } => {
+                t!("browser-ask-app", site = site, app = app)
             }
-            AskKind::Location => format!("{site} wants to know your location"),
-            AskKind::OpenApp { app: Some(app), .. } => format!("{site} wants to open {app}"),
-            AskKind::OpenApp { url, app: None } => format!(
-                "{site} tried to open a {}: link, which no app on {} opens",
-                scheme_of(url).unwrap_or("custom"),
-                crate::words::words().this_computer
+            AskKind::OpenApp { url, app: None } => t!(
+                "browser-ask-no-app",
+                site = site,
+                scheme = scheme_of(url).unwrap_or("custom")
             ),
-            AskKind::OpenFile { url } => format!(
-                "{site} wants to open {}, a file on {}",
-                super::file_gate::shown(url),
-                crate::words::words().this_computer
+            AskKind::OpenFile { url } => t!(
+                "browser-ask-file",
+                site = site,
+                file = super::file_gate::shown(url)
             ),
         }
     }
@@ -97,12 +129,14 @@ impl Ask {
     }
 
     /// The bar's buttons: the one that says no (if any), and the one that says yes.
-    pub fn buttons(&self) -> (Option<&'static str>, &'static str) {
+    pub fn buttons(&self) -> (Option<String>, String) {
+        let ok = || t!("settings-shortcuts-refused-ok");
+        let cancel = || Some(t!("connections-cancel"));
         match &self.kind {
-            AskKind::Alert(_) | AskKind::OpenApp { app: None, .. } => (None, "OK"),
-            AskKind::Confirm(_) | AskKind::Prompt { .. } => (Some("Cancel"), "OK"),
-            AskKind::OpenApp { .. } | AskKind::OpenFile { .. } => (Some("Cancel"), "Open"),
-            _ => (Some("Don’t Allow"), "Allow"),
+            AskKind::Alert(_) | AskKind::OpenApp { app: None, .. } => (None, ok()),
+            AskKind::Confirm(_) | AskKind::Prompt { .. } => (cancel(), ok()),
+            AskKind::OpenApp { .. } | AskKind::OpenFile { .. } => (cancel(), t!("palette-open")),
+            _ => (Some(t!("browser-ask-deny")), t!("rules-allow")),
         }
     }
 
@@ -261,14 +295,42 @@ pub const TREK_DOMAIN: &str = "TrekBrowser";
 /// (`webkit::content_ports`).
 pub const TOO_MUCH_CONTENT: i64 = 1;
 
+/// The heading of the page shown when a load fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heading {
+    Reach,
+    Open,
+    Secure,
+    /// The page's process ended (it crashed, or used too much memory), more than once.
+    Crashed,
+}
+
+impl Heading {
+    pub fn title(self) -> String {
+        match self {
+            Heading::Reach => t!("browser-error-reach"),
+            Heading::Open => t!("browser-error-open"),
+            Heading::Secure => t!("browser-error-secure"),
+            Heading::Crashed => t!("browser-error-crashed"),
+        }
+    }
+
+    /// The heading made short, for the page's tab.
+    pub fn tab(self) -> Said {
+        match self {
+            Heading::Reach => said!("browser-error-reach-tab"),
+            Heading::Open => said!("browser-error-open-tab"),
+            Heading::Secure => said!("browser-error-secure"),
+            Heading::Crashed => said!("browser-error-crashed"),
+        }
+    }
+}
+
 /// What the error page says when a load fails, in Trek's words: a heading and why. `None` for
 /// the failures that aren't (a load the user stopped or another one replaced, one that became a
 /// download or went to another app).
-pub fn load_failure(domain: &str, code: i64, url: &str) -> Option<(&'static str, String)> {
+pub fn load_failure(domain: &str, code: i64, url: &str) -> Option<(Heading, String)> {
     let host = super::host_of(url).unwrap_or_else(|| url.to_string());
-    const REACH: &str = "Can’t reach this page";
-    const OPEN: &str = "Can’t open this page";
-    const SECURE: &str = "Can’t connect securely";
     // A port browsers keep pages off stops the load before it starts: WebKit says "restricted
     // port" (103), and WebView2 shows its own page with a status it calls unknown. Said as that,
     // not as a server that isn't running: one could be, and the browser still wouldn't go.
@@ -279,10 +341,8 @@ pub fn load_failure(domain: &str, code: i64, url: &str) -> Option<(&'static str,
         )
     {
         return Some((
-            OPEN,
-            format!(
-                "Port {port} is kept for another kind of service, so browsers don’t open pages on it. If it’s your own server, run it on another port."
-            ),
+            Heading::Open,
+            t!("browser-error-port", port = port.to_string()),
         ));
     }
     let words = match (domain, code) {
@@ -295,132 +355,71 @@ pub fn load_failure(domain: &str, code: i64, url: &str) -> Option<(&'static str,
         // load, Stop, a download, a link handed to an app) isn't a failure; nor is "unknown",
         // which is what a page the server answered with a 4xx or 5xx gets: that page shows.
         (WEBVIEW2, 14) | (WEBVIEW2, 0) => return None,
-        (WEBVIEW2, 13) => (
-            REACH,
-            format!("Trek can’t find the server at {host}. Check the address for typos."),
-        ),
-        (WEBVIEW2, 12) | (WEBVIEW2, 6) => (
-            REACH,
-            format!("{host} refused to connect. If it’s your own server, make sure it’s running."),
-        ),
-        (WEBVIEW2, UNEXPLAINED) => (
-            REACH,
-            format!("{host} couldn’t be reached. If it’s your own server, make sure it’s running."),
-        ),
-        (WEBVIEW2, 7) => (REACH, format!("{host} took too long to respond.")),
-        (WEBVIEW2, 9) | (WEBVIEW2, 10) => (
-            REACH,
-            "The network connection was lost while the page loaded.".into(),
-        ),
-        (WEBVIEW2, 11) => (
-            REACH,
-            format!("{} isn’t connected to the internet.", capitalized(crate::words::words().this_computer)),
-        ),
+        (WEBVIEW2, 13) | ("NSURLErrorDomain", -1003) => {
+            (Heading::Reach, t!("browser-error-not-found", host = host))
+        }
+        (WEBVIEW2, 12) | (WEBVIEW2, 6) | ("NSURLErrorDomain", -1004) => {
+            (Heading::Reach, t!("browser-error-refused", host = host))
+        }
+        (WEBVIEW2, UNEXPLAINED) => (Heading::Reach, t!("browser-error-unreached", host = host)),
+        (WEBVIEW2, 7) | ("NSURLErrorDomain", -1001) => {
+            (Heading::Reach, t!("browser-error-slow", host = host))
+        }
+        (WEBVIEW2, 9) | (WEBVIEW2, 10) | ("NSURLErrorDomain", -1005) => {
+            (Heading::Reach, t!("browser-error-lost"))
+        }
+        (WEBVIEW2, 11) | ("NSURLErrorDomain", -1009) | ("NSURLErrorDomain", -1020) => {
+            (Heading::Reach, t!("browser-error-offline"))
+        }
         (WEBVIEW2, 1) | (WEBVIEW2, 4) | (WEBVIEW2, 5) => (
-            SECURE,
-            format!("{host}’s certificate isn’t valid, so the connection could be someone else’s. Edge would warn here too."),
+            Heading::Secure,
+            t!("browser-error-certificate", host = host, browser = "Edge"),
         ),
-        (WEBVIEW2, 2) => (
-            SECURE,
-            format!(
-                "{host}’s certificate has expired or isn’t valid yet. Check {}’s date and time.",
-                crate::words::words().this_computer
-            ),
+        ("NSURLErrorDomain", -1202) | ("NSURLErrorDomain", -1203) | ("NSURLErrorDomain", -1204) => {
+            (
+                Heading::Secure,
+                t!("browser-error-certificate", host = host, browser = "Safari"),
+            )
+        }
+        (WEBVIEW2, 2) | ("NSURLErrorDomain", -1201) => (
+            Heading::Secure,
+            t!("browser-error-certificate-date", host = host),
         ),
-        (WEBVIEW2, 3) => (SECURE, format!("A secure connection to {host} couldn’t be made.")),
-        (WEBVIEW2, 8) => (REACH, format!("{host} sent an answer the browser couldn’t read.")),
-        (WEBVIEW2, 15) => (
-            OPEN,
-            format!("{host} redirected too many times. Clearing its cookies (⋯ menu) may help."),
-        ),
-        (WEBVIEW2, 17) | (WEBVIEW2, 18) => (
-            OPEN,
-            format!("{host} asks for a sign-in the browser can’t show here. Open it in your default browser from the ⋯ menu."),
-        ),
-        ("NSURLErrorDomain", -1003) => (
-            REACH,
-            format!("Trek can’t find the server at {host}. Check the address for typos."),
-        ),
-        ("NSURLErrorDomain", -1004) => (
-            REACH,
-            format!("{host} refused to connect. If it’s your own server, make sure it’s running."),
-        ),
-        ("NSURLErrorDomain", -1001) => (REACH, format!("{host} took too long to respond.")),
-        ("NSURLErrorDomain", -1005) => (
-            REACH,
-            "The network connection was lost while the page loaded.".into(),
-        ),
-        ("NSURLErrorDomain", -1009) | ("NSURLErrorDomain", -1020) => (
-            REACH,
-            "This Mac isn’t connected to the internet.".into(),
-        ),
-        ("NSURLErrorDomain", -1022) => (
-            OPEN,
-            format!("{host} doesn’t offer a secure connection (https), and macOS blocks the plain one."),
-        ),
-        ("NSURLErrorDomain", -1202) | ("NSURLErrorDomain", -1203) | ("NSURLErrorDomain", -1204) => (
-            SECURE,
-            format!("{host}’s certificate isn’t valid, so the connection could be someone else’s. Safari would warn here too."),
-        ),
-        ("NSURLErrorDomain", -1201) => (
-            SECURE,
-            format!(
-                "{host}’s certificate has expired or isn’t valid yet. Check {}’s date and time.",
-                crate::words::words().this_computer
-            ),
-        ),
-        ("NSURLErrorDomain", c) if (-1206..=-1200).contains(&c) || c == -9806 || c == -9802 => (
-            SECURE,
-            format!("A secure connection to {host} couldn’t be made."),
-        ),
-        ("NSURLErrorDomain", -1100) => (OPEN, "There’s no file at this address.".into()),
+        (WEBVIEW2, 3) => (Heading::Secure, t!("browser-error-no-tls", host = host)),
+        ("NSURLErrorDomain", c) if (-1206..=-1200).contains(&c) || c == -9806 || c == -9802 => {
+            (Heading::Secure, t!("browser-error-no-tls", host = host))
+        }
+        (WEBVIEW2, 8) | ("NSURLErrorDomain", -1011) | ("NSURLErrorDomain", -1017) => {
+            (Heading::Reach, t!("browser-error-unreadable", host = host))
+        }
+        (WEBVIEW2, 15) | ("NSURLErrorDomain", -1007) => {
+            (Heading::Open, t!("browser-error-redirects", host = host))
+        }
+        (WEBVIEW2, 17) | (WEBVIEW2, 18) => {
+            (Heading::Open, t!("browser-error-sign-in", host = host))
+        }
+        ("NSURLErrorDomain", -1022) => (Heading::Open, t!("browser-error-plain", host = host)),
+        ("NSURLErrorDomain", -1100) => (Heading::Open, t!("browser-error-no-file")),
         ("NSURLErrorDomain", -1002) | ("WebKitErrorDomain", 101) => (
-            OPEN,
-            format!(
-                "Trek’s browser can’t show {}: addresses.",
-                scheme_of(url).unwrap_or("these")
-            ),
+            Heading::Open,
+            match scheme_of(url) {
+                Some(scheme) => t!("browser-error-scheme", scheme = scheme),
+                None => t!("browser-error-forbidden"),
+            },
         ),
-        ("WebKitErrorDomain", 100) => (
-            OPEN,
-            "The page sent a kind of file the browser can’t show.".into(),
-        ),
+        ("WebKitErrorDomain", 100) => (Heading::Open, t!("browser-error-kind")),
         // WebKit's "restricted port" for an address it won't go to otherwise (a redirect to a
         // data: or about: address, an address it keeps pages off).
-        ("WebKitErrorDomain", 103) => (
-            OPEN,
-            "The browser doesn’t allow this address, so it can’t be opened here.".into(),
-        ),
-        (TREK_DOMAIN, TOO_MUCH_CONTENT) => (
-            OPEN,
-            "This tab collected more page scripts than the browser can hand to a new page. Close the tab and open the page in a new one.".into(),
-        ),
-        ("WebKitErrorDomain", 104) => (
-            OPEN,
-            "The ad and tracker blocker stopped this page. Allow ads on this site from the ⋯ menu to load it.".into(),
-        ),
-        ("NSURLErrorDomain", -1011) | ("NSURLErrorDomain", -1017) => (
-            REACH,
-            format!("{host} sent an answer the browser couldn’t read."),
-        ),
-        ("NSURLErrorDomain", -1007) => (
-            OPEN,
-            format!("{host} redirected too many times. Clearing its cookies (⋯ menu) may help."),
-        ),
+        ("WebKitErrorDomain", 103) => (Heading::Open, t!("browser-error-forbidden")),
+        (TREK_DOMAIN, TOO_MUCH_CONTENT) => (Heading::Open, t!("browser-error-scripts")),
+        ("WebKitErrorDomain", 104) => (Heading::Open, t!("browser-error-blocked")),
         _ => (
-            REACH,
-            format!("The load stopped with an error ({domain} {code})."),
+            Heading::Reach,
+            t!("browser-error-other", error = format!("{domain} {code}")),
         ),
     };
     Some(words)
 }
-
-/// What the error page says when a page's process ends (it crashed, or used too much memory).
-/// The ⋯ menu's "Open in default browser" is there on both platforms (Safari's only on the Mac).
-pub const CRASHED: (&str, &str) = (
-    "This page stopped working",
-    "Its web content process ended, more than once. Try again, or open it in your default browser from the ⋯ menu.",
-);
 
 /// The error domain `load_failure` reads WebView2's failures under (Windows): its
 /// `COREWEBVIEW2_WEB_ERROR_STATUS` is the code.
@@ -463,15 +462,6 @@ pub fn restricted_port(url: &str) -> Option<u16> {
     let restricted = RESTRICTED_PORTS.binary_search(&port).is_ok()
         || cfg!(target_os = "macos") && WEBKIT_ALSO.contains(&port);
     restricted.then_some(port)
-}
-
-/// `text` with its first letter a capital: "this PC" as a sentence starts.
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars
-        .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
 }
 
 /// The page area a popup's sheet takes: the size the page asked for (`window.open`'s `width`
@@ -539,6 +529,28 @@ mod tests {
     }
 
     #[test]
+    fn a_question_ends_with_the_page_that_asked() {
+        let asked = |kind| Ask {
+            id: 1,
+            tab: 1,
+            site: "example.com".into(),
+            kind,
+        };
+        let page = asked(AskKind::Microphone);
+        assert!(page.ends_on("example.org") && page.ends_on("example.com"));
+        // The page goes on behind an app's question; another site ends it.
+        let mut app = asked(AskKind::OpenApp {
+            url: "zoommtg://x".into(),
+            app: None,
+        });
+        assert!(!app.ends_on("example.com") && !app.ends_on("www2.example.com"));
+        assert!(app.ends_on("notexample.com"));
+        assert!(app.ends_on("example.org") && app.ends_on(""));
+        app.site.clear();
+        assert!(app.ends_on(""), "a page without a site is any page");
+    }
+
+    #[test]
     fn schemes_are_read_only_when_they_are_schemes() {
         assert_eq!(scheme_of("mailto:x"), Some("mailto"));
         assert_eq!(
@@ -558,7 +570,7 @@ mod tests {
     fn a_failed_load_on_windows_says_why_in_trek_words() {
         let fail = |code| load_failure(WEBVIEW2, code, "https://nope.invalid/a");
         let (title, why) = fail(13).unwrap();
-        assert_eq!(title, "Can’t reach this page");
+        assert_eq!(title, Heading::Reach);
         assert!(
             why.contains("can’t find the server at nope.invalid"),
             "{why}"
@@ -569,7 +581,7 @@ mod tests {
             "{why}"
         );
         for code in [1, 2, 3, 4, 5] {
-            assert_eq!(fail(code).unwrap().0, "Can’t connect securely", "{code}");
+            assert_eq!(fail(code).unwrap().0, Heading::Secure, "{code}");
         }
         assert!(fail(2).unwrap().1.contains("date and time"));
         assert!(
@@ -586,7 +598,7 @@ mod tests {
         assert_eq!(fail(0), None);
         // "Unknown" with WebView2's own error page up still says something.
         let (title, why) = load_failure(WEBVIEW2, UNEXPLAINED, "http://127.0.0.1:39999/").unwrap();
-        assert_eq!(title, "Can’t reach this page");
+        assert_eq!(title, Heading::Reach);
         assert!(
             why.contains("127.0.0.1:39999") && why.contains("running"),
             "{why}"
@@ -597,7 +609,8 @@ mod tests {
             "The load stopped with an error (WebView2 99)."
         );
         // The crash page points to a menu item both platforms have.
-        assert!(CRASHED.1.contains("default browser") && !CRASHED.1.contains("Safari"));
+        let crashed = t!("browser-error-process");
+        assert!(crashed.contains("default browser") && !crashed.contains("Safari"));
     }
 
     /// A port browsers keep pages off (9, discard) is said as that on both platforms, not as a
@@ -630,7 +643,7 @@ mod tests {
         );
         for (domain, code) in [("WebKitErrorDomain", 103), (WEBVIEW2, UNEXPLAINED)] {
             let (title, why) = load_failure(domain, code, "http://127.0.0.1:9/").unwrap();
-            assert_eq!(title, "Can’t open this page", "{domain} {code}");
+            assert_eq!(title, Heading::Open, "{domain} {code}");
             assert!(
                 why.starts_with("Port 9 is kept") && why.contains("another port"),
                 "{why}"
@@ -651,7 +664,7 @@ mod tests {
             "https://accounts.google.com/",
         )
         .unwrap();
-        assert_eq!(title, "Can’t open this page");
+        assert_eq!(title, Heading::Open);
         assert!(why.contains("new one"), "{why}");
     }
 
@@ -659,7 +672,7 @@ mod tests {
     fn a_failed_load_says_why_in_trek_words() {
         let (title, why) =
             load_failure("NSURLErrorDomain", -1003, "https://nope.invalid/a").unwrap();
-        assert_eq!(title, "Can’t reach this page");
+        assert_eq!(title, Heading::Reach);
         assert!(why.contains("nope.invalid"), "{why}");
         let (_, why) = load_failure("NSURLErrorDomain", -1004, "http://localhost:5173/").unwrap();
         assert!(
@@ -668,7 +681,7 @@ mod tests {
         );
         let (title, _) =
             load_failure("NSURLErrorDomain", -1202, "https://self-signed.badssl.com").unwrap();
-        assert_eq!(title, "Can’t connect securely");
+        assert_eq!(title, Heading::Secure);
         let (_, why) = load_failure("WebKitErrorDomain", 101, "foo:bar").unwrap();
         assert!(why.contains("foo:"), "{why}");
         // Not failures: a load replaced or stopped, a download, a link handed to an app.
@@ -708,15 +721,19 @@ mod tests {
             site: "meet.example".into(),
             kind,
         };
+        let buttons = |no: Option<&str>, yes: &str| (no.map(String::from), yes.to_string());
         assert_eq!(
             ask(AskKind::CameraAndMicrophone).headline(),
             "meet.example wants to use your camera and microphone"
         );
         assert_eq!(
             ask(AskKind::Camera).buttons(),
-            (Some("Don’t Allow"), "Allow")
+            buttons(Some("Don’t Allow"), "Allow")
         );
-        assert_eq!(ask(AskKind::Alert("Hi".into())).buttons(), (None, "OK"));
+        assert_eq!(
+            ask(AskKind::Alert("Hi".into())).buttons(),
+            buttons(None, "OK")
+        );
         assert_eq!(ask(AskKind::Alert("Hi".into())).message(), Some("Hi"));
         assert!(ask(AskKind::Confirm("Leave?".into())).blocks_page());
         assert!(!ask(AskKind::Location).blocks_page());
@@ -725,13 +742,13 @@ mod tests {
             app: Some("zoom.us".into()),
         });
         assert_eq!(zoom.headline(), "meet.example wants to open zoom.us");
-        assert_eq!(zoom.buttons(), (Some("Cancel"), "Open"));
+        assert_eq!(zoom.buttons(), buttons(Some("Cancel"), "Open"));
         let none = ask(AskKind::OpenApp {
             url: "nothing-opens-this:x".into(),
             app: None,
         });
         assert!(none.headline().contains("nothing-opens-this: link"));
-        assert_eq!(none.buttons(), (None, "OK"));
+        assert_eq!(none.buttons(), buttons(None, "OK"));
         // A page sending its tab to a file: the bar names the file, decoded, and waits for Open.
         let file = Ask {
             site: String::new(),
@@ -750,7 +767,7 @@ mod tests {
             "{}",
             file.headline()
         );
-        assert_eq!(file.buttons(), (Some("Cancel"), "Open"));
+        assert_eq!(file.buttons(), buttons(Some("Cancel"), "Open"));
         assert!(!file.blocks_page());
         let blank = Ask {
             site: String::new(),

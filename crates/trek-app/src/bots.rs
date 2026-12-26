@@ -751,6 +751,12 @@ impl BotsView {
         if bot.paused && bot.platform != Platform::Trek {
             return;
         }
+        // What's typed and attached stays where it is when it can't go.
+        let fresh = self.fresh.contains(&bot.id);
+        if !(self.workspace).update(cx, |ws, cx| ws.bot_takes(&bot.id, fresh, cx)) {
+            cx.notify();
+            return;
+        }
         let files = std::mem::take(&mut self.files);
         if bot.platform == Platform::Trek && self.fresh.remove(&bot.id) {
             self.workspace
@@ -798,6 +804,9 @@ impl BotsView {
             Platform::Trek => None,
             _ => self.conversation_of(&b, cx),
         };
+        if !(self.workspace).update(cx, |ws, cx| ws.bot_takes(bot, false, cx)) {
+            return;
+        }
         self.workspace.update(cx, |ws, cx| {
             ws.bot_send(bot, conversation, text, vec![], cx)
         });

@@ -358,8 +358,15 @@ fn executable_image() -> Option<(String, String, usize)> {
     freeze::windows::executable_image()
 }
 
-/// Elsewhere the version and architecture alone, for now (docs/RELEASING.md, "Symbols").
-#[cfg(not(any(target_os = "macos", windows)))]
+/// Linux: the executable's name, its GNU build ID (what the release's `.debug` files are found by)
+/// and where it's loaded.
+#[cfg(target_os = "linux")]
+fn executable_image() -> Option<(String, String, usize)> {
+    freeze::linux::executable_image()
+}
+
+/// Elsewhere the version and architecture alone (docs/RELEASING.md, "Symbols").
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn executable_image() -> Option<(String, String, usize)> {
     None
 }
@@ -957,6 +964,21 @@ pub mod tests {
             let at = line.rsplit(" at 0x").next().unwrap();
             assert!(usize::from_str_radix(at, 16).is_ok_and(|a| a > 0), "{line}");
         }
+    }
+
+    /// A build ID and an address have a key's shape, more or less; a report without them names nothing.
+    #[test]
+    fn scrubbing_leaves_the_line_that_names_the_build() {
+        let dir = scratch();
+        for line in [
+            "Trek 0.4.64 (x86_64), trek <3f1c9a7be25d4086b1e0d7a94c52f86317ab0e9d> at 0x5581c0a3e000",
+            "Trek 0.4.64 (x86_64), trek.exe <0F1E2D3C4B5A69788796A5B4C3D2E1F01> at 0x7ff6d1a40000",
+            "freeze: stack in trek+0x52d1a4 < libc.so.6+0x29d90 < trek+0x101234",
+        ] {
+            assert_eq!(crash_scrubber(&dir).scrub(line), line);
+            assert_eq!(trek_core::scrub::redact_secrets(line), line);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The whole hook, in a process of its own as the hook is the process's: this test again,

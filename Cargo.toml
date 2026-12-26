@@ -85,7 +85,9 @@ debug = false
 # long as its document lived: 450 MB after eight long threads). See "Trek:" in text/inline.rs.
 # And where the rows of a very long line end is found in one walk of the line. And plain selectable
 # text copies in the order it's drawn in, among documents too, can go on in the next run without a
-# line break, and says where a byte of it was laid out. See "Trek:" in selectable_text.rs.
+# line break, and says where a byte of it was laid out. See "Trek:" in selectable_text.rs. And bold
+# and italic words beside an image, a chip or inline code wrap by their own font's width. See
+# `push_text_wrap_fragments` in text/inline_flow.rs.
 [patch.crates-io]
 gpui-base = { path = "vendor/gpui-base" }
 # And to gpui-component: a Button's tooltip names it for a screen reader when it has no label
@@ -123,7 +125,8 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # And a line wrapped under a line clamp isn't kept in the wrapped-line cache, whose key doesn't
 # hold the clamp: the cut layout answered the same text asked for unclamped a frame later (a long
 # message opened with "Show more" stayed cut). See "Trek:" in vendor/gpui-pre/src/text_system/
-# line_layout.rs. And screen readers can read the window (`window/a11y.rs`, `element.rs`,
+# line_layout.rs. And a word after a space that didn't fit its line isn't split (line_wrapper.rs).
+# And screen readers can read the window (`window/a11y.rs`, `element.rs`,
 # `elements/{div,text}.rs`, `view.rs`): an element with a click handler is a button and one with
 # words for assistive technology a group, text is readable without an id (a node placed by where
 # it sits), a tooltip names what has no words of its own (`aria_tooltip`), a live region announces

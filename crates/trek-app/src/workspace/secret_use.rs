@@ -112,6 +112,8 @@ const STAFF_REASON: &str = "a secret a bot uses in the staff's work";
 const OTHERS_REASON: &str = "a secret in a bot's chat that someone else writes in";
 /// When something that happened started the work.
 const EVENT_REASON: &str = "a secret in work a bot started by itself";
+/// On Linux, where the user says yes to each sign-in an agent has filled.
+const FILL_REASON: &str = "a sign-in an agent has Trek fill";
 /// When there's no saying what a yes for longer would cover.
 const UNREAD_REASON: &str = "a bot's command when it can't tell where a secret goes";
 
@@ -193,13 +195,26 @@ pub struct FillPage {
 }
 
 #[derive(Debug, Clone)]
-// Only a Mac fills sign-ins so far.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// Windows fills no sign-ins yet.
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 struct SavedLogin {
     id: String,
     /// The origin it was saved for: the page's, or another of its site.
     origin: String,
     username: String,
+}
+
+/// How the user confirms an agent's fill of a saved login: each time, unlike one of their own.
+fn confirms() -> &'static str {
+    #[cfg(target_os = "linux")]
+    if crate::panels::browser::password_asks_an_administrator() {
+        return "Your desktop then asks for an administrator's password, each time.";
+    }
+    if cfg!(target_os = "linux") {
+        "Your desktop then asks for your password, each time."
+    } else {
+        "Touch ID or your password confirms it."
+    }
 }
 
 impl FillInto {
@@ -233,7 +248,7 @@ impl FillReady {
 
 /// Where a use's outcome goes.
 #[derive(Clone)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 enum To {
     /// The agent's own call.
     Agent(async_channel::Sender<Reply>),
@@ -397,7 +412,8 @@ fn card_text(ask: &Ask, new_here: bool) -> (String, String) {
                 .as_ref()
                 .is_some_and(|f| f.saved.is_some() && f.field == "password")
             {
-                detail.push_str("Touch ID or your password confirms it.\n");
+                detail.push_str(confirms());
+                detail.push('\n');
             }
         }
     }
@@ -590,6 +606,9 @@ impl Workspace {
             out.push_str("\nUse one with run_with_secrets (Trek runs your command with it) or use_secret (a file for this turn)");
             if trek_ipc::browser::FILLS {
                 out.push_str(", or browser_fill_secret to sign in on a page in the Browser");
+                if cfg!(target_os = "linux") {
+                    out.push_str(" (which asks the user each time)");
+                }
             }
             out.push_str(match (self.secret_each_time(thread), &bot) {
                 (Some(_), _) => ". Each use asks the user in this thread, whatever they granted.",
@@ -722,7 +741,7 @@ impl Workspace {
     /// `browser_fill_secret` from `thread`'s agent: ask the user, then fetch what `reference`
     /// names for the field of the page `into` says. The Browser fills it and says how it went
     /// (`secret_filled`). Dropping the receiver takes the question back.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn secret_fill(
         &mut self,
         thread: &str,
@@ -741,25 +760,32 @@ impl Workspace {
                 return rx;
             }
         };
-        let Some((site, username)) = ask.secrets[0]
-            .1
-            .vault_parts()
-            .map(|(s, u)| (s.to_string(), u.map(str::to_string)))
-        else {
+        let named =
+            (ask.secrets[0].1.vault_parts()).map(|(s, u)| (s.to_string(), u.map(str::to_string)));
+        // A manager's reference needs nothing looked up, but on Linux its token, and the log's
+        // seal, are in a keyring that may be locked.
+        if named.is_none() && !cfg!(target_os = "linux") {
             self.secret_use(ask, to, cx);
             return rx;
-        };
+        }
         // Which of the saved logins it is: the card names it.
         cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move { saved_login(&site, username.as_deref(), &page) })
+                .background_spawn(async move {
+                    let Some((site, username)) = named else {
+                        return keyring_open().map(|()| None);
+                    };
+                    saved_login(&site, username.as_deref(), &page).map(Some)
+                })
                 .await;
             let _ = this.update(cx, |ws, cx| match found {
-                Ok((reference, saved)) => {
+                Ok(login) => {
                     let mut ask = ask;
-                    ask.secrets[0].1 = reference;
-                    if let Some(f) = ask.fill.as_mut() {
-                        f.saved = Some(saved);
+                    if let Some((reference, saved)) = login {
+                        ask.secrets[0].1 = reference;
+                        if let Some(f) = ask.fill.as_mut() {
+                            f.saved = Some(saved);
+                        }
                     }
                     ws.secret_use(ask, to, cx);
                 }
@@ -771,7 +797,7 @@ impl Workspace {
     }
 
     /// A fill's arguments, checked, as a use to ask about.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
     fn secret_fill_ask(
         &self,
         thread: &str,
@@ -838,7 +864,8 @@ impl Workspace {
                 sends: into.sends.clone(),
                 scripted: into.scripted,
             }),
-            each_time: self.secret_each_time(thread),
+            each_time: (self.secret_each_time(thread))
+                .or(cfg!(target_os = "linux").then_some(FILL_REASON)),
         })
     }
 
@@ -1537,6 +1564,9 @@ fn fetch_for_fill(
     let value = match &fill.saved {
         Some(saved) => fetch_saved(saved, fill)?,
         None => {
+            // It may have locked while the card was up.
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            keyring_open()?;
             let sites = providers::websites(r, account)?;
             if !lists_site(&sites, &fill.origin) {
                 return Err(format!(
@@ -1574,7 +1604,7 @@ fn fetch_for_fill(
 
 /// Whether an item saved for `sites` (addresses or bare hosts) may be filled at `origin`: one of
 /// them is of its site, or none is named. `http` in one is how it was typed long ago, not a wish.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn lists_site(sites: &[String], origin: &str) -> bool {
     let host = |url: &str| {
         let origin = trek_passkeys::text::web_origin(url)?;
@@ -1602,7 +1632,7 @@ fn lists_site(sites: &[String], origin: &str) -> bool {
 }
 
 /// Trek fills nothing elsewhere.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn lists_site(_: &[String], _: &str) -> bool {
     false
 }
@@ -1622,7 +1652,7 @@ fn sites_said(sites: &[String]) -> String {
 }
 
 /// A login of the Browser's vault: the user confirms it's them each time, as for a fill of theirs.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn fetch_saved(saved: &SavedLogin, fill: &FillInto) -> Result<Zeroizing<String>, String> {
     use trek_passkeys::vault::{Vault, fills};
     if fills(&saved.origin, &fill.origin).is_none() {
@@ -1637,7 +1667,17 @@ fn fetch_saved(saved: &SavedLogin, fill: &FillInto) -> Result<Zeroizing<String>,
         trek_passkeys::store::named(&saved.username, "").unwrap_or_else(|| "your account".into()),
         fill.origin.strip_prefix("https://").unwrap_or(&fill.origin)
     ))
-    .map_err(|_| "Touch ID or the password didn't confirm it, so nothing was filled.")?;
+    .map_err(|e| match e {
+        // A Mac's prompt says itself what's wrong.
+        trek_passkeys::KeyError::Failed(why) if cfg!(target_os = "linux") => {
+            format!("Trek can't confirm it's the user, so nothing was filled: {why}")
+        }
+        _ if cfg!(target_os = "linux") => {
+            "The user didn't confirm it with their password, so nothing was filled.".into()
+        }
+        _ => "Touch ID or the password didn't confirm it, so nothing was filled.".to_string(),
+    })?;
+    can_read_logins()?;
     let vault = Vault::default();
     // Read with the site and the account it's for now: the user may have changed the login while
     // the card was up.
@@ -1651,19 +1691,43 @@ fn fetch_saved(saved: &SavedLogin, fill: &FillInto) -> Result<Zeroizing<String>,
     Ok(value)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn fetch_saved(_: &SavedLogin, _: &FillInto) -> Result<Zeroizing<String>, String> {
-    Err("Trek fills saved logins on a Mac only for now.".into())
+    Err("Trek fills no saved logins on this computer's system yet.".into())
+}
+
+/// Whether the saved logins can be read now with nothing asked on the screen: an agent never has the
+/// desktop ask for the keyring's password. Blocking.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn can_read_logins() -> Result<(), String> {
+    if let Some(why) = crate::panels::browser::passwords_off_here() {
+        return Err(format!("Trek has no saved logins on this computer. {why}"));
+    }
+    keyring_open()
+}
+
+/// Refuses while the keyring is locked, before anything reads it: the desktop would ask for its
+/// password. Blocking.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn keyring_open() -> Result<(), String> {
+    if crate::panels::browser::passwords_shut_here() {
+        return Err("The computer's keyring is locked, and an agent doesn't open it. Ask the user to press the key in the Browser's toolbar, then try again.".into());
+    }
+    if trek_core::keychain::is_shut() {
+        return Err("The computer's keyring is locked, and an agent doesn't open it. Ask the user to unlock it, then try again.".into());
+    }
+    Ok(())
 }
 
 /// The saved login `vault://<site>[/<username>]` names that a page at `page` may take, and the
 /// whole reference to it. Blocking (reads the vault).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn saved_login(
     site: &str,
     username: Option<&str>,
     page: &str,
 ) -> Result<(Reference, SavedLogin), String> {
+    can_read_logins()?;
     let offers = trek_passkeys::vault::Vault::default()
         .for_page(page)
         .map_err(|e| e.to_string())?;
@@ -1679,7 +1743,7 @@ fn saved_login(
     )
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn pick_login(
     site: &str,
     username: Option<&str>,
@@ -1923,7 +1987,7 @@ mod tests {
             "Into the password field of https://login.example.com",
             "Saved for https://example.com",
             "never a frame inside it",
-            "Touch ID or your password confirms it.",
+            confirms(),
         ] {
             assert!(detail.contains(line), "{line}\n{detail}");
         }
@@ -1990,7 +2054,7 @@ mod tests {
         assert!(ask.grantable());
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn a_managers_login_goes_only_to_a_site_its_item_lists() {
         let sites = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();

@@ -69,6 +69,8 @@ settings-general-language-system-is = システムと同じ（{ $language }）
 
 settings-general-agent = エージェント
 settings-general-agent-note = 新しいスレッドはこのエージェントで始まります。インストール済みのほかのエージェントにも、入力欄からワンクリックで切り替えられます。
+settings-general-agent-last = 最後に選択したもの
+settings-general-agent-last-note = 新しいスレッドは、入力欄で最後に選択したエージェント、アカウント、モデル、推論の強さで始まります。
 settings-general-model = モデル
 settings-general-model-note = エージェントの推奨に従うなら、エージェントのデフォルトのままにしてください。
 settings-general-model-default = エージェントのデフォルト

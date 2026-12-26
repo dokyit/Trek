@@ -32,6 +32,7 @@ use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use trek_i18n::{Said, said};
 use zeroize::{Zeroize as _, Zeroizing};
 
 /// The secret store's name for the vault's key.
@@ -204,26 +205,24 @@ pub enum VaultError {
     KeyLocked,
     /// The file doesn't open with the key: changed, cut short, or sealed with another key.
     Unreadable,
-    Io(String),
+    Io(Said),
+}
+
+impl VaultError {
+    /// It in words, for the user; its `Display` is their English, for an agent.
+    pub fn said(&self) -> Said {
+        match self {
+            VaultError::KeyMissing => said!("passwords-error-no-key"),
+            VaultError::KeyLocked => said!("passwords-error-key-locked"),
+            VaultError::Unreadable => said!("passwords-error-changed"),
+            VaultError::Io(e) => said!("passwords-error-not-saved", error = e),
+        }
+    }
 }
 
 impl std::fmt::Display for VaultError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            VaultError::KeyMissing => write!(
-                f,
-                "Trek's saved passwords can't be opened: their key is no longer in the system's keychain."
-            ),
-            VaultError::KeyLocked => write!(
-                f,
-                "The system's keychain holds the key to Trek's saved passwords for another copy of Trek. Allow access to use them here."
-            ),
-            VaultError::Unreadable => write!(
-                f,
-                "Trek's saved passwords can't be opened: the file was changed or cut short."
-            ),
-            VaultError::Io(e) => write!(f, "Trek's saved passwords can't be saved: {e}"),
-        }
+        f.write_str(self.said().as_str())
     }
 }
 
@@ -246,6 +245,12 @@ impl Vault {
 
     fn backup(&self) -> PathBuf {
         self.path.with_extension("vault.bak")
+    }
+
+    /// Whether opening the list now would have the desktop ask for the keyring's password first
+    /// (Linux). Not for the main thread.
+    pub fn is_shut(&self) -> bool {
+        self.path.exists() && trek_core::keychain::would_ask(&self.key_account)
     }
 
     /// The key, if one is saved.
@@ -273,10 +278,10 @@ impl Vault {
             return Err(VaultError::KeyMissing);
         }
         let mut k = Zeroizing::new(vec![0u8; 32]);
-        getrandom::fill(&mut k).map_err(|e| VaultError::Io(e.to_string()))?;
+        getrandom::fill(&mut k).map_err(|e| VaultError::Io(e.to_string().into()))?;
         let text = Zeroizing::new(b64(&k));
         trek_core::keychain::write(&self.key_account, &text).map_err(|e| {
-            VaultError::Io(format!("the system's keychain didn't take the key ({e})"))
+            VaultError::Io(said!("passwords-error-keychain", error = e.to_string()))
         })?;
         Ok(k)
     }
@@ -302,7 +307,7 @@ impl Vault {
         let main = match std::fs::read(&self.path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Plain::default()),
-            Err(e) => return Err(VaultError::Io(e.to_string())),
+            Err(e) => return Err(VaultError::Io(e.to_string().into())),
         };
         let key = self.key()?.ok_or(VaultError::KeyMissing)?;
         match Self::open(&main, &key) {
@@ -320,10 +325,11 @@ impl Vault {
     }
 
     fn seal(plain: &Plain, key: &[u8]) -> Result<Vec<u8>, VaultError> {
-        let mut buf =
-            Zeroizing::new(serde_json::to_vec(plain).map_err(|e| VaultError::Io(e.to_string()))?);
+        let mut buf = Zeroizing::new(
+            serde_json::to_vec(plain).map_err(|e| VaultError::Io(e.to_string().into()))?,
+        );
         let mut nonce = [0u8; NONCE_LEN];
-        getrandom::fill(&mut nonce).map_err(|e| VaultError::Io(e.to_string()))?;
+        getrandom::fill(&mut nonce).map_err(|e| VaultError::Io(e.to_string().into()))?;
         let key = LessSafeKey::new(
             UnboundKey::new(&AES_256_GCM, key).map_err(|_| VaultError::Unreadable)?,
         );
@@ -332,13 +338,13 @@ impl Vault {
             Aad::from(AAD),
             &mut *buf,
         )
-        .map_err(|_| VaultError::Io("couldn't seal the list".into()))?;
+        .map_err(|_| VaultError::Io(said!("passwords-error-not-sealed")))?;
         serde_json::to_vec(&Sealed {
             version: 1,
             nonce: b64(&nonce),
             sealed: b64(&buf),
         })
-        .map_err(|e| VaultError::Io(e.to_string()))
+        .map_err(|e| VaultError::Io(e.to_string().into()))
     }
 
     /// Seal `plain` and put it in the list's place: a file of the user's alone, synced, then
@@ -349,7 +355,7 @@ impl Vault {
         write_atomically(&self.path, &self.backup(), &bytes, |b| {
             Self::open(b, &key).is_ok()
         })
-        .map_err(VaultError::Io)
+        .map_err(|e| VaultError::Io(e.into()))
     }
 
     fn update<T>(&self, change: impl FnOnce(&mut Vec<Login>) -> T) -> Result<T, VaultError> {
@@ -424,8 +430,8 @@ impl Vault {
         password: &str,
         now: u64,
     ) -> Result<Saved, VaultError> {
-        let origin =
-            text::web_origin(origin).ok_or_else(|| VaultError::Io("not a web page".into()))?;
+        let origin = text::web_origin(origin)
+            .ok_or_else(|| VaultError::Io(said!("passwords-error-not-a-page")))?;
         self.update(|all| {
             if let Some(l) = all
                 .iter_mut()
@@ -482,7 +488,7 @@ impl Vault {
         now: u64,
     ) -> Result<bool, VaultError> {
         let origin = text::web_origin(origin)
-            .ok_or_else(|| VaultError::Io("that isn't a web address".into()))?;
+            .ok_or_else(|| VaultError::Io(said!("passwords-error-not-an-address")))?;
         let username = text::one_line(username);
         let username = username.as_str();
         self.update(|all| {

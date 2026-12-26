@@ -73,6 +73,8 @@ pub enum Problem {
     NoDataFolder,
     /// Whisper failed on the recording: why, in its words.
     Transcribe(String),
+    /// There was speech, and Whisper made no words of it, however it was asked.
+    Unmade,
     /// This processor can't run the on-device engine (it needs AVX2), and there's no other.
     CantRun,
     /// The speech model isn't here, and nobody has said yes to downloading it (`crate::agree`).
@@ -164,6 +166,7 @@ impl Problem {
             Problem::ModelUnusable => "Trek couldn't load its speech model, so it was deleted. Try again to download it afresh.".into(),
             Problem::NoDataFolder => "Dictation has nowhere to keep its speech model.".into(),
             Problem::Transcribe(why) => format!("Dictation couldn't turn the recording into text ({why})."),
+            Problem::Unmade => "Trek heard you but couldn't make out the words. Try again.".into(),
             Problem::CantRun => match WINDOWS.dictate_fallback {
                 Some(fallback) => format!("This PC's processor can't run Trek's dictation, which needs AVX2. {fallback} with Windows' voice typing instead."),
                 None => "This PC's processor can't run Trek's dictation, which needs AVX2.".into(),
@@ -192,6 +195,7 @@ impl Problem {
             | Problem::ModelUnusable
             | Problem::NoDataFolder
             | Problem::Transcribe(_)
+            | Problem::Unmade
             | Problem::NotAgreed => self.sentence(),
             // Only Windows' recognizer has the rest.
             Problem::NoAnswer
@@ -261,6 +265,7 @@ mod tests {
             Problem::ModelUnusable,
             Problem::NoDataFolder,
             Problem::Transcribe("failed to encode".into()),
+            Problem::Unmade,
             Problem::CantRun,
             Problem::NotAgreed,
             Problem::NoSoundServer,

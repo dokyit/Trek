@@ -1101,13 +1101,17 @@ fn imported_threads_rewind_and_fork_their_agents_session() {
         );
         assert_eq!(said(&trek, cx, &id), ["one"]);
         // "two" is back in the composer, which warms a session up for it: in tests that's never
-        // the real Claude Code, and the thread says so.
+        // the real Claude Code. Nothing was sent yet, so the thread doesn't say it failed.
         assert!(trek.composer_text(cx).ends_with("two"));
         trek.wait(cx, "the warm-up to end", |ws| {
             ws.live[&id].commands.is_none()
         })
         .await;
-        assert!(trek.items(cx, &id).iter().any(|i| matches!(i, Item::Error { text } if text == "Claude Code isn't started in tests.")), "{:?}", trek.items(cx, &id));
+        let items = trek.items(cx, &id);
+        assert!(
+            !items.iter().any(|i| matches!(i, Item::Error { .. })),
+            "{items:?}"
+        );
     });
 }
 

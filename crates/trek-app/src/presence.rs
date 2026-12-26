@@ -68,28 +68,17 @@ fn system(reason: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
-fn system(_reason: &str) -> Result<(), String> {
-    // polkit asks for the password through the desktop's own agent, for this process.
-    let pkcheck = trek_core::detect::which("pkcheck").ok_or(
-        "This computer has no polkit to check it's you, so purchases can't be approved here.",
-    )?;
-    let status = trek_core::procs::command(pkcheck)
-        .args([
-            "--action-id",
-            "org.freedesktop.policykit.exec",
-            "--process",
-            &std::process::id().to_string(),
-            "--allow-user-interaction",
-        ])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| format!("polkit couldn't run: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("polkit didn't confirm it's you.".into())
-    }
+// polkit asks for the password through the desktop's own agent (`trek_passkeys::polkit`).
+#[cfg(target_os = "linux")]
+fn system(reason: &str) -> Result<(), String> {
+    let auth = trek_passkeys::platform().ok_or("This computer can't check it's you.")?;
+    auth.verify(reason).map_err(|e| match e {
+        trek_passkeys::KeyError::Cancelled => "Your desktop didn't confirm it's you.".into(),
+        trek_passkeys::KeyError::Failed(why) => format!("Trek can't confirm it's you: {why}"),
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn system(_: &str) -> Result<(), String> {
+    Err("Trek can't confirm it's you on this computer.".into())
 }

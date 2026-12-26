@@ -17,25 +17,9 @@ use trek_core::bots::{Bot, muse_link::State, reply};
 /// kept from clipboard history too.
 fn copy_key(key: String, cx: &mut App) {
     #[cfg(target_os = "macos")]
-    {
-        let _ = cx;
-        crate::settings_view::passwords::copy_concealed(&key);
-    }
+    crate::settings_view::passwords::copy_concealed(&key, cx);
     #[cfg(not(target_os = "macos"))]
-    {
-        cx.write_to_clipboard(ClipboardItem::new_string(key.clone()));
-        cx.spawn(async move |cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(60))
-                .await;
-            let read = cx.update(|cx| cx.read_from_clipboard_async());
-            let now = read.await.ok().flatten().and_then(|c| c.text());
-            if now.as_deref() == Some(key.as_str()) {
-                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(String::new())));
-            }
-        })
-        .detach();
-    }
+    crate::settings_view::copy_for_a_minute(&key, cx);
 }
 
 /// Over a message Muse sent, where the user's have nothing.

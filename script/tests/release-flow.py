@@ -44,7 +44,8 @@ class Fake(flow.Repo):
         self.tags = {'refs/heads/main': MAIN, 'refs/tags/v0.4.75': OLD, 'refs/tags/v0.4.76-beta.1': B}
         self.bumps = {B: S}                 # a commit that is another with only the version changed
         self.feeds = {'beta': {'version': '0.4.76-beta.1', 'pub_date': '2026-12-03T03:00:00Z',
-                               'platforms': {'darwin-aarch64': {}, 'darwin-x86_64': {}, 'windows-x86_64': {}}}}
+                               'platforms': {'darwin-aarch64': {}, 'darwin-x86_64': {}, 'windows-x86_64': {},
+                                             'linux-x86_64': {}, 'linux-aarch64': {}}}}
         self.ci = {S, MAIN}
         self.live = {S: 77}
         self.statuses = {B: ('success', 'check passed')}
@@ -224,6 +225,21 @@ class Gate(unittest.TestCase):
             self.assertEqual(failed(found), [name])
             self.assertFalse(found['ready'])
             self.assertEqual(flow.show(found)[-1], f'0.4.76-beta.1 is not ready for stable. Missing: {name}')
+
+    def test_a_beta_without_one_of_its_platforms_is_held_back(self):
+        for gone in (['linux-x86_64'], ['linux-aarch64'], ['linux-x86_64', 'linux-aarch64'], ['darwin-aarch64']):
+            repo = Fake()
+            for platform in gone:
+                del repo.feeds['beta']['platforms'][platform]
+            found = self.gate(repo)
+            self.assertEqual(failed(found), ['published'])
+            said = '\n'.join(flow.show(found))
+            for platform in gone:
+                self.assertIn(platform, said)
+        # Intel's Mac build comes after the others and holds nothing back.
+        repo = Fake()
+        del repo.feeds['beta']['platforms']['darwin-x86_64']
+        self.assertTrue(self.gate(repo)['ready'])
 
     def test_live_on_the_tag_counts(self):
         repo = Fake()
@@ -417,11 +433,15 @@ class CiPassed(unittest.TestCase):
         finally:
             flow.ci_gate.judge = real
 
-    def test_macos_and_windows_passed(self):
+    def test_every_platform_passed(self):
         self.assertTrue(self.judged((True, True)))
 
-    def test_linux_alone_failing_still_counts(self):
-        self.assertTrue(self.judged((True, False)))
+    def test_linux_alone_failing_does_not_count(self):
+        self.assertFalse(self.judged((True, False)))
+
+    def test_nothing_but_a_plain_yes_counts(self):
+        for verdict in ((True, None), (None, True), ('yes', 'yes'), (True, 'no')):
+            self.assertFalse(self.judged(verdict), verdict)
 
     def test_macos_or_windows_failing_does_not(self):
         self.assertFalse(self.judged((False, True)))
@@ -432,14 +452,14 @@ class CiPassed(unittest.TestCase):
         head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
 
         class Api:
-            def __init__(self, conclusion):
-                self.conclusion = conclusion
+            def __init__(self, macos, linux):
+                self.conclusion, self.linux = macos, linux
 
             def runs(self, sha, event=None):
                 return [] if event else [{'id': 1, 'event': 'push', 'head_sha': sha, 'conclusion': self.conclusion}]
 
             def jobs(self, run_id):
-                return [{'name': 'Test (macOS)', 'conclusion': self.conclusion}, {'name': 'Test (Linux)', 'conclusion': 'success'}]
+                return [{'name': 'Test (macOS)', 'conclusion': self.conclusion}, {'name': 'Test (Linux)', 'conclusion': self.linux}]
 
             def pulls(self, commit):
                 return []
@@ -447,8 +467,10 @@ class CiPassed(unittest.TestCase):
             def record(self, run_id):
                 return None
 
-        for conclusion, said in (('success', 'yes yes'), ('failure', 'no yes')):
-            api = Api(conclusion)
+        for macos, linux, said in (('success', 'success', 'yes yes'), ('failure', 'success', 'no yes'),
+                                   ('success', 'failure', 'yes no'), ('success', 'cancelled', 'yes no'),
+                                   ('success', 'skipped', 'yes no'), ('failure', 'failure', 'no no')):
+            api = Api(macos, linux)
             repo = flow.Repo.__new__(flow.Repo)
             repo.ci, repo.cwd, repo.have = api, ROOT, lambda commit: None
             real, out, cwd = flow.ci_gate.Gh, io.StringIO(), os.getcwd()
@@ -461,7 +483,25 @@ class CiPassed(unittest.TestCase):
                 flow.ci_gate.Gh = real
                 os.chdir(cwd)
             self.assertEqual(out.getvalue().strip(), said)
-            self.assertEqual(repo.ci_passed(head), said.startswith('yes'))
+            self.assertEqual(repo.ci_passed(head), said == 'yes yes')
+
+
+class LivePassed(unittest.TestCase):
+    """The real Repo.live_passed: a Live run counts when the checks passed on all three systems."""
+
+    def passed(self, **ends):
+        repo = flow.Repo.__new__(flow.Repo)
+        repo.slug = 'dokyit/Trek'
+        jobs = {'macOS': 'success', 'Windows': 'success', 'Linux': 'success', **ends}
+        repo.api = lambda path: {'workflow_runs': [{'id': 7}]} if '/workflows/' in path else {
+            'jobs': [{'name': f'Live ({system})', 'conclusion': end} for system, end in jobs.items() if end != 'absent']}
+        return repo.live_passed([S])
+
+    def test_each_system_has_to_have_passed(self):
+        self.assertEqual(self.passed(), 7)
+        for system in ('macOS', 'Windows', 'Linux'):
+            for end in ('failure', 'cancelled', 'skipped', None, 'absent'):
+                self.assertIsNone(self.passed(**{system: end}), (system, end))
 
 
 class Promote(unittest.TestCase):

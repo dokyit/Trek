@@ -38,6 +38,7 @@ pub mod media;
 pub mod media_tools;
 pub mod node;
 pub mod notes;
+pub mod open_files;
 pub mod open_in;
 pub mod orchestrate;
 pub mod paper;

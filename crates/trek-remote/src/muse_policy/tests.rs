@@ -77,6 +77,7 @@ fn message() -> SendRequest {
         images: vec![],
         consult: None,
         files: vec![],
+        shows_steers: false,
     }
 }
 

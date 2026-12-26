@@ -2367,6 +2367,75 @@ fn chosen_model(trek: &Trek, cx: &mut gpui_kit::TestAppContext) -> Option<String
     trek.read(cx, |ws, _| ws.prefs().model)
 }
 
+/// With "Last selected", what's picked in the composer is what new threads start with: from a
+/// thread too, and in a draft in no project after one whose project has its own. A change of
+/// access alone, or a pick with it off, leaves the default as it was.
+#[test]
+fn new_threads_start_with_the_last_selected() {
+    use trek_core::{Effort, HandHolding};
+    run(async |cx| {
+        let trek = open(cx);
+        let defaults = |cx: &gpui_kit::TestAppContext| {
+            trek.read(cx, |ws, _| {
+                let g = &ws.settings.general;
+                (g.default_model.clone(), g.default_effort)
+            })
+        };
+        let before = defaults(cx);
+        open_model_list(&trek, cx);
+        trek.click(cx, "m-direct:mock-mock-swift");
+        assert_eq!(defaults(cx), before, "a fixed default stays");
+
+        trek.update(cx, |ws, cx| {
+            ws.settings.general.last_selected = true;
+            ws.save_settings(cx);
+        });
+        let id = trek.quiet_thread(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+        open_model_list(&trek, cx);
+        trek.click(cx, "m-direct:mock-mock-deep");
+        trek.render(cx);
+        trek.click(cx, "model-pill");
+        trek.render(cx);
+        trek.click(cx, "mm-effort");
+        trek.render(cx);
+        trek.click(cx, "eff-low");
+        let picked = (Some("mock-deep".to_string()), Effort::Low);
+        assert_eq!(defaults(cx), picked);
+        assert_eq!(
+            trek_core::settings::Settings::load().general.default_model,
+            picked.0,
+            "saved for the next launch"
+        );
+
+        let project = trek.project.clone();
+        trek.update(cx, |ws, cx| {
+            ws.update_project_prefs(
+                &project,
+                |p| {
+                    p.model = Some("mock-swift".into());
+                    p.effort = Some(Effort::High);
+                },
+                cx,
+            );
+            ws.navigate(
+                Route::Draft {
+                    project: Some(project.clone()),
+                },
+                cx,
+            );
+        });
+        assert_eq!(chosen_model(&trek, cx).as_deref(), Some("mock-swift"));
+        trek.update(cx, |ws, cx| {
+            ws.set_hand_holding(None, HandHolding::Auto, cx).unwrap();
+        });
+        assert_eq!(defaults(cx), picked, "the project's own isn't a pick");
+        trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project: None }, cx));
+        let prefs = trek.read(cx, |ws, _| ws.prefs());
+        assert_eq!((prefs.model, prefs.effort), picked);
+    });
+}
+
 /// The model menu works without the mouse once its Model panel is up: typing narrows the list,
 /// ↑ ↓ move through it, ↩ chooses and ⎋ closes.
 #[test]

@@ -105,7 +105,7 @@ Trek runs it in the main window's Browser. The tools and their arguments are in
 `crates/trek-ipc/src/browser.rs` (`browser_open`, `browser_tabs`, `browser_switch`, `browser_close`,
 `browser_back`/`forward`/`reload`, `browser_snapshot`, `browser_click`, `browser_type`,
 `browser_press`, `browser_select`, `browser_hover`, `browser_scroll`, `browser_wait`,
-`browser_screenshot`, `browser_text`, `browser_eval`, and on a Mac `browser_fill_secret`). A screenshot comes back from Trek as a PNG file,
+`browser_screenshot`, `browser_text`, `browser_eval`, and on a Mac and Linux `browser_fill_secret`). A screenshot comes back from Trek as a PNG file,
 which trek-mcp reads into an image block and removes. Approvals (passwords, forms sent to another
 site, downloads, `browser_eval`) are Trek's, on the thread's approval card, by its access level.
 

@@ -8,7 +8,7 @@
 //! as it always has. So do moves with nothing to carry (a thread nothing has been said in), and
 //! those from elsewhere (the phone's own picker, a thread on another machine).
 
-use super::{Prefs, Scope, Workspace};
+use super::{Prefs, Scope, Workspace, WorkspaceEvent};
 use gpui_kit::Context;
 use std::collections::BTreeMap;
 use trek_core::handover::{self, Changed, Checkout, Facts, Handover};
@@ -66,6 +66,16 @@ impl Workspace {
     pub fn choose_prefs_in(&mut self, scope: &Scope, prefs: Prefs, cx: &mut Context<Self>) {
         // What waits is kept across a restart with the unsent messages (`unsent`).
         self.unsent_changed();
+        let mut prefs = prefs;
+        // One the thread can't move to is refused now, not once the next message goes.
+        if let Some(id) = self.thread_id_in(scope).map(str::to_string)
+            && let Some(message) = self.held_from(&id, &prefs.agent)
+        {
+            let now = self.chosen_prefs_in(scope);
+            (prefs.agent, prefs.model) = (now.agent, now.model);
+            (prefs.account, prefs.effort) = (now.account, now.effort);
+            cx.emit(WorkspaceEvent::Failure { message });
+        }
         let prefs = Prefs {
             account: self.account_on(&prefs.agent, prefs.account.clone()),
             ..prefs
@@ -114,6 +124,93 @@ impl Workspace {
             self.set_prefs_in(scope, thread_settings, cx);
         }
         cx.notify();
+    }
+
+    /// The user picks `prefs` for `scope`: as `choose_prefs_in`, and what it changes is what new
+    /// threads start with when their default is "Last selected". A thread on another machine
+    /// doesn't count: its agent may not be on this computer.
+    pub fn pick_prefs_in(&mut self, scope: &Scope, prefs: Prefs, cx: &mut Context<Self>) {
+        let before = self.chosen_prefs_in(scope);
+        self.choose_prefs_in(scope, prefs, cx);
+        if self.machine_in(scope).is_none() {
+            // What it became: one that was refused is no pick.
+            let after = self.chosen_prefs_in(scope);
+            self.note_picked(&before, &after, cx);
+        }
+    }
+
+    /// `pick_prefs_in` from a view where a pick applies at once, whatever switch waits (the
+    /// editor's composer, a phone that has no bar for one).
+    pub fn pick_prefs_now_in(&mut self, scope: &Scope, prefs: Prefs, cx: &mut Context<Self>) {
+        let before = self.prefs_in(scope);
+        self.set_prefs_in(scope, prefs, cx);
+        if self.machine_in(scope).is_none() {
+            let after = self.prefs_in(scope);
+            self.note_picked(&before, &after, cx);
+        }
+    }
+
+    /// By the user's hand, `before` became `after`: with "Last selected" on, what changed is what
+    /// new threads start with. Only that: a thread's other choices may be its project's own. What
+    /// belongs together stays so: a model brings its agent, and an account counts only while its
+    /// agent is the one new threads start on.
+    pub(crate) fn note_picked(&mut self, before: &Prefs, after: &Prefs, cx: &mut Context<Self>) {
+        // What Muse changes isn't the user's pick.
+        if !self.settings.general.last_selected || self.muse_asks {
+            return;
+        }
+        let account = |p: &Prefs| self.account_on(&p.agent, p.account.clone());
+        let (was, now) = (account(before), account(after));
+        let agent = after.agent.key();
+        let g = &mut self.settings.general;
+        let saved = (
+            g.default_agent.clone(),
+            g.default_model.clone(),
+            g.default_effort,
+            g.default_account.clone(),
+        );
+        if (&before.agent, &before.model) != (&after.agent, &after.model) {
+            if g.default_agent != agent {
+                g.default_agent = agent.clone();
+                g.default_account = now.clone();
+            }
+            g.default_model = after.model.clone();
+        }
+        if (before.agent != after.agent || was != now) && g.default_agent == agent {
+            g.default_account = now;
+        }
+        if before.effort != after.effort {
+            g.default_effort = after.effort;
+        }
+        let g = &self.settings.general;
+        if saved
+            != (
+                g.default_agent.clone(),
+                g.default_model.clone(),
+                g.default_effort,
+                g.default_account.clone(),
+            )
+        {
+            self.save_settings(cx);
+        }
+    }
+
+    /// A draft in no project starts from what was last selected, not from what the last draft
+    /// took from its project. One set to start on another machine keeps what it has.
+    pub(super) fn apply_last_selected(&mut self) {
+        let g = &self.settings.general;
+        let agent = AgentId::from_key(&g.default_agent);
+        if !g.last_selected
+            || self.draft_machine(None).is_some()
+            || !self.ready_agents().contains(&agent)
+        {
+            return;
+        }
+        self.draft_prefs.agent = agent;
+        self.draft_prefs.model = g.default_model.clone();
+        self.draft_prefs.effort = g.default_effort;
+        self.draft_prefs.account =
+            self.account_to_start_on(&self.draft_prefs.agent, g.default_account.clone());
     }
 
     /// "Stay on": the pick goes, and nothing has changed.

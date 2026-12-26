@@ -1038,16 +1038,19 @@ fn steered_follow_ups_join_the_running_turn() {
         })
         .await;
         trek.send(cx, "use tabs");
-        // Sent at once, mid-turn.
-        assert!(
-            trek.items(cx, &id)
-                .iter()
-                .any(|i| matches!(i, Item::User { text, .. } if text == "use tabs"))
-        );
+        // Sent at once, mid-turn: with the agent, not in line for the turn's end.
+        assert_eq!(trek.read(cx, |ws, _| ws.steers(&id))[0].text, "use tabs");
+        assert_eq!(trek.read(cx, |ws, _| ws.queued(&id)), 0);
         assert_eq!(trek.run_state(cx, &id), RunState::Working);
         trek.wait_done(cx, &id, RunState::Idle).await;
         assert!(trek.answers(cx, &id).contains("Noted — use tabs"));
-        assert_eq!(turn_ends(&trek.items(cx, &id)), 1);
+        let items = trek.items(cx, &id);
+        assert!(
+            items
+                .iter()
+                .any(|i| matches!(i, Item::User { text, .. } if text == "use tabs"))
+        );
+        assert_eq!(turn_ends(&items), 1);
     });
 }
 

@@ -265,11 +265,7 @@ impl Workspace {
         let Some(live) = self.live.get(id) else {
             return false;
         };
-        let from = live
-            .items
-            .iter()
-            .rposition(|i| matches!(i, Item::User { .. }))
-            .unwrap_or(0);
+        let from = trek_core::rewind::answer_start(&live.items, |i| matches!(i, Item::User { .. }));
         let turn = &live.items[from..];
         let folder = Path::new(&v.skill)
             .strip_prefix(project)

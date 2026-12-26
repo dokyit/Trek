@@ -77,7 +77,7 @@ fn called(what: &str, account: &str) {
 pub const SERVICE: &str = "dev.trek.Trek";
 
 /// The account for the key the Browser's saved passwords are sealed under (`trek_passkeys::vault`).
-/// Here rather than there so a reset can name it on every platform: the vault is the Mac's alone,
+/// Here rather than there so a reset can name it on every platform: Windows has no vault yet,
 /// and removing an account nothing wrote does nothing.
 pub const BROWSER_PASSWORDS_KEY: &str = "browser passwords key";
 
@@ -178,7 +178,7 @@ pub trait Store {
     /// store that can't list (or couldn't), where a secret is only ever its own account.
     fn accounts(&self) -> Option<BTreeSet<String>>;
     fn read(&self, account: &str, access: Access) -> Read;
-    /// Save a new item, owned by this app.
+    /// Save a new item, owned by this app. A store that can't list replaces one that's there.
     fn add(&self, account: &str, value: &str) -> anyhow::Result<()>;
     /// Delete an item; fails for one this app may not delete (another build's).
     fn delete(&self, account: &str) -> anyhow::Result<()>;
@@ -233,19 +233,44 @@ pub fn read_in(store: &dyn Store, account: &str, access: Access) -> Lookup {
     Lookup::Locked
 }
 
-/// Save `value` as `account`: every slot this app may delete goes (one it may not gets `value`
-/// as its data, so it can't hold on to an old key should it ever be allowed), then the value is
-/// saved, new, in the first free slot (the account's own name unless a locked item holds it).
+/// Save `value` as `account`. What was saved before stays until the new value is in: a slot that
+/// reads quietly has its data replaced in one step, else the value is added in the first free
+/// slot (the account's own name unless a locked item holds it). So a save that fails (no file
+/// can be opened just then, say) loses nothing. Only then do the other slots go (one this app
+/// may not delete gets `value` as its data, so it can't hold on to an old key should it ever be
+/// allowed).
 pub fn write_in(store: &dyn Store, account: &str, value: &str) -> anyhow::Result<()> {
-    let target = clear_slots(store, account, value)
-        .into_iter()
-        .next()
-        .ok_or_else(|| {
+    let Some(present) = store.accounts() else {
+        // Nothing to step around: `add` replaces the account's own item in place.
+        return store.add(account, value);
+    };
+    let (taken, free): (Vec<String>, Vec<String>) = (0..SLOTS)
+        .map(|n| slot_account(account, n))
+        .partition(|a| present.contains(a));
+    let reads =
+        |a: &&String| matches!(store.read(a, Access::Quiet), Read::Value(v) if !v.is_empty());
+    let target = if let Some(own) = taken.iter().find(reads) {
+        store.overwrite(own, value)?;
+        own.clone()
+    } else if let Some(free) = free.into_iter().next() {
+        store.add(&free, value)?;
+        free
+    } else {
+        // Every slot is taken and none reads: nothing here is Trek's to lose.
+        let freed = clear_slots(store, account, value).into_iter().next();
+        let target = freed.ok_or_else(|| {
             anyhow::anyhow!(
                 "{SLOTS} locked items named {account} are in the way: remove them in Keychain Access"
             )
         })?;
-    store.add(&target, value)
+        return store.add(&target, value);
+    };
+    for other in taken.iter().filter(|a| **a != target) {
+        if store.delete(other).is_err() {
+            let _ = store.overwrite(other, value);
+        }
+    }
+    Ok(())
 }
 
 /// Delete `account`'s slots that can be deleted, emptying those that can't. A locked one stays
@@ -965,6 +990,46 @@ pub fn read(account: &str) -> Lookup {
     })
 }
 
+/// Whether this computer has somewhere to keep a secret now: a Linux session without a keyring has
+/// nowhere. Finds out by a read, which puts up no question; not for the main thread.
+pub fn has_place() -> bool {
+    #[cfg(target_os = "linux")]
+    if !crate::paths::isolated() {
+        return platform::answers();
+    }
+    true
+}
+
+/// Whether reading `account` now would have the desktop ask for the keyring's password (Linux, whose
+/// keyring is one for every program and may be locked). Not for the main thread.
+pub fn would_ask(_account: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    if !crate::paths::isolated() {
+        return platform::shut(_account);
+    }
+    false
+}
+
+/// Whether the keyring new secrets go to is locked (Linux), so that writing one, or reading one,
+/// would have the desktop ask for its password. Not for the main thread.
+pub fn is_shut() -> bool {
+    #[cfg(target_os = "linux")]
+    if !crate::paths::isolated() {
+        return platform::all_shut();
+    }
+    false
+}
+
+/// Whether saving `account` now would have the desktop ask for the keyring's password (Linux): what
+/// Trek saves by itself, with nobody waiting for it, is left for later then. Not for the main thread.
+pub fn save_would_ask(account: &str) -> bool {
+    #[cfg(test)]
+    if memory::shut(account) {
+        return true;
+    }
+    is_shut() || would_ask(account)
+}
+
 /// Whether [`read`] truly asks the owner nothing, also when the store is locked. Linux's keyrings
 /// may put up their own question for a locked one.
 pub fn reads_quietly() -> bool {
@@ -1096,6 +1161,54 @@ mod memory {
     }
 
     static ITEMS: Mutex<Option<BTreeMap<String, Item>>> = Mutex::new(None);
+    /// Accounts nothing can be saved as just now (`refuse_saves`).
+    #[cfg(test)]
+    pub(super) static REFUSED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+    /// What was asked of an account a test follows (`follow_keyring`).
+    #[cfg(test)]
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+    pub(crate) struct Followed {
+        /// It's in a locked keyring.
+        pub shut: bool,
+        /// How often the desktop would have put up its window.
+        pub windows: usize,
+        pub saves: usize,
+    }
+
+    #[cfg(test)]
+    pub(super) static FOLLOWED: Mutex<BTreeMap<String, Followed>> = Mutex::new(BTreeMap::new());
+
+    #[cfg(test)]
+    pub(super) fn shut(account: &str) -> bool {
+        let followed = FOLLOWED.lock().unwrap_or_else(PoisonError::into_inner);
+        followed.get(account).is_some_and(|f| f.shut)
+    }
+
+    /// Whether a locked keyring keeps `_account` from being read or saved (`save`), counting it.
+    fn stopped(_account: &str, _save: bool) -> bool {
+        #[cfg(test)]
+        if let Some(f) = FOLLOWED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(_account)
+        {
+            f.windows += usize::from(f.shut);
+            f.saves += usize::from(_save);
+            return f.shut;
+        }
+        false
+    }
+
+    fn refused(_account: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(!stopped(_account, true), "the keyring is locked");
+        #[cfg(test)]
+        anyhow::ensure!(
+            !(REFUSED.lock().unwrap_or_else(PoisonError::into_inner)).contains(_account),
+            "Too many open files"
+        );
+        Ok(())
+    }
     /// What stands for the older store (`SHARED_SERVICE`).
     static SHARED: Mutex<Option<BTreeMap<String, Item>>> = Mutex::new(None);
 
@@ -1151,6 +1264,9 @@ mod memory {
         }
 
         fn read(&self, account: &str, access: Access) -> Read {
+            if stopped(account, false) {
+                return Read::Locked;
+            }
             match self.items().iter().flatten().find(|(k, _)| *k == account) {
                 None => Read::Missing,
                 Some((_, Item::Ours(v))) => Read::Value(v.clone()),
@@ -1163,6 +1279,7 @@ mod memory {
         fn add(&self, account: &str, value: &str) -> anyhow::Result<()> {
             // The older store takes nothing new.
             anyhow::ensure!(!self.shared, "{account} goes in Trek's own store");
+            refused(account)?;
             let mut items = self.items();
             let items = items.get_or_insert_default();
             // As SecItemAdd does.
@@ -1185,6 +1302,7 @@ mod memory {
 
         fn overwrite(&self, account: &str, value: &str) -> anyhow::Result<()> {
             anyhow::ensure!(!self.shared, "{account} goes in Trek's own store");
+            refused(account)?;
             let mut items = self.items();
             match items.get_or_insert_default().get_mut(account) {
                 Some(Item::Ours(v) | Item::Theirs(v)) => *v = value.to_string(),
@@ -1242,6 +1360,30 @@ pub(crate) fn in_older_store(account: &str) -> bool {
     memory::Memory::SHARED
         .accounts()
         .is_some_and(|a| a.contains(account))
+}
+
+/// In a test, whether saving `account` fails from now on, as it does while Trek can open no file.
+#[cfg(test)]
+pub(crate) fn refuse_saves(account: &str, refuse: bool) {
+    let mut refused = (memory::REFUSED.lock()).unwrap_or_else(PoisonError::into_inner);
+    match refuse {
+        true => refused.insert(account.to_string()),
+        false => refused.remove(account),
+    };
+}
+
+/// In a test, put `account` in a keyring that is locked (`shut`) or open, and say what was asked of it
+/// since the last call.
+#[cfg(test)]
+pub(crate) fn follow_keyring(account: &str, shut: bool) -> memory::Followed {
+    let mut followed = (memory::FOLLOWED.lock()).unwrap_or_else(PoisonError::into_inner);
+    let now = memory::Followed {
+        shut,
+        ..Default::default()
+    };
+    followed
+        .insert(account.to_string(), now)
+        .unwrap_or_default()
 }
 
 /// In an isolated process, let Trek read `account` from now on, without telling it: what allowing
@@ -1539,6 +1681,40 @@ mod platform {
     #[cfg(target_os = "linux")]
     const NO_KEYRING: &str = "No keyring answered: Trek keeps keys in your desktop's keyring (GNOME Keyring or KWallet, through the Secret Service), and none is running in this session. Start one, or export the key in the shell Trek starts from";
 
+    /// Whether a keyring answers, for a name nothing is kept under.
+    #[cfg(target_os = "linux")]
+    pub(super) fn answers() -> bool {
+        let nothing = keyring::Entry::new(super::SERVICE, "is-there-a-keyring");
+        !matches!(
+            nothing.and_then(|e| e.get_password()),
+            Err(keyring::Error::PlatformFailure(_))
+        )
+    }
+
+    /// Whether the default collection, where `keyring` puts what it writes, is locked. Opens nothing.
+    #[cfg(target_os = "linux")]
+    pub(super) fn all_shut() -> bool {
+        use dbus_secret_service::{EncryptionType, SecretService};
+        SecretService::connect(EncryptionType::Plain).is_ok_and(|keyring| {
+            let default = keyring.get_default_collection();
+            default.is_ok_and(|c| c.is_locked().unwrap_or(false))
+        })
+    }
+
+    /// Whether the keyring holds `account` locked. Looks without opening anything, by what `keyring`
+    /// files an item under.
+    #[cfg(target_os = "linux")]
+    pub(super) fn shut(account: &str) -> bool {
+        use dbus_secret_service::{EncryptionType, SecretService};
+        let its =
+            std::collections::HashMap::from([("service", super::SERVICE), ("username", account)]);
+        SecretService::connect(EncryptionType::Plain).is_ok_and(|keyring| {
+            keyring
+                .search_items(its)
+                .is_ok_and(|found| found.unlocked.is_empty() && !found.locked.is_empty())
+        })
+    }
+
     /// The store of one service (`SERVICE`).
     pub(super) struct Platform(pub &'static str);
 
@@ -1586,14 +1762,15 @@ mod platform {
 /// What a Security.framework status means for a read. errSecItemNotFound: nothing saved.
 /// errSecAuthFailed (a quiet read of an item another build saved), errSecInteractionNotAllowed
 /// (the same, or the keychain itself locked) and errSecUserCanceled (Deny at the prompt): saved
-/// but not readable now. Anything else is treated as nothing to read.
+/// but not readable now. So is anything else: only errSecItemNotFound says there's nothing (a read that
+/// failed for want of a file must not pass for a sign-out).
 pub fn classify(status: i32) -> Read {
     match status {
         -25300 => Read::Missing,
         -25293 | -25308 | -128 => Read::Locked,
         other => {
             tracing::warn!("keychain read failed with status {other}");
-            Read::Missing
+            Read::Locked
         }
     }
 }
@@ -1842,6 +2019,51 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A save that fails leaves what was saved, whatever the store: it was deleted first once, and
+    /// a sign-in renewed while no file could be opened was gone for good.
+    #[test]
+    fn a_save_that_fails_keeps_what_was_saved() {
+        /// Saves nothing, and deletes as ever.
+        struct Full(Fake);
+        impl Store for Full {
+            fn accounts(&self) -> Option<BTreeSet<String>> {
+                self.0.accounts()
+            }
+            fn read(&self, a: &str, how: Access) -> Read {
+                self.0.read(a, how)
+            }
+            fn add(&self, _: &str, _: &str) -> anyhow::Result<()> {
+                anyhow::bail!("Too many open files")
+            }
+            fn delete(&self, a: &str) -> anyhow::Result<()> {
+                self.0.delete(a)
+            }
+            fn overwrite(&self, a: &str, v: &str) -> anyhow::Result<()> {
+                self.add(a, v)
+            }
+        }
+        for cannot_list in [false, true] {
+            let fake = Fake {
+                cannot_list,
+                ..Fake::default()
+            };
+            let kc = Full(fake.ours("renewed", "old"));
+            assert!(write_in(&kc, "renewed", "new").is_err());
+            assert_eq!(
+                read_in(&kc, "renewed", Access::Quiet),
+                Lookup::Found("old".into())
+            );
+        }
+        // Beside another build's, too, where Trek's own is in the second slot.
+        let fake = Fake::default().theirs("renewed", "before");
+        let kc = Full(fake.ours("renewed (2)", "old"));
+        assert!(write_in(&kc, "renewed", "new").is_err());
+        assert_eq!(
+            read_in(&kc, "renewed", Access::Quiet),
+            Lookup::Found("old".into())
+        );
     }
 
     #[test]
@@ -2531,7 +2753,7 @@ mod tests {
             "errSecInteractionNotAllowed"
         );
         assert_eq!(classify(-128), Read::Locked, "errSecUserCanceled");
-        assert_eq!(classify(-50), Read::Missing);
+        assert_eq!(classify(-50), Read::Locked, "a failure isn't a no");
     }
 
     /// The real login keychain, under a service of the test's own (never Trek's): an item

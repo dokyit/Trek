@@ -69,6 +69,8 @@ settings-general-language-system-is = Same as system ({ $language })
 
 settings-general-agent = Agent
 settings-general-agent-note = New threads start with this agent. Any installed agent is one click away in the composer.
+settings-general-agent-last = Last selected
+settings-general-agent-last-note = New threads start with the agent, account, model and effort last selected in the composer.
 settings-general-model = Model
 settings-general-model-note = Leave on the agent's default to follow whatever it recommends.
 settings-general-model-default = Agent's default
@@ -187,6 +189,14 @@ predict-why-old = Apple's on-device model needs macOS 26 or later.
 predict-why-unavailable = Apple's on-device model isn't available.
 predict-why-or-a-server = { $why } A model server works too: start Ollama, LM Studio or llama.cpp, then turn this on.
 predict-why-a-server = To have one, start Ollama, LM Studio or llama.cpp, then turn this on.
+
+settings-scan-again = Scan again
+settings-shortcuts-refused-ok = OK
+settings-browser-keep-tabs = Keep tabs between launches
+settings-adblock-import = Import uBlock Origin…
+settings-extensions-open = Extensions…
+settings-extensions = Extensions
+settings-keys-removing = Removing…
 
 ## Agent updates
 

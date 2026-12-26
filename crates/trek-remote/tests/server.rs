@@ -2328,6 +2328,7 @@ async fn channel_host_round_trip() {
         images: vec![],
         consult: None,
         files: vec![],
+        shows_steers: false,
     })
     .await
     .unwrap();

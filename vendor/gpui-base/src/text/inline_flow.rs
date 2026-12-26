@@ -1252,6 +1252,10 @@ fn line_ranges(
 /// another family is shaped with the same run the renderer uses and enters
 /// the wrapper as measured elements. Oversized spans retain word boundaries;
 /// oversized words can break at grapheme boundaries without splitting Unicode.
+/// A span in the body family, but bold or italic, stays text, so it breaks as
+/// text does: an element of no length adds what each word's own font takes
+/// beyond the body's, after the word's first grapheme, as before it it would
+/// count on the line the word leaves, and before a space.
 fn push_text_wrap_fragments<'a>(
     fragments: &mut Vec<WrapLineFragment<'a>>,
     text: &'a str,
@@ -1264,7 +1268,10 @@ fn push_text_wrap_fragments<'a>(
     let font_size = text_style.font_size.to_pixels(window.rem_size());
     let mut cursor = range.start;
     for (highlight_range, highlight) in highlights {
-        if highlight.font_family.is_none() {
+        let own_family = highlight.font_family.is_some();
+        let own_font =
+            highlight.style.font_weight.is_some() || highlight.style.font_style.is_some();
+        if !own_family && !own_font {
             continue;
         }
         let start = highlight_range.start.max(cursor);
@@ -1276,7 +1283,7 @@ fn push_text_wrap_fragments<'a>(
             fragments.push(WrapLineFragment::text(&text[cursor..start]));
         }
         let span = &text[start..end];
-        let measure = |text: &str| {
+        let measure_as = |text: &str, highlight: &InlineHighlight| {
             let runs = text_runs(
                 text.len(),
                 text_style,
@@ -1292,18 +1299,28 @@ fn push_text_wrap_fragments<'a>(
                 )
                 .width
         };
+        let measure = |text: &str| measure_as(text, highlight);
         let padding = if highlight.font_size_scale.is_some() {
             px(INLINE_CODE_PADDING * 2.)
         } else {
             Pixels::ZERO
         };
         let width = measure(span) + padding;
-        if width <= wrap_width {
+        if own_family && width <= wrap_width {
             fragments.push(WrapLineFragment::element(width, span.len()));
         } else {
             for word in span.split_word_bounds() {
                 let width = measure(word) + padding;
-                if width <= wrap_width {
+                if width <= wrap_width && !own_family {
+                    let first = match word.starts_with(' ') {
+                        true => 0,
+                        false => word.graphemes(true).next().map_or(0, str::len),
+                    };
+                    let beyond = width - measure_as(word, &InlineHighlight::default());
+                    fragments.push(WrapLineFragment::text(&word[..first]));
+                    fragments.push(WrapLineFragment::element(beyond, 0));
+                    fragments.push(WrapLineFragment::text(&word[first..]));
+                } else if width <= wrap_width {
                     fragments.push(WrapLineFragment::element(width, word.len()));
                 } else {
                     for grapheme in word.graphemes(true) {
@@ -1752,6 +1769,93 @@ mod tests {
             "the trailing word wraps to a second line: {text_lines:?}"
         );
     }
+
+    /// Line breaking must see bold words in their own weight, and still break only between words.
+    #[test]
+    fn bold_words_do_not_overflow_the_flow() {
+        use super::super::inline::test_fonts::{BODY, WideMonoTextSystem};
+        use gpui::{Empty, FontWeight, HighlightStyle, SharedUri, TestApp};
+
+        let mut app = TestApp::with_text_system(Arc::new(WideMonoTextSystem));
+        let mut window = app.open_window(|_, _| Empty);
+        let text_style = TextStyle {
+            font_family: BODY.into(),
+            font_size: px(10.).into(),
+            ..Default::default()
+        };
+        let text = " plain some bold words, unbolded plain again";
+        let bold = InlineHighlight {
+            style: HighlightStyle {
+                font_weight: Some(FontWeight::BOLD),
+                ..Default::default()
+            },
+            font_family: None,
+            font_size_scale: None,
+        };
+        let range_of = |word: &str| {
+            let start = text.find(word).unwrap();
+            start..start + word.len()
+        };
+        let items = vec![
+            MeasureItem::Image {
+                source: SharedUri::from("https://example.com/badge.png").into(),
+                width: None,
+                height: None,
+            },
+            MeasureItem::Text {
+                text: text.into(),
+                links: vec![],
+                highlights: vec![
+                    (range_of("some bold words,"), bold.clone()),
+                    (range_of("bolded"), bold),
+                ],
+            },
+        ];
+        let image_sizes = vec![Some(size(px(10.), px(10.))), None];
+        // Regular glyphs are 5px wide here, bold ones 7.5px.
+        let whole = 10. + text.len() as f32 * 5. + ("some bold words,bolded".len() as f32) * 2.5;
+        let mut lines_at = |wrap_width: f32| {
+            let layout = window.update(|_, window, cx| {
+                layout_flow(
+                    &items,
+                    &image_sizes,
+                    &text_style,
+                    Some(px(wrap_width)),
+                    window,
+                    cx,
+                )
+            });
+            assert!(
+                layout.size.width <= px(wrap_width),
+                "flow width {:?} exceeds wrap width {wrap_width}",
+                layout.size.width
+            );
+            let mut lines: Vec<(Pixels, String)> = Vec::new();
+            for fragment in &layout.fragments {
+                if let PositionedFragment::Text { text, origin, .. } = fragment {
+                    match lines.last_mut() {
+                        Some((y, line)) if *y == origin.y => line.push_str(text),
+                        _ => lines.push((origin.y, text.to_string())),
+                    }
+                }
+            }
+            lines.into_iter().map(|(_, line)| line).collect::<Vec<_>>()
+        };
+
+        assert_eq!(lines_at(whole), [text], "what fits stays on one line");
+        for wrap_width in 60..whole as usize {
+            let lines = lines_at(wrap_width as f32);
+            assert_eq!(
+                lines
+                    .iter()
+                    .flat_map(|line| line.split_whitespace())
+                    .collect::<Vec<_>>(),
+                text.split_whitespace().collect::<Vec<_>>(),
+                "no word is split at {wrap_width}"
+            );
+        }
+    }
+
     #[test]
     fn long_inline_code_wraps_in_mixed_flow() {
         use super::super::inline::test_fonts::{BODY, MONO, WideMonoTextSystem};

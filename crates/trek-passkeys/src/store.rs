@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use trek_i18n::{Said, said, t};
 
 /// One passkey: a discoverable credential for one account on one site.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,7 +52,8 @@ pub struct Passkey {
 impl Passkey {
     /// The account as a person would name it: its user name, else its display name.
     pub fn account(&self) -> String {
-        named(&self.user_name, &self.user_display_name).unwrap_or_else(|| "an account".into())
+        named(&self.user_name, &self.user_display_name)
+            .unwrap_or_else(|| t!("browser-passkey-an-account"))
     }
 }
 
@@ -136,20 +138,20 @@ impl Store {
         self.path.with_extension("json.bak")
     }
 
-    fn parse(bytes: &[u8]) -> Result<File, String> {
+    fn parse(bytes: &[u8]) -> Result<File, Said> {
         serde_json::from_slice::<File>(bytes)
-            .map_err(|e| format!("Trek's passkey list can't be read: {e}"))
+            .map_err(|e| said!("passkeys-unreadable", error = e.to_string()))
     }
 
     /// The file as it stands. One that can't be read is an error, never an empty list: saving
     /// over it would lose every passkey in it, and each is the only copy of its key. A file cut
     /// short (the power went mid-write on a disk that reorders writes) falls back to the copy
     /// kept from before the last change, which is at most one change behind.
-    fn read(&self) -> Result<File, String> {
+    fn read(&self) -> Result<File, Said> {
         let main = match std::fs::read(&self.path) {
             Ok(bytes) => Self::parse(&bytes),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(File::default()),
-            Err(e) => return Err(format!("Trek's passkey list can't be read: {e}")),
+            Err(e) => return Err(said!("passkeys-unreadable", error = e.to_string())),
         };
         let Err(broken) = main else { return main };
         match std::fs::read(self.backup()).map(|bytes| Self::parse(&bytes)) {
@@ -162,12 +164,12 @@ impl Store {
     }
 
     /// Every passkey, oldest first.
-    pub fn list(&self) -> Result<Vec<Passkey>, String> {
+    pub fn list(&self) -> Result<Vec<Passkey>, Said> {
         self.read().map(|f| f.passkeys)
     }
 
     /// The passkeys for site `rp_id`, exactly: `example.com`'s are not `login.example.com`'s.
-    pub fn for_site(&self, rp_id: &str) -> Result<Vec<Passkey>, String> {
+    pub fn for_site(&self, rp_id: &str) -> Result<Vec<Passkey>, Said> {
         Ok(self
             .list()?
             .into_iter()
@@ -178,12 +180,12 @@ impl Store {
     /// Write `file` in the list's place: to a file of its own beside it (the user's alone to
     /// read from the start), onto the disk, and then moved over the list, whose last readable
     /// state is kept as the backup first. A crash at any point leaves a whole list.
-    fn write(&self, file: &File) -> Result<(), String> {
+    fn write(&self, file: &File) -> Result<(), Said> {
         use std::io::Write as _;
-        let fail = |e: std::io::Error| format!("Trek's passkey list can't be saved: {e}");
+        let fail = |e: std::io::Error| said!("passkeys-unsaved", error = e.to_string());
         let dir = self.path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir).map_err(fail)?;
-        let text = serde_json::to_vec_pretty(file).map_err(|e| e.to_string())?;
+        let text = serde_json::to_vec_pretty(file).map_err(|e| Said::from(e.to_string()))?;
         let tmp = self
             .path
             .with_extension(format!("json.{}.tmp", std::process::id()));
@@ -219,7 +221,7 @@ impl Store {
     }
 
     /// Change the list under the lock.
-    fn update<T>(&self, change: impl FnOnce(&mut Vec<Passkey>) -> T) -> Result<T, String> {
+    fn update<T>(&self, change: impl FnOnce(&mut Vec<Passkey>) -> T) -> Result<T, Said> {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut file = self.read()?;
         let out = change(&mut file.passkeys);
@@ -229,7 +231,7 @@ impl Store {
 
     /// Add `passkey`, beside whatever is kept for the same account: the older ones go only once
     /// the site has the new one (`replace_older`).
-    pub fn add(&self, passkey: Passkey) -> Result<(), String> {
+    pub fn add(&self, passkey: Passkey) -> Result<(), Said> {
         self.update(|all| {
             all.retain(|p| p.id != passkey.id);
             all.push(passkey);
@@ -237,7 +239,7 @@ impl Store {
     }
 
     /// The passkeys kept for the account `user_handle` (base64url) on site `rp_id`.
-    pub fn for_account(&self, rp_id: &str, user_handle: &str) -> Result<Vec<Passkey>, String> {
+    pub fn for_account(&self, rp_id: &str, user_handle: &str) -> Result<Vec<Passkey>, Said> {
         Ok(self
             .for_site(rp_id)?
             .into_iter()
@@ -248,7 +250,7 @@ impl Store {
     /// An account has one passkey per site here (WebAuthn's rule for discoverable credentials):
     /// delete the others kept for `newest`'s account, handing them back for their keys to be
     /// forgotten.
-    pub fn replace_older(&self, newest: &Passkey) -> Result<Vec<Passkey>, String> {
+    pub fn replace_older(&self, newest: &Passkey) -> Result<Vec<Passkey>, Said> {
         self.update(|all| {
             let older = |p: &Passkey| {
                 p.rp_id == newest.rp_id && p.user_handle == newest.user_handle && p.id != newest.id
@@ -260,7 +262,7 @@ impl Store {
     }
 
     /// Delete the passkey with credential id `id`: the one removed, for its key to be forgotten.
-    pub fn remove(&self, id: &str) -> Result<Option<Passkey>, String> {
+    pub fn remove(&self, id: &str) -> Result<Option<Passkey>, Said> {
         self.update(|all| {
             let at = all.iter().position(|p| p.id == id)?;
             Some(all.remove(at))
@@ -269,7 +271,7 @@ impl Store {
 
     /// Passkey `id` is about to sign: its counter one on (when it keeps one), saved before the
     /// signature goes out, so a use whose answer is lost never repeats a number. The new value.
-    pub fn next_counter(&self, id: &str) -> Result<u32, String> {
+    pub fn next_counter(&self, id: &str) -> Result<u32, Said> {
         self.update(|all| {
             all.iter_mut().find(|p| p.id == id).map_or(0, |p| {
                 if p.counter > 0 {
@@ -281,7 +283,7 @@ impl Store {
     }
 
     /// Passkey `id` was just used.
-    pub fn used(&self, id: &str, now: u64) -> Result<(), String> {
+    pub fn used(&self, id: &str, now: u64) -> Result<(), Said> {
         self.update(|all| {
             if let Some(p) = all.iter_mut().find(|p| p.id == id) {
                 p.last_used = Some(now);

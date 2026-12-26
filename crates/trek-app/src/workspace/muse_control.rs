@@ -958,6 +958,7 @@ impl Workspace {
             self.staff_on_word(word, |ws| ws.remote_request(req, cx));
             return Ok(());
         }
+        self.muse_asks = true;
         // Muse's pick of a model is for that thread, or for new ones while the setting says so: it
         // isn't the user's choice for OpenCode.
         match req {
@@ -969,6 +970,7 @@ impl Workspace {
             }
             req => self.remote_request(req, cx),
         }
+        self.muse_asks = false;
         Ok(())
     }
 

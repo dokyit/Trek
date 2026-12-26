@@ -314,9 +314,9 @@ impl Workspace {
                     )),
                 };
             };
-            self.bot_apply_prefs(&b, &thread, cx);
-            let refused =
-                (self.thread(&thread)).and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()));
+            let refused = self.bot_apply_prefs(&b, &thread, cx).or_else(|| {
+                (self.thread(&thread)).and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()))
+            });
             if let Some(why) = refused {
                 return Err(tr::HostError::conflict(why));
             }
@@ -328,6 +328,7 @@ impl Workspace {
                     images: vec![],
                     consult: None,
                     files: vec![],
+                    shows_steers: false,
                 },
                 cx,
             )?;

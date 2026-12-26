@@ -567,6 +567,10 @@ pub struct SendRequest {
     /// mentions each after the text (`@path`), as its composer mentions a file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// Whoever sends this shows what waits in the row's `steers`, from the start: a message sent
+    /// into a running turn is only there until it's read. Else it's in the transcript at once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shows_steers: bool,
 }
 
 /// A photo sent from the phone: JPEG or PNG, base64. The Mac saves it with its snapshots and

@@ -31,5 +31,9 @@ wry = { version = "0.53.3", package = "lb-wry", features = ["devtools", "transpa
 # Whether a debugger is attached (`freeze`): proc_pidinfo's PROC_FLAG_TRACED.
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The main thread's stack in a freeze (`freeze/linux.rs`): its signal, and the program's own headers.
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 gpui_windows = { package = "gpui-pre-windows", version = "=0.3.7", optional = true }

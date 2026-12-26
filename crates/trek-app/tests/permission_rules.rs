@@ -66,8 +66,8 @@ fn typing_while_a_card_is_up_declines_it_and_sends_the_words() {
         );
         trek.send(cx, "use the staging script");
         assert!(!card_up(&trek, cx, &id), "the card went");
-        assert!(user_said(&trek, cx, &id, "use the staging script"));
         trek.wait_done(cx, &id, RunState::Idle).await;
+        assert!(user_said(&trek, cx, &id, "use the staging script"));
         // Declined, not failed: the user said no.
         assert_eq!(last_tool_status(&trek, cx, &id), Some(ToolStatus::Denied));
         // The mock says no to the command, then takes the words: as its next message, or folded
@@ -94,8 +94,8 @@ fn a_reply_goes_now_even_when_messages_queue_by_default() {
         trek.send(cx, "not that one");
         assert!(!card_up(&trek, cx, &id));
         assert_eq!(trek.read(cx, |ws, _| ws.queued(&id)), 0);
-        assert!(user_said(&trek, cx, &id, "not that one"));
         trek.wait_done(cx, &id, RunState::Idle).await;
+        assert!(user_said(&trek, cx, &id, "not that one"));
     });
 }
 

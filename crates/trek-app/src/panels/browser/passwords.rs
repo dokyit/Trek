@@ -1,4 +1,4 @@
-//! Saved passwords in the Browser (macOS): Trek offers to fill the passwords it keeps
+//! Saved passwords in the Browser (macOS and Linux): Trek offers to fill the passwords it keeps
 //! (`trek_passkeys::vault`) and to save the ones the user signs in with.
 //!
 //! `passwords.js` runs in a content world of Trek's own (`TrekPasswords`), the only place its
@@ -34,32 +34,59 @@
 //! After the user sends a password Trek doesn't keep (or keeps another for that account), the
 //! bar offers to save or update it, under the origin of the page or frame it was sent from. Not
 //! while an agent is driving the Browser: what it types is the agent's, not the user's to keep.
+//!
+//! What is kept, offered, asked and refused is here. How Trek reaches a page is the system's own
+//! part, `native` (`passwords/macos.rs`, `passwords/linux.rs`; `passwords/none.rs` where there's
+//! none yet).
+//!
+//! Linux: the user confirms a fill with their computer's password (polkit), which then holds for
+//! [`CONFIRMED_FOR`]; showing, copying, changing and exporting a password ask each time. Where the computer has no keyring to keep the
+//! passwords' key in, or no way to ask, nothing is kept, offered or filled, and Settings says why
+//! ([`why_off`]). A locked keyring is opened by the user's own click alone, never for a page
+//! ([`is_shut`]).
 
+// Elsewhere only the tests build this: it is the Mac's and Linux's.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::BrowserPanel;
-use super::passkeys::{BAR_HEIGHT, BAR_SETTLES};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use super::asks::{BAR_HEIGHT, BAR_SETTLES};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::assets::Lucide;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::scale::{text, to_rems};
-use block2::{Block, RcBlock};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use gpui_kit::*;
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_foundation::{NSDictionary, NSError, NSString};
-use objc2_web_kit::{
-    WKContentWorld, WKFrameInfo, WKScriptMessage, WKScriptMessageHandlerWithReply,
-    WKUserContentController, WKUserScript, WKUserScriptInjectionTime,
-};
 use serde_json::Value;
-#[cfg(feature = "shots")]
+#[cfg(all(any(target_os = "macos", target_os = "linux"), feature = "shots"))]
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use trek_passkeys::vault::{Entry, Fill, Saved, Vault};
-use wry::WebViewExtMacOS as _;
+use trek_i18n::{Said, said, t};
+use trek_passkeys::vault::{Entry, Fill};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use trek_passkeys::vault::{Saved, Vault};
 use zeroize::Zeroizing;
+
+// How each system reaches a page: Trek's script in, what it says out, and a line run there.
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+mod none;
+#[cfg(target_os = "linux")]
+use linux as native;
+#[cfg(target_os = "macos")]
+use macos as native;
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+use none as native;
 
 const JS: &str = include_str!("passwords.js");
 const WORLD: &str = "TrekPasswords";
@@ -73,170 +100,203 @@ static ENABLED: AtomicBool = AtomicBool::new(true);
 
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
-}
-
-pub struct Ivars {
-    tab: u64,
-    tx: async_channel::Sender<super::Msg>,
-}
-
-define_class!(
-    // SAFETY: NSObject has no subclassing requirements; the ivars are dropped with the object.
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "TrekBrowserPasswordHandler"]
-    #[ivars = Ivars]
-    struct Handler;
-
-    unsafe impl NSObjectProtocol for Handler {}
-
-    unsafe impl WKScriptMessageHandlerWithReply for Handler {
-        #[unsafe(method(userContentController:didReceiveScriptMessage:replyHandler:))]
-        fn received(
-            &self,
-            _controller: &WKUserContentController,
-            message: &WKScriptMessage,
-            done: &Block<dyn Fn(*mut AnyObject, *mut NSString)>,
-        ) {
-            // Nothing goes back to the page.
-            done.call((std::ptr::null_mut(), std::ptr::null_mut()));
-            let frame = unsafe { message.frameInfo() };
-            let body = Zeroizing::new(
-                unsafe { message.body() }
-                    .downcast::<NSString>()
-                    .map(|s| s.to_string())
-                    .unwrap_or_default(),
-            );
-            if body.len() > 64 * 1024 {
-                return;
-            }
-            let origin = unsafe { frame.securityOrigin() };
-            let port = u16::try_from(unsafe { origin.port() }).unwrap_or(0);
-            let origin = trek_passkeys::Origin::new(
-                &unsafe { origin.protocol() }.to_string(),
-                &unsafe { origin.host() }.to_string(),
-                port,
-            );
-            let v = self.ivars();
-            // A frame names its document by a key of its own making (`passwords.js`), kept with
-            // WebKit's frame for a fill into that document. Only Trek's script posts here (the
-            // handler is in Trek's world alone), but the key goes into what Trek runs: it is
-            // that script's shape, or the message is dropped.
-            let key = match unsafe { frame.isMainFrame() } {
-                true => None,
-                false => {
-                    let Some(key) = frame_key(&body) else {
-                        return;
-                    };
-                    stash_frame(v.tab, &key, frame);
-                    Some(key)
-                }
-            };
-            let _ = v.tx.try_send(super::Msg::Password {
-                tab: v.tab,
-                origin: origin.serialize(),
-                frame: key,
-                body,
-            });
-        }
+    if !on {
+        confirmations().take();
     }
-);
+}
 
-/// A frame's document key in a message from Trek's script there: 32 hex digits, or nothing.
-fn frame_key(body: &str) -> Option<String> {
-    let msg: Value = serde_json::from_str(body).ok()?;
-    let key = msg["frame"].as_str()?;
+/// How long the user's own password, given for one fill, holds for the next (Linux, where giving it
+/// means typing it).
+const CONFIRMED_FOR: Duration = Duration::from_secs(300);
+
+/// When the user last confirmed a fill, by the clock that never goes back and by the day's: the
+/// first may stand still while the computer sleeps.
+type Confirmed = (Instant, std::time::SystemTime);
+
+fn confirmations() -> std::sync::MutexGuard<'static, Option<Confirmed>> {
+    static AT: std::sync::Mutex<Option<Confirmed>> = std::sync::Mutex::new(None);
+    AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether a confirmation given `at` still holds at `now`.
+fn holds_still(at: Confirmed, now: Confirmed) -> bool {
+    now.0.saturating_duration_since(at.0) < CONFIRMED_FOR
+        && now.1.duration_since(at.1).is_ok_and(|d| d < CONFIRMED_FOR)
+}
+
+/// Whether a fill now asks for nothing more (never on a Mac, where Touch ID is a touch).
+fn confirmed_lately() -> bool {
+    cfg!(target_os = "linux")
+        && confirmations()
+            .is_some_and(|at| holds_still(at, (Instant::now(), std::time::SystemTime::now())))
+}
+
+/// Have the user confirm a fill, for `reason`. Waits on them: never on the main thread.
+fn confirm_fill(reason: &str) -> Result<(), trek_passkeys::KeyError> {
+    if confirmed_lately() {
+        return Ok(());
+    }
+    let auth = trek_passkeys::platform()
+        .ok_or_else(|| trek_passkeys::KeyError::Failed(said!("passwords-cannot-ask")))?;
+    auth.verify(reason)?;
+    if cfg!(target_os = "linux") && ENABLED.load(Ordering::Relaxed) {
+        *confirmations() = Some((Instant::now(), std::time::SystemTime::now()));
+    }
+    Ok(())
+}
+
+/// How the bar says the user confirms a fill.
+fn confirms() -> String {
+    if confirmed_lately() {
+        t!("browser-password-fill-lately")
+    } else if asks_an_administrator() {
+        t!("browser-password-fill-admin")
+    } else {
+        t!("browser-password-fill-note")
+    }
+}
+
+/// Whether it's an administrator's password that confirms it (Linux, for a Trek that wasn't
+/// installed as a package).
+pub(crate) fn asks_an_administrator() -> bool {
+    #[cfg(target_os = "linux")]
+    return trek_passkeys::polkit::asks_an_administrator();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// Run `f`, which may wait for the user (the desktop asking for the keyring's password), on a
+/// thread of its own: the shared ones are for work that ends by itself.
+pub(crate) fn waits<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> async_channel::Receiver<T> {
+    let (tx, rx) = async_channel::bounded(1);
+    std::thread::spawn(move || {
+        let _ = tx.send_blocking(f());
+    });
+    rx
+}
+
+/// A check's locked keyring.
+#[cfg(feature = "shots")]
+static SHUT: AtomicBool = AtomicBool::new(false);
+
+/// Whether reading the kept passwords now would have the desktop ask for the keyring's password: a
+/// page never brings that up, the user's own click does. Not for the main thread.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn is_shut() -> bool {
+    #[cfg(feature = "shots")]
+    if SHUT.load(Ordering::Relaxed) {
+        return true;
+    }
+    Vault::default().is_shut()
+}
+
+/// What a check has [`why_off`] say.
+#[cfg(feature = "shots")]
+static NOWHERE: std::sync::Mutex<Option<Said>> = std::sync::Mutex::new(None);
+
+/// Why this computer can't have saved passwords, in plain words; `None` where it can. Asks the
+/// keyring and polkit (never anything on the screen), so not on the main thread.
+pub(crate) fn why_off() -> Option<Said> {
+    #[cfg(feature = "shots")]
+    if let Some(why) = NOWHERE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+    {
+        return Some(why);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        /// Fine once is fine for this run; what's missing may be started meanwhile.
+        static KNOWN: std::sync::Mutex<Option<(Instant, Option<Said>)>> =
+            std::sync::Mutex::new(None);
+        if let Some(why) = trek_passkeys::polkit::found_nothing_to_ask_with() {
+            return Some(said!("passwords-off-here", why = why));
+        }
+        let mut known = KNOWN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((at, why)) = known.as_ref()
+            && (why.is_none() || at.elapsed() < Duration::from_secs(20))
+        {
+            return why.clone();
+        }
+        let why = if !trek_core::keychain::has_place() {
+            Some(said!(
+                "passwords-off-here",
+                why = said!("passwords-no-keyring")
+            ))
+        } else if trek_core::paths::isolated() {
+            None
+        } else {
+            trek_passkeys::polkit::can_ask()
+                .err()
+                .map(|why| said!("passwords-off-here", why = why))
+        };
+        *known = Some((Instant::now(), why.clone()));
+        why
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// Whether the page at `address` is at `origin`.
+#[cfg(any(target_os = "linux", test))]
+fn tab_is_at(address: &str, origin: &str) -> bool {
+    trek_passkeys::text::web_origin(address).as_deref() == Some(origin)
+}
+
+/// Which of the pages sharing a handler (by their addresses, "" where that isn't known) a frame
+/// could be in, whose page is at `origin` by the frame's script. A page with no site of its own
+/// (`blob:`, or blank) may have its maker's origin, so it could be any.
+#[cfg(any(target_os = "linux", test))]
+fn pages_around(origin: &str, addresses: &[&str]) -> Vec<usize> {
+    let could = addresses.iter().enumerate().filter(|(_, address)| {
+        trek_passkeys::text::web_origin(address).is_none_or(|its| its == origin)
+    });
+    could.map(|(i, _)| i).collect()
+}
+
+/// A document's key as Trek's script says it: 32 hex digits, or nothing.
+fn document_key(said: &Value) -> Option<String> {
+    let key = said.as_str()?;
     (key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit())).then(|| key.to_string())
 }
 
-type Stashed = ((u64, String), Retained<WKFrameInfo>);
-
-thread_local! {
-    /// WebKit's frame for each frame document that last spoke, by tab and the document's key,
-    /// until the panel takes it with the message (`take_frame`), the oldest first.
-    static FRAMES: std::cell::RefCell<std::collections::VecDeque<Stashed>> =
-        std::cell::RefCell::default();
-}
-
-/// The most frames waiting to be taken: the panel takes each as its message arrives, so only a
-/// burst fills it, and then the oldest goes.
-const STASHED: usize = 256;
-
-fn stash_frame(tab: u64, key: &str, info: Retained<WKFrameInfo>) {
-    FRAMES.with(|f| {
-        let mut f = f.borrow_mut();
-        f.retain(|((t, k), _)| !(*t == tab && k == key));
-        if f.len() >= STASHED {
-            f.pop_front();
-        }
-        f.push_back(((tab, key.to_string()), info));
-    });
-}
-
-fn take_frame(tab: u64, key: &str) -> Option<Retained<WKFrameInfo>> {
-    FRAMES.with(|f| {
-        let mut f = f.borrow_mut();
-        let at = f.iter().position(|((t, k), _)| *t == tab && k == key)?;
-        f.remove(at).map(|(_, info)| info)
-    })
+/// A frame's document key in a message from Trek's script there.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn frame_key(body: &str) -> Option<String> {
+    let msg: Value = serde_json::from_str(body).ok()?;
+    document_key(&msg["frame"])
 }
 
 /// Give view `wv` (tab `tab`) Trek's saved passwords, before it loads its first page.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn install(wv: &wry::WebView, tab: u64, tx: async_channel::Sender<super::Msg>) {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
     // Off: Trek keeps and offers nothing, and the script reads nothing the user sends. It is there
     // all the same, for what an agent asks Trek to fill, and to say what Trek filled.
     let keep = format!(
         "globalThis.__trekKeep = {};",
         ENABLED.load(Ordering::Relaxed)
     );
-    let controller = unsafe { wv.webview().configuration().userContentController() };
-    let handler: Retained<Handler> = {
-        let this = mtm.alloc::<Handler>().set_ivars(Ivars { tab, tx });
-        unsafe { msg_send![super(this), init] }
-    };
-    unsafe {
-        let world = WKContentWorld::worldWithName(&NSString::from_str(WORLD), mtm);
-        let name = NSString::from_str(HANDLER);
-        controller.removeScriptMessageHandlerForName_contentWorld(&name, &world);
-        controller.addScriptMessageHandlerWithReply_contentWorld_name(
-            ProtocolObject::from_ref(&*handler),
-            &world,
-            &name,
-        );
-        // In every frame: a sign-in box is often a frame from another site (Apple's, inside App
-        // Store Connect). A frame's sign-in is saved and filled for the frame's own origin, as
-        // WebKit gives it with each message, and an agent's fill goes into that frame too
-        // (`fill_ref`).
-        for source in [keep.as_str(), JS] {
-            controller.addUserScript(
-                &WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
-                    WKUserScript::alloc(mtm),
-                    &NSString::from_str(source),
-                    WKUserScriptInjectionTime::AtDocumentStart,
-                    false,
-                    &world,
-                ),
-            );
-        }
-    }
+    native::install(wv, tab, [keep.as_str(), JS], tx);
 }
 
 /// Fill `username` and `password` into the page `wv` shows, in Trek's world, if it is still at
-/// `origin`: or into frame `at` (WebKit's frame and its document's key), if that frame still holds
+/// `origin`: or into frame `at` (the engine's frame and its document's key), if that frame still holds
 /// that document at `origin`. The script's answer: `filled`, `username` (a first step: the
 /// account only), `moved` (the page or frame went elsewhere) or `none` (no field to fill).
 fn fill(
     wv: &wry::WebView,
-    at: Option<(&WKFrameInfo, &str)>,
+    at: Option<(&native::Frame, &str)>,
     origin: &str,
     username: &str,
     password: &str,
 ) -> async_channel::Receiver<String> {
     // The values go as the call's arguments, never into the script's text.
-    in_world_at(
+    native::in_world(
         wv,
         at.map(|(info, _)| info),
         "return globalThis.__trekFill ? globalThis.__trekFill(o, u, p, k) : 'none';",
@@ -274,18 +334,9 @@ fn fill_ref(
         ("v", value.unwrap_or_default()),
         ("f", if frame.is_some() { "yes" } else { "no" }),
     ];
-    match (frame, MainThreadMarker::new()) {
-        (None, _) => in_world(wv, script, &args),
-        (Some(frame), Some(mtm)) => {
-            // SAFETY: on the main thread, which `mtm` says this is.
-            let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD), mtm) };
-            super::frames::in_passwords_world(wv, frame, &world, script, &args)
-        }
-        (Some(_), None) => {
-            let (tx, rx) = async_channel::bounded(1);
-            let _ = tx.try_send(String::new());
-            rx
-        }
+    match frame {
+        None => native::in_world(wv, None, script, &args),
+        Some(frame) => native::in_agents_frame(wv, frame, script, &args),
     }
 }
 
@@ -310,8 +361,9 @@ impl FillAt {
 /// Tell tab `wv`'s page script that an agent ran a script in this document. Its answer is `filled`
 /// when the document holds something Trek filled in.
 fn mark_scripted(wv: &wry::WebView) -> async_channel::Receiver<String> {
-    in_world(
+    native::in_world(
         wv,
+        None,
         "return globalThis.__trekScripted ? globalThis.__trekScripted() : 'none';",
         &[],
     )
@@ -320,59 +372,12 @@ fn mark_scripted(wv: &wry::WebView) -> async_channel::Receiver<String> {
 /// Whether the document `wv` shows holds something Trek filled in (`filled`), by its own account: a
 /// page the back/forward cache brings back says so before the panel has heard.
 fn holds(wv: &wry::WebView) -> async_channel::Receiver<String> {
-    in_world(
+    native::in_world(
         wv,
+        None,
         "return globalThis.__trekHolds ? globalThis.__trekHolds() : 'none';",
         &[],
     )
-}
-
-/// Run `script` (with `args` as its named arguments) in Trek's passwords world, top frame;
-/// its answer as text ("" when there was none).
-fn in_world(
-    wv: &wry::WebView,
-    script: &str,
-    args: &[(&str, &str)],
-) -> async_channel::Receiver<String> {
-    in_world_at(wv, None, script, args)
-}
-
-/// `in_world`, in `frame` (none: the top frame). A frame that has gone answers nothing.
-fn in_world_at(
-    wv: &wry::WebView,
-    frame: Option<&WKFrameInfo>,
-    script: &str,
-    args: &[(&str, &str)],
-) -> async_channel::Receiver<String> {
-    let (tx, rx) = async_channel::bounded(1);
-    let Some(mtm) = MainThreadMarker::new() else {
-        let _ = tx.try_send(String::new());
-        return rx;
-    };
-    let done = RcBlock::new(move |value: *mut AnyObject, _error: *mut NSError| {
-        let answer = unsafe { value.as_ref() }
-            .and_then(|v| v.downcast_ref::<NSString>())
-            .map(|s| s.to_string())
-            .unwrap_or_default();
-        let _ = tx.try_send(answer);
-    });
-    let keys: Vec<Retained<NSString>> = args.iter().map(|(k, _)| NSString::from_str(k)).collect();
-    let values: Vec<Retained<NSString>> = args.iter().map(|(_, v)| NSString::from_str(v)).collect();
-    let key_refs: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
-    let value_refs: Vec<&AnyObject> = values.iter().map(|v| -> &AnyObject { v }).collect();
-    let args = NSDictionary::<NSString, AnyObject>::from_slices(&key_refs, &value_refs);
-    unsafe {
-        let world = WKContentWorld::worldWithName(&NSString::from_str(WORLD), mtm);
-        wv.webview()
-            .callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
-                &NSString::from_str(script),
-                Some(&args),
-                frame,
-                &world,
-                Some(&done),
-            );
-    }
-    rx
 }
 
 /// What a tab's page said about its fields, and what Trek could fill there.
@@ -382,6 +387,9 @@ pub(super) struct TabPasswords {
     origin: String,
     password_field: bool,
     username_field: bool,
+    /// Trek keeps passwords, and the keyring with their key is locked: whether one is for this
+    /// page is known once the user unlocks it.
+    shut: bool,
     /// The passwords Trek keeps that this page may take.
     pub(super) offers: Vec<(Entry, Fill)>,
     /// Sign-ins' first steps, the page's and its frames': each origin's last account alone, and
@@ -424,7 +432,7 @@ impl TabPasswords {
         &mut self,
         key: &str,
         origin: String,
-        info: Option<Retained<WKFrameInfo>>,
+        info: Option<native::Frame>,
         (password_field, username_field): (bool, bool),
         born: u64,
     ) -> bool {
@@ -530,8 +538,8 @@ pub(super) struct FrameSignIn {
     key: String,
     /// Its origin, as WebKit gave it.
     origin: String,
-    /// WebKit's frame, to fill in (none in tests).
-    info: Option<Retained<WKFrameInfo>>,
+    /// The engine's frame, to fill in (none in tests).
+    info: Option<native::Frame>,
     password_field: bool,
     username_field: bool,
     /// When its document began (its own clock, ms since 1970).
@@ -687,6 +695,8 @@ type Filled = std::sync::Arc<std::sync::Mutex<HashMap<u64, Vec<Zeroizing<String>
 /// The panel's saved-password state.
 #[derive(Default)]
 pub(super) struct State {
+    /// The desktop is asking for the keyring's password.
+    unlocking: bool,
     pub(super) tabs: HashMap<u64, TabPasswords>,
     bar: Option<(BarAsk, Instant)>,
     /// The passwords Trek filled into each tab, kept until Trek quits: no agent tool's answer
@@ -1060,45 +1070,58 @@ fn shown(origin: &str) -> &str {
 /// An account's name as the bar shows it: the site wrote it (or an import, in earlier versions), so it is one short
 /// line with nothing invisible in it (`trek_passkeys::store::named`).
 fn account(name: &str) -> String {
-    trek_passkeys::store::named(name, "").unwrap_or_else(|| "no user name".into())
+    trek_passkeys::store::named(name, "").unwrap_or_else(|| t!("passwords-no-user-name"))
 }
 
 /// What the bar says: headline, note, its no and its yes buttons.
 pub(super) struct BarWords {
     pub headline: String,
     pub note: String,
-    pub no: Option<&'static str>,
+    pub no: Option<String>,
     pub yes: Vec<String>,
 }
 
 /// Where a sign-in is, as the bar names it: the site, and for a frame the page it sits on.
 fn place(origin: &str, within: Option<&str>) -> String {
     match within {
-        Some(page) => format!("{} in a frame on {}", shown(origin), shown(page)),
+        Some(page) => t!(
+            "browser-password-framed-site",
+            site = shown(origin),
+            page = shown(page)
+        ),
         None => shown(origin).to_string(),
     }
 }
 
 fn words(ask: &BarAsk) -> BarWords {
-    let here = crate::words::words().this_computer;
     let at = place(ask.origin(), ask.within());
     // What a frame's sign-in is, said first in each note: the headline may be cut short.
-    let framed = ask.within().map(|page| {
-        format!(
-            "This sign-in is a frame from {} on the page at {}. ",
-            shown(ask.origin()),
-            shown(page)
-        )
-    });
-    let framed = framed.as_deref().unwrap_or_default();
+    let framed = |note: String| match ask.within() {
+        Some(page) => format!(
+            "{} {note}",
+            t!(
+                "browser-password-framed-note",
+                site = shown(ask.origin()),
+                page = shown(page)
+            )
+        ),
+        None => note,
+    };
     match ask {
         BarAsk::Fill { offers, within, .. } => BarWords {
             headline: match offers.as_slice() {
-                [(e, Fill::SameSite)] => {
-                    format!("On {at}: fill “{}”, saved for {}?", account(&e.username), e.site())
-                }
-                [(e, _)] => format!("On {at}: fill “{}”?", account(&e.username)),
-                _ => format!("On {at}: fill which password?"),
+                [(e, Fill::SameSite)] => t!(
+                    "browser-password-fill-saved-for",
+                    site = at,
+                    account = account(&e.username),
+                    saved = e.site()
+                ),
+                [(e, _)] => t!(
+                    "browser-password-fill-account",
+                    site = at,
+                    account = account(&e.username)
+                ),
+                _ => t!("browser-password-fill-which", site = at),
             },
             note: {
                 // The sites the passwords were saved for: the sign-in's own, or another part of
@@ -1109,21 +1132,29 @@ fn words(ask: &BarAsk) -> BarWords {
                         kept.push(e.site());
                     }
                 }
-                let kept = kept.join(" or ");
+                let kept = kept
+                    .into_iter()
+                    .map(str::to_string)
+                    .reduce(|first, last| t!("managers-or", first = first, last = last))
+                    .unwrap_or_default();
                 let other = offers.iter().any(|(_, f)| *f == Fill::SameSite);
                 match (within, other) {
-                    (Some(_), _) => format!(
-                        "{framed}Trek fills that frame alone, with a password saved for {kept}. Touch ID or your password confirms it."
+                    (Some(_), _) => framed(t!(
+                        "browser-password-fill-frame-note",
+                        sites = kept,
+                        confirms = confirms()
+                    )),
+                    (None, true) => t!(
+                        "browser-password-fill-other-note",
+                        sites = kept,
+                        confirms = confirms()
                     ),
-                    (None, true) => format!(
-                        "It's a password saved for {kept}. Touch ID or your password confirms it."
-                    ),
-                    (None, false) => "Touch ID or your password confirms it.".into(),
+                    (None, false) => confirms(),
                 }
             },
-            no: Some("Not Now"),
+            no: Some(t!("browser-not-now")),
             yes: if offers.len() == 1 {
-                vec!["Fill".into()]
+                vec![t!("browser-password-fill")]
             } else {
                 offers
                     .iter()
@@ -1141,50 +1172,75 @@ fn words(ask: &BarAsk) -> BarWords {
             ..
         } => BarWords {
             headline: if *update {
-                format!("On {at}: update “{}”?", account(username))
+                t!(
+                    "browser-password-update-account",
+                    site = at,
+                    account = account(username)
+                )
             } else {
-                format!("On {at}: save “{}”?", account(username))
+                t!(
+                    "browser-password-save-account",
+                    site = at,
+                    account = account(username)
+                )
             },
             note: match within {
-                Some(_) => format!(
-                    "{framed}Trek keeps it for {} on {here}, sealed under a key in your login keychain, and offers it only to that site. Settings › Passwords & Keys has everything it keeps.",
-                    shown(ask.origin())
-                ),
-                None => format!(
-                    "Trek keeps it on {here}, sealed under a key in your login keychain, and offers it only on this site. Settings › Passwords & Keys has everything it keeps."
-                ),
+                Some(_) => framed(t!(
+                    "browser-password-save-frame-note",
+                    site = shown(ask.origin())
+                )),
+                None => t!("browser-password-save-note"),
             },
-            no: Some("Not Now"),
-            yes: vec![if *update { "Update" } else { "Save" }.into()],
+            no: Some(t!("browser-not-now")),
+            yes: vec![if *update {
+                t!("browser-password-update")
+            } else {
+                t!("connections-save")
+            }],
         },
         BarAsk::Reload { windows: true, .. } => BarWords {
-            headline: format!("On {at}: close its other windows first"),
-            note: format!("{framed}An agent ran a script in this page or in a window it shares with another tab, and that could read a password Trek fills in. Close the other window, reload this page, and the key fills it."),
-            no: Some("OK"),
+            headline: t!("browser-password-windows", site = at),
+            note: framed(t!("browser-password-windows-note")),
+            no: Some(t!("settings-shortcuts-refused-ok")),
             yes: vec![],
         },
         BarAsk::Reload { within, .. } => BarWords {
-            headline: format!("On {at}: reload the page, then fill"),
+            headline: t!("browser-password-reload", site = at),
             note: match within {
-                Some(_) => format!(
-                    "{framed}An agent ran a script on this page, or in another tab at {}'s site, and it could read a password Trek fills in. Reloading starts them afresh; the key fills it then.",
-                    shown(ask.origin())
-                ),
-                None => "An agent ran a script on this page or another tab of this site, and it could read a password Trek fills in. Reloading starts them afresh; the key fills it then.".into(),
+                Some(_) => framed(t!(
+                    "browser-password-reload-frame-note",
+                    site = shown(ask.origin())
+                )),
+                None => t!("browser-password-reload-note"),
             },
-            no: Some("Not Now"),
-            yes: vec!["Reload".into()],
+            no: Some(t!("browser-not-now")),
+            yes: vec![t!("plugins-reload")],
         },
         BarAsk::Busy { .. } => BarWords {
-            headline: format!("On {at}: confirm it’s you"),
-            note: format!("{framed}Touch ID or your Mac’s password, in the system’s own prompt."),
+            headline: t!("browser-password-confirm", site = at),
+            note: framed(if !cfg!(target_os = "linux") {
+                t!("browser-system-prompt")
+            } else if asks_an_administrator() {
+                t!("browser-password-confirm-admin")
+            } else {
+                t!("browser-password-confirm-desktop")
+            }),
             no: None,
             yes: vec![],
         },
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 impl BrowserPanel {
+    /// The thread whose agent drives the Browser now, if one does: what a page asks for then is
+    /// the agent's doing, not the user's.
+    pub(super) fn passkey_agent(&self, cx: &App) -> Option<String> {
+        let workspace = self.workspace.read(cx);
+        self.agent
+            .passkey_thread(|thread| workspace.browser_turn_running(thread))
+    }
+
     /// A message from tab `tab`'s page (its top frame, at `origin` by WebKit's account), or from
     /// a frame in it (`frame`: its document's key; `origin` the frame's, by WebKit's account).
     pub(super) fn password_message(
@@ -1274,7 +1330,7 @@ impl BrowserPanel {
         msg: &Value,
         cx: &mut Context<Self>,
     ) {
-        let info = take_frame(tab, &key);
+        let info = native::take_frame(tab, &key);
         // Only a site's own page is one (not one with an origin all its own, a file or a
         // browser's page).
         if trek_passkeys::text::web_origin(&origin).as_deref() != Some(origin.as_str()) {
@@ -1422,7 +1478,15 @@ impl BrowserPanel {
         let (o, u, p) = (origin.clone(), username.clone(), password.clone());
         cx.spawn(async move |this, cx| {
             let saved = cx
-                .background_spawn(async move { Vault::default().same_as_saved(&o, &u, &p) })
+                .background_spawn(async move {
+                    // Nowhere to keep it: nothing to offer.
+                    match why_off() {
+                        Some(_) => Ok(Some(true)),
+                        // Saving, on the user's yes, unlocks it and sees what's there.
+                        None if is_shut() => Ok(None),
+                        None => Vault::default().same_as_saved(&o, &u, &p),
+                    }
+                })
                 .await;
             let update = match saved {
                 Ok(None) => false,
@@ -1476,15 +1540,25 @@ impl BrowserPanel {
             .collect();
         self.passwords.reading.insert(tab, false);
         cx.spawn(async move |this, cx| {
-            let found = cx
+            let (shut, found) = cx
                 .background_spawn(async move {
+                    if why_off().is_some() {
+                        return (false, vec![]);
+                    }
+                    if is_shut() {
+                        return (true, vec![]);
+                    }
                     let pages: Vec<&str> = origins.iter().map(String::as_str).collect();
-                    Vault::default().for_pages(&pages).unwrap_or_default()
+                    (
+                        false,
+                        Vault::default().for_pages(&pages).unwrap_or_default(),
+                    )
                 })
                 .await;
             let _ = this.update(cx, |p, cx| {
                 let again = p.passwords.reading.remove(&tab) == Some(true);
                 if let Some(t) = p.passwords.tabs.get_mut(&tab) {
+                    t.shut = shut;
                     t.take_offers(page, frames, found);
                     cx.notify();
                 }
@@ -1736,8 +1810,9 @@ impl BrowserPanel {
     pub(super) fn agent_filled_in_frame(&mut self, tab: u64, origin: &str, cx: &mut Context<Self>) {
         self.passwords.filled_in_frame(tab, origin);
         if let Some(t) = self.tabs.iter().find(|t| t.id == tab) {
-            let _ = in_world(
+            let _ = native::in_world(
                 t.view.read(cx).raw(),
+                None,
                 "return globalThis.__trekMarkFilled ? globalThis.__trekMarkFilled() : 'none';",
                 &[],
             );
@@ -1786,8 +1861,9 @@ impl BrowserPanel {
             self.passwords.keep_out(tab, v);
         }
         if let Some(t) = self.tabs.iter().find(|t| t.id == tab) {
-            let _ = in_world(
+            let _ = native::in_world(
                 t.view.read(cx).raw(),
+                None,
                 "return globalThis.__trekMarkFilled ? globalThis.__trekMarkFilled() : 'none';",
                 &[],
             );
@@ -1958,21 +2034,22 @@ impl BrowserPanel {
             } => {
                 let o = origin.clone();
                 cx.spawn(async move |this, cx| {
-                    let saved = cx
-                        .background_spawn(async move {
-                            Vault::default().save(&o, &username, &password, trek_passkeys::now())
-                        })
-                        .await;
+                    let saved = waits(move || {
+                        Vault::default().save(&o, &username, &password, trek_passkeys::now())
+                    });
+                    let Ok(saved) = saved.recv().await else {
+                        return;
+                    };
                     if matches!(saved, Ok(Saved::Added | Saved::Updated)) {
                         // Settings' list, if it's open, reads again.
                         crate::settings_view::passwords::list_changed();
                     }
                     let _ = this.update(cx, |p, cx| {
                         let message = match saved {
-                            Ok(Saved::Added) => "Password saved".to_string(),
-                            Ok(Saved::Updated) => "Password updated".to_string(),
+                            Ok(Saved::Added) => t!("browser-password-saved"),
+                            Ok(Saved::Updated) => t!("browser-password-updated"),
                             Ok(Saved::Unchanged) => return,
-                            Err(e) => e.to_string(),
+                            Err(e) => e.said().shown().into_owned(),
                         };
                         p.workspace.update(cx, |_, cx| {
                             cx.emit(crate::workspace::WorkspaceEvent::Toast {
@@ -1990,9 +2067,6 @@ impl BrowserPanel {
                 let Some((entry, how)) = offers.get(choice).cloned() else {
                     return;
                 };
-                let Some(auth) = trek_passkeys::platform() else {
-                    return;
-                };
                 self.passwords.bar = Some((
                     BarAsk::Busy {
                         tab,
@@ -2003,15 +2077,18 @@ impl BrowserPanel {
                 ));
                 cx.notify();
                 // The site it was saved for, when that's another part of the sign-in's site.
-                let saved = match how {
-                    Fill::SameSite => format!(", saved for {},", entry.site()),
-                    Fill::Exact => String::new(),
+                let (account, site) = (account(&entry.username), place(&origin, within.as_deref()));
+                let reason = match how {
+                    Fill::SameSite => t!(
+                        "browser-password-reason-saved-for",
+                        account = account,
+                        saved = entry.site(),
+                        site = site
+                    ),
+                    Fill::Exact => {
+                        t!("browser-password-reason", account = account, site = site)
+                    }
                 };
-                let reason = format!(
-                    "fill your password for {}{saved} on {}",
-                    account(&entry.username),
-                    place(&origin, within.as_deref())
-                );
                 let id = entry.id.clone();
                 // Touch ID is waited for on a thread of its own. The password is read only if
                 // it is still one for this origin by `vault::fills`, as the list is now.
@@ -2020,16 +2097,31 @@ impl BrowserPanel {
                 std::thread::spawn(move || {
                     let fits =
                         |saved: &str, _: &str| trek_passkeys::vault::fills(saved, &to).is_some();
-                    let got = auth
-                        .verify(&reason)
-                        .map_err(|_| ())
-                        .and_then(|()| Vault::default().password_if(&id, fits).map_err(|_| ()))
-                        .ok()
-                        .flatten();
+                    let got = match confirm_fill(&reason) {
+                        Ok(()) => Vault::default()
+                            .password_if(&id, fits)
+                            .map_err(|e| Some(e.said())),
+                        Err(trek_passkeys::KeyError::Failed(why)) => {
+                            Err(Some(said!("passwords-not-confirmed", why = why)))
+                        }
+                        Err(trek_passkeys::KeyError::Cancelled) => Err(None),
+                    };
                     let _ = tx.send_blocking(got);
                 });
                 cx.spawn(async move |this, cx| {
-                    let password = rx.recv().await.ok().flatten();
+                    let password = match rx.recv().await {
+                        Ok(Ok(password)) => password,
+                        // A Mac's prompt says itself what's wrong.
+                        Ok(Err(Some(why))) if cfg!(target_os = "linux") => {
+                            let _ = this.update(cx, |p, cx| {
+                                p.toast(why.shown().into_owned(), cx);
+                                // It may be off by what was just found out.
+                                p.password_offers_refresh(tab, cx);
+                            });
+                            None
+                        }
+                        _ => None,
+                    };
                     let answer = this.update(cx, |p, cx| {
                         p.passwords.bar = None;
                         cx.notify();
@@ -2068,7 +2160,7 @@ impl BrowserPanel {
                         p.passwords.keep_out(tab, password.clone());
                         Some(fill(
                             tab_now.view.read(cx).raw(),
-                            at.as_ref().map(|(info, key)| (&**info, key.as_str())),
+                            at.as_ref().map(|(info, key)| (info, key.as_str())),
                             &origin,
                             &entry.username,
                             &password,
@@ -2110,15 +2202,74 @@ impl BrowserPanel {
         }
     }
 
+    /// Whether the front tab has a sign-in, and the passwords Trek keeps are behind a locked
+    /// keyring.
+    fn password_shut(&self) -> bool {
+        self.passwords.bar.is_none()
+            && self
+                .passwords
+                .tabs
+                .get(&self.active)
+                .is_some_and(|t| t.shut && t.password_field)
+    }
+
+    /// The user wants the kept passwords: the desktop asks for the keyring's password, and then
+    /// the pages waiting for it are read again and the front one's offer opens.
+    fn password_unlock(&mut self, cx: &mut Context<Self>) {
+        let tab = self.active;
+        if self.passwords.unlocking {
+            return;
+        }
+        self.passwords.unlocking = true;
+        cx.spawn(async move |this, cx| {
+            let opened = waits(|| {
+                #[cfg(feature = "shots")]
+                SHUT.store(false, Ordering::Relaxed);
+                let opened = Vault::default().list();
+                (opened, is_shut())
+            });
+            let opened = opened.recv().await;
+            let _ = this.update(cx, |p, cx| {
+                p.passwords.unlocking = false;
+                match opened {
+                    Ok((Ok(_), false)) => {
+                        crate::settings_view::passwords::list_changed();
+                        let waiting = p.passwords.tabs.iter().filter(|(_, t)| t.shut);
+                        let waiting: Vec<u64> = waiting.map(|(id, _)| *id).collect();
+                        for id in waiting {
+                            p.password_offers_refresh(id, cx);
+                        }
+                    }
+                    Ok((Err(e), _)) if p.active == tab => {
+                        p.toast(e.said().shown().into_owned(), cx)
+                    }
+                    _ => {}
+                }
+            });
+        })
+        .detach();
+    }
+
     /// The toolbar's key, when the front tab's page, or a frame in it, could take a password
     /// Trek keeps.
     pub(super) fn password_offer_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.password_shut() {
+            return Some(
+                super::tool_button(
+                    "browser-password-unlock",
+                    Lucide::KeyRound,
+                    t!("browser-password-unlock"),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.password_unlock(cx)))
+                .into_any_element(),
+            );
+        }
         let site = self.password_offer()?;
         Some(
             super::tool_button(
                 "browser-password-offer",
                 Lucide::KeyRound,
-                format!("Fill a password Trek keeps for {site}"),
+                t!("browser-password-offer", site = site),
             )
             .selected(true)
             .on_click(cx.listener(|this, _, _, cx| {
@@ -2129,11 +2280,19 @@ impl BrowserPanel {
         )
     }
 
+    /// Whether a passkey question is on the bar (Trek has those on a Mac).
+    fn passkey_asks(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.passkey_front().is_some();
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
     /// The bar for the front tab's password question, if it has one (and no passkey question,
     /// which goes first).
     pub(super) fn password_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (ask, _) = self.passwords.bar.as_ref()?;
-        if ask.tab() != self.active || self.passkey_front().is_some() {
+        if ask.tab() != self.active || self.passkey_asks() {
             return None;
         }
         let words = words(ask);
@@ -2247,6 +2406,7 @@ impl BrowserPanel {
                 "origin": t.origin,
                 "password_field": t.password_field,
                 "username_field": t.username_field,
+                "shut": t.shut,
                 "offers": t.offers.iter().map(|(e, f)| json!({
                     "username": e.username,
                     "site": e.site(),
@@ -2319,7 +2479,30 @@ impl BrowserPanel {
                 anyhow::ensure!(self.passwords.bar.is_some(), "browser password: no bar");
                 self.password_yes(n.trim().parse().unwrap_or(0), cx)
             }
-            _ => anyhow::bail!("browser password offer|yes [n]|no"),
+            // The keyring is locked, until `unlock` (the toolbar's key then).
+            ("shut", _) => SHUT.store(true, Ordering::Relaxed),
+            ("unlock", _) => {
+                anyhow::ensure!(
+                    self.password_shut(),
+                    "browser password unlock: nothing is locked"
+                );
+                self.password_unlock(cx)
+            }
+            // The few minutes a confirmed fill holds for are over.
+            ("ask-again", _) => {
+                confirmations().take();
+            }
+            // This computer has nowhere safe for passwords, or no way to ask (`why`; none: it has).
+            ("nowhere", why) => {
+                *NOWHERE
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    (!why.is_empty()).then(|| Said::from(why));
+                crate::settings_view::passwords::list_changed();
+            }
+            _ => anyhow::bail!(
+                "browser password offer|yes [n]|no|ask-again|shut|unlock|nowhere [why]"
+            ),
         }
         Ok(())
     }
@@ -2387,9 +2570,78 @@ fn redact_value(v: &mut Value, secrets: &[&str]) {
 mod tests {
     // Named one by one: the panel's glob of GPUI brings its own `test` attribute with it.
     use super::{
-        BarAsk, Entry, Fill, FrameSignIn, JS, State, TabPasswords, Value, Zeroizing, frame_key,
-        framed_directly, offered, redact_text, redact_value, takes_the_bar, words,
+        BarAsk, CONFIRMED_FOR, Entry, Fill, FrameSignIn, JS, State, TabPasswords, Value, Zeroizing,
+        frame_key, framed_directly, holds_still, offered, pages_around, redact_text, redact_value,
+        tab_is_at, takes_the_bar, words,
     };
+
+    /// The user's own password holds for the next few fills and no longer: by the computer's clock
+    /// too, which goes on while it sleeps, and not at all once that was set back.
+    #[test]
+    fn a_confirmation_holds_for_a_few_minutes() {
+        let at = (std::time::Instant::now(), std::time::SystemTime::now());
+        let second = std::time::Duration::from_secs(1);
+        let later = |by| (at.0 + by, at.1 + by);
+        assert!(holds_still(at, at) && holds_still(at, later(CONFIRMED_FOR - second)));
+        assert!(!holds_still(at, later(CONFIRMED_FOR)));
+        assert!(!holds_still(at, (at.0 + second, at.1 + CONFIRMED_FOR)));
+        assert!(!holds_still(at, (at.0 + second, at.1 - second)));
+    }
+
+    #[test]
+    fn a_frame_could_be_in_any_page_at_that_site_or_at_none() {
+        let shop = "https://shop.test/pay";
+        let login = "https://login.test/";
+        for (pages, could) in [
+            (&[shop][..], &[0][..]),
+            (&[login, shop], &[1]),
+            (&[login], &[]),
+            (&[], &[]),
+            // Two at that site, or one that may have it from its maker.
+            (&[shop, shop], &[0, 1]),
+            (&[shop, "about:blank"], &[0, 1]),
+            (&["", login, shop], &[0, 2]),
+            (&["blob:https://shop.test/1", shop], &[0, 1]),
+        ] {
+            assert_eq!(pages_around("https://shop.test", pages), could, "{pages:?}");
+        }
+        assert_eq!(pages_around("null", &[shop]), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn a_page_is_at_its_own_origin_alone() {
+        assert!(tab_is_at(
+            "https://a.test/sign-in?next=/#top",
+            "https://a.test"
+        ));
+        for (address, origin) in [
+            ("https://a.test/", "https://b.test"),
+            ("https://a.test/", "http://a.test"),
+            ("https://a.test:8443/", "https://a.test"),
+            ("https://a.test.b.test/", "https://a.test"),
+            ("about:blank", "null"),
+            ("trek://start", "trek://start"),
+            ("", ""),
+        ] {
+            assert!(!tab_is_at(address, origin), "{address} {origin}");
+        }
+    }
+
+    /// WebKitGTK says neither which page a message is from nor where that is: the page's own
+    /// script says both, and answers to its own key alone. A frame's says where it is too.
+    #[test]
+    fn a_page_says_where_it_is_and_which_document() {
+        let steps = "const m = sent.find((m) => m.kind === 'fields'); [m.at, /^[0-9a-f]{32}$/.test(m.document), __trekIs(m.document), __trekIs('0'.repeat(32)), __trekIs(''), 'frame' in m]";
+        let Some(v) = in_a_sign_in(JS, &format!("{SITE}/in"), sign_in("/session", &[]), steps)
+        else {
+            return; // no node here (CI on Windows)
+        };
+        assert_eq!(v, serde_json::json!([SITE, true, "yes", "no", "no", false]));
+        let steps = "const m = sent.find((m) => m.kind === 'fields'); [m.at, 'document' in m, /^[0-9a-f]{32}$/.test(m.frame)]";
+        let framed = format!("{SITE}/in#in-a-frame");
+        let v = in_a_sign_in(JS, &framed, sign_in("/session", &[]), steps);
+        assert_eq!(v, Some(serde_json::json!([SITE, false, true])));
+    }
 
     #[test]
     fn a_filled_password_never_reaches_an_agent() {
@@ -2981,6 +3233,50 @@ mod tests {
             "/session",
             &[serde_json::json!(["button", { "id": "go" }, "f"])],
         )
+    }
+
+    /// On Linux a frame is filled by the reply to a message of its own: once for each, not by one that
+    /// comes too late, and it says that it was filled.
+    #[test]
+    fn a_frame_fills_from_the_reply_to_its_own_message() {
+        let steps = format!(
+            "const k = sent[0].frame; const turn = () => new Promise((r) => setImmediate(r)); \
+             const fill = (until, key) => ({{ o: '{SITE}', u: 'ada', p: 'made-up', k: key, until }}); \
+             const tell = async (what) => {{ line.reply(JSON.stringify(what)); await turn(); return line.said.at(-1).answer; }}; \
+             (async () => {{ \
+               const first = [line.said.length, line.said[0].frame === k, line.said[0].answer]; \
+               const again = await tell({{ again: true }}); \
+               const late = await tell(fill(Date.now() - 1, k)); \
+               const other = await tell(fill(Date.now() + 5000, 'f'.repeat(32))); \
+               const untouched = el('pw').value; \
+               const before = sent.length; \
+               const did = await tell(fill(Date.now() + 5000, k)); \
+               return [first, again, late, other, untouched, did, el('pw').value, sent.slice(before).map((m) => [m.kind, m.filled]), line.said.length, JSON.stringify(sent).includes('made-up')]; \
+             }})()"
+        );
+        let framed = format!("{SITE}/box#in-a-frame+with-a-line");
+        let Some(v) = in_a_sign_in(JS, &framed, with_button(), &steps) else {
+            return; // no node here (CI on Windows)
+        };
+        assert_eq!(
+            v,
+            serde_json::json!([
+                [1, true, ""],
+                "",
+                "moved",
+                "moved",
+                "",
+                "filled",
+                "made-up",
+                [["fields", true]],
+                5,
+                false
+            ])
+        );
+        // The page itself is filled by Trek's call, and opens none.
+        let page = format!("{SITE}/in#with-a-line");
+        let v = in_a_sign_in(JS, &page, with_button(), "line.said.length");
+        assert_eq!(v, Some(serde_json::json!(0)));
     }
 
     /// A frame's sign-in (Apple's inside App Store Connect) says its fields and what the user sent

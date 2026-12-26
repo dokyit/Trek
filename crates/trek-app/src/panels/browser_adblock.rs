@@ -40,6 +40,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::time::Duration;
+use trek_i18n::{Said, t};
 
 /// Where the ad blocker keeps what it imported and compiled.
 pub fn dir() -> PathBuf {
@@ -62,20 +63,24 @@ pub struct Imported {
     pub redirects: usize,
     pub skipped: usize,
     /// Skipped rules by why, largest first.
-    pub skipped_by: Vec<(String, usize)>,
+    pub skipped_by: Vec<(convert::Skip, usize)>,
     pub webkit_rules: usize,
     pub cosmetic: usize,
     /// Windows: installed as an extension (no rules converted).
     pub extension: bool,
 }
 
-/// `35,864` for 35864.
+/// `35,864` for 35864 (`35.864` where the language groups digits so).
 pub fn thousands(n: usize) -> String {
+    let group = match trek_i18n::current().code {
+        "de" | "it" => '.',
+        _ => ',',
+    };
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
         if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
+            out.push(group);
         }
         out.push(c);
     }
@@ -91,27 +96,35 @@ impl Imported {
     /// "35,864 rules → 34,000 active, 1,864 skipped (1,189 redirects as blocks)".
     pub fn summary(&self) -> String {
         if self.extension {
-            return "Installed as a browser extension".into();
+            return t!("browser-adblock-extension");
         }
-        let mut s = format!(
-            "{} rules → {} active, {} skipped",
+        let (total, active, skipped) = (
             thousands(self.total),
             thousands(self.active),
-            thousands(self.skipped)
+            thousands(self.skipped),
         );
-        if self.redirects > 0 {
-            s.push_str(&format!(
-                " ({} redirects as blocks)",
-                thousands(self.redirects)
-            ));
-        }
+        let rules = if self.redirects > 0 {
+            t!(
+                "browser-adblock-rules-redirects",
+                total = total,
+                active = active,
+                skipped = skipped,
+                redirects = thousands(self.redirects)
+            )
+        } else {
+            t!(
+                "browser-adblock-rules",
+                total = total,
+                active = active,
+                skipped = skipped
+            )
+        };
         if self.cosmetic > 0 {
-            s.push_str(&format!(
-                "; {} element-hiding rules",
-                thousands(self.cosmetic)
-            ));
+            let hiding = t!("browser-adblock-hiding", count = thousands(self.cosmetic));
+            format!("{rules}; {hiding}")
+        } else {
+            rules
         }
-        s
     }
 }
 
@@ -161,8 +174,7 @@ fn manifest_root(dir: &Path) -> Option<PathBuf> {
 
 fn open_source(path: &Path, scratch: &Path) -> Result<Source, String> {
     if path.is_dir() {
-        let root = manifest_root(path)
-            .ok_or("That folder has no manifest.json: pick the extension's own folder.")?;
+        let root = manifest_root(path).ok_or(t!("browser-adblock-no-manifest"))?;
         return Ok(Source {
             root,
             scratch: None,
@@ -171,7 +183,7 @@ fn open_source(path: &Path, scratch: &Path) -> Result<Source, String> {
     const MAX_BYTES: u64 = 256 << 20;
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_BYTES {
-        return Err("That file is too large to be an extension.".into());
+        return Err(t!("browser-adblock-too-large"));
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let zip = super::browser_extensions::crx_zip(&bytes)?;
@@ -183,9 +195,10 @@ fn open_source(path: &Path, scratch: &Path) -> Result<Source, String> {
     };
     let archive = scratch.join("package.zip");
     std::fs::write(&archive, zip).map_err(|e| e.to_string())?;
-    trek_core::registry::unpack_zip(&archive, &source.root).map_err(|e| e.to_string())?;
+    trek_core::registry::unpack_zip(&archive, &source.root)
+        .map_err(|e| Said::of(e.as_ref()).shown().into_owned())?;
     let mut source = source;
-    source.root = manifest_root(&source.root).ok_or("The archive has no manifest.json.")?;
+    source.root = manifest_root(&source.root).ok_or(t!("browser-adblock-archive"))?;
     Ok(source)
 }
 
@@ -225,9 +238,20 @@ fn inside(root: &Path, rel: &str) -> Option<PathBuf> {
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
-    serde_json::from_str(&text).map_err(|e| format!("{} isn't valid JSON: {e}", path.display()))
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        t!(
+            "browser-adblock-unreadable",
+            path = path.display().to_string(),
+            error = e.to_string()
+        )
+    })?;
+    serde_json::from_str(&text).map_err(|e| {
+        t!(
+            "browser-adblock-not-json",
+            path = path.display().to_string(),
+            error = e.to_string()
+        )
+    })
 }
 
 /// The extension's enabled declarativeNetRequest rulesets: (id, rules).
@@ -248,7 +272,12 @@ fn rulesets(root: &Path, manifest: &Value) -> Result<Vec<(String, Vec<Value>)>, 
         };
         let rules = match read_json(&path)? {
             Value::Array(rules) => rules,
-            _ => return Err(format!("{} isn't a list of rules.", path.display())),
+            _ => {
+                return Err(t!(
+                    "browser-adblock-not-rules",
+                    path = path.display().to_string()
+                ));
+            }
         };
         out.push((id, rules));
     }
@@ -308,10 +337,7 @@ pub fn import_rules(path: &Path, into: &Path) -> Result<Imported, String> {
     let (name, version, manifest_version) = describe(root, &manifest);
     let sets = rulesets(root, &manifest)?;
     if sets.is_empty() {
-        return Err(format!(
-            "{name} lists no declarativeNetRequest rules, which is what Trek's blocker reads. \
-             Pick a uBlock Origin build with a rulesets folder (or uBlock Origin Lite)."
-        ));
+        return Err(t!("browser-adblock-no-rules", name = name));
     }
     let mut rules = vec![];
     let mut unreadable = 0;
@@ -327,13 +353,10 @@ pub fn import_rules(path: &Path, into: &Path) -> Result<Imported, String> {
     let cosmetic = convert::cosmetic_rules(lists.iter().map(String::as_str));
     let converted = convert::convert(&rules, cosmetic);
     let stats = &converted.stats;
-    let mut skipped_by: Vec<(String, usize)> = stats
-        .skipped
-        .iter()
-        .map(|(k, n)| (k.label().to_string(), *n))
-        .collect();
+    let mut skipped_by: Vec<(convert::Skip, usize)> =
+        stats.skipped.iter().map(|(k, n)| (*k, *n)).collect();
     if unreadable > 0 {
-        skipped_by.push(("unreadable".into(), unreadable));
+        skipped_by.push((convert::Skip::Unreadable, unreadable));
     }
     skipped_by.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     let imported = Imported {
@@ -376,7 +399,7 @@ pub fn import_extension(path: &Path, dest: &Path, into: &Path) -> Result<Importe
     let _ = std::fs::remove_dir_all(&staging);
     copy_dir(&source.root, &staging).map_err(|e| {
         let _ = std::fs::remove_dir_all(&staging);
-        format!("Couldn't copy the extension: {e}")
+        t!("browser-adblock-copy-failed", error = e.to_string())
     })?;
     // The store's signatures: Chromium won't load an unpacked folder that has them.
     let _ = std::fs::remove_dir_all(staging.join("_metadata"));
@@ -436,7 +459,7 @@ pub fn load_state(from: &Path) -> Option<Imported> {
 pub fn prepared_lists(from: &Path, allowed: &[String]) -> Result<Vec<(String, String)>, String> {
     let rules = match read_json(&from.join("rules.json"))? {
         Value::Array(rules) => rules,
-        _ => return Err("The ad blocker's rules are damaged: import again.".into()),
+        _ => return Err(t!("browser-adblock-damaged")),
     };
     let (hiding, network): (Vec<Value>, Vec<Value>) = rules
         .into_iter()
@@ -479,7 +502,7 @@ const EXTENSION_FOLDER: &str = "ublock-origin-imported";
 pub struct AdBlocker {
     pub imported: Option<Imported>,
     /// What's under way ("Importing…"), while something is.
-    pub busy: Option<&'static str>,
+    pub busy: Option<String>,
     pub error: Option<String>,
     /// The compiled lists (macOS, Linux), for the views.
     #[cfg(not(windows))]
@@ -513,7 +536,7 @@ pub struct AdBlocker {
 #[derive(Debug, Clone, Default)]
 pub struct Blocker {
     /// What's under way ("Fetching uBlock Origin's lists…"), while something is.
-    pub busy: Option<&'static str>,
+    pub busy: Option<String>,
     pub error: Option<String>,
     pub stats: Option<engine::Stats>,
     /// uBlock Origin's release its scriptlets came from, and how many there are.
@@ -592,7 +615,7 @@ impl AdBlocker {
         announce: WeakEntity<Workspace>,
         cx: &mut Context<Self>,
     ) {
-        self.busy = Some("Importing…");
+        self.busy = Some(t!("browser-adblock-importing"));
         self.error = None;
         self.announce = Some(announce);
         #[cfg(not(windows))]
@@ -623,7 +646,7 @@ impl AdBlocker {
                         }
                     }
                     Err(e) => {
-                        this.say(format!("Couldn't import: {e}"), cx);
+                        this.say(t!("browser-adblock-import-failed", error = &e), cx);
                         this.error = Some(e);
                     }
                 }
@@ -679,7 +702,7 @@ impl AdBlocker {
         {
             return;
         }
-        self.busy = Some("Compiling…");
+        self.busy = Some(t!("browser-adblock-compiling"));
         self.error = None;
         let prepared = {
             let allowed = allowed.clone();
@@ -690,7 +713,7 @@ impl AdBlocker {
                 Ok(lists) => webkit::load(lists)
                     .recv()
                     .await
-                    .unwrap_or_else(|_| Err("WebKit didn't answer.".to_string())),
+                    .unwrap_or_else(|_| Err(t!("browser-webkit-silent"))),
                 Err(e) => Err(e),
             };
             let _ = this.update(cx, |this, cx| {
@@ -712,7 +735,7 @@ impl AdBlocker {
                     }
                     Err(e) => {
                         tracing::warn!("adblock: {e}");
-                        this.say(format!("The ad blocker's rules didn't compile: {e}"), cx);
+                        this.say(t!("browser-adblock-compile-failed", error = &e), cx);
                         this.error = Some(e);
                         // Not again for the same sites (it would fail the same way).
                         this.built_for = Some(allowed);
@@ -777,7 +800,7 @@ impl AdBlocker {
             page::set(true, allowed, None, self.blocker_lists.clone());
             return;
         }
-        self.blocker.busy = Some("Fetching uBlock Origin's lists…");
+        self.blocker.busy = Some(t!("browser-blocker-fetching"));
         self.blocker.error = None;
         cx.notify();
         // While Trek runs, the lists are looked at again every few hours (each is fetched when
@@ -858,22 +881,23 @@ impl Drop for StopOnDrop {
 /// 160 scriptlets (uBlock Origin 1.77.2)".
 #[cfg(not(windows))]
 pub fn blocker_summary(stats: &engine::Stats, state: &Blocker) -> String {
-    let mut line = format!(
-        "{} lists · {} network filters → {} WebKit rules",
-        stats.lists,
-        thousands(stats.network),
-        thousands(stats.rules)
-    );
+    let mut parts = vec![t!(
+        "browser-blocker-rules",
+        lists = stats.lists,
+        filters = thousands(stats.network),
+        rules = thousands(stats.rules)
+    )];
     if state.scriptlets > 0 {
-        line.push_str(&format!(
-            " · {} scriptlets (uBlock Origin {})",
-            state.scriptlets, state.release
+        parts.push(t!(
+            "browser-blocker-scriptlets",
+            count = state.scriptlets,
+            version = &state.release
         ));
     }
     if !state.failed.is_empty() {
-        line.push_str(&format!(" · {} lists not updated", state.failed.len()));
+        parts.push(t!("browser-blocker-stale", count = state.failed.len()));
     }
-    line
+    parts.join(" · ")
 }
 
 /// What a build of Trek's blocker came to.
@@ -895,7 +919,7 @@ async fn build_blocker(
     this: &WeakEntity<AdBlocker>,
     cx: &mut AsyncApp,
 ) -> Result<(std::sync::Arc<engine::Pages>, Vec<webkit::List>, Built), String> {
-    let say = |cx: &mut AsyncApp, what: &'static str| {
+    let say = |cx: &mut AsyncApp, what: String| {
         let _ = this.update(cx, |this, cx| {
             this.blocker.busy = Some(what);
             cx.notify();
@@ -914,12 +938,9 @@ async fn build_blocker(
         });
         StopOnDrop(fetching.abort_handle())
     };
-    let (_fetched, failed, release) = rx
-        .recv()
-        .await
-        .map_err(|_| "The fetch stopped.".to_string())?;
+    let (_fetched, failed, release) = rx.recv().await.map_err(|_| t!("browser-blocker-stopped"))?;
     // Scriptlets: read from the release once (WebKit evaluates its modules), then kept.
-    say(cx, "Reading uBlock Origin's scriptlets…");
+    say(cx, t!("browser-blocker-scriptlets-reading"));
     let mut resources = vec![];
     let mut isolated = std::collections::HashSet::new();
     let mut release_name = String::new();
@@ -949,7 +970,7 @@ async fn build_blocker(
                             })
                             .recv()
                             .await
-                            .map_err(|_| "WebKit didn't answer.".to_string())
+                            .map_err(|_| t!("browser-webkit-silent"))
                             .and_then(|a| a);
                         if let Ok(json) = &answer {
                             let _ = std::fs::write(&cache, json);
@@ -975,7 +996,7 @@ async fn build_blocker(
     }
     let scriptlet_count = resources.len();
     // The engine and the WebKit rules, off the main thread.
-    say(cx, "Building the ad blocker…");
+    say(cx, t!("browser-blocker-building"));
     let user = mine.join("\n");
     let built = cx
         .background_spawn({
@@ -983,7 +1004,7 @@ async fn build_blocker(
             async move {
                 let sources = engine::sources(&base);
                 if sources.is_empty() {
-                    return Err("No filter list could be fetched.".to_string());
+                    return Err(t!("browser-blocker-no-lists"));
                 }
                 let key = engine::key(&sources, &user);
                 let (json, mut stats) = engine::content_rules(&sources, &user);
@@ -998,7 +1019,7 @@ async fn build_blocker(
         })
         .await?;
     let (engine, json, mut stats, key) = built;
-    say(cx, "Compiling the ad blocker's rules…");
+    say(cx, t!("browser-blocker-compiling"));
     let lists: Vec<(String, String)> = json
         .into_iter()
         .enumerate()
@@ -1008,7 +1029,7 @@ async fn build_blocker(
         .update(|_| webkit::load_in(lists, BLOCKER_PREFIX))
         .recv()
         .await
-        .map_err(|_| "WebKit didn't answer.".to_string())??;
+        .map_err(|_| t!("browser-webkit-silent"))??;
     tracing::info!(
         "adblock: Trek's blocker: {} WebKit lists ready in {:?} ({} compiled)",
         loaded.lists.len(),
@@ -1069,7 +1090,7 @@ pub fn pick_and_import(ws: Entity<Workspace>, cx: &mut App) {
         files: cfg!(target_os = "macos"),
         directories: true,
         multiple: false,
-        prompt: Some("Import".into()),
+        prompt: Some(t!("browser-adblock-import-button").into()),
     });
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = picked.await else {
@@ -1107,6 +1128,7 @@ pub mod webkit {
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::time::{Duration, Instant};
+    use trek_i18n::t;
 
     pub type List = Retained<WKContentRuleList>;
 
@@ -1135,7 +1157,7 @@ pub mod webkit {
         // SAFETY: WebKit hands a valid error or nil.
         unsafe { error.as_ref() }
             .map(|e| e.localizedDescription().to_string())
-            .unwrap_or_else(|| "WebKit couldn't compile the rules.".into())
+            .unwrap_or_else(|| t!("browser-adblock-not-compiled"))
     }
 
     struct Waiting {
@@ -1192,7 +1214,7 @@ pub mod webkit {
             return rx;
         };
         let Some(store) = store(mtm) else {
-            let _ = tx.try_send(Err("WebKit's rule store couldn't be opened.".into()));
+            let _ = tx.try_send(Err(t!("browser-adblock-no-store")));
             return rx;
         };
         let waiting = Rc::new(RefCell::new(Waiting {

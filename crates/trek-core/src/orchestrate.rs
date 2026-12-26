@@ -3,6 +3,7 @@
 //! the composer adds to a message. The live part (threads, sessions, the socket) is the app's.
 
 use crate::catalog::ModelInfo;
+use crate::rewind::answer_start;
 use crate::store::Item;
 use crate::types::{AgentId, Effort};
 
@@ -142,10 +143,7 @@ pub fn child_prompt(mode: Mode, prompt: &str) -> String {
 /// A sub-agent's answer: its last message in its last turn, after the plan it offered (advising
 /// in plan mode, an agent's plan is its advice). `None` when it said nothing.
 pub fn final_answer(items: &[Item], plan: Option<&str>) -> Option<String> {
-    let start = items
-        .iter()
-        .rposition(|i| matches!(i, Item::User { aside: false, .. }))
-        .map_or(0, |i| i + 1);
+    let start = answer_start(items, |i| matches!(i, Item::User { aside: false, .. }));
     let last = items[start..].iter().rev().find_map(|i| match i {
         Item::Assistant { text } if !text.trim().is_empty() => Some(text.trim()),
         _ => None,
@@ -159,10 +157,7 @@ pub fn final_answer(items: &[Item], plan: Option<&str>) -> Option<String> {
 
 /// The error a sub-agent's last turn ended with.
 pub fn last_error(items: &[Item]) -> Option<String> {
-    let start = items
-        .iter()
-        .rposition(|i| matches!(i, Item::User { aside: false, .. }))
-        .map_or(0, |i| i + 1);
+    let start = answer_start(items, |i| matches!(i, Item::User { aside: false, .. }));
     items[start..].iter().rev().find_map(|i| {
         if let Item::Error { text } = i {
             Some(text.trim().to_string())
@@ -1024,6 +1019,16 @@ mod tests {
             final_answer(&[user("go")], Some("plan")).as_deref(),
             Some("plan")
         );
+        // A message its turn ended without reading isn't what it answered.
+        let mut unread = items.clone();
+        unread.extend([
+            user("and the docs"),
+            Item::TurnEnd {
+                at: 1,
+                took_secs: 1,
+            },
+        ]);
+        assert_eq!(final_answer(&unread, None).as_deref(), Some("Use a cache."));
         let failed = vec![
             user("go"),
             Item::Error {

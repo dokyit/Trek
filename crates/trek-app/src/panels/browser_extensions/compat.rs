@@ -20,6 +20,7 @@
 
 use serde_json::Value;
 use std::path::{Component, Path};
+use trek_i18n::{Said, said};
 
 /// The shim's file, beside the background it runs before.
 pub const SHIM_FILE: &str = "trek-shim.js";
@@ -267,7 +268,7 @@ pub fn says_it_runs(folder: &Path) -> bool {
 /// outside its folder (`patch` writes beside it), that asks to run inside other extensions'
 /// pages (Chrome doesn't take such a script either), or that has a translation say what it asks
 /// for (`WORDS`).
-pub fn allowed(folder: &Path) -> Result<(), String> {
+pub fn allowed(folder: &Path) -> Result<(), Said> {
     let text = std::fs::read_to_string(folder.join("manifest.json")).unwrap_or_default();
     // One that doesn't parse is WebKit's to say so of.
     let manifest: Value =
@@ -278,7 +279,7 @@ pub fn allowed(folder: &Path) -> Result<(), String> {
 /// Take out of a package just unpacked what only Trek puts there: a list of what Trek added to
 /// its manifest (`ADDED_KEY`), and a worker by the name of Trek's own, which would pass for one
 /// that starts with the shim (`background_plan`).
-pub fn forget_added(folder: &Path) -> Result<(), String> {
+pub fn forget_added(folder: &Path) -> Result<(), Said> {
     let path = folder.join("manifest.json");
     // (One that's missing or doesn't parse is said so of when it's read.)
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -301,8 +302,12 @@ pub fn forget_added(folder: &Path) -> Result<(), String> {
         let at = |path: &str| folder.join(path.trim_start_matches('/'));
         // (One that names a file outside the folder isn't run at all: `fits`.)
         if fits(&manifest).is_ok() {
-            std::fs::rename(at(worker), at(&own))
-                .map_err(|e| format!("Its background can't be read ({e})."))?;
+            std::fs::rename(at(worker), at(&own)).map_err(|e| {
+                said!(
+                    "browser-extension-background-unreadable",
+                    error = e.to_string()
+                )
+            })?;
             manifest["background"]["service_worker"] = Value::String(own);
             changed = true;
         }
@@ -368,13 +373,11 @@ fn translated(value: &Value) -> bool {
 }
 
 /// `allowed`, of its manifest.
-pub fn fits(manifest: &Value) -> Result<(), String> {
+pub fn fits(manifest: &Value) -> Result<(), Said> {
     let parts = manifest.as_object().into_iter().flatten();
     for (part, value) in parts {
         if !WORDS.contains(&part.as_str()) && translated(value) {
-            return Err(format!(
-                "Its manifest has a translated text for “{part}”: only what's shown can be one."
-            ));
+            return Err(said!("browser-extension-translated-part", part = part));
         }
     }
     let worker = manifest["background"]["service_worker"].as_str();
@@ -390,7 +393,7 @@ pub fn fits(manifest: &Value) -> Result<(), String> {
                 .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
     });
     if !inside {
-        return Err("Its background script is outside its own folder.".to_string());
+        return Err(said!("browser-extension-background-outside"));
     }
     let scripts = manifest["content_scripts"].as_array();
     let sites = scripts
@@ -402,18 +405,18 @@ pub fn fits(manifest: &Value) -> Result<(), String> {
         .filter_map(Value::as_str)
         .any(super::bridge::of_an_extension)
     {
-        return Err("It asks to run inside other extensions' pages.".to_string());
+        return Err(said!("browser-extension-asks-other-pages"));
     }
     Ok(())
 }
 
 /// Put the shim in front of the background of the unpacked extension in `folder` (one Trek
 /// unpacked: never call it on a folder of the user's). Run again, it brings the shim up to date.
-pub fn patch(folder: &Path) -> Result<(), String> {
+pub fn patch(folder: &Path) -> Result<(), Said> {
     let path = folder.join("manifest.json");
     let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let manifest: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|e| format!("Its manifest.json doesn't parse ({e})."))?;
+        .map_err(|e| said!("browser-extension-bad-manifest", error = e.to_string()))?;
     fits(&manifest)?;
     let plan = plan(&manifest);
     for (file, text) in &plan.files {
@@ -443,7 +446,7 @@ pub fn patch(folder: &Path) -> Result<(), String> {
         // One by that name of the extension's own (or none that can be read) isn't run: it was
         // there before `forget_added` looked.
         if !is_wrapper(&fresh, module) {
-            return Err("Its background doesn't start as Trek has it start. Remove it and install it again.".to_string());
+            return Err(said!("browser-extension-background-odd"));
         }
         if fresh != text {
             std::fs::write(&wrapper, &fresh).map_err(|e| format!("{WRAPPER_FILE}: {e}"))?;

@@ -7,7 +7,12 @@
 //! - **The page's own scripts**: uBlock Origin's scriptlets for that site in the page's world, and
 //!   Trek's cosmetic script (`cosmetic.js`) in a script world of its own that the page can't see.
 //!
-//! WebKitGTK takes a script off by the script itself, so each tab's are kept here and nobody
+//! A popup's page has its opener's content manager, so what's set goes by manager. Each script
+//! says which site's pages it's for, and is there while a tab of the manager is on that site. The
+//! network filters are the manager's as a whole: a page and its popups go without them while one
+//! of them is on a site the user let through (its sign-in window, mostly).
+//!
+//! WebKitGTK takes a script off by the script itself, so each manager's are kept here and nobody
 //! else's are touched. Everything here is GTK's main thread's.
 
 use super::engine;
@@ -21,8 +26,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use webkit2gtk::{
-    LoadEvent, UserContentInjectedFrames, UserContentManagerExt as _, UserScript,
-    UserScriptInjectionTime, WebView, WebViewExt as _,
+    LoadEvent, UserContentInjectedFrames, UserContentManager, UserContentManagerExt as _,
+    UserScript, UserScriptInjectionTime, WebView, WebViewExt as _,
 };
 
 /// The script world Trek's cosmetic script runs in, and its handler's name there.
@@ -35,9 +40,11 @@ const COSMETIC_JS: &str = include_str!("cosmetic.js");
 const ASK_JS: &str = r#"(() => {
   if (globalThis.__trekAdblockAsk) return;
   const waiting = new Map();
+  // This document's own: the answer goes to every page that shares its content manager.
+  const me = Math.random().toString(36).slice(2);
   let n = 0;
   globalThis.__trekAdblockAsk = (message) => new Promise((done) => {
-    const id = `${PAGE}-${++n}`;
+    const id = `${me}-${++n}`;
     waiting.set(id, done);
     webkit.messageHandlers.trekAdblock.postMessage(JSON.stringify({ id, message }));
   });
@@ -51,10 +58,17 @@ const ASK_JS: &str = r#"(() => {
 
 struct Tab {
     view: glib::WeakRef<WebView>,
+    /// The page it shows, or is going to.
+    url: String,
+}
+
+/// A content manager: a tab's own, and that of the popups it opened.
+struct Manager {
+    of: glib::WeakRef<UserContentManager>,
     /// Whether the lists are on it now.
     lists: bool,
-    /// Trek's scripts on it, for the page it shows.
-    scripts: Vec<UserScript>,
+    /// Trek's scripts on it, by the host whose pages they run in.
+    scripts: HashMap<String, Vec<UserScript>>,
 }
 
 #[derive(Default)]
@@ -66,8 +80,7 @@ struct State {
     engine: Option<Arc<engine::Pages>>,
     lists: Vec<List>,
     tabs: HashMap<u64, Tab>,
-    /// Counts pages: each one's questions are told apart by it.
-    pages: u64,
+    managers: Vec<Manager>,
     /// What the last pages got, for the shots driver (tab: site, hide, procedural, script bytes).
     last: HashMap<u64, Value>,
 }
@@ -84,6 +97,22 @@ fn view_of(tab: u64) -> Option<WebView> {
     with(|s| s.tabs.get(&tab).and_then(|t| t.view.upgrade()))
 }
 
+impl State {
+    fn manager(&mut self, of: &UserContentManager) -> Option<&mut Manager> {
+        self.managers
+            .iter_mut()
+            .find(|m| m.of.upgrade().as_ref() == Some(of))
+    }
+
+    /// The tabs on manager `of`: their views, and the page each shows.
+    fn tabs_on(&self, of: &UserContentManager) -> Vec<(WebView, String)> {
+        let tabs = self.tabs.values();
+        tabs.filter_map(|t| Some((t.view.upgrade()?, t.url.clone())))
+            .filter(|(view, _)| view.user_content_manager().as_ref() == Some(of))
+            .collect()
+    }
+}
+
 /// Whether the blocker is on and has its engine.
 pub fn ready() -> bool {
     with(|s| s.on && s.engine.is_some())
@@ -98,38 +127,38 @@ pub fn engine() -> Option<Arc<engine::Pages>> {
 /// compiled lists. The views take the lists (or lose them) at once; their pages' scripts follow
 /// from their next page.
 pub fn set(on: bool, allowed: Vec<String>, engine: Option<Arc<engine::Pages>>, lists: Vec<List>) {
-    let (old, tabs) = with(|s| {
+    let (old, managers) = with(|s| {
         s.on = on;
         s.allowed = allowed;
         if engine.is_some() {
             s.engine = engine;
         }
         let old = std::mem::replace(&mut s.lists, lists);
-        let tabs: Vec<(u64, WebView)> = s
-            .tabs
+        let managers: Vec<UserContentManager> = s
+            .managers
             .iter_mut()
-            .filter_map(|(k, t)| {
-                t.lists = false;
-                Some((*k, t.view.upgrade()?))
+            .filter_map(|m| {
+                m.lists = false;
+                m.of.upgrade()
             })
             .collect();
-        (old, tabs)
+        (old, managers)
     });
-    for (tab, view) in tabs {
-        // Off the old lists first, then the current ones for its page.
-        webkit::apply_to(&view, &old, &[]);
-        let url = view.uri().map(|u| u.to_string()).unwrap_or_default();
-        lists_for(tab, &view, &url);
+    for manager in managers {
+        // Off the old lists first, then the current ones for its pages.
+        webkit::apply_on(&manager, &old, &[]);
+        lists_for(&manager);
     }
 }
 
-/// Put the lists on tab `tab`'s view, or take them off, for a page on `url`.
-fn lists_for(tab: u64, view: &WebView, url: &str) {
+/// Put the lists on `manager`, or take them off, for the pages its tabs show.
+fn lists_for(manager: &UserContentManager) {
     let (want, has, lists) = with(|s| {
+        let pages = s.tabs_on(manager);
+        let urls = pages.iter().map(|(_, url)| url.as_str());
         (
-            super::blocks(s.on, &s.allowed, url)
-                || (s.on && super::site_of(url).is_none() && !url.is_empty()),
-            s.tabs.get(&tab).is_some_and(|t| t.lists),
+            wants_lists(s.on, &s.allowed, urls),
+            s.manager(manager).is_some_and(|m| m.lists),
             s.lists.clone(),
         )
     });
@@ -137,15 +166,28 @@ fn lists_for(tab: u64, view: &WebView, url: &str) {
         return;
     }
     if want {
-        webkit::apply_to(view, &[], &lists);
+        webkit::apply_on(manager, &[], &lists);
     } else {
-        webkit::apply_to(view, &lists, &[]);
+        webkit::apply_on(manager, &lists, &[]);
     }
     with(|s| {
-        if let Some(t) = s.tabs.get_mut(&tab) {
-            t.lists = want;
+        if let Some(m) = s.manager(manager) {
+            m.lists = want;
         }
     });
+}
+
+/// Whether pages at `urls`, which share a content manager, get the lists: when one of them is a
+/// page at all, and none is on a site let through.
+fn wants_lists<'a>(on: bool, allowed: &[String], urls: impl Iterator<Item = &'a str>) -> bool {
+    let mut some = false;
+    for url in urls.filter(|url| !url.is_empty()) {
+        if !super::blocks(on, allowed, url) && super::site_of(url).is_some() {
+            return false;
+        }
+        some = true;
+    }
+    on && some
 }
 
 /// Give tab `tab`'s view (`wv`) the blocker: its handler, and the lists and scripts for each page
@@ -156,23 +198,33 @@ pub fn install(wv: &wry::WebView, tab: u64) {
     let Some(manager) = view.user_content_manager() else {
         return;
     };
-    manager.register_script_message_handler_in_world(HANDLER, WORLD);
-    let page = view.downgrade();
-    manager.connect_script_message_received(Some(HANDLER), move |_, message| {
-        if let (Some(view), Some(body)) = (page.upgrade(), message.js_value()) {
-            answered(&view, &body.to_string());
-        }
-    });
-    with(|s| {
+    let new = with(|s| {
+        s.managers.retain(|m| m.of.upgrade().is_some());
         s.tabs.insert(
             tab,
             Tab {
                 view: view.downgrade(),
-                lists: false,
-                scripts: vec![],
+                url: String::new(),
             },
-        )
+        );
+        let new = s.manager(&manager).is_none();
+        if new {
+            s.managers.push(Manager {
+                of: manager.downgrade(),
+                lists: false,
+                scripts: HashMap::new(),
+            });
+        }
+        new
     });
+    if new {
+        manager.register_script_message_handler_in_world(HANDLER, WORLD);
+        manager.connect_script_message_received(Some(HANDLER), |manager, message| {
+            if let Some(body) = message.js_value() {
+                answered(manager, &body.to_string());
+            }
+        });
+    }
     view.connect_load_changed(move |view, event| {
         // A redirect goes on to another address, maybe another site's.
         if matches!(event, LoadEvent::Started | LoadEvent::Redirected) {
@@ -184,44 +236,55 @@ pub fn install(wv: &wry::WebView, tab: u64) {
 
 /// Tab `tab` is gone.
 pub fn remove(tab: u64) {
+    let manager = view_of(tab).and_then(|v| v.user_content_manager());
     with(|s| {
         s.tabs.remove(&tab);
         s.last.remove(&tab);
     });
+    // The page it leaves behind on its manager may want the lists again.
+    if let Some(manager) = manager.filter(|m| !with(|s| s.tabs_on(m)).is_empty()) {
+        lists_for(&manager);
+    }
 }
 
-/// Tab `tab`'s view starts to go to `url`: the lists on or off for it, and the page's scripts in
+/// Tab `tab`'s view starts to go to `url`: the lists on or off for it, and its page's scripts in
 /// place of the last page's.
 fn navigating(tab: u64, view: &WebView, url: &str) {
-    if !with(|s| s.tabs.contains_key(&tab)) {
-        return;
-    }
-    lists_for(tab, view, url);
-    let Some(manager) = view.user_content_manager() else {
-        return;
-    };
-    let old = with(|s| {
+    let known = with(|s| {
         s.tabs
             .get_mut(&tab)
-            .map(|t| std::mem::take(&mut t.scripts))
-            .unwrap_or_default()
+            .map(|t| t.url = url.to_string())
+            .is_some()
     });
-    for script in &old {
+    let Some(manager) = view.user_content_manager().filter(|_| known) else {
+        return;
+    };
+    lists_for(&manager);
+    let host = host_of(url);
+    // Off: this page's from before, and those of the sites no tab of the manager is on now.
+    let old = with(|s| {
+        let on: Vec<String> = s
+            .tabs_on(&manager)
+            .iter()
+            .filter_map(|(_, url)| host_of(url))
+            .collect();
+        let Some(m) = s.manager(&manager) else {
+            return vec![];
+        };
+        let gone = |h: &String| Some(h) == host.as_ref() || !on.contains(h);
+        let gone: Vec<String> = m.scripts.keys().filter(|h| gone(h)).cloned().collect();
+        gone.iter().filter_map(|h| m.scripts.remove(h)).collect()
+    });
+    for script in old.iter().flatten() {
         manager.remove_script(script);
     }
     let started = std::time::Instant::now();
-    let (on, pages, serial) = with(|s| {
-        s.pages += 1;
-        (
-            super::blocks(s.on, &s.allowed, url),
-            s.engine.clone(),
-            s.pages,
-        )
-    });
-    let Some(pages) = pages.filter(|_| on) else {
+    let (on, pages) = with(|s| (super::blocks(s.on, &s.allowed, url), s.engine.clone()));
+    let (Some(pages), Some(host)) = (pages.filter(|_| on), host) else {
         with(|s| s.last.remove(&tab));
         return;
     };
+    let on_host = format!("*://{host}/*");
     let (page, isolated) = engine::page_split(&pages, url);
     let lookup = started.elapsed();
     let mut scripts = vec![];
@@ -232,20 +295,22 @@ fn navigating(tab: u64, view: &WebView, url: &str) {
             &scriptlets,
             UserContentInjectedFrames::TopFrame,
             UserScriptInjectionTime::Start,
-            &[],
+            &[&on_host],
             &[],
         ));
     }
     // uBlock Origin's isolated-world scriptlets, in Trek's world, where the page can't see them.
     let isolated = engine::wrap_script(&isolated);
     if !isolated.is_empty() {
-        scripts.push(in_world(&isolated));
+        scripts.push(in_world(&isolated, &on_host));
     }
-    let ask = ASK_JS.replace("${PAGE}", &serial.to_string());
-    scripts.push(in_world(&format!(
-        "globalThis.__trekAdblock = {};\n{ask}{COSMETIC_JS}",
-        engine::page_data(&page)
-    )));
+    scripts.push(in_world(
+        &format!(
+            "globalThis.__trekAdblock = {};\n{ASK_JS}{COSMETIC_JS}",
+            engine::page_data(&page)
+        ),
+        &on_host,
+    ));
     for script in &scripts {
         manager.add_script(script);
     }
@@ -265,20 +330,35 @@ fn navigating(tab: u64, view: &WebView, url: &str) {
                 "total_us": started.elapsed().as_micros(),
             }),
         );
-        if let Some(t) = s.tabs.get_mut(&tab) {
-            t.scripts = scripts;
+        if let Some(m) = s.manager(&manager) {
+            m.scripts.insert(host, scripts);
         }
     });
 }
 
-/// `source` as a script of Trek's world, in the page's own frame, before its document.
-fn in_world(source: &str) -> UserScript {
+/// The host of a web page's address, as WebKit matches a script's by (no port).
+fn host_of(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let host = host.rsplit('@').next()?;
+    let host = match host.split_once(']') {
+        Some((address, _)) => format!("{address}]"),
+        None => host.split(':').next()?.to_ascii_lowercase(),
+    };
+    (!host.is_empty()).then_some(host)
+}
+
+/// `source` as a script of Trek's world for the pages `on_host`, in the page's own frame, before its
+/// document.
+fn in_world(source: &str, on_host: &str) -> UserScript {
     UserScript::for_world(
         source,
         UserContentInjectedFrames::TopFrame,
         UserScriptInjectionTime::Start,
         WORLD,
-        &[],
+        &[on_host],
         &[],
     )
 }
@@ -288,12 +368,15 @@ pub fn last(tab: u64) -> Option<Value> {
     with(|s| s.last.get(&tab).cloned())
 }
 
-/// Answer a page's question (`ASK_JS`). A page that has gone since doesn't know the id.
-fn answered(view: &WebView, body: &str) {
+/// Answer a page's question (`ASK_JS`), asked through `manager`. The other pages on it, and one that
+/// has gone since, don't know the id.
+fn answered(manager: &UserContentManager, body: &str) {
     let Some(js) = with(|s| s.engine.clone()).and_then(|pages| answer(&pages, body)) else {
         return;
     };
-    view.evaluate_javascript(&js, Some(WORLD), None, None::<&Cancellable>, |_| {});
+    for (view, _) in with(|s| s.tabs_on(manager)) {
+        view.evaluate_javascript(&js, Some(WORLD), None, None::<&Cancellable>, |_| {});
+    }
 }
 
 /// The script that answers `body`, a question from `ASK_JS`; none for what isn't one.
@@ -372,7 +455,34 @@ pub fn evaluate(script: String) -> async_channel::Receiver<Result<String, String
 
 #[cfg(test)]
 mod tests {
-    use super::{answer, engine};
+    use super::{answer, engine, host_of, wants_lists};
+
+    #[test]
+    fn a_page_and_its_popups_go_without_the_lists_together() {
+        let allowed = vec!["example.com".to_string()];
+        let wants = |on, urls: &[&str]| wants_lists(on, &allowed, urls.iter().copied());
+        assert!(wants(true, &["https://news.example/"]));
+        assert!(!wants(false, &["https://news.example/"]));
+        assert!(!wants(true, &["https://www.example.com/"]));
+        assert!(!wants(
+            true,
+            &["https://login.example/", "https://example.com/"]
+        ));
+        // Trek's own page and a file take them, a view with no page yet doesn't count.
+        assert!(wants(true, &["trek://newtab/", ""]));
+        assert!(!wants(true, &[""]));
+    }
+
+    #[test]
+    fn a_pages_scripts_are_for_its_host() {
+        assert_eq!(
+            host_of("https://www.Example.com:8443/a").as_deref(),
+            Some("www.example.com")
+        );
+        assert_eq!(host_of("http://[::1]:3000/").as_deref(), Some("[::1]"));
+        assert_eq!(host_of("file:///tmp/a.html"), None);
+        assert_eq!(host_of("trek://newtab/"), None);
+    }
 
     #[test]
     fn a_pages_question_is_answered_by_its_id() {

@@ -311,6 +311,11 @@ impl Workspace {
                     {
                         q.images.retain(|p| p.exists());
                     }
+                    // Sent into the turn that was running and not read: it shows in the chat.
+                    let said: Vec<Queued> = waits.iter().flat_map(|u| u.said.clone()).collect();
+                    if let Err(e) = trek_core::queue::list_unread(&self.store, id, &said) {
+                        tracing::warn!("list what {id}'s agent hadn't read: {e:#}");
+                    }
                     self.carry_along(id, waits);
                     let live = self.live.entry(id.to_string()).or_default();
                     live.carry_left = live.carry.is_some();

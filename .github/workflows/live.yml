@@ -444,6 +444,10 @@ jobs:
       - name: Microphone
         run: script/linux/virtual-mic.sh "Please read the project notes and fix the broken test." >> "$GITHUB_ENV"
 
+      # What the phone server's record is announced through (the package may leave it stopped).
+      - name: Avahi
+        run: sudo systemctl start avahi-daemon
+
       - name: Build trek-mcp
         run: |
           cargo build --locked -p trek-mcp

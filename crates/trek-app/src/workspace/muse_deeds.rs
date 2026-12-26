@@ -1034,6 +1034,7 @@ impl Workspace {
             images: vec![],
             consult: None,
             files: vec![],
+            shows_steers: false,
         };
         (tr::HostRequest::Send { req, reply }, rx)
     }
@@ -1343,10 +1344,11 @@ impl Workspace {
 
     /// The agent a bot of Trek's takes its next message on.
     fn muse_bot_runs(&self, bot: &bots::TrekBot) -> AgentId {
-        let set = (bot.agent.as_deref().map(AgentId::from_key))
-            .filter(|a| self.ready_agents_found().contains(a));
-        set.or_else(|| self.muse_bot_thread(bot).map(|t| t.agent.clone()))
-            .unwrap_or_else(|| self.draft_prefs.agent.clone())
+        match (&bot.agent, self.muse_bot_thread(bot)) {
+            // Its own, or none at all while that isn't ready.
+            (None, Some(t)) => t.agent.clone(),
+            _ => self.bot_agent(bot),
+        }
     }
 
     /// Where the card for `deed` goes: on the thread it's about, or on one made for it when that
@@ -1421,9 +1423,10 @@ impl Workspace {
         let request = request.to_string();
         if let Step::Tell { bot, message } = &deed.step {
             let class = self.muse_class_of(&deed.step);
-            let done = match class > most {
-                true => Err("That needs a yes in Trek first.".into()),
-                false => {
+            let done = match (class > most, self.bot_cant_take(bot, false)) {
+                (true, _) => Err("That needs a yes in Trek first.".into()),
+                (_, Some(why)) => Err(why),
+                (false, None) => {
                     self.bot_send(bot, None, control::from_muse(message), vec![], cx);
                     Ok(Came::default())
                 }
@@ -2566,8 +2569,18 @@ impl Workspace {
                 (was, format!("the effort of new threads to {}", e.as_str()))
             }
         };
+        // Setting a default ends "Last selected" (`fix_default`): putting it back starts it again.
+        let followed = matches!(was, Setting::DefaultModel(_) | Setting::DefaultEffort(_))
+            && general.last_selected;
+        let undo = match followed {
+            true => Undo::LastSelected {
+                was,
+                account: general.default_account.clone(),
+            },
+            false => Undo::Setting(was),
+        };
         Ok(Deed {
-            undo: Some(Undo::Setting(was)),
+            undo: Some(undo),
             ..Deed::of_trek(
                 Step::Settings(change),
                 format!("change {what}"),
@@ -3904,6 +3917,16 @@ impl Workspace {
         Ok(())
     }
 
+    /// A setting of Trek's as it was before Muse changed it.
+    fn muse_set_back(&mut self, was: &Setting, cx: &mut Context<Self>) -> Result<(), String> {
+        let Step::Settings(change) = self.muse_setting_deed(was)?.step else {
+            return Err("Trek couldn't put that back.".into());
+        };
+        self.remote_set_settings(change, cx)
+            .map(|_| ())
+            .map_err(|e| sentence(&e.message))
+    }
+
     fn muse_put_back(&mut self, undo: Undo, cx: &mut Context<Self>) -> Result<(), String> {
         let gone = "That thread isn't there any more.";
         let there = |ws: &Self, id: &str| ws.thread(id).map(|_| ()).ok_or(gone.to_string());
@@ -3970,12 +3993,14 @@ impl Workspace {
                 // Where it would be if it were sent now: after the turn, or right away.
                 self.send_to(&thread, text, vec![], cx);
             }
-            Undo::Setting(s) => {
-                let Step::Settings(change) = self.muse_setting_deed(&s)?.step else {
-                    return Err("Trek couldn't put that back.".into());
-                };
-                self.remote_set_settings(change, cx)
-                    .map_err(|e| sentence(&e.message))?;
+            Undo::Setting(s) => self.muse_set_back(&s, cx)?,
+            Undo::LastSelected { was, account } => {
+                self.muse_set_back(&was, cx)?;
+                let agent = AgentId::from_key(&self.settings.general.default_agent);
+                let account = self.account_on(&agent, account);
+                let g = &mut self.settings.general;
+                (g.last_selected, g.default_account) = (true, account);
+                self.save_settings(cx);
             }
             Undo::Note { id, was, modified } => {
                 let now = crate::remote::notes::get(&id)

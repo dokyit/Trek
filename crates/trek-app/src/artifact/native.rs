@@ -926,6 +926,13 @@ mod platform {
     }
 }
 
+/// `keys` pressed in web view `web`, as the system delivers them (the capture build's `browser
+/// press` on Linux; the Mac's goes through its window).
+#[cfg(all(feature = "shots", target_os = "linux"))]
+pub fn press_in_web_view(web: &wry::WebView, keys: &str) -> Result<(), String> {
+    platform::press(web, keys)
+}
+
 /// A click of the user's own at (`x`, `y`) of web view `web`, as the system delivers one (the
 /// capture build's `browser click-page`).
 #[cfg(feature = "shots")]
@@ -1187,7 +1194,7 @@ mod platform {
 
     #[cfg(feature = "shots")]
     pub fn click_at(_: &wry::WebView, _: f64, _: f64) -> Result<(), String> {
-        Err("click-page: macOS only".into())
+        Err("click-page: macOS and Linux only".into())
     }
 
     /// The page as WebView2 draws it (CapturePreview): a PNG.
@@ -1437,9 +1444,88 @@ mod platform {
         clicked
     }
 
+    /// Press and let go of `keys` (`a`, `cmd-a`: Ctrl here) in `web`, as GTK hands the view the X
+    /// server's.
     #[cfg(feature = "shots")]
-    pub fn click_at(_: &wry::WebView, _: f64, _: f64) -> Result<(), String> {
-        Err("click-page: macOS only".into())
+    pub fn press(web: &wry::WebView, keys: &str) -> Result<(), String> {
+        use gtk::gdk::{self, ffi, glib::translate::ToGlibPtr as _, prelude::*};
+        use gtk::prelude::WidgetExt as _;
+        use wry::WebViewExtUnix as _;
+        let view = web.webview();
+        let window = view.window().ok_or("the page has no window")?;
+        let display = gdk::Display::default().ok_or("no display")?;
+        let keyboard = display
+            .default_seat()
+            .and_then(|s| s.keyboard())
+            .ok_or("no keyboard")?;
+        let (held, key) = match keys.rsplit_once('-') {
+            None => (0, keys),
+            Some(("cmd" | "ctrl", key)) => (ffi::GDK_CONTROL_MASK, key),
+            Some(_) => return Err(format!("press: no such keys {keys:?}")),
+        };
+        let mut letters = key.chars();
+        let (Some(letter), None) = (letters.next(), letters.next()) else {
+            return Err(format!("press: no such key {key:?}"));
+        };
+        // SAFETY: takes a character, gives a number.
+        let value = unsafe { ffi::gdk_unicode_to_keyval(letter as u32) };
+        let on_board = gdk::Keymap::for_display(&display)
+            .and_then(|map| map.entries_for_keyval(value).into_iter().next())
+            .ok_or_else(|| format!("press: no key for {key:?}"))?;
+        view.grab_focus();
+        for (kind, held) in [(ffi::GDK_KEY_PRESS, held), (ffi::GDK_KEY_RELEASE, held)] {
+            // SAFETY: as `click_at`, with a key event's fields.
+            unsafe {
+                let event = ffi::gdk_event_new(kind);
+                let pressed = &mut (*event).key;
+                pressed.window = window.to_glib_full();
+                pressed.time = ffi::GDK_CURRENT_TIME as u32;
+                pressed.state = held;
+                pressed.keyval = value;
+                pressed.hardware_keycode = on_board.keycode() as u16;
+                pressed.group = on_board.group() as u8;
+                ffi::gdk_event_set_device(event, keyboard.to_glib_none().0);
+                let widget: &gtk::Widget = view.upcast_ref();
+                gtk::ffi::gtk_widget_event(widget.to_glib_none().0, event);
+                ffi::gdk_event_free(event);
+            }
+        }
+        Ok(())
+    }
+
+    /// A press and a release of the first button, as GTK hands the view the X server's.
+    #[cfg(feature = "shots")]
+    pub fn click_at(web: &wry::WebView, x: f64, y: f64) -> Result<(), String> {
+        use gtk::gdk::{self, ffi, glib::translate::ToGlibPtr as _, prelude::*};
+        use gtk::prelude::WidgetExt as _;
+        use wry::WebViewExtUnix as _;
+        let window = web.webview().window().ok_or("the page has no window")?;
+        let pointer = gdk::Display::default()
+            .and_then(|d| d.default_seat())
+            .and_then(|s| s.pointer())
+            .ok_or("no pointer")?;
+        let (_, left, top) = window.origin();
+        for (kind, held) in [
+            (ffi::GDK_BUTTON_PRESS, 0),
+            (ffi::GDK_BUTTON_RELEASE, ffi::GDK_BUTTON1_MASK),
+        ] {
+            // SAFETY: on GTK's thread; the event is GDK's own, its button fields are the ones its
+            // kind has, and `gdk_event_free` lets go of the reference it takes to the window.
+            unsafe {
+                let event = ffi::gdk_event_new(kind);
+                let button = &mut (*event).button;
+                button.window = window.to_glib_full();
+                button.time = ffi::GDK_CURRENT_TIME as u32;
+                (button.x, button.y) = (x, y);
+                (button.x_root, button.y_root) = (x + f64::from(left), y + f64::from(top));
+                button.state = held;
+                button.button = 1;
+                ffi::gdk_event_set_device(event, pointer.to_glib_none().0);
+                gtk::ffi::gtk_main_do_event(event);
+                ffi::gdk_event_free(event);
+            }
+        }
+        Ok(())
     }
 
     #[cfg(feature = "shots")]
@@ -1483,7 +1569,7 @@ mod platform {
 
     #[cfg(feature = "shots")]
     pub fn click_at(_: &wry::WebView, _: f64, _: f64) -> Result<(), String> {
-        Err("click-page: macOS only".into())
+        Err("click-page: macOS and Linux only".into())
     }
 
     #[cfg(feature = "shots")]

@@ -343,6 +343,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
 pub fn run() {
     // The crash reporter (this executable again, started by `crashes`) is that and nothing else.
     trek_telemetry::crashes::run_if_reporter();
+    // Before anything opens files or starts a process: those inherit it.
+    let open_files = trek_core::open_files::raise();
     // Linux: X11 windows (through Xwayland) in a Wayland session, while this is the only thread.
     #[cfg(target_os = "linux")]
     linux_gtk::prefer_x11();
@@ -356,6 +358,20 @@ pub fn run() {
     shots::isolate_accounts();
     perf::start();
     logging::init();
+    match open_files {
+        Ok(limit) => tracing::info!("open files: {limit}"),
+        Err(e) => tracing::warn!("open files: the limit stays as it was: {e}"),
+    }
+    // What fills it, should anything, is named in the log while it still can be.
+    trek_core::runtime().spawn(async {
+        let mut watch = trek_core::open_files::Watch::default();
+        loop {
+            tokio::time::sleep(trek_core::open_files::Watch::EVERY).await;
+            watch.look();
+            // Sign-ins the Keychain took none of while nothing could be opened.
+            let _ = tokio::task::spawn_blocking(trek_core::settings::secrets::save_unsaved).await;
+        }
+    });
     // Sentry, with the user's yes: after the log, so its panic hook goes first.
     trek_telemetry::crashes::start(&trek_core::paths::data_dir(), &logging::log_dir());
     // Dictation keeps a speech model of its own on Windows and Linux: `dictation/` in the local data

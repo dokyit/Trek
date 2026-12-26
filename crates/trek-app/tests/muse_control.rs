@@ -1559,7 +1559,10 @@ fn off_stops_what_it_has_running() {
                 cx,
             )
         });
-        assert_eq!(user_said(&trek, cx, &told).last().unwrap(), "and the docs");
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.steers(&told))[0].text,
+            "and the docs"
+        );
 
         trek.update(cx, |ws, cx| ws.muse_off(cx));
         trek.wait(cx, "its work to stop", |ws| {

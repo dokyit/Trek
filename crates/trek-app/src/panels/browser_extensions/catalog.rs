@@ -12,21 +12,26 @@
 //! but shows no extension's popup, toolbar button or options page: one whose job is done in its
 //! popup (a password manager's vault) can't do it there, and one set up in it keeps its defaults.
 
-/// How an extension fares here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use trek_i18n::t;
+
+/// A text of the list, in the language in use.
+type Words = fn() -> String;
+
+/// How an extension fares here, with why when it isn't whole.
+#[derive(Debug, Clone, Copy)]
 pub enum Fit {
     /// Its background runs and it does its job.
     Works,
     /// It loads, but part of it needs something this Browser lacks (a sign-in, an API).
-    Limited(&'static str),
+    Limited(Words),
     /// Its background stops at an API WebKit lacks: it can't do its job.
-    Broken(&'static str),
+    Broken(Words),
 }
 
 pub struct Entry {
     pub id: &'static str,
     pub name: &'static str,
-    pub blurb: &'static str,
+    pub blurb: Words,
     /// On macOS (WebKit).
     pub webkit: Fit,
     /// On Windows (WebView2): Chromium's own, without the popup.
@@ -37,64 +42,56 @@ pub const STARTERS: &[Entry] = &[
     Entry {
         id: "ddkjiahejlhfcafbddmgiahcphecmpfh",
         name: "uBlock Origin Lite",
-        blurb: "Blocks ads and trackers with declarativeNetRequest rules.",
+        blurb: || t!("browser-starter-ublock"),
         webkit: Fit::Works,
-        webview2: Fit::Limited(
-            "blocks ads and trackers, but its popup (a site's own setting) can't open: WebView2 shows no extension popups",
-        ),
+        webview2: Fit::Limited(|| t!("browser-starter-ublock-webview2")),
     },
     Entry {
         id: "eimadpbcbfnmbkopoojfekhnkhdbieeh",
         name: "Dark Reader",
-        blurb: "A dark theme for every website.",
+        blurb: || t!("browser-starter-dark"),
         webkit: Fit::Works,
-        webview2: Fit::Limited(
-            "darkens pages, but its popup (its settings) can't open: WebView2 shows no extension popups",
-        ),
+        webview2: Fit::Limited(|| t!("browser-starter-dark-webview2")),
     },
     Entry {
         id: "kbfnbcaeplbcioakkpcpgfkobkghlhen",
         name: "Grammarly",
-        blurb: "Marks mistakes as you type. Its corrections need a Grammarly account.",
+        blurb: || t!("browser-starter-grammarly"),
         webkit: Fit::Works,
-        webview2: Fit::Limited("needs a sign-in through its popup, which WebView2 doesn't show"),
+        webview2: Fit::Limited(|| t!("browser-starter-grammarly-webview2")),
     },
     Entry {
         id: "nngceckbapebfimnlniiiahkandclblb",
         name: "Bitwarden",
-        blurb: "Password manager.",
+        blurb: || t!("browser-starter-passwords"),
         webkit: Fit::Works,
-        webview2: Fit::Broken("its vault opens in its popup, which WebView2 doesn't show"),
+        webview2: Fit::Broken(|| t!("browser-starter-bitwarden-webview2")),
     },
     Entry {
         id: "aeblfdkhhhdcdjpifhhbdiojplfjncoa",
         name: "1Password",
-        blurb: "Password manager.",
-        webkit: Fit::Limited(
-            "sign in to your account on its setup page; unlocking it with the 1Password app may not work, as that app pairs only with browsers it knows",
-        ),
-        webview2: Fit::Broken(
-            "needs its popup and native messaging to the 1Password app, which WebView2 has neither of",
-        ),
+        blurb: || t!("browser-starter-passwords"),
+        webkit: Fit::Limited(|| t!("browser-starter-1password-webkit")),
+        webview2: Fit::Broken(|| t!("browser-starter-1password-webview2")),
     },
     Entry {
         id: "dbepggeogbaibhgnhhndojpepiihcmeb",
         name: "Vimium",
-        blurb: "Keyboard shortcuts for browsing, Vim style.",
+        blurb: || t!("browser-starter-vimium"),
         webkit: Fit::Works,
         webview2: Fit::Works,
     },
     Entry {
         id: "pkehgijcmpdhfbdbbnkijodmdjhbjlgp",
         name: "Privacy Badger",
-        blurb: "Learns to block invisible trackers.",
+        blurb: || t!("browser-starter-badger"),
         webkit: Fit::Works,
         webview2: Fit::Works,
     },
     Entry {
         id: "fmkadmapgofadopljbjfkapdkoienihi",
         name: "React Developer Tools",
-        blurb: "Inspect React components.",
+        blurb: || t!("browser-starter-react"),
         webkit: Fit::Works,
         webview2: Fit::Works,
     },
@@ -154,7 +151,7 @@ pub fn search(query: &str) -> Vec<&'static Entry> {
     STARTERS
         .iter()
         .filter(|e| {
-            let hay = format!("{} {}", e.name, e.blurb).to_lowercase();
+            let hay = format!("{} {}", e.name, (e.blurb)()).to_lowercase();
             words.iter().all(|w| hay.contains(w.as_str()))
         })
         .collect()
@@ -204,15 +201,15 @@ mod tests {
     #[test]
     fn windows_says_which_starters_need_the_popup_it_lacks() {
         let fit = |name: &str| STARTERS.iter().find(|e| e.name == name).unwrap().webview2;
-        assert!(matches!(fit("Bitwarden"), Fit::Broken(why) if why.contains("popup")));
-        assert!(matches!(fit("1Password"), Fit::Broken(why) if why.contains("popup")));
+        assert!(matches!(fit("Bitwarden"), Fit::Broken(why) if why().contains("popup")));
+        assert!(matches!(fit("1Password"), Fit::Broken(why) if why().contains("popup")));
         for name in ["Dark Reader", "Grammarly", "uBlock Origin Lite"] {
             assert!(
-                matches!(fit(name), Fit::Limited(why) if why.contains("popup")),
+                matches!(fit(name), Fit::Limited(why) if why().contains("popup")),
                 "{name}"
             );
         }
-        assert_eq!(fit("Vimium"), Fit::Works);
+        assert!(matches!(fit("Vimium"), Fit::Works));
     }
 
     /// What was seen running under WebKit with Trek's shim and channel (`compat`, `bridge`):
@@ -231,9 +228,9 @@ mod tests {
             "Bitwarden",
             "Grammarly",
         ] {
-            assert_eq!(fit(name), Fit::Works, "{name}");
+            assert!(matches!(fit(name), Fit::Works), "{name}");
         }
-        assert!(matches!(fit("1Password"), Fit::Limited(why) if why.contains("1Password app")));
+        assert!(matches!(fit("1Password"), Fit::Limited(why) if why().contains("1Password app")));
         // Nothing in the list stops here any more.
         assert!(STARTERS.iter().all(|e| !matches!(e.webkit, Fit::Broken(_))));
     }
@@ -260,7 +257,7 @@ mod tests {
         assert_eq!(ad_offer([(AD_BLOCKER, true)]), AdOffer::Blocking);
         // The one offered is the starter list's first, which works here.
         assert_eq!(STARTERS[0].id, AD_BLOCKER);
-        assert_eq!(STARTERS[0].webkit, Fit::Works);
+        assert!(matches!(STARTERS[0].webkit, Fit::Works));
     }
 
     #[test]

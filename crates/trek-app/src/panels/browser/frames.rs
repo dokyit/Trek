@@ -906,7 +906,7 @@ mod mac {
 
     /// Run `script` (with `args` as its named arguments) in `world` of `frame`, in the page `wv`
     /// shows; its answer as text ("" when there was none, as for a frame that has gone). For
-    /// `passwords.rs`, which fills a sign-in in a frame from Trek's passwords world there.
+    /// `passwords/macos.rs`, which fills a sign-in in a frame from Trek's passwords world there.
     pub fn in_passwords_world(
         wv: &wry::WebView,
         frame: &super::Frame,

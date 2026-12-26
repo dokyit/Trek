@@ -1007,6 +1007,7 @@ async fn messages_over_the_limit_are_not_sent() {
         images: vec![],
         consult: None,
         files: vec![],
+        shows_steers: false,
     };
     assert!(matches!(
         client.request(ClientMessage::Send(huge)).await,

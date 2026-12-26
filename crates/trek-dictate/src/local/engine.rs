@@ -16,7 +16,7 @@ use super::audio::{self, Resampler};
 use super::model::{self, BASE, Fetch};
 use super::recording::{Capture, Shared};
 use super::transcript::{Language, Speech, Transcript};
-use super::whisper::{self, Model, Pass};
+use super::whisper::{self, Decoded, Model, Pass};
 use crate::host::{say, settle};
 use crate::problem::Problem;
 use crate::{Heard, Progress};
@@ -40,6 +40,14 @@ const TICK: Duration = Duration::from_millis(250);
 const LONGEST: Duration = Duration::from_secs(120);
 /// How often a take's thread looks at the recording for new speech, ✓ and ✕.
 const LOOK: Duration = Duration::from_millis(100);
+/// How a take's last pass is decoded, and decoded again where that went round and round: how much
+/// silence goes before its sound, and whether with care. A tenth of a second's shift is enough for
+/// Whisper to come out of it, and cuts nothing off; then the quick way, another search altogether.
+const TRIES: [(usize, bool); 3] = [
+    (0, true),
+    (super::audio::RATE as usize / 10, true),
+    (0, false),
+];
 /// Speech before the first pass: a second.
 const FIRST: usize = super::audio::RATE as usize;
 
@@ -845,6 +853,10 @@ fn decode(model: &Model, rec: &Shared, control: &Control, heard: &Sender<Heard>,
                     let _ = heard.try_send(Heard::Partial(in_language(text.text(), &language)));
                     heard.try_send(Heard::Failed(say(&problem)))
                 }
+                // There was speech, and no pass made words of it: not the same as nothing said.
+                (Ok(None), None) if text.text().is_empty() => {
+                    heard.try_send(Heard::Failed(say(&Problem::Unmade)))
+                }
                 (Ok(_), None) => {
                     let known = language.best().and_then(whisper::language);
                     let text = super::transcript::finished(&text.text(), known);
@@ -875,7 +887,9 @@ fn decode(model: &Model, rec: &Shared, control: &Control, heard: &Sender<Heard>,
             );
             gauge.ended();
             match passed {
-                Ok(end) => {
+                // Dropped: tried again a moment later, with more to go on.
+                Ok(None) => {}
+                Ok(Some(end)) => {
                     decoded = end;
                     let now = text.text();
                     if now != said {
@@ -906,7 +920,8 @@ fn in_language(text: String, language: &Language) -> crate::Said {
 
 /// One pass: decode what the transcript has open, given where speech was heard, and make it the
 /// take's text. `last`: the take is over, so decode with care, and only ✕ stops it. Where the
-/// pass ended (the recording's end when there was no speech to decode).
+/// pass ended (the recording's end when there was no speech to decode), or `None` where it went
+/// round and round and counts for nothing.
 #[allow(clippy::too_many_arguments)]
 fn pass(
     decoder: &mut whisper::Decoder,
@@ -917,33 +932,31 @@ fn pass(
     recorded: usize,
     last: bool,
     control: &Control,
-) -> Result<usize, String> {
+) -> Result<Option<usize>, String> {
     let heard = speech.heard();
     let Some(window) = text.window(recorded, heard.as_ref()) else {
-        return Ok(recorded);
+        return Ok(Some(recorded));
     };
     let sound = rec.slice(window.clone());
     let mut stop = vec![control.cancel.clone()];
     if !last {
         stop.push(control.finish.clone());
     }
-    let decoded = decoder.decode(Pass {
-        audio: &sound,
-        offset: window.start,
-        language: language.kept(),
-        last,
-        stop,
-    })?;
-    // A pass that went round and round ("Use the chain rule to use the chain rule to …") counts
-    // for nothing: the text stays as it was shown, and a quick pass is tried again a moment
-    // later with more to go on. Taken, it could settle into the take for good.
-    if super::transcript::babbled(window.len(), &decoded.segments) {
-        tracing::warn!(
-            "dictation: a pass over {:.1} s heard more words than anyone says; dropped",
-            window.len() as f32 / audio::RATE as f32
-        );
-        return Ok(if last { window.end } else { window.start });
-    }
+    let tries = if last { &TRIES[..] } else { &[(0, false)] };
+    let Some(decoded) = sensible(sound.len(), tries, |quiet, care| {
+        let mut audio = vec![0.; quiet];
+        audio.extend_from_slice(&sound);
+        decoder.decode(Pass {
+            audio: &audio,
+            offset: window.start.saturating_sub(quiet),
+            language: language.kept(),
+            last: care,
+            stop: stop.clone(),
+        })
+    })?
+    else {
+        return Ok(None);
+    };
     let spoken = heard.map_or(0, |h| {
         h.end
             .min(window.end)
@@ -951,7 +964,32 @@ fn pass(
     });
     language.guessed(decoded.language, spoken);
     text.heard(window.clone(), decoded.segments);
-    Ok(window.end)
+    Ok(Some(window.end))
+}
+
+/// The first of `tries` over `samples` of sound that makes sense. One that went round and round
+/// ("Use the chain rule to use the chain rule to …") counts for nothing: the text stays as it was
+/// shown. Taken, it could settle into the take for good. Nor does a second try without a word, of
+/// speech the first made too many of.
+fn sensible(
+    samples: usize,
+    tries: &[(usize, bool)],
+    mut decode: impl FnMut(usize, bool) -> Result<Decoded, String>,
+) -> Result<Option<Decoded>, String> {
+    let seconds = samples as f32 / audio::RATE as f32;
+    for (again, &(quiet, care)) in tries.iter().enumerate() {
+        let decoded = decode(quiet, care)?;
+        if super::transcript::babbled(samples, &decoded.segments) {
+            tracing::warn!(
+                "dictation: a pass over {seconds:.1} s heard more words than anyone says; dropped"
+            );
+        } else if again > 0 && !super::transcript::worded(&decoded.segments) {
+            tracing::warn!("dictation: another pass over {seconds:.1} s heard no words; dropped");
+        } else {
+            return Ok(Some(decoded));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -990,6 +1028,49 @@ mod tests {
         }
         gauge.slowest.store(500_000, Relaxed);
         assert_eq!(gauge.grace(), LONGEST);
+    }
+
+    /// Whisper now and then says a sentence it heard right again and again. The take's last pass is
+    /// then decoded another way, and only one that makes sense counts.
+    #[test]
+    fn a_last_pass_that_goes_round_and_round_is_decoded_another_way() {
+        use super::{Decoded, TRIES, sensible, whisper};
+        use crate::local::transcript::Segment;
+        let samples = 12 * super::audio::RATE as usize;
+        let heard = |times: usize| Decoded {
+            segments: vec![Segment {
+                span: 0..samples,
+                text: " Read the notes and fix the test.".repeat(times),
+            }],
+            language: 0,
+        };
+        // Which tries were made, given how often each says the sentence.
+        let made = |says: [usize; 3]| {
+            let mut tried = vec![];
+            let got = sensible(samples, &TRIES, |quiet, care| {
+                tried.push((quiet, care));
+                Ok(heard(says[tried.len() - 1]))
+            });
+            let words = got
+                .unwrap()
+                .map(|d: whisper::Decoded| d.segments[0].text.len());
+            (tried, words.map(|n| n / heard(1).segments[0].text.len()))
+        };
+        assert_eq!(made([2, 0, 0]), (TRIES[..1].to_vec(), Some(2)));
+        assert_eq!(made([40, 2, 0]), (TRIES[..2].to_vec(), Some(2)));
+        assert_eq!(made([40, 40, 1]), (TRIES.to_vec(), Some(1)));
+        assert_eq!(made([40, 40, 40]), (TRIES.to_vec(), None));
+        // No words at first is a take with none; of speech that made too many, it's no answer.
+        assert_eq!(made([0, 0, 0]), (TRIES[..1].to_vec(), Some(0)));
+        assert_eq!(made([40, 0, 2]), (TRIES.to_vec(), Some(2)));
+        assert_eq!(made([40, 0, 0]), (TRIES.to_vec(), None));
+        // Whisper failing, or stopped by ✕, isn't tried again.
+        let mut asked = 0;
+        let failed = sensible(samples, &TRIES, |_, _| {
+            asked += 1;
+            Err("stopped".into())
+        });
+        assert!(failed.is_err() && asked == 1);
     }
 
     /// The system's speech synthesizer reads `words` into a WAV file at `wav` (22 kHz, so the

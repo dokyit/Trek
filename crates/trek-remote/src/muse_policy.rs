@@ -288,6 +288,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
                 images,
                 consult,
                 files,
+                shows_steers: _,
             } = req;
             let brings = when(!images.is_empty() || !files.is_empty(), Never);
             // Each of them is a run of its own to pay for.

@@ -917,6 +917,10 @@ whole change):
 
 - `default_model: ""` goes back to the agent's default; `default_access: "full-access"` needs the
   Mac's unlock. `full_access` and `session_approvals` are read-only: the Mac alone decides whether threads may run with Full access, and whether a phone may answer a request with `allow_for_session` (off by default; refused then with `bad_request`, and the phone hides the option). Trek can't check from the Mac who is holding the phone, so anything that outlasts one request is the Mac's to grant. Turning `push` on makes a topic the first time.
+- With the Mac's default agent on Last selected, `default_agent`, `default_model` and
+  `default_effort` are what was last picked in its composer, or on a phone or another
+  computer for one of its threads (`set_prefs`; a `new_thread` doesn't say whether what it names
+  was picked); setting any of them fixes the default.
 - `resume_interrupted` (resume by itself at launch the threads a quit or crash cut off) and
   `continue_on_other_account` (carry on by itself on another account of the agent at a usage
   limit) are booleans in both, missing from an older Mac (the phone then hides them).
@@ -978,12 +982,13 @@ row: "queued":[{"text":"then write the docs"},{"text":"","images":1},{"text":"le
 {"type":"queue_action","id":"3","thread_id":"t","index":0,"reset":true,"text":"carry on","action":{"kind":"edit","text":"carry on, then stop"}}  → ack
 ```
 
-What was sent *into* a running turn is in the transcript already, and rides in the row's `steers`
-while it waits there to be read: from two seconds after it was sent, until a moment after the
-agent has read it (`read: true`). `says` is what to show, in words ("Waiting for gh run watch 4711
-to finish", "Read at its next step", "Read"). With `send_now`, `queue_action` `read_now` (by `text`;
-`index` says nothing) stops the step it waits behind if that can't be left running, so that it's
-read now; `conflict` if it's been read already. A computer on an older Trek sends none.
+What was sent *into* a running turn rides in the row's `steers` until its agent has read it, and
+only then is in the transcript; one its turn ended on unread goes in the transcript there. Sent in a
+side chat, the editor's chat or a bot's, or by a peer whose `send` doesn't say `shows_steers: true`
+(a phone, or an older Trek), it's in the transcript at once, and in `steers` from two seconds after. `says` is what to show, in words ("Waiting for gh run watch 4711 to
+finish", "Read at its next step"); an older Trek also sends one just read, with `read: true`. With
+`send_now`, `queue_action` `read_now` (by `text`; `index` says nothing) stops the step it waits
+behind if that can't be left running, so that it's read now; `conflict` if it's been read already. A computer on an older Trek sends none.
 
 ```json
 row: "steers":[{"text":"use the staging key instead","says":"Waiting for linear wait_for_issue to finish","send_now":true}]

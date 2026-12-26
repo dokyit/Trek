@@ -378,6 +378,7 @@ mod tests {
             Problem::ModelUnusable,
             Problem::NoDataFolder,
             Problem::Transcribe("failed to encode".into()),
+            Problem::Unmade,
             Problem::CantRun,
         ] {
             let s = problem.sentence();

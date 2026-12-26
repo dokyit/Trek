@@ -70,10 +70,15 @@ security-framework = { version = "3", features = ["OSX_10_15"] }
 
 # Credential Manager on Windows, the secret service on Linux (`keychain`; macOS has its own). On
 # Linux, `linux-native-sync-persistent` keeps each secret in the Secret Service (GNOME Keyring,
-# KWallet), which outlasts a reboot, with the kernel keyring as its cache: `linux-native` alone
-# is the kernel keyring only, which forgets everything at logout.
+# KWallet), which outlasts a reboot, and nowhere else: `linux-native` alone is the kernel's keyring,
+# which forgets everything at logout.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 keyring = { version = "3", features = ["windows-native", "linux-native-sync-persistent", "crypto-rust"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Whether the keyring holds a secret locked (`keychain::would_ask`): reading it through `keyring`,
+# which brings this crate, has the desktop ask for the keyring's password.
+dbus-secret-service = "4"
 
 [target.'cfg(windows)'.dependencies]
 # Process ids, start times and trees, for `procs`; an update's version from trek.exe's version

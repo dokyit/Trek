@@ -1356,7 +1356,7 @@ pub struct Browser {
     /// passkeys on this computer. Off (the authenticator answers) unless the user turns it off.
     pub passkeys_off: bool,
     /// Don't offer to save the passwords the user signs in with, or to fill the ones Trek keeps
-    /// (macOS; `trek_passkeys::vault`). Off (offering) unless the user turns it off; what's kept
+    /// (macOS and Linux; `trek_passkeys::vault`). Off (offering) unless the user turns it off; what's kept
     /// stays either way.
     pub passwords_off: bool,
     /// Turn off Trek's own ad blocker (macOS: uBlock Origin's default lists through Brave's
@@ -1435,6 +1435,12 @@ pub struct General {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opencode_model: Option<String>,
     pub default_effort: Effort,
+    /// The default agent's account, by id, while `last_selected` is on. Unset: its normal login.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_account: Option<String>,
+    /// The four above follow the composer: what's selected there becomes the default
+    /// (`Workspace::note_picked`). Setting one of them elsewhere turns it off (`fix_default`).
+    pub last_selected: bool,
     pub hand_holding: HandHolding,
     /// What Enter does while the agent is running.
     pub follow_up: FollowUp,
@@ -1519,6 +1525,12 @@ impl General {
     pub fn compact_claude_at(&self) -> Option<u64> {
         (self.compact_claude_at > 0).then_some(self.compact_claude_at)
     }
+
+    /// The default no longer follows the composer: a fixed one has no account of its own.
+    pub fn fix_default(&mut self) {
+        self.last_selected = false;
+        self.default_account = None;
+    }
 }
 
 impl Default for General {
@@ -1529,6 +1541,8 @@ impl Default for General {
             default_model: None,
             opencode_model: None,
             default_effort: Effort::Medium,
+            default_account: None,
+            last_selected: false,
             hand_holding: HandHolding::AutoAcceptEdits,
             follow_up: FollowUp::Steer,
             send_with_cmd_enter: false,
@@ -2305,6 +2319,8 @@ fn set_at(root: &mut toml::Value, path: &[String], value: toml::Value) {
 /// a password prompt); only the `unlock_*` calls, for an Allow access button, may prompt.
 pub mod secrets {
     use crate::keychain::{self, Lookup};
+    use std::collections::BTreeMap;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
 
     pub fn set_api_key(provider: &str, key: &str) -> anyhow::Result<()> {
         // A provider's name never takes a connection's.
@@ -2383,23 +2399,83 @@ pub mod secrets {
         out
     }
 
-    /// Keep what signing in to `server` gave (`trek_agents::mcp_oauth::Saved`, as text).
+    /// Sign-ins that couldn't be saved, by server: what a renewal gave while the Keychain took
+    /// nothing. A refresh token is often good for one use, so the one still saved may be spent.
+    /// They're used from here, and saved when next asked for, or within a minute ([`save_unsaved`]).
+    static UNSAVED: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+    /// One save or removal of a sign-in at a time, so a late save of an unsaved one can't land
+    /// on a newer.
+    static SAVING: Mutex<()> = Mutex::new(());
+
+    fn unsaved() -> MutexGuard<'static, BTreeMap<String, String>> {
+        UNSAVED.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn saving() -> MutexGuard<'static, ()> {
+        SAVING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keep what signing in to `server` gave (`trek_agents::mcp_oauth::Saved`, as text). When it
+    /// can't be saved, what was saved stays whole.
     pub fn set_mcp_sign_in(server: &str, text: &str) -> anyhow::Result<()> {
+        let _one = saving();
+        let before = saved_mcp_sign_in(server);
+        if let Err(e) = save_mcp_sign_in(server, text) {
+            // Where its parts couldn't all be put back either, it's kept as an unsaved one is.
+            if let Some(before) = before.filter(|b| saved_mcp_sign_in(server).as_ref() != Some(b)) {
+                unsaved().entry(server.to_string()).or_insert(before);
+            }
+            return Err(e);
+        }
+        unsaved().remove(server);
+        Ok(())
+    }
+
+    /// [`set_mcp_sign_in`] for what a renewal gave. One that can't be saved is still what
+    /// [`mcp_sign_in`] gives for as long as Trek runs, and is saved as soon as it can be.
+    pub fn set_renewed_mcp_sign_in(server: &str, text: &str) -> anyhow::Result<()> {
+        let _one = saving();
+        let saved = save_mcp_sign_in(server, text);
+        match &saved {
+            Ok(()) => unsaved().remove(server),
+            Err(_) => unsaved().insert(server.to_string(), text.to_string()),
+        };
+        saved
+    }
+
+    fn save_mcp_sign_in(server: &str, text: &str) -> anyhow::Result<()> {
         let was = mcp_sign_in_parts(server);
         let parts = parts(text);
         // The later parts first: part 0 names how many there are, so a save cut short leaves
         // the old count (and a sign-in that doesn't read, not half of two).
+        let mut before = vec![];
         for (n, part) in parts.iter().enumerate().skip(1) {
-            keychain::write(&mcp_sign_in_account(server, n), part)?;
+            let account = mcp_sign_in_account(server, n);
+            let old = keychain::read(&account).found();
+            if let Err(e) = keychain::write(&account, part) {
+                put_back(before);
+                return Err(e);
+            }
+            before.extend(old.map(|old| (account, old)));
         }
-        keychain::write(
-            &mcp_sign_in_account(server, 0),
-            &format!("{}\n{}", parts.len(), parts[0]),
-        )?;
+        let head = format!("{}\n{}", parts.len(), parts[0]);
+        if let Err(e) = keychain::write(&mcp_sign_in_account(server, 0), &head) {
+            put_back(before);
+            return Err(e);
+        }
         for n in parts.len()..was {
             let _ = keychain::delete(&mcp_sign_in_account(server, n));
         }
         Ok(())
+    }
+
+    /// Parts of a sign-in whose new ones couldn't all be saved, as they were.
+    fn put_back(before: Vec<(String, String)>) {
+        for (account, old) in before {
+            if keychain::write(&account, &old).is_err() {
+                tracing::warn!("couldn't put back a part of a sign-in");
+            }
+        }
     }
 
     /// How many parts `server`'s saved sign-in has (0: none).
@@ -2412,6 +2488,41 @@ pub mod secrets {
 
     /// What signing in to `server` gave, if it's still there whole.
     pub fn mcp_sign_in(server: &str) -> Option<String> {
+        if unsaved().contains_key(server) {
+            let _one = saving();
+            // Saved, or signed out of, while this waited: read below.
+            let text = unsaved().get(server).cloned();
+            if let Some(text) = text {
+                // Nobody asked for this save: it never has the desktop ask for the keyring's
+                // password, and waits until the keyring is open.
+                if !keychain::save_would_ask(&mcp_sign_in_account(server, 0))
+                    && save_mcp_sign_in(server, &text).is_ok()
+                {
+                    unsaved().remove(server);
+                    tracing::info!("the sign-in {server} is saved now");
+                }
+                return Some(text);
+            }
+        }
+        saved_mcp_sign_in(server)
+    }
+
+    /// Save every sign-in that couldn't be, if it can be now without asking the user anything. Off the main thread: it waits for
+    /// the Keychain.
+    pub fn save_unsaved() {
+        let servers: Vec<String> = unsaved().keys().cloned().collect();
+        for server in servers {
+            mcp_sign_in(&server);
+        }
+    }
+
+    /// Whether nothing is kept for `server`: signed out of, not only unreadable just now.
+    pub fn mcp_signed_out(server: &str) -> bool {
+        !unsaved().contains_key(server)
+            && keychain::read(&mcp_sign_in_account(server, 0)) == Lookup::Missing
+    }
+
+    fn saved_mcp_sign_in(server: &str) -> Option<String> {
         let head = keychain::read(&mcp_sign_in_account(server, 0)).found()?;
         let (count, first) = head.split_once('\n')?;
         let mut text = first.to_string();
@@ -2469,6 +2580,8 @@ pub mod secrets {
     }
 
     pub fn delete_mcp_sign_in(server: &str) {
+        let _one = saving();
+        unsaved().remove(server);
         for n in (0..mcp_sign_in_parts(server).max(1)).rev() {
             let _ = keychain::delete(&mcp_sign_in_account(server, n));
         }
@@ -3120,6 +3233,69 @@ keep_in_tray = false
         // Read quietly from then on.
         assert_eq!(secrets::mcp_sign_in("older").as_deref(), Some(whole));
         assert!(server.locked_secrets().is_empty());
+    }
+
+    /// A renewed sign-in that can't be saved, whichever part of it, leaves the one before whole,
+    /// is used meanwhile, and is saved when it can be. Signing out takes it too.
+    #[test]
+    fn a_renewed_sign_in_that_cant_be_saved_isnt_lost() {
+        let text = |of: &str| format!("{of}:{}", of.repeat(2600));
+        let (old, new) = (text("o"), text("n"));
+        let account = |n| secrets::mcp_sign_in_account("full", n);
+        // As a Trek started afresh reads it: from the Keychain alone.
+        let saved = || {
+            let part = |n| crate::keychain::read(&account(n)).found();
+            let (count, first) = part(0)?
+                .split_once('\n')
+                .map(|(c, f)| (c.to_string(), f.to_string()))?;
+            let rest: Option<String> = (1..count.parse().ok()?).map(part).collect();
+            Some(first + &rest?)
+        };
+        for full in 0..3 {
+            secrets::set_mcp_sign_in("full", &old).unwrap();
+            crate::keychain::refuse_saves(&account(full), true);
+            // A sign-in of the user's own that fails is only that: they're told.
+            assert!(secrets::set_mcp_sign_in("full", &new).is_err());
+            assert_eq!(secrets::mcp_sign_in("full"), Some(old.clone()));
+            assert!(secrets::set_renewed_mcp_sign_in("full", &new).is_err());
+            assert_eq!(saved(), Some(old.clone()), "part {full}");
+            assert_eq!(secrets::mcp_sign_in("full"), Some(new.clone()));
+            crate::keychain::refuse_saves(&account(full), false);
+            assert_eq!(secrets::mcp_sign_in("full"), Some(new.clone()));
+            assert_eq!(saved(), Some(new.clone()), "part {full}");
+        }
+        crate::keychain::refuse_saves(&account(0), true);
+        assert!(secrets::set_renewed_mcp_sign_in("full", &old).is_err());
+        secrets::delete_mcp_sign_in("full");
+        crate::keychain::refuse_saves(&account(0), false);
+        assert_eq!(secrets::mcp_sign_in("full"), None);
+    }
+
+    /// While the keyring is locked, a renewed sign-in waits in memory: nothing is read or saved, so no
+    /// window asks for the keyring's password. Once it's open, it's saved, and once only.
+    #[test]
+    fn a_locked_keyring_isnt_opened_to_save_a_renewed_sign_in() {
+        let account = secrets::mcp_sign_in_account("shut", 0);
+        crate::keychain::refuse_saves(&account, true);
+        assert!(secrets::set_renewed_mcp_sign_in("shut", "renewed").is_err());
+        crate::keychain::refuse_saves(&account, false);
+
+        crate::keychain::follow_keyring(&account, true);
+        secrets::save_unsaved();
+        secrets::save_unsaved();
+        // An agent that asks for it meanwhile gets it, with no window either.
+        assert_eq!(secrets::mcp_sign_in("shut").as_deref(), Some("renewed"));
+        let locked = crate::keychain::follow_keyring(&account, false);
+        assert_eq!((locked.windows, locked.saves), (0, 0));
+
+        secrets::save_unsaved();
+        secrets::save_unsaved();
+        assert_eq!(secrets::mcp_sign_in("shut").as_deref(), Some("renewed"));
+        let open = crate::keychain::follow_keyring(&account, false);
+        assert_eq!((open.windows, open.saves), (0, 1));
+        let kept = crate::keychain::read(&account).found();
+        assert_eq!(kept.as_deref(), Some("1\nrenewed"));
+        secrets::delete_mcp_sign_in("shut");
     }
 
     /// A sign-in is kept in parts small enough for Windows' Credential Manager, follows a

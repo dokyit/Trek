@@ -12,6 +12,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 impl BrowserPanel {
     /// The front tab's oldest ask, as a bar above its page (`None`: it asks nothing).
@@ -149,9 +150,10 @@ impl BrowserPanel {
         };
         let (w, h) = asks::sheet_size(size, area);
         let id = tab.id;
-        let secure = tab.page.url.starts_with("https://");
-        let site = host_of(&tab.page.url).unwrap_or_default();
-        let title = tab.page.label();
+        let shown = Self::shown_address(tab);
+        let secure = shown.starts_with("https://");
+        let site = host_of(&shown).unwrap_or_default();
+        let title = tab.page.label().shown().into_owned();
         div()
             .size_full()
             .flex()
@@ -214,7 +216,7 @@ impl BrowserPanel {
                                     tool_button(
                                         "browser-sheet-tab",
                                         Lucide::Maximize2,
-                                        "Show as a tab",
+                                        t!("browser-sheet-tab"),
                                     )
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
@@ -227,11 +229,10 @@ impl BrowserPanel {
                                 )
                             })
                             .child(
-                                tool_button("browser-sheet-close", Lucide::X, "Close").on_click(
-                                    cx.listener(move |this, _, window, cx| {
+                                tool_button("browser-sheet-close", Lucide::X, t!("palette-close"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         this.close_tab(id, window, cx)
-                                    }),
-                                ),
+                                    })),
                             ),
                     )
                     .child(div().flex_1().min_h_0().child(Self::page_view(tab, cx))),

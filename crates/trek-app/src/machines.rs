@@ -1647,8 +1647,16 @@ fn follow_network(cx: &mut Context<Workspace>) -> Task<()> {
         loop {
             let now = cx
                 .background_executor()
-                .spawn(async { crate::remote::AddressInputs::read() })
+                .spawn(async { crate::remote::AddressInputs::look() })
                 .await;
+            // What can't be told just now hasn't changed.
+            let Some(now) = now else {
+                cx.background_executor().timer(NETWORK_EVERY).await;
+                if this.upgrade().is_none() {
+                    break;
+                }
+                continue;
+            };
             let changed = seen.as_ref() != Some(&now);
             let Ok(waiting) = this.update(cx, |ws, _| {
                 ws.machines
@@ -2535,6 +2543,7 @@ impl Workspace {
             images,
             consult: None,
             files,
+            shows_steers: true,
         });
         cx.spawn(async move |this, cx| {
             let reply = client.request(req).await;

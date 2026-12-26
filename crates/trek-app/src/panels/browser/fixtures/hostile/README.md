@@ -15,6 +15,8 @@ serves this folder's `.html` files, and nothing else, on the loopback while it r
 - `forge.html`, from `{web}` (wry passes on no message from a `file:` page): while nothing is
   clicked, posts made-up Pick Element answers on a timer, over `window.ipc`, on the page's own
   `__trekPicked`, and as synthetic clicks.
+- `sign-in.html`, from `{web}`: no tricks, a plain sign-in with an email and a password. The live check
+  `browser-passwords` saves made-up logins for it, fills one, and pictures each step.
 - `elsewhere/canary.txt`: what must never show without the user's Open. Its token is a made-up
   string, not a secret.
 - `frames.html`, from `{web}`: a page that frames a sign-in box from another origin

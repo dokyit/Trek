@@ -440,13 +440,12 @@ impl BackgroundStrip {
                         .text_color(crate::ui::muted_in(open, cx)),
                 )
                 .child(
-                    div()
+                    crate::ui::cut_text(("bg-name", ix), r.title.clone())
+                        .test_support()
                         .flex_none()
                         .max_w(relative(0.42))
-                        .truncate()
                         .font_family(theme.mono_font_family.clone())
-                        .text_color(theme.foreground.opacity(0.85))
-                        .child(r.title.clone()),
+                        .text_color(theme.foreground.opacity(0.85)),
                 )
                 .child(
                     div()
@@ -562,12 +561,9 @@ impl BackgroundStrip {
                     .text_size(px(text::BODY))
                     .child(kind_icon(r.kind).size(px(15.)).text_color(muted))
                     .child(
-                        div()
-                            .min_w_0()
+                        crate::ui::cut_text("bg-output-name", r.title.clone())
                             .flex_1()
-                            .truncate()
-                            .font_family(theme.mono_font_family.clone())
-                            .child(r.title.clone()),
+                            .font_family(theme.mono_font_family.clone()),
                     )
                     .child(
                         div()

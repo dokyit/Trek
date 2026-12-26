@@ -67,6 +67,8 @@ settings-general-language-system-is = Come il sistema ({ $language })
 
 settings-general-agent = Agente
 settings-general-agent-note = I nuovi thread partono con questo agente. Dal composer puoi scegliere qualsiasi agente installato.
+settings-general-agent-last = Ultimo selezionato
+settings-general-agent-last-note = I nuovi thread partono con l’agente, l’account, il modello e il livello di ragionamento selezionati per ultimi nel composer.
 settings-general-model = Modello
 settings-general-model-note = Lascia il modello predefinito per seguire le raccomandazioni dell’agente.
 settings-general-model-default = Predefinito dell’agente
@@ -185,6 +187,14 @@ predict-why-old = Il modello locale di Apple richiede macOS 26 o versioni succes
 predict-why-unavailable = Il modello locale di Apple non è disponibile.
 predict-why-or-a-server = { $why } Puoi anche usare un server di modelli. Avvia Ollama, LM Studio o llama.cpp e attiva questa opzione.
 predict-why-a-server = Avvia Ollama, LM Studio o llama.cpp e attiva questa opzione.
+
+settings-scan-again = Cerca di nuovo
+settings-shortcuts-refused-ok = OK
+settings-browser-keep-tabs = Conserva le schede tra un avvio e l’altro
+settings-adblock-import = Importa uBlock Origin…
+settings-extensions-open = Estensioni…
+settings-extensions = Estensioni
+settings-keys-removing = Rimozione in corso…
 
 ## Agent updates
 

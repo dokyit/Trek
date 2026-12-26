@@ -26,6 +26,7 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use trek_core::bots::muse;
+use trek_i18n::t;
 
 /// The site a panel is, and the profile its pages keep their sign-in in.
 #[derive(Clone)]
@@ -190,7 +191,7 @@ impl BrowserPanel {
                         tool_button(
                             "site-open-outside",
                             Lucide::SquareArrowOutUpRight,
-                            "Open in your browser",
+                            t!("browser-site-outside"),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| this.open_outside(&url, cx))),
                     )
@@ -199,7 +200,7 @@ impl BrowserPanel {
                     Button::new("site-back")
                         .xsmall()
                         .outline()
-                        .label(format!("Back to {}", site.name))
+                        .label(t!("browser-site-back", site = site.name))
                         .on_click(cx.listener(|this, _, window, cx| this.site_back(window, cx))),
                 )
                 .into_any_element(),

@@ -29,6 +29,8 @@ pub mod ceremony;
 #[cfg(target_os = "macos")]
 mod enclave;
 pub mod keys;
+#[cfg(target_os = "linux")]
+pub mod polkit;
 pub mod rp;
 pub mod store;
 pub mod text;
@@ -53,7 +55,7 @@ pub fn kept_in(passkey: &Passkey) -> &'static str {
 
 /// Delete passkey `id` from `store`, and what's kept for its key. The site still lists it until
 /// it's removed from the account there.
-pub fn delete(store: &Store, id: &str) -> Result<Option<Passkey>, String> {
+pub fn delete(store: &Store, id: &str) -> Result<Option<Passkey>, trek_i18n::Said> {
     let removed = store.remove(id)?;
     if let (Some(passkey), Some(auth)) = (&removed, platform()) {
         auth.forget(&passkey.key);

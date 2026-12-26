@@ -493,6 +493,11 @@ pub enum Undo {
         text: String,
     },
     Setting(super::muse_tools::Setting),
+    /// What new threads start with, which was "Last selected": it follows the composer again.
+    LastSelected {
+        was: super::muse_tools::Setting,
+        account: Option<String>,
+    },
     /// What a note said (`None`: there was no such note), while it's still as Muse left it.
     Note {
         id: String,
@@ -1419,6 +1424,10 @@ mod tests {
                 text: "and then".into(),
             },
             Undo::Setting(super::super::muse_tools::Setting::Theme("night".into())),
+            Undo::LastSelected {
+                was: super::super::muse_tools::Setting::DefaultModel("m".into()),
+                account: Some("a".into()),
+            },
             Undo::Note {
                 id: "n".into(),
                 was: None,
