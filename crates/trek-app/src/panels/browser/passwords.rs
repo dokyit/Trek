@@ -55,7 +55,7 @@ use super::asks::{BAR_HEIGHT, BAR_SETTLES};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::assets::Lucide;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::scale::{text, to_rems};
+use crate::scale::to_rems;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -2339,14 +2339,14 @@ impl BrowserPanel {
         Some(
             bar::bar("browser-password", cx)
                 .flex_col()
-                .h(px(BAR_HEIGHT))
+                .h(to_rems(BAR_HEIGHT))
                 .overflow_hidden()
                 .py(px(8.))
                 .gap(px(4.))
                 .child(
                     h_flex()
                         .flex_none()
-                        .h(px(24.))
+                        .min_h(to_rems(24.))
                         .gap(px(8.))
                         .child(bar::mark(Lucide::KeyRound, cx))
                         .child(
@@ -2354,7 +2354,9 @@ impl BrowserPanel {
                                 .id("browser-password-headline")
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
+                                // Two lines before it's cut: it names the site and the account.
+                                .whitespace_normal()
+                                .line_clamp(2)
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words.headline.clone()),
                         )

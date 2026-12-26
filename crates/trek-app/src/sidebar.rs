@@ -757,11 +757,7 @@ impl Sidebar {
             )
             .child(
                 ui::menu_row("pf-all", current.is_none(), cx)
-                    .child(
-                        Icon::new(IconName::Folder)
-                            .small()
-                            .text_color(theme.muted_foreground),
-                    )
+                    .child(Icon::new(IconName::Folder).xsmall())
                     .child(t!("sidebar-all-projects"))
                     .on_click(pick(None, cx)),
             )
@@ -771,11 +767,7 @@ impl Sidebar {
                     current.as_deref() == Some(crate::workspace::NO_PROJECT),
                     cx,
                 )
-                .child(
-                    Icon::new(crate::assets::Lucide::MessageSquare)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
+                .child(Icon::new(crate::assets::Lucide::MessageSquare).xsmall())
                 .child(t!("sidebar-no-project"))
                 .on_click(pick(Some(crate::workspace::NO_PROJECT.to_string()), cx)),
             )

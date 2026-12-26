@@ -19,6 +19,7 @@
 use super::asks::{BAR_HEIGHT, BAR_SETTLES};
 use super::owed::Owed;
 use super::{BrowserPanel, Msg, agent_core as core, bar};
+use crate::scale::to_rems;
 use block2::Block;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
@@ -868,14 +869,14 @@ impl BrowserPanel {
         Some(
             bar::bar("browser-passkey", cx)
                 .flex_col()
-                .h(px(BAR_HEIGHT))
+                .h(to_rems(BAR_HEIGHT))
                 .overflow_hidden()
                 .py(px(8.))
                 .gap(px(4.))
                 .child(
                     h_flex()
                         .flex_none()
-                        .h(px(24.))
+                        .min_h(to_rems(24.))
                         .gap(px(8.))
                         .child(bar::mark(crate::icons::Mark::Passkeys, cx))
                         .child(
@@ -883,7 +884,9 @@ impl BrowserPanel {
                                 .id("browser-passkey-headline")
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
+                                // Two lines before it's cut: it names the site and the account.
+                                .whitespace_normal()
+                                .line_clamp(2)
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words.headline.clone()),
                         )

@@ -332,7 +332,7 @@ browser-starter-ublock-webview2 = blocks ads and trackers, but its popup (a site
 browser-starter-dark-webview2 = darkens pages, but its popup (its settings) can't open: WebView2 shows no extension popups
 browser-starter-grammarly-webview2 = needs a sign-in through its popup, which WebView2 doesn't show
 browser-starter-bitwarden-webview2 = its vault opens in its popup, which WebView2 doesn't show
-browser-starter-1password-webkit = sign in to your account on its setup page; unlocking it with the 1Password app may not work, as that app pairs only with browsers it knows
+browser-starter-1password-webkit = signs in to your account on its setup page; unlocking it with the 1Password app may not work, as that app pairs only with browsers it knows
 browser-starter-1password-webview2 = needs its popup and native messaging to the 1Password app, which WebView2 has neither of
 
 ## What an extension may do, listed under “It can:”, “It will be able to:” and “… wants to:”

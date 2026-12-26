@@ -202,29 +202,40 @@ impl BrowserPanel {
                                         )
                                     }),
                             )
-                            // A site's panel has no tabs to show it among.
-                            .when(self.site.is_none(), |el| {
-                                el.child(
-                                    tool_button(
-                                        "browser-sheet-tab",
-                                        Lucide::Maximize2,
-                                        t!("browser-sheet-tab"),
-                                    )
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            if let Some(tab) = this.tab_mut(id) {
-                                                tab.sheet = None;
-                                            }
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
-                            })
                             .child(
-                                tool_button("browser-sheet-close", Lucide::X, t!("palette-close"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.close_tab(id, window, cx)
-                                    })),
+                                h_flex()
+                                    .flex_none()
+                                    .gap(px(2.))
+                                    // A site's panel has no tabs to show it among.
+                                    .when(self.site.is_none(), |el| {
+                                        el.child(
+                                            tool_button(
+                                                "browser-sheet-tab",
+                                                Lucide::Maximize2,
+                                                t!("browser-sheet-tab"),
+                                            )
+                                            .on_click(
+                                                cx.listener(move |this, _, _, cx| {
+                                                    if let Some(tab) = this.tab_mut(id) {
+                                                        tab.sheet = None;
+                                                    }
+                                                    cx.notify();
+                                                }),
+                                            ),
+                                        )
+                                    })
+                                    .child(
+                                        tool_button(
+                                            "browser-sheet-close",
+                                            Lucide::X,
+                                            t!("palette-close"),
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.close_tab(id, window, cx)
+                                            }),
+                                        ),
+                                    ),
                             ),
                     )
                     .child(div().flex_1().min_h_0().child(Self::page_view(tab, cx))),

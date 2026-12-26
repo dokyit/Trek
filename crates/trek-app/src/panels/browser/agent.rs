@@ -327,7 +327,7 @@ impl BrowserPanel {
     /// The strip over the page while an agent uses the browser (or the user took it back).
     pub(super) fn agent_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
-        let row = |bar: Stateful<Div>| bar.items_center().h(px(32.));
+        let row = |bar: Stateful<Div>| bar.items_center().min_h(px(32.));
         let busy = self.agent.running || !self.agent.queue.is_empty();
         if let Some(a) = self
             .agent
@@ -372,7 +372,6 @@ impl BrowserPanel {
         }
         self.agent.taken_over().then(|| {
             row(bar::bar("browser-agent-taken", cx))
-                .bg(theme.foreground.opacity(0.04))
                 .child(
                     Icon::new(Lucide::Hand)
                         .xsmall()

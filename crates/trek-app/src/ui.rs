@@ -1629,7 +1629,7 @@ pub fn menu_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Di
         .relative()
         .px(px(8.))
         .min_h(px(28.))
-        .gap(px(8.))
+        .gap(px(6.))
         .rounded(px(fluent::control(radius::BUTTON)))
         .text_size(to_rems(text::LABEL))
         .cursor_pointer()

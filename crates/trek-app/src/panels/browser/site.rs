@@ -184,7 +184,16 @@ impl BrowserPanel {
                         .xsmall()
                         .text_color(theme.muted_foreground),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(host))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        // The end of a host says whose site it is.
+                        .text_ellipsis_start()
+                        .child(host),
+                )
                 .children(keys.into_iter().flatten())
                 .when(web, |el| {
                     el.child(

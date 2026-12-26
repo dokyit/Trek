@@ -590,7 +590,7 @@ impl SettingsView {
                         .child(
                             h_flex()
                                 .gap(px(8.))
-                                .pl(px(100.)) // scale: ok, under the words, past the mark
+                                .pl(px(98.)) // scale: ok, under the words, past the mark
                                 .child(
                                     Button::new("password-edit-save")
                                         .small()

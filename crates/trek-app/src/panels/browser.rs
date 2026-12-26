@@ -1836,7 +1836,6 @@ fn page_vars(cx: &App) -> String {
         ("--on-main", css_color(theme.primary_foreground)),
         ("--ok", css_color(crate::palette::emerald(cx))),
         ("--control", corner(fluent::control(radius::CONTROL))),
-        ("--card", corner(fluent::surface(radius::CARD))),
         ("--font", family(&theme.font_family)),
         ("--mono", family(&theme.mono_font_family)),
         (
@@ -5289,7 +5288,7 @@ impl BrowserPanel {
             rows.push(
                 ui::menu_row("browser-blocker-toggle", false, cx)
                     .test_support()
-                    .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                    .child(Icon::new(Lucide::Shield).xsmall())
                     .child(div().flex_1().child(t!("browser-block-ads-lists")))
                     .children(check(trek_on))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -5302,7 +5301,7 @@ impl BrowserPanel {
                 rows.push(
                     ui::menu_row("browser-adblock-allow-site", false, cx)
                         .test_support()
-                        .child(Icon::new(Lucide::CircleSlash).small().text_color(muted))
+                        .child(Icon::new(Lucide::CircleSlash).xsmall())
                         .child(
                             div()
                                 .flex_1()
@@ -5320,7 +5319,7 @@ impl BrowserPanel {
                     rows.push(
                         ui::menu_row("browser-blocker-pick", false, cx)
                             .test_support()
-                            .child(Icon::new(Lucide::Crosshair).small().text_color(muted))
+                            .child(Icon::new(Lucide::Crosshair).xsmall())
                             .child(div().flex_1().child(t!("browser-block-element")))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.set_menu_open(false, cx);
@@ -5378,7 +5377,7 @@ impl BrowserPanel {
         let import_row = |label: String, cx: &mut Context<Self>| {
             ui::menu_row("browser-adblock-import", false, cx)
                 .test_support()
-                .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                .child(Icon::new(Lucide::Shield).xsmall())
                 .child(div().flex_1().child(label))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.set_menu_open(false, cx);
@@ -5391,7 +5390,7 @@ impl BrowserPanel {
             rows.push(
                 ui::menu_row("browser-block-ads", false, cx)
                     .test_support()
-                    .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                    .child(Icon::new(Lucide::Shield).xsmall())
                     .child(div().flex_1().child(t!("browser-block-ads-everywhere")))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.set_menu_open(false, cx);
@@ -5412,7 +5411,7 @@ impl BrowserPanel {
                 rows.push(
                     ui::menu_row("browser-adblock-toggle", false, cx)
                         .test_support()
-                        .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                        .child(Icon::new(Lucide::Shield).xsmall())
                         .child(
                             div()
                                 .flex_1()
@@ -5435,7 +5434,7 @@ impl BrowserPanel {
                     rows.push(
                         ui::menu_row("browser-adblock-allow-site", false, cx)
                             .test_support()
-                            .child(Icon::new(Lucide::CircleSlash).small().text_color(muted))
+                            .child(Icon::new(Lucide::CircleSlash).xsmall())
                             .child(
                                 div()
                                     .flex_1()
@@ -5471,8 +5470,8 @@ impl BrowserPanel {
                 div()
                     .id("browser-adblock-status")
                     .test_support()
-                    .px(px(12.))
-                    .pl(px(32.))
+                    .px(px(8.))
+                    .pl(px(24.))
                     .pb(px(6.))
                     .text_size(to_rems(text::META))
                     .text_color(muted)
@@ -5485,7 +5484,6 @@ impl BrowserPanel {
 
     fn more_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let muted = theme.muted_foreground;
         let (is_page, zoom) = self
             .active_tab()
             .map(|t| (!t.page.url.starts_with("trek://"), t.zoom))
@@ -5498,7 +5496,7 @@ impl BrowserPanel {
                    cx: &mut Context<Self>,
                    f: fn(&mut Self, &mut Context<Self>)| {
             ui::menu_row(id, false, cx)
-                .child(icon.small().text_color(muted))
+                .child(icon.xsmall())
                 .child(div().flex_1().child(label))
                 .when(!enabled, |el| el.opacity(0.45).cursor_default())
                 .when(enabled, |el| {
@@ -5528,9 +5526,9 @@ impl BrowserPanel {
         let zoom_row = h_flex()
             .px(px(8.))
             .h(px(28.))
-            .gap(px(8.))
+            .gap(px(6.))
             .text_size(to_rems(text::LABEL))
-            .child(Icon::new(Lucide::ZoomIn).small().text_color(muted))
+            .child(Icon::new(Lucide::ZoomIn).xsmall())
             .child(div().flex_1().child(t!("keys-zoom")))
             .child(zoom_button("browser-zoom-out", Lucide::Minus, false, cx))
             .child(
@@ -5553,7 +5551,7 @@ impl BrowserPanel {
         let separator = || {
             div()
                 .my(px(4.))
-                .mx(px(6.))
+                .mx(px(-6.))
                 .h(px(1.))
                 .bg(theme.border)
                 .into_any_element()
@@ -5565,9 +5563,9 @@ impl BrowserPanel {
         let scheme_row = h_flex()
             .px(px(8.))
             .h(px(28.))
-            .gap(px(8.))
+            .gap(px(6.))
             .text_size(to_rems(text::LABEL))
-            .child(Icon::new(scheme_icon(scheme)).small().text_color(muted))
+            .child(Icon::new(scheme_icon(scheme)).xsmall())
             .child(div().flex_1().child(t!("browser-scheme")))
             .child(ui::segmented(
                 "browser-pages",
@@ -5590,7 +5588,7 @@ impl BrowserPanel {
             .into_any_element();
         let force_row = ui::menu_row("browser-force-dark", false, cx)
             .test_support()
-            .child(Icon::new(Lucide::Contrast).small().text_color(muted))
+            .child(Icon::new(Lucide::Contrast).xsmall())
             .child(div().flex_1().child(t!("browser-force-dark")))
             .when(forcing, |el| {
                 el.child(
@@ -5604,7 +5602,7 @@ impl BrowserPanel {
         let keeping = keeps_tabs(self.workspace.read(cx));
         let keep_row = ui::menu_row("browser-keep-tabs", false, cx)
             .test_support()
-            .child(Icon::new(Lucide::RotateCcwClock).small().text_color(muted))
+            .child(Icon::new(Lucide::RotateCcwClock).xsmall())
             .child(div().flex_1().child(t!("settings-browser-keep-tabs")))
             .when(keeping, |el| {
                 el.child(
@@ -5627,7 +5625,7 @@ impl BrowserPanel {
             };
             ui::menu_row("browser-block-trackers", false, cx)
                 .test_support()
-                .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                .child(Icon::new(Lucide::Shield).xsmall())
                 .child(div().flex_1().child(label))
                 .when(blocking, |el| {
                     el.child(
@@ -5729,11 +5727,7 @@ impl BrowserPanel {
                 el.child(
                     ui::menu_row("browser-extensions-open", false, cx)
                         .test_support()
-                        .child(
-                            Icon::new(crate::icons::Mark::Extensions)
-                                .small()
-                                .text_color(muted),
-                        )
+                        .child(Icon::new(crate::icons::Mark::Extensions).xsmall())
                         .child(div().flex_1().child(t!("settings-extensions-open")))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.set_menu_open(false, cx);
@@ -5759,7 +5753,7 @@ impl BrowserPanel {
                     .enumerate()
                     .map(|(i, (id, name))| {
                         ui::menu_row(("browser-extension-devtools", i), false, cx)
-                            .child(Icon::new(Lucide::CodeXml).small().text_color(muted))
+                            .child(Icon::new(Lucide::CodeXml).xsmall())
                             .child(
                                 div()
                                     .flex_1()
@@ -5804,7 +5798,7 @@ impl BrowserPanel {
         } else if page.is_start() {
             Icon::new(Lucide::Globe)
                 .xsmall()
-                .text_color(crate::palette::accent(cx))
+                .text_color(muted)
                 .into_any_element()
         } else if let Some(image) = page.favicon.clone() {
             img(image)
@@ -6002,7 +5996,7 @@ impl BrowserPanel {
             .flex_1()
             .min_w_0()
             .h(px(28.))
-            .px(px(12.))
+            .px(px(8.))
             .gap(px(6.))
             .rounded(px(fluent::control(radius::CONTROL)))
             .text_size(px(text::BODY))
@@ -6058,6 +6052,11 @@ impl BrowserPanel {
                 None => (address.clone(), String::new()),
             };
             let rest = if rest == "/" { String::new() } else { rest };
+            // A name before the host (`name@host`) isn't the site: only the host shows.
+            let host = match host.rsplit_once('@') {
+                Some((_, host)) => host.to_string(),
+                None => host,
+            };
             h_flex()
                 .w_full()
                 .min_w_0()
@@ -6078,15 +6077,17 @@ impl BrowserPanel {
                     }),
                 )
                 .child(
-                    // The host first: the path has what the host leaves, and only a host longer
-                    // than the field is cut.
+                    // The host first: the path has what the host leaves. A host longer than the
+                    // field loses its start, never its end, which says whose site it is.
                     h_flex()
                         .flex_1()
                         .min_w_0()
                         .child(
                             div()
                                 .min_w_0()
-                                .truncate()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis_start()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.foreground)
                                 .child(host),
@@ -7271,7 +7272,6 @@ impl BrowserPanel {
                     .map(|w| w.kept.keep_awake)
             })
             .unwrap_or(false);
-        let muted = theme.muted_foreground;
         let menu = ui::menu_surface(cx)
             .id("browser-tab-menu")
             .occlude()
@@ -7280,7 +7280,7 @@ impl BrowserPanel {
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_tab_menu(cx)))
             .child(
                 ui::menu_row("browser-tab-keep-awake", false, cx)
-                    .child(Icon::new(Lucide::Coffee).small().text_color(muted))
+                    .child(Icon::new(Lucide::Coffee).xsmall())
                     .child(div().flex_1().child(t!("browser-tab-keep-awake")))
                     .when(awake, |el| el.child(Icon::new(IconName::Check).small()))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -7291,7 +7291,7 @@ impl BrowserPanel {
             )
             .child(
                 ui::menu_row("browser-tab-menu-close", false, cx)
-                    .child(Icon::new(IconName::Close).small().text_color(muted))
+                    .child(Icon::new(IconName::Close).xsmall())
                     .child(div().flex_1().child(t!("browser-tab-close")))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.close_tab_menu(cx);
