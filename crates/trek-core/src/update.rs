@@ -2664,6 +2664,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// `download` checks the bytes as they arrive, `verify_file` a whole file: both refuse another
+    /// key, a changed file, and a signature this build's kind of key doesn't make.
+    #[test]
+    fn both_ways_to_check_a_signature_refuse_the_same() {
+        use base64::Engine as _;
+        use minisign_verify::{Error, PublicKey, Signature};
+        let streamed = |key: &str, sig: &str, data: &[u8]| -> Result<(), Error> {
+            let key = PublicKey::from_base64(key_line(key))?;
+            let sig = Signature::decode(sig.trim())?;
+            let mut verifier = key.verify_stream(&sig)?;
+            for chunk in data.chunks(7) {
+                verifier.update(chunk);
+            }
+            verifier.finalize()
+        };
+        let data = std::fs::read(fixture("archive.bin")).unwrap();
+        streamed(FIXTURE_KEY, FIXTURE_SIG, &data).unwrap();
+        let mut changed = data.clone();
+        changed[0] ^= 1;
+        assert!(matches!(
+            streamed(FIXTURE_KEY, FIXTURE_SIG, &changed),
+            Err(Error::InvalidSignature)
+        ));
+        assert!(matches!(
+            streamed(public_key(), FIXTURE_SIG, &data),
+            Err(Error::UnexpectedKeyId)
+        ));
+
+        // minisign's own example, over the word "test": a good signature in the old style, which
+        // signs the file itself and not its hash.
+        const OLD_KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+        const OLD_SIG: &str = "untrusted comment: signature from minisign secret key
+RWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaVWuNrm73YiIiJbq71Wi+dP9eKL8OC351vwIasSSbXxwA=
+trusted comment: timestamp:1555779966\tfile:test
+QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==";
+        let dir = scratch("sig-kinds");
+        let file = dir.join("test");
+        std::fs::write(&file, "test").unwrap();
+        PublicKey::from_base64(OLD_KEY)
+            .unwrap()
+            .verify(b"test", &Signature::decode(OLD_SIG).unwrap(), true)
+            .expect("good, for whoever allows the old style");
+        assert!(verify_file(&file, OLD_SIG, OLD_KEY).is_err());
+        assert!(matches!(
+            streamed(OLD_KEY, OLD_SIG, b"test"),
+            Err(Error::UnsupportedLegacyMode)
+        ));
+
+        // The other kind of signature minisign 2 makes (`SL`), naming this key's id.
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut other = b"SL".to_vec();
+        other.extend(&b64.decode(OLD_KEY).unwrap()[2..10]);
+        other.extend([0u8; 7856]);
+        let other = format!(
+            "untrusted comment: test\n{}\ntrusted comment: test\n",
+            b64.encode(other)
+        );
+        assert!(verify_file(&file, &other, OLD_KEY).is_err());
+        assert!(matches!(
+            streamed(OLD_KEY, &other, b"test"),
+            Err(Error::UnexpectedAlgorithm)
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn updates_come_over_https() {
         let ok = |u: &str| web_ok(&reqwest::Url::parse(u).unwrap());
