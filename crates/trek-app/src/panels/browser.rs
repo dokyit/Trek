@@ -4213,10 +4213,17 @@ impl BrowserPanel {
                 site,
                 kind,
             } => {
+                let shown = self
+                    .tabs
+                    .iter()
+                    .find(|t| t.id == tab)
+                    .and_then(|t| host_of(&Self::shown_address(t)))
+                    .unwrap_or_default();
                 let ask = Ask {
                     id,
                     tab,
                     site,
+                    shown,
                     kind,
                 };
                 // A checkout's dialog is the user's to read and answer, whatever an agent is at.
@@ -4263,6 +4270,7 @@ impl BrowserPanel {
                     self.asks.push(Ask {
                         id: 0,
                         tab: id,
+                        shown: site.clone(),
                         site,
                         kind,
                     });
@@ -4331,6 +4339,7 @@ impl BrowserPanel {
                     self.asks.push(Ask {
                         id: 0,
                         tab: id,
+                        shown: site.clone(),
                         site,
                         kind,
                     });
@@ -4993,8 +5002,8 @@ impl BrowserPanel {
         self.set_extensions_open(true, window, cx);
     }
 
-    /// Open the Extensions page and show the Install card for `folder` (shots driver's
-    /// `ext-review`, to picture the card's warnings without the native folder picker).
+    /// Show the Install card for `folder` on the Extensions page, opened if it isn't, as its
+    /// **Folder…** does (shots driver's `ext-review`, without the native folder picker).
     #[cfg(feature = "shots")]
     pub fn review_extension_for_driver(
         &mut self,
@@ -5002,7 +5011,9 @@ impl BrowserPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_extensions(window, cx);
+        if self.extensions.is_none() {
+            self.open_extensions(window, cx);
+        }
         if let Some((page, _)) = &self.extensions {
             page.update(cx, |p, cx| p.review_for_driver(folder, cx));
         }
@@ -6383,7 +6394,8 @@ impl BrowserPanel {
             // A click of the user's own at (x, y) of the page in front (CSS px from its top left),
             // as the system delivers one: the element picker takes only such clicks.
             "click-page" => {
-                let mut xy = arg.split_whitespace().filter_map(|n| n.parse::<f64>().ok());
+                let mut xy = (arg.split_whitespace().filter_map(|n| n.parse::<f64>().ok()))
+                    .filter(|n| n.is_finite());
                 let (Some(x), Some(y)) = (xy.next(), xy.next()) else {
                     anyhow::bail!("browser click-page <x> <y>: the point in the page, in CSS px");
                 };
@@ -6794,6 +6806,8 @@ impl BrowserPanel {
             "keeper": self.keeper,
             "keeping": keeps_tabs(self.workspace.read(cx)),
             "shown": self.shown,
+            // Extensions' requests for more, by their numbers (`browser-extension-allow#<n>`).
+            "extension_asks": browser_extensions::prompt_ids(),
             // What pages wait on the user for; the front tab's first is on the bar.
             "asks": self.asks.iter().map(|a| serde_json::json!({
                 "tab": a.tab,

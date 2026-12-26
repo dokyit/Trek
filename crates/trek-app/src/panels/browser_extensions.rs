@@ -874,6 +874,16 @@ fn click_action(id: &str, at: Point<Pixels>, window: &Window) {
     webkit::perform_action(id, view, rect);
 }
 
+/// The numbers of the requests [`prompt_strips`] shows.
+#[cfg(any(test, feature = "shots"))]
+pub fn prompt_ids() -> Vec<u64> {
+    #[cfg(target_os = "macos")]
+    if webkit::supported() {
+        return webkit::prompts().into_iter().map(|p| p.id).collect();
+    }
+    vec![]
+}
+
 /// Extensions' requests for more than they were installed with, as strips above the page: what
 /// it asks, Don't allow and Allow (macOS; WebKit waits for the answer). Each with its request's id.
 pub fn prompt_strips(cx: &mut Context<BrowserPanel>) -> Vec<(u64, AnyElement)> {
@@ -1496,7 +1506,9 @@ impl ExtensionsPage {
                     fit,
                     scripting_warn,
                     allow_scripting: false,
-                })
+                });
+                // Another card, even for the folder the last one was about.
+                self.asked.restart();
             }
             Err(e) => {
                 self.discard(&folder);
