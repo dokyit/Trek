@@ -206,6 +206,11 @@ impl Workspace {
         })
     }
 
+    /// The computer that has bot `bot`'s schedule, or is on its way to.
+    pub fn schedule_host(&self, bot: &str) -> Option<String> {
+        self.sent_of(bot).map(|s| s.host.clone())
+    }
+
     /// The move of another computer's schedule that bot `bot` here runs.
     fn taken_of(&self, bot: &str) -> Option<&Taken> {
         self.schedules.rows.values().find_map(|r| match r {
@@ -813,19 +818,25 @@ impl Workspace {
         let Some(t) = self.bot_mut(bot).and_then(|b| b.trek.as_mut()) else {
             return Ok(());
         };
-        let before = t.ran_there.len();
+        let before = t.ran_there.clone();
         for run in runs {
             let run = crate::machines::local_id(host, run);
             if !t.ran_there.contains(&run) {
                 t.ran_there.push(run);
             }
         }
-        if t.ran_there.len() == before {
+        if t.ran_there.len() == before.len() {
             return Ok(());
         }
         let over = t.ran_there.len().saturating_sub(MAX_RUNS);
         t.ran_there.drain(..over);
-        self.bots_saved().map_err(|e| e.to_string())
+        self.bots_saved().map_err(|e| {
+            // Asked again, it's still to be saved.
+            if let Some(t) = self.bot_mut(bot).and_then(|b| b.trek.as_mut()) {
+                t.ran_there = before;
+            }
+            e.to_string()
+        })
     }
 
     /// Put `s` back in its bot's own file, `last` being its last run. While its row still says

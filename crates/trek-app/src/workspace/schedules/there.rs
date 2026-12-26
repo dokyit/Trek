@@ -204,9 +204,12 @@ impl Workspace {
                     {
                         return self.schedule_leaves(&from, &move_id, &had);
                     }
-                    Some(_) => self.schedule_forget(t, cx),
-                    // That Trek takes no notes, and doesn't ask again.
-                    None => self.schedule_ends(t, cx),
+                    Some(_) if self.bot_memory_whole(&t.bot).is_some() => {
+                        self.schedule_forget(t, cx)
+                    }
+                    // Its notes can't all be read, or that Trek takes none and doesn't ask again:
+                    // what it learned here stays here.
+                    _ => self.schedule_ends(t, cx),
                 }
                 .map_err(tr::HostError::other)?;
                 Ok(tr::ScheduleReply::Done)
@@ -235,12 +238,13 @@ impl Workspace {
     }
 
     /// The notes of `t`'s bot, if they aren't those it came with, or those the other computer
-    /// `had` from here.
+    /// `had` from here. None at all is that too: they were forgotten. Not when some couldn't be
+    /// read: that computer would take them for forgotten.
     fn schedule_taught(&self, t: &Taken, had: &str) -> Option<Vec<String>> {
         self.bot(&t.bot)?;
-        let texts = self.bot_memory(&t.bot).texts();
+        let texts = self.bot_memory_whole(&t.bot)?.texts();
         let now = memory::digest(&texts);
-        (!texts.is_empty() && t.notes.as_ref() != Some(&now) && now != had).then_some(texts)
+        (t.notes.as_ref() != Some(&now) && now != had).then_some(texts)
     }
 
     /// Whether a run of `t`'s goes on, or waits for something and goes on then.
@@ -402,6 +406,7 @@ impl Workspace {
         if self.schedules.taken(from, &id).is_some() {
             return self.schedule_says(from, &id);
         }
+        take.check().map_err(tr::HostError::bad_request)?;
         let key = (from.to_string(), id.clone());
         let access = level(take.ask.access);
         if self.schedules.here.over.contains(&key) || !self.schedules.may(from, access) {
@@ -551,7 +556,10 @@ impl Workspace {
             if self.schedule_running(&t) {
                 continue;
             }
-            if self.schedule_taught(&t, "").is_none() {
+            // Forgotten notes are nothing to keep a bot for.
+            let taught = |texts: Vec<String>| !texts.is_empty();
+            let whole = self.bot_memory_whole(&t.bot).is_some();
+            if whole && !self.schedule_taught(&t, "").is_some_and(taught) {
                 let _ = self.schedule_forget(t, cx);
             } else if self.keep_schedule(t.key(), None).is_ok() {
                 let note = format!(
@@ -688,6 +696,26 @@ impl Workspace {
     pub(in crate::workspace) fn schedule_here_due(&self, b: &Bot, now: i64) -> bool {
         !self.bot_halted(b)
             && (self.taken_of(&b.id)).is_some_and(|t| t.step == Stay::Here && t.times.due(now))
+    }
+
+    /// The person here has bot `id` run now, which may run another computer's schedule: what was
+    /// due of that is done with it. Not saved, it doesn't run, or it would again when it's due.
+    pub(in crate::workspace) fn schedule_ran_now(&mut self, id: &str) -> Result<(), String> {
+        let Some(t) = self.taken_of(id).filter(|t| t.step == Stay::Here).cloned() else {
+            return Ok(());
+        };
+        let starts = (self.bot(id).and_then(|b| b.trek.as_ref())).is_some_and(|trek| {
+            Self::bot_refusal(&self.bot_agent(trek), trek.project.as_deref()).is_none()
+                && self.bot_agent_missing(trek).is_none()
+        });
+        // It says why it can't, and stays due.
+        if !starts {
+            return Ok(());
+        }
+        let last = now_ms().max(t.times.last);
+        let times = Times { last, ..t.times };
+        let ran = Taken { times, ..t };
+        self.keep_schedule(ran.key(), Some(Row::Taken(ran)))
     }
 
     /// Run what's due of other computers' schedules.

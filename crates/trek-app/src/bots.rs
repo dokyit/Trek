@@ -686,8 +686,10 @@ impl BotsView {
 
     /// The settings fields, filled from `bot` (once per bot, so typing isn't undone).
     fn fill(&mut self, bot: &Bot, window: &mut Window, cx: &mut Context<Self>) {
-        // Its schedule is out of its record while another computer has it.
-        let away = self.workspace.read(cx).schedule_fixed(&bot.id).is_some();
+        // Its schedule is out of its record while another computer has it, or nobody can say.
+        let ws = self.workspace.read(cx);
+        let away = ws.schedule_fixed(&bot.id).is_some()
+            || matches!(ws.runs_on(&bot.id), RunsOn::Unknown { .. });
         if self.filled_for.as_deref() == Some(&bot.id) && self.filled_away == away {
             return;
         }

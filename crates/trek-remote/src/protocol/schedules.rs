@@ -183,29 +183,37 @@ impl ScheduleAsk {
     }
 }
 
-impl ScheduleRequest {
+impl ScheduleTake {
+    /// Whether it can be taken. Only for one that wasn't yet: asked for again, a schedule that's
+    /// here already is here, whatever the message says now.
     pub fn check(&self) -> Result<(), String> {
-        match &self.what {
-            ScheduleWhat::Ask(ask) => ask.check(),
-            ScheduleWhat::Take(take) => {
-                take.ask.check()?;
-                let long = [&take.routine, &take.role, &take.instructions];
-                let memory: usize = take.memory.iter().map(String::len).sum();
-                if long.iter().any(|s| s.len() > MAX_SCHEDULE_TEXT) || memory > MAX_SCHEDULE_TEXT {
-                    return Err("Its instructions are too long to go along".into());
-                }
-                if take.routine.trim().is_empty() || take.ask.bot.is_empty() {
-                    return Err("A schedule needs something to do".into());
-                }
-                Ok(())
-            }
+        self.ask.check()?;
+        let long = [&self.routine, &self.role, &self.instructions];
+        let memory: usize = self.memory.iter().map(String::len).sum();
+        if long.iter().any(|s| s.len() > MAX_SCHEDULE_TEXT) || memory > MAX_SCHEDULE_NOTES {
+            return Err("Its instructions are too long to go along".into());
+        }
+        if self.routine.trim().is_empty() || self.ask.bot.is_empty() {
+            return Err("A schedule needs something to do".into());
+        }
+        Ok(())
+    }
+}
+
+impl ScheduleRequest {
+    /// Whether it can be answered at all; a `take` has more to check (`ScheduleTake::check`).
+    pub fn check(&self) -> Result<(), String> {
+        let id = match &self.what {
+            ScheduleWhat::Ask(ask) => return ask.check(),
+            ScheduleWhat::List => return Ok(()),
+            ScheduleWhat::Take(take) => &take.ask.move_id,
             ScheduleWhat::Pause { move_id, .. }
             | ScheduleWhat::Back { move_id }
-            | ScheduleWhat::Done { move_id, .. } => match valid_move_id(move_id) {
-                true => Ok(()),
-                false => Err("A move's id is a UUID in lower case".into()),
-            },
-            ScheduleWhat::List => Ok(()),
+            | ScheduleWhat::Done { move_id, .. } => move_id,
+        };
+        match valid_move_id(id) {
+            true => Ok(()),
+            false => Err("A move's id is a UUID in lower case".into()),
         }
     }
 }
@@ -251,11 +259,11 @@ mod tests {
 
     #[test]
     fn a_schedule_is_checked_before_anything_is_done() {
-        assert_eq!(check(ScheduleWhat::Take(Box::new(take()))), Ok(()));
+        assert_eq!(take().check(), Ok(()));
         let wrong = |f: &dyn Fn(&mut ScheduleTake)| {
             let mut t = take();
             f(&mut t);
-            check(ScheduleWhat::Take(Box::new(t))).is_err()
+            t.check().is_err()
         };
         assert!(wrong(&|t| t.ask.move_id = "../x".into()));
         assert!(wrong(&|t| t.ask.name = " ".into()));
@@ -264,11 +272,21 @@ mod tests {
         assert!(wrong(
             &|t| t.instructions = "x".repeat(MAX_SCHEDULE_TEXT + 1)
         ));
+        // All the notes a bot can have go along.
+        assert!(!wrong(
+            &|t| t.memory = vec!["x".repeat(MAX_SCHEDULE_NOTES / 2); 2]
+        ));
         assert!(wrong(
-            &|t| t.memory = vec!["x".repeat(MAX_SCHEDULE_TEXT / 2 + 1); 2]
+            &|t| t.memory = vec!["x".repeat(MAX_SCHEDULE_NOTES / 2 + 1); 2]
         ));
         let id = || "nope".to_string();
         assert!(check(ScheduleWhat::Back { move_id: id() }).is_err());
+        // Whoever took it before says so, whatever is wrong with it now.
+        let mut again = take();
+        again.routine = "x".repeat(MAX_SCHEDULE_TEXT + 1);
+        assert!(check(ScheduleWhat::Take(Box::new(again.clone()))).is_ok());
+        again.ask.move_id = id();
+        assert!(check(ScheduleWhat::Take(Box::new(again))).is_err());
         assert!(check(ScheduleWhat::List).is_ok());
     }
 

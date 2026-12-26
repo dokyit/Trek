@@ -90,8 +90,9 @@ impl Memory {
     }
 
     /// Take in the notes a bot has on the computer that ran its schedule, newest first. `same`:
-    /// those here are still the ones that went there, so these take their place. If not, both are
-    /// kept, those from there below, however many that makes.
+    /// those here are still the ones that went there, so these take their place, in their order.
+    /// A pinned one stays all the same: that computer didn't know it was, and may have dropped it
+    /// for room. If not `same`, both are kept, those from there below, however many that makes.
     pub fn come_home(&mut self, theirs: &[String], same: bool) {
         let mut texts: Vec<String> = vec![];
         for text in theirs.iter().filter_map(|t| clean(t)) {
@@ -118,7 +119,15 @@ impl Memory {
                 }),
             }
         }
-        if !same {
+        if same {
+            // One that was said again there is newer than those it now comes before.
+            let mut below = i64::MIN;
+            for n in new.iter_mut().rev().filter(|n| !n.pinned) {
+                n.at = n.at.max(below);
+                below = n.at + 1;
+            }
+            new.extend(old.into_iter().filter(|n| n.pinned));
+        } else {
             old.append(&mut new);
             new = old;
         }
@@ -252,6 +261,12 @@ pub fn save_for_certain(id: &str, memory: &Memory) -> std::io::Result<()> {
     super::store::write(&path(id), &serde_json::to_vec_pretty(memory)?, true)
 }
 
+/// Whether all of what bot `id` learned could be read, always: notes that are missing were
+/// forgotten then, not lost.
+pub fn whole(id: &str) -> bool {
+    unread_file::whole(&path(id))
+}
+
 pub fn remove(id: &str) {
     let _ = std::fs::remove_file(path(id));
     unread_file::forget(&path(id));
@@ -339,6 +354,25 @@ mod tests {
     }
 
     #[test]
+    fn pinned_notes_stay_and_the_other_computers_order_holds() {
+        let list = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        let mut m = Memory::default();
+        for (at, text) in ["pinned", "a", "b"].into_iter().enumerate() {
+            m.add(text, None);
+            m.notes[at].at = at as i64;
+        }
+        m.pin(&m.notes[0].id.clone(), true);
+        // It learned one there, and was told "a" again. The pinned one was dropped for room.
+        for _ in 0..2 {
+            m.come_home(&list(&["a", "c", "b"]), true);
+            assert_eq!(m.texts(), ["pinned", "a", "c", "b"]);
+        }
+        // All forgotten there.
+        m.come_home(&[], true);
+        assert_eq!(m.texts(), ["pinned"]);
+    }
+
+    #[test]
     fn the_brief_puts_pinned_first_and_fits_its_room() {
         let mut m = Memory::default();
         assert_eq!(m.brief(), "");
@@ -383,6 +417,7 @@ mod tests {
         for text in ["one", "two", "three"] {
             m.add(text, None);
         }
+        assert!(unread_file::whole(&path));
         let whole = serde_json::to_string_pretty(&m).unwrap();
         let odd = whole.replace("\"two\"", "2");
         let cut = &whole[..whole.find("three").unwrap()];
@@ -394,11 +429,13 @@ mod tests {
             let mut read = load_from(&path);
             let texts: Vec<&str> = read.notes.iter().map(|n| n.text.as_str()).collect();
             assert_eq!(texts, left);
+            assert!(!unread_file::whole(&path));
             read.add("four", None);
             std::fs::write(&path, serde_json::to_vec(&read).unwrap()).unwrap();
             assert_eq!(load_from(&path), read);
             let kept = std::fs::read_to_string(unread_file::kept_path(&path, n)).unwrap();
             assert_eq!(kept, damaged);
+            assert!(!unread_file::whole(&path), "still not all of them");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

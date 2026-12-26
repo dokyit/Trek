@@ -1419,7 +1419,7 @@ impl Workspace {
 
     /// Why the agent a Trek bot is set to can't run now (it isn't installed, signed in or turned
     /// on). `None`: it can, or the bot has none of its own.
-    fn bot_agent_missing(&self, trek: &TrekBot) -> Option<String> {
+    pub(super) fn bot_agent_missing(&self, trek: &TrekBot) -> Option<String> {
         let agent = AgentId::from_key(trek.agent.as_deref()?);
         (!self.ready_agents_found().contains(&agent)).then(|| {
             format!(
@@ -1738,6 +1738,10 @@ impl Workspace {
                             "Give it a routine first (Configure): what to do when it runs.".into(),
                             cx,
                         );
+                        return;
+                    }
+                    if let Err(why) = self.schedule_ran_now(id) {
+                        self.bot_failed(id, why, cx);
                         return;
                     }
                     self.bot_start_thread(id, &routine, vec![], true, cx);
