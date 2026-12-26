@@ -830,7 +830,8 @@ impl Workspace {
         }
         let over = t.ran_there.len().saturating_sub(MAX_RUNS);
         t.ran_there.drain(..over);
-        self.bots_saved().map_err(|e| {
+        // That computer drops what it's told is here.
+        self.bots_saved_for_certain().map_err(|e| {
             // Asked again, it's still to be saved.
             if let Some(t) = self.bot_mut(bot).and_then(|b| b.trek.as_mut()) {
                 t.ran_there = before;

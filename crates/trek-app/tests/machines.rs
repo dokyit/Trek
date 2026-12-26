@@ -143,6 +143,8 @@ impl Road {
         let (open, under_way) = (road.open.clone(), road.under_way.clone());
         std::thread::spawn(move || {
             for near in door.incoming().flatten() {
+                // Held until it's among them: cut meanwhile, it goes with the others.
+                let mut under_way = under_way.lock().unwrap();
                 if !open.load(std::sync::atomic::Ordering::SeqCst) {
                     continue;
                 }
@@ -155,7 +157,7 @@ impl Road {
                         let _ = onto.shutdown(Shutdown::Both);
                     });
                 }
-                under_way.lock().unwrap().extend([near, far]);
+                under_way.extend([near, far]);
             }
         });
         road

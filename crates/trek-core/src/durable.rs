@@ -40,6 +40,16 @@ pub(crate) fn folder(_: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Make the folder `dir`, and those it's in, each on the disk by its name when this returns.
+pub(crate) fn make_folder(dir: &Path) -> Result<()> {
+    let new: Vec<&Path> = dir.ancestors().take_while(|d| !d.exists()).collect();
+    std::fs::create_dir_all(dir)?;
+    (new.iter().rev())
+        .filter_map(|d| d.parent())
+        .filter(|d| !d.as_os_str().is_empty())
+        .try_for_each(folder)
+}
+
 /// Copy `from` to `to`, its bytes on the disk when this returns.
 pub(crate) fn copy(from: &Path, to: &Path) -> Result<()> {
     let mut read = std::fs::File::open(from)?;

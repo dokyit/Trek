@@ -247,13 +247,13 @@ pub fn load(id: &str) -> Memory {
 }
 
 fn load_from(path: &Path) -> Memory {
-    // No save leaves an empty file, whatever was forgotten: what was in it is lost.
+    let notes = unread_file::read_list(path, Some("notes"), super::store::YOURS);
+    // No save leaves an empty file, whatever was forgotten: what was in it is lost. After it's read,
+    // which takes it for one that's whole: it isn't, also where no copy can be kept.
     if std::fs::metadata(path).is_ok_and(|m| m.len() == 0) {
         unread_file::keep(path, &[], super::store::YOURS);
     }
-    Memory {
-        notes: unread_file::read_list(path, Some("notes"), super::store::YOURS),
-    }
+    Memory { notes }
 }
 
 /// Keep it, on the disk when this returns: another computer that has the bot's notes too goes by
@@ -475,6 +475,24 @@ mod tests {
         write(&read);
         assert_eq!(load_from(&path), read);
         assert!(!unread_file::whole(&path), "still not all of them");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_empty_file_no_copy_can_be_kept_of_isnt_whole() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("trek-memory-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+        let path = dir.join("b.json");
+        std::fs::write(&path, "").unwrap();
+        mode(0o500);
+        for _ in 0..2 {
+            assert!(load_from(&path).notes.is_empty());
+            assert!(!unread_file::whole(&path));
+        }
+        mode(0o700);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

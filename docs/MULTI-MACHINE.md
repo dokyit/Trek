@@ -267,7 +267,8 @@ the project (submodules too) with commits or changes that are only here; changed
 not to look at (`assume-unchanged`, `skip-worktree`); and a staged version that's unlike the file. One
 that came to be after the sheet was read is named in a toast. B's agent is told all of them. On the way
 back the thread's "Worked on B" row names what stayed on B, with branches and stashes made there and
-messages with pictures that weren't sent, and the agent on A is told.
+messages with pictures that weren't sent, and the agent on A is told. A new file that went along, and
+that B ignores or that grew over 8 MB there, comes back as it went.
 
 **Which threads.** The person's own, in a git repository, with the project and the agent on B too.
 Not a bot's, a sub-agent, a study session, or one Muse had a say in. One that came from another
