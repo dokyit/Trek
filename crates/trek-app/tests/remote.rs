@@ -2373,6 +2373,7 @@ fn a_note_s_pdfs_and_videos_go_to_the_phone_in_pieces_byte_for_byte() {
 
 #[test]
 fn links_between_threads_open_on_the_phone_with_how_they_re_doing() {
+    use trek_agents::AgentEvent;
     run(async |cx| {
         let trek = open(cx);
         let id = trek.send(cx, "mock:start-thread explain the startup");
@@ -2444,6 +2445,24 @@ fn links_between_threads_open_on_the_phone_with_how_they_re_doing() {
         assert_eq!(
             (row.started_by.as_deref(), row.continued_from.as_deref()),
             (Some(id.as_str()), None)
+        );
+        // What the thread it started is now reaches a phone that follows this one when a turn
+        // ends here, which writes nothing to that row.
+        let seq = ask(&trek, cx, transcript_req(&id, None, None)).unwrap().seq;
+        trek.update(cx, |ws, cx| {
+            ws.rename(&new, "Startup, explained".into(), cx);
+            let events = vec![
+                AgentEvent::TextDelta("It's done.".into()),
+                AgentEvent::TextDone("It's done.".into()),
+                AgentEvent::TurnComplete { error: None },
+            ];
+            ws.apply_events(&id, events, cx);
+            ws.push_remote_changes(cx);
+        });
+        let since = links(ask(&trek, cx, transcript_req(&id, Some(seq), None)).unwrap());
+        assert!(
+            matches!(&since[..], [tr::ItemBody::ThreadLink { title, .. }] if title == "Startup, explained"),
+            "{since:?}"
         );
     });
 }

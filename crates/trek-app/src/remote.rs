@@ -2900,6 +2900,9 @@ impl Workspace {
         let edited = live.items.take_edited_from();
         let (len, revision, streaming) = (live.items.len(), live.revision, live.streaming);
         let moved = revision != w.revision;
+        // Nothing is being written here: rows for other threads are looked at again when that
+        // began, or something else moved.
+        let links = streaming.is_none() && (moved || w.streaming.is_some());
         // Requests come and go with a revision bump, mostly: looked at whenever they differ too.
         let asks = moved
             || live.permissions.len() != w.requests.len()
@@ -2979,12 +2982,16 @@ impl Workspace {
             ));
         }
         // Sub-agents' rows above what was just looked at: where each stands now (its status
-        // line, its steps, its state) when that changed with no change to the item itself.
-        if subs {
+        // line, its steps, its state) when that changed with no change to the item itself. So too
+        // the threads this one started or came from, once a turn or an edit here is done.
+        if subs || links {
             for ix in w.from..floor.max(w.from).min(len) {
-                if !matches!(&live.items[ix], Item::Tool { id, title, .. }
-                    if title == "Subagent" || trek_core::orchestrate::task_of_row(id).is_some())
-                {
+                let look = matches!(&live.items[ix], Item::Tool { id, title, .. }
+                    if links && trek_core::lineage::of_row(id).is_some()
+                        || subs
+                            && (title == "Subagent"
+                                || trek_core::orchestrate::task_of_row(id).is_some()));
+                if !look {
                     continue;
                 }
                 let body = item_body(self, id, live, cwd.as_deref(), probe.as_ref(), ix);

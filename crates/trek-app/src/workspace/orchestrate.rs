@@ -1311,9 +1311,8 @@ impl Workspace {
         let mut changed = false;
         for ix in 0..live.items.len() {
             let cut_off = matches!(&live.items[ix], Item::Tool { id, status: ToolStatus::Running, .. } if orch::task_of_row(id).is_some_and(|c| !self.delegations.contains_key(c)));
-            if let (true, Some(Item::Tool { status, output, .. })) =
-                (cut_off, live.items.get_mut(ix))
-            {
+            // Asked first: `get_mut` alone has the row written again.
+            if cut_off && let Some(Item::Tool { status, output, .. }) = live.items.get_mut(ix) {
                 *status = ToolStatus::Failed;
                 *output = orch::CUT_OFF.into();
                 changed = true;
