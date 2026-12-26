@@ -313,10 +313,14 @@ impl Toasts {
             )
             .when_some(toast.on_click.clone(), |el, on_click| {
                 let dismiss = dismiss.clone();
-                el.on_click(move |event, window, cx| {
-                    dismiss(cx);
-                    on_click(event, window, cx);
-                })
+                // Opaque as the face at rest: it lies over whatever is on screen.
+                let lit = theme.popover.blend(theme.foreground.opacity(0.05));
+                el.cursor_pointer().hover(move |el| el.bg(lit)).on_click(
+                    move |event, window, cx| {
+                        dismiss(cx);
+                        on_click(event, window, cx);
+                    },
+                )
             })
             .on_aux_click(move |event, _, cx| {
                 if event.is_middle_click() {
