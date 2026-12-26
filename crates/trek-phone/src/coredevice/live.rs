@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
+use trek_i18n::Said;
 
 /// One decoded frame of the phone's screen: BGRA pixels, `width`×`height`.
 #[derive(Debug)]
@@ -112,7 +113,7 @@ pub(super) async fn start(
     udid: &str,
     session: &mut Option<Session>,
     options: LiveOptions,
-) -> Result<Live, String> {
+) -> Result<Live, Said> {
     let s = super::open(udid, session).await?;
     if s.media.is_some() {
         return Err("The iPhone's screen is already live.".into());

@@ -53,6 +53,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use trek_agents::Decision;
 use trek_core::HandHolding;
+use trek_i18n::{Said, said, t};
 use trek_ipc::phone::{self as tools, Sensitive};
 use trek_phone::coredevice;
 use trek_phone::diagnose::{self, Blocker};
@@ -67,9 +68,6 @@ use trek_phone::{device, files};
 mod lists;
 mod touch;
 
-/// What the tool says before any iPhone is found: how to bring one, as Windows' says too (a
-/// charge-only cable, a locked phone and an unanswered Trust prompt all look like no phone).
-const NO_PHONE_YET: &str = "Waiting for an iPhone on the cable. Plug it in with a data cable, unlock it, and tap Trust if it asks.";
 /// Frames for the panel are at most this wide, and come this often at most.
 const FRAME_WIDTH: u32 = 900;
 const LIVE_FPS: u32 = 15;
@@ -131,7 +129,7 @@ const MIRROR_LATE: &str = "iPhone Mirroring didn't answer in time.";
 /// The live stream's start, off the UI: the display service comes with the developer disk
 /// image, mounted from Xcode's folder when it isn't (as Xcode would; a mount can take minutes).
 /// When it can't be mounted the error is the cable capture's to fall back on.
-fn begin_live(udid: String) -> Result<coredevice::live::Live, String> {
+fn begin_live(udid: String) -> Result<coredevice::live::Live, Said> {
     if let Ok(false) = coredevice::mounted(&udid)
         && Path::new(XCODE_DDI).is_dir()
     {
@@ -248,14 +246,14 @@ impl Undecoded {
 pub struct PhonePanel {
     workspace: Entity<Workspace>,
     visible: bool,
-    helper: Option<Result<PathBuf, String>>,
+    helper: Option<Result<PathBuf, Said>>,
     helper_building: bool,
     link: Option<Arc<Link>>,
     _link_events: Option<Task<()>>,
     link_retry: Option<Instant>,
     status: Status,
     phone: Option<device::Phone>,
-    phone_error: Option<String>,
+    phone_error: Option<Said>,
     refreshing: bool,
     refreshed: Option<Instant>,
     /// AssistiveTouch as last read, and whether Trek turned it on (and so turns it off again).
@@ -1033,7 +1031,7 @@ impl PhonePanel {
                 }
                 Err(e) => {
                     self.link_retry = Some(Instant::now());
-                    self.notice = Some(e.into());
+                    self.notice = Some(e.shown().into_owned().into());
                 }
             },
             _ => {}
@@ -1135,7 +1133,7 @@ impl PhonePanel {
                         this.assistive = Some(true);
                         this.at_by_trek = true;
                     }
-                    Err(e) => this.notice = Some(format!("AssistiveTouch: {e}").into()),
+                    Err(e) => this.notice = Some(format!("AssistiveTouch: {}", e.shown()).into()),
                 }
                 cx.notify();
             },
@@ -1466,14 +1464,14 @@ impl PhonePanel {
             cx,
             move || {
                 let screen = d.ensure(&install, &udid, driver::START_LIMIT)?;
-                let done = driver::run(&*d, &steps(screen));
+                let done = driver::run(&*d, &steps(screen)).map_err(Said::from);
                 // Its effect comes after it ends: the fast frames run on from there.
                 last_input.store(clock.elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
                 done
             },
             |this, result, _, cx| {
                 if let Err(e) = result {
-                    this.notice = Some(e.into());
+                    this.notice = Some(e.shown().into_owned().into());
                 }
                 cx.notify();
             },
@@ -1620,7 +1618,7 @@ impl PhonePanel {
                         .update(cx, |ws, cx| ws.update_phone(None, cx))
                     {
                         Ok(()) => this.setup_following = true,
-                        Err(e) => this.setup = route::Setup::Failed(e),
+                        Err(e) => this.setup = route::Setup::Failed(e.into()),
                     }
                 }
                 cx.notify();
@@ -1666,7 +1664,7 @@ impl PhonePanel {
         }
         self.last = Some(Activity {
             title: call.title.clone(),
-            action: starting(&call.method).into(),
+            action: starting(&call.method),
             at: Instant::now(),
         });
         self.queue.push_back(call);
@@ -1989,7 +1987,7 @@ impl PhonePanel {
                     if p.usb { "USB" } else { "Wi-Fi" }
                 )),
             ),
-            None => ("No iPhone".to_string(), None),
+            None => (t!("iphone-none"), None),
         };
         h_flex()
             .h(px(36.))
@@ -2029,18 +2027,14 @@ impl PhonePanel {
                     }),
             )
             .child(
-                crate::ui::icon_button("phone-home", Lucide::House, "Home Screen")
+                crate::ui::icon_button("phone-home", Lucide::House, t!("iphone-home-screen"))
                     .xsmall()
                     .on_click(cx.listener(|this, _, window, cx| this.home(window, cx))),
             )
             .child(
-                crate::ui::icon_button(
-                    "phone-refresh",
-                    Lucide::RefreshCw,
-                    "Look for the iPhone again",
-                )
-                .xsmall()
-                .on_click(cx.listener(|this, _, window, cx| this.look_again(window, cx))),
+                crate::ui::icon_button("phone-refresh", Lucide::RefreshCw, t!("iphone-look-again"))
+                    .xsmall()
+                    .on_click(cx.listener(|this, _, window, cx| this.look_again(window, cx))),
             )
             .into_any_element()
     }
@@ -2061,8 +2055,12 @@ impl PhonePanel {
                 .flex_shrink_0()
                 .gap(px(5.))
                 .child(div().size(px(6.)).rounded_full().bg(color(c.tone)))
-                .child(div().text_color(theme.muted_foreground).child(c.label))
-                .child(div().child(c.word.clone()))
+                .child(
+                    div()
+                        .text_color(theme.muted_foreground)
+                        .child(c.label.shown().into_owned()),
+                )
+                .child(div().child(c.word.shown().into_owned()))
         };
         let route = strip.route;
         let wifi = self.on_wifi();
@@ -2076,7 +2074,7 @@ impl PhonePanel {
                 cx.notify();
             }))
             .trigger(
-                crate::ui::icon_button("phone-how-button", IconName::Info, "How this works")
+                crate::ui::icon_button("phone-how-button", IconName::Info, t!("iphone-how"))
                     .xsmall(),
             )
             .content(move |_, _, cx| {
@@ -2090,7 +2088,7 @@ impl PhonePanel {
                         div()
                             .text_size(to_rems(text::LABEL))
                             .font_weight(FontWeight::MEDIUM)
-                            .child("How this works"),
+                            .child(t!("iphone-how")),
                     )
                     .children(
                         route::explainer(route, wifi, driver_offered)
@@ -2098,8 +2096,16 @@ impl PhonePanel {
                             .map(|(title, body)| {
                                 v_flex()
                                     .gap(px(2.))
-                                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                                    .child(div().text_color(theme.muted_foreground).child(body))
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(title.shown().into_owned()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_color(theme.muted_foreground)
+                                            .child(body.shown().into_owned()),
+                                    )
                             }),
                     )
             });
@@ -2118,13 +2124,17 @@ impl PhonePanel {
                         .xsmall()
                         .text_color(crate::palette::caution(cx)),
                 )
-                .child(div().flex_1().min_w_0().child(line))
+                .child(div().flex_1().min_w_0().child(line.shown().into_owned()))
                 .when_some(fix, |row, fix| {
                     row.child(
                         Button::new("phone-fix")
                             .xsmall()
                             .outline()
-                            .label(if waiting { "Checking…" } else { fix.label() })
+                            .label(if waiting {
+                                t!("connections-checking")
+                            } else {
+                                fix.label().shown().into_owned()
+                            })
                             .disabled(waiting)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.take_fix(fix, window, cx)
@@ -2144,7 +2154,7 @@ impl PhonePanel {
                 } else {
                     Icon::new(IconName::Info).xsmall().into_any_element()
                 })
-                .child(div().flex_1().min_w_0().child(line))
+                .child(div().flex_1().min_w_0().child(line.shown().into_owned()))
         });
         v_flex()
             .id("phone-strip")
@@ -2180,7 +2190,7 @@ impl PhonePanel {
                         .gap(px(6.))
                         .text_color(theme.muted_foreground)
                         .child(Icon::new(Lucide::Keyboard).xsmall())
-                        .child("Typing goes to the iPhone · esc"),
+                        .child(t!("iphone-typing-keys")),
                 )
             })
             .into_any_element()
@@ -2215,9 +2225,9 @@ impl PhonePanel {
                             .flex_shrink_0()
                             .font_weight(FontWeight::MEDIUM)
                             .child(if busy {
-                                "Agent is using your iPhone"
+                                t!("iphone-agent-using")
                             } else {
-                                "Agent has your iPhone"
+                                t!("iphone-agent-has")
                             }),
                     )
                     .child(
@@ -2235,10 +2245,8 @@ impl PhonePanel {
                             .xsmall()
                             .outline()
                             .icon(Lucide::Hand)
-                            .label("Stop")
-                            .tooltip(
-                                "Take the iPhone back: the agent's iPhone tools stop for this turn",
-                            )
+                            .label(t!("composer-stop"))
+                            .tooltip(t!("iphone-agent-stop-tip"))
                             .on_click(cx.listener(|this, _, _, cx| this.agent_stop(cx))),
                     )
                     .into_any_element(),
@@ -2257,13 +2265,13 @@ impl PhonePanel {
                         .flex_1()
                         .min_w_0()
                         .text_color(theme.muted_foreground)
-                        .child("You have the iPhone. The agent can use it again in its next turn."),
+                        .child(t!("iphone-agent-taken")),
                 )
                 .child(
                     Button::new("phone-agent-hand-back")
                         .xsmall()
                         .ghost()
-                        .label("Hand back")
+                        .label(t!("browser-agent-hand-back"))
                         .on_click(cx.listener(|this, _, _, cx| this.agent_hand_back(cx))),
                 )
                 .into_any_element()
@@ -2307,33 +2315,30 @@ impl PhonePanel {
         let stalled = self.stalled();
         let waiting = match &self.helper {
             _ if self.demo => None,
-            Some(Err(e)) => Some(e.clone()),
-            _ if self.frame.is_none() => Some(
-                if self.phone.is_none() {
-                    NO_PHONE_YET
-                } else if self.on_wifi() {
-                    let facts = self.facts();
-                    if facts.locked() && facts.route() == Route::Mirroring {
-                        "Locked. Its screen shows here once it's unlocked, or while Trek taps it."
-                    } else if facts.route() == Route::Driver
-                        && facts.driver == driver::Avail::Ready
-                    {
-                        "Over Wi-Fi the screen comes through Trek Driver: starting it…"
-                    } else {
-                        "Plug the iPhone in to see its screen: over Wi-Fi it comes through Trek Driver."
-                    }
-                } else if self.status.frames == 0
-                    && !self.status.screen.is_empty()
-                    && self.facts().route() == Route::Mirroring
-                {
-                    "Locked. Its screen shows here once it's unlocked, or while Trek taps it."
-                } else if self.status.frames == 0 && !self.status.screen.is_empty() {
-                    "Unlock the iPhone to see its screen."
+            Some(Err(e)) => Some(e.shown().into_owned()),
+            _ if self.frame.is_none() => Some(if self.phone.is_none() {
+                // How to bring one, as Windows' says too: a charge-only cable, a locked phone and
+                // an unanswered Trust prompt all look like no phone.
+                t!("iphone-none-yet")
+            } else if self.on_wifi() {
+                let facts = self.facts();
+                if facts.locked() && facts.route() == Route::Mirroring {
+                    t!("iphone-picture-locked")
+                } else if facts.route() == Route::Driver && facts.driver == driver::Avail::Ready {
+                    t!("iphone-picture-wifi-starting")
                 } else {
-                    "Connecting to the screen…"
+                    t!("iphone-picture-wifi-plug")
                 }
-                .to_string(),
-            ),
+            } else if self.status.frames == 0
+                && !self.status.screen.is_empty()
+                && self.facts().route() == Route::Mirroring
+            {
+                t!("iphone-picture-locked")
+            } else if self.status.frames == 0 && !self.status.screen.is_empty() {
+                t!("iphone-picture-unlock")
+            } else {
+                t!("phone-screen-connecting")
+            }),
             _ => None,
         };
         let marks = layout
@@ -2426,7 +2431,7 @@ impl PhonePanel {
                                 .border_1()
                                 .border_color(rgb(0x000000).opacity(0.25))
                                 .hover(|s| s.bg(rgb(0xFFFFFF).opacity(0.9)))
-                                .tip("Home Screen (or drag up for the App Switcher)"),
+                                .tip(t!("iphone-home-bar-tip")),
                         )
                     },
                 )
@@ -2526,7 +2531,7 @@ impl Render for PhonePanel {
                             crate::ui::icon_button(
                                 "phone-notice-close",
                                 IconName::Close,
-                                "Dismiss",
+                                t!("composer-dismiss"),
                             )
                             .xsmall()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -2711,21 +2716,21 @@ fn phone_time(clock: Option<device::Clock>, now: chrono::DateTime<chrono::Utc>) 
 }
 
 /// "Tapping…" for the strip while a call of `method` runs.
-fn starting(method: &str) -> &'static str {
+fn starting(method: &str) -> String {
     match method {
-        "phone_screenshot" => "Looking at the screen…",
-        "phone_elements" => "Reading the screen…",
-        "phone_tap" => "Tapping…",
-        "phone_swipe" => "Swiping…",
-        "phone_type" => "Typing…",
-        "phone_key" => "Pressing a key…",
-        "phone_home" => "Going home…",
-        "phone_open_app" => "Opening an app…",
-        "phone_install" => "Installing an app…",
-        "phone_push_file" | "phone_pull_file" => "Copying a file…",
-        "phone_remove_file" => "Removing a file…",
-        "phone_release" => "Letting go…",
-        _ => "Checking the iPhone…",
+        "phone_screenshot" => t!("iphone-agent-looking"),
+        "phone_elements" => t!("iphone-agent-reading"),
+        "phone_tap" => t!("iphone-agent-tapping"),
+        "phone_swipe" => t!("iphone-agent-swiping"),
+        "phone_type" => t!("browser-agent-typing"),
+        "phone_key" => t!("browser-agent-pressing"),
+        "phone_home" => t!("iphone-agent-home"),
+        "phone_open_app" => t!("iphone-agent-opening"),
+        "phone_install" => t!("iphone-agent-installing"),
+        "phone_push_file" | "phone_pull_file" => t!("iphone-agent-copying"),
+        "phone_remove_file" => t!("iphone-agent-removing"),
+        "phone_release" => t!("iphone-agent-releasing"),
+        _ => t!("iphone-agent-checking"),
     }
 }
 
@@ -2748,31 +2753,28 @@ fn file_name(path: &str) -> String {
 }
 
 /// What an approval card says for a sensitive call.
-fn ask_text(method: &str, p: &Value) -> (String, String) {
+fn ask_text(method: &str, p: &Value) -> (Said, Said) {
     let s = |k: &str| p[k].as_str().unwrap_or_default().to_string();
     let place = |remote: String| match p["app"].as_str() {
-        Some(app) => format!("{remote} in {app}"),
-        None => remote,
+        Some(app) => said!("iphone-ask-place", path = remote, app = app),
+        None => Said::from(remote),
     };
     match method {
         "phone_install" => (
-            format!("Install {} on your iPhone", file_name(&s("path"))),
-            s("path"),
+            said!("iphone-ask-install", file = file_name(&s("path"))),
+            s("path").into(),
         ),
         "phone_remove_file" => (
-            format!("Remove {} from your iPhone", file_name(&s("path"))),
+            said!("iphone-ask-remove", file = file_name(&s("path"))),
             place(s("path")),
         ),
         "phone_pull_file" => (
-            format!(
-                "Copy {} from your iPhone to this computer",
-                file_name(&s("remote"))
-            ),
-            format!("{} → {}", place(s("remote")), s("local")),
+            said!("iphone-ask-copy-from", file = file_name(&s("remote"))),
+            place(s("remote")).and(" → ", s("local")),
         ),
         _ => (
-            format!("Copy {} to your iPhone", file_name(&s("local"))),
-            format!("{} → {}", s("local"), place(s("remote"))),
+            said!("iphone-ask-copy-to", file = file_name(&s("local"))),
+            Said::from(s("local")).and(" → ", place(s("remote"))),
         ),
     }
 }
@@ -3242,7 +3244,7 @@ impl Run<'_> {
         let _ = self.this.update(self.cx, |_, cx| cx.notify());
         match screen {
             Ok(screen) => Ok(Via::Usb(d, screen)),
-            Err(e) => Err(self.why_no_taps().unwrap_or(e)),
+            Err(e) => Err(self.why_no_taps().unwrap_or_else(|_| e.into())),
         }
     }
 
@@ -3603,7 +3605,7 @@ impl Run<'_> {
                 .update_in(self.cx, |p, window, cx| {
                     p.manage_link(window, cx);
                     match &p.helper {
-                        Some(Err(e)) => Err(e.clone()),
+                        Some(Err(e)) => Err(e.to_string()),
                         _ => Ok(p.link.clone().filter(|_| !p.status.bluetooth.is_empty())),
                     }
                 })
@@ -3983,7 +3985,7 @@ impl Run<'_> {
         }
         let (title, detail) = ask_text(method, p);
         let (request, rx) = workspace.update(self.cx, |ws, cx| {
-            ws.browser_ask(&thread, title.clone(), detail, cx)
+            ws.browser_ask(&thread, title.clone().into(), detail.into(), cx)
         });
         let started = Instant::now();
         let decision = loop {

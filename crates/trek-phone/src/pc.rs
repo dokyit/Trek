@@ -9,6 +9,7 @@
 //! Trust on it (Apple Devices puts the question to it when it's open with the phone plugged in).
 
 use crate::device::{Phone, Seen};
+use trek_i18n::{Said, said};
 
 /// Apple Devices in the Microsoft Store: it brings Apple Mobile Device Service.
 pub const STORE_URL: &str = "ms-windows-store://pdp/?productid=9NP83LWLPZ9K";
@@ -16,30 +17,9 @@ pub const STORE_URL: &str = "ms-windows-store://pdp/?productid=9NP83LWLPZ9K";
 /// The service's name in Windows' Services.
 pub const SERVICE: &str = "Apple Mobile Device Service";
 
-/// What the picture area says before the phone's screen can show: its developer disk image isn't
-/// mounted, and where it comes from (CoreDevice serves the screen and taps from it).
-pub const SCREEN_NEEDS_IMAGE: &str = "To show the iPhone's screen here and tap it, Trek mounts its developer disk image. Copy the iOS_DDI folder from a Mac with Xcode (/Library/Developer/DeveloperDiskImages/iOS_DDI) to this PC and choose it. It stays mounted until the iPhone restarts.";
-pub const SCREEN_CHOOSE: &str = "Choose the folder…";
-pub const SCREEN_MOUNTING: &str =
-    "Mounting the developer disk image, signed for this iPhone by Apple…";
-pub const SCREEN_LOOKING: &str = "Looking for the iPhone's screen…";
-/// What an agent hears when it asks for the screen before the disk image is mounted.
+/// What an agent hears when it asks for the screen before its developer disk image is mounted
+/// (CoreDevice serves the screen and taps from it).
 pub const SCREEN_ADVICE: &str = "The iPhone's developer disk image isn't mounted, which its screen and taps need: ask the user to choose its folder in Trek's iPhone tool, copied from a Mac with Xcode (/Library/Developer/DeveloperDiskImages/iOS_DDI). It stays mounted until the iPhone restarts.";
-/// What mounting the disk image says when the iPhone's Developer Mode is off (Trek shows its
-/// switch in Settings first, as Xcode does when a phone is plugged in).
-pub const DEVELOPER_MODE_OFF: &str = "Developer Mode is off on the iPhone, and its screen needs it here: turn it on in Settings › Privacy & Security › Developer Mode (the iPhone restarts and asks you to confirm), then try again.";
-/// Under the screen: what a click does.
-pub const SCREEN_HINT: &str = "Click to tap, drag to swipe. Type in the box and press Enter to type on the iPhone (Shift+Enter presses Return after).";
-/// The Screen tab's Home Screen button.
-pub const SCREEN_HOME: &str = "Home";
-/// The box under the screen whose text is typed on the iPhone.
-pub const SCREEN_TYPE: &str = "Type on the iPhone…";
-
-/// Settings › Tools › iPhone on a PC: what the switch gives agents, and what the tool shows when
-/// the agent of the thread in view starts using the phone.
-pub const SETTINGS_TOOLS: &str = "Agents use your real iPhone on the cable: its screen (screenshots and what's on it read as elements, and taps, swipes, typing, keys and Home, once its developer disk image is mounted in the iPhone tool), its apps (opening one, and installing one signed for it) and its files, through the Apple Mobile Device Service that Apple Devices installs. One agent at a time; installing and changing files follow the thread's access level. Applies to new sessions.";
-pub const SETTINGS_FOLLOW_LABEL: &str = "Show the iPhone tool";
-pub const SETTINGS_FOLLOW: &str = "When the agent of the thread you're on starts using the iPhone, the iPhone tool opens beside the chat with what it's doing and a Stop button to take the phone back.";
 
 /// Where Windows' service manager has Apple Mobile Device Service when usbmuxd doesn't answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,14 +79,10 @@ pub fn service() -> Service {
 
 /// What a call to the phone's services says when usbmuxd doesn't answer on a PC: the one thing
 /// to do.
-pub fn no_service(service: Service) -> &'static str {
+pub fn no_service(service: Service) -> Said {
     match service {
-        Service::Stopped => {
-            "Start Apple Mobile Device Service (in Services, or restart the PC): Trek reaches the iPhone through it."
-        }
-        Service::Missing | Service::Unknown => {
-            "Install Apple Devices from the Microsoft Store: Trek reaches the iPhone through the Apple Mobile Device Service it brings."
-        }
+        Service::Stopped => said!("iphone-service-start"),
+        Service::Missing | Service::Unknown => said!("iphone-service-install"),
     }
 }
 
@@ -114,8 +90,8 @@ pub fn no_service(service: Service) -> &'static str {
 /// whether to offer Apple Devices in the Microsoft Store; and what an agent should do.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Say {
-    pub title: &'static str,
-    pub detail: String,
+    pub title: Said,
+    pub detail: Said,
     pub store: bool,
     /// For `phone_status` and the tools that need the phone: the action first.
     pub advice: String,
@@ -123,43 +99,43 @@ pub struct Say {
 
 /// What the tool says for `seen`: `None` once the phone is ready.
 pub fn say(seen: &Seen) -> Option<Say> {
-    let say = |title, detail: &str, advice: &str| Say {
+    let say = |title, detail, advice: &str| Say {
         title,
-        detail: detail.to_string(),
+        detail,
         store: false,
         advice: advice.to_string(),
     };
     Some(match seen {
         Seen::Ready(_) => return None,
         Seen::NoService(Service::Stopped) => say(
-            "Start Apple Mobile Device Service",
-            "It's installed but not running. Start it in Services (Win+R, services.msc), or restart the PC.",
+            said!("iphone-service-start-title"),
+            said!("iphone-service-start-detail"),
             "Apple Mobile Device Service is stopped on this PC: ask the user to start it in Services, or to restart the PC.",
         ),
         Seen::NoService(_) => Say {
             store: true,
             ..say(
-                "Install Apple Devices from the Microsoft Store",
-                "Trek reaches an iPhone on this PC through the Apple Mobile Device Service that comes with it. Then plug the iPhone in.",
+                said!("iphone-service-install-title"),
+                said!("iphone-service-install-detail"),
                 "Apple Mobile Device Service isn't on this PC: ask the user to install Apple Devices from the Microsoft Store, then plug the iPhone in.",
             )
         },
         Seen::NoPhone => say(
-            "Plug your iPhone in with a cable and unlock it.",
-            "Use a cable that carries data, not one that only charges. The iPhone shows here a moment after.",
+            said!("iphone-cable-title"),
+            said!("iphone-cable-detail"),
             "No iPhone is connected: ask the user to plug it in with a cable and unlock it.",
         ),
         Seen::Untrusted(_) => say(
-            "Tap Trust on the iPhone.",
-            "Unlock it to see the question, and enter its passcode if it asks. No question? Open Apple Devices with the iPhone plugged in: it asks the iPhone to trust this PC.",
+            said!("iphone-trust-title"),
+            said!("iphone-trust-detail"),
             "The iPhone hasn't trusted this PC yet: ask the user to unlock it and tap Trust (if it doesn't ask, opening Apple Devices with the iPhone plugged in makes it ask).",
         ),
         Seen::Locked(_) => say(
-            "Unlock the iPhone.",
-            "It hasn't been unlocked since it restarted: Trek reaches its apps and files once it has.",
+            said!("iphone-unlock-title"),
+            said!("iphone-unlock-detail"),
             "The iPhone hasn't been unlocked since it restarted: ask the user to unlock it.",
         ),
-        Seen::Failed(why) => say("Trek can't reach the iPhone", why, why),
+        Seen::Failed(why) => say(said!("iphone-unreachable-title"), why.clone(), why),
     })
 }
 
@@ -291,15 +267,12 @@ mod tests {
     #[test]
     fn a_pc_is_never_told_of_the_macs_routes() {
         let mut said = vec![
-            SCREEN_NEEDS_IMAGE.to_string(),
-            SCREEN_CHOOSE.to_string(),
-            SCREEN_MOUNTING.to_string(),
-            SCREEN_LOOKING.to_string(),
-            SCREEN_HINT.to_string(),
+            said!("iphone-screen-needs-image").to_string(),
+            said!("iphone-image-choose").to_string(),
+            said!("iphone-image-mounting").to_string(),
+            said!("iphone-screen-looking").to_string(),
+            said!("iphone-screen-hint").to_string(),
             SCREEN_ADVICE.to_string(),
-            SETTINGS_TOOLS.to_string(),
-            SETTINGS_FOLLOW_LABEL.to_string(),
-            SETTINGS_FOLLOW.to_string(),
             no_service(Service::Missing).to_string(),
             no_service(Service::Stopped).to_string(),
             status(
@@ -312,7 +285,7 @@ mod tests {
         ];
         for s in states() {
             let say = say(&s).unwrap();
-            said.extend([say.title.to_string(), say.detail, say.advice]);
+            said.extend([say.title.to_string(), say.detail.to_string(), say.advice]);
             said.push(status(&s, None, None, None));
         }
         for text in &said {
@@ -334,7 +307,10 @@ mod tests {
                 "{text}"
             );
         }
-        assert!(SCREEN_NEEDS_IMAGE.contains("/Library/Developer/DeveloperDiskImages/iOS_DDI"));
+        assert!(
+            said!("iphone-screen-needs-image")
+                .contains("/Library/Developer/DeveloperDiskImages/iOS_DDI")
+        );
     }
 
     #[test]

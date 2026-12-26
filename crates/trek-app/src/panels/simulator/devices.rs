@@ -7,7 +7,7 @@
 //! The sheets are drawn as the composer's menus are (`composer::look`): the segmented control,
 //! rows with a quiet highlight, a hairline round the list.
 
-use super::{Device, Family, SimulatorPanel, pretty_runtime, run_simctl};
+use super::{Device, Doing, Family, SimulatorPanel, pretty_runtime, run_simctl};
 use crate::assets::Lucide;
 use crate::composer::look;
 use crate::fluent;
@@ -27,6 +27,7 @@ use gpui_kit::*;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said, t};
 
 /// How often the catalog is read again while a runtime downloads in the terminal.
 const DOWNLOAD_POLL: Duration = Duration::from_secs(10);
@@ -183,9 +184,9 @@ fn version_parts(version: &str) -> Vec<u32> {
 /// supports (`supportedDeviceTypes`), so only combinations it can make are offered. A type's
 /// name and family come from its entry there, or from the device type list when it leaves them
 /// out.
-pub(super) fn parse_catalog(json: &str) -> Result<Catalog, String> {
-    let v: Value =
-        serde_json::from_str(json).map_err(|e| format!("Unexpected simctl output: {e}"))?;
+pub(super) fn parse_catalog(json: &str) -> Result<Catalog, Said> {
+    let v: Value = serde_json::from_str(json)
+        .map_err(|e| said!("simulator-simctl-unexpected", e = e.to_string()))?;
     let str_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let known: HashMap<String, (Option<String>, Option<Family>)> = v
         .get("devicetypes")
@@ -311,38 +312,39 @@ impl Op {
         }
     }
 
-    /// What the device shows meanwhile.
-    fn doing(&self) -> &'static str {
+    /// What the device it acts on shows meanwhile.
+    fn doing(&self) -> Option<Doing> {
         match self {
-            Op::Create { .. } => "Creating…",
-            Op::Rename { .. } => "Renaming…",
-            Op::Erase { .. } => "Erasing…",
-            Op::Duplicate { .. } => "Duplicating…",
-            Op::Delete { .. } | Op::DeleteUnavailable => "Deleting…",
+            Op::Rename { .. } => Some(Doing::Renaming),
+            Op::Erase { .. } => Some(Doing::Erasing),
+            Op::Duplicate { .. } => Some(Doing::Duplicating),
+            Op::Delete { .. } => Some(Doing::Deleting),
+            Op::Create { .. } | Op::DeleteUnavailable => None,
         }
     }
 
-    fn failed(&self) -> &'static str {
+    fn failed(&self, e: &Said) -> String {
+        let e = e.shown();
         match self {
-            Op::Create { .. } => "Couldn't create the device",
-            Op::Rename { .. } => "Couldn't rename it",
-            Op::Erase { .. } => "Couldn't erase it",
-            Op::Duplicate { .. } => "Couldn't duplicate it",
-            Op::Delete { .. } => "Couldn't delete it",
-            Op::DeleteUnavailable => "Couldn't delete the unavailable devices",
+            Op::Create { .. } => t!("simulator-create-failed", e = e),
+            Op::Rename { .. } => t!("simulator-rename-failed", e = e),
+            Op::Erase { .. } => t!("simulator-erase-failed", e = e),
+            Op::Duplicate { .. } => t!("simulator-duplicate-failed", e = e),
+            Op::Delete { .. } => t!("simulator-delete-failed", e = e),
+            Op::DeleteUnavailable => t!("simulator-unavailable-failed", e = e),
         }
     }
 }
 
 /// Run `op`; what simctl printed, trimmed (a new device's UDID).
-fn run_op(op: &Op) -> Result<String, String> {
+fn run_op(op: &Op) -> Result<String, Said> {
     let args = op.args();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     run_simctl(&args).map(|out| out.trim().to_string())
 }
 
 /// Shut `udid` down, fine if it already is.
-fn shut_down(udid: &str) -> Result<(), String> {
+fn shut_down(udid: &str) -> Result<(), Said> {
     match run_simctl(&["shutdown", udid]) {
         Err(e) if !e.contains("current state: Shutdown") => Err(e),
         _ => Ok(()),
@@ -372,7 +374,7 @@ pub(super) fn copy_name(name: &str, taken: &[&str]) -> String {
 /// What the sheets work from, kept on the panel.
 #[derive(Default)]
 pub(super) struct Manage {
-    catalog: Option<Result<Catalog, String>>,
+    catalog: Option<Result<Catalog, Said>>,
     loading: bool,
     loaded_at: Option<Instant>,
     /// A platform downloading in the terminal: the catalog's read again until it's in.
@@ -432,10 +434,7 @@ impl SimulatorPanel {
             self.manage.downloading = None;
             crate::toast::push(
                 window,
-                format!(
-                    "The {} runtime is in: add a device from the device menu",
-                    platform.name()
-                ),
+                t!("simulator-runtime-in", platform = platform.name()),
                 cx,
             );
             cx.notify();
@@ -491,7 +490,9 @@ impl SimulatorPanel {
             if self.pending.contains_key(u) {
                 return;
             }
-            self.pending.insert(u.clone(), op.doing());
+            if let Some(doing) = op.doing() {
+                self.pending.insert(u.clone(), doing);
+            }
         }
         let reboot = shut_down_first
             && udid
@@ -504,7 +505,7 @@ impl SimulatorPanel {
         }
         self.manage.error = None;
         cx.notify();
-        let failed = op.failed();
+        let asked = op.clone();
         let work = move || {
             if reboot {
                 if let Some(u) = op.udid() {
@@ -519,7 +520,7 @@ impl SimulatorPanel {
             }
             match result {
                 Ok(out) => then(this, out, window, cx),
-                Err(e) => this.manage.error = Some(format!("{failed}: {e}")),
+                Err(e) => this.manage.error = Some(asked.failed(&e)),
             }
             if reboot {
                 if let Some(u) = udid {
@@ -541,7 +542,7 @@ impl SimulatorPanel {
         if self.device(&udid).is_none() {
             self.devices.push(device);
         }
-        crate::toast::push(window, format!("Created {name}"), cx);
+        crate::toast::push(window, t!("simulator-created", name = name), cx);
         self.boot(udid, window, cx);
     }
 
@@ -570,7 +571,7 @@ impl SimulatorPanel {
             name: name.clone(),
         };
         self.change(op, true, window, cx, move |_, _, window, cx| {
-            crate::toast::push(window, format!("Made {name}"), cx);
+            crate::toast::push(window, t!("simulator-duplicated", name = name), cx);
         });
     }
 
@@ -584,7 +585,7 @@ impl SimulatorPanel {
             window,
             cx,
             move |_, _, window, cx| {
-                crate::toast::push(window, format!("Erased {name}"), cx);
+                crate::toast::push(window, t!("simulator-erased", name = name), cx);
             },
         );
     }
@@ -609,7 +610,7 @@ impl SimulatorPanel {
             if this.selected.as_deref() == Some(udid.as_str()) {
                 this.selected = None;
             }
-            crate::toast::push(window, format!("Deleted {name}"), cx);
+            crate::toast::push(window, t!("simulator-deleted", name = name), cx);
         });
     }
 
@@ -622,8 +623,7 @@ impl SimulatorPanel {
             cx,
             move |this, _, window, cx| {
                 this.manage.unavailable = 0;
-                let what = if n == 1 { "device" } else { "devices" };
-                crate::toast::push(window, format!("Deleted {n} unavailable {what}"), cx);
+                crate::toast::push(window, t!("simulator-unavailable-deleted", count = n), cx);
             },
         );
     }
@@ -640,7 +640,7 @@ impl SimulatorPanel {
                     .ghost()
                     .small()
                     .icon(IconName::Plus)
-                    .label("Add device…")
+                    .label(t!("simulator-add"))
                     .on_click(move |_, window, cx| open_add(panel.clone(), None, window, cx)),
             )
             .child(
@@ -648,7 +648,7 @@ impl SimulatorPanel {
                     .ghost()
                     .small()
                     .icon(IconName::Settings2)
-                    .label("Manage devices…")
+                    .label(t!("simulator-manage"))
                     .on_click(move |_, window, cx| open_manage(manage.clone(), window, cx)),
             )
             .into_any_element()
@@ -669,20 +669,20 @@ impl SimulatorPanel {
                 div()
                     .text_size(to_rems(text::LABEL))
                     .font_medium()
-                    .child("No simulators yet"),
+                    .child(t!("simulator-none")),
             )
             .child(
                 div()
                     .text_size(to_rems(text::META))
                     .text_color(muted)
-                    .child("Add an iPhone, an iPad or any device Xcode has a runtime for."),
+                    .child(t!("simulator-none-note")),
             )
             .child(
                 Button::new("sim-add-first")
                     .primary()
                     .small()
                     .icon(IconName::Plus)
-                    .label("Add device…")
+                    .label(t!("simulator-add"))
                     .on_click(move |_, window, cx| open_add(panel.clone(), None, window, cx)),
             )
             .into_any_element()
@@ -697,7 +697,7 @@ pub(super) fn menu_entries(
 ) -> PopupMenu {
     let add = panel.clone();
     let mut menu = menu.item(
-        PopupMenuItem::new("Add device…")
+        PopupMenuItem::new(t!("simulator-add"))
             .icon(IconName::Plus)
             .on_click(move |_, window, cx| {
                 if let Some(p) = add.upgrade() {
@@ -708,7 +708,7 @@ pub(super) fn menu_entries(
     if let Some(platform) = missing.first().copied() {
         let more = panel.clone();
         menu = menu.item(
-            PopupMenuItem::new("Get more runtimes…")
+            PopupMenuItem::new(t!("simulator-more-runtimes"))
                 .icon(Lucide::Download)
                 .on_click(move |_, window, cx| {
                     if let Some(p) = more.upgrade() {
@@ -719,7 +719,7 @@ pub(super) fn menu_entries(
     }
     let manage = panel.clone();
     menu.item(
-        PopupMenuItem::new("Manage devices…")
+        PopupMenuItem::new(t!("simulator-manage"))
             .icon(IconName::Settings2)
             .on_click(move |_, window, cx| {
                 if let Some(p) = manage.upgrade() {
@@ -732,7 +732,7 @@ pub(super) fn menu_entries(
 // ---------------------------------------------------------------------------------------------
 // Pieces of both sheets
 
-fn title(text: &'static str) -> Div {
+fn title(text: String) -> Div {
     div()
         .text_size(px(text::HEADING))
         .font_semibold()
@@ -747,7 +747,7 @@ fn note(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
-fn label(text: &'static str, cx: &App) -> Div {
+fn label(text: String, cx: &App) -> Div {
     div()
         .text_size(px(text::LABEL))
         .text_color(cx.theme().muted_foreground)
@@ -825,7 +825,7 @@ impl AddSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Device name"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("simulator-name")));
         let subs = vec![
             cx.observe_in(&panel, window, |this: &mut Self, panel, window, cx| {
                 let m = &panel.read(cx).manage;
@@ -912,7 +912,7 @@ impl AddSheet {
             return;
         };
         if name.is_empty() {
-            self.error = Some("Give the device a name.".into());
+            self.error = Some(t!("simulator-name-missing"));
             cx.notify();
             return;
         }
@@ -943,8 +943,10 @@ impl AddSheet {
                         this.panel.update(cx, |p, cx| p.created(device, window, cx));
                         window.close_dialog(cx);
                     }
-                    Ok(_) => this.error = Some("simctl didn't say which device it made.".into()),
-                    Err(e) => this.error = Some(format!("Couldn't create the device: {e}")),
+                    Ok(_) => this.error = Some(t!("simulator-create-unsaid")),
+                    Err(e) => {
+                        this.error = Some(t!("simulator-create-failed", e = e.shown()));
+                    }
                 }
                 cx.notify();
             });
@@ -1013,24 +1015,30 @@ impl AddSheet {
             .child(
                 v_flex()
                     .gap(px(6.))
-                    .child(label("Runs", cx))
+                    .child(label(t!("simulator-runs"), cx))
                     .child(h_flex().child(os)),
             )
             .child(
-                v_flex().gap(px(6.)).child(label("Device", cx)).child(
-                    list_card("sim-add-types", cx)
-                        .max_h(px(232.))
-                        .test_support()
-                        .children(rows),
-                ),
+                v_flex()
+                    .gap(px(6.))
+                    .child(label(t!("simulator-device"), cx))
+                    .child(
+                        list_card("sim-add-types", cx)
+                            .max_h(px(232.))
+                            .test_support()
+                            .children(rows),
+                    ),
             )
             .child(
-                v_flex().gap(px(6.)).child(label("Name", cx)).child(
-                    div()
-                        .id("sim-add-name")
-                        .test_support()
-                        .child(Input::new(&self.name)),
-                ),
+                v_flex()
+                    .gap(px(6.))
+                    .child(label(t!("settings-project-name"), cx))
+                    .child(
+                        div()
+                            .id("sim-add-name")
+                            .test_support()
+                            .child(Input::new(&self.name)),
+                    ),
             )
             .into_any_element()
     }
@@ -1062,14 +1070,14 @@ impl AddSheet {
                     .child(
                         div()
                             .font_medium()
-                            .child(format!("No {} runtime installed", platform.name())),
+                            .child(t!("simulator-runtime-none", platform = platform.name())),
                     ),
             )
             .child(note(
-                format!(
-                    "{} simulators run on the {} simulator runtime, which Xcode downloads and installs: several gigabytes, so it can take a while. Its progress shows in Trek's terminal, and this list picks it up once it's in.",
-                    self.family.label(),
-                    platform.name()
+                t!(
+                    "simulator-runtime-note",
+                    family = self.family.label(),
+                    platform = platform.name()
                 ),
                 cx,
             ))
@@ -1092,10 +1100,7 @@ impl AddSheet {
                         .test_support()
                         .gap(px(8.))
                         .child(Spinner::new().xsmall())
-                        .child(note(
-                            "Downloading in the terminal. This list looks again every few seconds.",
-                            cx,
-                        )),
+                        .child(note(t!("simulator-runtime-downloading"), cx)),
                 )
             })
             .into_any_element()
@@ -1126,11 +1131,11 @@ impl Render for AddSheet {
             None => h_flex()
                 .gap(px(8.))
                 .child(Spinner::new().xsmall())
-                .child(note("Reading Xcode's simulators…", cx))
+                .child(note(t!("simulator-catalog-reading"), cx))
                 .into_any_element(),
             Some(Err(e)) => error_line(
                 "sim-add-catalog-error",
-                format!("Couldn't read Xcode's simulators: {e}"),
+                t!("simulator-catalog-failed", e = e.shown()),
                 cx,
             ),
             Some(Ok(c)) if has_runtime => self.chooser(c, cx),
@@ -1140,9 +1145,9 @@ impl Render for AddSheet {
             Button::new("sim-add-create")
                 .primary()
                 .label(if self.creating {
-                    "Creating…"
+                    t!("simulator-creating")
                 } else {
-                    "Create"
+                    t!("git-branch-create")
                 })
                 .loading(self.creating)
                 .disabled(self.creating || self.device_type.is_none())
@@ -1153,17 +1158,14 @@ impl Render for AddSheet {
             Button::new("sim-add-download")
                 .primary()
                 .icon(Lucide::Download)
-                .label(format!("Download {}", platform.name()))
+                .label(t!("simulator-runtime-download", platform = platform.name()))
                 .on_click(move |_, window, cx| {
                     panel.update(cx, |p, cx| p.download_runtime(platform, cx));
                     // The terminal's under the sheet: out of its way.
                     window.close_dialog(cx);
                     crate::toast::push(
                         window,
-                        format!(
-                            "Downloading {} in the terminal: Trek says when it's in",
-                            platform.name()
-                        ),
+                        t!("simulator-runtime-started", platform = platform.name()),
                         cx,
                     );
                 })
@@ -1183,11 +1185,8 @@ impl Render for AddSheet {
             .w_full()
             .p(px(PAD))
             .gap(px(14.))
-            .child(title("Add a simulator"))
-            .child(note(
-                "Pick a device and the OS it runs. Trek creates it, boots it and shows it here.",
-                cx,
-            ))
+            .child(title(t!("simulator-add-title")))
+            .child(note(t!("simulator-add-note"), cx))
             .child(h_flex().child(look::segmented(
                 "sim-add-family",
                 Family::ALL.iter().map(|f| (*f, f.short())).collect(),
@@ -1201,7 +1200,7 @@ impl Render for AddSheet {
                     h_flex()
                         .gap(px(8.))
                         .child(Spinner::new().xsmall())
-                        .child(note("Looking for new runtimes…", cx)),
+                        .child(note(t!("simulator-runtimes-looking"), cx)),
                 )
             })
             .when_some(self.error.clone(), |el, e| {
@@ -1213,7 +1212,7 @@ impl Render for AddSheet {
                     .child(
                         Button::new("sim-add-cancel")
                             .outline()
-                            .label("Cancel")
+                            .label(t!("connections-cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(primary),
@@ -1247,7 +1246,7 @@ enum Confirm {
 #[derive(Clone, PartialEq, Default)]
 struct Seen {
     devices: Vec<Device>,
-    pending: Vec<(String, &'static str)>,
+    pending: Vec<(String, Doing)>,
     selected: Option<String>,
     unavailable: usize,
     error: Option<String>,
@@ -1306,7 +1305,7 @@ impl ManageSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Device name"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("simulator-name")));
         input.update(cx, |s, cx| s.set_value(name, window, cx));
         let id = udid.clone();
         self._subscriptions.push(cx.subscribe_in(
@@ -1374,8 +1373,12 @@ impl ManageSheet {
                         .bg(crate::palette::emerald(cx)),
                 )
             })
-            .child(if booted { "Booted" } else { "Shut down" })
-            .when(shown, |el| el.child("·").child("On show"));
+            .child(if booted {
+                t!("simulator-booted")
+            } else {
+                t!("simulator-off")
+            })
+            .when(shown, |el| el.child("·").child(t!("simulator-shown")));
         let name: AnyElement = match &renaming {
             Some(input) => div()
                 .id(("sim-m-name-input", ix))
@@ -1388,13 +1391,13 @@ impl ManageSheet {
                 .child(d.name.clone())
                 .into_any_element(),
         };
-        let actions: AnyElement = if let Some(label) = pending {
+        let actions: AnyElement = if let Some(doing) = pending {
             h_flex()
                 .gap(px(6.))
                 .text_size(px(text::LABEL))
                 .text_color(muted)
                 .child(Spinner::new().xsmall())
-                .child(label)
+                .child(doing.text())
                 .into_any_element()
         } else if renaming.is_some() {
             let save = udid.clone();
@@ -1404,7 +1407,7 @@ impl ManageSheet {
                     Button::new(("sim-m-rename-cancel", ix))
                         .ghost()
                         .small()
-                        .label("Cancel")
+                        .label(t!("connections-cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.renaming = None;
                             cx.notify();
@@ -1414,7 +1417,7 @@ impl ManageSheet {
                     Button::new(("sim-m-rename-save", ix))
                         .primary()
                         .small()
-                        .label("Save")
+                        .label(t!("connections-save"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.save_rename(&save, window, cx)
                         })),
@@ -1434,7 +1437,11 @@ impl ManageSheet {
                     crate::ui::icon_button(
                         ("sim-m-power", ix),
                         Lucide::Power,
-                        if booted { "Shut down" } else { "Boot" },
+                        if booted {
+                            t!("android-shut-down")
+                        } else {
+                            t!("simulator-boot")
+                        },
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let udid = power.clone();
@@ -1448,19 +1455,23 @@ impl ManageSheet {
                     })),
                 )
                 .child(
-                    crate::ui::icon_button(("sim-m-rename", ix), Lucide::Pencil, "Rename")
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.start_rename(ren.0.clone(), ren.1.clone(), window, cx)
-                        })),
+                    crate::ui::icon_button(
+                        ("sim-m-rename", ix),
+                        Lucide::Pencil,
+                        t!("settings-accounts-rename"),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.start_rename(ren.0.clone(), ren.1.clone(), window, cx)
+                    })),
                 )
                 .child(
                     crate::ui::icon_button(
                         ("sim-m-duplicate", ix),
                         IconName::Copy,
                         if booted {
-                            "Duplicate (shuts it down while it's copied)"
+                            t!("simulator-duplicate-booted")
                         } else {
-                            "Duplicate"
+                            t!("simulator-duplicate")
                         },
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1469,22 +1480,25 @@ impl ManageSheet {
                     })),
                 )
                 .child(
-                    crate::ui::icon_button(("sim-m-erase", ix), Lucide::Eraser, "Erase…").on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.renaming = None;
-                            this.confirming = Some((era.clone(), Confirm::Erase));
-                            cx.notify();
-                        }),
-                    ),
+                    crate::ui::icon_button(
+                        ("sim-m-erase", ix),
+                        Lucide::Eraser,
+                        t!("simulator-erase-more"),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.renaming = None;
+                        this.confirming = Some((era.clone(), Confirm::Erase));
+                        cx.notify();
+                    })),
                 )
                 .child(
                     crate::ui::icon_button(
                         ("sim-m-delete", ix),
                         Lucide::Trash,
                         if deletable {
-                            "Delete…"
+                            t!("plugins-delete-more")
                         } else {
-                            "Shut it down to delete it: it's the one on show"
+                            t!("simulator-delete-refused")
                         },
                     )
                     .disabled(!deletable)
@@ -1499,23 +1513,16 @@ impl ManageSheet {
         let confirm = confirming.filter(|_| pending.is_none()).map(|what| {
             let (question, verb) = match what {
                 Confirm::Erase => (
-                    format!(
-                        "Erase “{}”? Its apps, data and settings are wiped, as on a new device.{}",
-                        d.name,
-                        if booted {
-                            " It shuts down for it and starts again after."
-                        } else {
-                            ""
-                        }
-                    ),
-                    "Erase",
+                    if booted {
+                        t!("simulator-erase-ask-booted", name = &d.name)
+                    } else {
+                        t!("simulator-erase-ask", name = &d.name)
+                    },
+                    t!("simulator-erase"),
                 ),
                 Confirm::Delete => (
-                    format!(
-                        "Delete “{}”? The simulator and everything on it go. This can't be undone.",
-                        d.name
-                    ),
-                    "Delete",
+                    t!("simulator-delete-ask", name = &d.name),
+                    t!("connections-delete"),
                 ),
             };
             let target = udid.clone();
@@ -1530,7 +1537,7 @@ impl ManageSheet {
                     Button::new(("sim-m-confirm-cancel", ix))
                         .ghost()
                         .small()
-                        .label("Cancel")
+                        .label(t!("connections-cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.confirming = None;
                             cx.notify();
@@ -1622,7 +1629,7 @@ impl Render for ManageSheet {
             }
         }
         if devices.is_empty() {
-            list = list.child(div().p(px(10.)).child(note("No simulators yet.", cx)));
+            list = list.child(div().p(px(10.)).child(note(t!("simulator-list-none"), cx)));
         }
         let panel = self.panel.clone();
         let add = self.panel.clone();
@@ -1639,11 +1646,8 @@ impl Render for ManageSheet {
             .w_full()
             .p(px(PAD))
             .gap(px(14.))
-            .child(title("Simulators"))
-            .child(note(
-                "Every simulator Xcode has, including ones made outside Trek. Changes here act on the simulator itself, as Xcode's Devices window does.",
-                cx,
-            ))
+            .child(title(t!("simulator-manage-title")))
+            .child(note(t!("simulator-manage-note"), cx))
             .child(list)
             .when_some(error, |el, e| el.child(error_line("sim-m-error", e, cx)))
             .child(
@@ -1653,13 +1657,9 @@ impl Render for ManageSheet {
                             .ghost()
                             .small()
                             .icon(Lucide::Trash)
-                            .label(match unavailable {
-                                0 => "No unavailable devices".to_string(),
-                                1 => "Delete 1 unavailable device".to_string(),
-                                n => format!("Delete {n} unavailable devices"),
-                            })
+                            .label(t!("simulator-unavailable-delete", count = unavailable))
                             .disabled(unavailable == 0)
-                            .tooltip("Devices whose runtime is no longer installed")
+                            .tooltip(t!("simulator-unavailable-tip"))
                             .on_click(move |_, window, cx| {
                                 panel.update(cx, |p, cx| p.delete_unavailable(window, cx));
                             }),
@@ -1669,19 +1669,17 @@ impl Render for ManageSheet {
                         Button::new("sim-m-add")
                             .outline()
                             .icon(IconName::Plus)
-                            .label("Add device…")
+                            .label(t!("simulator-add"))
                             .on_click(move |_, window, cx| {
                                 window.close_dialog(cx);
                                 let add = add.clone();
-                                window.defer(cx, move |window, cx| {
-                                    open_add(add, None, window, cx)
-                                });
+                                window.defer(cx, move |window, cx| open_add(add, None, window, cx));
                             }),
                     )
                     .child(
                         Button::new("sim-m-done")
                             .primary()
-                            .label("Done")
+                            .label(t!("settings-setup-done"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
             )

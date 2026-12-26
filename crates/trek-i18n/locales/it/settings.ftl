@@ -196,6 +196,33 @@ settings-extensions-open = Estensioni…
 settings-extensions = Estensioni
 settings-keys-removing = Rimozione in corso…
 
+settings-accounts-rename = Rinomina
+settings-local-models-start = Avvia
+
+## Get Set Up
+
+settings-setup-done = Fatto
+
+## Tools: the iOS Simulator, Android and the iPhone
+
+settings-simulator = Simulatore iOS
+settings-simulator-install-axe = Installa AXe
+settings-project-name = Nome
+
+settings-iphone-tools = Tool per iPhone
+settings-iphone-tools-note = { -os.kind ->
+    [windows] Gli agenti usano il tuo iPhone reale collegato via cavo: lo schermo (screenshot, elementi visibili, tocchi, scorrimenti, digitazione, tasti e Home, dopo aver montato l’immagine disco per sviluppatori nel tool iPhone), le app (per aprirne una o installarne una firmata per l’iPhone) e i file, tramite l’Apple Mobile Device Service installato da Dispositivi Apple. Un agente alla volta. L’installazione di app e la modifica dei file seguono il livello di accesso del thread. Vale per le nuove sessioni.
+   *[other] Gli agenti usano il tuo iPhone reale collegato via cavo: lo schermo via USB, i tocchi e la digitazione come tastiera e mouse Bluetooth da abbinare una volta, le app e i file via cavo. Non servono Xcode né la modalità sviluppatore. Un agente alla volta. L’installazione di app e la modifica dei file seguono il livello di accesso del thread. Vale per le nuove sessioni.
+}
+settings-iphone-follow = { -os.kind ->
+    [windows] Mostra il tool iPhone
+   *[other] Mostra l’iPhone dal vivo
+}
+settings-iphone-follow-note = { -os.kind ->
+    [windows] Quando l’agente del thread aperto inizia a usare l’iPhone, il tool iPhone si apre accanto alla chat con ciò che sta facendo e il pulsante «Ferma» per riprendere il telefono.
+   *[other] Quando l’agente del thread aperto inizia a usare l’iPhone, il tool iPhone si apre accanto alla chat con lo schermo dal vivo e il pulsante «Ferma» per riprendere il telefono.
+}
+
 ## Agent updates
 
 settings-check-now = Controlla ora

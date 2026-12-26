@@ -30,6 +30,7 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said, t};
 
 use super::simhid::{LinkEvent, SimLink};
 use crate::assets::Lucide;
@@ -69,8 +70,6 @@ fn brew_installed() -> bool {
             .iter()
             .any(|p| Path::new(p).exists())
 }
-
-const NEEDS_AXE: &str = "Needs AXe for touch input — install it from the banner";
 
 /// How often the folder of test run logs is looked at.
 const RUNS_POLL: Duration = Duration::from_millis(250);
@@ -274,6 +273,64 @@ impl Device {
     }
 }
 
+/// What a device is doing, meanwhile neither usable nor to be changed.
+// Only a Mac's sheets rename, erase, duplicate and delete.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Doing {
+    Booting,
+    ShuttingDown,
+    Renaming,
+    Erasing,
+    Duplicating,
+    Deleting,
+}
+
+impl Doing {
+    fn text(self) -> String {
+        match self {
+            Doing::Booting => t!("simulator-booting"),
+            Doing::ShuttingDown => t!("simulator-shutting-down"),
+            Doing::Renaming => t!("simulator-renaming"),
+            Doing::Erasing => t!("simulator-erasing"),
+            Doing::Duplicating => t!("simulator-duplicating"),
+            Doing::Deleting => t!("simulator-deleting"),
+        }
+    }
+
+    /// What takes the place of `device`'s screen while it boots, or is shut down for a while to
+    /// be erased or copied.
+    fn in_place(self, device: &str) -> Option<String> {
+        match self {
+            Doing::Booting => Some(t!("simulator-booting-device", device = device)),
+            Doing::Erasing => Some(t!("simulator-erasing-device", device = device)),
+            Doing::Duplicating => Some(t!("simulator-duplicating-device", device = device)),
+            Doing::ShuttingDown | Doing::Renaming | Doing::Deleting => None,
+        }
+    }
+}
+
+/// A header action in flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Busy {
+    Appearance,
+    Screenshot,
+    OpenUrl,
+    Install,
+}
+
+impl Busy {
+    fn failed(self, e: &Said) -> String {
+        let e = e.shown();
+        match self {
+            Busy::Appearance => t!("simulator-appearance-failed", e = e),
+            Busy::Screenshot => t!("android-screenshot-failed", e = e),
+            Busy::OpenUrl => t!("simulator-url-failed", e = e),
+            Busy::Install => t!("simulator-install-error", e = e),
+        }
+    }
+}
+
 /// `simctl` itself (resolved once through xcrun so each frame skips the lookup).
 fn simctl() -> Command {
     static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
@@ -301,7 +358,9 @@ fn simctl() -> Command {
 
 /// What the tool says when simctl couldn't list the simulators: with no Xcode (only the command
 /// line tools, or nothing), what to install, rather than xcrun's own words.
-fn list_problem(error: &str) -> String {
+fn list_problem(error: impl Into<Said>) -> String {
+    let error = error.into();
+    // Its English, whatever language it shows in.
     let lower = error.to_lowercase();
     let no_xcode = [
         "unable to find utility",
@@ -313,21 +372,21 @@ fn list_problem(error: &str) -> String {
     .iter()
     .any(|said| lower.contains(said));
     if no_xcode {
-        "The iOS Simulator comes with Xcode, which isn't set up here. Install Xcode from the App Store and open it once to finish setting it up, then come back here.".into()
+        t!("simulator-no-xcode")
     } else {
-        format!("Couldn't list simulators. {error}")
+        t!("simulator-list-failed", e = error.shown())
     }
 }
 
 /// The useful line of a simctl / AXe failure.
-fn clean_error(stderr: &[u8], fallback: &str) -> String {
+fn clean_error(stderr: &[u8], fallback: impl Into<Said>) -> Said {
     let text = String::from_utf8_lossy(stderr);
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
-    let line = lines
+    let Some(line) = lines
         .iter()
         .find(|l| {
             !l.starts_with("An error was encountered")
@@ -335,26 +394,30 @@ fn clean_error(stderr: &[u8], fallback: &str) -> String {
                 && !l.starts_with("Detected file type")
         })
         .or(lines.first())
-        .map(|l| l.to_string())
-        .unwrap_or_else(|| fallback.to_string());
+    else {
+        return fallback.into();
+    };
     let mut line = line.trim_start_matches("Error: ").to_string();
     if line.chars().count() > 220 {
         line = line.chars().take(220).collect::<String>() + "…";
     }
-    line
+    line.into()
 }
 
-fn run_simctl(args: &[&str]) -> Result<String, String> {
+fn run_simctl(args: &[&str]) -> Result<String, Said> {
     let out = simctl()
         .args(args)
         .output()
-        .map_err(|e| format!("Couldn't run simctl (is Xcode installed?): {e}"))?;
+        .map_err(|e| said!("simulator-simctl-not-run", e = e.to_string()))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).to_string())
     } else {
         Err(clean_error(
             &out.stderr,
-            &format!("simctl {} failed", args.first().unwrap_or(&"")),
+            said!(
+                "simulator-simctl-failed",
+                command = args.first().copied().unwrap_or_default()
+            ),
         ))
     }
 }
@@ -383,9 +446,9 @@ fn version_key(runtime: &str) -> Vec<u32> {
 /// The simulators Xcode knows (iPhone, iPad, Apple Watch, Apple TV, Vision), newest runtime
 /// first, then by name; and how many are unavailable (their runtime is gone), which "Delete
 /// unavailable devices" clears.
-fn parse_devices(json_text: &str) -> Result<(Vec<Device>, usize), String> {
-    let v: Value =
-        serde_json::from_str(json_text).map_err(|e| format!("Unexpected simctl output: {e}"))?;
+fn parse_devices(json_text: &str) -> Result<(Vec<Device>, usize), Said> {
+    let v: Value = serde_json::from_str(json_text)
+        .map_err(|e| said!("simulator-simctl-unexpected", e = e.to_string()))?;
     let mut out = Vec::new();
     let mut unavailable = 0;
     for (runtime, list) in v
@@ -426,7 +489,7 @@ fn parse_devices(json_text: &str) -> Result<(Vec<Device>, usize), String> {
     Ok((out, unavailable))
 }
 
-fn list_devices() -> Result<(Vec<Device>, usize), String> {
+fn list_devices() -> Result<(Vec<Device>, usize), Said> {
     parse_devices(&run_simctl(&["list", "devices", "-j"])?)
 }
 
@@ -492,7 +555,7 @@ fn grab_frame(
     seq: u64,
     prev: Option<u64>,
     renderer: SvgRenderer,
-) -> Result<Option<Frame>, String> {
+) -> Result<Option<Frame>, Said> {
     let path = std::env::temp_dir().join(format!("trek-sim-{}-{seq}.jpg", std::process::id()));
     let out = simctl()
         .args(["io", udid, "screenshot", "--type=jpeg"])
@@ -500,14 +563,17 @@ fn grab_frame(
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|e| format!("Couldn't run simctl: {e}"))?;
+        .map_err(|e| {
+            said!(
+                "simulator-program-not-run",
+                program = "simctl",
+                e = e.to_string()
+            )
+        })?;
     let bytes = std::fs::read(&path).unwrap_or_default();
     let _ = std::fs::remove_file(&path);
     if !out.status.success() || bytes.is_empty() {
-        return Err(clean_error(
-            &out.stderr,
-            "The simulator didn't return a frame",
-        ));
+        return Err(clean_error(&out.stderr, said!("simulator-no-frame")));
     }
     let image = Image::from_bytes(ImageFormat::Jpeg, bytes);
     let id = image.id();
@@ -516,7 +582,7 @@ fn grab_frame(
     }
     let decoded = image
         .to_image_data(renderer)
-        .map_err(|e| format!("Couldn't decode the simulator frame: {e}"))?;
+        .map_err(|e| said!("simulator-frame-undecoded", e = e.to_string()))?;
     let size = decoded.size(0);
     Ok(Some(Frame {
         udid: udid.to_string(),
@@ -533,7 +599,7 @@ struct AxeJob {
     stdin: Option<String>,
 }
 
-fn run_axe(job: &AxeJob) -> Result<(), String> {
+fn run_axe(job: &AxeJob) -> Result<(), Said> {
     use std::io::Write as _;
     let mut child = trek_core::procs::command(&job.bin)
         .args(&job.args)
@@ -545,20 +611,27 @@ fn run_axe(job: &AxeJob) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Couldn't run AXe: {e}"))?;
+        .map_err(|e| {
+            said!(
+                "simulator-program-not-run",
+                program = "AXe",
+                e = e.to_string()
+            )
+        })?;
     if let (Some(text), Some(mut pipe)) = (&job.stdin, child.stdin.take()) {
         let _ = pipe.write_all(text.as_bytes());
     }
     let out = child
         .wait_with_output()
-        .map_err(|e| format!("AXe failed: {e}"))?;
+        .map_err(|e| said!("simulator-axe-failed", e = e.to_string()))?;
     if out.status.success() {
         Ok(())
     } else {
         let what = job.args.first().map(String::as_str).unwrap_or("command");
-        Err(format!(
-            "AXe {what}: {}",
-            clean_error(&out.stderr, "failed")
+        Err(said!(
+            "simulator-axe-command-failed",
+            command = what,
+            e = clean_error(&out.stderr, said!("simulator-axe-no-reason"))
         ))
     }
 }
@@ -688,12 +761,11 @@ pub struct SimulatorPanel {
     listed: bool,
     listing: bool,
     last_list: Option<Instant>,
-    list_error: Option<String>,
+    list_error: Option<Said>,
     selected: Option<String>,
-    /// Boots / shutdowns in flight, by UDID.
-    pending: HashMap<String, &'static str>,
-    /// A header action in flight (install, screenshot, …).
-    busy: Option<&'static str>,
+    /// What the devices that can't be used meanwhile are doing, by UDID.
+    pending: HashMap<String, Doing>,
+    busy: Option<Busy>,
     error: Option<SharedString>,
     axe: Option<PathBuf>,
     axe_checking: bool,
@@ -718,7 +790,7 @@ pub struct SimulatorPanel {
     shown_seq: u64,
     last_capture: Instant,
     unchanged: u32,
-    capture_error: Option<String>,
+    capture_error: Option<Said>,
     /// Mirror area bounds in window coordinates, recorded at prepaint.
     area: Rc<Cell<Bounds<Pixels>>>,
     gesture: Option<Gesture>,
@@ -760,9 +832,7 @@ pub struct SimulatorPanel {
 
 impl SimulatorPanel {
     pub fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let url_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("https://example.com or myapp://path")
-        });
+        let url_input = cx.new(|cx| InputState::new(window, cx));
         let sub = cx.subscribe_in(
             &url_input,
             window,
@@ -775,7 +845,7 @@ impl SimulatorPanel {
 
         // AXe calls run one at a time on their own thread, so taps and keystrokes keep their order.
         let (axe_tx, axe_rx) = async_channel::unbounded::<AxeJob>();
-        let (err_tx, err_rx) = async_channel::unbounded::<String>();
+        let (err_tx, err_rx) = async_channel::unbounded::<Said>();
         let _ = std::thread::Builder::new()
             .name("trek-axe".into())
             .spawn(move || {
@@ -787,7 +857,10 @@ impl SimulatorPanel {
             });
         let errors = cx.spawn(async move |this, cx| {
             while let Ok(e) = err_rx.recv().await {
-                if this.update(cx, |this, cx| this.fail(e, cx)).is_err() {
+                if this
+                    .update(cx, |this, cx| this.fail(e.shown().into_owned(), cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -1308,7 +1381,7 @@ impl SimulatorPanel {
             }
             LinkEvent::Error(e) => {
                 // Input errors are transient (e.g. the device is mid-boot); show them briefly.
-                let message: SharedString = format!("Simulator: {e}").into();
+                let message: SharedString = t!("simulator-link-error", e = e).into();
                 self.fail(message.clone(), cx);
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(LINK_ERROR_FOR).await;
@@ -1385,7 +1458,7 @@ impl SimulatorPanel {
     /// Boot `udid`, leaving the device on show as it is.
     fn start_boot(&mut self, udid: String, window: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
-        self.pending.insert(udid.clone(), "Booting…");
+        self.pending.insert(udid.clone(), Doing::Booting);
         cx.notify();
         let id = udid.clone();
         // `bootstatus -b` boots if needed and returns once SpringBoard is up.
@@ -1396,7 +1469,7 @@ impl SimulatorPanel {
             move |this, result, window, cx| {
                 this.pending.remove(&udid);
                 if let Err(e) = result {
-                    this.error = Some(format!("Couldn't boot: {e}").into());
+                    this.error = Some(t!("simulator-not-booted", e = e.shown()).into());
                 }
                 this.refresh_devices(window, cx);
                 cx.notify();
@@ -1406,7 +1479,7 @@ impl SimulatorPanel {
 
     fn shutdown(&mut self, udid: String, window: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
-        self.pending.insert(udid.clone(), "Shutting down…");
+        self.pending.insert(udid.clone(), Doing::ShuttingDown);
         if self.link.as_ref().is_some_and(|l| l.udid == udid) {
             self.drop_link();
         }
@@ -1422,7 +1495,7 @@ impl SimulatorPanel {
             move |this, result, window, cx| {
                 this.pending.remove(&udid);
                 if let Err(e) = result {
-                    this.error = Some(format!("Couldn't shut down: {e}").into());
+                    this.error = Some(t!("simulator-not-shut-down", e = e.shown()).into());
                 }
                 if this.frame.as_ref().is_some_and(|f| f.udid == udid) {
                     if let Some(f) = this.frame.take() {
@@ -1438,15 +1511,15 @@ impl SimulatorPanel {
     /// A one-off simctl action on the live device, with a notification on success.
     fn action(
         &mut self,
-        label: &'static str,
+        busy: Busy,
         window: &mut Window,
         cx: &mut Context<Self>,
-        work: impl FnOnce(String) -> Result<String, String> + Send + 'static,
+        work: impl FnOnce(String) -> Result<String, Said> + Send + 'static,
     ) {
         let Some(udid) = self.live().map(|d| d.udid.clone()) else {
             return;
         };
-        self.busy = Some(label);
+        self.busy = Some(busy);
         self.error = None;
         cx.notify();
         self.background(
@@ -1459,7 +1532,7 @@ impl SimulatorPanel {
                 match result {
                     Ok(msg) if !msg.is_empty() => crate::toast::push(window, msg, cx),
                     Ok(_) => {}
-                    Err(e) => this.error = Some(format!("{label}: {e}").into()),
+                    Err(e) => this.error = Some(busy.failed(&e).into()),
                 }
                 cx.notify();
             },
@@ -1475,7 +1548,7 @@ impl SimulatorPanel {
         };
         self.dark.insert(udid.clone(), Some(!dark));
         let mode = if dark { "light" } else { "dark" };
-        self.action("Appearance", window, cx, move |u| {
+        self.action(Busy::Appearance, window, cx, move |u| {
             run_simctl(&["ui", &u, "appearance", mode]).map(|_| String::new())
         });
     }
@@ -1485,7 +1558,7 @@ impl SimulatorPanel {
         let Some(udid) = self.live().map(|d| d.udid.clone()) else {
             return;
         };
-        self.busy = Some("Screenshot");
+        self.busy = Some(Busy::Screenshot);
         self.error = None;
         cx.notify();
         let work = move || {
@@ -1502,16 +1575,16 @@ impl SimulatorPanel {
                 "--type=png",
                 &path.to_string_lossy(),
             ])?;
-            Ok::<PathBuf, String>(path)
+            Ok::<PathBuf, Said>(path)
         };
         self.background(window, cx, work, move |this, result, window, cx| {
             this.busy = None;
             match result {
                 Ok(path) => {
                     let _ = ws.update(cx, |_, cx| cx.emit(WorkspaceEvent::AttachImage(path)));
-                    crate::toast::push(window, "Screenshot attached to your next message", cx);
+                    crate::toast::push(window, t!("device-screenshot-attached"), cx);
                 }
-                Err(e) => this.error = Some(format!("Screenshot: {e}").into()),
+                Err(e) => this.error = Some(Busy::Screenshot.failed(&e).into()),
             }
             cx.notify();
         });
@@ -1524,7 +1597,7 @@ impl SimulatorPanel {
         }
         let url = normalize_url(&raw);
         self.url_open = false;
-        self.action("Open URL", window, cx, move |u| {
+        self.action(Busy::OpenUrl, window, cx, move |u| {
             run_simctl(&["openurl", &u, &url]).map(|_| String::new())
         });
     }
@@ -1534,7 +1607,7 @@ impl SimulatorPanel {
             files: true,
             directories: true,
             multiple: false,
-            prompt: Some("Install".into()),
+            prompt: Some(t!("connections-install").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
@@ -1558,29 +1631,29 @@ impl SimulatorPanel {
     /// Install a built `.app` on the simulator on show and launch it.
     fn install(&mut self, app: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if app.extension().and_then(|e| e.to_str()) != Some("app") || !app.is_dir() {
-            self.fail("Install: pick a built .app bundle (e.g. DerivedData/…/Debug-iphonesimulator/MyApp.app)", cx);
+            self.fail(t!("simulator-pick-app"), cx);
             return;
         }
-        self.action("Install", window, cx, move |u| {
+        self.action(Busy::Install, window, cx, move |u| {
             let path = app.to_string_lossy().to_string();
             run_simctl(&["install", &u, &path])?;
-            let name = app.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let name = app
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
             match bundle_id(&app) {
                 Some(id) => {
-                    let out =
-                        run_simctl(&["launch", "--terminate-running-process", &u, &id])?;
+                    let out = run_simctl(&["launch", "--terminate-running-process", &u, &id])?;
                     // An app that crashes at once still launched: look a moment later.
                     if let Some(pid) = launched_pid(&out) {
                         std::thread::sleep(CRASH_LOOK);
                         if !running(pid) {
-                            return Err(format!(
-                                "{name} quit right after it opened. Its crash report is in the Console app, under Crash Reports."
-                            ));
+                            return Err(said!("simulator-app-quit", name = name));
                         }
                     }
-                    Ok(format!("Installed and launched {name}"))
+                    Ok(t!("simulator-installed-launched", name = name))
                 }
-                None => Ok(format!("Installed {name}")),
+                None => Ok(t!("simulator-installed", name = name)),
             }
         });
     }
@@ -1598,18 +1671,18 @@ impl SimulatorPanel {
                 }
                 cmd.stdin(Stdio::null())
                     .output()
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| Said::from(e.to_string()))
                     .and_then(|o| {
                         if o.status.success() {
                             Ok(())
                         } else {
-                            Err(clean_error(&o.stderr, "open failed"))
+                            Err(clean_error(&o.stderr, said!("simulator-open-failed")))
                         }
                     })
             },
             |this, result, _, cx| {
                 if let Err(e) = result {
-                    this.fail(format!("Couldn't open Simulator.app: {e}"), cx);
+                    this.fail(t!("simulator-app-not-opened", e = e.shown()), cx);
                 }
             },
         );
@@ -1967,7 +2040,7 @@ impl SimulatorPanel {
         let label: SharedString = current
             .as_ref()
             .map(|d| d.name.clone())
-            .unwrap_or_else(|| "Choose a device".into())
+            .unwrap_or_else(|| t!("simulator-choose"))
             .into();
         let icon = current
             .as_ref()
@@ -2052,13 +2125,13 @@ impl SimulatorPanel {
             .as_ref()
             .and_then(|d| self.pending.get(&d.udid).copied());
         let power: AnyElement = match (&current, pending) {
-            (Some(_), Some(label)) => h_flex()
+            (Some(_), Some(doing)) => h_flex()
                 .gap_1()
                 .px_2()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
                 .child(Spinner::new().xsmall())
-                .child(label)
+                .child(doing.text())
                 .into_any_element(),
             (Some(d), None) if d.booted() => {
                 let udid = d.udid.clone();
@@ -2066,7 +2139,7 @@ impl SimulatorPanel {
                     .ghost()
                     .small()
                     .icon(Lucide::Power)
-                    .label("Shut down")
+                    .label(t!("android-shut-down"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.shutdown(udid.clone(), window, cx)
                     }))
@@ -2078,7 +2151,7 @@ impl SimulatorPanel {
                     .primary()
                     .small()
                     .icon(Lucide::Power)
-                    .label("Boot")
+                    .label(t!("simulator-boot"))
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.boot(udid.clone(), window, cx)),
                     )
@@ -2096,7 +2169,7 @@ impl SimulatorPanel {
             .child(div().flex_1())
             .child(power)
             .child(
-                crate::ui::icon_button("sim-open-app", Lucide::AppWindow, "Open in Simulator.app")
+                crate::ui::icon_button("sim-open-app", Lucide::AppWindow, t!("simulator-open-app"))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_simulator_app(window, cx)),
                     ),
@@ -2126,7 +2199,7 @@ impl SimulatorPanel {
                 cx.notify();
             }))
             .trigger(
-                crate::ui::icon_button("sim-url-btn", Lucide::Link, "Open URL or deep link")
+                crate::ui::icon_button("sim-url-btn", Lucide::Link, t!("simulator-url-tip"))
                     .selected(self.url_open),
             )
             .content(move |_, _, cx| {
@@ -2140,7 +2213,7 @@ impl SimulatorPanel {
                             .px_1()
                             .text_size(to_rems(text::META))
                             .text_color(cx.theme().muted_foreground)
-                            .child("Open a web link or your app's URL scheme"),
+                            .child(t!("simulator-url-note")),
                     )
                     .child(
                         h_flex()
@@ -2150,7 +2223,7 @@ impl SimulatorPanel {
                                 Button::new("sim-url-go")
                                     .small()
                                     .primary()
-                                    .label("Open")
+                                    .label(t!("palette-open"))
                                     .on_click(move |_, window, cx| {
                                         let _ =
                                             entity.update(cx, |this, cx| this.open_url(window, cx));
@@ -2163,20 +2236,24 @@ impl SimulatorPanel {
                 "sim-appearance",
                 if is_dark { Lucide::Moon } else { Lucide::Sun },
                 if is_dark {
-                    "Switch to light appearance"
+                    t!("simulator-appearance-light")
                 } else {
-                    "Switch to dark appearance"
+                    t!("simulator-appearance-dark")
                 },
             )
             .on_click(cx.listener(|this, _, window, cx| this.toggle_appearance(window, cx))),
             Some(None) => crate::ui::icon_button(
                 "sim-appearance",
                 Lucide::Sun,
-                "This runtime can't switch appearance",
+                t!("simulator-appearance-fixed"),
             )
             .disabled(true),
-            None => crate::ui::icon_button("sim-appearance", Lucide::Sun, "Reading appearance…")
-                .disabled(true),
+            None => crate::ui::icon_button(
+                "sim-appearance",
+                Lucide::Sun,
+                t!("simulator-appearance-reading"),
+            )
+            .disabled(true),
         };
         h_flex()
             .px_2()
@@ -2188,7 +2265,11 @@ impl SimulatorPanel {
                 crate::ui::icon_button(
                     "sim-home",
                     Lucide::House,
-                    if has_axe { "Home" } else { NEEDS_AXE },
+                    if has_axe {
+                        t!("android-home")
+                    } else {
+                        t!("simulator-needs-axe")
+                    },
                 )
                 .disabled(!has_axe)
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -2201,9 +2282,9 @@ impl SimulatorPanel {
                     "sim-lock",
                     Lucide::Lock,
                     if has_axe {
-                        "Lock (side button)"
+                        t!("simulator-lock")
                     } else {
-                        NEEDS_AXE
+                        t!("simulator-needs-axe")
                     },
                 )
                 .disabled(!has_axe)
@@ -2215,8 +2296,8 @@ impl SimulatorPanel {
             .child(appearance)
             .child(crate::ui::divider(cx))
             .child(
-                crate::ui::icon_button("sim-shot", Lucide::Camera, "Screenshot to chat")
-                    .loading(busy == Some("Screenshot"))
+                crate::ui::icon_button("sim-shot", Lucide::Camera, t!("simulator-screenshot-tip"))
+                    .loading(busy == Some(Busy::Screenshot))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.screenshot_to_chat(window, cx)),
                     ),
@@ -2226,9 +2307,9 @@ impl SimulatorPanel {
                 crate::ui::icon_button(
                     "sim-install",
                     Lucide::PackagePlus,
-                    "Install a .app and launch it",
+                    t!("simulator-install-tip"),
                 )
-                .loading(busy == Some("Install"))
+                .loading(busy == Some(Busy::Install))
                 .on_click(cx.listener(|this, _, window, cx| this.install_app(window, cx))),
             )
             .child(div().flex_1())
@@ -2241,9 +2322,9 @@ impl SimulatorPanel {
                         .text_color(theme.muted_foreground)
                         .child(Icon::new(Lucide::Keyboard).xsmall())
                         .child(if has_axe {
-                            "Typing goes to the simulator · esc"
+                            t!("simulator-typing")
                         } else {
-                            "Typing needs AXe"
+                            t!("simulator-typing-needs-axe")
                         }),
                 )
             })
@@ -2378,11 +2459,11 @@ impl SimulatorPanel {
                                 div()
                                     .px_6()
                                     .text_center()
-                                    .child(format!("Can't mirror this device: {e}")),
+                                    .child(t!("simulator-display-failed", e = e.shown())),
                             ),
                             None => el
                                 .child(Spinner::new().small())
-                                .child("Connecting to the display…"),
+                                .child(t!("simulator-display-connecting")),
                         }),
                 )
             })
@@ -2417,16 +2498,15 @@ impl SimulatorPanel {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().font_medium().child("Touch input needs AXe"))
+                    .child(div().font_medium().child(t!("simulator-axe-title")))
                     .child(
                         div()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
                             .child(if brew {
-                                "Taps, swipes, typing and hardware buttons"
+                                t!("simulator-axe-note")
                             } else {
-                                // The iOS Simulator only runs on a Mac.
-                                "It installs with Homebrew, which isn't on this Mac yet" // words: ok
+                                t!("simulator-axe-needs-brew")
                             }),
                     ),
             )
@@ -2434,7 +2514,7 @@ impl SimulatorPanel {
                 Button::new("sim-install-axe")
                     .small()
                     .primary()
-                    .label("Install AXe")
+                    .label(t!("settings-simulator-install-axe"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.workspace.update(cx, |_, cx| {
@@ -2448,7 +2528,7 @@ impl SimulatorPanel {
                 Button::new("sim-get-brew")
                     .small()
                     .primary()
-                    .label("Get Homebrew")
+                    .label(t!("simulator-get-brew"))
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();
                         cx.open_url(HOMEBREW);
@@ -2463,12 +2543,12 @@ impl SimulatorPanel {
         let pending = self.pending.get(&d.udid).copied();
         let udid = d.udid.clone();
         let status: AnyElement = match pending {
-            Some(label) => h_flex()
+            Some(doing) => h_flex()
                 .gap_1()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
                 .child(Spinner::new().xsmall())
-                .child(label)
+                .child(doing.text())
                 .into_any_element(),
             None if d.booted() => {
                 let udid = udid.clone();
@@ -2485,13 +2565,13 @@ impl SimulatorPanel {
                                     .rounded_full()
                                     .bg(crate::palette::emerald(cx)),
                             )
-                            .child("Booted"),
+                            .child(t!("simulator-booted")),
                     )
                     .child(
                         Button::new(SharedString::from(format!("sim-show-{udid}")))
                             .small()
                             .outline()
-                            .label("Show")
+                            .label(t!("connections-show"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.select(udid.clone(), window, cx);
@@ -2505,7 +2585,7 @@ impl SimulatorPanel {
                     .small()
                     .outline()
                     .icon(Lucide::Power)
-                    .label("Boot")
+                    .label(t!("simulator-boot"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.boot(udid.clone(), window, cx);
@@ -2555,14 +2635,31 @@ impl SimulatorPanel {
 
     fn device_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let mut col = v_flex().id("sim-devices").size_full().overflow_y_scroll().px_3().py_4().gap_2().child(
-            v_flex().px_1().pb_2().gap_1().child(div().text_size(to_rems(text::LABEL)).font_medium().child("iOS Simulator")).child(
-                div()
-                    .text_size(to_rems(text::META))
-                    .text_color(theme.muted_foreground)
-                    .child("Boot a device to mirror it here. Click to tap, drag to swipe, and type straight into the app."),
-            ),
-        );
+        let mut col = v_flex()
+            .id("sim-devices")
+            .size_full()
+            .overflow_y_scroll()
+            .px_3()
+            .py_4()
+            .gap_2()
+            .child(
+                v_flex()
+                    .px_1()
+                    .pb_2()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_size(to_rems(text::LABEL))
+                            .font_medium()
+                            .child(t!("settings-simulator")),
+                    )
+                    .child(
+                        div()
+                            .text_size(to_rems(text::META))
+                            .text_color(theme.muted_foreground)
+                            .child(t!("simulator-note")),
+                    ),
+            );
         for family in Family::ALL {
             let list: Vec<Device> = self
                 .devices
@@ -2610,12 +2707,12 @@ impl SimulatorPanel {
                     div()
                         .text_size(to_rems(text::LABEL))
                         .text_color(cx.theme().muted_foreground)
-                        .child("Looking for simulators…"),
+                        .child(t!("simulator-looking")),
                 )
                 .into_any_element();
         }
         if let Some(e) = &self.list_error {
-            let text = list_problem(e);
+            let text = list_problem(e.clone());
             return v_flex()
                 .size_full()
                 .items_center()
@@ -2631,40 +2728,28 @@ impl SimulatorPanel {
             #[cfg(target_os = "macos")]
             return self.no_devices(cx);
             #[cfg(not(target_os = "macos"))]
-            return super::empty(
-                "No iOS simulators found. Add an iOS runtime in Xcode ▸ Settings ▸ Components.",
-                cx,
-            )
-            .into_any_element();
+            return super::empty(t!("simulator-none-found"), cx).into_any_element();
         }
         let Some(d) = self.current().cloned() else {
             return self.device_list(cx);
         };
-        // Booting, or shut down for a while to be erased or copied: say so in its place.
-        if let Some(label) = self
-            .pending
-            .get(&d.udid)
-            .filter(|l| l.starts_with("Boot") || l.starts_with("Eras") || l.starts_with("Dupl"))
-        {
+        let doing = self.pending.get(&d.udid).copied();
+        if let Some(label) = doing.and_then(|doing| doing.in_place(&d.name)) {
             let muted = cx.theme().muted_foreground;
-            let booting = label.starts_with("Boot");
+            let booting = doing == Some(Doing::Booting);
             return v_flex()
                 .size_full()
                 .items_center()
                 .justify_center()
                 .gap_2()
                 .child(Spinner::new().small())
-                .child(div().text_size(to_rems(text::LABEL)).child(format!(
-                    "{} {}…",
-                    label.trim_end_matches('…'),
-                    d.name
-                )))
+                .child(div().text_size(to_rems(text::LABEL)).child(label))
                 .when(booting, |el| {
                     el.child(
                         div()
                             .text_size(to_rems(text::META))
                             .text_color(muted)
-                            .child("The first boot of a device can take a minute."),
+                            .child(t!("simulator-first-boot")),
                     )
                 })
                 .into_any_element();
@@ -2684,6 +2769,7 @@ impl SimulatorPanel {
 
 impl Render for SimulatorPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::keep_placeholder(&self.url_input, t!("simulator-url-example"), window, cx);
         let theme = cx.theme().clone();
         let error = self.error.clone();
         v_flex()
@@ -2713,12 +2799,16 @@ impl Render for SimulatorPanel {
                                 .child(e),
                         )
                         .child(
-                            crate::ui::icon_button("sim-error-close", IconName::Close, "Dismiss")
-                                .xsmall()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.error = None;
-                                    cx.notify();
-                                })),
+                            crate::ui::icon_button(
+                                "sim-error-close",
+                                IconName::Close,
+                                t!("composer-dismiss"),
+                            )
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.error = None;
+                                cx.notify();
+                            })),
                         ),
                 )
             })
@@ -2760,15 +2850,19 @@ impl SimulatorPanel {
                 .into_any_element(),
         };
         let now = match (run.phase, run.current()) {
-            (Phase::Building, _) => Some("Building…".to_string()),
-            (_, Some(c)) => Some(format!("Running {}", c.title())),
-            (Phase::Testing, None) => Some("Testing…".to_string()),
-            (Phase::Passed, _) => run.summary.clone().or(Some("All tests passed".into())),
+            (Phase::Building, _) => Some(t!("asc-building")),
+            (_, Some(c)) => Some(t!("simulator-test-running", test = c.title())),
+            (Phase::Testing, None) => Some(t!("simulator-testing")),
+            (Phase::Passed, _) => Some(
+                run.summary
+                    .clone()
+                    .unwrap_or_else(|| t!("simulator-tests-passed")),
+            ),
             (Phase::Failed, _) if run.cases.is_empty() => Some(
                 run.errors
                     .first()
                     .cloned()
-                    .unwrap_or("The run failed".into()),
+                    .unwrap_or_else(|| t!("simulator-run-failed")),
             ),
             (Phase::Failed, _) => run.summary.clone(),
         };
@@ -2846,7 +2940,7 @@ impl SimulatorPanel {
                                 .text_size(to_rems(text::META))
                                 .text_color(red.opacity(0.9))
                                 .line_clamp(2)
-                                .child(m)
+                                .child(m.shown().into_owned())
                         }),
                 )
         });
@@ -2871,7 +2965,7 @@ impl SimulatorPanel {
                                 .min_w_0()
                                 .truncate()
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(format!("Tests · {}", run.label)),
+                                .child(t!("simulator-tests", label = &run.label)),
                         )
                         .child(div().flex_1())
                         .child(
@@ -2889,7 +2983,7 @@ impl SimulatorPanel {
                             crate::ui::icon_button(
                                 "sim-tests-close",
                                 IconName::Close,
-                                "Hide the test run",
+                                t!("simulator-tests-hide"),
                             )
                             .xsmall()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -3041,7 +3135,7 @@ mod tests {
             b"xcrun: error: unable to find utility \"simctl\", not a developer tool or in PATH\n",
             "x",
         );
-        assert!(super::list_problem(&only_tools).starts_with("The iOS Simulator comes with Xcode"));
+        assert!(super::list_problem(only_tools).starts_with("The iOS Simulator comes with Xcode"));
         assert!(
             super::list_problem("Couldn't run simctl (is Xcode installed?): No such file")
                 .starts_with("The iOS Simulator comes with Xcode")

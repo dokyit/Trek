@@ -18,6 +18,7 @@ use trek_app::settings_view::shown;
 use trek_app::words::pretend;
 use trek_app::workspace::phone_use::PhoneCall;
 use trek_app::workspace::{PanelTool, Route, SettingsPage};
+use trek_i18n::t;
 use trek_phone::coredevice::DISK_IMAGE_FILES;
 use trek_phone::device::Seen;
 use trek_phone::pc::{self, Service};
@@ -548,15 +549,17 @@ fn settings_say_what_the_iphone_tools_do_here() {
     run(async |cx| {
         let trek = open(cx);
         let has = |said: &[String], text: &str| said.iter().any(|s| s == text);
-        {
+        let on_a_pc = {
             let _windows = pretend(true);
             let tools = said(&trek, cx, SettingsPage::Tools);
             assert!(
                 has(&tools, "iPhone") && has(&tools, "iPhone tools"),
                 "{tools:?}"
             );
-            assert!(has(&tools, pc::SETTINGS_TOOLS), "{tools:?}");
-            assert!(has(&tools, pc::SETTINGS_FOLLOW_LABEL) && has(&tools, pc::SETTINGS_FOLLOW));
+            let note = t!("settings-iphone-tools-note");
+            assert!(has(&tools, &note), "{tools:?}");
+            assert!(has(&tools, "Show the iPhone tool"), "{tools:?}");
+            assert!(has(&tools, &t!("settings-iphone-follow-note")), "{tools:?}");
             assert!(!has(&tools, "Show the iPhone live"), "{tools:?}");
             assert!(
                 tools
@@ -570,7 +573,8 @@ fn settings_say_what_the_iphone_tools_do_here() {
                 "{mobile:?}"
             );
             assert!(mobile.iter().all(|s| !s.contains("ios/")), "{mobile:?}");
-        }
+            note
+        };
         let _mac = pretend(false);
         let tools = said(&trek, cx, SettingsPage::Tools);
         assert!(has(&tools, "Show the iPhone live"), "{tools:?}");
@@ -580,7 +584,7 @@ fn settings_say_what_the_iphone_tools_do_here() {
                 .any(|s| s.contains("as a Bluetooth keyboard and mouse you pair once")),
             "{tools:?}"
         );
-        assert!(!has(&tools, pc::SETTINGS_TOOLS), "{tools:?}");
+        assert!(!has(&tools, &on_a_pc), "{tools:?}");
         let mobile = said(&trek, cx, SettingsPage::Mobile);
         assert!(
             mobile.iter().any(|s| s.contains("in its browser")),

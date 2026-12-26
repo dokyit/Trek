@@ -709,7 +709,7 @@ pub fn device_cli(args: &[String]) -> i32 {
     let (udid, app) = (udid.as_deref(), app.as_deref());
     let arg = |i: usize| rest.get(i).map(String::as_str);
     let result: Result<String, String> = match (arg(0), arg(1), arg(2)) {
-        (Some("list"), ..) => device::list().map(|phones| {
+        (Some("list"), ..) => device::list().map_err(String::from).map(|phones| {
             if phones.is_empty() {
                 return "No iPhone connected.".to_string();
             }
@@ -728,7 +728,7 @@ pub fn device_cli(args: &[String]) -> i32 {
                 .collect::<Vec<_>>()
                 .join("\n")
         }),
-        (Some("apps"), ..) => device::apps(udid).map(|apps| {
+        (Some("apps"), ..) => device::apps(udid).map_err(String::from).map(|apps| {
             apps.iter()
                 .map(|a| {
                     format!(
@@ -747,43 +747,50 @@ pub fn device_cli(args: &[String]) -> i32 {
                 .collect::<Vec<_>>()
                 .join("\n")
         }),
-        (Some("install"), Some(path), _) => {
-            device::install(udid, Path::new(path)).map(|()| format!("Installed {path}."))
-        }
-        (Some("ls"), path, _) => device::list_dir(udid, path.unwrap_or("/"), app).map(|entries| {
-            entries
-                .iter()
-                .map(|e| {
-                    if e.dir {
-                        format!("{}/", e.name)
-                    } else {
-                        format!("{}  {}", e.name, files::human_size(e.size))
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        }),
+        (Some("install"), Some(path), _) => device::install(udid, Path::new(path))
+            .map_err(String::from)
+            .map(|()| format!("Installed {path}.")),
+        (Some("ls"), path, _) => device::list_dir(udid, path.unwrap_or("/"), app)
+            .map_err(String::from)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .map(|e| {
+                        if e.dir {
+                            format!("{}/", e.name)
+                        } else {
+                            format!("{}  {}", e.name, files::human_size(e.size))
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }),
         (Some("push"), Some(local), Some(remote)) => {
             device::push(udid, Path::new(local), remote, app)
+                .map_err(String::from)
                 .map(|n| format!("Copied {} to {remote}.", files::human_size(n)))
         }
         (Some("pull"), Some(remote), Some(local)) => {
             device::pull(udid, remote, Path::new(local), app)
+                .map_err(String::from)
                 .map(|n| format!("Copied {} to {local}.", files::human_size(n)))
         }
-        (Some("rm"), Some(remote), _) => {
-            device::remove(udid, remote, app).map(|()| format!("Removed {remote}."))
-        }
+        (Some("rm"), Some(remote), _) => device::remove(udid, remote, app)
+            .map_err(String::from)
+            .map(|()| format!("Removed {remote}.")),
         (Some("assistivetouch"), Some(v @ ("on" | "off")), _) => {
-            device::set_assistive_touch(udid, v == "on").map(|()| format!("AssistiveTouch {v}."))
+            device::set_assistive_touch(udid, v == "on")
+                .map_err(String::from)
+                .map(|()| format!("AssistiveTouch {v}."))
         }
         (Some("assistivetouch"), None, _) => device::assistive_touch(udid)
+            .map_err(String::from)
             .map(|on| format!("AssistiveTouch is {}.", if on { "on" } else { "off" })),
         // For script/bundle.sh: the iPhone tool's helper, compiled into the app bundle.
         #[cfg(target_os = "macos")]
-        (Some("build-helper"), Some(out), _) => {
-            trek_phone::helper::build(Path::new(out)).map(|()| format!("Built {out}."))
-        }
+        (Some("build-helper"), Some(out), _) => trek_phone::helper::build(Path::new(out))
+            .map_err(String::from)
+            .map(|()| format!("Built {out}.")),
         #[cfg(not(target_os = "macos"))]
         (Some("build-helper"), Some(_), _) => {
             Err("The iPhone tool's helper is the Mac's (it needs swiftc).".to_string())

@@ -11,6 +11,7 @@ server = ["dep:tokio", "dep:tracing"]
 
 [dependencies]
 serde_json.workspace = true
+trek-i18n = { path = "../trek-i18n" }
 # The same version the workspace already locks; reads the system's generator on every platform.
 getrandom = "0.3"
 tokio = { workspace = true, optional = true }

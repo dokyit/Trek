@@ -26,6 +26,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use trek_core::android::{self as droid, Device, Sdk, State};
+use trek_i18n::{Said, t};
 
 use crate::assets::Lucide;
 
@@ -57,6 +58,11 @@ struct Job {
     input: Input,
 }
 
+/// What an error of `droid`'s says, in the language Trek is in.
+fn said(e: anyhow::Error) -> String {
+    Said::of(e.as_ref()).shown().into_owned()
+}
+
 fn send(job: &Job) -> Result<(), String> {
     let (sdk, s) = (&job.sdk, job.serial.as_str());
     match &job.input {
@@ -66,7 +72,7 @@ fn send(job: &Job) -> Result<(), String> {
         Input::Text(t) => droid::type_text(sdk, s, t).map(|_| ()),
         Input::Key(k) => droid::key(sdk, s, k),
     }
-    .map_err(|e| format!("{e:#}"))
+    .map_err(said)
 }
 
 struct Frame {
@@ -84,7 +90,7 @@ fn grab_frame(
     prev: Option<u64>,
     renderer: SvgRenderer,
 ) -> Result<Option<Frame>, String> {
-    let png = droid::screencap(sdk, serial).map_err(|e| format!("{e:#}"))?;
+    let png = droid::screencap(sdk, serial).map_err(said)?;
     let image = Image::from_bytes(ImageFormat::Png, png);
     let id = image.id();
     if prev == Some(id) {
@@ -92,7 +98,7 @@ fn grab_frame(
     }
     let decoded = image
         .to_image_data(renderer)
-        .map_err(|e| format!("Couldn't decode the screen: {e}"))?;
+        .map_err(|e| t!("android-screen-undecoded", e = e.to_string()))?;
     let size = decoded.size(0);
     Ok(Some(Frame {
         serial: serial.to_string(),
@@ -175,7 +181,7 @@ struct Gesture {
 enum Setup {
     /// Not started; the plan once read (what it downloads, its size, the licence).
     Idle(Option<Result<droid::Plan, String>>),
-    Installing(String),
+    Installing(Said),
     Failed(String),
 }
 
@@ -202,10 +208,10 @@ pub struct AndroidPanel {
     typed: String,
     type_flush: Option<Instant>,
     error: Option<SharedString>,
-    busy: Option<&'static str>,
+    busy: Option<String>,
     setup: Setup,
     /// Whether the emulator can use the hypervisor (`None` until asked).
-    accelerated: Option<Result<(), String>>,
+    accelerated: Option<Result<(), Said>>,
     visible: bool,
     focus: FocusHandle,
     input_tx: async_channel::Sender<Job>,
@@ -410,7 +416,7 @@ impl AndroidPanel {
                         }
                         this.devices = list;
                     }
-                    Some(Err(e)) => this.error = Some(format!("{e:#}").into()),
+                    Some(Err(e)) => this.error = Some(said(e).into()),
                     None => this.devices.clear(),
                 }
                 cx.notify();
@@ -495,7 +501,7 @@ impl AndroidPanel {
         self.background(
             window,
             cx,
-            move || droid::boot(&sdk, &avd, slow).map_err(|e| format!("{e:#}")),
+            move || droid::boot(&sdk, &avd, slow).map_err(said),
             |this, result, _, cx| {
                 if let Err(e) = result {
                     this.starting = None;
@@ -514,12 +520,12 @@ impl AndroidPanel {
         let Some(serial) = d.serial.clone() else {
             return;
         };
-        self.busy = Some("Stopping");
+        self.busy = Some(t!("android-stopping"));
         cx.notify();
         self.background(
             window,
             cx,
-            move || droid::shutdown(&sdk, &serial).map_err(|e| format!("{e:#}")),
+            move || droid::shutdown(&sdk, &serial).map_err(said),
             |this, result, window, cx| {
                 this.busy = None;
                 if let Err(e) = result {
@@ -542,7 +548,7 @@ impl AndroidPanel {
             return;
         };
         let ws = self.workspace.downgrade();
-        self.busy = Some("Screenshot");
+        self.busy = Some(t!("android-screenshot"));
         cx.notify();
         let work = move || {
             let dir = trek_core::paths::data_dir().join("snapshots");
@@ -551,7 +557,7 @@ impl AndroidPanel {
                 "android-{}.png",
                 chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
             ));
-            let png = droid::screencap(&sdk, &serial).map_err(|e| format!("{e:#}"))?;
+            let png = droid::screencap(&sdk, &serial).map_err(said)?;
             std::fs::write(&path, png).map_err(|e| e.to_string())?;
             Ok::<PathBuf, String>(path)
         };
@@ -560,9 +566,9 @@ impl AndroidPanel {
             match result {
                 Ok(path) => {
                     let _ = ws.update(cx, |_, cx| cx.emit(WorkspaceEvent::AttachImage(path)));
-                    crate::toast::push(window, "Screenshot attached to your next message", cx);
+                    crate::toast::push(window, t!("device-screenshot-attached"), cx);
                 }
-                Err(e) => this.error = Some(format!("Screenshot: {e}").into()),
+                Err(e) => this.error = Some(t!("android-screenshot-failed", e = e).into()),
             }
             cx.notify();
         });
@@ -580,7 +586,7 @@ impl AndroidPanel {
             .as_deref()
             != Some("apk")
         {
-            self.fail("Drop a built .apk to install it.", cx);
+            self.fail(t!("android-drop-apk"), cx);
             return;
         }
         let (Some(sdk), Some(serial)) =
@@ -588,17 +594,17 @@ impl AndroidPanel {
         else {
             return;
         };
-        self.busy = Some("Installing");
+        self.busy = Some(t!("android-installing"));
         cx.notify();
         self.background(
             window,
             cx,
-            move || droid::install_apk(&sdk, &serial, &apk).map_err(|e| format!("{e:#}")),
+            move || droid::install_apk(&sdk, &serial, &apk).map_err(said),
             |this, result, window, cx| {
                 this.busy = None;
                 match result {
-                    Ok(()) => crate::toast::push(window, "Installed", cx),
-                    Err(e) => this.error = Some(format!("Install: {e}").into()),
+                    Ok(()) => crate::toast::push(window, t!("android-installed"), cx),
+                    Err(e) => this.error = Some(t!("android-install-failed", e = e).into()),
                 }
                 cx.notify();
             },
@@ -612,11 +618,11 @@ impl AndroidPanel {
             .as_ref()
             .map(|s| s.root.clone())
             .unwrap_or_else(droid::own_sdk_dir);
-        self.setup = Setup::Installing("Reading Google's repository…".into());
+        self.setup = Setup::Installing(droid::Progress::Reading.label());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let plan = trek_core::runtime()
-                .spawn(async move { droid::plan(&sdk_dir).await.map_err(|e| format!("{e:#}")) })
+                .spawn(async move { droid::plan(&sdk_dir).await.map_err(said) })
                 .await
                 .unwrap_or_else(|e| Err(e.to_string()));
             let _ = this.update(cx, |this, cx| {
@@ -634,7 +640,7 @@ impl AndroidPanel {
             .as_ref()
             .map(|s| s.root.clone())
             .unwrap_or_else(droid::own_sdk_dir);
-        let (tx, rx) = async_channel::unbounded::<String>();
+        let (tx, rx) = async_channel::unbounded::<Said>();
         self.setup = Setup::Installing(droid::Progress::Reading.label());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -658,7 +664,7 @@ impl AndroidPanel {
                         let _ = tx.try_send(p.label());
                     })
                     .await
-                    .map_err(|e| format!("{e:#}"))
+                    .map_err(said)
                 })
                 .await
                 .unwrap_or_else(|e| Err(e.to_string()));
@@ -765,7 +771,7 @@ impl AndroidPanel {
 
     fn toolbar(&self, d: &Device, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let button = |id: &'static str, icon: Lucide, tip: &'static str| {
+        let button = |id: &'static str, icon: Lucide, tip: String| {
             Button::new(id)
                 .ghost()
                 .small()
@@ -783,7 +789,7 @@ impl AndroidPanel {
                     .ghost()
                     .small()
                     .icon(Icon::new(Lucide::ArrowLeft))
-                    .tooltip("All devices")
+                    .tooltip(t!("android-all-devices"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.selected = None;
                         cx.notify();
@@ -798,7 +804,7 @@ impl AndroidPanel {
                     .font_medium()
                     .child(d.name.clone()),
             )
-            .when_some(self.busy, |el, b| {
+            .when_some(self.busy.clone(), |el, b| {
                 el.child(
                     h_flex()
                         .gap_1()
@@ -809,28 +815,25 @@ impl AndroidPanel {
                 )
             })
             .child(
-                button("android-back", Lucide::Undo2, "Back")
+                button("android-back", Lucide::Undo2, t!("browser-nav-back"))
                     .on_click(cx.listener(|this, _, _, _| this.input(Input::Key("back")))),
             )
             .child(
-                button("android-home", Lucide::House, "Home")
+                button("android-home", Lucide::House, t!("android-home"))
                     .on_click(cx.listener(|this, _, _, _| this.input(Input::Key("home")))),
             )
             .child(
-                button("android-recents", Lucide::Layers, "Recent apps")
+                button("android-recents", Lucide::Layers, t!("android-recent-apps"))
                     .on_click(cx.listener(|this, _, _, _| this.input(Input::Key("recents")))),
             )
             .child(
-                button(
-                    "android-shot",
-                    Lucide::Camera,
-                    "Screenshot into the message",
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.screenshot_to_chat(window, cx))),
+                button("android-shot", Lucide::Camera, t!("device-screenshot-tip")).on_click(
+                    cx.listener(|this, _, window, cx| this.screenshot_to_chat(window, cx)),
+                ),
             )
             .when(d.is_emulator(), |el| {
                 el.child(
-                    button("android-stop", Lucide::Power, "Shut down")
+                    button("android-stop", Lucide::Power, t!("android-shut-down"))
                         .on_click(cx.listener(|this, _, window, cx| this.stop(window, cx))),
                 )
             })
@@ -948,11 +951,11 @@ impl AndroidPanel {
                                 div()
                                     .px_6()
                                     .text_center()
-                                    .child(format!("Can't show this device's screen: {e}")),
+                                    .child(t!("android-screen-failed", e = e)),
                             ),
                             None => el
                                 .child(Spinner::new().small())
-                                .child("Connecting to the screen…"),
+                                .child(t!("phone-screen-connecting")),
                         }),
                 )
             })
@@ -973,14 +976,14 @@ impl AndroidPanel {
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
                 .child(Spinner::new().xsmall())
-                .child("Starting…")
+                .child(t!("connections-starting"))
                 .into_any_element(),
             State::Ready => {
                 let serial = d.serial.clone();
                 Button::new(SharedString::from(format!("android-show-{key}")))
                     .small()
                     .outline()
-                    .label("Show")
+                    .label(t!("connections-show"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.selected = serial.clone();
@@ -994,7 +997,7 @@ impl AndroidPanel {
                     .small()
                     .outline()
                     .icon(Icon::new(Lucide::Power))
-                    .label("Start")
+                    .label(t!("settings-local-models-start"))
                     .disabled(self.starting.is_some())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
@@ -1005,13 +1008,13 @@ impl AndroidPanel {
             other => div()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child(other.words())
+                .child(other.words().shown().into_owned())
                 .into_any_element(),
         };
         let detail = if d.is_emulator() {
-            "Virtual device"
+            t!("android-virtual")
         } else {
-            "Phone over USB"
+            t!("android-usb")
         };
         h_flex()
             .id(SharedString::from(format!("android-card-{key}")))
@@ -1063,12 +1066,17 @@ impl AndroidPanel {
                     .px_1()
                     .pb_2()
                     .gap_1()
-                    .child(div().text_size(to_rems(text::LABEL)).font_medium().child("Android"))
+                    .child(
+                        div()
+                            .text_size(to_rems(text::LABEL))
+                            .font_medium()
+                            .child("Android"),
+                    )
                     .child(
                         div()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
-                            .child("Start a virtual device, or plug in a phone with USB debugging on. Click to tap, drag to swipe, type straight into the app, and drop an .apk to install it."),
+                            .child(t!("android-note")),
                     ),
             );
         if let Some(Err(why)) = &self.accelerated {
@@ -1079,7 +1087,7 @@ impl AndroidPanel {
                     .rounded(px(fluent::surface(radius::CARD)))
                     .bg(crate::palette::caution(cx).opacity(0.12))
                     .text_size(to_rems(text::META))
-                    .child(why.clone()),
+                    .child(why.shown().into_owned()),
             );
         }
         for d in &self.devices {
@@ -1097,9 +1105,9 @@ impl AndroidPanel {
         let theme = cx.theme().clone();
         let has_sdk = self.sdk.is_some();
         let title = if has_sdk {
-            "Make a virtual device"
+            t!("android-make-device")
         } else {
-            "Install Android's emulator"
+            t!("android-install-emulator")
         };
         let mut body = v_flex()
             .id("android-setup")
@@ -1123,7 +1131,7 @@ impl AndroidPanel {
                         .text_size(to_rems(text::META))
                         .text_color(theme.muted_foreground)
                         .child(Spinner::new().xsmall())
-                        .child(label.clone()),
+                        .child(label.shown().into_owned()),
                 );
             }
             Setup::Failed(e) => {
@@ -1138,7 +1146,7 @@ impl AndroidPanel {
                         Button::new("android-setup-retry")
                             .small()
                             .outline()
-                            .label("Try again")
+                            .label(t!("connections-try-again"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.read_plan(window, cx)),
                             ),
@@ -1151,9 +1159,9 @@ impl AndroidPanel {
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
                             .child(if has_sdk {
-                                "Trek downloads the emulator and an Android system image from Google into your Android SDK, and makes a phone-sized virtual device."
+                                t!("android-setup-emulator-note")
                             } else {
-                                "Trek downloads Google's Android SDK (adb, the emulator and an Android system image) into its own folder, and makes a phone-sized virtual device. Android Studio isn't needed."
+                                t!("android-setup-sdk-note")
                             }),
                     )
                     .child(
@@ -1161,8 +1169,10 @@ impl AndroidPanel {
                             .small()
                             .outline()
                             .icon(Icon::new(Lucide::Download))
-                            .label("Set up…")
-                            .on_click(cx.listener(|this, _, window, cx| this.read_plan(window, cx))),
+                            .label(t!("android-set-up"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.read_plan(window, cx)),
+                            ),
                     );
             }
             Setup::Idle(Some(Err(e))) => {
@@ -1177,7 +1187,7 @@ impl AndroidPanel {
                         Button::new("android-setup-retry")
                             .small()
                             .outline()
-                            .label("Try again")
+                            .label(t!("connections-try-again"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.read_plan(window, cx)),
                             ),
@@ -1191,10 +1201,10 @@ impl AndroidPanel {
                         div()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
-                            .child(format!(
-                                "{} ({}), from dl.google.com. Downloading them means you accept the Android SDK License.",
-                                what.join(", "),
-                                plan.size_text()
+                            .child(t!(
+                                "android-setup-plan",
+                                parts = what.join(", "),
+                                size = plan.size_text().shown().into_owned()
                             )),
                     )
                     .child(
@@ -1204,7 +1214,7 @@ impl AndroidPanel {
                                 Button::new("android-setup-accept")
                                     .small()
                                     .primary()
-                                    .label("Accept and install")
+                                    .label(t!("android-accept-install"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.install(plan_for_click.clone(), window, cx)
                                     })),
@@ -1214,7 +1224,7 @@ impl AndroidPanel {
                                     .small()
                                     .ghost()
                                     .icon(Icon::new(Lucide::ExternalLink))
-                                    .label("Read the license")
+                                    .label(t!("android-read-license"))
                                     .on_click(|_, _, cx| cx.open_url(droid::LICENSE_URL)),
                             ),
                     );
@@ -1235,7 +1245,7 @@ impl AndroidPanel {
                     div()
                         .text_size(to_rems(text::LABEL))
                         .text_color(cx.theme().muted_foreground)
-                        .child("Looking for Android devices…"),
+                        .child(t!("android-looking")),
                 )
                 .into_any_element();
         }
@@ -1247,11 +1257,10 @@ impl AndroidPanel {
                 .justify_center()
                 .gap_2()
                 .child(Spinner::new().small())
-                .child(
-                    div()
-                        .text_size(to_rems(text::LABEL))
-                        .child(format!("Starting {}…", droid::avd_words(&avd))),
-                )
+                .child(div().text_size(to_rems(text::LABEL)).child(t!(
+                    "android-starting-device",
+                    device = droid::avd_words(&avd)
+                )))
                 .child(
                     div()
                         .px_6()
@@ -1259,9 +1268,9 @@ impl AndroidPanel {
                         .text_size(to_rems(text::META))
                         .text_color(cx.theme().muted_foreground)
                         .child(if slow {
-                            "Without the hypervisor this can take several minutes."
+                            t!("android-slow-start")
                         } else {
-                            "The first start of a device takes about a minute."
+                            t!("android-first-start")
                         }),
                 )
                 .into_any_element();
@@ -1305,7 +1314,7 @@ impl Render for AndroidPanel {
                             Button::new("android-error-close")
                                 .ghost()
                                 .xsmall()
-                                .label("Dismiss")
+                                .label(t!("composer-dismiss"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.error = None;
                                     cx.notify();

@@ -38,6 +38,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::device;
+use trek_i18n::{Said, said};
 
 /// The phone port the driver serves on (WebDriverAgent's is 8100; this one keeps clear of it).
 pub const PORT: u16 = 8117;
@@ -75,10 +76,6 @@ pub fn dir() -> PathBuf {
         local.join("dev.trek.phone-update").join("driver")
     }
 }
-
-/// What a start of the driver says where Xcode can't run.
-pub const NEEDS_XCODE: &str =
-    "Starting Trek Driver needs Xcode, so for now it starts only from Trek on a Mac.";
 
 /// The driver as `install-device.sh` left it.
 #[derive(Debug, Clone, PartialEq)]
@@ -227,7 +224,7 @@ pub enum State {
     Starting,
     Ready,
     /// It didn't start, or stopped on its own: what to do about it.
-    Failed(String),
+    Failed(Said),
 }
 
 /// The width in pixels to ask `/screenshot` for so the picture's longest side is `edge`, for a
@@ -347,28 +344,27 @@ pub fn xctestrun(template: &[u8], root: &Path, env: &[(&str, String)]) -> Result
 }
 
 /// What `xcodebuild`'s log says went wrong, as the one thing to do.
-pub fn why(log: &str) -> String {
+pub fn why(log: &str) -> Said {
     let has = |s: &str| log.contains(s);
     if has("Unlock") && has("to Continue") {
-        "Unlock the iPhone: Trek Driver starts only while it's unlocked.".into()
+        said!("iphone-driver-unlock")
     } else if has("Developer Mode") && (has("disabled") || has("not enabled") || has("turn on")) {
-        "Turn on Developer Mode on the iPhone (Settings › Privacy & Security › Developer Mode)."
-            .into()
+        said!("iphone-driver-developer-mode")
     } else if has("UI Automation") || has("UI automation") {
-        "Turn on Enable UI Automation on the iPhone (Settings › Developer), then try again.".into()
+        said!("iphone-driver-ui-automation")
     } else if has("profile has expired") || has("provisioning profile") && has("expired") {
-        format!("Trek Driver's free signing ran out after 7 days: {REINSTALL}.")
+        said!("iphone-driver-signing-ended")
     } else if has("not been explicitly trusted")
         || has("Untrusted Developer")
         || has("invalid code signature")
     {
-        "Trust the developer on the iPhone: Settings › General › VPN & Device Management.".into()
+        said!("iphone-driver-trust")
     } else if has("maximum number of installed apps") {
-        "The iPhone has as many apps from a free Apple ID as it takes (three).".into()
+        said!("iphone-driver-too-many-apps")
     } else if has("Unable to find a destination matching") {
         // Seen when Xcode doesn't reach the phone: over Wi-Fi, it was never paired by cable, or
         // it's on another network.
-        "Xcode can't reach the iPhone: plug it in once (Xcode then reaches it over Wi-Fi too), or put both on the same Wi-Fi.".into()
+        said!("iphone-driver-xcode-unreachable")
     } else {
         let line = log
             .lines()
@@ -382,8 +378,8 @@ pub fn why(log: &str) -> String {
             })
             .map(|l| l.trim().chars().take(240).collect::<String>());
         match line {
-            Some(l) => format!("Trek Driver didn't start: {l}"),
-            None => "Trek Driver didn't start (xcodebuild ended without saying why).".into(),
+            Some(l) => said!("iphone-driver-stopped-said", l = l),
+            None => said!("iphone-driver-stopped"),
         }
     }
 }
@@ -625,14 +621,10 @@ impl Driver {
         install: &Install,
         udid: &str,
         limit: Duration,
-    ) -> Result<(f64, f64), String> {
+    ) -> Result<(f64, f64), Said> {
         let _one = self.starting.lock().unwrap();
-        let link = device::link(udid)?.ok_or_else(|| {
-            format!(
-                "No iPhone is connected: plug it in, unlock it and trust {}.",
-                trek_words::words().this_computer
-            )
-        })?;
+        let link = device::link(udid)?
+            .ok_or_else(|| said!("iphone-not-connected", computer = crate::device::COMPUTER))?;
         let wifi = matches!(link, device::Link::Network(_));
         if self.state() == State::Ready {
             // One started over Wi-Fi answers on the cable too (its loopback); not the other way.
@@ -657,25 +649,21 @@ impl Driver {
         udid: &str,
         link: device::Link,
         limit: Duration,
-    ) -> Result<(f64, f64), String> {
+    ) -> Result<(f64, f64), Said> {
         // xcodebuild starts it, and Xcode is the Mac's.
         if !cfg!(target_os = "macos") {
-            return Err(self.fail(NEEDS_XCODE.into()));
+            return Err(self.fail(said!("iphone-driver-only-mac")));
         }
         // Over Wi-Fi: this Mac's address on the phone's network, the one the driver serves.
         let peer = match link {
             device::Link::Usb => None,
             device::Link::Network(_) if !install.wifi => {
-                return Err(self.fail(format!(
-                    "Trek Driver on the iPhone works over the cable only: {REINSTALL} to tap over Wi-Fi."
-                )));
+                return Err(self.fail(said!("iphone-driver-over-cable")));
             }
             device::Link::Network(ip) => match device::local_address_toward(ip) {
                 Some(peer) => Some(peer),
                 None => {
-                    return Err(self.fail(format!(
-                        "Couldn't tell this Mac's address on the iPhone's network ({ip}): put both on the same Wi-Fi." // words: ok, the iPhone tool is macOS only
-                    )));
+                    return Err(self.fail(said!("iphone-driver-no-address", ip = ip.to_string())));
                 }
             },
         };
@@ -686,18 +674,29 @@ impl Driver {
             && !install.build.is_empty()
             && app.build != install.build
         {
-            return Err(self.fail(format!(
-                "Trek's iPhone app is build {} but Trek Driver was built with {}: {REINSTALL}.",
-                app.build, install.build
+            return Err(self.fail(said!(
+                "iphone-driver-other-build",
+                app = &app.build,
+                driver = &install.build
             )));
         }
         let work = std::env::temp_dir().join(format!("trek-driver-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&work);
-        std::fs::create_dir_all(&work)
-            .map_err(|e| format!("Couldn't make {}: {e}", work.display()))?;
+        std::fs::create_dir_all(&work).map_err(|e| {
+            said!(
+                "iphone-driver-no-folder",
+                folder = work.display().to_string(),
+                e = e.to_string()
+            )
+        })?;
         let token = token();
-        let template = std::fs::read(&install.xctestrun)
-            .map_err(|e| format!("Couldn't read {}: {e}", install.xctestrun.display()))?;
+        let template = std::fs::read(&install.xctestrun).map_err(|e| {
+            said!(
+                "iphone-driver-unreadable",
+                file = install.xctestrun.display().to_string(),
+                e = e.to_string()
+            )
+        })?;
         let mut env = vec![
             ("TREK_DRIVER", "1".into()),
             ("TREK_DRIVER_PORT", PORT.to_string()),
@@ -724,9 +723,7 @@ impl Driver {
             .stdout(out)
             .stderr(err)
             .spawn()
-            .map_err(|e| {
-                format!("Couldn't run xcodebuild (Xcode is needed for Trek Driver): {e}")
-            })?;
+            .map_err(|e| said!("iphone-driver-no-xcodebuild", e = e.to_string()))?;
         {
             let mut inner = self.inner.lock().unwrap();
             inner.state = State::Starting;
@@ -765,10 +762,10 @@ impl Driver {
                 }
             }
             if started.elapsed() > limit {
-                return Err(self.fail(format!(
-                    "Trek Driver didn't start within {} s; its log: {}",
-                    limit.as_secs(),
-                    log.display()
+                return Err(self.fail(said!(
+                    "iphone-driver-late",
+                    seconds = limit.as_secs(),
+                    log = log.display().to_string()
                 )));
             }
         }
@@ -783,7 +780,7 @@ impl Driver {
         }
     }
 
-    fn fail(&self, why: String) -> String {
+    fn fail(&self, why: Said) -> Said {
         self.stop_now();
         self.inner.lock().unwrap().state = State::Failed(why.clone());
         why

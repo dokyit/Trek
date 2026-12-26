@@ -10833,6 +10833,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "trek-i18n",
  "windows-sys 0.61.2",
 ]
 
@@ -11024,7 +11025,7 @@ dependencies = [
  "plist",
  "serde_json",
  "tokio",
- "trek-words",
+ "trek-i18n",
  "uuid",
  "video-toolbox",
  "windows-sys 0.61.2",

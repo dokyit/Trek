@@ -17,6 +17,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 
 /// The name agents know Trek's Android tools by (`mcp__trek-android__android_tap`).
 pub const SERVER: &str = "trek-android";
@@ -251,13 +252,13 @@ pub enum State {
 }
 
 impl State {
-    pub fn words(self) -> &'static str {
+    pub fn words(self) -> Said {
         match self {
-            State::Off => "off",
-            State::Booting => "starting",
-            State::Ready => "ready",
-            State::Unauthorized => "waiting for USB debugging to be allowed on the phone",
-            State::Offline => "offline",
+            State::Off => said!("android-state-off"),
+            State::Booting => said!("android-state-booting"),
+            State::Ready => said!("android-state-ready"),
+            State::Unauthorized => said!("android-state-unauthorized"),
+            State::Offline => said!("android-state-offline"),
         }
     }
 }
@@ -404,7 +405,7 @@ pub fn devices(sdk: &Sdk) -> Result<Vec<Device>> {
 }
 
 /// Whether the emulator can use this computer's hypervisor: `Ok`, or what to do about it.
-pub fn acceleration(sdk: &Sdk) -> std::result::Result<(), String> {
+pub fn acceleration(sdk: &Sdk) -> std::result::Result<(), Said> {
     let mut c = sdk.command(&sdk.emulator());
     c.arg("-accel-check");
     let out = run(c, Duration::from_secs(30)).map_err(|e| e.to_string())?;
@@ -421,7 +422,7 @@ pub fn acceleration(sdk: &Sdk) -> std::result::Result<(), String> {
 }
 
 /// What to do when the emulator can't use a hypervisor, from what `-accel-check` said.
-pub fn no_acceleration_words(check: &str) -> String {
+pub fn no_acceleration_words(check: &str) -> Said {
     let said = check
         .lines()
         .map(str::trim)
@@ -431,20 +432,16 @@ pub fn no_acceleration_words(check: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     let fix = if cfg!(windows) {
-        "Turn on Windows Hypervisor Platform (Settings › System › Optional features › More Windows features, or `Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform` in an administrator PowerShell) and restart the PC."
+        said!("android-hypervisor-windows")
     } else if cfg!(target_os = "linux") {
-        "Turn on virtualization in the firmware and let your user use /dev/kvm (add it to the kvm group)."
+        said!("android-hypervisor-linux")
     } else {
-        "This Mac's hypervisor isn't usable by the emulator."
+        said!("android-hypervisor-mac")
     };
     if said.is_empty() {
-        format!(
-            "The emulator can't use this computer's hypervisor, so it would be very slow. {fix}"
-        )
+        said!("android-no-hypervisor", fix = fix)
     } else {
-        format!(
-            "The emulator can't use this computer's hypervisor ({said}), so it would be very slow. {fix}"
-        )
+        said!("android-no-hypervisor-said", said = said, fix = fix)
     }
 }
 
@@ -453,7 +450,7 @@ pub fn no_acceleration_words(check: &str) -> String {
 /// Android.
 pub fn boot(sdk: &Sdk, avd: &str, slow: bool) -> Result<()> {
     if !sdk.has_emulator() {
-        bail!("This Android SDK has no emulator. Install it in Settings › Tools › Android.");
+        bail!(said!("android-no-emulator"));
     }
     let log = std::env::temp_dir().join(format!("trek-emulator-{avd}.log"));
     let file = std::fs::File::create(&log)?;
@@ -463,7 +460,9 @@ pub fn boot(sdk: &Sdk, avd: &str, slow: bool) -> Result<()> {
         c.args(["-accel", "off"]);
     }
     c.stdout(file.try_clone()?).stderr(file);
-    let mut child = c.spawn().context("Couldn't start the emulator")?;
+    let mut child = c
+        .spawn()
+        .map_err(|e| because(said!("android-emulator-not-started"), e))?;
     // A start that fails does so at once (a broken AVD, no hypervisor): wait a moment to say why.
     std::thread::sleep(Duration::from_secs(3));
     if let Some(status) = child.try_wait()? {
@@ -473,12 +472,13 @@ pub fn boot(sdk: &Sdk, avd: &str, slow: bool) -> Result<()> {
             .rev()
             .map(str::trim)
             .find(|l| l.contains("ERROR") || l.contains("FATAL") || l.contains("PANIC"))
-            .unwrap_or("it stopped at once")
-            .to_string();
-        bail!(
-            "The emulator didn't start ({why}; exit {status}). Its log: {}",
-            log.display()
-        );
+            .map_or_else(|| said!("android-emulator-stopped"), Said::from);
+        bail!(said!(
+            "android-emulator-failed",
+            reason = why,
+            status = status.to_string(),
+            log = log.display().to_string()
+        ));
     }
     // It runs on after Trek: an emulator outlives the tool that started it, as on the Mac.
     std::mem::forget(child);
@@ -522,9 +522,7 @@ pub fn screencap(sdk: &Sdk, serial: &str) -> Result<Vec<u8>> {
         Duration::from_secs(30),
     )?;
     if !png.starts_with(b"\x89PNG") {
-        bail!(
-            "The device's screenshot isn't a picture (is the screen locked or the device starting?)"
-        );
+        bail!(said!("android-screenshot-no-picture"));
     }
     Ok(png)
 }
@@ -928,7 +926,7 @@ impl Plan {
     }
 
     /// "about 2.2 GB", for the words in front of the button.
-    pub fn size_text(&self) -> String {
+    pub fn size_text(&self) -> Said {
         size_words(self.bytes())
     }
 
@@ -941,11 +939,14 @@ impl Plan {
     }
 }
 
-pub fn size_words(bytes: u64) -> String {
+pub fn size_words(bytes: u64) -> Said {
     if bytes >= 1_000_000_000 {
-        format!("about {:.1} GB", bytes as f64 / 1e9)
+        said!(
+            "android-size-gigabytes",
+            size = format!("{:.1}", bytes as f64 / 1e9)
+        )
     } else {
-        format!("about {} MB", bytes.div_ceil(1_000_000))
+        said!("android-size-megabytes", size = bytes.div_ceil(1_000_000))
     }
 }
 
@@ -1014,20 +1015,19 @@ pub fn plan_from(repository: &str, images: &str, sdk: &Path, os: &str, arch: &st
     let mut parts = Vec::new();
     for path in ["platform-tools", "emulator"] {
         let p = newest(&pkgs, path, os, arch)
-            .ok_or_else(|| anyhow!("Google's repository has no {path} for this computer"))?;
+            .ok_or_else(|| anyhow!(said!("android-no-package", package = path)))?;
         if !sdk.join(path).join("source.properties").is_file() {
             parts.push(part(p, REPOSITORY, PathBuf::from(path), os, arch).expect("an archive"));
         }
     }
     let abi = image_abi(arch);
-    let (api, img) = newest_image(&imgs, abi, MOST_API).ok_or_else(|| {
-        anyhow!("Google's repository has no system image for this computer's processor")
-    })?;
+    let (api, img) =
+        newest_image(&imgs, abi, MOST_API).ok_or_else(|| anyhow!(said!("android-no-image")))?;
     let dest = PathBuf::from(format!("system-images/android-{api}/google_apis/{abi}"));
     if !sdk.join(&dest).join("source.properties").is_file() {
         parts.push(
             part(img, IMAGES_BASE, dest, os, arch)
-                .ok_or_else(|| anyhow!("The system image has no download"))?,
+                .ok_or_else(|| anyhow!(said!("android-image-no-download")))?,
         );
     }
     let mut licenses: Vec<(String, String)> = Vec::new();
@@ -1058,19 +1058,32 @@ pub enum Progress {
 }
 
 impl Progress {
-    pub fn label(&self) -> String {
+    pub fn label(&self) -> Said {
         match self {
-            Progress::Reading => "Reading Google's repository…".into(),
+            Progress::Reading => said!("android-setup-reading"),
             Progress::Downloading { what, done, total } if *total > 0 => {
-                format!("Downloading {what} · {}%", (done * 100 / total).min(99))
+                said!(
+                    "android-setup-downloading",
+                    what = what,
+                    percent = (done * 100 / total).min(99)
+                )
             }
             Progress::Downloading { what, done, .. } => {
-                format!("Downloading {what} · {:.0} MB", *done as f64 / 1e6)
+                said!(
+                    "android-setup-downloading-size",
+                    what = what,
+                    megabytes = format!("{:.0}", *done as f64 / 1e6)
+                )
             }
-            Progress::Unpacking { what } => format!("Unpacking {what}…"),
-            Progress::MakingDevice => "Making the virtual device…".into(),
+            Progress::Unpacking { what } => said!("android-setup-unpacking", what = what),
+            Progress::MakingDevice => said!("android-setup-making"),
         }
     }
+}
+
+/// An error saying what failed, then why.
+fn because(what: Said, why: impl Into<anyhow::Error>) -> anyhow::Error {
+    anyhow!(what.and(": ", format!("{:#}", why.into())))
 }
 
 fn client() -> Result<reqwest::Client> {
@@ -1085,7 +1098,7 @@ async fn get_text(client: &reqwest::Client, url: &str) -> Result<String> {
         .get(url)
         .send()
         .await
-        .context("Couldn't reach Google's Android repository. Check your internet connection, then try again.")?
+        .map_err(|e| because(said!("android-repository-unreachable"), e))?
         .error_for_status()?
         .text()
         .await?)
@@ -1127,11 +1140,9 @@ pub async fn install_sdk(
                 .get(&p.url)
                 .send()
                 .await
-                .context(
-                    "Couldn't reach the download. Check your internet connection, then try again.",
-                )?
+                .map_err(|e| because(said!("android-download-unreachable"), e))?
                 .error_for_status()
-                .context("The download isn't there")?;
+                .map_err(|e| because(said!("android-download-missing"), e))?;
             let mut out = tokio::fs::File::create(&download).await?;
             let mut hasher = sha1::Sha1::new();
             let (mut done, mut shown) = (0u64, 0u64);
@@ -1140,7 +1151,11 @@ pub async fn install_sdk(
                 done: base,
                 total,
             });
-            while let Some(chunk) = resp.chunk().await.context("The download was cut off")? {
+            while let Some(chunk) = resp
+                .chunk()
+                .await
+                .map_err(|e| because(said!("android-download-cut"), e))?
+            {
                 done += chunk.len() as u64;
                 hasher.update(&chunk);
                 out.write_all(&chunk).await?;
@@ -1157,10 +1172,7 @@ pub async fn install_sdk(
             drop(out);
             base += p.size.max(done);
             if !hex::encode(hasher.finalize()).eq_ignore_ascii_case(&p.sha1) {
-                bail!(
-                    "{} doesn't match its published checksum, so it wasn't installed",
-                    p.display
-                );
+                bail!(said!("android-download-checksum", what = &p.display));
             }
             progress(Progress::Unpacking {
                 what: p.display.clone(),
@@ -1198,11 +1210,11 @@ pub fn unpack_into(archive: &Path, dest: &Path) -> Result<()> {
     let _ = std::fs::remove_dir_all(&staging);
     let result: Result<()> = (|| {
         let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(archive)?))
-            .map_err(|_| anyhow!("The download isn't an archive Trek can open"))?;
+            .map_err(|_| anyhow!(said!("android-download-no-archive")))?;
         for i in 0..zip.len() {
             let mut entry = zip
                 .by_index(i)
-                .map_err(|e| anyhow!("Couldn't unpack it: {e}"))?;
+                .map_err(|e| anyhow!(said!("android-unpack-failed", error = e.to_string())))?;
             let Some(name) = entry.enclosed_name() else {
                 continue;
             };

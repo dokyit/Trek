@@ -18,6 +18,7 @@ use idevice::lockdown::LockdownClient;
 use idevice::provider::{IdeviceProvider, UsbmuxdProvider};
 use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection};
 use std::path::Path;
+use trek_i18n::{Said, said};
 
 use crate::files::{self, Entry};
 
@@ -93,29 +94,36 @@ pub struct App {
     pub file_sharing: bool,
 }
 
-fn err(what: &str) -> impl Fn(idevice::IdeviceError) -> String + '_ {
-    move |e| format!("{what}: {e}")
+/// `what` went wrong, with the error's own words after it.
+fn err(what: impl Into<Said>) -> impl FnOnce(idevice::IdeviceError) -> Said {
+    move |e| what.into().and(": ", e.to_string())
 }
+
+/// The computer Trek runs on, as the messages choose their words for it.
+pub(crate) const COMPUTER: &str = if cfg!(target_os = "macos") {
+    "mac"
+} else {
+    "pc"
+};
 
 /// usbmuxd, connected: the socket `/var/run/usbmuxd` on a Mac, Apple Mobile Device Service on
 /// Windows.
-async fn usbmuxd() -> Result<UsbmuxdConnection, String> {
+async fn usbmuxd() -> Result<UsbmuxdConnection, Said> {
     UsbmuxdConnection::default().await.map_err(unreachable)
 }
 
 /// What it means that usbmuxd can't be reached, as the thing to do: on Windows a refused
 /// connection is Apple Mobile Device Service missing or stopped (`crate::pc`).
-fn unreachable(e: idevice::IdeviceError) -> String {
-    match e {
+fn unreachable(e: idevice::IdeviceError) -> Said {
+    let why = match e {
         idevice::IdeviceError::Socket(io) if cfg!(windows) && refused(&io) => {
-            crate::pc::no_service(crate::pc::service()).to_string()
+            return crate::pc::no_service(crate::pc::service());
         }
         // Its own words say only "device socket io failed".
-        idevice::IdeviceError::Socket(io) => {
-            format!("Couldn't reach usbmuxd (Apple Mobile Device service): {io}")
-        }
-        e => format!("Couldn't reach usbmuxd (Apple Mobile Device service): {e}"),
-    }
+        idevice::IdeviceError::Socket(io) => io.to_string(),
+        e => e.to_string(),
+    };
+    said!("iphone-usbmuxd-unreachable").and(": ", why)
 }
 
 /// Whether connecting failed because nothing listens there (no socket file, on a Mac).
@@ -127,19 +135,18 @@ fn refused(e: &std::io::Error) -> bool {
 }
 
 /// What to do when usbmuxd doesn't list the phone: plug it in, unlock it, trust this computer.
-fn plug_in(udid: Option<&str>) -> String {
-    let this = trek_words::words().this_computer;
+fn plug_in(udid: Option<&str>) -> Said {
     match udid {
-        Some(u) => format!("No iPhone {u} is connected: plug it in, unlock it and trust {this}."),
-        None => format!("No iPhone is connected: plug it in, unlock it and trust {this}."),
+        Some(u) => said!("iphone-not-connected-udid", udid = u, computer = COMPUTER),
+        None => said!("iphone-not-connected", computer = COMPUTER),
     }
 }
 
-fn block_on<F: std::future::Future>(f: F) -> Result<F::Output, String> {
+fn block_on<F: std::future::Future>(f: F) -> Result<F::Output, Said> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|e| format!("Couldn't start the device runtime: {e}"))?;
+        .map_err(|e| said!("iphone-runtime-failed").and(": ", e.to_string()))?;
     Ok(rt.block_on(f))
 }
 
@@ -156,7 +163,7 @@ pub fn any_connected() -> bool {
 }
 
 /// usbmuxd's devices, the cable first, then each one's name and iOS version.
-pub fn list() -> Result<Vec<Phone>, String> {
+pub fn list() -> Result<Vec<Phone>, Said> {
     block_on(async {
         let mut mux = usbmuxd().await?;
         let mut devices = mux.get_devices().await.map_err(err("usbmuxd"))?;
@@ -195,7 +202,7 @@ pub fn list() -> Result<Vec<Phone>, String> {
 }
 
 /// The phone `udid` (the first, cable first, when `None`), to connect to its services.
-pub(crate) async fn provider(udid: Option<&str>) -> Result<UsbmuxdProvider, String> {
+pub(crate) async fn provider(udid: Option<&str>) -> Result<UsbmuxdProvider, Said> {
     let mut mux = usbmuxd().await?;
     let mut devices = mux.get_devices().await.map_err(err("usbmuxd"))?;
     devices.sort_by_key(|d| d.connection_type != Connection::Usb);
@@ -208,20 +215,18 @@ pub(crate) async fn provider(udid: Option<&str>) -> Result<UsbmuxdProvider, Stri
 }
 
 /// A lockdown session (needed for the accessibility domain).
-pub(crate) async fn lockdown(provider: &UsbmuxdProvider) -> Result<LockdownClient, String> {
+pub(crate) async fn lockdown(provider: &UsbmuxdProvider) -> Result<LockdownClient, Said> {
     let mut lockdown = LockdownClient::connect(provider)
         .await
-        .map_err(err("Couldn't open lockdown"))?;
-    let pairing = provider.get_pairing_file().await.map_err(|e| {
-        format!(
-            "This {} isn't paired with the iPhone (unlock it and tap Trust): {e}",
-            trek_words::words().computer
-        )
-    })?;
+        .map_err(err(said!("iphone-lockdown-unreachable")))?;
+    let pairing = provider
+        .get_pairing_file()
+        .await
+        .map_err(err(said!("iphone-not-paired", computer = COMPUTER)))?;
     lockdown
         .start_session(&pairing)
         .await
-        .map_err(err("Couldn't start a lockdown session"))?;
+        .map_err(err(said!("iphone-lockdown-session")))?;
     Ok(lockdown)
 }
 
@@ -243,7 +248,7 @@ pub enum Seen {
     /// Paired and answering: its apps and files can be reached.
     Ready(Phone),
     /// Something else went wrong, in its words.
-    Failed(String),
+    Failed(Said),
 }
 
 /// Look at the phones usbmuxd lists (the cable's first) and say where the first one stands:
@@ -265,7 +270,7 @@ fn probe_at(addr: UsbmuxdAddr) -> Seen {
         };
         let mut devices = match mux.get_devices().await {
             Ok(d) => d,
-            Err(e) => return Seen::Failed(format!("usbmuxd: {e}")),
+            Err(e) => return Seen::Failed(err("usbmuxd")(e)),
         };
         devices.sort_by_key(|d| d.connection_type != Connection::Usb);
         let Some(d) = devices.into_iter().next() else {
@@ -281,7 +286,7 @@ fn probe_at(addr: UsbmuxdAddr) -> Seen {
         };
         let mut lockdown = match LockdownClient::connect(&provider).await {
             Ok(l) => l,
-            Err(e) => return Seen::Failed(format!("Couldn't open lockdown: {e}")),
+            Err(e) => return Seen::Failed(err(said!("iphone-lockdown-unreachable"))(e)),
         };
         // What it says before a session (a phone that hasn't trusted this computer says less).
         for (key, into) in [
@@ -304,7 +309,7 @@ fn probe_at(addr: UsbmuxdAddr) -> Seen {
                 return match session_refused(&e) {
                     Some(Refused::Trust) => Seen::Untrusted(phone),
                     Some(Refused::Locked) => Seen::Locked(phone),
-                    None => Seen::Failed(format!("Couldn't start a lockdown session: {e}")),
+                    None => Seen::Failed(err(said!("iphone-lockdown-session"))(e)),
                 };
             }
         }
@@ -391,7 +396,7 @@ pub enum Link {
 
 /// How usbmuxd reaches the phone `udid` now: the cable when it's plugged in, else the network;
 /// `None` when usbmuxd doesn't see it at all. No lockdown session: just usbmuxd's list.
-pub fn link(udid: &str) -> Result<Option<Link>, String> {
+pub fn link(udid: &str) -> Result<Option<Link>, Said> {
     block_on(async {
         let mut mux = usbmuxd().await?;
         let devices = mux.get_devices().await.map_err(err("usbmuxd"))?;
@@ -443,50 +448,50 @@ pub fn phone_socket(phone: std::net::IpAddr, port: u16) -> std::net::SocketAddr 
 }
 
 /// Whether AssistiveTouch is on (iOS shows a pointer for a mouse only then).
-pub fn assistive_touch(udid: Option<&str>) -> Result<bool, String> {
+pub fn assistive_touch(udid: Option<&str>) -> Result<bool, Said> {
     block_on(async {
         let provider = provider(udid).await?;
         let mut lockdown = lockdown(&provider).await?;
         let value = lockdown
             .get_value(Some(AT_KEY), Some(AT_DOMAIN))
             .await
-            .map_err(err("Couldn't read AssistiveTouch"))?;
+            .map_err(err(said!("iphone-assistive-unread")))?;
         Ok(value.as_boolean().unwrap_or(false))
     })?
 }
 
 /// Turn AssistiveTouch on or off.
-pub fn set_assistive_touch(udid: Option<&str>, on: bool) -> Result<(), String> {
+pub fn set_assistive_touch(udid: Option<&str>, on: bool) -> Result<(), Said> {
     block_on(async {
         let provider = provider(udid).await?;
         let mut lockdown = lockdown(&provider).await?;
         lockdown
             .set_value(AT_KEY, plist::Value::Boolean(on), Some(AT_DOMAIN))
             .await
-            .map_err(err("Couldn't set AssistiveTouch"))
+            .map_err(err(said!("iphone-assistive-not-set")))
     })?
 }
 
 /// The user's apps (not the system's), by name.
-pub fn apps(udid: Option<&str>) -> Result<Vec<App>, String> {
+pub fn apps(udid: Option<&str>) -> Result<Vec<App>, Said> {
     apps_of(udid, "User")
 }
 
 /// Every app on the phone, Apple's own too (Settings, Safari, …): to open one by its name.
-pub fn all_apps(udid: Option<&str>) -> Result<Vec<App>, String> {
+pub fn all_apps(udid: Option<&str>) -> Result<Vec<App>, Said> {
     apps_of(udid, "Any")
 }
 
-fn apps_of(udid: Option<&str>, kind: &str) -> Result<Vec<App>, String> {
+fn apps_of(udid: Option<&str>, kind: &str) -> Result<Vec<App>, Said> {
     block_on(async {
         let provider = provider(udid).await?;
         let mut proxy = InstallationProxyClient::connect(&provider)
             .await
-            .map_err(err("Couldn't open installation_proxy"))?;
+            .map_err(err(said!("iphone-apps-unreachable")))?;
         let found = proxy
             .get_apps(Some(kind), None)
             .await
-            .map_err(err("Couldn't list the apps"))?;
+            .map_err(err(said!("iphone-apps-not-listed")))?;
         Ok(apps_from(found))
     })?
 }
@@ -500,20 +505,20 @@ pub struct Clock {
 }
 
 /// What the phone's own clock looks like, from lockdown (no session needed).
-pub fn clock(udid: Option<&str>) -> Result<Clock, String> {
+pub fn clock(udid: Option<&str>) -> Result<Clock, Said> {
     block_on(async {
         let provider = provider(udid).await?;
         let mut lockdown = LockdownClient::connect(&provider)
             .await
-            .map_err(err("Couldn't open lockdown"))?;
+            .map_err(err(said!("iphone-lockdown-unreachable")))?;
         let offset = lockdown
             .get_value(Some("TimeZoneOffsetFromUTC"), None)
             .await
-            .map_err(err("Couldn't read the iPhone's time zone"))?;
+            .map_err(err(said!("iphone-clock-unread")))?;
         let offset = offset
             .as_real()
             .or_else(|| offset.as_signed_integer().map(|i| i as f64))
-            .ok_or("The iPhone didn't say its time zone")?;
+            .ok_or_else(|| said!("iphone-clock-unsaid"))?;
         let hours24 = lockdown
             .get_value(Some("Uses24HourClock"), None)
             .await
@@ -658,10 +663,13 @@ pub fn exchange_told(
             .await
             .map_err(|_| format!("The iPhone's port {port} didn't answer in time."))?
     });
-    answer.and_then(|a| a).map_err(|why| Failed {
-        sent: sent.load(Ordering::Relaxed),
-        why,
-    })
+    answer
+        .map_err(String::from)
+        .and_then(|a| a)
+        .map_err(|why| Failed {
+            sent: sent.load(Ordering::Relaxed),
+            why,
+        })
 }
 
 /// How often a long answer's reader hears from [`stream`] when nothing comes (an empty piece),
@@ -854,26 +862,26 @@ pub(crate) fn apps_from(found: std::collections::HashMap<String, plist::Value>) 
 /// Install an app signed for this phone: an `.ipa`, or a built `.app` folder. iOS checks the
 /// signature (development, ad hoc or enterprise); a development-signed app also needs Developer
 /// Mode on iOS 16 and later to open, which is iOS's rule, not this path's.
-pub fn install(udid: Option<&str>, package: &Path) -> Result<(), String> {
+pub fn install(udid: Option<&str>, package: &Path) -> Result<(), Said> {
     if !package.exists() {
-        return Err(format!("{} doesn't exist", package.display()));
+        return Err(said!(
+            "iphone-package-missing",
+            path = package.display().to_string()
+        ));
     }
     let limit = install_limit(package_bytes(package));
-    block_on(within(limit, STOPPED_ANSWERING, async {
+    block_on(within(limit, said!("iphone-install-late"), async {
         let provider = provider(udid).await?;
         idevice::utils::installation::install_package(&provider, package, None)
             .await
-            .map_err(err("The install failed"))
+            .map_err(err(said!("iphone-install-failed")))
     }))?
 }
 
-/// What an install that ran out of time says. A phone that leaves the Wi-Fi mid-copy closes
-/// nothing: without a limit the install waits on it for good (one waited three hours, and held
-/// the phone updater's lock all that time).
-const STOPPED_ANSWERING: &str = "The iPhone stopped answering during the install: unlock it, keep it plugged in or on the same Wi-Fi, and try again.";
-
 /// How long an install of this many bytes may take: three minutes for the phone to unpack and
 /// check it, and the copy at no less than 100 KB a second (a poor Wi-Fi; a cable does 20 MB).
+/// A phone that leaves the Wi-Fi mid-copy closes nothing: without a limit the install waits on it
+/// for good (one waited three hours, and held the phone updater's lock all that time).
 fn install_limit(bytes: u64) -> std::time::Duration {
     std::time::Duration::from_secs(180 + bytes / 100_000)
 }
@@ -899,28 +907,24 @@ fn package_bytes(package: &Path) -> u64 {
 /// `work`, or `late` when it takes longer than `limit`.
 async fn within<T>(
     limit: std::time::Duration,
-    late: &str,
-    work: impl std::future::Future<Output = Result<T, String>>,
-) -> Result<T, String> {
-    tokio::time::timeout(limit, work)
-        .await
-        .unwrap_or_else(|_| Err(late.to_string()))
+    late: Said,
+    work: impl std::future::Future<Output = Result<T, Said>>,
+) -> Result<T, Said> {
+    tokio::time::timeout(limit, work).await.unwrap_or(Err(late))
 }
 
 /// Where a path goes: the phone's media folder, or `app`'s Documents (file sharing apps).
-async fn afc(provider: &UsbmuxdProvider, app: Option<&str>) -> Result<AfcClient, String> {
+async fn afc(provider: &UsbmuxdProvider, app: Option<&str>) -> Result<AfcClient, Said> {
     match app {
         None => AfcClient::connect(provider)
             .await
-            .map_err(err("Couldn't open the iPhone's files (AFC)")),
+            .map_err(err(said!("iphone-files-unreachable"))),
         Some(bundle) => HouseArrestClient::connect(provider)
             .await
-            .map_err(err("Couldn't open house_arrest"))?
+            .map_err(err(said!("iphone-house-arrest-unreachable")))?
             .vend_documents(bundle)
             .await
-            .map_err(|e| {
-                format!("{bundle}'s Documents aren't reachable (only apps with file sharing): {e}")
-            }),
+            .map_err(err(said!("iphone-documents-unreachable", app = bundle))),
     }
 }
 
@@ -930,10 +934,15 @@ pub fn push(
     local: &Path,
     remote: &str,
     app: Option<&str>,
-) -> Result<u64, String> {
+) -> Result<u64, Said> {
     let remote = files::check_remote(remote, app.is_some())?;
-    let bytes =
-        std::fs::read(local).map_err(|e| format!("Couldn't read {}: {e}", local.display()))?;
+    let bytes = std::fs::read(local).map_err(|e| {
+        said!(
+            "iphone-driver-unreadable",
+            file = local.display().to_string(),
+            e = e.to_string()
+        )
+    })?;
     block_on(async {
         let provider = provider(udid).await?;
         let mut afc = afc(&provider, app).await?;
@@ -943,15 +952,15 @@ pub fn push(
         let mut file = afc
             .open(remote.clone(), AfcFopenMode::WrOnly)
             .await
-            .map_err(err("Couldn't create the file on the iPhone"))?;
+            .map_err(err(said!("iphone-file-not-created")))?;
         for chunk in bytes.chunks(1 << 20) {
             file.write_entire(chunk)
                 .await
-                .map_err(err("Couldn't write to the iPhone"))?;
+                .map_err(err(said!("iphone-file-not-written")))?;
         }
         file.close()
             .await
-            .map_err(err("Couldn't finish the file"))?;
+            .map_err(err(said!("iphone-file-not-finished")))?;
         Ok(bytes.len() as u64)
     })?
 }
@@ -962,7 +971,7 @@ pub fn pull(
     remote: &str,
     local: &Path,
     app: Option<&str>,
-) -> Result<u64, String> {
+) -> Result<u64, Said> {
     let remote = files::normalize(remote);
     let bytes = block_on(async {
         let provider = provider(udid).await?;
@@ -970,21 +979,22 @@ pub fn pull(
         let mut file = afc
             .open(remote.clone(), AfcFopenMode::RdOnly)
             .await
-            .map_err(err("Couldn't open the file on the iPhone"))?;
+            .map_err(err(said!("iphone-file-not-opened")))?;
         let bytes = file
             .read_entire()
             .await
-            .map_err(err("Couldn't read from the iPhone"))?;
+            .map_err(err(said!("iphone-file-unread")))?;
         let _ = file.close().await;
-        Ok::<_, String>(bytes)
+        Ok::<_, Said>(bytes)
     })??;
-    std::fs::write(local, &bytes)
-        .map_err(|e| format!("Couldn't write {}: {e}", local.display()))?;
+    std::fs::write(local, &bytes).map_err(|e| {
+        said!("iphone-file-not-saved", file = local.display().to_string()).and(": ", e.to_string())
+    })?;
     Ok(bytes.len() as u64)
 }
 
 /// A folder on the phone, folders first.
-pub fn list_dir(udid: Option<&str>, path: &str, app: Option<&str>) -> Result<Vec<Entry>, String> {
+pub fn list_dir(udid: Option<&str>, path: &str, app: Option<&str>) -> Result<Vec<Entry>, Said> {
     let path = files::normalize(path);
     block_on(async {
         let provider = provider(udid).await?;
@@ -992,7 +1002,7 @@ pub fn list_dir(udid: Option<&str>, path: &str, app: Option<&str>) -> Result<Vec
         let names = afc
             .list_dir(path.clone())
             .await
-            .map_err(err("Couldn't list the folder"))?;
+            .map_err(err(said!("iphone-folder-not-listed")))?;
         let mut out = vec![];
         for name in names.into_iter().filter(|n| n != "." && n != "..") {
             let full = files::join(&path, &name);
@@ -1010,12 +1020,14 @@ pub fn list_dir(udid: Option<&str>, path: &str, app: Option<&str>) -> Result<Vec
 
 /// Remove a file (or an empty folder) on the phone. Never under `/DCIM`: Photos would keep a
 /// broken entry for it.
-pub fn remove(udid: Option<&str>, path: &str, app: Option<&str>) -> Result<(), String> {
+pub fn remove(udid: Option<&str>, path: &str, app: Option<&str>) -> Result<(), Said> {
     let path = files::check_remote(path, app.is_some())?;
     block_on(async {
         let provider = provider(udid).await?;
         let mut afc = afc(&provider, app).await?;
-        afc.remove(path).await.map_err(err("Couldn't remove it"))
+        afc.remove(path)
+            .await
+            .map_err(err(said!("iphone-file-not-removed")))
     })?
 }
 
@@ -1069,20 +1081,21 @@ mod tests {
         // A phone that left the Wi-Fi mid-copy: nothing closes, nothing answers.
         let waited = block_on(within(
             std::time::Duration::from_millis(20),
-            STOPPED_ANSWERING,
-            std::future::pending::<Result<(), String>>(),
+            said!("iphone-install-late"),
+            std::future::pending::<Result<(), Said>>(),
         ))
         .unwrap();
-        assert_eq!(waited, Err(STOPPED_ANSWERING.to_string()));
+        assert_eq!(waited, Err(said!("iphone-install-late")));
         // One that ends in time keeps its own answer, good or bad.
         let limit = std::time::Duration::from_secs(5);
-        let done = block_on(within(limit, STOPPED_ANSWERING, async { Ok(7) })).unwrap();
+        let late = || said!("iphone-install-late");
+        let done = block_on(within(limit, late(), async { Ok(7) })).unwrap();
         assert_eq!(done, Ok(7));
-        let refused = block_on(within(limit, STOPPED_ANSWERING, async {
-            Err::<(), _>("The install failed: no room".to_string())
+        let refused = block_on(within(limit, late(), async {
+            Err::<(), _>("The install failed: no room".into())
         }))
         .unwrap();
-        assert_eq!(refused, Err("The install failed: no room".to_string()));
+        assert_eq!(refused, Err("The install failed: no room".into()));
     }
 
     #[test]

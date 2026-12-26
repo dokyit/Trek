@@ -17,6 +17,7 @@
 
 use std::process::Command;
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// What the Mac knows, each `None` when it couldn't tell.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -183,26 +184,26 @@ pub fn blocker(c: &Checks) -> Blocker {
 
 impl Blocker {
     /// One short line for the iPhone tool, the action first.
-    pub fn action(&self) -> String {
+    pub fn action(&self) -> Said {
         match self {
-            Blocker::MacNotEligible => "iPhone Mirroring isn't offered in the Mac's country or region (it's off in the EU), so Trek can't tap through it here.".into(),
-            Blocker::MacRestricted => "The Mac's management profile turns iPhone Mirroring off: ask whoever manages the Mac to allow it.".into(),
-            Blocker::MacWifiOff => "Turn the Mac's Wi-Fi on: iPhone Mirroring needs it.".into(),
+            Blocker::MacNotEligible => said!("iphone-blocker-mac-region"),
+            Blocker::MacRestricted => said!("iphone-blocker-restricted"),
+            Blocker::MacWifiOff => said!("iphone-blocker-wifi-off"),
             Blocker::MacBluetoothOff => {
-                "Turn the Mac's Bluetooth on: iPhone Mirroring finds the iPhone over it.".into()
+                said!("iphone-blocker-bluetooth-off")
             }
-            Blocker::MacHandoffOff => "Turn Handoff on in System Settings › General › AirDrop & Continuity: iPhone Mirroring needs it on the Mac and the iPhone.".into(),
-            Blocker::InternetSharing => "Turn Internet Sharing off in System Settings › General › Sharing: iPhone Mirroring can't connect while the Mac shares its connection.".into(),
-            Blocker::MacWifiNotJoined => "Join the Mac to the iPhone's Wi-Fi network.".into(),
-            Blocker::PhoneUnlocked => "Lock the iPhone: iPhone Mirroring connects only while it's locked.".into(),
-            Blocker::PhoneOffWifi => "Put the iPhone on the Mac's Wi-Fi network, with its Wi-Fi and Bluetooth on: it isn't on that network now.".into(),
-            Blocker::FirewallBlocksAll => "Let the Mac's firewall take incoming connections: System Settings › Network › Firewall › Options, turn off Block all incoming connections.".into(),
-            Blocker::ConnectionDrops(Some(vpn)) => format!("iPhone Mirroring finds the iPhone but loses the connection: turn {vpn} off on the Mac and the iPhone, then try again."),
-            Blocker::ConnectionDrops(None) => "iPhone Mirroring finds the iPhone but loses the connection: keep it close, on the Mac's Wi-Fi, then try again.".into(),
-            Blocker::NotSetUp => "Set iPhone Mirroring up again: open it on the Mac with the iPhone locked and nearby, and follow its steps.".into(),
-            Blocker::PhoneRegionLocked => "The iPhone turns iPhone Mirroring down in its country or region (it's off in the EU), so Trek can't tap through it there.".into(),
-            Blocker::PhoneNotOffering => "The iPhone is nearby but isn't offering iPhone Mirroring: on the iPhone, in Settings › General › AirPlay & Continuity, turn Handoff on and check the Mac is listed under iPhone Mirroring; then restart the iPhone and lock it.".into(),
-            Blocker::Unknown => "Turn Wi-Fi and Bluetooth on for both, on the same network, with the iPhone nearby.".into(),
+            Blocker::MacHandoffOff => said!("iphone-blocker-handoff"),
+            Blocker::InternetSharing => said!("iphone-blocker-sharing"),
+            Blocker::MacWifiNotJoined => said!("iphone-blocker-wifi-network"),
+            Blocker::PhoneUnlocked => said!("iphone-blocker-unlocked"),
+            Blocker::PhoneOffWifi => said!("iphone-blocker-phone-wifi"),
+            Blocker::FirewallBlocksAll => said!("iphone-blocker-firewall"),
+            Blocker::ConnectionDrops(Some(vpn)) => said!("iphone-blocker-vpn", vpn = vpn),
+            Blocker::ConnectionDrops(None) => said!("iphone-blocker-drops"),
+            Blocker::NotSetUp => said!("iphone-blocker-not-set-up"),
+            Blocker::PhoneRegionLocked => said!("iphone-blocker-phone-region"),
+            Blocker::PhoneNotOffering => said!("iphone-blocker-not-offering"),
+            Blocker::Unknown => said!("iphone-unreachable"),
         }
     }
 
@@ -682,7 +683,7 @@ mod tests {
         assert!(report.contains("iPhone Mirroring offered where the Mac is: yes"));
         assert!(report.contains("Turned off by a management profile: no"));
         assert!(report.contains("Mac Handoff: off"));
-        assert!(report.ends_with(&Blocker::MacHandoffOff.action()));
+        assert!(report.ends_with(Blocker::MacHandoffOff.action().as_str()));
     }
 
     #[test]

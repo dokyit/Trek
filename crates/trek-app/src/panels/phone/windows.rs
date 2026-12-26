@@ -40,6 +40,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use trek_agents::Decision;
 use trek_core::HandHolding;
+use trek_i18n::{Said, said, t};
 use trek_ipc::phone::{self as tools, Sensitive};
 use trek_phone::coredevice::{self, Gesture, Shot};
 use trek_phone::device::{self, App as PhoneApp, Phone, Seen};
@@ -70,43 +71,31 @@ pub fn needs_asking(kind: Sensitive, access: HandHolding) -> bool {
 /// capture run, and the tests), for which nothing real is touched. Every call blocks.
 pub trait Source: Send + Sync {
     fn probe(&self) -> Seen;
-    fn apps(&self, udid: &str) -> Result<Vec<PhoneApp>, String>;
-    fn assistive(&self, udid: &str) -> Result<bool, String>;
-    fn set_assistive(&self, udid: &str, on: bool) -> Result<(), String>;
-    fn install(&self, udid: &str, package: &Path) -> Result<(), String>;
-    fn list(&self, udid: &str, path: &str, app: Option<&str>) -> Result<Vec<Entry>, String>;
-    fn push(
-        &self,
-        udid: &str,
-        local: &Path,
-        remote: &str,
-        app: Option<&str>,
-    ) -> Result<u64, String>;
-    fn pull(
-        &self,
-        udid: &str,
-        remote: &str,
-        local: &Path,
-        app: Option<&str>,
-    ) -> Result<u64, String>;
-    fn remove(&self, udid: &str, path: &str, app: Option<&str>) -> Result<(), String>;
+    fn apps(&self, udid: &str) -> Result<Vec<PhoneApp>, Said>;
+    fn assistive(&self, udid: &str) -> Result<bool, Said>;
+    fn set_assistive(&self, udid: &str, on: bool) -> Result<(), Said>;
+    fn install(&self, udid: &str, package: &Path) -> Result<(), Said>;
+    fn list(&self, udid: &str, path: &str, app: Option<&str>) -> Result<Vec<Entry>, Said>;
+    fn push(&self, udid: &str, local: &Path, remote: &str, app: Option<&str>) -> Result<u64, Said>;
+    fn pull(&self, udid: &str, remote: &str, local: &Path, app: Option<&str>) -> Result<u64, Said>;
+    fn remove(&self, udid: &str, path: &str, app: Option<&str>) -> Result<(), Said>;
     /// Whether the phone's developer disk image is mounted: its screen and taps need it.
-    fn disk_image(&self, udid: &str) -> Result<bool, String>;
+    fn disk_image(&self, udid: &str) -> Result<bool, Said>;
     /// Mount the developer disk image in `folder` (Xcode's, signed for the phone by Apple).
-    fn mount_disk_image(&self, udid: &str, folder: &Path) -> Result<(), String>;
+    fn mount_disk_image(&self, udid: &str, folder: &Path) -> Result<(), Said>;
     /// The phone's screen as it is now.
-    fn screenshot(&self, udid: &str) -> Result<Shot, String>;
+    fn screenshot(&self, udid: &str) -> Result<Shot, Said>;
     /// What's on the screen, as the phone's accessibility reads it (Xcode's Accessibility
     /// Inspector's way: `trek_phone::ax`).
-    fn elements(&self, udid: &str) -> Result<trek_phone::ax::Screen, String>;
+    fn elements(&self, udid: &str) -> Result<trek_phone::ax::Screen, Said>;
     /// A touch on the phone: a tap, a swipe, typing, or the Home Screen.
-    fn touch(&self, udid: &str, gesture: Gesture) -> Result<(), String>;
+    fn touch(&self, udid: &str, gesture: Gesture) -> Result<(), Said>;
     /// A tap on the screen at (`x`, `y`), fractions of its width and height.
-    fn tap(&self, udid: &str, x: f32, y: f32) -> Result<(), String> {
+    fn tap(&self, udid: &str, x: f32, y: f32) -> Result<(), Said> {
         self.touch(udid, Gesture::Tap(x, y))
     }
     /// Open the app named `name` (as on the Home Screen, any case); its name as installed.
-    fn open_app(&self, udid: &str, name: &str) -> Result<String, String>;
+    fn open_app(&self, udid: &str, name: &str) -> Result<String, Said>;
 }
 
 /// The phone's own services over usbmuxd: Apple Mobile Device Service.
@@ -116,58 +105,46 @@ impl Source for Services {
     fn probe(&self) -> Seen {
         device::probe()
     }
-    fn apps(&self, udid: &str) -> Result<Vec<PhoneApp>, String> {
+    fn apps(&self, udid: &str) -> Result<Vec<PhoneApp>, Said> {
         device::apps(Some(udid))
     }
-    fn assistive(&self, udid: &str) -> Result<bool, String> {
+    fn assistive(&self, udid: &str) -> Result<bool, Said> {
         device::assistive_touch(Some(udid))
     }
-    fn set_assistive(&self, udid: &str, on: bool) -> Result<(), String> {
+    fn set_assistive(&self, udid: &str, on: bool) -> Result<(), Said> {
         device::set_assistive_touch(Some(udid), on)
     }
-    fn install(&self, udid: &str, package: &Path) -> Result<(), String> {
+    fn install(&self, udid: &str, package: &Path) -> Result<(), Said> {
         device::install(Some(udid), package)
     }
-    fn list(&self, udid: &str, path: &str, app: Option<&str>) -> Result<Vec<Entry>, String> {
+    fn list(&self, udid: &str, path: &str, app: Option<&str>) -> Result<Vec<Entry>, Said> {
         device::list_dir(Some(udid), path, app)
     }
-    fn push(
-        &self,
-        udid: &str,
-        local: &Path,
-        remote: &str,
-        app: Option<&str>,
-    ) -> Result<u64, String> {
+    fn push(&self, udid: &str, local: &Path, remote: &str, app: Option<&str>) -> Result<u64, Said> {
         device::push(Some(udid), local, remote, app)
     }
-    fn pull(
-        &self,
-        udid: &str,
-        remote: &str,
-        local: &Path,
-        app: Option<&str>,
-    ) -> Result<u64, String> {
+    fn pull(&self, udid: &str, remote: &str, local: &Path, app: Option<&str>) -> Result<u64, Said> {
         device::pull(Some(udid), remote, local, app)
     }
-    fn remove(&self, udid: &str, path: &str, app: Option<&str>) -> Result<(), String> {
+    fn remove(&self, udid: &str, path: &str, app: Option<&str>) -> Result<(), Said> {
         device::remove(Some(udid), path, app)
     }
-    fn disk_image(&self, udid: &str) -> Result<bool, String> {
+    fn disk_image(&self, udid: &str) -> Result<bool, Said> {
         coredevice::mounted(udid)
     }
-    fn mount_disk_image(&self, udid: &str, folder: &Path) -> Result<(), String> {
+    fn mount_disk_image(&self, udid: &str, folder: &Path) -> Result<(), Said> {
         coredevice::mount(udid, folder)
     }
-    fn screenshot(&self, udid: &str) -> Result<Shot, String> {
+    fn screenshot(&self, udid: &str) -> Result<Shot, Said> {
         coredevice::screenshot(udid)
     }
-    fn elements(&self, udid: &str) -> Result<trek_phone::ax::Screen, String> {
+    fn elements(&self, udid: &str) -> Result<trek_phone::ax::Screen, Said> {
         coredevice::elements(udid)
     }
-    fn touch(&self, udid: &str, gesture: Gesture) -> Result<(), String> {
+    fn touch(&self, udid: &str, gesture: Gesture) -> Result<(), Said> {
         coredevice::touch_now(udid, gesture)
     }
-    fn open_app(&self, udid: &str, name: &str) -> Result<String, String> {
+    fn open_app(&self, udid: &str, name: &str) -> Result<String, Said> {
         coredevice::open_app(udid, name)
     }
 }
@@ -286,22 +263,22 @@ impl Source for MadeUp {
     fn probe(&self) -> Seen {
         self.seen.lock().unwrap().clone().unwrap_or(Seen::NoPhone)
     }
-    fn apps(&self, _: &str) -> Result<Vec<PhoneApp>, String> {
+    fn apps(&self, _: &str) -> Result<Vec<PhoneApp>, Said> {
         Ok(self.apps.lock().unwrap().clone())
     }
-    fn assistive(&self, _: &str) -> Result<bool, String> {
+    fn assistive(&self, _: &str) -> Result<bool, Said> {
         Ok(*self.assistive.lock().unwrap())
     }
-    fn set_assistive(&self, _: &str, on: bool) -> Result<(), String> {
+    fn set_assistive(&self, _: &str, on: bool) -> Result<(), Said> {
         *self.assistive.lock().unwrap() = on;
         self.note(format!("assistive {on}"));
         Ok(())
     }
-    fn install(&self, _: &str, package: &Path) -> Result<(), String> {
+    fn install(&self, _: &str, package: &Path) -> Result<(), Said> {
         self.note(format!("install {}", package.display()));
         Ok(())
     }
-    fn list(&self, _: &str, path: &str, app: Option<&str>) -> Result<Vec<Entry>, String> {
+    fn list(&self, _: &str, path: &str, app: Option<&str>) -> Result<Vec<Entry>, Said> {
         let (key, dir) = (Self::key(app), files::normalize(path));
         let mut out: Vec<Entry> = self
             .files
@@ -325,7 +302,7 @@ impl Source for MadeUp {
         files::sort(&mut out);
         Ok(out)
     }
-    fn push(&self, _: &str, local: &Path, remote: &str, app: Option<&str>) -> Result<u64, String> {
+    fn push(&self, _: &str, local: &Path, remote: &str, app: Option<&str>) -> Result<u64, Said> {
         let remote = files::check_remote(remote, app.is_some())?;
         let size = std::fs::metadata(local).map(|m| m.len()).unwrap_or(0);
         self.files
@@ -335,11 +312,11 @@ impl Source for MadeUp {
         self.note(format!("push {} {remote}", local.display()));
         Ok(size)
     }
-    fn pull(&self, _: &str, remote: &str, local: &Path, _: Option<&str>) -> Result<u64, String> {
+    fn pull(&self, _: &str, remote: &str, local: &Path, _: Option<&str>) -> Result<u64, Said> {
         self.note(format!("pull {remote} {}", local.display()));
         Ok(0)
     }
-    fn remove(&self, _: &str, path: &str, app: Option<&str>) -> Result<(), String> {
+    fn remove(&self, _: &str, path: &str, app: Option<&str>) -> Result<(), Said> {
         let path = files::check_remote(path, app.is_some())?;
         let key = Self::key(app);
         self.files
@@ -349,16 +326,16 @@ impl Source for MadeUp {
         self.note(format!("remove {path}"));
         Ok(())
     }
-    fn disk_image(&self, _: &str) -> Result<bool, String> {
+    fn disk_image(&self, _: &str) -> Result<bool, Said> {
         Ok(*self.disk_image.lock().unwrap())
     }
-    fn mount_disk_image(&self, _: &str, folder: &Path) -> Result<(), String> {
+    fn mount_disk_image(&self, _: &str, folder: &Path) -> Result<(), Said> {
         coredevice::disk_image_in(folder)?;
         *self.disk_image.lock().unwrap() = true;
         self.note(format!("mount {}", folder.display()));
         Ok(())
     }
-    fn screenshot(&self, _: &str) -> Result<Shot, String> {
+    fn screenshot(&self, _: &str) -> Result<Shot, Said> {
         if !*self.disk_image.lock().unwrap() {
             return Err("Its developer disk image isn't mounted.".into());
         }
@@ -366,7 +343,7 @@ impl Source for MadeUp {
         let (width, height) = coredevice::png_size(&png).ok_or("No picture.")?;
         Ok(Shot { png, width, height })
     }
-    fn touch(&self, _: &str, gesture: Gesture) -> Result<(), String> {
+    fn touch(&self, _: &str, gesture: Gesture) -> Result<(), Said> {
         if !*self.disk_image.lock().unwrap() {
             return Err("Its developer disk image isn't mounted.".into());
         }
@@ -387,7 +364,7 @@ impl Source for MadeUp {
         Ok(())
     }
     /// A Settings screen: the app, a row to tap and a switch, in a phone's points.
-    fn elements(&self, _: &str) -> Result<trek_phone::ax::Screen, String> {
+    fn elements(&self, _: &str) -> Result<trek_phone::ax::Screen, Said> {
         use trek_phone::ax::{Element, Frame, Screen};
         let at = |role: &str, label: &str, depth: usize, (x, y, w, h)| Element {
             role: role.into(),
@@ -410,7 +387,7 @@ impl Source for MadeUp {
             ],
         })
     }
-    fn open_app(&self, _: &str, name: &str) -> Result<String, String> {
+    fn open_app(&self, _: &str, name: &str) -> Result<String, Said> {
         if !*self.disk_image.lock().unwrap() {
             return Err("Its developer disk image isn't mounted.".into());
         }
@@ -486,9 +463,9 @@ const SCREEN_DRAWN: u32 = 1600;
 /// The screen's picture as GPUI draws it (BGRA), scaled down to `SCREEN_DRAWN`. Decoded here,
 /// off the UI thread, and let go of when the next comes: GPUI's own `img` of the PNG would
 /// decode it on the way to the screen and keep every one for the run, a new one each second.
-fn screen_picture(png: &[u8]) -> Result<Arc<RenderImage>, String> {
+fn screen_picture(png: &[u8]) -> Result<Arc<RenderImage>, Said> {
     let picture = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .map_err(|e| format!("The screen's picture didn't read: {e}"))?;
+        .map_err(|e| said!("iphone-picture-unread", e = e.to_string()))?;
     let picture = if picture.width().max(picture.height()) > SCREEN_DRAWN {
         picture.thumbnail(SCREEN_DRAWN, SCREEN_DRAWN)
     } else {
@@ -591,14 +568,14 @@ pub struct PhonePanel {
     looking: bool,
     looked: Option<Instant>,
     /// The phone's apps, with the phone they were read from.
-    apps: Option<(String, Result<Vec<PhoneApp>, String>)>,
+    apps: Option<(String, Result<Vec<PhoneApp>, Said>)>,
     apps_loading: bool,
     assistive: Option<bool>,
     assistive_setting: bool,
     tab: Tab,
     place: Place,
     /// The folder last listed, and what was in it.
-    entries: Option<(Place, Result<Vec<Entry>, String>)>,
+    entries: Option<(Place, Result<Vec<Entry>, Said>)>,
     entries_loading: bool,
     /// The file the user asked to remove, waiting for the second click that confirms it.
     removing: Option<String>,
@@ -643,7 +620,7 @@ pub struct PhonePanel {
 
 impl PhonePanel {
     pub fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let typing = cx.new(|cx| InputState::new(window, cx).placeholder(pc::SCREEN_TYPE));
+        let typing = cx.new(|cx| InputState::new(window, cx));
         let typed = cx.subscribe_in(
             &typing,
             window,
@@ -910,7 +887,7 @@ impl PhonePanel {
             cx,
             move || {
                 let mounted = source.disk_image(&udid)?;
-                Ok::<_, String>((mounted, (!mounted).then(remembered_disk_image).flatten()))
+                Ok::<_, Said>((mounted, (!mounted).then(remembered_disk_image).flatten()))
             },
             move |this, mounted, cx| {
                 if this.generation != generation {
@@ -920,7 +897,7 @@ impl PhonePanel {
                     Ok((true, _)) => this.shoot(cx),
                     Ok((false, Some(folder))) => this.mount_disk_image(folder, cx),
                     Ok((false, None)) => this.set_screen(Screen::NeedsImage),
-                    Err(why) => this.set_screen(Screen::Failed(why.into())),
+                    Err(why) => this.set_screen(Screen::Failed(why.shown().into_owned().into())),
                 }
                 cx.notify();
             },
@@ -944,7 +921,7 @@ impl PhonePanel {
                 let print = fingerprint(&shot.png);
                 // The same as the one on show: nothing to decode.
                 if last == Some(print) {
-                    return Ok::<_, String>((print, None));
+                    return Ok::<_, Said>((print, None));
                 }
                 Ok((
                     print,
@@ -970,9 +947,9 @@ impl PhonePanel {
                     }
                     // A picture on show stays, with why the next didn't come.
                     Err(why) if matches!(this.screen, Screen::Showing(..)) => {
-                        this.notice = Some(why.into())
+                        this.notice = Some(why.shown().into_owned().into())
                     }
-                    Err(why) => this.set_screen(Screen::Failed(why.into())),
+                    Err(why) => this.set_screen(Screen::Failed(why.shown().into_owned().into())),
                 }
                 cx.notify();
             },
@@ -985,7 +962,7 @@ impl PhonePanel {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Choose".into()),
+            prompt: Some(t!("asc-choose").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
@@ -1013,7 +990,7 @@ impl PhonePanel {
             move || {
                 source.mount_disk_image(&udid, &folder)?;
                 let _ = std::fs::write(disk_image_note(), folder.to_string_lossy().as_bytes());
-                Ok::<_, String>(())
+                Ok::<_, Said>(())
             },
             move |this, mounted, cx| {
                 if this.generation != generation {
@@ -1024,7 +1001,7 @@ impl PhonePanel {
                         this.set_screen(Screen::Looking);
                         this.shoot(cx);
                     }
-                    Err(why) => this.set_screen(Screen::Failed(why.into())),
+                    Err(why) => this.set_screen(Screen::Failed(why.shown().into_owned().into())),
                 }
                 cx.notify();
             },
@@ -1068,7 +1045,7 @@ impl PhonePanel {
                         this.shot_at = None;
                         this.still = 0;
                     }
-                    Err(why) => this.notice = Some(why.into()),
+                    Err(why) => this.notice = Some(why.shown().into_owned().into()),
                 }
                 cx.notify();
             },
@@ -1217,10 +1194,11 @@ impl PhonePanel {
                 if let Err(e) = done {
                     this.assistive = Some(!on);
                     this.notice = Some(
-                        format!(
-                            "Couldn't turn AssistiveTouch {}: {e}",
-                            if on { "on" } else { "off" }
-                        )
+                        if on {
+                            t!("iphone-assistive-on-failed", e = e.shown())
+                        } else {
+                            t!("iphone-assistive-off-failed", e = e.shown())
+                        }
                         .into(),
                     );
                 }
@@ -1239,25 +1217,29 @@ impl PhonePanel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Install".into()),
+            prompt: Some(t!("connections-install").into()),
         });
         let source = self.source.clone();
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else { return };
-            let Some(package) = paths.into_iter().next() else { return };
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(package) = paths.into_iter().next() else {
+                return;
+            };
             let name = shown_name(&package);
             if !package
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("ipa"))
             {
                 let _ = this.update(cx, |this, cx| {
-                    this.notice = Some(format!("{name} isn't an app: pick a .ipa, signed for this iPhone.").into());
+                    this.notice = Some(t!("iphone-not-an-app", name = &name).into());
                     cx.notify();
                 });
                 return;
             }
             let _ = this.update(cx, |this, cx| {
-                this.working = Some(format!("Installing {name}…"));
+                this.working = Some(t!("setup-installing", name = &name));
                 this.notice = None;
                 cx.notify();
             });
@@ -1267,10 +1249,13 @@ impl PhonePanel {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.working = None;
-                this.notice = Some(match done {
-                    Ok(()) => format!("Installed {name}. If it's development-signed, it opens once its developer is trusted on the iPhone (Settings › General › VPN & Device Management)."),
-                    Err(e) => format!("Couldn't install {name}: {e}"),
-                }.into());
+                this.notice = Some(
+                    match done {
+                        Ok(()) => t!("iphone-installed", name = &name),
+                        Err(e) => t!("iphone-not-installed", name = &name, e = e.shown()),
+                    }
+                    .into(),
+                );
                 this.apps = None;
                 this.load_apps(cx);
             });
@@ -1287,7 +1272,7 @@ impl PhonePanel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Copy to iPhone".into()),
+            prompt: Some(t!("iphone-copy-to").into()),
         });
         let (source, place) = (self.source.clone(), self.place.clone());
         cx.spawn(async move |this, cx| {
@@ -1300,7 +1285,7 @@ impl PhonePanel {
             let name = shown_name(&local);
             let remote = files::join(&place.path, &name);
             let _ = this.update(cx, |this, cx| {
-                this.working = Some(format!("Copying {name} to the iPhone…"));
+                this.working = Some(t!("iphone-copying", name = &name));
                 this.notice = None;
                 cx.notify();
             });
@@ -1312,8 +1297,8 @@ impl PhonePanel {
                 this.working = None;
                 this.notice = Some(
                     match done {
-                        Ok(n) => format!("Copied {name} ({}) to the iPhone.", files::human_size(n)),
-                        Err(e) => format!("Couldn't copy {name}: {e}"),
+                        Ok(n) => t!("iphone-copied", name = &name, size = files::human_size(n)),
+                        Err(e) => t!("iphone-not-copied", name = &name, e = e.shown()),
                     }
                     .into(),
                 );
@@ -1339,7 +1324,7 @@ impl PhonePanel {
             };
             let remote = files::join(&place.path, &name);
             let _ = this.update(cx, |this, cx| {
-                this.working = Some(format!("Saving {name}…"));
+                this.working = Some(t!("iphone-saving", name = &name));
                 this.notice = None;
                 cx.notify();
             });
@@ -1352,8 +1337,8 @@ impl PhonePanel {
                 this.working = None;
                 this.notice = Some(
                     match done {
-                        Ok(_) => format!("Saved {name} to {shown}."),
-                        Err(e) => format!("Couldn't save {name}: {e}"),
+                        Ok(_) => t!("iphone-saved", name = &name, path = &shown),
+                        Err(e) => t!("iphone-not-saved", name = &name, e = e.shown()),
                     }
                     .into(),
                 );
@@ -1376,7 +1361,7 @@ impl PhonePanel {
         };
         let (source, place) = (self.source.clone(), self.place.clone());
         let remote = files::join(&place.path, &name);
-        self.working = Some(format!("Removing {name}…"));
+        self.working = Some(t!("iphone-removing", name = &name));
         self.background(
             cx,
             move || source.remove(&udid, &remote, place.app.as_deref()),
@@ -1384,8 +1369,8 @@ impl PhonePanel {
                 this.working = None;
                 this.notice = Some(
                     match done {
-                        Ok(()) => format!("Removed {name} from the iPhone."),
-                        Err(e) => format!("Couldn't remove {name}: {e}"),
+                        Ok(()) => t!("iphone-removed", name = &name),
+                        Err(e) => t!("iphone-not-removed", name = &name, e = e.shown()),
                     }
                     .into(),
                 );
@@ -1422,7 +1407,7 @@ impl PhonePanel {
         }
         self.last = Some(Activity {
             title: call.title.clone(),
-            action: starting(&call.method).into(),
+            action: starting(&call.method),
             at: Instant::now(),
         });
         self.queue.push_back(call);
@@ -1597,7 +1582,7 @@ impl PhonePanel {
                 let (name, detail) = pc::describe(p);
                 (name, Some(detail))
             }
-            _ => ("No iPhone".to_string(), None),
+            _ => (t!("iphone-none"), None),
         };
         h_flex()
             .id("phone-header")
@@ -1640,13 +1625,9 @@ impl PhonePanel {
             )
             .when(self.looking, |el| el.child(Spinner::new().xsmall()))
             .child(
-                crate::ui::icon_button(
-                    "phone-refresh",
-                    Lucide::RefreshCw,
-                    "Look for the iPhone again",
-                )
-                .xsmall()
-                .on_click(cx.listener(|this, _, _, cx| this.look_now(cx))),
+                crate::ui::icon_button("phone-refresh", Lucide::RefreshCw, t!("iphone-look-again"))
+                    .xsmall()
+                    .on_click(cx.listener(|this, _, _, cx| this.look_now(cx))),
             )
             .into_any_element()
     }
@@ -1682,9 +1663,9 @@ impl PhonePanel {
                             .flex_shrink_0()
                             .font_weight(FontWeight::MEDIUM)
                             .child(if busy {
-                                "Agent is using your iPhone"
+                                t!("iphone-agent-using")
                             } else {
-                                "Agent has your iPhone"
+                                t!("iphone-agent-has")
                             }),
                     )
                     .child(
@@ -1702,10 +1683,8 @@ impl PhonePanel {
                             .xsmall()
                             .outline()
                             .icon(Lucide::Hand)
-                            .label("Stop")
-                            .tooltip(
-                                "Take the iPhone back: the agent's iPhone tools stop for this turn",
-                            )
+                            .label(t!("composer-stop"))
+                            .tooltip(t!("iphone-agent-stop-tip"))
                             .on_click(cx.listener(|this, _, _, cx| this.agent_stop(cx))),
                     )
                     .into_any_element(),
@@ -1724,13 +1703,13 @@ impl PhonePanel {
                         .flex_1()
                         .min_w_0()
                         .text_color(theme.muted_foreground)
-                        .child("You have the iPhone. The agent can use it again in its next turn."),
+                        .child(t!("iphone-agent-taken")),
                 )
                 .child(
                     Button::new("phone-agent-hand-back")
                         .xsmall()
                         .ghost()
-                        .label("Hand back")
+                        .label(t!("browser-agent-hand-back"))
                         .on_click(cx.listener(|this, _, _, cx| this.agent_hand_back(cx))),
                 )
                 .into_any_element()
@@ -1773,14 +1752,14 @@ impl PhonePanel {
                     .test_support()
                     .text_size(to_rems(text::BODY))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(say.title),
+                    .child(say.title.shown().into_owned()),
             )
             .child(
                 div()
                     .max_w(px(340.))
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
-                    .child(say.detail.clone()),
+                    .child(say.detail.shown().into_owned()),
             )
             .child(
                 h_flex()
@@ -1792,7 +1771,7 @@ impl PhonePanel {
                                 .small()
                                 .primary()
                                 .icon(IconName::ExternalLink)
-                                .label("Open the Microsoft Store")
+                                .label(t!("iphone-open-store"))
                                 .on_click(|_, _, cx| cx.open_url(pc::STORE_URL)),
                         )
                     })
@@ -1800,7 +1779,7 @@ impl PhonePanel {
                         Button::new("phone-look-again")
                             .small()
                             .outline()
-                            .label("Look again")
+                            .label(t!("bot-look-again"))
                             .disabled(self.looking)
                             .on_click(cx.listener(|this, _, _, cx| this.look_now(cx))),
                     ),
@@ -1969,7 +1948,7 @@ impl PhonePanel {
                                 Button::new("phone-home")
                                     .small()
                                     .outline()
-                                    .label(pc::SCREEN_HOME)
+                                    .label(t!("android-home"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.touch_screen(Gesture::Home, cx)
                                     })),
@@ -1986,7 +1965,7 @@ impl PhonePanel {
                             .text_center()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
-                            .child(pc::SCREEN_HINT),
+                            .child(t!("iphone-screen-hint")),
                     )
                     .into_any_element()
             }
@@ -1996,14 +1975,14 @@ impl PhonePanel {
                 .child(note(
                     "phone-screen-image",
                     Icon::new(Lucide::Monitor),
-                    pc::SCREEN_NEEDS_IMAGE.into(),
+                    t!("iphone-screen-needs-image").into(),
                 ))
                 .child(
                     h_flex().child(
                         Button::new("phone-screen-choose")
                             .small()
                             .outline()
-                            .label(pc::SCREEN_CHOOSE)
+                            .label(t!("iphone-image-choose"))
                             .on_click(cx.listener(|this, _, _, cx| this.choose_disk_image(cx))),
                     ),
                 )
@@ -2023,14 +2002,14 @@ impl PhonePanel {
                             Button::new("phone-screen-again")
                                 .small()
                                 .outline()
-                                .label("Try again")
+                                .label(t!("connections-try-again"))
                                 .on_click(cx.listener(|this, _, _, cx| this.ask_screen(cx))),
                         )
                         .child(
                             Button::new("phone-screen-choose")
                                 .small()
                                 .ghost()
-                                .label(pc::SCREEN_CHOOSE)
+                                .label(t!("iphone-image-choose"))
                                 .on_click(cx.listener(|this, _, _, cx| this.choose_disk_image(cx))),
                         ),
                 )
@@ -2040,7 +2019,7 @@ impl PhonePanel {
                 .child(note(
                     "phone-screen-mounting",
                     Icon::new(Lucide::Monitor),
-                    pc::SCREEN_MOUNTING.into(),
+                    t!("iphone-image-mounting").into(),
                 ))
                 .into_any_element(),
             Screen::Looking | Screen::Unknown => div()
@@ -2048,7 +2027,7 @@ impl PhonePanel {
                 .child(note(
                     "phone-screen-looking",
                     Icon::new(Lucide::Monitor),
-                    pc::SCREEN_LOOKING.into(),
+                    t!("iphone-screen-looking").into(),
                 ))
                 .into_any_element(),
         }
@@ -2058,8 +2037,8 @@ impl PhonePanel {
     fn tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let count = match &self.apps {
-            Some((_, Ok(apps))) => format!("Apps · {}", apps.len()),
-            _ => "Apps".to_string(),
+            Some((_, Ok(apps))) => t!("iphone-apps-count", count = apps.len()),
+            _ => t!("iphone-apps"),
         };
         let panel = cx.entity().downgrade();
         let pick = move |tab: Tab, _: &mut Window, cx: &mut App| {
@@ -2077,7 +2056,7 @@ impl PhonePanel {
                 .small()
                 .outline()
                 .icon(Lucide::PackagePlus)
-                .label("Install an app…")
+                .label(t!("iphone-install-app"))
                 .disabled(busy)
                 .on_click(cx.listener(|this, _, _, cx| this.install_app(cx)))
                 .into_any_element(),
@@ -2085,12 +2064,12 @@ impl PhonePanel {
                 .small()
                 .outline()
                 .icon(Lucide::FilePlus)
-                .label("Add a file…")
+                .label(t!("iphone-add-file"))
                 .disabled(busy || !can_add)
                 .tooltip(if can_add {
-                    "Copy a file from this PC into this folder"
+                    t!("iphone-add-file-tip")
                 } else {
-                    "Open a folder to copy into first (Downloads, say; not the Camera Roll)"
+                    t!("iphone-open-folder-first")
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.add_file(cx)))
                 .into_any_element(),
@@ -2105,8 +2084,8 @@ impl PhonePanel {
                 "phone-tab",
                 vec![
                     (Tab::Apps, count),
-                    (Tab::Files, "Files".to_string()),
-                    (Tab::Screen, "Screen".to_string()),
+                    (Tab::Files, t!("palette-files")),
+                    (Tab::Screen, t!("iphone-screen")),
                 ],
                 self.tab,
                 pick,
@@ -2156,14 +2135,14 @@ impl PhonePanel {
                 .px_3()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child(format!("Couldn't list the apps: {e}"))
+                .child(t!("iphone-apps-failed", e = e.shown()))
                 .into_any_element(),
             Some((_, Ok(apps))) if apps.is_empty() => list
                 .px_3()
                 .pt_2()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child("No apps of yours on this iPhone yet. Install one signed for it with Install an app…")
+                .child(t!("iphone-apps-none"))
                 .into_any_element(),
             Some((_, Ok(apps))) => list
                 .children(apps.iter().map(|a| {
@@ -2216,16 +2195,21 @@ impl PhonePanel {
                         )
                         .when(a.file_sharing, |el| {
                             el.child(
-                                Button::new(SharedString::from(format!("phone-app-files-{}", a.bundle)))
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::Folder)
-                                    .label("Files")
-                                    .tooltip("This app takes files: open its Documents")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                Button::new(SharedString::from(format!(
+                                    "phone-app-files-{}",
+                                    a.bundle
+                                )))
+                                .xsmall()
+                                .ghost()
+                                .icon(IconName::Folder)
+                                .label(t!("palette-files"))
+                                .tooltip(t!("iphone-app-files-tip"))
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
                                         this.tab = Tab::Files;
                                         this.go_to(Place::documents(docs.clone()), cx);
-                                    })),
+                                    },
+                                )),
                             )
                         })
                 }))
@@ -2269,14 +2253,14 @@ impl PhonePanel {
                     }
                 };
                 menu = menu.min_w(px(220.)).item(
-                    PopupMenuItem::new("iPhone (its media folder)")
+                    PopupMenuItem::new(t!("iphone-media-folder"))
                         .icon(Lucide::Smartphone)
                         .checked(chosen.is_none())
                         .on_click(go(Place::media())),
                 );
                 for (bundle, name) in &sharing {
                     menu = menu.item(
-                        PopupMenuItem::new(format!("{name}'s Documents"))
+                        PopupMenuItem::new(t!("iphone-app-documents", name = name))
                             .icon(IconName::Folder)
                             .checked(chosen.as_deref() == Some(bundle.as_str()))
                             .on_click(go(Place::documents(bundle.clone()))),
@@ -2294,7 +2278,7 @@ impl PhonePanel {
             .border_color(theme.border)
             .child(places)
             .child(
-                crate::ui::icon_button("phone-files-up", IconName::ArrowUp, "Up a folder")
+                crate::ui::icon_button("phone-files-up", IconName::ArrowUp, t!("iphone-up-folder"))
                     .xsmall()
                     .disabled(at_top)
                     .on_click(cx.listener(|this, _, _, cx| this.up(cx))),
@@ -2332,13 +2316,17 @@ impl PhonePanel {
                 .px_3()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child(format!("Couldn't list {}: {e}", self.place.path)),
+                .child(t!(
+                    "iphone-folder-failed",
+                    path = &self.place.path,
+                    e = e.shown()
+                )),
             Some((_, Ok(entries))) if entries.is_empty() => list
                 .px_3()
                 .pt_2()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child("Nothing here yet."),
+                .child(t!("iphone-folder-empty")),
             Some((_, Ok(entries))) => {
                 let camera_roll = self.place.app.is_none()
                     && files::check_remote(&files::join(&self.place.path, "x"), false).is_err();
@@ -2398,7 +2386,7 @@ impl PhonePanel {
             crate::ui::icon_button(
                 SharedString::from(format!("phone-file-save-{}", e.name)),
                 Lucide::Download,
-                "Save to this PC…",
+                t!("iphone-save-file"),
             )
             .xsmall()
             .disabled(self.working.is_some())
@@ -2408,12 +2396,12 @@ impl PhonePanel {
             row.child(
                 Button::new(SharedString::from(format!("phone-file-remove-{}", e.name)))
                     .xsmall()
-                    .when(asking, |b| b.danger().label("Remove?"))
+                    .when(asking, |b| b.danger().label(t!("iphone-remove-ask")))
                     .when(!asking, |b| b.ghost().icon(Lucide::Trash))
                     .tooltip(if asking {
-                        "Click again to remove it from the iPhone"
+                        t!("iphone-remove-again")
                     } else {
-                        "Remove from the iPhone"
+                        t!("iphone-remove")
                     })
                     .disabled(self.working.is_some())
                     .on_click(
@@ -2426,7 +2414,8 @@ impl PhonePanel {
 }
 
 impl Render for PhonePanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::keep_placeholder(&self.typing, t!("iphone-type-placeholder"), window, cx);
         let theme = cx.theme().clone();
         let notice = self.notice.clone();
         let body = match self.seen.clone() {
@@ -2440,7 +2429,7 @@ impl Render for PhonePanel {
                 .text_size(to_rems(text::LABEL))
                 .text_color(theme.muted_foreground)
                 .child(Spinner::new().small())
-                .child("Looking for the iPhone…")
+                .child(t!("iphone-looking"))
                 .into_any_element(),
             Some(Seen::Ready(phone)) => v_flex()
                 .flex_1()
@@ -2486,7 +2475,7 @@ impl Render for PhonePanel {
                             crate::ui::icon_button(
                                 "phone-notice-close",
                                 IconName::Close,
-                                "Dismiss",
+                                t!("composer-dismiss"),
                             )
                             .xsmall()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -2509,23 +2498,23 @@ fn shown_name(path: &Path) -> String {
 
 /// "Installing an app…" for the strip while a call of `method` runs. (As on a Mac, for the
 /// tools a PC serves.)
-fn starting(method: &str) -> &'static str {
+fn starting(method: &str) -> String {
     match method {
-        "phone_screenshot" => "Looking at the screen…",
-        "phone_elements" => "Reading the screen…",
-        "phone_tap" => "Tapping…",
-        "phone_swipe" => "Swiping…",
-        "phone_type" => "Typing…",
-        "phone_key" => "Pressing a key…",
-        "phone_home" => "Going home…",
-        "phone_open_app" => "Opening an app…",
-        "phone_install" => "Installing an app…",
-        "phone_push_file" | "phone_pull_file" => "Copying a file…",
-        "phone_remove_file" => "Removing a file…",
-        "phone_files" => "Looking at its files…",
-        "phone_apps" => "Listing its apps…",
-        "phone_release" => "Letting go…",
-        _ => "Checking the iPhone…",
+        "phone_screenshot" => t!("iphone-agent-looking"),
+        "phone_elements" => t!("iphone-agent-reading"),
+        "phone_tap" => t!("iphone-agent-tapping"),
+        "phone_swipe" => t!("iphone-agent-swiping"),
+        "phone_type" => t!("browser-agent-typing"),
+        "phone_key" => t!("browser-agent-pressing"),
+        "phone_home" => t!("iphone-agent-home"),
+        "phone_open_app" => t!("iphone-agent-opening"),
+        "phone_install" => t!("iphone-agent-installing"),
+        "phone_push_file" | "phone_pull_file" => t!("iphone-agent-copying"),
+        "phone_remove_file" => t!("iphone-agent-removing"),
+        "phone_files" => t!("iphone-agent-files"),
+        "phone_apps" => t!("iphone-agent-apps"),
+        "phone_release" => t!("iphone-agent-releasing"),
+        _ => t!("iphone-agent-checking"),
     }
 }
 
@@ -2538,31 +2527,28 @@ fn file_name(path: &str) -> String {
 }
 
 /// What an approval card says for a sensitive call. (As on a Mac.)
-fn ask_text(method: &str, p: &Value) -> (String, String) {
+fn ask_text(method: &str, p: &Value) -> (Said, Said) {
     let s = |k: &str| p[k].as_str().unwrap_or_default().to_string();
     let place = |remote: String| match p["app"].as_str() {
-        Some(app) => format!("{remote} in {app}"),
-        None => remote,
+        Some(app) => said!("iphone-ask-place", path = remote, app = app),
+        None => Said::from(remote),
     };
     match method {
         "phone_install" => (
-            format!("Install {} on your iPhone", file_name(&s("path"))),
-            s("path"),
+            said!("iphone-ask-install", file = file_name(&s("path"))),
+            s("path").into(),
         ),
         "phone_remove_file" => (
-            format!("Remove {} from your iPhone", file_name(&s("path"))),
+            said!("iphone-ask-remove", file = file_name(&s("path"))),
             place(s("path")),
         ),
         "phone_pull_file" => (
-            format!(
-                "Copy {} from your iPhone to this computer",
-                file_name(&s("remote"))
-            ),
-            format!("{} → {}", place(s("remote")), s("local")),
+            said!("iphone-ask-copy-from", file = file_name(&s("remote"))),
+            place(s("remote")).and(" → ", s("local")),
         ),
         _ => (
-            format!("Copy {} to your iPhone", file_name(&s("local"))),
-            format!("{} → {}", s("local"), place(s("remote"))),
+            said!("iphone-ask-copy-to", file = file_name(&s("local"))),
+            Said::from(s("local")).and(" → ", place(s("remote"))),
         ),
     }
 }
@@ -3111,7 +3097,7 @@ impl Run<'_> {
         }
         let (title, detail) = ask_text(method, p);
         let (request, rx) = workspace.update(self.cx, |ws, cx| {
-            ws.browser_ask(&thread, title.clone(), detail, cx)
+            ws.browser_ask(&thread, title.clone().into(), detail.into(), cx)
         });
         let started = Instant::now();
         let decision = loop {

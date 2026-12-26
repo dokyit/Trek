@@ -16,7 +16,7 @@
 //! unplugged and back). Every call blocks until the worker answers. The screen's elements come
 //! over the same tunnel, from the accessibility audit daemon (`ax`).
 
-use crate::{ax, device, pc};
+use crate::{ax, device};
 use idevice::amfi::AmfiClient;
 use idevice::core_device::{
     AppServiceClient, ButtonState, CallInfoBlob, DisplayServiceClient, ImageFormat,
@@ -35,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 #[cfg(target_os = "macos")]
 pub mod live;
@@ -59,6 +60,11 @@ const LEFT_SHIFT: u64 = 0xE1;
 
 /// The Home Screen's button: the Consumer page's Menu, as a keyboard's Home key sends it.
 const HOME_BUTTON: (u64, u64) = (0x0C, 0x40);
+
+/// `what` went wrong, with the error after it as its type prints it (it names what the phone said).
+fn because(what: Said, e: impl std::fmt::Debug) -> Said {
+    what.and(": ", format!("{e:?}"))
+}
 
 /// What a touch does on the phone, positions in fractions of the screen's width and height.
 #[derive(Debug, Clone, PartialEq)]
@@ -125,14 +131,10 @@ pub fn key_combo(combo: &str) -> Result<(Vec<u8>, u8), String> {
 
 /// The keys that type `text` on a US keyboard: each one's HID usage, and whether Shift is held.
 /// Text a US keyboard can't type is said so, with the first such character.
-pub fn keys_for(text: &str) -> Result<Vec<(u8, bool)>, String> {
+pub fn keys_for(text: &str) -> Result<Vec<(u8, bool)>, Said> {
     text.chars()
         .map(|c| {
-            key_for(c).ok_or_else(|| {
-                format!(
-                    "Typing on this PC is a US keyboard's for now: {c:?} isn't on one. Type the rest, or paste it on the iPhone."
-                )
-            })
+            key_for(c).ok_or_else(|| said!("iphone-type-us-keyboard", character = format!("{c:?}")))
         })
         .collect()
 }
@@ -187,12 +189,10 @@ pub struct DiskImage {
 impl DiskImage {
     /// The image and its trust cache for a phone of `board` and `chip` (its personalization
     /// identifiers): the ones the manifest names for it.
-    pub fn files_for(&self, board: u64, chip: u64) -> Result<(PathBuf, PathBuf), String> {
+    pub fn files_for(&self, board: u64, chip: u64) -> Result<(PathBuf, PathBuf), Said> {
         let manifest = read_manifest(&self.manifest)?;
         let Ok(identity) = idevice::tss::select_build_identity(&manifest, board, chip, None) else {
-            return Err(format!(
-                "This developer disk image has nothing for this iPhone (chip {chip:#x}): copy the one from a Mac with a newer Xcode."
-            ));
+            return Err(said!("iphone-image-no-chip", chip = format!("{chip:#x}")));
         };
         let folder = self.manifest.parent().unwrap_or(Path::new("."));
         if self.renamed {
@@ -202,9 +202,9 @@ impl DiskImage {
             ));
         }
         let (image, trust) = image_paths(identity).ok_or_else(|| {
-            format!(
-                "{} doesn't say where this iPhone's image is.",
-                self.manifest.display()
+            said!(
+                "iphone-image-no-place",
+                manifest = self.manifest.display().to_string()
             )
         })?;
         Ok((folder.join(image), folder.join(trust)))
@@ -212,15 +212,15 @@ impl DiskImage {
 }
 
 /// A manifest's contents.
-fn read_manifest(path: &Path) -> Result<plist::Dictionary, String> {
+fn read_manifest(path: &Path) -> Result<plist::Dictionary, Said> {
     plist::Value::from_file(path)
         .ok()
         .and_then(plist::Value::into_dictionary)
         .filter(|m| m.contains_key("BuildIdentities"))
         .ok_or_else(|| {
-            format!(
-                "{} isn't a developer disk image's manifest.",
-                path.display()
+            said!(
+                "iphone-image-bad-manifest",
+                manifest = path.display().to_string()
             )
         })
 }
@@ -277,7 +277,7 @@ fn named_files(manifest: &plist::Dictionary) -> Vec<String> {
 /// `Restore`), its Restore folder, a folder holding the iOS_DDI folder (as a zip of it unpacks,
 /// beside a Mac's `__MACOSX`), or a copy with its one image renamed (`DISK_IMAGE_FILES`). Xcode's
 /// own has every file its manifest names, or the one it lacks is said.
-pub fn disk_image_in(folder: &Path) -> Result<DiskImage, String> {
+pub fn disk_image_in(folder: &Path) -> Result<DiskImage, Said> {
     if DISK_IMAGE_FILES.iter().all(|f| folder.join(f).is_file()) {
         return Ok(DiskImage {
             manifest: folder.join(MANIFEST),
@@ -303,9 +303,9 @@ pub fn disk_image_in(folder: &Path) -> Result<DiskImage, String> {
         .map(|place| place.join(MANIFEST))
         .find(|m| m.is_file())
     else {
-        return Err(format!(
-            "{} has no developer disk image: choose the iOS_DDI folder copied from a Mac with Xcode (/Library/Developer/DeveloperDiskImages/iOS_DDI).",
-            folder.display()
+        return Err(said!(
+            "iphone-image-not-there",
+            folder = folder.display().to_string()
         ));
     };
     let identities = read_manifest(&manifest)?;
@@ -314,9 +314,10 @@ pub fn disk_image_in(folder: &Path) -> Result<DiskImage, String> {
         .into_iter()
         .find(|file| !restore.join(file).is_file());
     if let Some(file) = missing {
-        return Err(format!(
-            "{} has no {file}, which its manifest names: copy the whole iOS_DDI folder again.",
-            restore.display()
+        return Err(said!(
+            "iphone-image-incomplete",
+            folder = restore.display().to_string(),
+            file = file
         ));
     }
     Ok(DiskImage {
@@ -326,24 +327,24 @@ pub fn disk_image_in(folder: &Path) -> Result<DiskImage, String> {
 }
 
 /// Whether phone `udid`'s developer disk image is mounted (the screen and taps need it).
-pub fn mounted(udid: &str) -> Result<bool, String> {
+pub fn mounted(udid: &str) -> Result<bool, Said> {
     ask(udid, Ask::Mounted)
 }
 
 /// Mount the developer disk image in `folder` on phone `udid`, signed for it by Apple's server.
-pub fn mount(udid: &str, folder: &Path) -> Result<(), String> {
+pub fn mount(udid: &str, folder: &Path) -> Result<(), Said> {
     let image = disk_image_in(folder)?;
     ask(udid, |reply| Ask::Mount(image, reply))
 }
 
 /// Take phone `udid`'s developer disk image off (until it's mounted again, by Trek or Xcode):
 /// `pc_screen --unmount`, to try mounting it from the start.
-pub fn unmount(udid: &str) -> Result<(), String> {
+pub fn unmount(udid: &str) -> Result<(), Said> {
     ask(udid, Ask::Unmount)
 }
 
 /// Phone `udid`'s screen, as a PNG.
-pub fn screenshot(udid: &str) -> Result<Shot, String> {
+pub fn screenshot(udid: &str) -> Result<Shot, Said> {
     ask(udid, Ask::Shot)
 }
 
@@ -354,12 +355,12 @@ const ELEMENTS_WITHIN: Duration = Duration::from_secs(30);
 /// value, identifier, traits, state and frame (in points), in tree order (`ax::Screen::outline`
 /// writes them out). Read only, nothing on the screen changes. It takes a second or two: the
 /// phone answers once its screen has been still for a moment, and must be unlocked.
-pub fn elements(udid: &str) -> Result<ax::Screen, String> {
+pub fn elements(udid: &str) -> Result<ax::Screen, Said> {
     ask(udid, Ask::Elements)
 }
 
 /// A tap on phone `udid`'s screen at (`x`, `y`), as fractions of its width and height.
-pub fn tap(udid: &str, x: f32, y: f32) -> Result<(), String> {
+pub fn tap(udid: &str, x: f32, y: f32) -> Result<(), Said> {
     touch_now(udid, Gesture::Tap(x, y))
 }
 
@@ -367,19 +368,19 @@ pub fn tap(udid: &str, x: f32, y: f32) -> Result<(), String> {
 /// tunnel (needs the developer disk image mounted, which serves it). macOS only — the decode is
 /// VideoToolbox's. One at a time per phone; dropping the `Live` stops the stream.
 #[cfg(target_os = "macos")]
-pub fn live(udid: &str) -> Result<live::Live, String> {
+pub fn live(udid: &str) -> Result<live::Live, Said> {
     live_with(udid, live::LiveOptions::default())
 }
 
 /// [`live`], asked for another way: without the phone's sound, or with each decoded frame of it
 /// sent somewhere too (`live::LiveOptions`).
 #[cfg(target_os = "macos")]
-pub fn live_with(udid: &str, options: live::LiveOptions) -> Result<live::Live, String> {
+pub fn live_with(udid: &str, options: live::LiveOptions) -> Result<live::Live, Said> {
     ask(udid, |reply| Ask::Live(options, reply))
 }
 
 /// A touch on phone `udid`: a tap, a swipe, typing, or the Home Screen.
-pub fn touch_now(udid: &str, gesture: Gesture) -> Result<(), String> {
+pub fn touch_now(udid: &str, gesture: Gesture) -> Result<(), Said> {
     if let Gesture::Type(text) = &gesture {
         keys_for(text)?;
     }
@@ -388,7 +389,7 @@ pub fn touch_now(udid: &str, gesture: Gesture) -> Result<(), String> {
 
 /// Open the app on phone `udid` whose name (as on the Home Screen) is `name`, any case; its
 /// name as installed. One not there is said so, with what is, near it.
-pub fn open_app(udid: &str, name: &str) -> Result<String, String> {
+pub fn open_app(udid: &str, name: &str) -> Result<String, Said> {
     let name = name.to_string();
     ask(udid, |reply| Ask::Open(name, reply))
 }
@@ -412,7 +413,7 @@ pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
     Some((number(16), number(20)))
 }
 
-type Reply<T> = Sender<Result<T, String>>;
+type Reply<T> = Sender<Result<T, Said>>;
 
 /// What a phone's worker is asked.
 enum Ask {
@@ -434,7 +435,7 @@ enum Ask {
 static WORKERS: Mutex<Option<HashMap<String, Sender<Ask>>>> = Mutex::new(None);
 
 /// Ask phone `udid`'s worker (started the first time), and wait for its answer.
-fn ask<T>(udid: &str, make: impl FnOnce(Reply<T>) -> Ask) -> Result<T, String> {
+fn ask<T>(udid: &str, make: impl FnOnce(Reply<T>) -> Ask) -> Result<T, Said> {
     let (reply, answer) = channel();
     let worker = {
         let mut workers = WORKERS.lock().unwrap_or_else(|e| e.into_inner());
@@ -449,11 +450,11 @@ fn ask<T>(udid: &str, make: impl FnOnce(Reply<T>) -> Ask) -> Result<T, String> {
         if let Some(workers) = WORKERS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             workers.remove(udid);
         }
-        return Err("Trek's connection to the iPhone's screen stopped. Try again.".into());
+        return Err(said!("iphone-screen-stopped"));
     }
     answer
         .recv_timeout(ANSWER_WITHIN)
-        .map_err(|_| "The iPhone didn't answer in time.".to_string())?
+        .map_err(|_| said!("iphone-screen-late"))?
 }
 
 /// A worker for phone `udid`: a thread with a runtime of its own (its tunnel's TCP stack runs
@@ -553,7 +554,7 @@ async fn answer(udid: &str, session: &mut Option<Session>, ask: Ask) {
         Ask::Elements(reply) => {
             let read = async {
                 let s = open(udid, session).await?;
-                ax::read(&mut s.adapter, &s.rsd).await
+                ax::read(&mut s.adapter, &s.rsd).await.map_err(Said::from)
             };
             let read = tokio::time::timeout(ELEMENTS_WITHIN, read)
                 .await
@@ -616,11 +617,11 @@ fn installs_cryptexes(rsd: &RsdHandshake) -> bool {
         .is_some_and(|f| f.iter().any(|f| f == FEATURE_CRYPTEX_INSTALL))
 }
 
-async fn is_mounted(udid: &str, session: &mut Option<Session>) -> Result<bool, String> {
+async fn is_mounted(udid: &str, session: &mut Option<Session>) -> Result<bool, Said> {
     let provider = device::provider(Some(udid)).await?;
     let mut mounter = ImageMounter::connect(&provider)
         .await
-        .map_err(|e| format!("Couldn't reach the iPhone's image mounter: {e:?}"))?;
+        .map_err(|e| because(said!("iphone-mounter-unreachable"), e))?;
     if mounter
         .lookup_image("Personalized")
         .await
@@ -635,38 +636,38 @@ async fn is_mounted(udid: &str, session: &mut Option<Session>) -> Result<bool, S
     cryptexd::installed_ddi(&mut s.adapter, &mut s.rsd)
         .await
         .map(|installed| installed.is_some())
-        .map_err(|e| format!("Couldn't ask the iPhone for its developer disk image: {e:?}"))
+        .map_err(|e| because(said!("iphone-image-not-asked"), e))
 }
 
-async fn unmount_now(udid: &str, session: &mut Option<Session>) -> Result<(), String> {
+async fn unmount_now(udid: &str, session: &mut Option<Session>) -> Result<(), Said> {
     let s = open(udid, session).await?;
     if installs_cryptexes(&s.rsd) {
         let installed = cryptexd::installed_ddi(&mut s.adapter, &mut s.rsd)
             .await
-            .map_err(|e| format!("Couldn't ask the iPhone for its developer disk image: {e:?}"))?;
+            .map_err(|e| because(said!("iphone-image-not-asked"), e))?;
         if let Some(installed) = installed {
             let client: CryptexdClient<Box<dyn ReadWrite>> =
                 CryptexdClient::connect_rsd(&mut s.adapter, &mut s.rsd)
                     .await
-                    .map_err(|e| format!("Couldn't reach the iPhone's cryptexd: {e:?}"))?;
+                    .map_err(|e| because("Couldn't reach the iPhone's cryptexd".into(), e))?;
             return client
                 .uninstall(&installed.identifier, Some(&installed.version))
                 .await
-                .map_err(|e| format!("Couldn't take the developer disk image off: {e:?}"));
+                .map_err(|e| because("Couldn't take the developer disk image off".into(), e));
         }
     }
     let provider = device::provider(Some(udid)).await?;
     let mut mounter = ImageMounter::connect(&provider)
         .await
-        .map_err(|e| format!("Couldn't reach the iPhone's image mounter: {e:?}"))?;
+        .map_err(|e| because(said!("iphone-mounter-unreachable"), e))?;
     mounter
         .unmount_image("/System/Developer")
         .await
-        .map_err(|e| format!("Couldn't take the developer disk image off: {e:?}"))
+        .map_err(|e| because("Couldn't take the developer disk image off".into(), e))
 }
 
 /// The cryptex in a developer disk image (Xcode's has one for newer iOS), if it has one.
-async fn cryptex_in(disk_image: &DiskImage) -> Result<Option<Cryptex1Assets>, String> {
+async fn cryptex_in(disk_image: &DiskImage) -> Result<Option<Cryptex1Assets>, Said> {
     if disk_image.renamed
         || idevice::tss::select_cryptex_build_identity(&read_manifest(&disk_image.manifest)?)
             .is_err()
@@ -677,31 +678,31 @@ async fn cryptex_in(disk_image: &DiskImage) -> Result<Option<Cryptex1Assets>, St
     Cryptex1Assets::load(restore)
         .await
         .map(Some)
-        .map_err(|e| format!("Couldn't read the developer disk image's cryptex: {e:?}"))
+        .map_err(|e| because(said!("iphone-cryptex-unread"), e))
 }
 
 async fn mount_now(
     udid: &str,
     session: &mut Option<Session>,
     disk_image: &DiskImage,
-) -> Result<(), String> {
+) -> Result<(), Said> {
     let provider = device::provider(Some(udid)).await?;
     let mut lockdown = device::lockdown(&provider).await?;
     let ecid = lockdown
         .get_value(Some("UniqueChipID"), None)
         .await
-        .map_err(|e| format!("Couldn't read the iPhone's chip id: {e:?}"))?
+        .map_err(|e| because(said!("iphone-chip-unread"), e))?
         .as_unsigned_integer()
-        .ok_or("The iPhone's chip id isn't a number.")?;
+        .ok_or_else(|| said!("iphone-chip-not-number"))?;
     let mut mounter = ImageMounter::connect(&provider)
         .await
-        .map_err(|e| format!("Couldn't reach the iPhone's image mounter: {e:?}"))?;
+        .map_err(|e| because(said!("iphone-mounter-unreachable"), e))?;
     // Developer Mode off: its switch shown in Settings (as Xcode does), and where it is said.
     if let Ok(false) = mounter.query_developer_mode_status().await {
         if let Ok(mut amfi) = AmfiClient::connect(&provider).await {
             let _ = amfi.reveal_developer_mode_option_in_ui().await;
         }
-        return Err(pc::DEVELOPER_MODE_OFF.into());
+        return Err(said!("iphone-developer-mode-off"));
     }
     // Newer iOS: installed as a cryptex by cryptexd, over the tunnel, signed for this phone.
     if let Some(cryptex) = cryptex_in(disk_image).await? {
@@ -710,9 +711,7 @@ async fn mount_now(
             return cryptexd::install_ddi(&mut s.adapter, &mut s.rsd, &cryptex)
                 .await
                 .map(drop)
-                .map_err(|e| {
-                    format!("Couldn't install the developer disk image ({e:?}). It must be from an Xcode that knows this iPhone's iOS.")
-                });
+                .map_err(|e| said!("iphone-image-not-installed", e = format!("{e:?}")));
         }
     }
     // Otherwise the image mounter's: the image for this phone's kind of chip, as the manifest
@@ -720,42 +719,42 @@ async fn mount_now(
     let ids = mounter
         .query_personalization_identifiers(None)
         .await
-        .map_err(|e| format!("Couldn't read what the iPhone's image is signed for: {e:?}"))?;
+        .map_err(|e| because(said!("iphone-image-signing-unread"), e))?;
     let id = |key: &str| {
         ids.get(key)
             .and_then(plist::Value::as_unsigned_integer)
-            .ok_or_else(|| format!("The iPhone didn't say its {key}."))
+            .ok_or_else(|| said!("iphone-chip-key-unsaid", key = key))
     };
     let (image, trust) = disk_image.files_for(id("BoardId")?, id("ChipID")?)?;
-    let read = |path: &Path| std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()));
+    let read = |path: &Path| {
+        std::fs::read(path).map_err(|e| Said::from(format!("{}: {e}", path.display())))
+    };
     let (image, trust, manifest) = (read(&image)?, read(&trust)?, read(&disk_image.manifest)?);
     mounter
         .mount_personalized(&provider, image, trust, &manifest, None, ecid)
         .await
-        .map_err(|e| {
-            format!("Couldn't mount the developer disk image ({e:?}). It must be from an Xcode that knows this iPhone's iOS.")
-        })
+        .map_err(|e| said!("iphone-image-not-mounted", e = format!("{e:?}")))
 }
 
 /// The tunnel to phone `udid`, opened if it isn't.
-async fn open<'a>(udid: &str, session: &'a mut Option<Session>) -> Result<&'a mut Session, String> {
+async fn open<'a>(udid: &str, session: &'a mut Option<Session>) -> Result<&'a mut Session, Said> {
     if session.is_none() {
         let provider = device::provider(Some(udid)).await?;
-        let proxy = CoreDeviceProxy::connect(&provider).await.map_err(|e| {
-            format!("Couldn't open the iPhone's CoreDevice tunnel (iOS 17 or later): {e:?}")
-        })?;
+        let proxy = CoreDeviceProxy::connect(&provider)
+            .await
+            .map_err(|e| because(said!("iphone-tunnel-not-opened"), e))?;
         let rsd_port = proxy.tunnel_info().server_rsd_port;
         let mut adapter = proxy
             .create_software_tunnel()
-            .map_err(|e| format!("Couldn't start the tunnel: {e:?}"))?
+            .map_err(|e| because(said!("iphone-tunnel-not-started"), e))?
             .to_async_handle();
         let stream = adapter
             .connect(rsd_port)
             .await
-            .map_err(|e| format!("Couldn't reach the iPhone's services: {e:?}"))?;
+            .map_err(|e| because(said!("iphone-services-unreachable"), e))?;
         let rsd = RsdHandshake::new(stream)
             .await
-            .map_err(|e| format!("The iPhone's services didn't answer: {e:?}"))?;
+            .map_err(|e| because(said!("iphone-services-silent"), e))?;
         *session = Some(Session {
             adapter,
             rsd,
@@ -764,38 +763,40 @@ async fn open<'a>(udid: &str, session: &'a mut Option<Session>) -> Result<&'a mu
             media: None,
         });
     }
-    session.as_mut().ok_or_else(|| "No tunnel.".to_string())
+    session.as_mut().ok_or_else(|| "No tunnel.".into())
 }
 
 /// What the phone's services are missing, in words: its developer disk image not mounted, or an
-/// iOS without them.
-fn service_missing(what: &str, e: impl std::fmt::Debug) -> String {
-    format!(
-        "The iPhone didn't offer its {what} ({e:?}). Its developer disk image may not be mounted, or its iOS may not have it."
+/// iOS without them. `service` is one of the message's.
+fn service_missing(service: &str, e: impl std::fmt::Debug) -> Said {
+    said!(
+        "iphone-service-missing",
+        service = service,
+        e = format!("{e:?}")
     )
 }
 
-async fn shoot(udid: &str, session: &mut Option<Session>) -> Result<Shot, String> {
+async fn shoot(udid: &str, session: &mut Option<Session>) -> Result<Shot, Said> {
     let s = open(udid, session).await?;
     if s.capture.is_none() {
         s.capture = Some(
             ScreenCaptureServiceClient::connect_rsd(&mut s.adapter, &mut s.rsd)
                 .await
-                .map_err(|e| service_missing("screenshot service", e))?,
+                .map_err(|e| service_missing("screenshot", e))?,
         );
     }
     let capture = s.capture.as_mut().ok_or("No screenshot service.")?;
     let png = capture
         .take_screenshot(None, ImageFormat::Png)
         .await
-        .map_err(|e| format!("The screenshot didn't come: {e:?}"))?;
-    let (width, height) = png_size(&png).ok_or("The screenshot isn't a PNG.")?;
+        .map_err(|e| because(said!("iphone-screenshot-missing"), e))?;
+    let (width, height) = png_size(&png).ok_or_else(|| said!("iphone-screenshot-not-png"))?;
     Ok(Shot { png, width, height })
 }
 
 /// A touch, sent while the display service's media stream runs: the phone takes synthetic input
 /// (touches, keys, buttons) only then. A live stream already runs it — touches ride that one.
-async fn touch(udid: &str, session: &mut Option<Session>, gesture: &Gesture) -> Result<(), String> {
+async fn touch(udid: &str, session: &mut Option<Session>, gesture: &Gesture) -> Result<(), Said> {
     let s = open(udid, session).await?;
     let ours = if s.media_held() {
         None
@@ -826,13 +827,13 @@ struct Held {
 }
 
 /// The gesture's events: touches on the touchscreen's surface, keys and buttons as Indigo events.
-async fn send_touch(s: &mut Session, gesture: &Gesture) -> (Result<(), String>, Held) {
+async fn send_touch(s: &mut Session, gesture: &Gesture) -> (Result<(), Said>, Held) {
     match gesture {
         Gesture::Tap(..) | Gesture::Swipe { .. } => {
             let mut hid =
                 match UniversalHidServiceClient::connect_rsd(&mut s.adapter, &mut s.rsd).await {
                     Ok(hid) => hid,
-                    Err(e) => return (Err(service_missing("touch service", e)), Held::default()),
+                    Err(e) => return (Err(service_missing("touch", e)), Held::default()),
                 };
             let done = match *gesture {
                 Gesture::Tap(x, y) => hid.tap(touch_point(x), touch_point(y)).await,
@@ -851,7 +852,7 @@ async fn send_touch(s: &mut Session, gesture: &Gesture) -> (Result<(), String>, 
                 }
                 _ => Ok(()),
             }
-            .map_err(|e| format!("The touch didn't go: {e:?}"));
+            .map_err(|e| because(said!("iphone-touch-failed"), e));
             (
                 done,
                 Held {
@@ -865,7 +866,7 @@ async fn send_touch(s: &mut Session, gesture: &Gesture) -> (Result<(), String>, 
                 match IndigoHidClient::connect_rsd(&mut s.adapter, &mut s.rsd).await {
                     Ok(keys) => keys,
                     Err(e) => {
-                        return (Err(service_missing("keyboard service", e)), Held::default());
+                        return (Err(service_missing("keyboard", e)), Held::default());
                     }
                 };
             let done = match gesture {
@@ -887,11 +888,8 @@ async fn send_touch(s: &mut Session, gesture: &Gesture) -> (Result<(), String>, 
 /// The gap between a key's press and its release, and between keys.
 const KEY_GAP: Duration = Duration::from_millis(15);
 
-async fn type_keys(
-    keys: &mut IndigoHidClient<Box<dyn ReadWrite>>,
-    text: &str,
-) -> Result<(), String> {
-    let failed = |e: idevice::IdeviceError| format!("The typing didn't go: {e:?}");
+async fn type_keys(keys: &mut IndigoHidClient<Box<dyn ReadWrite>>, text: &str) -> Result<(), Said> {
+    let failed = |e: idevice::IdeviceError| because(said!("iphone-typing-failed"), e);
     for (usage, shift) in keys_for(text)? {
         let usage = u64::from(usage);
         if shift {
@@ -921,8 +919,8 @@ async fn press_key(
     keys: &mut IndigoHidClient<Box<dyn ReadWrite>>,
     held: &[u8],
     key: u8,
-) -> Result<(), String> {
-    let failed = |e: idevice::IdeviceError| format!("The key didn't go: {e:?}");
+) -> Result<(), Said> {
+    let failed = |e: idevice::IdeviceError| because("The key didn't go".into(), e);
     for m in held {
         keys.send_keyboard(u64::from(*m), ButtonState::Down)
             .await
@@ -943,8 +941,8 @@ async fn press_key(
     Ok(())
 }
 
-async fn press_home(keys: &mut IndigoHidClient<Box<dyn ReadWrite>>) -> Result<(), String> {
-    let failed = |e: idevice::IdeviceError| format!("Home didn't go: {e:?}");
+async fn press_home(keys: &mut IndigoHidClient<Box<dyn ReadWrite>>) -> Result<(), Said> {
+    let failed = |e: idevice::IdeviceError| because(said!("iphone-home-failed"), e);
     let (page, usage) = HOME_BUTTON;
     keys.send_button(page, usage, ButtonState::Down)
         .await
@@ -991,13 +989,13 @@ const STREAM_APP_LIST: &str = "com.apple.coredevice.feature.streamapplist";
 const APPS_WITHIN: Duration = Duration::from_secs(30);
 
 /// The apps on phone `udid`'s Home Screen, Apple's included: (name, bundle id), by name.
-pub fn home_screen_apps(udid: &str) -> Result<Vec<(String, String)>, String> {
+pub fn home_screen_apps(udid: &str) -> Result<Vec<(String, String)>, Said> {
     ask(udid, Ask::Apps)
 }
 
 /// The apps on the Home Screen, as the app service lists them: streamed where it says it can
 /// (newer iOS, which leaves the older call unanswered), else in one answer.
-async fn list_apps_now(s: &mut Session) -> Result<Vec<(String, String)>, String> {
+async fn list_apps_now(s: &mut Session) -> Result<Vec<(String, String)>, Said> {
     use futures::StreamExt as _;
     let streams = s
         .rsd
@@ -1008,7 +1006,7 @@ async fn list_apps_now(s: &mut Session) -> Result<Vec<(String, String)>, String>
     let mut apps: AppServiceClient<Box<dyn ReadWrite>> =
         AppServiceClient::connect_rsd(&mut s.adapter, &mut s.rsd)
             .await
-            .map_err(|e| service_missing("app service", e))?;
+            .map_err(|e| service_missing("app", e))?;
     let listed = async {
         if streams {
             let mut found = Vec::new();
@@ -1023,8 +1021,8 @@ async fn list_apps_now(s: &mut Session) -> Result<Vec<(String, String)>, String>
     };
     let list = tokio::time::timeout(APPS_WITHIN, listed)
         .await
-        .map_err(|_| "The iPhone didn't list its apps in time.".to_string())?
-        .map_err(|e| format!("Couldn't list the iPhone's apps: {e:?}"))?;
+        .map_err(|_| Said::from("The iPhone didn't list its apps in time."))?
+        .map_err(|e| because("Couldn't list the iPhone's apps".into(), e))?;
     let mut named: Vec<(String, String)> = list
         .into_iter()
         .map(|a| (a.name, a.bundle_identifier))
@@ -1035,7 +1033,7 @@ async fn list_apps_now(s: &mut Session) -> Result<Vec<(String, String)>, String>
 
 /// Open the app named `name`, over the cable: CoreDevice's app service lists the apps on the
 /// Home Screen (Apple's included) and launches the one asked for. Its name as installed.
-async fn launch(udid: &str, session: &mut Option<Session>, name: &str) -> Result<String, String> {
+async fn launch(udid: &str, session: &mut Option<Session>, name: &str) -> Result<String, Said> {
     let s = open(udid, session).await?;
     let list = list_apps_now(s).await?;
     let named: Vec<(&str, &str)> = list.iter().map(|(n, b)| (n.as_str(), b.as_str())).collect();
@@ -1044,14 +1042,14 @@ async fn launch(udid: &str, session: &mut Option<Session>, name: &str) -> Result
     let mut apps: AppServiceClient<Box<dyn ReadWrite>> =
         AppServiceClient::connect_rsd(&mut s.adapter, &mut s.rsd)
             .await
-            .map_err(|e| service_missing("app service", e))?;
+            .map_err(|e| service_missing("app", e))?;
     tokio::time::timeout(
         APPS_WITHIN,
         apps.launch_application(bundle, &[], false, false, None, None, None),
     )
     .await
-    .map_err(|_| format!("The iPhone didn't open {found} in time."))?
-    .map_err(|e| format!("Couldn't open {found}: {e:?}"))?;
+    .map_err(|_| Said::from(format!("The iPhone didn't open {found} in time.")))?
+    .map_err(|e| because(format!("Couldn't open {found}").into(), e))?;
     Ok(found.to_string())
 }
 
@@ -1115,18 +1113,18 @@ fn parse_audio_config(response: &plist::Value) -> Option<AudioConfig> {
 async fn start_media_stream(
     adapter: &mut AdapterHandle,
     rsd: &mut RsdHandshake,
-) -> Result<StartedMedia, String> {
+) -> Result<StartedMedia, Said> {
     let mut client = DisplayServiceClient::connect_rsd(adapter, rsd)
         .await
-        .map_err(|e| service_missing("display service", e))?;
+        .map_err(|e| service_missing("display", e))?;
     let audio = adapter
         .bind_udp(0)
         .await
-        .map_err(|e| format!("A UDP port for the stream: {e:?}"))?;
+        .map_err(|e| because(said!("iphone-stream-port"), e))?;
     let video = adapter
         .bind_udp(0)
         .await
-        .map_err(|e| format!("A UDP port for the stream: {e:?}"))?;
+        .map_err(|e| because(said!("iphone-stream-port"), e))?;
     let (here, phone) = (adapter.host_ip().to_string(), adapter.peer_ip().to_string());
     let call_info = CallInfoBlob {
         call_id: 0,
@@ -1140,7 +1138,7 @@ async fn start_media_stream(
     let session = uuid::Uuid::new_v4();
     let call = uuid::Uuid::new_v4().to_string().to_uppercase();
     let offer = build_screen_audio_offer(&call, &call_info)
-        .map_err(|e| format!("The stream's audio offer: {e:?}"))?;
+        .map_err(|e| because(said!("iphone-stream-audio-offer"), e))?;
     let params = build_start_audio_parameters(
         &here,
         audio.local_port(),
@@ -1153,7 +1151,7 @@ async fn start_media_stream(
     let audio_response = client
         .start_media_stream(params)
         .await
-        .map_err(|e| format!("The stream's audio: {e:?}"))?;
+        .map_err(|e| because(said!("iphone-stream-audio"), e))?;
     #[cfg(target_os = "macos")]
     let audio_config = parse_audio_config(&audio_response);
     #[cfg(not(target_os = "macos"))]
@@ -1161,7 +1159,7 @@ async fn start_media_stream(
     let call = uuid::Uuid::new_v4().to_string().to_uppercase();
     let ssrc = uuid::Uuid::new_v4().as_u128() as u32;
     let offer = build_screen_video_offer(&call, &call_info, ssrc)
-        .map_err(|e| format!("The stream's video offer: {e:?}"))?;
+        .map_err(|e| because(said!("iphone-stream-video-offer"), e))?;
     let params = build_start_video_parameters(
         &here,
         video.local_port(),
@@ -1176,7 +1174,7 @@ async fn start_media_stream(
         // Audio has already started. End that partial media session before returning so a retry
         // does not inherit the phone's previous display-service authority.
         let _ = tokio::time::timeout(Duration::from_secs(2), client.stop_media_stream()).await;
-        return Err(format!("The stream's video: {error:?}"));
+        return Err(because(said!("iphone-stream-video"), error));
     }
     Ok(StartedMedia {
         client,

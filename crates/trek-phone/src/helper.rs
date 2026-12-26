@@ -13,6 +13,7 @@ use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use trek_i18n::{Said, said};
 
 use crate::hid::{self, Step};
 use crate::mirror::Look;
@@ -240,7 +241,7 @@ impl Link {
     pub fn start(
         helper: &Path,
         max_width: u32,
-    ) -> Result<(Arc<Link>, async_channel::Receiver<Event>), String> {
+    ) -> Result<(Arc<Link>, async_channel::Receiver<Event>), Said> {
         let map: String = hid::report_map()
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -251,7 +252,7 @@ impl Link {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("Couldn't start the iPhone helper: {e}"))?;
+            .map_err(|e| said!("iphone-helper-not-started", e = e.to_string()))?;
         let stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let (tx, rx) = async_channel::unbounded::<Event>();
@@ -411,7 +412,7 @@ impl Drop for Link {
 
 /// The helper: bundled next to `exe_dir`'s executable, else built into `bin_dir` once (needs the
 /// Command Line Tools' Swift compiler; ~30 s). Blocking: call off the UI thread.
-pub fn ensure(exe_dir: Option<&Path>, bin_dir: &Path) -> Result<PathBuf, String> {
+pub fn ensure(exe_dir: Option<&Path>, bin_dir: &Path) -> Result<PathBuf, Said> {
     if let Some(bundled) = exe_dir.map(|d| d.join(BUNDLED)).filter(|p| p.exists()) {
         return Ok(bundled);
     }
@@ -452,7 +453,7 @@ fn swift_target() -> String {
 }
 
 /// Compile the helper to `out` (also what bundling does).
-pub fn build(out: &Path) -> Result<(), String> {
+pub fn build(out: &Path) -> Result<(), Said> {
     let tmp = std::env::temp_dir().join(format!("trek-phone-build-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
@@ -475,7 +476,7 @@ pub fn build(out: &Path) -> Result<(), String> {
         .arg("-o")
         .arg(out)
         .output()
-        .map_err(|e| format!("Couldn't run the Swift compiler: {e}"))?;
+        .map_err(|e| said!("iphone-helper-no-compiler", e = e.to_string()))?;
     let _ = std::fs::remove_dir_all(&tmp);
     if result.status.success() {
         return Ok(());
@@ -484,10 +485,9 @@ pub fn build(out: &Path) -> Result<(), String> {
     let line = err
         .lines()
         .find(|l| l.contains("error:"))
-        .unwrap_or("swiftc failed (install the Command Line Tools: xcode-select --install)")
-        .trim()
-        .to_string();
-    Err(format!("Couldn't build the iPhone helper: {line}"))
+        .map(|l| Said::from(l.trim()))
+        .unwrap_or_else(|| said!("iphone-helper-no-tools"));
+    Err(said!("iphone-helper-not-built", e = line))
 }
 
 #[cfg(test)]

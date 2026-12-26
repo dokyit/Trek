@@ -2920,33 +2920,20 @@ impl SettingsView {
         ));
         #[cfg(any(target_os = "macos", windows))]
         {
-            // On Windows the words are the PC's (`trek_phone::pc`): the same tools, reached through
-            // CoreDevice's services and Apple Mobile Device Service, not Bluetooth or Trek Driver.
-            let pc = crate::words::is_windows();
+            // On Windows the words are the PC's: the same tools, reached through CoreDevice's
+            // services and Apple Mobile Device Service, not Bluetooth or Trek Driver.
             out.push(Self::heading("iPhone", cx));
             out.push(ui::group(
                 vec![
                     Self::row(
-                        "iPhone tools",
-                        if pc {
-                            trek_phone::pc::SETTINGS_TOOLS
-                        } else {
-                            "Agents use your real iPhone on the cable: its screen over USB, taps and typing as a Bluetooth keyboard and mouse you pair once, and apps and files over the cable. No Xcode, no Developer Mode. One agent at a time; installing and changing files follow the thread's access level. Applies to new sessions."
-                        },
+                        t!("settings-iphone-tools"),
+                        t!("settings-iphone-tools-note"),
                         self.switch("phone-tools", s.tools.phone, |s, v| s.tools.phone = v),
                         cx,
                     ),
                     Self::row(
-                        if pc {
-                            trek_phone::pc::SETTINGS_FOLLOW_LABEL
-                        } else {
-                            "Show the iPhone live"
-                        },
-                        if pc {
-                            trek_phone::pc::SETTINGS_FOLLOW
-                        } else {
-                            "When the agent of the thread you're on starts using the iPhone, the iPhone tool opens beside the chat with its screen live and a Stop button to take the phone back."
-                        },
+                        t!("settings-iphone-follow"),
+                        t!("settings-iphone-follow-note"),
                         self.switch("phone-follow", s.tools.phone_follow, |s, v| {
                             s.tools.phone_follow = v
                         }),

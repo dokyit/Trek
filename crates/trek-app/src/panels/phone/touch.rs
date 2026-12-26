@@ -439,7 +439,7 @@ impl PhonePanel {
             cx,
             move || {
                 let screen = d.ensure(&install, &udid, driver::START_LIMIT)?;
-                driver::run(&*d, &input.driver(screen, &|f| d.takes(f)))
+                driver::run(&*d, &input.driver(screen, &|f| d.takes(f))).map_err(Said::from)
             },
             move |this, result, window, cx| {
                 this.touch.sending = false;
@@ -448,7 +448,7 @@ impl PhonePanel {
                 {
                     // The rest would only fail the same way (the driver didn't start, say).
                     this.touch.queue.clear();
-                    this.notice = Some(e.into());
+                    this.notice = Some(e.shown().into_owned().into());
                 }
                 this.pump(window, cx);
                 cx.notify();
