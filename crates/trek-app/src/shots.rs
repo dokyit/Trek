@@ -7286,22 +7286,22 @@ fn import_demo(ws: &Entity<Workspace>, cx: &mut App) -> anyhow::Result<()> {
     let kyoto = worktree(
         &acme,
         "conductor/workspaces/acme-web/kyoto",
-        "tobias/refresh-tokens",
+        "jordan/refresh-tokens",
     )?;
     let osaka = worktree(
         &acme,
         "conductor/workspaces/acme-web/osaka",
-        "tobias/nav-tidy",
+        "jordan/nav-tidy",
     )?;
     worktree(
         &acme,
         "conductor/workspaces/acme-web/nara",
-        "tobias/onboarding-copy",
+        "jordan/onboarding-copy",
     )?;
     let lima = worktree(
         &api,
         "conductor/workspaces/billing-api/lima",
-        "tobias/invoice-export",
+        "jordan/invoice-export",
     )?;
     session(
         "9a1f6f3e-0b6f-4a9e-8d11-1a2b3c4d5e01",
@@ -7332,10 +7332,10 @@ fn import_demo(ws: &Entity<Workspace>, cx: &mut App) -> anyhow::Result<()> {
          CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
          INSERT INTO repos VALUES ('a', 'acme-web', 'main', '{}', 3), ('b', 'billing-api', 'main', '{}', 3);
          INSERT INTO workspaces VALUES
-           ('a', 'kyoto', 'tobias/refresh-tokens', 'ready', 'Refresh login tokens', NULL, 'main', NULL),
-           ('a', 'nara', 'tobias/onboarding-copy', 'ready', NULL, 'Rewrite the onboarding copy', 'main', NULL),
-           ('a', 'kobe', 'tobias/old-thing', 'archived', NULL, NULL, 'main', NULL),
-           ('b', 'tokyo', 'tobias/cloud', 'ready', NULL, NULL, 'main', 'https://cloud.example');
+           ('a', 'kyoto', 'jordan/refresh-tokens', 'ready', 'Refresh login tokens', NULL, 'main', NULL),
+           ('a', 'nara', 'jordan/onboarding-copy', 'ready', NULL, 'Rewrite the onboarding copy', 'main', NULL),
+           ('a', 'kobe', 'jordan/old-thing', 'archived', NULL, NULL, 'main', NULL),
+           ('b', 'tokyo', 'jordan/cloud', 'ready', NULL, NULL, 'main', 'https://cloud.example');
          INSERT INTO sessions VALUES ('cursor', 'c1', 0);",
         acme.display(),
         api.display(),

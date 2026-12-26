@@ -80,7 +80,7 @@ impl Scrubber {
     }
 
     /// Also take out these names, which are the user's: their paired phones' and computers'
-    /// (`Toby's iPhone`, and `Toby` in it). A name only a model's (`iPhone`, `MacBook Air`), or
+    /// (`Alex's iPhone`, and `Alex` in it). A name only a model's (`iPhone`, `MacBook Air`), or
     /// shorter than three letters, stays: it names no one, and is in too many lines.
     pub fn with_names(mut self, names: impl IntoIterator<Item = String>) -> Scrubber {
         for name in names {
@@ -99,7 +99,7 @@ impl Scrubber {
                 }
             }
         }
-        // Longest first, so `Toby's iPhone` goes whole before `Toby` is looked for.
+        // Longest first, so `Alex's iPhone` goes whole before `Alex` is looked for.
         self.names
             .sort_by_key(|(n, _)| std::cmp::Reverse(n.chars().count()));
         self
@@ -1122,14 +1122,14 @@ mod tests {
     #[test]
     fn the_users_names_go_but_a_models_stays() {
         let s = Scrubber::new(
-            Some("/Users/tobias".into()),
+            Some("/Users/jordan".into()),
             vec![],
             &[],
             vec![],
             str::to_owned,
         )
         .with_names([
-            "Toby\u{2019}s iPhone".to_string(),
+            "Alex\u{2019}s iPhone".to_string(),
             "T-Book".to_string(),
             "iPhone".to_string(),
             "MacBook Air".to_string(),
@@ -1138,9 +1138,9 @@ mod tests {
         ]);
         assert_eq!(
             s.scrub(
-                "paired Toby\u{2019}s iPhone; Toby's MacBook Air is T-book, tobias and Tobiasson"
+                "paired Alex\u{2019}s iPhone; Alex's MacBook Air is T-book, jordan and Jordansen"
             ),
-            "paired [name]; [name]'s MacBook Air is [name], [user] and Tobiasson"
+            "paired [name]; [name]'s MacBook Air is [name], [user] and Jordansen"
         );
         assert_eq!(
             s.scrub("an iPhone, a MacBook Air and Al at 192.168.1.5"),
@@ -1152,7 +1152,7 @@ mod tests {
             assert_eq!(s.scrub("runner me admin"), "runner me admin");
         }
         let s = Scrubber::new(
-            Some("C:\\Users\\Tobias".into()),
+            Some("C:\\Users\\Jordan".into()),
             vec![],
             &[],
             vec![],

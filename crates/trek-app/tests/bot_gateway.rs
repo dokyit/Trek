@@ -15,7 +15,7 @@ use trek_core::bots::{self, Author, Control, Platform, Status, fake};
 use trek_core::store::Item;
 
 /// The person who pairs: their Telegram id, which is also their private chat's.
-const TOBY: i64 = 4242;
+const ALEX: i64 = 4242;
 
 struct Setup {
     tg: fake::Telegram,
@@ -26,7 +26,7 @@ struct Setup {
 }
 
 fn chat() -> String {
-    TOBY.to_string()
+    ALEX.to_string()
 }
 
 /// A Trek bot, and a Telegram bot connected after it (so the Trek bot answers).
@@ -65,12 +65,12 @@ fn setup(trek: &Trek, cx: &mut TestAppContext) -> Setup {
     Setup { tg, helper, quill }
 }
 
-/// Toby opens the pairing link and presses Start.
+/// Alex opens the pairing link and presses Start.
 async fn pair(trek: &Trek, cx: &mut TestAppContext, s: &Setup) {
     let code = trek.update(cx, |ws, _| ws.bot_pair_code(&s.helper));
-    s.tg.says(TOBY, "Toby", &format!("/start {}", code.code));
+    s.tg.says(ALEX, "Alex", &format!("/start {}", code.code));
     let helper = s.helper.clone();
-    trek.wait(cx, "Toby to be paired", move |ws| {
+    trek.wait(cx, "Alex to be paired", move |ws| {
         ws.bot(&helper)
             .and_then(|b| b.link.as_ref())
             .is_some_and(|l| l.paired(&chat()))
@@ -78,7 +78,7 @@ async fn pair(trek: &Trek, cx: &mut TestAppContext, s: &Setup) {
     .await;
 }
 
-/// Wait until the bot has said something containing `text` in Toby's chat.
+/// Wait until the bot has said something containing `text` in Alex's chat.
 async fn said(trek: &Trek, cx: &mut TestAppContext, s: &Setup, text: &str) {
     let tg = s.tg.clone();
     let want = text.to_string();
@@ -88,7 +88,7 @@ async fn said(trek: &Trek, cx: &mut TestAppContext, s: &Setup, text: &str) {
     .await;
 }
 
-/// The thread behind Toby's chat.
+/// The thread behind Alex's chat.
 fn thread(trek: &Trek, cx: &TestAppContext, s: &Setup) -> Option<String> {
     trek.read(cx, |ws, _| {
         ws.bot(&s.helper)
@@ -139,8 +139,8 @@ fn a_stranger_reaches_no_agent_and_a_code_pairs_one_person_once() {
             )
         });
         assert_eq!(people.len(), 1);
-        assert_eq!(people[0].name, "Toby");
-        assert!(activity.iter().any(|a| a.text.contains("Paired with Toby")));
+        assert_eq!(people[0].name, "Alex");
+        assert!(activity.iter().any(|a| a.text.contains("Paired with Alex")));
         // Its commands show in Telegram's menu.
         let tg = s.tg.clone();
         trek.wait_until(cx, "the commands to be set", move |_, _| {
@@ -150,7 +150,7 @@ fn a_stranger_reaches_no_agent_and_a_code_pairs_one_person_once() {
 
         // The code worked once: the same one pairs nobody else.
         let used = people[0].clone();
-        // Trek's copy of the chat says what Toby did, not the code.
+        // Trek's copy of the chat says what Alex did, not the code.
         let old = trek.read(cx, |ws, _| ws.bots.log(&s.helper).unwrap().messages.clone());
         assert!(old.iter().any(|m| m.text == "Opened the pairing link"));
         assert!(old.iter().all(|m| !m.text.contains(&code)));
@@ -165,12 +165,12 @@ fn a_stranger_reaches_no_agent_and_a_code_pairs_one_person_once() {
         });
         assert_eq!(people, vec![used]);
 
-        // Unpaired on the computer: Toby is a stranger again.
+        // Unpaired on the computer: Alex is a stranger again.
         trek.update(cx, |ws, cx| ws.bot_unpair(&s.helper, &chat(), cx));
         let before = trek.read(cx, |ws, _| ws.threads.len());
-        s.tg.says(TOBY, "Toby", "mock:say still there?");
+        s.tg.says(ALEX, "Alex", "mock:say still there?");
         let tg = s.tg.clone();
-        trek.wait_until(cx, "the private notice for Toby", move |_, _| {
+        trek.wait_until(cx, "the private notice for Alex", move |_, _| {
             tg.showing(&chat())
                 .iter()
                 .any(|o| o.text.contains("private"))
@@ -187,7 +187,7 @@ fn a_message_starts_a_thread_and_the_answer_comes_back_to_the_chat() {
         let s = setup(&trek, cx);
         pair(&trek, cx, &s).await;
 
-        s.tg.says(TOBY, "Toby", "mock:say It was the **signing** step.");
+        s.tg.says(ALEX, "Alex", "mock:say It was the **signing** step.");
         said(&trek, cx, &s, "signing").await;
         // The bot showed as writing before it answered, and the answer went as Telegram's HTML.
         assert!(s.tg.typing() >= 1);
@@ -204,7 +204,7 @@ fn a_message_starts_a_thread_and_the_answer_comes_back_to_the_chat() {
             })
             .unwrap();
         assert!(opening.starts_with("You are Quill"), "{opening}");
-        assert!(opening.contains("Toby is writing to you from Telegram"));
+        assert!(opening.contains("Alex is writing to you from Telegram"));
         // It's one of Quill's threads, and nothing in the chat waits on the user.
         let (quills, status, waiting) = trek.read(cx, |ws, _| {
             let helper = ws.bot(&s.helper).unwrap();
@@ -227,25 +227,25 @@ fn a_message_starts_a_thread_and_the_answer_comes_back_to_the_chat() {
         );
         assert!(
             log.iter()
-                .any(|m| matches!(&m.author, Author::Person(n) if n == "Toby"))
+                .any(|m| matches!(&m.author, Author::Person(n) if n == "Alex"))
         );
 
         // The next message goes on in the same thread.
-        s.tg.says(TOBY, "Toby", "mock:say Thursday.");
+        s.tg.says(ALEX, "Alex", "mock:say Thursday.");
         said(&trek, cx, &s, "Thursday.").await;
         assert_eq!(thread(&trek, cx, &s).as_deref(), Some(first.as_str()));
 
         // /status says nothing runs; /new starts over.
-        s.tg.says(TOBY, "Toby", "/status");
+        s.tg.says(ALEX, "Alex", "/status");
         said(&trek, cx, &s, "Nothing is running").await;
-        s.tg.says(TOBY, "Toby", "/new");
+        s.tg.says(ALEX, "Alex", "/new");
         said(&trek, cx, &s, "new thread").await;
-        s.tg.says(TOBY, "Toby", "mock:say Fresh.");
+        s.tg.says(ALEX, "Alex", "mock:say Fresh.");
         said(&trek, cx, &s, "Fresh.").await;
         let second = thread(&trek, cx, &s).expect("the new thread");
         assert_ne!(second, first);
 
-        // What's typed to Quill in Trek isn't answered on Toby's phone: it gets its own thread.
+        // What's typed to Quill in Trek isn't answered on Alex's phone: it gets its own thread.
         trek.update(cx, |ws, cx| {
             ws.bot_send(&s.quill, None, "mock:say Local.".into(), vec![], cx)
         });
@@ -318,7 +318,7 @@ fn a_bots_secret_is_asked_about_in_a_chat_apps_thread_whatever_the_owner_granted
             .await;
         };
 
-        s.tg.says(TOBY, "Toby", "mock:say Hello.");
+        s.tg.says(ALEX, "Alex", "mock:say Hello.");
         said(&trek, cx, &s, "Hello.").await;
         let chats = thread(&trek, cx, &s).unwrap();
         done(cx, &chats).await;
@@ -332,7 +332,7 @@ fn a_bots_secret_is_asked_about_in_a_chat_apps_thread_whatever_the_owner_granted
         done(cx, &chats).await;
         assert!(asks(cx, &chats).await.is_some(), "the owner's turn there");
         // Nor does the chat moving on to another thread, or its bot being removed.
-        s.tg.says(TOBY, "Toby", "/new");
+        s.tg.says(ALEX, "Alex", "/new");
         said(&trek, cx, &s, "new thread").await;
         assert!(asks(cx, &chats).await.is_some(), "a chat's old thread");
         trek.update(cx, |ws, cx| ws.bot_remove(&s.helper, cx));
@@ -360,7 +360,7 @@ fn an_approval_is_answered_from_the_chat_or_in_trek_whichever_comes_first() {
         pair(&trek, cx, &s).await;
 
         // Asked to do something that needs an OK: the chat gets it, with buttons.
-        s.tg.says(TOBY, "Toby", "mock:permission");
+        s.tg.says(ALEX, "Alex", "mock:permission");
         let helper = s.helper.clone();
         let needs = move |ws: &trek_app::workspace::Workspace| {
             ws.bot(&helper)
@@ -385,7 +385,7 @@ fn an_approval_is_answered_from_the_chat_or_in_trek_whichever_comes_first() {
         assert_eq!(status, Status::NeedsYou);
 
         // Allowed from the phone: the thread goes on, and the message says so without buttons.
-        s.tg.presses(TOBY, "Toby", "Allow")
+        s.tg.presses(ALEX, "Alex", "Allow")
             .expect("an Allow button");
         let tg = s.tg.clone();
         let id = asked.id.clone();
@@ -408,7 +408,7 @@ fn an_approval_is_answered_from_the_chat_or_in_trek_whichever_comes_first() {
         .await;
 
         // The next one is answered in Trek first: the chat says so, and its buttons go.
-        s.tg.says(TOBY, "Toby", "mock:permission");
+        s.tg.says(ALEX, "Alex", "mock:permission");
         trek.wait(cx, "the bot to ask again", needs.clone()).await;
         trek.update(cx, |ws, cx| ws.gateway_watch(cx));
         let tg = s.tg.clone();
@@ -440,7 +440,7 @@ fn an_approval_is_answered_from_the_chat_or_in_trek_whichever_comes_first() {
         )
         .await;
         // A late press on it changes nothing, and says why.
-        s.tg.press(TOBY, "Toby", &chat(), &second.id, &second.buttons[0][0].1);
+        s.tg.press(ALEX, "Alex", &chat(), &second.id, &second.buttons[0][0].1);
         let tg = s.tg.clone();
         trek.wait_until(cx, "the late press to be answered", move |_, _| {
             tg.popups()
@@ -456,7 +456,7 @@ fn an_approval_is_answered_from_the_chat_or_in_trek_whichever_comes_first() {
         .await;
 
         // A typed yes answers as the button does.
-        s.tg.says(TOBY, "Toby", "mock:permission");
+        s.tg.says(ALEX, "Alex", "mock:permission");
         trek.wait(cx, "the bot to ask a third time", needs.clone())
             .await;
         trek.update(cx, |ws, cx| ws.gateway_watch(cx));
@@ -467,7 +467,7 @@ fn an_approval_is_answered_from_the_chat_or_in_trek_whichever_comes_first() {
         })
         .await;
         let third = s.tg.last().unwrap();
-        s.tg.says(TOBY, "Toby", "yes");
+        s.tg.says(ALEX, "Alex", "yes");
         let tg = s.tg.clone();
         let id = third.id.clone();
         trek.wait_until(cx, "the typed yes to allow it", move |_, _| {
@@ -484,13 +484,13 @@ fn an_approval_is_answered_from_the_chat_or_in_trek_whichever_comes_first() {
 
         // With approvals in the chat off, the chat only says one waits in Trek.
         trek.update(cx, |ws, cx| ws.bot_set_approve(&s.helper, false, cx));
-        s.tg.says(TOBY, "Toby", "mock:permission");
+        s.tg.says(ALEX, "Alex", "mock:permission");
         trek.wait(cx, "the bot to ask a fourth time", needs).await;
         trek.update(cx, |ws, cx| ws.gateway_watch(cx));
         said(&trek, cx, &s, "needs your OK in Trek").await;
         assert!(s.tg.last().unwrap().buttons.is_empty());
         // Nor does /status say more than what kind of thing it asks.
-        s.tg.says(TOBY, "Toby", "/status");
+        s.tg.says(ALEX, "Alex", "/status");
         said(&trek, cx, &s, "is waiting for your OK: Run command").await;
         assert!(!s.tg.last().unwrap().text.contains("migrate.sh"));
     });
@@ -505,8 +505,8 @@ fn files_come_in_to_the_thread_and_go_out_to_the_chat() {
 
         // A document comes in: it's saved on this computer and the thread is told where.
         s.tg.sends(
-            TOBY,
-            "Toby",
+            ALEX,
+            "Alex",
             "notes.txt",
             b"ship on thursday",
             "mock:say Read it.",
@@ -537,8 +537,8 @@ fn files_come_in_to_the_thread_and_go_out_to_the_chat() {
         let report = folder.join("report.txt");
         std::fs::write(&report, "all green").unwrap();
         s.tg.says(
-            TOBY,
-            "Toby",
+            ALEX,
+            "Alex",
             &format!("mock:say Here it is.\\nAttach: {}", report.display()),
         );
         let tg = s.tg.clone();
@@ -561,7 +561,7 @@ fn files_come_in_to_the_thread_and_go_out_to_the_chat() {
         );
 
         // A file that isn't there is said in the chat, not swallowed.
-        s.tg.says(TOBY, "Toby", "mock:say Done.\\nAttach: /nowhere/at/all.png");
+        s.tg.says(ALEX, "Alex", "mock:say Done.\\nAttach: /nowhere/at/all.png");
         said(&trek, cx, &s, "isn't there").await;
 
         // A file outside the bot's folder (Trek's own settings, a key in the home folder) isn't
@@ -569,8 +569,8 @@ fn files_come_in_to_the_thread_and_go_out_to_the_chat() {
         let theirs = trek_core::paths::data_dir().join("private-notes.txt");
         std::fs::write(&theirs, "not for the chat").unwrap();
         s.tg.says(
-            TOBY,
-            "Toby",
+            ALEX,
+            "Alex",
             &format!("mock:say Sure.\\nAttach: {}", theirs.display()),
         );
         said(&trek, cx, &s, "wasn't sent").await;
@@ -582,9 +582,9 @@ fn files_come_in_to_the_thread_and_go_out_to_the_chat() {
         );
 
         // What Telegram won't hand a bot is said plainly; a voice note asks for text.
-        s.tg.sends_huge(TOBY, "Toby", "video.mov");
+        s.tg.sends_huge(ALEX, "Alex", "video.mov");
         said(&trek, cx, &s, "over 20 MB").await;
-        s.tg.speaks(TOBY, "Toby");
+        s.tg.speaks(ALEX, "Alex");
         let voice = bots::gateway::words::voice();
         said(&trek, cx, &s, &voice).await;
     });
@@ -619,7 +619,7 @@ fn it_reads_again_after_the_network_drops_and_says_when_another_program_reads_th
         assert_eq!(error, None, "a blip is no error banner");
 
         // What was written meanwhile waits at Telegram, and is answered once it's back.
-        s.tg.says(TOBY, "Toby", "mock:say Back.");
+        s.tg.says(ALEX, "Alex", "mock:say Back.");
         s.tg.set_down(false);
         trek.update(cx, |ws, cx| ws.bot_retry(&s.helper, cx));
         said(&trek, cx, &s, "Back.").await;
@@ -661,7 +661,7 @@ fn it_reads_again_after_the_network_drops_and_says_when_another_program_reads_th
         trek.update(cx, |ws, cx| {
             ws.bot_control(&s.helper, Control::TakeOver, cx)
         });
-        s.tg.says(TOBY, "Toby", "mock:say Mine again.");
+        s.tg.says(ALEX, "Alex", "mock:say Mine again.");
         said(&trek, cx, &s, "Mine again.").await;
 
         // Paused: what's written waits at Telegram. Resumed: it's answered.
@@ -671,7 +671,7 @@ fn it_reads_again_after_the_network_drops_and_says_when_another_program_reads_th
             ws.bot(&helper).is_some_and(|b| b.paused)
         })
         .await;
-        s.tg.says(TOBY, "Toby", "mock:say After the pause.");
+        s.tg.says(ALEX, "Alex", "mock:say After the pause.");
         cx.run_until_parked();
         assert!(
             !s.tg
@@ -701,7 +701,7 @@ fn removing_the_answering_bot_hands_its_chats_back_to_the_user() {
         assert_eq!(answers, None);
         // A paired person's message now waits on the user, as it did before any bot answered.
         let before = trek.read(cx, |ws, _| ws.threads.len());
-        s.tg.says(TOBY, "Toby", "mock:say anyone?");
+        s.tg.says(ALEX, "Alex", "mock:say anyone?");
         let helper = s.helper.clone();
         trek.wait(cx, "the message to wait on the user", move |ws| {
             ws.bots
@@ -792,8 +792,8 @@ fn a_study_partner_tutors_from_the_phone_in_the_study_folder() {
         };
         pair(&trek, cx, &s).await;
         s.tg.says(
-            TOBY,
-            "Toby",
+            ALEX,
+            "Alex",
             "mock:say Next one:\\n```trek-study\\n{\"step\": \"Step 1 of 3\", \"prompt\": \"Which is prime?\", \"options\": [\"4\", \"7\"]}\\n```",
         );
         said(&trek, cx, &s, "Which is prime?").await;
@@ -971,7 +971,7 @@ fn sending_in_the_owners_name_is_never_approved_from_the_chat() {
         });
         let s = setup(&trek, cx);
         pair(&trek, cx, &s).await;
-        s.tg.says(TOBY, "Toby", "mock:say hello");
+        s.tg.says(ALEX, "Alex", "mock:say hello");
         let helper = s.helper.clone();
         trek.wait(cx, "the chat's thread", move |ws| {
             ws.bot(&helper)

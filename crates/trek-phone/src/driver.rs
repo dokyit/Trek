@@ -1826,7 +1826,7 @@ mod tests {
         );
         assert!(
             why(
-                "Error Domain=com.apple.dt.deviceprep Code=-3 \"Unlock tobyj’s iPhone to Continue\""
+                "Error Domain=com.apple.dt.deviceprep Code=-3 \"Unlock alexj’s iPhone to Continue\""
             )
             .starts_with("Unlock the iPhone")
         );

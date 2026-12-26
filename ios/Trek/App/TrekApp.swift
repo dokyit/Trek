@@ -733,7 +733,7 @@ struct NewThreadAccessory: View {
         }
     }
 
-    /// "Can't reach Toby's Mac", "Not let in yet" by one that answers, or how many machines can't be
+    /// "Can't reach Alex's Mac", "Not let in yet" by one that answers, or how many machines can't be
     /// reached.
     static func away(_ links: [HostLink]) -> String {
         if links.count == 1, links[0].notLetIn { return "Not let in yet" }

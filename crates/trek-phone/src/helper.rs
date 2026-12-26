@@ -38,7 +38,7 @@ pub const BUNDLED: &str = "trek-phone-helper";
 pub struct Status {
     /// "granted", "denied" or "undetermined".
     pub camera: String,
-    /// The capture device's name ("tobyj's iPhone"); empty when there's none.
+    /// The capture device's name ("alexj's iPhone"); empty when there's none.
     pub screen: String,
     /// The newest frame's size (the screen's pixels); 0 before the first.
     pub width: u32,

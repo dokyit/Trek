@@ -370,7 +370,7 @@ fn agents_get_the_screen_taps_apps_and_files() {
 
         let status = call(&trek, cx, "phone_status", json!({})).unwrap();
         assert!(
-            status.starts_with("Toby's iPhone · iOS 27.2 · USB · iPhone 16 Pro Max."),
+            status.starts_with("Alex's iPhone · iOS 27.2 · USB · iPhone 16 Pro Max."),
             "{status}"
         );
         assert!(

@@ -7037,7 +7037,7 @@ mod tests {
                     "messageHeadline": "Refresh sessions near expiry",
                     "oid": "c70a928812345678",
                     "committedDate": "2026-10-24T12:00:00Z",
-                    "authors": [{"login": "tobias", "name": "Tobias"}]
+                    "authors": [{"login": "jordan", "name": "Jordan"}]
                 }],
                 "statusCheckRollup": []
             }"#,
@@ -7048,7 +7048,7 @@ mod tests {
         assert_eq!(rendered.history.len(), 1);
         assert_eq!(rendered.history[0].title, "Refresh sessions near expiry");
         assert_eq!(rendered.history[0].oid, "c70a928");
-        assert_eq!(rendered.history[0].author, "tobias");
+        assert_eq!(rendered.history[0].author, "jordan");
         assert!(rendered.history[0].committed_ms > 0);
     }
 

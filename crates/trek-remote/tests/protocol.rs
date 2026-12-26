@@ -41,7 +41,7 @@ fn item_round_trip(line: &str) -> Item {
 #[test]
 fn spec_handshake_messages() {
     let pair = client_round_trip(
-        r#"{"type":"pair","id":"1","protocol":1,"code":"K7Q2-9XMV","device_id":"6F1C…","device_name":"Tobias's iPhone","app_version":"0.1.0"}"#,
+        r#"{"type":"pair","id":"1","protocol":1,"code":"K7Q2-9XMV","device_id":"6F1C…","device_name":"Jordan's iPhone","app_version":"0.1.0"}"#,
     );
     assert_eq!(pair.id.as_deref(), Some("1"));
     assert_eq!(
@@ -50,7 +50,7 @@ fn spec_handshake_messages() {
             protocol: 1,
             code: "K7Q2-9XMV".into(),
             device_id: "6F1C…".into(),
-            device_name: "Tobias's iPhone".into(),
+            device_name: "Jordan's iPhone".into(),
             app_version: Some("0.1.0".into()),
             platform: None,
             can: vec![],
@@ -72,11 +72,11 @@ fn spec_handshake_messages() {
     );
 
     let paired = server_round_trip(
-        r#"{"type":"paired","re":"1","protocol":1,"token":"q3t…","host":{"id":"7f3c…","name":"Tobias's MacBook Pro","version":"0.3.2"}}"#,
+        r#"{"type":"paired","re":"1","protocol":1,"token":"q3t…","host":{"id":"7f3c…","name":"Jordan's MacBook Pro","version":"0.3.2"}}"#,
     );
     assert_eq!(paired.re.as_deref(), Some("1"));
     server_round_trip(
-        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"7f3c…","name":"Tobias's MacBook Pro","version":"0.3.2"}}"#,
+        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"7f3c…","name":"Jordan's MacBook Pro","version":"0.3.2"}}"#,
     );
 }
 
@@ -1706,7 +1706,7 @@ fn live_cards_and_their_buttons() {
     // A pull request checking, with its commits; a run that failed; a release published.
     let pr = item_round_trip(
         r#"{"id":"i40","seq":90,"at":null,"kind":"card","card":{"key":"https://github.com/o/r/pull/128","kind":"pr","phase":"checking","title":"Refresh sessions","number":128,"url":"https://github.com/o/r/pull/128","head":"feat/session-refresh","base":"main","repo":"o/r","commits":3,
-            "history":[{"title":"Add session refresh tests","oid":"d29f50a","author":"tobias","committed_ms":1791020000000}],"added":128,"removed":36,
+            "history":[{"title":"Add session refresh tests","oid":"d29f50a","author":"jordan","committed_ms":1791020000000}],"added":128,"removed":36,
             "checks":[{"name":"build (macos)","state":"pass"},{"name":"build (windows)","state":"running"},{"name":"clippy","state":"queued"}],"created_ms":1791019000000,"phase_at_ms":1791020000000}}"#,
     );
     let ItemBody::Card { card } = &pr.body else {

@@ -3776,8 +3776,8 @@ QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfN
         );
         if cfg!(windows) {
             assert_eq!(
-                guarded_message(KnownFolder::Desktop, Some(Path::new(r"C:\Users\tobyj"))),
-                r"Trek is in Desktop, which Windows's ransomware protection (Controlled folder access) guards, so it can't update itself there. Move the Trek folder to one of its own, such as C:\Users\tobyj\Trek, to get updates."
+                guarded_message(KnownFolder::Desktop, Some(Path::new(r"C:\Users\alexj"))),
+                r"Trek is in Desktop, which Windows's ransomware protection (Controlled folder access) guards, so it can't update itself there. Move the Trek folder to one of its own, such as C:\Users\alexj\Trek, to get updates."
             );
         }
         assert!(
@@ -3876,7 +3876,7 @@ QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfN
 
     #[test]
     fn controlled_folder_access_enforces_nothing_while_defender_isnt_scanning() {
-        // Tobias's laptop, 2026-10-11: the setting says on, real-time protection was switched off.
+        // A real laptop, 2026-10-11: the setting says on, real-time protection was switched off.
         let defender = |state: u32| (DEFENDER_PRODUCT.to_lowercase(), state);
         let (on, off_state) = (0x61100, 0x60100);
         assert!(product_is_on(on) && !product_is_on(off_state));

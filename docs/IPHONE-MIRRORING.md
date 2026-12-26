@@ -130,7 +130,7 @@ Wi-Fi and Bluetooth on, no Internet Sharing. iPhone Mirroring had last connected
 holds 24 Connects (from 10-31 22:13 to 11-02 20:52), and every one ended the same way:
 
 - At 11-02 20:52:15 the app passed every check through "11.1 Device has previously onboarded",
-  with Replicator listing "tobyj's iPhone, paired, iPhone 16 Pro Max" and sharingd "Unlock enabled
+  with Replicator listing "alexj's iPhone, paired, iPhone 16 Pro Max" and sharingd "Unlock enabled
   for device … iPhone17,2". `rapportd` started the BLE browse for
   `com.apple.MediaContinuityKit.iPhoneMirroring` with RSSI threshold -70; the only same-account
   BLE devices it saw in those 10 seconds were unresolved, at RSSI -88 (`DF 0x30 < PeerMe Ranging >`,

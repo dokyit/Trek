@@ -679,7 +679,7 @@ fn output_file(result: &str) -> Option<std::path::PathBuf> {
 
 /// The path the sentence "Output is being written to[:] <path>[.|;…]" names. It runs to a `;` or
 /// the end of the line; the path itself ends at the first space, except that a Windows one
-/// (`C:\Users\Toby J\…`, `\\server\share\…`) may hold spaces and ends where the sentence does,
+/// (`C:\Users\Alex J\…`, `\\server\share\…`) may hold spaces and ends where the sentence does,
 /// at its closing ". " or the end. `windows` is whether to read paths that way.
 fn output_path(result: &str, windows: bool) -> Option<&str> {
     const MARK: &str = "Output is being written to";
@@ -847,10 +847,10 @@ mod tests {
 
     #[test]
     fn a_windows_path_keeps_its_spaces() {
-        let said = r"Command running in background with ID: b1x2. Output is being written to: C:\Users\Toby J\AppData\Local\Temp\claude\tasks\b1x2.output.";
+        let said = r"Command running in background with ID: b1x2. Output is being written to: C:\Users\Alex J\AppData\Local\Temp\claude\tasks\b1x2.output.";
         assert_eq!(
             output_path(said, true),
-            Some(r"C:\Users\Toby J\AppData\Local\Temp\claude\tasks\b1x2.output")
+            Some(r"C:\Users\Alex J\AppData\Local\Temp\claude\tasks\b1x2.output")
         );
         let monitor = r"Monitor started. Output is being written to D:/My Tasks/m7.output; use Read on that path for interim output.";
         assert_eq!(output_path(monitor, true), Some("D:/My Tasks/m7.output"));
@@ -894,10 +894,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn on_windows_a_spaced_path_comes_back_whole() {
-        let said = r"Output is being written to: C:\Users\Toby J\Temp\b1x2.output.";
+        let said = r"Output is being written to: C:\Users\Alex J\Temp\b1x2.output.";
         assert_eq!(
             output_file(said),
-            Some(PathBuf::from(r"C:\Users\Toby J\Temp\b1x2.output"))
+            Some(PathBuf::from(r"C:\Users\Alex J\Temp\b1x2.output"))
         );
     }
 }

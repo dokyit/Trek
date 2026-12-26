@@ -439,12 +439,12 @@ mod tests {
     fn the_last_attempt_is_read_from_the_updaters_record() {
         assert_eq!(
             parse_attempt(
-                "at=1793390000\nresult=ok\nline=Installed Trek 0.4.27 on the iPhone (Toby's iPhone)\n"
+                "at=1793390000\nresult=ok\nline=Installed Trek 0.4.27 on the iPhone (Alex's iPhone)\n"
             ),
             Some(Attempt {
                 at: 1_793_390_000_000,
                 ok: true,
-                line: "Installed Trek 0.4.27 on the iPhone (Toby's iPhone)".into()
+                line: "Installed Trek 0.4.27 on the iPhone (Alex's iPhone)".into()
             })
         );
         assert_eq!(
@@ -522,12 +522,12 @@ mod tests {
             };
         let devices = [
             device("Old iPhone", "ios", Some("0.4.20 (800)"), 1),
-            device("Toby's iPhone", "ios", Some("0.4.26"), 5),
+            device("Alex's iPhone", "ios", Some("0.4.26"), 5),
             device("Studio", "macos", Some("0.4.27"), 9),
         ];
         assert_eq!(
             phone_version(&devices),
-            Some(("0.4.26".into(), Some("Toby's iPhone".into())))
+            Some(("0.4.26".into(), Some("Alex's iPhone".into())))
         );
     }
 }

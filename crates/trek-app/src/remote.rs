@@ -888,7 +888,7 @@ pub(crate) fn computer_name() -> String {
     }
 }
 
-/// The computer's pretty name where systemd keeps one ("Tobias's Laptop", `hostnamectl
+/// The computer's pretty name where systemd keeps one ("Jordan's Laptop", `hostnamectl
 /// set-hostname --pretty`), else its host name.
 #[cfg(target_os = "linux")]
 pub(crate) fn computer_name() -> String {
@@ -911,7 +911,7 @@ pub(crate) fn computer_name() -> String {
         .unwrap_or_else(|| crate::words::words().computer.to_string())
 }
 
-/// "Tobias's MacBook Pro", as Sharing settings name it.
+/// "Jordan's MacBook Pro", as Sharing settings name it.
 #[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn computer_name() -> String {
     trek_core::procs::command("scutil")

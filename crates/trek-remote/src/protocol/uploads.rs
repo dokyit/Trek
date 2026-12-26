@@ -339,7 +339,7 @@ mod tests {
         for (from, kept) in [
             (None, "iPhone"),
             (Some("T-Book"), "T-Book"),
-            (Some("Tobias's MacBook Pro"), "Tobias's MacBook Pro"),
+            (Some("Jordan's MacBook Pro"), "Jordan's MacBook Pro"),
             (Some("../../evil"), "evil"),
             (Some("C:\\x\\PC"), "PC"),
             (Some(".."), "iPhone"),

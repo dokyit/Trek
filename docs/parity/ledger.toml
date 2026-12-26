@@ -2732,7 +2732,7 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["route project:{project}", "pace 0", "send mock:server", "wait 2500", "count background-strip 1", "count bg-task* 1+", "click bg-stop#0"]
-how = { macos = "Full output opens in the default text editor (open -t).", windows = "Full output opens in the editor that opens .txt files (the output files have no extension Windows knows, so they are opened as a .txt would be), Notepad if the shell can't; a path the agent names with spaces in it (C:\\Users\\Toby J\\…) is read whole." }
+how = { macos = "Full output opens in the default text editor (open -t).", windows = "Full output opens in the editor that opens .txt files (the output files have no extension Windows knows, so they are opened as a .txt would be), Notepad if the shell can't; a path the agent names with spaces in it (C:\\Users\\Alex J\\…) is read whole." }
 code = ["crates/trek-app/src/background_strip.rs"]
 tests = ["crates/trek-app/src/background_strip.rs", "crates/trek-app/tests/background.rs"]
 

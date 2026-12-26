@@ -638,8 +638,8 @@ not that an Intel Mac's GPU draws it right. Only a real Intel Mac can show that.
 ## Gatekeeper and notarization
 
 **Releases are notarized** since 0.4.79-beta.2 (the first stable one is 0.4.80): the release
-workflow signs the app and the disk image with "Developer ID Application: TOBY JUSTICE DOKYI
-(JARVVQ2RK3)" and Apple notarizes both, so macOS opens a downloaded Trek without asking. Check a
+workflow signs the app and the disk image with the project's Developer ID (team
+JARVVQ2RK3) and Apple notarizes both, so macOS opens a downloaded Trek without asking. Check a
 release's disk image with `spctl -a -vvv -t install <dmg>` ("source=Notarized Developer ID") and
 `xcrun stapler validate <dmg>`.
 

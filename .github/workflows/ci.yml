@@ -177,6 +177,7 @@ jobs:
           python3 script/tests/ci-cache.py
           python3 script/tests/trek-dev.py
           python3 script/tests/sweep-builds.py
+          python3 script/tests/demo-names.py
           python3 -I bin/agent-cli --selftest --offline
           zsh ios/scripts/tests/phone-update.sh
           zsh ios/scripts/tests/app-version.sh
@@ -238,6 +239,7 @@ jobs:
           python3 script/tests/ci-cache.py
           python3 script/tests/trek-dev.py
           python3 script/tests/sweep-builds.py
+          python3 script/tests/demo-names.py
           node script/site/test/run.mjs
 
   # Every crate but the app that the change reaches: trek-remote (the phone server's protocol, TLS
@@ -273,6 +275,7 @@ jobs:
           python3 script/tests/ci-cache.py
           python3 script/tests/trek-dev.py
           python3 script/tests/sweep-builds.py
+          python3 script/tests/demo-names.py
           python3 -I bin/agent-cli --selftest --offline
           zsh ios/scripts/tests/phone-update.sh
           zsh ios/scripts/tests/app-version.sh

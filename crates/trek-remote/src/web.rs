@@ -506,7 +506,7 @@ mod tests {
         let link = pairing_link(
             REMOTE_URL,
             "K7Q2-9XMV",
-            "Toby's PC",
+            "Alex's PC",
             "7f3c",
             &["192.168.1.20:7420".into(), "100.101.1.2:7420".into()],
             &series.link_hashes(NOW),
@@ -529,7 +529,7 @@ mod tests {
         let without = pairing_link(
             REMOTE_URL,
             "K7Q2-9XMV",
-            "Toby's PC",
+            "Alex's PC",
             "7f3c",
             &[],
             &[],

@@ -1358,7 +1358,7 @@ mod tests {
 
     #[test]
     fn a_file_onedrive_cant_fetch_says_what_to_do() {
-        // Tobias's beta.3: OneDrive wasn't running, and Windows said only "(os error 362)".
+        // A user's PC: OneDrive wasn't running, and Windows said only "(os error 362)".
         let not_running = std::io::Error::from_raw_os_error(362);
         let path = Path::new(r"C:\Users\me\OneDrive\Documents\game\launcher_imgui.ini");
         assert_eq!(cloud_app(path), Some("OneDrive"));

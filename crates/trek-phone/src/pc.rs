@@ -206,7 +206,7 @@ mod tests {
     fn phone() -> Phone {
         Phone {
             udid: "00008140-0000".into(),
-            name: "Toby's iPhone".into(),
+            name: "Alex's iPhone".into(),
             ios: "27.2".into(),
             model: "iPhone17,2".into(),
             usb: true,
@@ -322,7 +322,7 @@ mod tests {
             Some("Fix login"),
         );
         assert!(
-            s.starts_with("Toby's iPhone · iOS 27.2 · USB · iPhone 16 Pro Max."),
+            s.starts_with("Alex's iPhone · iOS 27.2 · USB · iPhone 16 Pro Max."),
             "{s}"
         );
         assert!(
@@ -361,7 +361,7 @@ mod tests {
         assert_eq!(
             describe(&phone()),
             (
-                "Toby's iPhone".to_string(),
+                "Alex's iPhone".to_string(),
                 "iOS 27.2 · USB · iPhone 16 Pro Max".to_string()
             )
         );

@@ -170,7 +170,7 @@ impl MadeUp {
     pub fn phone() -> Phone {
         Phone {
             udid: "00008140-MADEUP".into(),
-            name: "Toby's iPhone".into(),
+            name: "Alex's iPhone".into(),
             ios: "27.2".into(),
             model: "iPhone17,2".into(),
             usb: true,

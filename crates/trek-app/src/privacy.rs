@@ -103,7 +103,7 @@ pub fn scrubber(ws: &Workspace) -> trek_telemetry::Scrubber {
         crate::share::render::redact_secrets,
     )
     .with_live_secrets()
-    // The phone server logs who connects by name ("Toby's iPhone"), and the machines' names are
+    // The phone server logs who connects by name ("Alex's iPhone"), and the machines' names are
     // often their owners'.
     .with_names(
         ws.paired_devices()
