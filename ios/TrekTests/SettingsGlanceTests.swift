@@ -4,21 +4,21 @@ import Testing
 
 /// The words at the top of Settings: what this iPhone is connected to, and how.
 struct SettingsGlanceTests {
-    private func mac(_ state: ConnectionState = .connected, name: String = "Toby's MacBook Air",
+    private func mac(_ state: ConnectionState = .connected, name: String = "Alex's MacBook Air",
                      detail: String? = "Connected over USB", encrypted: Bool = true) -> MachineGlance {
         MachineGlance(name: name, connection: state, detail: detail, encrypted: encrypted)
     }
 
     @Test func oneMachineIsNamed() {
-        #expect(SettingsGlance.headline([mac()], demo: false) == "Connected to Toby's MacBook Air")
-        #expect(SettingsGlance.headline([mac(.connecting)], demo: false) == "Connecting to Toby's MacBook Air…")
-        #expect(SettingsGlance.headline([mac(.offline("Offline"))], demo: false) == "Can't reach Toby's MacBook Air")
+        #expect(SettingsGlance.headline([mac()], demo: false) == "Connected to Alex's MacBook Air")
+        #expect(SettingsGlance.headline([mac(.connecting)], demo: false) == "Connecting to Alex's MacBook Air…")
+        #expect(SettingsGlance.headline([mac(.offline("Offline"))], demo: false) == "Can't reach Alex's MacBook Air")
         // It answered, and waits for its owner: not out of reach.
         var asking = mac(.offline("Open Trek there and choose Review to let it in."))
         asking.notLetIn = true
-        #expect(SettingsGlance.headline([asking], demo: false) == "Toby's MacBook Air hasn't let this \(ThisDevice.noun) in yet")
+        #expect(SettingsGlance.headline([asking], demo: false) == "Alex's MacBook Air hasn't let this \(ThisDevice.noun) in yet")
         #expect(SettingsGlance.way(asking) == "Not let in yet")
-        #expect(SettingsGlance.headline([mac(.unauthorized("Refused"))], demo: false) == "Toby's MacBook Air needs pairing again")
+        #expect(SettingsGlance.headline([mac(.unauthorized("Refused"))], demo: false) == "Alex's MacBook Air needs pairing again")
     }
 
     @Test func severalAreCounted() {

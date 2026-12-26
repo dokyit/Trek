@@ -878,7 +878,7 @@ mod tests {
                 trek_core::scrub::redact_secrets,
             ),
             home: Some(home.to_string()),
-            users: vec!["tobias".to_string()],
+            users: vec!["jordan".to_string()],
         }
     }
 
@@ -917,20 +917,20 @@ mod tests {
 
     #[test]
     fn an_event_loses_paths_names_and_the_machine() {
-        let s = scrubber("/Users/tobias");
+        let s = scrubber("/Users/jordan");
         let frame = Frame {
-            abs_path: Some("/Users/tobias/code/trek/crates/x/src/lib.rs".into()),
-            filename: Some("/Users/tobias/code/trek/crates/x/src/lib.rs".into()),
+            abs_path: Some("/Users/jordan/code/trek/crates/x/src/lib.rs".into()),
+            filename: Some("/Users/jordan/code/trek/crates/x/src/lib.rs".into()),
             function: Some("trek_app::run".into()),
             context_line: Some("let key = secret;".into()),
             ..Default::default()
         };
         let mut event = Event {
-            server_name: Some("tobias-macbook".into()),
-            message: Some("couldn't read /Users/tobias/Projects/acme/plan.md".into()),
+            server_name: Some("jordan-macbook".into()),
+            message: Some("couldn't read /Users/jordan/Projects/acme/plan.md".into()),
             exception: vec![Exception {
                 ty: "panic".into(),
-                value: Some("tobias wrote `the whole prompt text here` to mail@example.com".into()),
+                value: Some("jordan wrote `the whole prompt text here` to mail@example.com".into()),
                 stacktrace: Some(Stacktrace {
                     frames: vec![frame],
                     ..Default::default()
@@ -940,14 +940,14 @@ mod tests {
             .into(),
             debug_meta: std::borrow::Cow::Owned(DebugMeta {
                 images: vec![DebugImage::Symbolic(SymbolicDebugImage {
-                    name: "C:\\USERS\\TOBIAS\\AppData\\Local\\Trek\\trek.exe".into(),
+                    name: "C:\\USERS\\JORDAN\\AppData\\Local\\Trek\\trek.exe".into(),
                     arch: None,
                     image_addr: 0.into(),
                     image_size: 0,
                     image_vmaddr: 0.into(),
                     id: Default::default(),
                     code_id: None,
-                    debug_file: Some("/Users/tobias/Applications/Trek.app/trek".into()),
+                    debug_file: Some("/Users/jordan/Applications/Trek.app/trek".into()),
                 })],
                 ..Default::default()
             }),
@@ -956,17 +956,17 @@ mod tests {
         event.contexts.insert(
             "device".into(),
             Context::Device(Box::new(sentry::protocol::DeviceContext {
-                name: Some("Tobias's MacBook".into()),
+                name: Some("Jordan's MacBook".into()),
                 ..Default::default()
             })),
         );
         event.extra.insert(
             "field".into(),
-            Value::String("at /Users/tobias/secret.txt".into()),
+            Value::String("at /Users/jordan/secret.txt".into()),
         );
         scrub_event(&s, &mut event);
         let json = serde_json::to_string(&event).unwrap();
-        assert!(!json.to_lowercase().contains("tobias"), "{json}");
+        assert!(!json.to_lowercase().contains("jordan"), "{json}");
         assert!(
             !json.contains("acme") && !json.contains("plan.md"),
             "{json}"
@@ -998,19 +998,19 @@ mod tests {
 
     #[test]
     fn an_event_says_no_place_and_keeps_only_where_an_error_was_logged() {
-        let s = scrubber("/Users/tobias");
+        let s = scrubber("/Users/jordan");
         let mut event = Event {
             message: Some("phone at 192.168.1.186:7000 and 2600:4040:1234::5 failed".into()),
             user: Some(sentry::User {
                 ip_address: Some(sentry::protocol::IpAddress::Auto),
-                username: Some("tobias".into()),
+                username: Some("jordan".into()),
                 ..Default::default()
             }),
             ..Default::default()
         };
         let mut fields = std::collections::BTreeMap::new();
         fields.insert("peer".to_string(), Value::String("100.101.102.103".into()));
-        fields.insert("name".to_string(), Value::String("Toby's iPhone".into()));
+        fields.insert("name".to_string(), Value::String("Alex's iPhone".into()));
         fields.insert(
             "log.target".to_string(),
             Value::String("trek_remote".into()),
@@ -1055,7 +1055,7 @@ mod tests {
             ],
             ..Default::default()
         });
-        scrubber("/Users/tobias").stacktrace(&mut stacktrace);
+        scrubber("/Users/jordan").stacktrace(&mut stacktrace);
         let frames = &stacktrace.unwrap().frames;
         assert_eq!(frames[0].function, None);
         assert_eq!(frames[1].function.as_deref(), Some("_pthread_start"));
@@ -1064,8 +1064,8 @@ mod tests {
     #[test]
     fn a_name_inside_a_longer_word_stays() {
         assert_eq!(
-            replace_word("tobias tobiasson Tobias", "tobias", "[user]"),
-            "[user] tobiasson [user]"
+            replace_word("jordan jordansen Jordan", "jordan", "[user]"),
+            "[user] jordansen [user]"
         );
         assert_eq!(
             replace_ignoring_case("C:\\Users\\Me\\x", "c:\\users\\me", "~"),
@@ -1087,23 +1087,23 @@ mod tests {
                 },
                 WalkedThread {
                     id: 7,
-                    name: Some("worker of tobias".into()),
+                    name: Some("worker of jordan".into()),
                     frames: vec![0x1042_ba654, 0x1042_b0000, 0x1042_a0000],
                 },
             ],
             images: vec![SymbolicDebugImage {
-                name: "/Users/tobias/Applications/Trek.app/Contents/MacOS/trek".into(),
+                name: "/Users/jordan/Applications/Trek.app/Contents/MacOS/trek".into(),
                 arch: Some("arm64".into()),
                 image_addr: 0x1040_00000u64.into(),
                 image_size: 0x400_0000,
                 image_vmaddr: 0u64.into(),
                 id,
                 code_id: None,
-                debug_file: Some("/Users/tobias/Applications/Trek.app/Contents/MacOS/trek".into()),
+                debug_file: Some("/Users/jordan/Applications/Trek.app/Contents/MacOS/trek".into()),
             }],
         };
         let mut event = native_event(walked);
-        scrub_event(&scrubber("/Users/tobias"), &mut event);
+        scrub_event(&scrubber("/Users/jordan"), &mut event);
 
         assert_eq!(event.level, Level::Fatal);
         let exception = &event.exception.values[0];
@@ -1136,7 +1136,7 @@ mod tests {
         );
 
         let json = serde_json::to_string(&event).unwrap();
-        assert!(!json.to_lowercase().contains("tobias"), "{json}");
+        assert!(!json.to_lowercase().contains("jordan"), "{json}");
         assert!(json.contains("~/Applications/Trek.app"), "{json}");
         assert!(
             json.contains("52375739-8447-3a4f-88db-b9ade7fe22d2"),
@@ -1159,7 +1159,7 @@ mod tests {
             )),
             ..Default::default()
         };
-        scrub_breadcrumb(&scrubber("/Users/tobias"), &mut crumb);
+        scrub_breadcrumb(&scrubber("/Users/jordan"), &mut crumb);
         let message = crumb.message.unwrap();
         assert!(message.starts_with("session/load failed: "));
         assert_eq!(message.chars().count(), MAX_CRUMB + 1);

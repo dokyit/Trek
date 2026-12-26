@@ -198,7 +198,7 @@ final class TrekClient: Backend {
             if !stopped, !authenticated { startFinder() }
         }
     }
-    /// The Mac's name, for the words ("Looking for Toby's MacBook Air on this Wi-Fi…").
+    /// The Mac's name, for the words ("Looking for Alex's MacBook Air on this Wi-Fi…").
     var hostName: String?
     private var auth: Auth
     private(set) var transport: Transport
@@ -1128,7 +1128,7 @@ final class NetworkLink: MacLink {
                 complete(pinning.check(sec_trust_copy_ref(trust).takeRetainedValue()))
             }, queue)
             // A host name for the Mac's TLS: left to itself, Network.framework names the server
-            // after the endpoint (a Bonjour service's name, "Toby's MacBook Air", or a scoped
+            // after the endpoint (a Bonjour service's name, "Alex's MacBook Air", or a scoped
             // `fe80::1%en7`), which isn't one, and rustls on the Mac ends the handshake over it.
             // The Mac has one certificate whatever is asked for, and the pin decides.
             sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, Self.serverName)

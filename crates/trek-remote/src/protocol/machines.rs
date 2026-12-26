@@ -14,7 +14,7 @@ pub struct MachineInfo {
     pub platform: String,
     /// Trek's version there ("0.4.7").
     pub trek_version: String,
-    /// The user's home folder there (`/Users/tobias`): a clone goes to `<home>/<repo>` by default.
+    /// The user's home folder there (`/Users/jordan`): a clone goes to `<home>/<repo>` by default.
     pub home: String,
 }
 

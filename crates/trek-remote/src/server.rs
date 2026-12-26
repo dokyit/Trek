@@ -219,7 +219,7 @@ impl ServerConfig {
 /// Something the app may want to show (a toast, a device list refresh).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerNotice {
-    /// A device paired (show "Tobias's iPhone paired" with an Undo that calls `revoke`).
+    /// A device paired (show "Jordan's iPhone paired" with an Undo that calls `revoke`).
     Paired { device_id: String, name: String },
     /// A paired device connected.
     Connected { device_id: String },

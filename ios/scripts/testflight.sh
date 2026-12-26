@@ -10,7 +10,7 @@
 #   TREK_ASC_ISSUER_ID   the team's issuer id (default faad455c-1d5f-4256-a109-d63a6acd023e)
 #   TREK_ASC_KEY_PATH    the AuthKey_<id>.p8 file (default ~/.trek-signing/AuthKey_<id>.p8; it is
 #                        downloadable once: keep it out of the repo, mode 600)
-#   TEAM                 the team id (default JARVVQ2RK3, Toby Justice Dokyi's individual team)
+#   TEAM                 the team id (default JARVVQ2RK3, the maintainer's own team)
 # With no key file there it falls back to the Apple Account in Xcode › Settings › Accounts.
 # CI has the same key as the secrets APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID, APPLE_NOTARY_ISSUER_ID.
 # Optional: BUNDLE (default dev.trek.TrekMobile; the extensions are $BUNDLE.Activity and

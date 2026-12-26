@@ -460,7 +460,7 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
     })
 }
 
-/// This computer's name ("Tobias's MacBook Pro"), read once off the main thread; "this Mac"
+/// This computer's name ("Jordan's MacBook Pro"), read once off the main thread; "this Mac"
 /// until it's in.
 fn this_computer() -> String {
     use std::sync::OnceLock;

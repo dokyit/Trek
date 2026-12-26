@@ -1829,7 +1829,7 @@ impl Workspace {
             link.pair(gateway::Person {
                 user: DEMO_PERSON.0.to_string(),
                 name: DEMO_PERSON.1.to_string(),
-                handle: Some("toby".into()),
+                handle: Some("alex".into()),
                 at: now_ms(),
             });
             b.link = Some(link);
@@ -1843,7 +1843,7 @@ impl Workspace {
 
 /// The person the isolated app's driver writes as: their id on the stand-in Telegram, and name.
 #[cfg(feature = "shots")]
-pub const DEMO_PERSON: (i64, &str) = (4242, "Toby");
+pub const DEMO_PERSON: (i64, &str) = (4242, "Alex");
 
 /// A question, with a button for each of its choices.
 fn question_say(name: &str, question: &str, options: &[String], mark: &str) -> Say {
@@ -1933,7 +1933,7 @@ mod tests {
 
     #[test]
     fn what_to_remember_isnt_sent_to_the_person() {
-        let answer = "Done.\nRemember: Toby likes short answers\n```\nRemember: in code\n```";
+        let answer = "Done.\nRemember: Alex likes short answers\n```\nRemember: in code\n```";
         assert_eq!(without_memory(answer), "Done.\n```\nRemember: in code\n```");
     }
 

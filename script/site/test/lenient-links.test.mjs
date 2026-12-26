@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { Marked } from '../../../site/remote/vendor/marked.mjs';
 import { lenientDestination, lenientLinks } from '../../../site/remote/js/lenient-links.js';
 
-const ICLOUD = '/Users/tobias/Library/Mobile Documents/com~apple~CloudDocs/Trek bot characters/A wood (shipped).png';
+const ICLOUD = '/Users/jordan/Library/Mobile Documents/com~apple~CloudDocs/Trek bot characters/A wood (shipped).png';
 const marked = new Marked({ gfm: true, breaks: false, extensions: [lenientLinks] });
 
 test('an iCloud image path with spaces and (shipped) is one image', () => {

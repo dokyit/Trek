@@ -393,7 +393,7 @@ fn a_copy_that_fails_leaves_the_install_alone() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Defender's Controlled folder access turning the helper away from Documents (Tobias's beta.1 →
+/// Defender's Controlled folder access turning the helper away from Documents (a user's beta.1 →
 /// beta.2, 2026-10-11): access denied, and the toast says what to do about it.
 #[test]
 fn ransomware_protection_refusing_the_update_says_to_move_trek_out_of_the_guarded_folder() {

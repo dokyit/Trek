@@ -663,11 +663,11 @@ pub(crate) mod tests {
             )
             .unwrap();
         vault
-            .save("https://b.example", "@toby", &format!("={pw}"), 1)
+            .save("https://b.example", "@alex", &format!("={pw}"), 1)
             .unwrap();
         let csv = vault.export_csv().unwrap();
         assert!(csv.contains("\"'=HYPERLINK("), "{}", csv.as_str());
-        assert!(csv.contains("\"@toby\""), "a handle stays as it is");
+        assert!(csv.contains("\"@alex\""), "a handle stays as it is");
         assert!(
             csv.contains(&format!("\"={pw}\"")),
             "a password is never changed"

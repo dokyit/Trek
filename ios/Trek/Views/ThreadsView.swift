@@ -1488,7 +1488,7 @@ private struct MachineFilterBar: View {
                 Button {
                     withAnimation(.snappy(duration: 0.2)) { picked = picked == link.id ? nil : link.id }
                 } label: {
-                    // Its short name: every machine of one person begins with the same "Toby's".
+                    // Its short name: every machine of one person begins with the same "Alex's".
                     MachineTag(name: MachineTag.short(link.name), kind: link.kind, selected: picked == link.id)
                         .overlay(alignment: .topTrailing) {
                             if link.connection != .connected {

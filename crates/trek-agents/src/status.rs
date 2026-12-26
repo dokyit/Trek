@@ -2084,7 +2084,7 @@ mod tests {
     }
 
     // Devin CLI 3000.11.3, as `devin auth status` printed it (identifiers removed).
-    const DEVIN_AUTH: &str = "Logged in (via Devin).\n\nCredentials:\n  File:              /Users/me/.local/share/devin/credentials.toml\n  API server:        https://server.codeium.com\n\nUser:\n  Name:              Toby\n  Email:             toby@example.com\n  User ID:           user-0000\n\nAccount:\n  Tier:              Devin Pro\n  Plan:              Pro\n  Enterprise:        no\n";
+    const DEVIN_AUTH: &str = "Logged in (via Devin).\n\nCredentials:\n  File:              /Users/me/.local/share/devin/credentials.toml\n  API server:        https://server.codeium.com\n\nUser:\n  Name:              Alex\n  Email:             alex@example.com\n  User ID:           user-0000\n\nAccount:\n  Tier:              Devin Pro\n  Plan:              Pro\n  Enterprise:        no\n";
 
     // The screen after `/usage` (Devin CLI 3000.11.3), as the terminal emulator reads it.
     const DEVIN_USAGE: &str = " ⠀⣴⣾⣶⡄⠀⠀⠀⠀\n ⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI\n Pro · 100% remaining (resets in 5h 10m)\n❭ /usage\n Daily   ■■■■■■■■■■■■■■■■■■■■  0% used  · resets in 5h 10m\n Weekly  ■■■■■■■■■■■■■■■■■■■■  0% used  · resets Oct 4, 4:00 AM (UTC-4)\n No quota consumed yet in this session.\n──────\n❭ Ask Devin to build features, fix bugs, or work on your code\nSWE-2 Max";
@@ -2099,7 +2099,7 @@ mod tests {
         assert!(st.logged_in);
         assert_eq!(
             (st.account.as_deref(), st.plan.as_deref()),
-            (Some("toby@example.com"), Some("Devin Pro"))
+            (Some("alex@example.com"), Some("Devin Pro"))
         );
         assert_eq!(
             st.billing,

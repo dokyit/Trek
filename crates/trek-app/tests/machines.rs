@@ -648,7 +648,7 @@ fn said(items: &[Item], text: &str) -> bool {
 #[test]
 fn pairing_links_and_typed_addresses_read_as_the_client_dials_them() {
     let fp = "AB".repeat(32);
-    let link = PairLink::parse(&format!("  trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Tobias%E2%80%99s%20Studio&hid=7f3c&alt=100.101.1.2:7420,[fd7a::1]:7420&fp={fp}\n")).unwrap();
+    let link = PairLink::parse(&format!("  trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Jordan%E2%80%99s%20Studio&hid=7f3c&alt=100.101.1.2:7420,[fd7a::1]:7420&fp={fp}\n")).unwrap();
     assert_eq!(
         link.routes,
         ["192.168.1.20:7420", "100.101.1.2:7420", "[fd7a::1]:7420"]
@@ -659,7 +659,7 @@ fn pairing_links_and_typed_addresses_read_as_the_client_dials_them() {
             link.name.as_deref(),
             link.host_id.as_deref()
         ),
-        ("K7Q2-9XMV", Some("Tobias’s Studio"), Some("7f3c"))
+        ("K7Q2-9XMV", Some("Jordan’s Studio"), Some("7f3c"))
     );
     assert_eq!(
         link.fingerprint,

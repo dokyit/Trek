@@ -6,7 +6,7 @@ import Foundation
 
 /// `host:port` strings: the Mac's Wi-Fi address, its tailnet one, one Bonjour resolved (a
 /// link-local one scoped to its interface, `[fe80::1%en7]:7420`), or the Mac's Bonjour service on
-/// one interface (`bonjour:en7/local./_trek._tcp/Toby's MacBook Air`).
+/// one interface (`bonjour:en7/local./_trek._tcp/Alex's MacBook Air`).
 nonisolated enum Address {
     enum Kind: Equatable { case local, tailnet, other }
 

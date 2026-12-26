@@ -820,7 +820,7 @@ mod tests {
     fn usb_live() -> Status {
         Status {
             camera: "granted".into(),
-            screen: "tobyj's iPhone".into(),
+            screen: "alexj's iPhone".into(),
             width: 1320,
             height: 2868,
             frames: 40,
@@ -1338,9 +1338,9 @@ mod tests {
 
     #[test]
     fn mirroring_counts_only_for_the_phone_it_named() {
-        assert!(mirrors("iPhone 16 Pro Max", "tobyj’s iPhone", "iPhone17,2"));
-        assert!(mirrors("tobyj's iPhone", "tobyj’s iPhone", "iPhone17,2"));
-        assert!(mirrors("", "tobyj’s iPhone", "iPhone17,2"));
+        assert!(mirrors("iPhone 16 Pro Max", "alexj’s iPhone", "iPhone17,2"));
+        assert!(mirrors("alexj's iPhone", "alexj’s iPhone", "iPhone17,2"));
+        assert!(mirrors("", "alexj’s iPhone", "iPhone17,2"));
         assert!(!mirrors("iPhone 15", "Work phone", "iPhone17,2"));
         assert!(mirrors("iPhone 15", "Work phone", "iPhone99,1"));
         // The iPhone 17 family and Air by name.

@@ -55,7 +55,7 @@ impl RemoteHost for Host {
 fn host_info() -> HostInfo {
     HostInfo {
         id: "host-1".into(),
-        name: "Toby's PC".into(),
+        name: "Alex's PC".into(),
         version: "0.4.53".into(),
     }
 }
@@ -150,7 +150,7 @@ async fn a_page_pairs_and_says_hello_over_webtransport_with_the_certificate_pinn
     let offer = handle.pairing_offer_with_code("K7Q2-9XMV");
     let link = link_payload(offer.web_url.as_deref().expect("a web link"));
     assert_eq!(link["code"], "K7Q2-9XMV");
-    assert_eq!(link["name"], "Toby's PC");
+    assert_eq!(link["name"], "Alex's PC");
     let pinned: Vec<String> = link["certs"]
         .as_array()
         .unwrap()

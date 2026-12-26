@@ -2246,7 +2246,7 @@ mod tests {
         assert!(!cut.starts_with("/…"));
         assert_eq!(path_tail("~/Code/trek", 30), "~/Code/trek");
         assert_eq!(
-            path_tail("~/Documents/Documents - Toby's MacBook Air/Direct", 30),
+            path_tail("~/Documents/Documents - Alex's MacBook Air/Direct", 30),
             "…/Direct"
         );
         assert_eq!(

@@ -1763,7 +1763,7 @@ impl PhonePanel {
         }
         let usb = Status {
             camera: "granted".into(),
-            screen: "Toby's iPhone".into(),
+            screen: "Alex's iPhone".into(),
             width: 1320,
             height: 2868,
             frames: 40,
@@ -1776,7 +1776,7 @@ impl PhonePanel {
         self._link_events = None;
         self.phone = Some(device::Phone {
             udid: "demo".into(),
-            name: "Toby's iPhone".into(),
+            name: "Alex's iPhone".into(),
             ios: "27.2".into(),
             model: "iPhone17,2".into(),
             usb: true,
