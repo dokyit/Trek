@@ -6077,14 +6077,20 @@ impl BrowserPanel {
                     }),
                 )
                 .child(
-                    // The host first: the path has what the host leaves. A host longer than the
-                    // field loses its start, never its end, which says whose site it is.
+                    // The host first: the path has what the host leaves, and goes (to a second
+                    // line, out of sight) where that has no room for its "…". A host longer than
+                    // the field loses its start, never its end, which says whose site it is.
                     h_flex()
                         .flex_1()
                         .min_w_0()
+                        .flex_wrap()
+                        .h(to_rems(20.))
+                        .line_height(to_rems(20.))
+                        .overflow_hidden()
                         .child(
                             div()
                                 .min_w_0()
+                                .max_w_full()
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis_start()
@@ -6096,7 +6102,6 @@ impl BrowserPanel {
                             el.child(
                                 div()
                                     .flex_1()
-                                    // Room for its "…", which would be cut to a dot in less.
                                     .min_w(to_rems(16.))
                                     .truncate()
                                     .text_color(muted)
