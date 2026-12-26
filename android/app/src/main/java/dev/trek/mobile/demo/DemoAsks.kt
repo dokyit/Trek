@@ -5,6 +5,7 @@ import dev.trek.mobile.proto.ServerAsk
 import dev.trek.mobile.proto.ServerChoice
 import dev.trek.mobile.proto.ServerField
 import dev.trek.mobile.proto.ServerForm
+import dev.trek.mobile.proto.Steer
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * pictures set them from a test, as they set [DemoCards.held].
  */
 internal object DemoSwitches {
+    @Volatile var steers: List<Steer> = emptyList()
     @Volatile var cut: String? = null
     @Volatile var bots: String? = null
     /** What `t-huts`'s server asks: null one pick; `always` with the choices kept at the server; `form` a form; `off` a computer that takes no "always" from a phone. */
@@ -36,6 +38,7 @@ internal object DemoSwitches {
     @Volatile var asksWait: Boolean = false
 
     fun reset() {
+        steers = emptyList()
         bots = null
         cut = null
         release = null

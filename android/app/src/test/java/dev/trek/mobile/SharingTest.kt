@@ -124,7 +124,8 @@ class SharingTest {
         // What the rows and the side chat send: asked again, a queued message changed or sent, a side chat's first words.
         for (words in listOf(
             ClientMessage.TurnAction("t", "i", "retry"), ClientMessage.QueueAction("t", 0, false, "old", "edit", "new"),
-            ClientMessage.QueueAction("t", 0, false, "old", "send"), OpenSideChat("t", "Why?"),
+            ClientMessage.QueueAction("t", 0, false, "old", "send"), ClientMessage.QueueAction("t", 0, false, "old", "read_now"),
+            OpenSideChat("t", "Why?"),
             ClientMessage.Answer("t", "q", AnswerResponse.Secret("x")),
         )) assertEquals(words::class.simpleName, SharedWith.Thread("t"), words.sharedWith)
         for (tap in listOf(

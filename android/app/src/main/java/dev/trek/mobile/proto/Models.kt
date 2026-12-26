@@ -136,6 +136,8 @@ data class ThreadSummary(
     val checks: FailingChecks? = null,
     /** Follow-ups held for after the running turn, in order (feature `queue_action`). */
     val queued: List<Queued> = emptyList(),
+    /** Messages waiting to be read within this turn, in the computer's order. */
+    val steers: List<Steer> = emptyList(),
     /** How full its context window is, and what it costs: sent once the thread has been opened. */
     val context: ContextUse? = null,
     val cost: Cost? = null,
@@ -279,6 +281,19 @@ enum class Section {
 /** A follow-up the computer holds for after the running turn. */
 @Serializable
 data class Queued(val text: String = "", val images: Int = 0, val from: String? = null, val reset: Boolean = false)
+
+/** Older computers also show a message briefly after it's been read. */
+@Serializable
+data class Steer(
+    val text: String,
+    val says: String,
+    val images: Int = 0,
+    val read: Boolean = false,
+    val send_now: Boolean = false,
+) {
+    /** The computer matches the full text it sent, even when only the first line is visible. */
+    fun readNow(threadId: String) = ClientMessage.QueueAction(threadId, 0, false, text, "read_now")
+}
 
 @Serializable
 data class ProjectSummary(

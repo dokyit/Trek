@@ -1,5 +1,6 @@
 package dev.trek.mobile.shots
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -23,6 +24,7 @@ import dev.trek.mobile.demo.DemoComposer
 import dev.trek.mobile.demo.DemoHost
 import dev.trek.mobile.demo.DemoSwitches
 import dev.trek.mobile.model.AppModel
+import dev.trek.mobile.proto.Steer
 import dev.trek.mobile.store.PairingStore
 import dev.trek.mobile.store.Sealer
 import dev.trek.mobile.ui.Screen
@@ -37,6 +39,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import okhttp3.OkHttpClient
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import dev.trek.mobile.ui.Breath
 import org.junit.Before
@@ -82,6 +85,9 @@ class ThreadShots(private val name: String, private val mode: String) {
 
             // The transcript.
             shot("transcript-working", "t-inbox")
+            switched("waiting", "t-inbox", {
+                steers = listOf(Steer("Check the pinned rows too.\nInclude snoozed threads.", "Waiting for cargo test -p trek-core to finish", send_now = true))
+            })
             shot("transcript-top", "t-inbox") { back(4) }
             shot("jump-to-latest", "t-inbox") { back(3) }
             shot("subagents-collapsed", "t-inbox")
@@ -253,6 +259,19 @@ class ThreadShots(private val name: String, private val mode: String) {
             settle(4)
         }
         captureScreenRoboImage("build/outputs/roborazzi/thread-$name-$mode.png")
+        if (name == "waiting") {
+            compose.onNodeWithText("Check the pinned rows too.").assertIsDisplayed()
+            compose.onNodeWithText("Waiting for cargo test -p trek-core to finish").assertIsDisplayed()
+            val key = "${DemoHost.ID}:${shot.thread}"
+            val queued = model.row(key)!!.thread.queued
+            compose.onNodeWithText("Send now").performClick()
+            compose.waitUntil(5_000) { model.row(key)?.thread?.steers?.isEmpty() == true }
+            settle(2)
+            compose.onNodeWithTag("steers-strip").assertDoesNotExist()
+            compose.onNodeWithTag("queued-strip").assertIsDisplayed()
+            assertEquals(queued, model.row(key)!!.thread.queued)
+            captureScreenRoboImage("build/outputs/roborazzi/thread-read-$mode.png")
+        }
     }
 
     private fun settle(times: Int) {
