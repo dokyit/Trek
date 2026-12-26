@@ -1158,7 +1158,7 @@ mod tests {
             vec![],
             str::to_owned,
         );
-        assert_eq!(s.scrub("signed in as TOBIAS"), "signed in as [user]");
+        assert_eq!(s.scrub("signed in as JORDAN"), "signed in as [user]");
     }
 
     /// A file's name with brackets, a comma or a colon in it goes with its path, whole.

@@ -940,7 +940,7 @@ mod tests {
             .into(),
             debug_meta: std::borrow::Cow::Owned(DebugMeta {
                 images: vec![DebugImage::Symbolic(SymbolicDebugImage {
-                    name: "C:\\USERS\\TOBIAS\\AppData\\Local\\Trek\\trek.exe".into(),
+                    name: "C:\\USERS\\JORDAN\\AppData\\Local\\Trek\\trek.exe".into(),
                     arch: None,
                     image_addr: 0.into(),
                     image_size: 0,
