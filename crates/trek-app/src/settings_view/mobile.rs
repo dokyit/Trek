@@ -1075,8 +1075,8 @@ impl SettingsView {
                             .small()
                             .ghost()
                             .label("Forget")
-                            .on_click(move |_, _, cx| {
-                                ws.update(cx, |ws, cx| ws.forget_machine(&host, cx))
+                            .on_click(move |_, window, cx| {
+                                crate::bots::runs_on::forget(&ws, &host, window, cx)
                             }),
                         cx,
                     )

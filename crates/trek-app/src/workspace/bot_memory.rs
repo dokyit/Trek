@@ -21,6 +21,12 @@ impl Workspace {
         m
     }
 
+    /// Bot `id`'s memory, unless some of it couldn't be read (reading it is what tells).
+    pub(super) fn bot_memory_whole(&self, id: &str) -> Option<Memory> {
+        let m = self.bot_memory(id);
+        memory::whole(id).then_some(m)
+    }
+
     /// Change bot `id`'s memory with `f` and keep it.
     fn bot_memory_change(&mut self, id: &str, cx: &mut Context<Self>, f: impl FnOnce(&mut Memory)) {
         let mut m = self.bot_memory(id);
@@ -30,6 +36,21 @@ impl Workspace {
         }
         self.bots.memories.borrow_mut().insert(id.to_string(), m);
         cx.notify();
+    }
+
+    /// Take in the notes bot `id` has on the computer that ran its schedule (`Memory::come_home`).
+    /// On the disk when this returns: that computer forgets them then.
+    pub(super) fn bot_memory_come_home(
+        &mut self,
+        id: &str,
+        theirs: &[String],
+        same: bool,
+    ) -> std::io::Result<()> {
+        let mut m = self.bot_memory(id);
+        m.come_home(theirs, same);
+        memory::save(id, &m)?;
+        self.bots.memories.borrow_mut().insert(id.to_string(), m);
+        Ok(())
     }
 
     pub fn bot_memory_add(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> bool {

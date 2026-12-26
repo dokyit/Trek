@@ -181,7 +181,7 @@ pub fn confirm_leave(
         };
         let sub_agents = ws
             .read(cx)
-            .sub_agents_note(&id, verb_past)
+            .leave_note(&id, verb_past)
             .map(|n| format!(" {n}"))
             .unwrap_or_default();
         match leave {
@@ -219,7 +219,7 @@ pub fn confirm_leave(
                 };
                 let mut lines = vec![(intro.to_string(), false)];
                 let verb_past = if leave == Leave::Archive { "archived" } else { "deleted" };
-                if let Some(note) = ws.read(cx).sub_agents_note(&id, verb_past) {
+                if let Some(note) = ws.read(cx).leave_note(&id, verb_past) {
                     lines.push((note, false));
                 }
                 lines.extend(losses(&wt, &r, None));

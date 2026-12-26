@@ -3210,6 +3210,17 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
     if verb == "privacy-demo" {
         return privacy_demo(ws, arg, cx);
     }
+    // `bots away ask`: the question another computer's schedule waits on, now. By itself it waits
+    // for Trek's window to be in front, which the isolated app's never is.
+    if (verb, arg.trim()) == ("bots", "away ask") {
+        let w = ws.read(cx);
+        let (Some(main), Some(q)) = (w.main_window, w.schedule_question()) else {
+            anyhow::bail!("bots away ask: no schedule waits for a yes here");
+        };
+        return main.update(cx, |_, window, cx| {
+            crate::bots::runs_on::question(ws, q, window, cx)
+        });
+    }
     if verb == "pr-demo" {
         pr_demo(ws, arg, cx);
         return Ok(());
@@ -5815,6 +5826,11 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             // (`Workspace::events_demo` has the verbs).
             ("bots", n) if n.starts_with("events ") => {
                 ws.events_demo(n["events ".len()..].trim(), cx)?
+            }
+            // `bots away …`: a made-up bot whose schedule can go to a paired computer
+            // (`Workspace::schedules_demo` has the verbs).
+            ("bots", n) if n.starts_with("away ") => {
+                ws.schedules_demo(n["away ".len()..].trim(), cx)?
             }
             // `bots connect-telegram <file>`: connect a real Telegram bot whose token is the
             // file's contents, for a check against Telegram itself. The token is never on a
