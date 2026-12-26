@@ -56,6 +56,13 @@ pub struct Header {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Stamp(Option<(SystemTime, u64)>);
 
+impl Stamp {
+    /// How long the file was.
+    pub fn bytes(self) -> Option<u64> {
+        self.0.map(|(_, len)| len)
+    }
+}
+
 struct File {
     known: Known,
     stamp: Stamp,

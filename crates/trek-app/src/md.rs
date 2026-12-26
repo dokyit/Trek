@@ -425,7 +425,10 @@ fn dress(
             // In a thread on another machine, its files are fetched from there first.
             let cwd = match &link_place {
                 Place::Here(cwd) => cwd.as_deref(),
-                Place::There(there) => return crate::there::follow_link(there, url, window, cx),
+                Place::There(there) => {
+                    let reply = link_reply.as_ref();
+                    return crate::there::follow_link(there, url, reply, window, cx);
+                }
             };
             // A page of a PDF (`notes.pdf#page=12`, a tutor's citation) opens beside the
             // thread at that page.
@@ -567,16 +570,17 @@ impl Reply {
         Self::new(move |_| vec![(place.clone(), text.clone())])
     }
 
-    /// The pictures it shows, links or names that can be drawn here, each once, as they come.
+    /// The pictures it shows, links or names that can be drawn here, each once, as they come. A
+    /// disk that doesn't answer isn't waited for: a picture on one is left out.
     fn pictures(&self, cx: &App) -> Vec<PathBuf> {
+        use crate::image_preview::at_hand;
         let mut all: Vec<PathBuf> = vec![];
         for (place, text) in (self.0)(cx) {
             for name in pictures_named(&text) {
                 let path = match &place {
                     Place::Here(cwd) => match &name {
                         // As it's drawn (`LocalImages`), so it's found by the same path.
-                        Named::Linked(url) => picture_path(url, cwd.as_deref())
-                            .or_else(|| link_path(url, cwd.as_deref())),
+                        Named::Linked(url) => picture_path(url, cwd.as_deref(), |p| at_hand(p, cx)),
                         Named::Written(raw) => locate(raw, cwd.as_deref()),
                     },
                     Place::There(there) => {
@@ -589,13 +593,16 @@ impl Reply {
                     }
                 };
                 if let Some(path) = path
+                    && crate::mentions::is_image(&path)
                     && !all.contains(&path)
-                    && crate::image_preview::showable(&path)
                 {
+                    // All of them are being read before the first is waited for.
+                    crate::picture_size::expect(&path);
                     all.push(path);
                 }
             }
         }
+        all.retain(|path| at_hand(path, cx));
         all
     }
 }
@@ -638,7 +645,12 @@ fn pictures_named(text: &str) -> Vec<Named> {
 }
 
 /// Open the picture at `path` in the viewer, among the others of the `reply` it's in.
-fn open_picture(path: PathBuf, reply: Option<&Reply>, window: &mut Window, cx: &mut App) {
+pub(crate) fn open_picture(
+    path: PathBuf,
+    reply: Option<&Reply>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let all = reply.map(|r| r.pictures(cx)).unwrap_or_default();
     match all.iter().position(|p| *p == path) {
         Some(at) => crate::image_preview::open(all, at, window, cx),
@@ -1195,7 +1207,7 @@ impl MarkdownPlugin for PathChips {
             Some(there) => format!("On {}: {raw}", there.machine(cx)).into(),
             None => tip,
         };
-        let ask = there.and_then(|there| crate::there::path_click(there, raw));
+        let ask = there.and_then(|there| crate::there::path_click(there, raw, self.reply.clone()));
         let reply = self.reply.clone();
         let chip = chip
             .tip(tip)
@@ -1276,17 +1288,17 @@ enum AnswerImage {
     Inline,
 }
 
-/// The picture on this disk that `url` names, by its name alone: the disk is asked only which of
+/// The picture on this disk that `url` names, by its name alone: `exists` is asked only which of
 /// the two ways to read a `%` is there.
-fn picture_path(url: &str, cwd: Option<&Path>) -> Option<PathBuf> {
-    let named = |url: &str, exists: fn(&Path) -> bool| {
+fn picture_path(url: &str, cwd: Option<&Path>, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let named = |url: &str, exists: &dyn Fn(&Path) -> bool| {
         link_path_by(url, cwd, exists).filter(|p| crate::mentions::is_image(p))
     };
     let url = url.trim();
     if !url.contains('%') {
-        return named(url, |_| true);
+        return named(url, &|_| true);
     }
-    named(url, Path::exists).or_else(|| named(&crate::note_images::percent_decode(url), |_| true))
+    named(url, &exists).or_else(|| named(&crate::note_images::percent_decode(url), &|_| true))
 }
 
 /// What an answer does with an image linked as `url` (`exists` and `showable` ask the disk).
@@ -1387,7 +1399,7 @@ impl MarkdownPlugin for LocalImages {
             Some(MarkdownNode::new("trek-image", data).text(image.alt.clone()))
         };
         let what = match &self.place {
-            Place::Here(cwd) => match picture_path(&image.url, cwd.as_deref()) {
+            Place::Here(cwd) => match picture_path(&image.url, cwd.as_deref(), Path::exists) {
                 Some(path) => AnswerImage::Local(path),
                 None => answer_image(
                     &image.url,
