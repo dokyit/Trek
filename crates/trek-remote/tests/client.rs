@@ -130,6 +130,7 @@ impl RemoteHost for Host {
             stashes: 0,
             queued: vec![],
             pictures: 0,
+            keys: false,
             muse: false,
         })
     }
@@ -139,6 +140,16 @@ impl RemoteHost for Host {
         };
         self.record(format!("schedule {move_id} back from {}", req.from));
         Ok(ScheduleReply::Done)
+    }
+    /// Takes as long as `off` does.
+    async fn carry_done(&self, req: CarryMove) -> HostResult<()> {
+        self.record(format!("done {} from {}", req.move_id, req.from));
+        self.off.notified().await;
+        Ok(())
+    }
+    async fn carry_apart(&self, req: CarryMove) -> HostResult<()> {
+        self.record(format!("apart {} from {}", req.move_id, req.from));
+        Ok(())
     }
     async fn carry_stay(&self, req: CarryMove) -> HostResult<()> {
         self.record(format!("stay {} from {}", req.move_id, req.from));
@@ -1380,6 +1391,66 @@ async fn a_thread_left_there_isnt_fetched_by_an_older_request() {
     );
 }
 
+/// As above, when what was asked before it hadn't even had its turn as the connection dropped.
+#[tokio::test]
+async fn a_request_left_in_a_dropped_connection_is_called_off_too() {
+    let b = machine().await;
+    let (first, _events, _) = paired_client(&b, "machine-a").await;
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    let first = std::sync::Arc::new(first);
+    for back in [false, true] {
+        let first = first.clone();
+        tokio::spawn(async move {
+            match back {
+                true => first.carry_back(id).await.map(drop),
+                false => first.carry_done(SLOW).await,
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let (second, _events, _) = paired_client(&b, "machine-a").await;
+    second.carry_stay(id).await.unwrap();
+    second.carry_apart(id).await.unwrap();
+    b.host.off.notify_one();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let a = "from machine-a";
+    assert_eq!(
+        b.host.calls(),
+        [
+            format!("done {SLOW} {a}"),
+            format!("stay {id} {a}"),
+            format!("apart {id} {a}")
+        ]
+    );
+}
+
+/// Asked back once more after that, it's fetched, though neither had its turn yet.
+#[tokio::test]
+async fn a_request_made_after_the_thread_was_left_there_holds() {
+    let b = machine().await;
+    let (to_b, _events, _) = paired_client(&b, "machine-a").await;
+    let to_b = std::sync::Arc::new(to_b);
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    let mut asked = vec![];
+    for what in ["done", "back", "stay", "back"] {
+        let to_b = to_b.clone();
+        asked.push(tokio::spawn(async move {
+            match what {
+                "done" => to_b.carry_done(SLOW).await,
+                "stay" => to_b.carry_stay(id).await,
+                _ => to_b.carry_back(id).await.map(drop),
+            }
+        }));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    b.host.off.notify_one();
+    let mut went = vec![];
+    for a in asked {
+        went.push(a.await.unwrap().is_ok());
+    }
+    assert_eq!(went, [true, false, true, true]);
+}
+
 /// Moving work is between computers: a phone's word for it goes nowhere.
 #[tokio::test]
 async fn a_phone_cant_move_work() {
@@ -1403,6 +1474,7 @@ async fn a_phone_cant_move_work() {
         assert!(phone.carry_state(id).await.is_err());
         assert!(phone.carry_done(id).await.is_err());
         assert!(phone.carry_stay(id).await.is_err());
+        assert!(phone.carry_apart(id).await.is_err());
         assert!(phone.schedule(ScheduleWhat::List).await.is_err());
     }
     assert_eq!(b.host.calls(), Vec::<String>::new());

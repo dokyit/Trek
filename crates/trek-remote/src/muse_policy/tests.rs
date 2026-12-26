@@ -641,6 +641,7 @@ fn moving_threads_between_computers_is_not_muses() {
         ask!(CarryPiece { req: piece }),
         ask!(CarryDone { req: moved() }),
         ask!(CarryStay { req: moved() }),
+        ask!(CarryApart { req: moved() }),
         // Nor a bot's schedule.
         ask!(Schedule {
             req: ScheduleRequest {

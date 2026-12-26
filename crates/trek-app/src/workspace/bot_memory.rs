@@ -21,6 +21,12 @@ impl Workspace {
         m
     }
 
+    /// Bot `id`'s memory, unless some of it couldn't be read (reading it is what tells).
+    pub(super) fn bot_memory_whole(&self, id: &str) -> Option<Memory> {
+        let m = self.bot_memory(id);
+        memory::whole(id).then_some(m)
+    }
+
     /// Change bot `id`'s memory with `f` and keep it.
     fn bot_memory_change(&mut self, id: &str, cx: &mut Context<Self>, f: impl FnOnce(&mut Memory)) {
         let mut m = self.bot_memory(id);
@@ -42,7 +48,7 @@ impl Workspace {
     ) -> std::io::Result<()> {
         let mut m = self.bot_memory(id);
         m.come_home(theirs, same);
-        memory::save_for_certain(id, &m)?;
+        memory::save(id, &m)?;
         self.bots.memories.borrow_mut().insert(id.to_string(), m);
         Ok(())
     }

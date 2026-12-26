@@ -3629,6 +3629,10 @@ impl ThreadView {
                 );
                 match watched {
                     Some(video) => column(row.child(video)).into_any_element(),
+                    // In line with the linked threads' rows, which it stands among.
+                    None if tool_id.starts_with(crate::workspace::carry::ROW) => {
+                        column(div().child(row.mx(px(-8.)))).into_any_element()
+                    }
                     None => row.into_any_element(),
                 }
             }

@@ -1747,9 +1747,9 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["project {project}", "pace 0", "send Show a short answer", "wait idle 30000", "pair-self", "wait 4000", "click thread-menu", "wait 500", "click thread-to-machine-*", "wait 3000", "count carry-goes 1", "click carry-go", "wait 8000", "count carry-bring-back 1", "click carry-bring-back", "wait 8000", "count carry-bar 0", "pair-self leave", "wait 800", "count machine-head* 0"]
-how = { macos = "The work is a git commit that never joins a branch, sent as a bundle and checked out in a worktree. On the way back the folder as it was is kept until the thread is saved, as links to the files. A file's executable bit is read from the disk.", windows = "The same code. A file's executable bit, which Windows files lack, comes from git's index, so a script that passes through a PC comes back executable. A file another program holds, or a name Windows can't write, takes the whole return back." }
-note = "Shared code, tested against a loopback machine (tests/machines/carrying.rs) and between two copies of Trek on one Mac. The platform gates in carry.rs are tests: three need Unix permission bits (a new script stays executable, hooks among the files aren't run), two need Windows (a held file, a name it can't write). No run between two real computers yet."
-code = ["crates/trek-core/src/carry.rs", "crates/trek-core/src/carry/before.rs", "crates/trek-core/src/carry/stays.rs", "crates/trek-app/src/workspace/carry.rs", "crates/trek-app/src/workspace/carry/here.rs", "crates/trek-remote/src/protocol/carry.rs"]
+how = { macos = "The work is a git commit that never joins a branch, sent as a bundle and checked out in a worktree. On the way back the folder as it was is kept until the thread is saved, as links to the files, and is on the disk (`durable.rs`: the folder is synced after a rename) before the first one is written. A file's executable bit is read from the disk.", windows = "The same code. A file's executable bit, which Windows files lack, comes from git's index, so a script that passes through a PC comes back executable. A file another program holds, or a name Windows can't write, takes the whole return back. Windows syncs no folder, so a renamed file is synced itself." }
+note = "Shared code, tested against a loopback machine (tests/machines/carrying.rs) and between two copies of Trek on one Mac. The platform gates in carry.rs are tests: three need Unix permission bits (a new script stays executable, hooks among the files aren't run), one makes links as Unix does, two need Windows (a held file, a name it can't write). Tried between a Mac and a Windows PC, both ways."
+code = ["crates/trek-core/src/carry.rs", "crates/trek-core/src/carry/before.rs", "crates/trek-core/src/carry/index.rs", "crates/trek-core/src/carry/stays.rs", "crates/trek-core/src/durable.rs", "crates/trek-app/src/workspace/carry.rs", "crates/trek-app/src/workspace/carry/here.rs", "crates/trek-remote/src/protocol/carry.rs"]
 tests = ["crates/trek-core/src/carry.rs", "crates/trek-app/tests/machines/carrying.rs", "crates/trek-remote/tests/client.rs"]
 
 [[feature]]
@@ -1859,12 +1859,12 @@ code = ["crates/trek-app/src/system.rs", "crates/trek-core/src/paths.rs"]
 [[feature]]
 id = "stay-reachable"
 area = "App"
-what = "Stay reachable while plugged in (Settings › Phone & Machines, off by default): the computer doesn't sleep by itself while phones and computers can connect. One that Windows pauses while it sleeps on battery tells them beforehand, and they say to press a key on it"
+what = "Stay reachable while plugged in (Settings › Phone & Machines, off by default): the computer doesn't sleep by itself while phones and computers can connect. One that Windows pauses while it sleeps tells them beforehand, and they say to press a key on it"
 macos = "yes"
 windows = "yes"
 linux = "partial"
-how = { macos = "IOKit says whether it's plugged in; an NSActivity holds off the idle sleep. Choosing Sleep or closing the lid still works.", windows = "GetSystemPowerStatus says whether it's plugged in, GetPwrCapabilities whether it has Modern Standby; PowerSetRequest (system required) holds the sleep off, asked for again every 5 seconds with Modern Standby, since choosing Sleep drops it there.", linux = "/sys/class/power_supply says whether it's plugged in; the desktop portal's Inhibit holds off the suspend." }
-note = "Windows: not tried yet on a PC with Modern Standby after Sleep is chosen. Linux: a desktop whose portal has no Inhibit sleeps as usual."
+how = { macos = "IOKit says whether it's plugged in; an NSActivity holds off the idle sleep. Choosing Sleep or closing the lid still works.", windows = "GetSystemPowerStatus says whether it's plugged in, GetPwrCapabilities whether it has Modern Standby; PowerSetRequest (system required) holds off the sleep that comes by itself, asked for anew after a wake, since choosing Sleep drops it with Modern Standby.", linux = "/sys/class/power_supply says whether it's plugged in; the desktop portal's Inhibit holds off the suspend." }
+note = "Windows, tried on a PC with Modern Standby: choosing Sleep pauses Trek at once on battery; plugged in, it went on answering for minutes one time and was paused at once another, so the row promises nothing of a chosen Sleep. That it doesn't sleep by itself while plugged in is still being tried there. Linux: a desktop whose portal has no Inhibit sleeps as usual."
 code = ["crates/trek-app/src/power.rs", "crates/trek-app/src/machines/asleep.rs"]
 live = ["pair-web", "wait 800", "route settings:phone", "wait 400", "reveal mobile-stay-reachable", "count mobile-stay-reachable 1"]
 tests = ["crates/trek-app/tests/alerts.rs", "crates/trek-app/tests/machines/asleep.rs"]

@@ -367,6 +367,10 @@ pub enum ClientMessage {
     CarryDone(CarryMove),
     /// It couldn't be put in place there: the thread goes on here (answered with `ack`).
     CarryStay(CarryMove),
+    /// The thread goes on at the other computer without this one's work: it's closed here until
+    /// the person has it go on here too (answered with `ack`; `not_found`: it isn't here, and
+    /// won't be; `conflict`: it's being taken now, ask again).
+    CarryApart(CarryMove),
     /// A bot's schedule from another of the user's computers (answered with `schedule`;
     /// `schedules.rs`, feature `schedules`).
     Schedule(ScheduleRequest),
@@ -490,6 +494,7 @@ impl ClientMessage {
             Self::CarryPiece(_) => "carry_piece",
             Self::CarryDone(_) => "carry_done",
             Self::CarryStay(_) => "carry_stay",
+            Self::CarryApart(_) => "carry_apart",
             Self::Schedule(_) => "schedule",
             Self::AgentSignIn { .. } => "agent_sign_in",
         }
@@ -923,8 +928,9 @@ pub mod feature {
     /// `tool_output`, and a tool item's `output_len`: a call's output beyond the end its item
     /// carries (`thread_truth.rs`).
     pub const TOOL_OUTPUT: &str = "tool_output";
-    /// `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done` and
-    /// `carry_stay`: another Trek's thread goes on here, files and all, and back (`carry.rs`).
+    /// `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`,
+    /// `carry_stay` and `carry_apart`: another Trek's thread goes on here, files and all, and back
+    /// (`carry.rs`).
     pub const CARRY: &str = "carry";
     /// `schedule`: another Trek's bot runs on its schedule here (`schedules.rs`).
     pub const SCHEDULES: &str = "schedules";

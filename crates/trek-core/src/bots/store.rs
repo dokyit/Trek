@@ -694,18 +694,18 @@ pub fn save_log(id: &str, log: &Log) -> std::io::Result<()> {
 }
 
 /// Forget a bot: its record, its log, and its credential, which is out of the keychain once
-/// `super::store_keys` has run. The caller saves the list ([`save`]).
+/// `super::store_keys` has run. The caller saves the list, and then forgets what it learned
+/// (`super::memory::remove`).
 pub fn remove(bots: &mut Vec<Bot>, id: &str) {
     bots.retain(|b| b.id != id);
     let _ = std::fs::remove_file(log_path(id));
     unread_file::forget(&log_path(id));
-    super::memory::remove(id);
     super::forget_keys(id);
     crate::desk::store::remove(id);
 }
 
-/// `certain`: on the disk before it takes the old one's place, so losing power leaves one or the
-/// other.
+/// `certain`: on the disk before it takes the old one's place, and by its name when this returns
+/// (`crate::durable`).
 pub(super) fn write(path: &std::path::Path, bytes: &[u8], certain: bool) -> std::io::Result<()> {
     unread_file::may_save(path)?;
     if let Some(parent) = path.parent() {
@@ -718,13 +718,37 @@ pub(super) fn write(path: &std::path::Path, bytes: &[u8], certain: bool) -> std:
         file.sync_all()?;
     }
     drop(file);
-    std::fs::rename(&tmp, path)
+    match certain {
+        true => crate::durable::rename(&tmp, path),
+        false => std::fs::rename(&tmp, path),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::Author;
     use super::*;
+
+    /// The new file's name is on the disk too before a save is said to be certain: in a folder that
+    /// can't be read, nobody can see to that.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_is_certain_only_once_its_name_is() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("trek-certain-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+        let path = dir.join("b.json");
+        write(&path, b"1", true).unwrap();
+        mode(0o300);
+        // Root may do anything.
+        if std::fs::File::open(&dir).is_err() {
+            assert!(write(&path, b"2", true).is_err());
+            write(&path, b"3", false).unwrap();
+        }
+        mode(0o700);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_bots_secrets_are_all_named() {

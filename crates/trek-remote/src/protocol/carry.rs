@@ -7,6 +7,9 @@
 //! pieces (`carry_piece`), and says once it's in place (`carry_done`), or that it can't be put
 //! there and B is to go on (`carry_stay`).
 //!
+//! When B is out of reach, the person may have the thread go on at A without it. A says so once B
+//! answers again (`carry_apart`), and B closes its copy; its work stays there.
+//!
 //! One computer has the thread at any moment. Every move has an id A makes up, and asking twice
 //! with the same id does nothing twice; when an answer is lost, `carry_state` says which computer
 //! has it. Only the device that sent a thread can ask for it back.
@@ -98,7 +101,7 @@ impl std::fmt::Debug for CarryTake {
     }
 }
 
-/// `carry_state`, `carry_back`, `carry_done` and `carry_stay`: about one move.
+/// `carry_state`, `carry_back`, `carry_done`, `carry_stay` and `carry_apart`: about one move.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CarryMove {
     pub move_id: String,
@@ -132,6 +135,9 @@ pub struct CarryPack {
     pub queued: Vec<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pictures: usize,
+    /// What read as a key was taken out of one of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keys: bool,
     /// Muse had a say in it here, so it did there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub muse: bool,

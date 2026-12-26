@@ -1,6 +1,7 @@
 //! A machine that Windows pauses while it sleeps (Modern Standby): Trek there answers nobody until
-//! somebody is at it, and on battery no other computer can change that
-//! (docs/MULTI-MACHINE.md, "Asleep, or paused"). It says so in its snapshots, before it sleeps.
+//! somebody is at it, and no other computer can change that (docs/MULTI-MACHINE.md, "Asleep, or
+//! paused"). It says so in its snapshots, before it sleeps. Plugged in it may go on answering for a
+//! while, or all through its sleep, so it's asleep here once it doesn't.
 
 use super::Reach;
 use crate::workspace::Workspace;
@@ -14,27 +15,35 @@ use trek_remote as tr;
 const SETTLED: Duration = Duration::from_secs(8);
 /// How long its answer may take (the client's own `probe`, and a moment).
 const ANSWERS: Duration = Duration::from_secs(6);
-/// One that said it would sleep, and whose connection holds, is asked after this.
-const STILL_HERE: Duration = Duration::from_secs(45);
+/// One that said it would sleep on battery, and whose connection holds, is asked after this.
+const STILL_HERE: &[Duration] = &[Duration::from_secs(45)];
+/// Plugged in, sooner too: nothing else here tells that it went quiet.
+const STILL_HERE_PLUGGED_IN: &[Duration] = &[SETTLED, Duration::from_secs(31)];
 
 #[derive(Default)]
 pub struct Asleep {
     /// When it said it was going to sleep (ms), until it's known to be awake.
     at: Option<i64>,
+    /// It said so plugged in, and has answered since.
+    answers: bool,
     /// Finding out whether it is.
     _asking: Option<Task<()>>,
 }
 
 impl Asleep {
     pub fn is(&self) -> bool {
-        self.at.is_some()
+        self.at.is_some() && !self.answers
     }
 }
 
 impl super::Machine {
-    /// Windows pauses Trek on it for as long as it sleeps, as it last said of itself.
+    /// Windows pauses Trek on it as it sleeps, as it last said of itself.
     pub fn pauses(&self) -> bool {
-        (self.entry.power).is_some_and(|p| p.pauses && p.on_battery)
+        self.entry.power.is_some_and(|p| p.pauses)
+    }
+
+    fn on_battery(&self) -> bool {
+        self.entry.power.is_some_and(|p| p.on_battery)
     }
 
     /// It said it was going to sleep, and isn't known to be awake since.
@@ -47,9 +56,13 @@ impl super::Machine {
         if !self.pauses() || matches!(self.reach, Reach::Stopped(_)) {
             return None;
         }
-        if let Some(at) = self.asleep.at {
+        let pauses = match self.on_battery() {
+            true => "Windows pauses Trek while it sleeps on battery",
+            false => "Windows pauses Trek while it sleeps",
+        };
+        if let Some(at) = self.asleep.at.filter(|_| self.asleep.is()) {
             return Some(format!(
-                "Went to sleep at {}. Windows pauses Trek while it sleeps on battery. Press a key on it to go on.",
+                "Went to sleep at {}. {pauses}. Press a key on it to go on.",
                 crate::time::clock(at)
             ));
         }
@@ -57,7 +70,7 @@ impl super::Machine {
         let since = (self.reach == Reach::Connecting)
             .then(|| self.offline_since.or(self.entry.last_seen))??;
         Some(format!(
-            "Offline since {}. If it's asleep, press a key on it: Windows pauses Trek while it sleeps on battery.",
+            "Offline since {}. If it's asleep, press a key on it: {pauses}.",
             crate::time::clock(since)
         ))
     }
@@ -78,8 +91,10 @@ impl Workspace {
         let changed = m.entry.power != power;
         m.entry.power = power;
         let pauses = m.pauses();
+        let plugged_in = !m.on_battery();
         if pauses {
             m.asleep.at = Some(now_ms());
+            m.asleep.answers = plugged_in && m.reach == Reach::Connected;
         }
         if changed {
             self.machines.save();
@@ -88,7 +103,11 @@ impl Workspace {
             return;
         }
         self.machine_changed_reach(host, cx);
-        self.machine_asked_awake(host, STILL_HERE, cx);
+        let after = match plugged_in {
+            true => STILL_HERE_PLUGGED_IN,
+            false => STILL_HERE,
+        };
+        self.machine_asked_awake(host, after, cx);
     }
 
     /// Machine `host` has the connection up again, or said more: whether it's awake for good.
@@ -96,9 +115,8 @@ impl Workspace {
         let Some(m) = self.machines.get(host).filter(|m| m.asleep.is()) else {
             return;
         };
-        // Plugged in since, say: a sleep doesn't end Trek there.
         match m.pauses() {
-            true => self.machine_asked_awake(host, SETTLED, cx),
+            true => self.machine_asked_awake(host, &[SETTLED], cx),
             false => self.machine_woke(host, cx),
         }
     }
@@ -107,22 +125,31 @@ impl Workspace {
     pub(super) fn machine_not_back(&mut self, host: &str) {
         if let Some(m) = self.machines.get_mut(host) {
             m.asleep._asking = None;
+            m.asleep.answers = false;
         }
     }
 
-    fn machine_asked_awake(&mut self, host: &str, after: Duration, cx: &mut Context<Self>) {
+    /// Ask machine `host` after each of `after`: answering them all, it's awake.
+    fn machine_asked_awake(
+        &mut self,
+        host: &str,
+        after: &'static [Duration],
+        cx: &mut Context<Self>,
+    ) {
         let id = host.to_string();
         let asking = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(after).await;
-            let asked = this.update(cx, |ws, _| {
-                let client = ws.machines.get(&id).and_then(|m| m.client.clone());
-                client.map(|c| c.network_changed()).is_some()
-            });
-            if !matches!(asked, Ok(true)) {
-                return;
+            for wait in after {
+                cx.background_executor().timer(*wait).await;
+                let asked = this.update(cx, |ws, _| {
+                    let client = ws.machines.get(&id).and_then(|m| m.client.clone());
+                    client.map(|c| c.network_changed()).is_some()
+                });
+                if !matches!(asked, Ok(true)) {
+                    return;
+                }
+                // One that doesn't answer is disconnected by its client, which ends this.
+                cx.background_executor().timer(ANSWERS).await;
             }
-            // One that doesn't answer is disconnected by its client, which ends this.
-            cx.background_executor().timer(ANSWERS).await;
             let _ = this.update(cx, |ws, cx| {
                 let up = (ws.machines.get(&id)).is_some_and(|m| m.reach == Reach::Connected);
                 if up {

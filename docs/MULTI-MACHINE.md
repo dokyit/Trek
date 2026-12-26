@@ -203,8 +203,9 @@ is offline in the tailnet.
 ## Asleep, or paused
 
 Many Windows laptops have no sleep in which only the memory stays powered: they use Modern Standby,
-and Windows pauses Trek there until somebody is at the computer (on battery it takes the network
-down too). No other computer can end that, so Trek says what helps instead.
+and Windows pauses Trek there until somebody is at the computer: on battery at once, with the network
+down too; plugged in, after somebody picks Sleep, at once or not at all, while Windows itself still
+takes connections. No other computer can end that, so Trek says what helps instead.
 
 **Said beforehand.** Such a computer has `power` in its snapshot: `{"pauses":true,"on_battery":…}`,
 sent again as it's plugged in or unplugged. A Mac, a PC with ordinary sleep and an older Trek have
@@ -212,10 +213,11 @@ none, and nothing changes for them. As the system goes to sleep, every connected
 `going_to_sleep`. Both are kept with the pairing's record (`power`) or in memory (when it slept).
 
 **Shown** (`machines/asleep.rs`, and on the phones `Asleep.swift` and `Asleep.kt`), for one that
-`pauses` and is on battery:
+`pauses`; "on battery" is left out where it's plugged in:
 
 - It said it was going to sleep: "Went to sleep at 8:54 PM. Windows pauses Trek while it sleeps on
-  battery. Press a key on it to go on."
+  battery. Press a key on it to go on." One that's plugged in may go on answering, so it stays
+  reachable until it doesn't: it's asked after 8 seconds and again within a minute.
 - It only went quiet: "Offline since 8:54 PM. If it's asleep, press a key on it: …". Off, asleep and
   out of reach look the same from outside.
 
@@ -223,7 +225,7 @@ none, and nothing changes for them. As the system goes to sleep, every connected
 that said it was going to sleep counts as reachable again once its connection has held for 8 seconds
 and it then answers; until then nothing is started on it, and what waits for it goes on waiting. A
 phone keeps the connection it has, asks after the same 8 seconds, and says the line again if it
-drops. Plugged in meanwhile, it counts at once: its sleep doesn't pause Trek then.
+drops.
 
 **Stay reachable while plugged in** (Settings › Phone & Machines, off by default; `power.rs`). While
 devices can connect and the computer is plugged in, Trek asks the system not to sleep, beside what
@@ -233,11 +235,12 @@ and when Trek quits.
 
 | | What it holds off |
 |---|---|
-| Windows with Modern Standby | The pause, after Sleep is picked too. Windows drops such a request when somebody picks Sleep, and pauses apps only some time after, so Trek asks again every 5 seconds |
+| Windows with Modern Standby | The sleep that comes by itself. Once somebody picks Sleep, Windows drops the request and may pause Trek, plugged in too |
 | macOS, Windows with ordinary sleep, Linux | The sleep that comes by itself. Choosing Sleep or closing the lid still works |
 
 A system may not let it (on Linux the desktop's portal decides). The row then says so, and Trek asks
-again every 3 minutes for as long as it should hold.
+again every 3 minutes for as long as it should hold. It also asks anew when the computer wakes and
+when it's plugged in again.
 
 ## Continuing a thread on another computer
 
@@ -248,12 +251,14 @@ start it, B refuses the requests from a phone, and nothing moves by itself.
 **What goes.** The branch's commits that B lacks and the files as they are, changed and new ones still
 uncommitted, as a git bundle over the paired connection; nothing is pushed anywhere. Commits go whole:
 the sheet says how many no remote has, and names files in them that look made to hold keys. In a
-project that shows only some of its folders (a sparse checkout), changed files outside those go too.
+project that shows only some of its folders (a sparse checkout), changed files outside those go too. A new
+file git doesn't track yet gets the line ends git writes on the computer it arrives on.
 The conversation, as a written hand-over and as a file B's agent can read: everything said, without
 the output of commands, secrets taken out. The
 agent, model, effort, plan mode and access level (Full access becomes Auto-accept edits when B keeps
 it locked), and A's rules that ask or refuse. Messages queued on A wait there until B has the thread, so
-they're back in the composer if it doesn't go.
+they're back in the composer if it doesn't go. A key in a message is taken out before it leaves, either
+way, and the toast or the "Worked on B" row says so.
 
 **What stays.** What git ignores (`.env`, installed packages, build output); sign-ins, connections,
 and running processes: a turn at work here ends, and the agent starts a new session on B. These stay
@@ -292,7 +297,10 @@ doesn't have the thread takes no message for it, whoever sends it.
   as it left. If the folder can't be put back as it was, the thread stays closed and says which file is in
   the way. Once somebody has committed on work that was being put in place, or put it on another branch,
   the folder is theirs as it is: the thread opens, and says where the files as they left are kept. When A
-  never comes for it, "Keep it here" opens it on B. Either way the two go on apart from then on.
+  never comes for it, "Keep it here" opens it on B, and the two go on apart from then on.
+- Gone on without: B hears it (`carry_apart`) at once, or when the two connect again. Its agent stops and its
+  thread closes with "<A> goes on without it". What was done there stays there, and "Go on here too" opens
+  it again.
 - If the records can't be read as Trek starts, no thread opens by itself until they can, on a computer a
   thread was ever moved from or to.
 
@@ -329,7 +337,8 @@ While it's away, the bot's setup on A is fixed: bring it back to change it.
 B's answer), 200 at most, each cut and cleaned as any note of a bot's. If A's didn't change meanwhile,
 B's take their place; if they did, both are kept, B's below. B's bot goes only once A says it has them
 (`notes` in `done`). An A that takes none, or that's unpaired: B's bot stays, with its notes and no
-schedule, and says so in its log. One that learned nothing goes.
+schedule, and says so in its log. So it does when not all of its notes can be read, or their file is
+lost, and then A keeps its own. One that learned nothing goes.
 
 **Pausing.** Either person can pause it, and the last word at A goes along through every step: on its
 way, out of reach, back home. What B's person paused, only they resume on B. Each word from A has its
@@ -347,7 +356,7 @@ one that can't be saved waits.
   take it. If the answer is lost, neither runs it until B says which it was; a move B says it hasn't got
   is one it will never take later.
 - When B is off, a run waits and happens there once it's back: once, however many were missed. A never
-  runs it instead.
+  runs it instead. "Run now" on B counts as the run that was due.
 - Back: B starts no new run, and says when it last ran; A goes on from there. A run under way ends on B
   as it would, and B's bot goes after it; the run stays in the bot's chat on A. When B can't be reached, A waits for
   it. "Run it here now", offered then or after a minute without an answer, doesn't wait, and says that B

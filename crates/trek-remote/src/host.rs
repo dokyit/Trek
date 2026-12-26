@@ -696,6 +696,12 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("carry threads on")
     }
 
+    /// The other computer went on without what was done here: it's closed here.
+    fn carry_apart(&self, req: CarryMove) -> impl Future<Output = HostResult<()>> + Send {
+        let _ = req;
+        unsupported("carry threads on")
+    }
+
     /// A schedule of another computer's bot (feature `schedules`).
     fn schedule(
         &self,
@@ -1104,6 +1110,11 @@ pub enum HostRequest {
     },
     /// See [`RemoteHost::carry_stay`].
     CarryStay {
+        req: CarryMove,
+        reply: Reply<()>,
+    },
+    /// See [`RemoteHost::carry_apart`].
+    CarryApart {
         req: CarryMove,
         reply: Reply<()>,
     },
@@ -1608,6 +1619,11 @@ impl RemoteHost for ChannelHost {
 
     async fn carry_stay(&self, req: CarryMove) -> HostResult<()> {
         self.call(|reply| HostRequest::CarryStay { req, reply })
+            .await
+    }
+
+    async fn carry_apart(&self, req: CarryMove) -> HostResult<()> {
+        self.call(|reply| HostRequest::CarryApart { req, reply })
             .await
     }
 

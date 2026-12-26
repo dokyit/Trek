@@ -52,6 +52,10 @@ fn words(bar: &CarryBar) -> (String, String) {
         ),
         CarryBar::GoingBack { name } => (format!("Going back to {name}"), none),
         CarryBar::BackThere { name } => (format!("Back on {name}"), none),
+        CarryBar::Left { name } => (
+            format!("{name} goes on without it"),
+            "What was done here stays here".into(),
+        ),
         CarryBar::Unknown => ("On another computer".into(), none),
     }
 }
@@ -144,10 +148,14 @@ impl Composer {
             }
             CarryBar::Unsure { name } => actions.push(without(name)),
             CarryBar::Unknown => actions.push(without("the other computer")),
-            CarryBar::GoingBack { .. } => {
+            CarryBar::GoingBack { .. } | CarryBar::Left { .. } => {
                 let (ws, id) = (ws.clone(), id.to_string());
+                let label = match &bar {
+                    CarryBar::Left { .. } => "Go on here too",
+                    _ => "Keep it here",
+                };
                 actions.push(
-                    action("carry-keep", "Keep it here")
+                    action("carry-keep", label)
                         .ghost()
                         .on_click(move |_, _, cx| {
                             ws.update(cx, |ws, cx| ws.carry_keep_here(&id, cx))

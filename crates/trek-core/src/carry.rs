@@ -21,6 +21,7 @@
 //! blocks on git: run it off the main thread.
 
 mod before;
+mod index;
 mod stays;
 pub use before::{Undone, settled, undo};
 pub use stays::{Made, made_since, refs_now};
@@ -31,7 +32,6 @@ use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 const ROOT: &str = "refs/trek/carry";
 
@@ -666,6 +666,11 @@ pub fn put_back(dir: &Path, id: &str, landing: Landing, sent: &Work, back: &Work
     }
     let repo = repo(dir).context("not a git repository")?;
     let _one = before::one_at_a_time();
+    // Until the folder is whole, nobody else's git stages, commits or checks out here.
+    let lock = index::Lock::take(&repo, id)?;
+    if !stays::only_staged(&repo)?.is_empty() {
+        bail!("something was staged since the work left");
+    }
     let coming = differs(&repo, &sent.files, &back.files)?;
     before::keep(&repo, id, &coming, sent, back)?;
     let done = (|| {
@@ -690,12 +695,12 @@ pub fn put_back(dir: &Path, id: &str, landing: Landing, sent: &Work, back: &Work
         )?;
         // The index still says what was staged on the old commit: left so, the next commit would
         // take the new ones back.
-        unstage(&repo)
+        index::unstage(&repo, &lock)
     })();
     let Err(e) = done else {
         return Ok(());
     };
-    match before::roll_back(&repo, id) {
+    match before::roll_back(&repo, id, &lock) {
         Ok(Undone::AsItWas) => Err(e),
         Ok(Undone::TheirsNow) => Err(anyhow::anyhow!(
             "{e:#}. The folder was changed meanwhile, so it stays as it is"
@@ -735,20 +740,6 @@ fn same_file_by_case(repo: &Repo) -> bool {
         .is_ok_and(|v| v == "true")
 }
 
-/// Have the index say what the last commit does. The user's own git may be holding it.
-fn unstage(repo: &Repo) -> Result<()> {
-    let mut tries = 0;
-    loop {
-        match repo.run(None, &["reset", "-q"], None) {
-            Err(e) if tries < 20 && e.to_string().contains("index.lock") => {
-                tries += 1;
-                std::thread::sleep(Duration::from_millis(250));
-            }
-            other => return other.map(drop),
-        }
-    }
-}
-
 /// Forget move `id`'s work in the repository at `dir`: its refs, not what they came to.
 pub fn forget(dir: &Path, id: &str) -> Result<()> {
     if !valid_id(id) {
@@ -779,6 +770,7 @@ mod tests {
     use super::*;
     use std::process::Command;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
 
     const ID: &str = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
 
@@ -1470,24 +1462,170 @@ mod tests {
         let back = t.come(&sent);
         let before = everything(&t.a);
         let at = landing(&t.a, &sent, &back).unwrap();
-        write(&t.a, ".git/index.lock", "");
+        // The branch moves once the files are in, and something holds it.
+        git(&t.a, &["config", "core.filesRefLockTimeout", "3000"]);
+        write(&t.a, ".git/refs/heads/work.lock", "");
         std::thread::scope(|s| {
             let put = s.spawn(|| put_back(&t.a, at, &sent, &back));
-            // The branch moves once the files are in, and then the index is waited for.
-            while git(&t.a, &["rev-parse", "HEAD"]) != back.head {
-                assert!(!put.is_finished(), "it didn't wait for the index");
+            while read(&t.a, "kept.txt").as_deref() != Some("newer\n") {
+                assert!(!put.is_finished(), "it didn't wait for the branch");
                 std::thread::sleep(Duration::from_millis(20));
             }
             write(&t.a, "kept.txt", "typed meanwhile\n");
             assert!(put.join().unwrap().is_err());
         });
-        std::fs::remove_file(t.a.join(".git/index.lock")).unwrap();
+        std::fs::remove_file(t.a.join(".git/refs/heads/work.lock")).unwrap();
+        git(&t.a, &["config", "--unset", "core.filesRefLockTimeout"]);
         assert_eq!(
             read(&t.a, "kept.txt.kept").as_deref(),
             Some("typed meanwhile\n")
         );
         std::fs::remove_file(t.a.join("kept.txt.kept")).unwrap();
         assert_eq!(everything(&t.a), before);
+    }
+
+    /// While the work goes in, nobody else's git changes the folder's index or its branch.
+    #[test]
+    fn git_waits_while_work_comes_back() {
+        let t = Two::new();
+        let sent = t.go().work;
+        write(&t.wt().path, "kept.txt", "newer\n");
+        let back = t.come(&sent);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        // Staged and nowhere else, just before it goes in: the work waits outside.
+        write(&t.a, "kept.txt", "staged here\n");
+        git(&t.a, &["add", "kept.txt"]);
+        write(&t.a, "kept.txt", "kept\n");
+        let before = everything(&t.a);
+        assert!(put_back(&t.a, at, &sent, &back).is_err());
+        assert_eq!(everything(&t.a), before);
+        assert_eq!(git(&t.a, &["show", ":kept.txt"]), "staged here");
+        git(&t.a, &["reset", "-q", "kept.txt"]);
+
+        write(&t.a, ".git/refs/heads/work.lock", "");
+        git(&t.a, &["config", "core.filesRefLockTimeout", "3000"]);
+        std::thread::scope(|s| {
+            let put = s.spawn(|| put_back(&t.a, at, &sent, &back));
+            while read(&t.a, "kept.txt").as_deref() != Some("newer\n") {
+                assert!(!put.is_finished());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let out = Command::new("git")
+                .args(["add", "kept.txt"])
+                .current_dir(&t.a)
+                .output()
+                .unwrap();
+            assert!(!out.status.success(), "it staged in a folder half done");
+            std::fs::remove_file(t.a.join(".git/refs/heads/work.lock")).unwrap();
+            put.join().unwrap().unwrap();
+        });
+        assert!(!t.a.join(".git/index.lock").exists());
+        assert_eq!(status(&t.a), status(&t.wt().path));
+    }
+
+    /// What was staged after the work came in stays staged when it's taken out again.
+    #[test]
+    fn what_was_staged_since_a_return_stays_staged() {
+        let t = Two::new();
+        write(&t.a, "early.txt", "staged before\n");
+        git(&t.a, &["add", "early.txt"]);
+        let sent = t.go().work;
+        let there = t.wt().path;
+        git(&there, &["add", "-A"]);
+        git(&there, &["commit", "-qm", "there"]);
+        write(&there, "kept.txt", "newer\n");
+        let back = t.come(&sent);
+        let before = status(&t.a);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        put_back(&t.a, at, &sent, &back).unwrap();
+        write(&t.a, "since.txt", "only staged\n");
+        git(&t.a, &["add", "since.txt"]);
+        std::fs::remove_file(t.a.join("since.txt")).unwrap();
+        git(&t.a, &["rm", "-q", "--cached", ".gitignore"]);
+        // The lock another git holds is waited for, not gone over.
+        write(&t.a, ".git/index.lock", "");
+        assert!(undo(&t.a, ID).is_err());
+        assert_eq!(git(&t.a, &["rev-parse", "HEAD"]), back.head);
+        std::fs::remove_file(t.a.join(".git/index.lock")).unwrap();
+        // One this move left when Trek stopped is taken over.
+        write(&t.a, ".git/index.lock", &format!("trek-carry {ID}\n"));
+        assert_eq!(undo(&t.a, ID).unwrap(), Undone::AsItWas);
+        assert!(!t.a.join(".git/index.lock").exists());
+        assert_eq!(git(&t.a, &["show", ":since.txt"]), "only staged");
+        assert_eq!(git(&t.a, &["ls-files", ".gitignore"]), "");
+        assert_eq!(git(&t.a, &["show", ":early.txt"]), "staged before");
+        git(&t.a, &["reset", "-q", "--", "since.txt", ".gitignore"]);
+        assert_eq!(status(&t.a), before);
+    }
+
+    /// Another branch at the very commit the work left on is somebody's own.
+    #[test]
+    fn work_on_another_branch_at_the_same_commit_isnt_taken_out() {
+        let t = Two::new();
+        let sent = t.go().work;
+        write(&t.wt().path, "kept.txt", "newer\n");
+        let back = t.come(&sent);
+        assert_eq!(back.head, sent.head);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        put_back(&t.a, at, &sent, &back).unwrap();
+        git(&t.a, &["checkout", "-qb", "other"]);
+        let now = everything(&t.a);
+        assert_eq!(undo(&t.a, ID).unwrap(), Undone::TheirsNow);
+        assert_eq!(everything(&t.a), now);
+        assert_eq!(read(&t.a, "kept.txt").as_deref(), Some("newer\n"));
+    }
+
+    /// A link somebody changed or made since is kept, as a file is.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_changed_since_a_return_is_kept() {
+        use std::os::unix::fs::symlink;
+        let t = Two::new();
+        symlink("old", t.a.join("link")).unwrap();
+        git(&t.a, &["add", "link"]);
+        git(&t.a, &["commit", "-qm", "a link"]);
+        let sent = t.go().work;
+        let there = t.wt().path;
+        std::fs::remove_file(there.join("link")).unwrap();
+        for (to, name) in [("new", "link"), ("new", "came"), ("new", "ours")] {
+            symlink(to, there.join(name)).unwrap();
+        }
+        write(&there, "kept.txt", "newer\n");
+        let back = t.come(&sent);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        put_back(&t.a, at, &sent, &back).unwrap();
+        for name in ["link", "came", "kept.txt"] {
+            std::fs::remove_file(t.a.join(name)).unwrap();
+            symlink(format!("mine-{name}"), t.a.join(name)).unwrap();
+        }
+        assert_eq!(undo(&t.a, ID).unwrap(), Undone::AsItWas);
+        let to = |name: &str| std::fs::read_link(t.a.join(name)).ok();
+        for name in ["link", "came", "kept.txt"] {
+            let kept = to(&format!("{name}.kept"));
+            assert_eq!(kept, Some(format!("mine-{name}").into()), "{name}");
+        }
+        assert_eq!(to("link"), Some("old".into()));
+        assert_eq!((to("came"), to("ours")), (None, None));
+        assert_eq!(to("ours.kept"), None, "it's only what came");
+        assert_eq!(read(&t.a, "kept.txt").as_deref(), Some("kept\n"));
+    }
+
+    /// A tag with the branch's name changes nothing.
+    #[test]
+    fn a_tag_named_like_the_branch_is_no_other_branch() {
+        let t = Two::new();
+        git(&t.a, &["tag", "work"]);
+        let sent = t.go().work;
+        assert_eq!(sent.branch.as_deref(), Some("work"));
+        let there = t.wt().path;
+        git(&there, &["add", "-A"]);
+        git(&there, &["commit", "-qm", "there"]);
+        let back = t.come(&sent);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        assert_eq!(at, Landing::Same);
+        put_back(&t.a, at, &sent, &back).unwrap();
+        assert_eq!(git(&t.a, &["rev-parse", "refs/heads/work"]), back.head);
+        assert_eq!(git(&t.a, &["rev-parse", "refs/tags/work"]), sent.head);
     }
 
     /// What somebody committed on top of the work, or took to another branch, is theirs.
@@ -1739,6 +1877,30 @@ mod tests {
         let seen = preview(&t.b).unwrap();
         assert_eq!(seen.unpushed, 2);
         assert_eq!(seen.keys, ["config/.env"]);
+        // One that only a merge brought in, and not one that was pushed long ago.
+        git(&t.b, &["checkout", "-qb", "side", "HEAD~1"]);
+        write(&t.b, "y.txt", "y\n");
+        git(&t.b, &["add", "y.txt"]);
+        git(&t.b, &["commit", "-qm", "side"]);
+        git(&t.b, &["merge", "-q", "--no-commit", "--no-ff", "more"]);
+        write(&t.b, "merged/.env", "KEY=2\n");
+        git(&t.b, &["add", "-f", "merged/.env"]);
+        git(&t.b, &["commit", "-qm", "merged"]);
+        let seen = preview(&t.b).unwrap();
+        assert_eq!(seen.keys, ["config/.env", "merged/.env"]);
+    }
+
+    /// A file git was told not to look at that was deleted: that stays too, and is said.
+    #[test]
+    fn a_marked_file_that_was_deleted_is_said_to_stay() {
+        let t = Two::new();
+        git(&t.a, &["update-index", "--assume-unchanged", "kept.txt"]);
+        git(&t.a, &["update-index", "--skip-worktree", "commit.txt"]);
+        for gone in ["kept.txt", "commit.txt"] {
+            std::fs::remove_file(t.a.join(gone)).unwrap();
+        }
+        // Git may leave the second out of the folder by itself.
+        assert_eq!(preview(&t.a).unwrap().stays, ["kept.txt"]);
     }
 
     #[test]

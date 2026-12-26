@@ -374,13 +374,22 @@ struct Script {
     take: Option<tr::HostResult<String>>,
     /// Its answers to `carry_back`, to every `carry_piece`, and to `carry_stay`.
     back: Option<tr::CarryPack>,
+    /// What goes wrong there as it's asked back, before that.
+    back_fails: Option<tr::HostError>,
     piece: Vec<u8>,
     stay: bool,
+    /// What it says first to `carry_stay`, to `carry_apart` and to `carry_done`, one after the
+    /// other.
+    stay_says: Vec<tr::HostResult<()>>,
+    apart_says: Vec<tr::HostResult<()>>,
+    done_says: Vec<tr::HostResult<()>>,
     /// Requests it leaves unanswered.
     held: Vec<Box<dyn std::any::Any + Send>>,
-    /// The moves it was told to go on with, and those it heard are back.
+    /// The moves it was told to go on with, those it heard are back, and those it heard went on
+    /// without it.
     stayed: Vec<String>,
     done: Vec<String>,
+    left: Vec<String>,
     /// Its answer to `carry_state`.
     state: Option<tr::HostResult<String>>,
     took: Vec<tr::CarryTake>,
@@ -438,6 +447,10 @@ fn machine_named(
             }
             tr::HostRequest::CarryBack { reply, .. } => {
                 let mut script = script.lock().unwrap();
+                if let Some(e) = script.back_fails.take() {
+                    let _ = reply.send(Err(e));
+                    return;
+                }
                 match script.back.clone() {
                     Some(pack) => drop(reply.send(Ok(pack))),
                     None => script.held.push(Box::new(reply)),
@@ -454,14 +467,30 @@ fn machine_named(
             tr::HostRequest::CarryStay { req, reply } => {
                 let mut script = script.lock().unwrap();
                 script.stayed.push(req.move_id);
+                if !script.stay_says.is_empty() {
+                    let _ = reply.send(script.stay_says.remove(0));
+                    return;
+                }
                 match script.stay {
                     true => drop(reply.send(Ok(()))),
                     false => script.held.push(Box::new(reply)),
                 }
             }
             tr::HostRequest::CarryDone { req, reply } => {
-                script.lock().unwrap().done.push(req.move_id);
-                let _ = reply.send(Ok(()));
+                let mut script = script.lock().unwrap();
+                script.done.push(req.move_id);
+                let _ = reply.send(match script.done_says.is_empty() {
+                    true => Ok(()),
+                    false => script.done_says.remove(0),
+                });
+            }
+            tr::HostRequest::CarryApart { req, reply } => {
+                let mut script = script.lock().unwrap();
+                script.left.push(req.move_id);
+                let _ = reply.send(match script.apart_says.is_empty() {
+                    true => Ok(()),
+                    false => script.apart_says.remove(0),
+                });
             }
             tr::HostRequest::CarryState { reply, .. } => {
                 let _ = reply.send(script.lock().unwrap().state.clone().unwrap());
@@ -1037,6 +1066,7 @@ fn a_computer_that_sends_something_else_than_it_said_isnt_asked_for_ever() {
                     stashes: 0,
                     queued: vec![],
                     pictures: 0,
+                    keys: false,
                     muse: false,
                 }),
                 piece: b"more than four".to_vec(),
@@ -1047,6 +1077,31 @@ fn a_computer_that_sends_something_else_than_it_said_isnt_asked_for_ever() {
         .await;
         trek.update(cx, |ws, cx| ws.carry_bring_back(&id, cx));
         refused(&trek, cx, &id).await;
+        trek.wait(cx, "D to go on with it", |ws| {
+            matches!(
+                ws.carry_bar(&id),
+                Some(CarryBar::There { silent: false, .. })
+            )
+        })
+        .await;
+        assert_eq!(script.lock().unwrap().stayed.len(), 1);
+    });
+}
+
+/// It stopped the thread to pack it, and may not have been able to save that it goes on there.
+#[test]
+fn a_computer_that_couldnt_pack_it_hears_that_it_stays_there() {
+    run(async |cx| {
+        let trek = open(cx);
+        let script = Script {
+            back_fails: Some(tr::HostError::other("Its conversation couldn't be read")),
+            stay: true,
+            ..Default::default()
+        };
+        let (id, script) = on_d(&trek, cx, script).await;
+        trek.update(cx, |ws, cx| ws.carry_bring_back(&id, cx));
+        let why = refused(&trek, cx, &id).await;
+        assert!(why.contains("couldn't be read"), "{why}");
         trek.wait(cx, "D to go on with it", |ws| {
             matches!(
                 ws.carry_bar(&id),
@@ -1123,11 +1178,20 @@ fn a_computer_that_had_it_before_still_hears_that_its_back() {
             matches!(ws.carry_bar(&id), Some(CarryBar::There { .. }))
         })
         .await;
-        let e = Arc::new(Mutex::new(Script::default()));
+        let e = Arc::new(Mutex::new(Script {
+            done_says: vec![Err(tr::HostError::other("Trek couldn't save"))],
+            ..Default::default()
+        }));
         let link = machine_named("Machine E", folder(&trek), tr::feature::ALL, e.clone());
         pair_scripted(&trek, cx, "machine-e", link).await;
         trek.wait(cx, "machine E to hear of it", |_| {
             e.lock().unwrap().done == [first]
+        })
+        .await;
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(4));
+        trek.wait(cx, "machine E to hear of it again", |_| {
+            e.lock().unwrap().done == [first, first]
         })
         .await;
         trek.wait(cx, "that to be kept", |ws| {
@@ -1295,5 +1359,534 @@ fn deleting_a_thread_thats_away_says_where_its_work_is() {
             Some("Its latest work is on Machine D, and can't be brought back here then.")
         );
         assert_eq!(note("archived"), None);
+    });
+}
+
+/// Whether a computer is still to hear that a thread went on here without it.
+fn still_to_tell(ws: &trek_app::workspace::Workspace) -> bool {
+    let kept = ws.store.carried().unwrap();
+    kept.iter().any(|(_, d)| d.contains(r#""is":"apart""#))
+}
+
+#[test]
+fn gone_on_without_while_the_other_computer_was_off_its_closed_there_once_that_is_back() {
+    run(async |cx| {
+        let trek = open(cx);
+        let mut link = serve_as_machine_b(&trek, cx);
+        let road = Road::to(&mut link);
+        let id = worked(&trek, cx).await;
+        pair(&trek, cx, link).await;
+        carry(&trek, cx, &id, B, "mock:hold");
+        let there = arrived(&trek, cx, &id).await;
+        trek.wait(cx, "its turn there", |ws| ws.turn_running(&there))
+            .await;
+        let theirs = cwd(&trek, cx, &there);
+        write(&theirs, "there.txt", "done there\n");
+        let reachable =
+            |ws: &trek_app::workspace::Workspace| ws.machines.get(B).is_some_and(|m| m.reachable());
+        road.cut();
+        trek.wait(cx, "B to be off", |ws| !reachable(ws)).await;
+
+        trek.update(cx, |ws, cx| ws.carry_take_back(&id, cx));
+        back(&trek, cx, &id).await;
+        trek.read(cx, |ws, _| {
+            assert!(!ws.carry_closed(&there), "it can't know yet");
+            assert!(still_to_tell(ws));
+        });
+
+        road.mend();
+        trek.wait_explained(
+            cx,
+            "B to hear that it went on without it",
+            REAL_TIME_LIMIT,
+            |ws| matches!(ws.carry_bar(&there), Some(CarryBar::Left { .. })) && !still_to_tell(ws),
+            |ws| format!("{:?}, {}", ws.carry_bar(&there), reachable(ws)),
+        )
+        .await;
+        trek.wait(cx, "its agent there to stop", |ws| !ws.turn_running(&there))
+            .await;
+
+        // It takes no message by accident, and nothing of it goes.
+        let seen = toasts(&trek, cx);
+        let before = trek.items(cx, &there).len();
+        trek.update(cx, |ws, cx| {
+            ws.send_to(&there, "and this".into(), vec![], cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(trek.items(cx, &there).len(), before);
+        assert!(
+            (seen.borrow().iter()).any(|(m, _)| m.contains("goes on with this thread")),
+            "{:?}",
+            seen.borrow()
+        );
+        assert_eq!(read(&theirs, "there.txt"), "done there\n");
+        // Nor when Trek is opened again there.
+        let later = again(&trek, cx);
+        assert!(matches!(
+            bar(&later, cx, &there),
+            Some(CarryBar::Left { .. })
+        ));
+
+        // The person there can have it go on too, and it stays open.
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(there.clone()), cx));
+        trek.render(cx);
+        assert!(trek.visible(cx, "carry-bar"));
+        trek.click(cx, "carry-keep");
+        assert_eq!(bar(&trek, cx, &there), None);
+        let (move_id, from) = {
+            let r = record(&trek, cx, &there).unwrap();
+            let text = |k: &str| r[k].as_str().unwrap().to_string();
+            (text("move_id"), text("from"))
+        };
+        let mut told = asked(&trek, cx, |reply| tr::HostRequest::CarryApart {
+            req: tr::CarryMove { move_id, from },
+            reply,
+        });
+        assert!(matches!(told.try_recv(), Ok(Ok(()))));
+        assert_eq!(bar(&trek, cx, &there), None, "told twice, it stays theirs");
+        for t in [&there, &id] {
+            trek.update(cx, |ws, cx| ws.send_to(t, "go on".into(), vec![], cx));
+            trek.wait_done(cx, t, RunState::Idle).await;
+            assert!(said(&trek.items(cx, t), "go on"));
+        }
+    });
+}
+
+#[test]
+fn a_computer_that_couldnt_save_is_told_again() {
+    run(async |cx| {
+        let trek = open(cx);
+        let full = || Err(tr::HostError::other("Trek couldn't save"));
+        let script = Script {
+            stay_says: vec![full()],
+            stay: true,
+            apart_says: vec![full(), Err(tr::HostError::conflict("Still at it"))],
+            ..Default::default()
+        };
+        let (id, script) = on_d(&trek, cx, script).await;
+        let asked = |n: usize, what: fn(&Script) -> &Vec<String>| {
+            let script = script.clone();
+            move || what(&script.lock().unwrap()).len() == n
+        };
+        // Left there, after it was asked for: it's closed there until that computer has it saved.
+        trek.update(cx, |ws, cx| ws.carry_bring_back(&id, cx));
+        trek.render(cx);
+        trek.click(cx, "carry-call-off");
+        let once = asked(1, |s| &s.stayed);
+        trek.wait(cx, "D to be told to go on with it", |_| once())
+            .await;
+        cx.run_until_parked();
+        assert_eq!(record(&trek, cx, &id).unwrap()["stay"], true);
+        cx.executor().advance_clock(Duration::from_secs(4));
+        let twice = asked(2, |s| &s.stayed);
+        trek.wait(cx, "D to be told again", |_| twice()).await;
+        trek.wait(cx, "that to be over", |ws| {
+            let kept = ws.store.carried().unwrap();
+            kept.iter()
+                .all(|(_, d)| d.contains(r#""stay":false"#) || !d.contains("stay"))
+        })
+        .await;
+
+        trek.update(cx, |ws, cx| ws.carry_take_back(&id, cx));
+        back(&trek, cx, &id).await;
+        for n in 1..=2 {
+            let told = asked(n, |s| &s.left);
+            trek.wait(cx, "D to hear that it went on", |_| told()).await;
+            cx.run_until_parked();
+            assert!(trek.read(cx, |ws, _| still_to_tell(ws)));
+            cx.executor().advance_clock(Duration::from_secs(4));
+        }
+        trek.wait(cx, "D to have heard it", |ws| !still_to_tell(ws))
+            .await;
+        let left = script.lock().unwrap().left.clone();
+        assert_eq!(left.len(), 3);
+        assert!(left.iter().all(|m| *m == left[0]));
+    });
+}
+
+#[test]
+fn an_archived_thread_thats_away_is_closed_when_its_brought_back() {
+    run(async |cx| {
+        let (trek, disk) = on_disk(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        let first = worked(&trek, cx).await;
+        let project = Some(trek.project.clone());
+        let mut ids = vec![first];
+        for text in ["another", "and one more"] {
+            trek.update(cx, |ws, cx| {
+                ws.navigate(
+                    Route::Draft {
+                        project: project.clone(),
+                    },
+                    cx,
+                )
+            });
+            let id = trek.send(cx, text);
+            trek.wait_done(cx, &id, RunState::Idle).await;
+            ids.push(id);
+        }
+        let [soon, late, other] = <[String; 3]>::try_from(ids).unwrap();
+        pair(&trek, cx, link).await;
+        let mut there = String::new();
+        for id in [&soon, &late] {
+            carry(&trek, cx, id, B, "go on");
+            there = arrived(&trek, cx, id).await;
+            trek.update(cx, |ws, cx| ws.archive(id, cx));
+        }
+        let visit = record(&trek, cx, &there).unwrap();
+        let mv = || tr::CarryMove {
+            move_id: visit["move_id"].as_str().unwrap().into(),
+            from: visit["from"].as_str().unwrap().into(),
+        };
+        disk.execute_batch("ALTER TABLE carried RENAME TO away_for_now")
+            .unwrap();
+        let trek = again(&trek, cx);
+        assert_eq!(bar(&trek, cx, &other), Some(CarryBar::Unknown));
+        trek.update(cx, |ws, cx| ws.unarchive(&soon, cx));
+        assert_eq!(bar(&trek, cx, &soon), Some(CarryBar::Unknown));
+        trek.update(cx, |ws, cx| ws.send_to(&soon, "go".into(), vec![], cx));
+        assert_eq!(trek.run_state(cx, &soon), RunState::Idle);
+        // Nor does it say of one that came here that it isn't here.
+        let state = |trek: &Trek, cx: &mut TestAppContext| {
+            let ask = |reply| tr::HostRequest::CarryState { req: mv(), reply };
+            asked(trek, cx, ask).try_recv().unwrap()
+        };
+        let said = state(&trek, cx);
+        assert!(
+            matches!(&said, Err(e) if e.code == tr::ErrorCode::Conflict),
+            "{said:?}"
+        );
+        for done in [true, false] {
+            let said = asked(&trek, cx, |reply| match done {
+                true => tr::HostRequest::CarryDone { req: mv(), reply },
+                false => tr::HostRequest::CarryStay { req: mv(), reply },
+            })
+            .try_recv()
+            .unwrap();
+            assert!(
+                matches!(&said, Err(e) if e.code == tr::ErrorCode::HostError),
+                "{said:?}"
+            );
+        }
+
+        disk.execute_batch("ALTER TABLE away_for_now RENAME TO carried")
+            .unwrap();
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(4));
+        trek.wait(cx, "it to be read", |ws| ws.carry_bar(&other).is_none())
+            .await;
+        trek.update(cx, |ws, cx| ws.unarchive(&late, cx));
+        for id in [&soon, &late] {
+            let now = bar(&trek, cx, id);
+            assert!(matches!(now, Some(CarryBar::There { .. })), "{now:?}");
+        }
+        assert_eq!(state(&trek, cx), Ok(there));
+    });
+}
+
+#[test]
+fn one_opened_while_nobody_could_say_where_it_was_is_known_again_after() {
+    run(async |cx| {
+        let (trek, disk) = on_disk(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        let id = worked(&trek, cx).await;
+        pair(&trek, cx, link).await;
+        carry(&trek, cx, &id, B, "go on");
+        let there = arrived(&trek, cx, &id).await;
+        let visit = record(&trek, cx, &there).unwrap();
+        let move_id = visit["move_id"].as_str().unwrap().to_string();
+        disk.execute_batch("ALTER TABLE carried RENAME TO away_for_now")
+            .unwrap();
+        let trek = again(&trek, cx);
+        for t in [&id, &there] {
+            assert_eq!(bar(&trek, cx, t), Some(CarryBar::Unknown));
+            trek.update(cx, |ws, cx| ws.carry_take_back(t, cx));
+            assert_eq!(bar(&trek, cx, t), None);
+        }
+
+        disk.execute_batch("ALTER TABLE away_for_now RENAME TO carried")
+            .unwrap();
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(4));
+        // Nor is it away at the next start.
+        trek.wait(cx, "it to be here for good", |ws| {
+            let rows = ws.store.carried().unwrap();
+            !ws.carry_closed(&id) && !rows.iter().any(|(t, _)| *t == id)
+        })
+        .await;
+        // The other computer is still to hear of it, or has by now.
+        let untold = record(&trek, cx, &format!("apart:{move_id}")).is_some();
+        let told = record(&trek, cx, &there).is_some_and(|v| v["step"] == "left");
+        assert!(untold || told);
+        // The other one is still known to be from there.
+        let mv = |reply| tr::HostRequest::CarryApart {
+            req: tr::CarryMove {
+                move_id: move_id.clone(),
+                from: visit["from"].as_str().unwrap().into(),
+            },
+            reply,
+        };
+        assert_eq!(asked(&trek, cx, mv).try_recv().unwrap(), Ok(()));
+        let now = bar(&trek, cx, &there);
+        assert!(matches!(now, Some(CarryBar::Left { .. })), "{now:?}");
+    });
+}
+
+#[test]
+fn where_its_files_were_put_is_kept_until_the_thread_is_saved_there() {
+    run(async |cx| {
+        let (trek, disk) = on_disk(cx);
+        let id = worked(&trek, cx).await;
+        let made = new_project("made-for-it");
+        let home = serde_json::json!({
+            "is": "home",
+            "move_id": "0b9f3a52-6f0e-4c57-9d1c-2f1f4a7f1e11",
+            "host": "machine-d",
+            "name": "Machine D",
+            "handover": "It went well.",
+            "landed": { "dir": made, "worktree": ["trek/it", "main"] },
+        });
+        trek.read(cx, |ws, _| {
+            ws.store.set_carried(&id, Some(&home.to_string())).unwrap()
+        });
+        disk.execute_batch(
+            "CREATE TRIGGER t_full BEFORE INSERT ON threads BEGIN SELECT RAISE(ABORT, 'full'); END;
+             CREATE TRIGGER t_full_too BEFORE UPDATE ON threads BEGIN SELECT RAISE(ABORT, 'full'); END;",
+        )
+        .unwrap();
+        let first = again(&trek, cx);
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        let landed = |trek: &Trek, cx: &TestAppContext| {
+            record(trek, cx, &id).unwrap()["landed"]["dir"].is_string()
+        };
+        assert!(landed(&first, cx), "nothing else says where its work is");
+
+        disk.execute_batch("DROP TRIGGER t_full; DROP TRIGGER t_full_too;")
+            .unwrap();
+        let trek = again(&first, cx);
+        assert_eq!(cwd(&trek, cx, &id), made);
+        let saved = trek.read(cx, |ws, _| ws.store.thread(&id).unwrap().unwrap());
+        assert_eq!(saved.cwd, Some(made));
+        trek.wait(cx, "nothing to be left to do", |ws| {
+            let kept = ws.store.carried().unwrap();
+            kept.iter().all(|(_, d)| d.contains(r#""landed":null"#))
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_secret_in_a_message_goes_neither_there_nor_back() {
+    run(async |cx| {
+        // Made up as it runs, so that nothing takes it for one that leaked.
+        let secret = ["gh", "p_", &"a1B2".repeat(9)].concat();
+        let trek = open(cx);
+        let id = worked(&trek, cx).await;
+        let script = Arc::new(Mutex::new(Script {
+            take: Some(Ok("t-9".into())),
+            ..Default::default()
+        }));
+        let link = machine_d(folder(&trek), tr::feature::ALL, script.clone());
+        pair_scripted(&trek, cx, "machine-d", link).await;
+        let seen = toasts(&trek, cx);
+        carry(&trek, cx, &id, "machine-d", &format!("use {secret} for it"));
+        trek.wait(cx, "machine D to have it", |ws| {
+            matches!(ws.carry_bar(&id), Some(CarryBar::There { .. }))
+        })
+        .await;
+        let sent = script.lock().unwrap().took[0].message.clone();
+        assert!(
+            sent.starts_with("use ") && !sent.contains(&secret),
+            "{sent}"
+        );
+        let told = |n| {
+            let seen = seen.borrow();
+            let said = |m: &str| m == "A key in your message was left out";
+            assert_eq!(seen.iter().filter(|(m, _)| said(m)).count(), n, "{seen:?}");
+        };
+        told(1);
+
+        // One that waits on the computer that has it.
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        let project = Some(trek.project.clone());
+        trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project }, cx));
+        let id = trek.send(cx, "another");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        carry(&trek, cx, &id, B, "go on");
+        let there = arrived(&trek, cx, &id).await;
+        trek.wait_done(cx, &there, RunState::Idle).await;
+        let waiting = format!("then {secret} again");
+        trek.update(cx, |ws, cx| {
+            ws.live.get_mut(&there).unwrap().queued =
+                vec![trek_core::queue::Queued::new(waiting.clone(), vec![])];
+            ws.carry_bring_back(&id, cx)
+        });
+        back(&trek, cx, &id).await;
+        told(1);
+        let row = trek.items(cx, &id).into_iter().find_map(|i| match i {
+            Item::Tool { title, detail, .. } if title == "Worked on Machine B" => Some(detail),
+            _ => None,
+        });
+        assert_eq!(
+            row.as_deref(),
+            Some("A key in a waiting message was left out")
+        );
+        let home = record(&trek, cx, &id).unwrap().to_string();
+        assert!(!home.contains(&secret));
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+        trek.render(cx);
+        let typed = trek.composer_text(cx);
+        assert!(
+            typed.starts_with("then ") && !typed.contains(&secret),
+            "{typed}"
+        );
+        trek.wait(cx, "B to hear that it's back", |ws| {
+            matches!(ws.carry_bar(&there), Some(CarryBar::BackThere { .. }))
+        })
+        .await;
+        assert!(
+            trek.read(cx, |ws, _| ws.live[&there].queued.is_empty()),
+            "what went back is there only once"
+        );
+    });
+}
+
+#[test]
+fn it_opens_there_again_only_once_thats_saved() {
+    run(async |cx| {
+        let (trek, disk) = on_disk(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        let id = worked(&trek, cx).await;
+        pair(&trek, cx, link).await;
+        carry(&trek, cx, &id, B, "go on");
+        let there = arrived(&trek, cx, &id).await;
+        trek.wait_done(cx, &there, RunState::Idle).await;
+        let visit = record(&trek, cx, &there).unwrap();
+        let mv = || tr::CarryMove {
+            move_id: visit["move_id"].as_str().unwrap().into(),
+            from: visit["from"].as_str().unwrap().into(),
+        };
+        let going = |ws: &trek_app::workspace::Workspace| {
+            matches!(ws.carry_bar(&there), Some(CarryBar::GoingBack { .. }))
+        };
+        for by_person in [false, true] {
+            let mut pack = asked(&trek, cx, |reply| tr::HostRequest::CarryBack {
+                req: mv(),
+                reply,
+            });
+            trek.wait_until(cx, "it to be packed", |_, _| {
+                matches!(pack.try_recv(), Ok(Ok(_)))
+            })
+            .await;
+            disk.execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON carried BEGIN SELECT RAISE(ABORT, 'full'); END;",
+            )
+            .unwrap();
+            let stay = |trek: &Trek, cx: &mut TestAppContext| {
+                let mut said = asked(trek, cx, |reply| tr::HostRequest::CarryStay {
+                    req: mv(),
+                    reply,
+                });
+                said.try_recv().unwrap()
+            };
+            let keep = |trek: &Trek, cx: &mut TestAppContext| {
+                trek.update(cx, |ws, cx| ws.carry_keep_here(&there, cx))
+            };
+            match by_person {
+                true => keep(&trek, cx),
+                false => assert!(stay(&trek, cx).is_err()),
+            }
+            assert!(
+                trek.read(cx, |ws, _| going(ws)),
+                "the other one may still fetch it"
+            );
+            let piece = asked(&trek, cx, |reply| tr::HostRequest::CarryPiece {
+                req: tr::CarryPiece {
+                    move_id: mv().move_id,
+                    from: mv().from,
+                    file: tr::CarryFile::Transcript,
+                    offset: 0,
+                },
+                reply,
+            });
+            let piece = piece.await.unwrap();
+            assert!(piece.is_ok(), "{piece:?}");
+            disk.execute_batch("DROP TRIGGER full").unwrap();
+            match by_person {
+                true => keep(&trek, cx),
+                false => assert!(stay(&trek, cx).is_ok()),
+            }
+            assert_eq!(bar(&trek, cx, &there), None);
+        }
+    });
+}
+
+#[test]
+fn a_worktree_that_threads_share_stays_while_work_is_put_in_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        let id = worked(&trek, cx).await;
+        pair(&trek, cx, link).await;
+        let project = Some(trek.project.clone());
+        trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project }, cx));
+        let other = trek.send(cx, "another");
+        trek.wait_done(cx, &other, RunState::Idle).await;
+        // The two share a worktree.
+        let path = new_project("shared").join("wt");
+        let at = path.display().to_string();
+        git(&trek.project, &["worktree", "add", "-qb", "trek/it", &at]).unwrap();
+        let wt = trek_core::worktree::Worktree {
+            path: path.clone(),
+            branch: "trek/it".into(),
+            base: "main".into(),
+        };
+        trek.update(cx, |ws, _| {
+            for t in [&id, &other] {
+                let saved = ws.store.update_thread(t, |t| {
+                    t.worktree = Some(wt.clone());
+                    t.cwd = Some(path.clone());
+                });
+                let saved = saved.unwrap().unwrap();
+                *ws.threads.iter_mut().find(|x| x.id == *t).unwrap() = saved;
+            }
+        });
+        carry(&trek, cx, &id, B, "go on");
+        let there = arrived(&trek, cx, &id).await;
+        trek.wait_done(cx, &there, RunState::Idle).await;
+        write(&cwd(&trek, cx, &there), "new.txt", "from there\n");
+        // Asked for at the very moment the files are put in place.
+        type Said = std::rc::Rc<std::cell::RefCell<Option<gpui_kit::Task<anyhow::Result<bool>>>>>;
+        let said = Said::default();
+        let (sink, mine, theirs) = (said.clone(), id.clone(), other.clone());
+        let _sub = cx.update(|cx| {
+            cx.observe(&trek.ws, move |ws, cx| {
+                let placing = matches!(
+                    ws.read(cx).carry_bar(&mine),
+                    Some(CarryBar::Moving {
+                        stage: Stage::Placing,
+                        ..
+                    })
+                );
+                if placing && sink.borrow().is_none() {
+                    let gone = ws.update(cx, |ws, cx| ws.remove_worktree(&theirs, 99, true, cx));
+                    *sink.borrow_mut() = Some(gone);
+                }
+            })
+        });
+        trek.update(cx, |ws, cx| ws.carry_bring_back(&id, cx));
+        back(&trek, cx, &id).await;
+        let gone = said.borrow_mut().take().expect("it was asked for");
+        let gone = gone.await;
+        assert!(
+            gone.as_ref()
+                .is_err_and(|e| e.to_string().contains("is being put in this worktree")),
+            "{gone:?}"
+        );
+        assert_eq!(cwd(&trek, cx, &id), path);
+        assert_eq!(read(&path, "new.txt"), "from there\n");
     });
 }

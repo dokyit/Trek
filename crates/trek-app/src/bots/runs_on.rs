@@ -178,7 +178,7 @@ impl BotsView {
             RunsOn::Unknown { .. } | RunsOn::Lost { .. } => Some("Pick a computer".to_string()),
             on => on.name().map(str::to_string),
         };
-        let picked = on.name().map(str::to_string);
+        let picked = ws.schedule_host(&bot.id);
         let simply = on == RunsOn::Here;
         let hosts = ws.schedule_hosts(&bot.id);
         let (workspace, id) = (self.workspace.clone(), bot.id.clone());
@@ -209,8 +209,8 @@ impl BotsView {
                 hosts
                     .iter()
                     .fold(menu.item(home), |menu, (host, name, why)| {
-                        let on_it = !matches!(on, RunsOn::Lost { .. })
-                            && picked.as_deref() == Some(name.as_str());
+                        let on_it =
+                            !matches!(on, RunsOn::Lost { .. }) && picked.as_ref() == Some(host);
                         let why = match (on_it, simply) {
                             (true, _) => None,
                             (_, false) => Some("Bring it back first".to_string()),

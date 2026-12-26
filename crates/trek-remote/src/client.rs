@@ -549,6 +549,17 @@ impl Client {
         }
     }
 
+    /// Say that move `id`'s thread went on here without its work there.
+    pub async fn carry_apart(&self, id: &str) -> Result<(), ClientError> {
+        match self
+            .request(ClientMessage::CarryApart(carry_move(id)))
+            .await?
+        {
+            ServerMessage::Ack { .. } => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     /// Write `file` of move `id`'s pack, `total` bytes long, to `into` (a new file, its user's
     /// alone; run it where a blocking write is fine). `progress` hears the bytes in after each
     /// piece. A machine that sends more, or stops short, is an error.

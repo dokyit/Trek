@@ -63,7 +63,7 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
     .detach();
     let wakes = workspace.downgrade();
     cx.on_system_wake(move |cx| {
-        let _ = wakes.update(cx, |ws, _| ws.system_wakes());
+        let _ = wakes.update(cx, |ws, cx| ws.system_wakes(cx));
     })
     .detach();
     sync(&workspace, &mut applied, cx);

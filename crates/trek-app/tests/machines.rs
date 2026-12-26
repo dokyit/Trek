@@ -123,6 +123,56 @@ fn serve_as_machine_b(trek: &Trek, cx: &mut TestAppContext) -> PairLink {
     PairLink::parse(&url).expect("the server's own link")
 }
 
+/// The way to a machine, which can be cut and mended, as when that one is off and on again.
+struct Road {
+    open: Arc<std::sync::atomic::AtomicBool>,
+    under_way: Arc<Mutex<Vec<std::net::TcpStream>>>,
+}
+
+impl Road {
+    /// Have `link` go by a road of its own.
+    fn to(link: &mut PairLink) -> Road {
+        use std::net::{Shutdown, TcpListener, TcpStream};
+        let to = link.routes[0].clone();
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        link.routes = vec![door.local_addr().unwrap().to_string()];
+        let road = Road {
+            open: Arc::new(true.into()),
+            under_way: Default::default(),
+        };
+        let (open, under_way) = (road.open.clone(), road.under_way.clone());
+        std::thread::spawn(move || {
+            for near in door.incoming().flatten() {
+                if !open.load(std::sync::atomic::Ordering::SeqCst) {
+                    continue;
+                }
+                let far = TcpStream::connect(&to).unwrap();
+                for (from, onto) in [(&near, &far), (&far, &near)] {
+                    let (mut from, mut onto) =
+                        (from.try_clone().unwrap(), onto.try_clone().unwrap());
+                    std::thread::spawn(move || {
+                        let _ = std::io::copy(&mut from, &mut onto);
+                        let _ = onto.shutdown(Shutdown::Both);
+                    });
+                }
+                under_way.lock().unwrap().extend([near, far]);
+            }
+        });
+        road
+    }
+
+    fn cut(&self) {
+        self.open.store(false, std::sync::atomic::Ordering::SeqCst);
+        for s in self.under_way.lock().unwrap().drain(..) {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    fn mend(&self) {
+        self.open.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Pair `trek` with machine B and wait for B's snapshot.
 async fn pair(trek: &Trek, cx: &mut TestAppContext, link: PairLink) {
     trek.update(cx, |ws, cx| ws.pair_machine(link, cx));

@@ -30,8 +30,8 @@ object Asleep {
         DateTimeFormatter.ofPattern(if (Clock.hours24) "HH:mm" else "h:mm a", Locale.US).format(Instant.ofEpochMilli(ms).atZone(zone))
 }
 
-/** Trek there is paused for as long as it sleeps, as it last said of itself. */
-val HostUi.pauses: Boolean get() = power?.let { it.pauses && it.on_battery } ?: false
+/** Trek there is paused as it sleeps, as it last said of itself. */
+val HostUi.pauses: Boolean get() = power?.pauses ?: false
 
 /** Its snapshot said this of its power; null from one whose sleep doesn't matter here. */
 fun HostUi.hears(power: HostPower?): HostUi = copy(power = power).let { if (it.pauses) it else it.copy(sleptAt = null) }
@@ -42,9 +42,10 @@ fun HostUi.saysItSleeps(now: Long): HostUi = if (pauses) copy(sleptAt = now) els
 fun HostUi.asleepWords(): String? {
     val searching = state as? ConnectionState.Searching ?: return null
     if (!pauses) return null
+    val pausesTrek = if (power?.on_battery == true) "Windows pauses Trek while it sleeps on battery." else "Windows pauses Trek while it sleeps."
     sleptAt?.let {
-        return "Went to sleep at ${Asleep.time(it)}. Windows pauses Trek while it sleeps on battery. Press a key on it to go on."
+        return "Went to sleep at ${Asleep.time(it)}. $pausesTrek Press a key on it to go on."
     }
     // Off, asleep and out of reach look the same from here.
-    return if (searching.waiting) "No answer. If it's asleep, press a key on it: Windows pauses Trek while it sleeps on battery." else null
+    return if (searching.waiting) "No answer. If it's asleep, press a key on it: $pausesTrek" else null
 }

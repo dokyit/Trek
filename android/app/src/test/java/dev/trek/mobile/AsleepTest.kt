@@ -39,7 +39,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A computer that Windows pauses while it sleeps on battery: the phone says so, and what to do. */
+/** A computer that Windows pauses while it sleeps: the phone says so, and what to do. */
 class AsleepTest {
     private val looking = ConnectionState.Searching("Looking for Studio PC on this Wi-Fi…")
     private val waiting = ConnectionState.Searching("Nothing answered", waiting = true)
@@ -72,10 +72,15 @@ class AsleepTest {
         assertTrue(h.copy(state = waiting).stateWords().startsWith("No answer. If it's asleep, press a key on it"))
     }
 
-    @Test fun pluggedInOrSayingNothingItIsAsItWas() {
-        val pluggedIn = host(onBattery).saysItSleeps(1).hears(HostPower(pauses = true))
-        assertNull(pluggedIn.sleptAt)
-        assertEquals("Nothing answered", pluggedIn.copy(state = waiting).stateWords())
+    @Test fun pluggedInItSaysNothingOfABattery() {
+        val pluggedIn = host(HostPower(pauses = true))
+        val words = pluggedIn.saysItSleeps(1_798_250_040_000).copy(state = waiting).stateWords()
+        assertTrue(words, words.startsWith("Went to sleep at "))
+        assertTrue(words, words.endsWith(". Windows pauses Trek while it sleeps. Press a key on it to go on."))
+        assertEquals("No answer. If it's asleep, press a key on it: Windows pauses Trek while it sleeps.", pluggedIn.copy(state = waiting).stateWords())
+    }
+
+    @Test fun oneThatSaysNothingOfItsSleepIsAsItWas() {
         assertEquals("Nothing answered", host(null).saysItSleeps(1).copy(state = waiting).stateWords())
     }
 

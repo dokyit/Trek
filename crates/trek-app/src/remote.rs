@@ -1459,6 +1459,9 @@ impl Workspace {
             tr::HostRequest::CarryStay { req, reply } => {
                 let _ = reply.send(self.remote_carry_stay(req, cx));
             }
+            tr::HostRequest::CarryApart { req, reply } => {
+                let _ = reply.send(self.remote_carry_apart(req, cx));
+            }
             // A bot's schedule from another of the user's computers (feature `schedules`,
             // `workspace::schedules::there`).
             tr::HostRequest::Schedule { req, reply } => {

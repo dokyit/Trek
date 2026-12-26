@@ -1,5 +1,5 @@
-//! A machine that Windows pauses while it sleeps on battery (`docs/MULTI-MACHINE.md`, "Asleep, or
-//! paused"): it says so beforehand, and a few seconds awake in the middle don't count as back.
+//! A machine that Windows pauses while it sleeps (`docs/MULTI-MACHINE.md`, "Asleep, or paused"): it
+//! says so beforehand, and a few seconds awake in the middle don't count as back.
 
 use super::*;
 use trek_remote::client::Event;
@@ -32,6 +32,13 @@ fn on_battery() -> Option<tr::Power> {
     Some(tr::Power {
         pauses: true,
         on_battery: true,
+    })
+}
+
+fn plugged_in() -> Option<tr::Power> {
+    Some(tr::Power {
+        pauses: true,
+        on_battery: false,
     })
 }
 
@@ -152,29 +159,77 @@ fn a_moment_awake_in_the_middle_of_a_sleep_is_not_back() {
     });
 }
 
+/// Somebody picked Sleep on one that's plugged in: Windows let Trek run on for minutes once, and
+/// paused it at once another time.
 #[test]
-fn a_machine_plugged_in_meanwhile_is_back_at_once() {
+fn a_machine_asleep_plugged_in_is_reachable_until_it_goes_quiet() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (machine, _) = paired_with(&trek, cx, plugged_in()).await;
+        says_it_sleeps(&trek, cx, &machine, plugged_in()).await;
+        assert!(reachable(&trek, cx), "it goes on answering");
+        assert_eq!(note(&trek, cx), None);
+        pass(cx, 9);
+        drops(&trek, cx);
+        let asleep = note(&trek, cx).expect("it's asleep");
+        assert!(asleep.starts_with("Went to sleep at "), "{asleep}");
+        assert!(
+            asleep.ends_with(". Windows pauses Trek while it sleeps. Press a key on it to go on."),
+            "{asleep}"
+        );
+        // A moment awake is no more back than on battery.
+        connects(&trek, cx);
+        pass(cx, 6);
+        assert!(!reachable(&trek, cx));
+        pass(cx, 9);
+        assert!(reachable(&trek, cx));
+        assert_eq!(note(&trek, cx), None);
+    });
+}
+
+/// It answered all through: what drops it later is something else.
+#[test]
+fn a_machine_that_answered_through_its_sleep_isnt_said_to_be_asleep_later() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (machine, _) = paired_with(&trek, cx, plugged_in()).await;
+        says_it_sleeps(&trek, cx, &machine, plugged_in()).await;
+        for secs in [9, 6, 31, 6] {
+            pass(cx, secs);
+            assert!(reachable(&trek, cx));
+        }
+        drops(&trek, cx);
+        let quiet = note(&trek, cx).unwrap();
+        assert!(quiet.starts_with("Offline since "), "{quiet}");
+        assert!(
+            quiet.ends_with(
+                ". If it's asleep, press a key on it: Windows pauses Trek while it sleeps."
+            ),
+            "{quiet}"
+        );
+    });
+}
+
+#[test]
+fn a_machine_plugged_in_meanwhile_isnt_said_to_be_on_battery() {
     run(async |cx| {
         let trek = open(cx);
         let (machine, says) = paired_with(&trek, cx, on_battery()).await;
         sleeps(&trek, cx, &machine).await;
-        let plugged_in = tr::Power {
-            pauses: true,
-            on_battery: false,
-        };
-        *says.lock().unwrap() = Some(plugged_in);
-        let snapshot = tr::Snapshot {
-            power: Some(plugged_in),
+        *says.lock().unwrap() = plugged_in();
+        machine.push(tr::HostEvent::Snapshot(tr::Snapshot {
+            full_access: true,
+            power: plugged_in(),
             ..Default::default()
-        };
-        machine.push(tr::HostEvent::Snapshot(snapshot));
-        trek.wait(cx, "it to be reachable", |ws| {
-            ws.machines.get(M).unwrap().reachable()
+        }));
+        trek.wait(cx, "its snapshot", |ws| {
+            ws.machines.get(M).unwrap().full_access
         })
         .await;
-        // Its sleep doesn't pause it then.
-        says_it_sleeps(&trek, cx, &machine, Some(plugged_in)).await;
-        assert!(reachable(&trek, cx));
+        drops(&trek, cx);
+        let asleep = note(&trek, cx).unwrap();
+        assert!(asleep.starts_with("Went to sleep at "), "{asleep}");
+        assert!(!asleep.contains("battery"), "{asleep}");
     });
 }
 
@@ -183,11 +238,7 @@ fn a_machine_plugged_in_meanwhile_is_back_at_once() {
 fn a_machine_says_with_it_that_its_on_battery() {
     run(async |cx| {
         let trek = open(cx);
-        let plugged_in = tr::Power {
-            pauses: true,
-            on_battery: false,
-        };
-        let (machine, _) = paired_with(&trek, cx, Some(plugged_in)).await;
+        let (machine, _) = paired_with(&trek, cx, plugged_in()).await;
         sleeps(&trek, cx, &machine).await;
         assert!(note(&trek, cx).unwrap().starts_with("Went to sleep at "));
     });

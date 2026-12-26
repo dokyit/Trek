@@ -148,6 +148,10 @@ impl TempIndex {
         );
         TempIndex(std::env::temp_dir().join(name))
     }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
 }
 
 impl Drop for TempIndex {
@@ -489,9 +493,9 @@ impl Repo {
 
     /// The branch checked out, `None` on a detached HEAD.
     pub(crate) fn branch(&self) -> Option<String> {
-        self.run(None, &["symbolic-ref", "--short", "-q", "HEAD"], None)
-            .ok()
-            .filter(|b| !b.is_empty())
+        // Not `--short`: with a tag of the same name that says "heads/<branch>".
+        let head = self.run(None, &["symbolic-ref", "-q", "HEAD"], None).ok()?;
+        head.strip_prefix("refs/heads/").map(str::to_string)
     }
 
     /// The branch checkpoint `sha` was taken on, as its message records it (older ones don't).

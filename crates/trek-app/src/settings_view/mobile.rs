@@ -380,7 +380,6 @@ impl SettingsView {
             )
         });
         let starting = enabled && running.is_none();
-        let ws_pauses = ws.power.is_some_and(|p| p.pauses);
         let stay_refused = ws.stay_refused.is_some();
         let failed = ws.remote_error.clone().filter(|_| starting);
         let session_approvals = self.switch(
@@ -411,7 +410,7 @@ impl SettingsView {
                         "{} doesn't let Trek keep it awake. Trek asks again every few minutes.",
                         crate::machines::sheets::capitalized(this)
                     ),
-                    false => stay_note(ws_pauses, this),
+                    false => stay_note(this),
                 },
                 self.switch("mobile-stay-reachable", s.mobile.stay_reachable, |s, v| {
                     s.mobile.stay_reachable = v
@@ -1122,18 +1121,12 @@ impl SettingsView {
     }
 }
 
-/// What "Stay reachable while plugged in" does. Where a sleep pauses Trek (`power`), holding it off
-/// works after Sleep is picked too; elsewhere a sleep somebody picks is theirs.
-fn stay_note(pauses: bool, this: &str) -> String {
-    match pauses {
-        true => format!(
-            "Trek keeps answering while {this} is plugged in, with the screen off or after you choose Sleep. On battery it sleeps as usual."
-        ),
-        false => format!(
-            "{} doesn't go to sleep by itself while it's plugged in. The screen still turns off, and choosing Sleep or closing the lid still works.",
-            crate::machines::sheets::capitalized(this)
-        ),
-    }
+/// What "Stay reachable while plugged in" does. A sleep somebody picks is theirs.
+fn stay_note(this: &str) -> String {
+    format!(
+        "{} doesn't go to sleep by itself while it's plugged in. The screen still turns off, and choosing Sleep or closing the lid still works.",
+        crate::machines::sheets::capitalized(this)
+    )
 }
 
 #[cfg(test)]
@@ -1144,18 +1137,14 @@ mod tests {
     /// Each system's row names the computer as people there do, and says only what holds there.
     #[test]
     fn staying_reachable_says_what_it_does_here() {
-        let says = |os, pauses| stay_note(pauses, for_os(os).this_computer);
+        let says = |os| stay_note(for_os(os).this_computer);
         assert_eq!(
-            says(Os::Mac, false),
+            says(Os::Mac),
             "This Mac doesn't go to sleep by itself while it's plugged in. The screen still turns off, and choosing Sleep or closing the lid still works."
         );
         assert_eq!(
-            says(Os::Windows, false),
+            says(Os::Windows),
             "This PC doesn't go to sleep by itself while it's plugged in. The screen still turns off, and choosing Sleep or closing the lid still works."
-        );
-        assert_eq!(
-            says(Os::Windows, true),
-            "Trek keeps answering while this PC is plugged in, with the screen off or after you choose Sleep. On battery it sleeps as usual."
         );
     }
 

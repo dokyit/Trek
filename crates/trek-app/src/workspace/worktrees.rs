@@ -308,8 +308,7 @@ impl Workspace {
         let Some((project, wt)) = self.worktree_of(id).or_else(|| self.stored_worktree(id)) else {
             return Task::ready(Err(anyhow::anyhow!("This thread has no worktree.")));
         };
-        if self.carry_placing(id) {
-            let why = self.carry_closed_why(id).unwrap_or_default();
+        if let Some(why) = self.carry_placing_in(id, &wt.path) {
             return Task::ready(Err(anyhow::anyhow!(why)));
         }
         // Brought over from another app, which goes on using it: Trek never deletes it, whichever

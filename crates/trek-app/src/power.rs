@@ -27,7 +27,7 @@ pub struct Staying {
 pub struct Power {
     pub plugged_in: bool,
     /// Modern Standby: asleep, the network may stay up, but Windows pauses apps until somebody is
-    /// at the computer.
+    /// at the computer. On battery always, plugged in soon after somebody picks Sleep.
     pub pauses: bool,
 }
 
@@ -122,8 +122,11 @@ impl Workspace {
         self.say_it_sleeps();
     }
 
-    pub fn system_wakes(&mut self) {
+    /// The system woke. What it was asked before may have ended with the sleep (Windows drops it
+    /// when somebody picks Sleep), so it's asked anew.
+    pub fn system_wakes(&mut self, cx: &mut Context<Self>) {
         self.asleep = false;
+        self.keep_reachable(true, cx);
     }
 
     fn say_it_sleeps(&self) {
@@ -143,9 +146,7 @@ impl Workspace {
             }
             cx.notify();
         }
-        // Windows drops what an app holds when somebody picks Sleep, and only then pauses the app:
-        // one asked for since counts.
-        self.keep_reachable(now.pauses, cx);
+        self.keep_reachable(false, cx);
     }
 }
 
