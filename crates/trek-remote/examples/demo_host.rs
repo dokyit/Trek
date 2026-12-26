@@ -648,6 +648,7 @@ impl RemoteHost for DemoHost {
             unlisted: vec![],
             release: None,
             look: None,
+            power: None,
         })
     }
 

@@ -938,7 +938,8 @@ final class MockHost: Backend {
     private func snapshot(look: MacLook) -> Snapshot {
         // Sub-agents' threads aren't listed: they come as unlisted rows.
         Snapshot(threads: threads.filter { $0.parentId == nil && sideOf[$0.id] == nil }, projects: projects, agents: agents, fullAccess: true,
-                 unlisted: threads.filter { $0.parentId != nil }, release: DemoMac.release(running: host.version), look: look)
+                 unlisted: threads.filter { $0.parentId != nil }, release: DemoMac.release(running: host.version), look: look,
+                 power: platform == "windows" && UserDefaults.standard.bool(forKey: "TrekDemoAsleep") ? HostPower(pauses: true, onBattery: true) : nil)
     }
 
     /// The next of Trek's themes on the demo Mac, sent as a Mac sends a change: a new snapshot.

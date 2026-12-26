@@ -3472,6 +3472,9 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
     // leave` undoes it all, as forgetting the machine in Settings does and its revoking this
     // computer as a device: no machine in Devices, no draft set to start there, no pairing left
     // on the phone server (the steps after start where these found the app).
+    // `pair-self sleep`: that machine says it's going to sleep and stops answering; `pair-self wake`:
+    // it answers again. `power standby|standby-battery|mains|battery`: this computer's power, as
+    // the system would say it (`standby`: one that pauses Trek while it sleeps).
     /// When `pair-self` paired (ms; 0: it isn't), for `leave` to know what it started.
     static PAIRED_SELF_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
     if verb == "pair-self" && arg == "leave" {
@@ -3496,6 +3499,27 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             ws.cancel_pairing(cx);
         });
         cx.refresh_windows();
+        return Ok(());
+    }
+    if verb == "pair-self" && matches!(arg, "sleep" | "wake") {
+        return ws.update(cx, |ws, cx| {
+            if arg == "wake" {
+                return ws.start_loopback_remote(cx);
+            }
+            ws.loopback_sleeps(cx);
+            Ok(())
+        });
+    }
+    if verb == "power" {
+        let (pauses, plugged_in) = match arg {
+            "standby" => (true, true),
+            "standby-battery" => (true, false),
+            "mains" => (false, true),
+            "battery" => (false, false),
+            _ => anyhow::bail!("power standby|standby-battery|mains|battery"),
+        };
+        let now = crate::power::Power { plugged_in, pauses };
+        ws.update(cx, |ws, cx| ws.power_is(now, cx));
         return Ok(());
     }
     if verb == "pair-self" {

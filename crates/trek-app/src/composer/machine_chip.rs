@@ -154,6 +154,10 @@ impl Composer {
         let (host, _) = crate::machines::split_id(id)?;
         let m = ws.machines.get(host)?;
         let (name, reachable) = (m.entry.name.clone(), m.reachable());
+        let doing = match m.is_asleep() {
+            true => "asleep",
+            false => "reconnecting…",
+        };
         let theme = cx.theme().clone();
         Some(
             h_flex()
@@ -172,7 +176,7 @@ impl Composer {
                         div()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
-                            .child("reconnecting…"),
+                            .child(doing),
                     )
                 })
                 .into_any_element(),
