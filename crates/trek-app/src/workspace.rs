@@ -1645,7 +1645,8 @@ impl LiveThread {
         let mut ended = false;
         for ix in 0..self.items.len() {
             let orphan = matches!(&self.items[ix], Item::Tool { id, status: ToolStatus::Running, .. } if trek_core::orchestrate::task_of_row(id).is_none());
-            if let (true, Some(Item::Tool { status, .. })) = (orphan, self.items.get_mut(ix)) {
+            // Asked first: `get_mut` alone has the row written again.
+            if orphan && let Some(Item::Tool { status, .. }) = self.items.get_mut(ix) {
                 *status = ToolStatus::Interrupted;
                 ended = true;
             }
@@ -1771,7 +1772,9 @@ impl LiveThread {
         }
         for ix in 0..self.items.len() {
             let ends = matches!(&self.items[ix], Item::Tool { status: ToolStatus::Running, id, .. } if trek_core::orchestrate::task_of_row(id).is_none() && !out.contains(id));
-            if let (true, Some(Item::Tool { status, .. })) = (ends, self.items.get_mut(ix)) {
+            // Asked first: `get_mut` alone has the row written again, and a long thread has tens
+            // of thousands.
+            if ends && let Some(Item::Tool { status, .. }) = self.items.get_mut(ix) {
                 // A turn that didn't end well (stopped, or an error) cut it off.
                 *status = if ok {
                     ToolStatus::Done
@@ -14859,6 +14862,56 @@ pub fn settles_on_merge(t: &Thread, now: i64) -> bool {
 mod tests {
     use super::*;
     use trek_agents::Question;
+
+    /// A thread of tens of thousands of rows had them all written again as each turn ended,
+    /// and Trek stood still meanwhile.
+    #[test]
+    fn a_turn_that_ends_writes_only_the_rows_it_ends() {
+        let call = |id: &str, status| Item::Tool {
+            id: id.into(),
+            title: "Run".into(),
+            detail: String::new(),
+            output: String::new(),
+            status,
+        };
+        let stored = || LiveThread {
+            items: trek_core::transcript::Transcript::stored(vec![
+                ("a".into(), Item::Assistant { text: "hi".into() }),
+                ("b".into(), call("done", ToolStatus::Done)),
+                ("c".into(), call("open", ToolStatus::Running)),
+                ("d".into(), Item::Assistant { text: "bye".into() }),
+            ]),
+            ..Default::default()
+        };
+        let written = |live: &LiveThread| -> Vec<String> {
+            let changes = live.items.changes();
+            changes
+                .changed
+                .iter()
+                .map(|(id, _)| id.to_string())
+                .collect()
+        };
+        let mut live = stored();
+        live.close_turn(true);
+        assert_eq!(written(&live), ["c"]);
+        assert!(matches!(
+            &live.items[2],
+            Item::Tool {
+                status: ToolStatus::Done,
+                ..
+            }
+        ));
+        live.items.mark_saved();
+        live.close_turn(true);
+        assert!(written(&live).is_empty(), "nothing was left running");
+
+        let mut live = stored();
+        assert!(live.end_orphaned_calls());
+        assert_eq!(written(&live), ["c"]);
+        live.items.mark_saved();
+        assert!(!live.end_orphaned_calls());
+        assert!(written(&live).is_empty());
+    }
 
     #[test]
     fn a_thread_that_started_takes_only_what_it_was_sent_with() {
