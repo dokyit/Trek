@@ -53,6 +53,10 @@ over the page casts a shadow: a menu, a dialog, the composer.
   what it is.
 - **Grey words on a chosen row** (`ui::muted_in`) are a step firmer than on the page.
 - **A file's name:** its type's badge and its name, with no box round it.
+- **The Browser's questions** (`browser::bar`): a site's, an extension's, a passkey's or a
+  password's, and an agent at work there, all in one bar under the toolbar. A web page and an
+  extension's own page are not Trek's to style.
+- **An address** too long for its place loses its start, never its end: the end says whose site it is.
 - **A heading** is in sentence case, never in capitals.
 
 ## Type

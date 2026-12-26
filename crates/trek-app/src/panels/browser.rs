@@ -7259,7 +7259,6 @@ impl BrowserPanel {
 
     /// The strip's menu for tab `id` (right-click): Keep awake, and Close.
     fn tab_menu_view(&self, id: u64, at: Point<Pixels>, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let awake = self
             .tabs
             .iter()

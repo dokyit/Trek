@@ -870,6 +870,8 @@ impl BrowserPanel {
             bar::bar("browser-passkey", cx)
                 .flex_col()
                 .h(to_rems(BAR_HEIGHT))
+                // Two lines of headline and three of note fit.
+                .line_height(to_rems(16.))
                 .overflow_hidden()
                 .py(px(8.))
                 .gap(px(4.))
