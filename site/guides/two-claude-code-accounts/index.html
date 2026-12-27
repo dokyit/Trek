@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Use two Claude Code or Codex accounts on one computer</title>
+<meta name="description" content="Add a second Claude Code or Codex account with a click in Trek, or give each login its own folder with CLAUDE_CONFIG_DIR or CODEX_HOME in a terminal.">
+<link rel="canonical" href="https://trekdesktop.com/guides/two-claude-code-accounts/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1522" media="(prefers-color-scheme: dark)">
+
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Trek">
+<meta property="og:url" content="https://trekdesktop.com/guides/two-claude-code-accounts/">
+<meta property="og:title" content="Use two Claude Code or Codex accounts on one computer">
+<meta property="og:description" content="Add a second Claude Code or Codex account with a click in Trek, or give each login its own folder with CLAUDE_CONFIG_DIR or CODEX_HOME in a terminal.">
+<meta property="og:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+<meta property="article:published_time" content="2026-12-26">
+<meta property="article:modified_time" content="2026-12-27">
+<script src="/assets/ask/docs-search.js?v=a2f114da" defer></script>
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Use two Claude Code or Codex accounts on one computer">
+<meta name="twitter:description" content="Add a second Claude Code or Codex account with a click in Trek, or give each login its own folder with CLAUDE_CONFIG_DIR or CODEX_HOME in a terminal.">
+<meta name="twitter:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
+<meta name="twitter:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+
+<link rel="icon" href="/favicon.ico?v=8bcf0ae8" sizes="48x48">
+<link rel="icon" href="/favicon.svg?v=acedc7a9" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=23e32ebb">
+<link rel="manifest" href="/site.webmanifest?v=02e339f4">
+<link rel="stylesheet" href="/assets/ask/ask.css?v=d202dec8">
+<script src="/assets/ask/pre.js?v=5e9f31db"></script>
+<script src="/assets/ask/ask.js?v=212ea69b" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://trekdesktop.com/#org",
+  "name": "Trek",
+  "alternateName": [
+    "Trek ADE",
+    "Trek Desktop",
+    "trekdesktop.com"
+  ],
+  "url": "https://trekdesktop.com/",
+  "logo": {
+    "@type": "ImageObject",
+    "url": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+    "width": 512,
+    "height": 512
+  },
+  "description": "Makers of Trek, a free, open-source desktop app that runs coding agents side by side.",
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://x.com/trekdesktop"
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "@id": "https://trekdesktop.com/#app",
+  "name": "Trek",
+  "alternateName": [
+    "Trek ADE",
+    "Trek Desktop",
+    "Trek for coding agents"
+  ],
+  "description": "A free, open-source desktop app that runs coding agents side by side, from one inbox. It runs Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents, and API and local models. Each thread can run in its own git worktree.",
+  "disambiguatingDescription": "The open-source desktop app for coding agents at trekdesktop.com, with its source at github.com/dokyit/Trek.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Windows, Linux",
+  "softwareRequirements": "macOS 13 or later (Apple silicon or Intel), Windows 11 (x64), or Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later)",
+  "url": "https://trekdesktop.com/",
+  "image": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+  "screenshot": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "downloadUrl": "https://github.com/dokyit/Trek/releases/latest",
+  "installUrl": "https://trekdesktop.com/#install",
+  "releaseNotes": "https://github.com/dokyit/Trek/releases",
+  "license": {
+    "@type": "CreativeWork",
+    "name": "Apache-2.0",
+    "url": "https://www.apache.org/licenses/LICENSE-2.0"
+  },
+  "isAccessibleForFree": true,
+  "author": {
+    "@type": "Person",
+    "name": "Toby Dokyi",
+    "url": "https://github.com/dokyit"
+  },
+  "publisher": {
+    "@id": "https://trekdesktop.com/#org"
+  },
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://www.npmjs.com/package/trek-desktop"
+  ],
+  "softwareVersion": "0.4.83"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Trek",
+      "item": "https://trekdesktop.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Docs",
+      "item": "https://trekdesktop.com/docs/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Use two Claude Code or Codex accounts on one computer",
+      "item": "https://trekdesktop.com/guides/two-claude-code-accounts/"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Use two Claude Code or Codex accounts on one computer",
+  "description": "Add a second Claude Code or Codex account with a click in Trek, or give each login its own folder with CLAUDE_CONFIG_DIR or CODEX_HOME in a terminal.",
+  "url": "https://trekdesktop.com/guides/two-claude-code-accounts/",
+  "inLanguage": "en",
+  "datePublished": "2026-12-26",
+  "dateModified": "2026-12-27",
+  "image": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "author": {
+    "@type": "Person",
+    "name": "Toby Dokyi",
+    "url": "https://github.com/dokyit"
+  },
+  "publisher": {
+    "@id": "https://trekdesktop.com/#org"
+  },
+  "keywords": [
+    "Claude Code multiple accounts",
+    "switch Claude Code accounts",
+    "CLAUDE_CONFIG_DIR",
+    "multiple Codex accounts",
+    "CODEX_HOME"
+  ],
+  "isPartOf": {
+    "@type": "CollectionPage",
+    "name": "Trek docs",
+    "url": "https://trekdesktop.com/docs/"
+  },
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": "https://trekdesktop.com/guides/two-claude-code-accounts/"
+  },
+  "mentions": [
+    {
+      "@id": "https://trekdesktop.com/#app"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Use two Claude Code or Codex accounts on one computer",
+  "description": "Add a second Claude Code or Codex account with a click in Trek, or give each login its own folder with CLAUDE_CONFIG_DIR or CODEX_HOME in a terminal.",
+  "url": "https://trekdesktop.com/guides/two-claude-code-accounts/#trek-step",
+  "tool": [
+    {
+      "@type": "HowToTool",
+      "name": "Trek"
+    },
+    {
+      "@type": "HowToTool",
+      "name": "Claude Code or Codex"
+    }
+  ],
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Add an account",
+      "text": "Open Settings › Agents & Subscriptions and click + on Claude Code’s row, or on Codex’s. A new row opens below it.",
+      "url": "https://trekdesktop.com/guides/two-claude-code-accounts/#trek-step-1"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Name it",
+      "text": "Type a name, such as Work or Client, and press Enter.",
+      "url": "https://trekdesktop.com/guides/two-claude-code-accounts/#trek-step-2"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Sign in",
+      "text": "Click Sign in on the new row and finish the agent’s own login in your browser.",
+      "url": "https://trekdesktop.com/guides/two-claude-code-accounts/#trek-step-3"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 4,
+      "name": "Choose it for a thread",
+      "text": "In a new thread, click the model in the message box and open Account. Pick the account this thread should use.",
+      "url": "https://trekdesktop.com/guides/two-claude-code-accounts/#trek-step-4"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Do I have to log out to switch accounts?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. In Trek click the model in the message box and open Account. In a terminal, with a folder for each account, you choose one by the command you start. Both stay signed in."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is it allowed to use two Claude Code accounts?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Claude Code’s docs describe this setup for people with a work and a personal account. For anything else, read the terms of your own plan."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can the Claude desktop app switch between accounts?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Its users have asked for that, and the request was still open on 26 December 2026. The folders on this page are for Claude Code in a terminal."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I set CLAUDE_CONFIG_DIR for one project?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not in the project’s settings file, where Claude Code ignores it. Set it in your shell, or start that project with the second command."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body class="manual">
+<a href="#main" class="skip">Skip to the page</a>
+<header class="manual-bar">
+  <button class="pages-menu" popovertarget="pages" aria-label="Browse docs">☰</button>
+  <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg?v=7cbb7d26#post"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-a"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-b"/></svg><span>trek</span></a>
+  <a href="/docs/" class="manual-name">Docs</a>
+  <button class="find" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" class="stroke"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg>Search<span> docs</span><kbd>/</kbd></button>
+  <a href="/#install">Download ↓</a>
+</header>
+<div class="manual-grid" id="top">
+  <nav id="pages" aria-label="Documentation" popover><div><strong>Get started</strong><a href="/docs/">Your first thread</a><a href="/docs/agents/">Agents and accounts</a></div><div><strong>Working in Trek</strong><a href="/docs/worktrees/">Worktrees and changes</a><a href="/docs/phone/">Pair a phone</a><a href="/docs/machines/">Other computers</a><a href="/docs/bots/">Bots</a></div><div><strong>Preferences and help</strong><a href="/docs/settings/">Settings and permissions</a><a href="/docs/troubleshooting/">Troubleshooting</a></div><div><strong>Guides</strong><a href="/guides/run-multiple-claude-code-sessions/">Multiple sessions</a><a href="/guides/claude-code-and-codex-side-by-side/">Claude Code and Codex</a><a href="/guides/codex-review-claude-code/">Codex reviews Claude</a><a href="/guides/undo-claude-code-changes/">Undo an agent’s changes</a><a href="/guides/two-claude-code-accounts/" aria-current="page">Two accounts</a><a href="/guides/parallel-coding-agents-git-worktrees/">Parallel worktrees</a><a href="/guides/coding-agent-waiting-for-approval/">Waiting for approval</a><a href="/guides/approve-coding-agent-from-phone/">Phone approvals</a><a href="/guides/claude-code-phone-notifications/">Notifications</a><a href="/guides/agent-checks-its-change-in-a-browser/">Browser checks</a><a href="/guides/run-claude-code-and-codex-on-windows-and-linux/">Windows and Linux</a><a href="/guides/claude-code-desktop-app-windows/">Claude Code on Windows</a><a href="/guides/claude-code-desktop-app-linux/">Claude Code on Linux</a></div>
+    <a href="/support/">Contact support ↗</a>
+  </nav>
+  <nav class="contents" aria-label="On this page"><button type="button" aria-expanded="false">On this page</button><strong>On this page</strong><div><a href="#with-trek">In Trek</a><a href="#in-a-terminal">In a terminal</a><a href="#faq">Questions</a><a href="#sources">Sources</a></div></nav>
+  <main id="main">
+    <h1 id="doc-h">Use two Claude Code or Codex accounts on one computer</h1>
+    <p class="summary">Yes, you can stay signed in to two Claude Code accounts at once, such as one for work and one of your own. In Trek, click <strong>+</strong> on Claude Code’s row in Settings and sign in to the second one. In a terminal, give the second account its own folder with <code>CLAUDE_CONFIG_DIR</code>, or <code>CODEX_HOME</code> for Codex. Neither login signs the other out.</p>
+    <div class="prose"><p>Two ways to do it: <a href="#with-trek">in Trek</a>, with buttons, or <a href="#in-a-terminal">in a terminal</a>, with a folder for each account.</p>
+
+<h2 id="with-trek">In Trek</h2>
+<p>Trek ADE is a free desktop app, made by us, that runs both agents. It keeps the folders for you.</p>
+<ol class="steps"><li id="trek-step-1">Open <strong>Settings › Agents &amp; Subscriptions</strong> and click <strong>+</strong> on Claude Code’s row, or on Codex’s. A new row opens below it.</li><li id="trek-step-2">Type a name, such as Work or Client, and press Enter.<figure class="crop fig crop-ui"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-account-add-night@1x.webp?v=4e9b4bfb 1x, /assets/img/ask/g-account-add-night.webp?v=c8c0f0f1 2x" width="600" height="216"><img src="/assets/img/ask/g-account-add-paper.webp?v=04619d2a" srcset="/assets/img/ask/g-account-add-paper@1x.webp?v=90c48d1c 1x, /assets/img/ask/g-account-add-paper.webp?v=04619d2a 2x" width="600" height="216" alt="Claude Code in Trek&#x27;s settings with its default login, an account called Work, and a new row with the name Client in its field, not signed in yet, with a Sign in button." loading="lazy" decoding="async"></picture><figcaption>A new account for Claude Code. Its name is still being typed.</figcaption></figure></li><li id="trek-step-3">Click <strong>Sign in</strong> on the new row and finish the agent’s own login in your browser.</li><li id="trek-step-4">In a new thread, click the model in the message box and open <strong>Account</strong>. Pick the account this thread should use.<figure class="crop fig crop-ui"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-account-pick-narrow-night@1x.webp?v=ecb31aaf 1x, /assets/img/ask/g-account-pick-narrow-night.webp?v=1668a39d 2x" width="536" height="176"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-account-pick-narrow-paper@1x.webp?v=39c67129 1x, /assets/img/ask/g-account-pick-narrow-paper.webp?v=bf647fd8 2x" width="536" height="176"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-account-pick-night@1x.webp?v=32345c6a 1x, /assets/img/ask/g-account-pick-night.webp?v=75ea9b60 2x" width="640" height="206"><img src="/assets/img/ask/g-account-pick-paper.webp?v=13b1eddc" srcset="/assets/img/ask/g-account-pick-paper@1x.webp?v=dd4f83b3 1x, /assets/img/ask/g-account-pick-paper.webp?v=13b1eddc 2x" width="640" height="206" alt="The model menu in Trek&#x27;s message box, open at Account. The choices are Default, Work and Client, which isn&#x27;t signed in." loading="lazy" decoding="async"></picture><figcaption>The account for this thread, beside its model.</figcaption></figure></li></ol>
+<p>Two threads can use two accounts side by side. Trek links your settings, skills and instructions into the new account. Its login and conversations stay separate.</p>
+<p>The <strong>…</strong> on an account’s row has <strong>Rename</strong>, <strong>Sign in again</strong> and <strong>Remove…</strong> Removing an account signs it out and deletes its folder, with the agent’s own history of the sessions in it. Your first login isn’t touched.</p>
+<p>You can change the account of a thread that has already started. A new session then starts there with a recap of the conversation, not the full history.</p>
+
+<h2 id="in-a-terminal">In a terminal</h2>
+<h3 id="claude-code">Two Claude Code accounts</h3>
+<p>Leave your first account as it is. On macOS and Linux, add a second command to <code>~/.zshrc</code> or <code>~/.bashrc</code>.</p>
+<pre><code>alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'</code></pre>
+<p>Open a new terminal, run <code>claude-work</code> and sign in with the work account. From then on <code>claude</code> is your own account and <code>claude-work</code> is the other, and you can run both at the same time.</p>
+<p>One exception, from Claude Code’s docs: two Claude Console sign-ins made without an API key share one place outside these folders, so this doesn’t keep them apart.</p>
+<p>In PowerShell on Windows, add this to the file that <code>$PROFILE</code> names. Make the file if it isn’t there.</p>
+<pre><code>function claude-work {
+  $env:CLAUDE_CONFIG_DIR = "$HOME/.claude-work"
+  try { claude @args } finally { Remove-Item Env:CLAUDE_CONFIG_DIR }
+}</code></pre>
+
+<h3 id="codex">Two Codex accounts</h3>
+<p>Make the folder first. Without it, Codex 0.180.0 stopped with “Error loading configuration” when we tried.</p>
+<pre><code>mkdir -p ~/.codex-work
+alias codex-work='CODEX_HOME=~/.codex-work codex'
+codex-work login</code></pre>
+<p>Put the <code>alias</code> line in your shell’s file as well, so it is there next time.</p>
+
+<h3 id="check">Check which account you’re on</h3>
+<pre><code>claude auth status
+claude-work auth status
+codex login status
+codex-work login status</code></pre>
+<p>We ran these on 26 December 2026 with a new second folder. The new one said it wasn’t signed in, and the first account stayed signed in before and after.</p>
+
+<h3 id="what-is-separate">What the second account doesn’t have</h3>
+<p>The new folder starts empty. Your settings, skills, history and personal <code>CLAUDE.md</code> stay with the first account. Run <code>claude-work</code> once so its folder exists. Then, on macOS and Linux, you can link the instructions and settings to use them in both. If the new folder already has the file, <code>ln</code> stops and leaves it alone.</p>
+<pre><code>ln -s ~/.claude/CLAUDE.md ~/.claude-work/CLAUDE.md
+ln -s ~/.claude/settings.json ~/.claude-work/settings.json</code></pre>
+<p>Don’t link <code>settings.json</code> if it holds an API key or an <code>apiKeyHelper</code>. Claude Code uses those before your sign-in, so both commands would use the same account. A key set in your shell, such as <code>ANTHROPIC_API_KEY</code>, does the same.</p>
+<p>Conversations don’t move between accounts, because each folder keeps its own. Don’t copy login files from one folder to the other. Sign in to each account instead.</p>
+<p>If one account belongs to your employer, use it only for the work it is meant for. The code and prompts you send go to the account you started, so check it before you open a client’s project.</p></div><div class="read-after"><section class="doc-sec doc-faq" id="faq" aria-labelledby="faq-h"><h2 id="faq-h">Questions</h2><details class="qa"><summary><h3>Do I have to log out to switch accounts?</h3><span class="pm" aria-hidden="true"></span></summary><p>No. In Trek click the model in the message box and open <strong>Account</strong>. In a terminal, with a folder for each account, you choose one by the command you start. Both stay signed in.</p></details><details class="qa"><summary><h3>Is it allowed to use two Claude Code accounts?</h3><span class="pm" aria-hidden="true"></span></summary><p>Claude Code’s docs describe this setup for people with a work and a personal account. For anything else, read the terms of your own plan.</p></details><details class="qa"><summary><h3>Can the Claude desktop app switch between accounts?</h3><span class="pm" aria-hidden="true"></span></summary><p>Its users have asked for that, and <a href="https://github.com/anthropics/claude-code/issues/18435">the request</a> was still open on 26 December 2026. The folders on this page are for Claude Code in a terminal.</p></details><details class="qa"><summary><h3>Can I set CLAUDE_CONFIG_DIR for one project?</h3><span class="pm" aria-hidden="true"></span></summary><p>Not in the project’s settings file, where Claude Code ignores it. Set it in your shell, or start that project with the second command.</p></details></section><section class="doc-sec doc-sources" id="sources" aria-labelledby="sources-h"><h2 id="sources-h">Sources</h2><ul><li><a class="text-link" href="https://code.claude.com/docs/en/authentication">Authentication, Claude Code</a></li><li><a class="text-link" href="https://code.claude.com/docs/en/env-vars">Environment variables, Claude Code</a></li><li><a class="text-link" href="https://learn.chatgpt.com/docs/config-file/config-advanced">Advanced configuration, Codex</a></li><li><a class="text-link" href="https://learn.chatgpt.com/docs/auth">Authentication, Codex</a></li><li><a class="text-link" href="https://github.com/dokyit/Trek/blob/v0.4.83/crates/trek-core/src/accounts.rs">How Trek keeps accounts apart (crates/trek-core/src/accounts.rs)</a></li></ul></section></div><nav class="doc-also vs" aria-labelledby="rel-h"><h2 id="rel-h" data-rise>Read next</h2><ul class="vs-list"><li><a href="/docs/agents/"><span class="vs-name">Agents and accounts</span><span class="vs-line">Trek runs the Claude Code, Codex and other agents you already have, each on its own sign-in. You can also add a provider key or a local model.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/run-multiple-claude-code-sessions/"><span class="vs-name">Run multiple Claude Code sessions</span><span class="vs-line">Give each Claude Code session its own git worktree, with a click in Trek or claude --worktree in a terminal. What happens when two edit one file, tested.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/claude-code-and-codex-side-by-side/"><span class="vs-name">Use Claude Code and Codex together</span><span class="vs-line">Run Claude Code and Codex on one project at the same time, with clicks in Trek ADE or in two terminals. Share one AGENTS.md, use a worktree each, review.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li></ul></nav>
+    <nav class="adjacent" aria-label="More docs"><a rel="prev" href="/guides/undo-claude-code-changes/"><span>← Previous</span>Undo an agent’s changes</a><a rel="next" href="/guides/parallel-coding-agents-git-worktrees/"><span>Next →</span>Parallel worktrees</a></nav>
+  </main>
+</div>
+<footer><a href="/compare/">Compare</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="https://github.com/sponsors/dokyit">Sponsor Trek</a></footer>
+<dialog class="search" aria-label="Search docs">
+  <div><input type="search" placeholder="Search docs" aria-label="Search docs" autofocus><button>Close</button></div>
+  <nav aria-label="Search results"><a href="/docs/#what-you-need"><span>Your first thread</span>What you need</a>
+<a href="/docs/#install-trek"><span>Your first thread</span>Install Trek</a>
+<a href="/docs/#install-an-agent"><span>Your first thread</span>Connect an agent</a>
+<a href="/docs/#first-thread"><span>Your first thread</span>Ask about a project</a>
+<a href="/docs/#needs-you"><span>Your first thread</span>Answer an inbox request</a>
+<a href="/docs/#next"><span>Your first thread</span>Where to go next</a>
+<a href="/docs/#if-it-doesnt-work"><span>Your first thread</span>If the agent stays quiet</a>
+<a href="/docs/agents/#accounts"><span>Agents and accounts</span>Install an agent and sign in</a>
+<a href="/docs/agents/#change-account"><span>Agents and accounts</span>Change or add an account</a>
+<a href="/docs/agents/#in-a-terminal"><span>Agents and accounts</span>In a terminal</a>
+<a href="/docs/agents/#models"><span>Agents and accounts</span>API keys and local models</a>
+<a href="/docs/worktrees/#choose"><span>Worktrees and changes</span>Choose where edits go</a>
+<a href="/docs/worktrees/#defaults"><span>Worktrees and changes</span>Set project defaults</a>
+<a href="/docs/worktrees/#bring-back"><span>Worktrees and changes</span>Bring the work back</a>
+<a href="/docs/worktrees/#review"><span>Worktrees and changes</span>Review a turn</a>
+<a href="/docs/phone/#code"><span>Pair a phone</span>Show a pairing code</a>
+<a href="/docs/phone/#scan"><span>Pair a phone</span>Connect your device</a>
+<a href="/docs/phone/#alerts"><span>Pair a phone</span>Turn on alerts</a>
+<a href="/docs/phone/#away"><span>Pair a phone</span>Away from home</a>
+<a href="/docs/machines/#host"><span>Other computers</span>Prepare the computer doing the work</a>
+<a href="/docs/machines/#pair"><span>Other computers</span>Pair from your laptop</a>
+<a href="/docs/machines/#run"><span>Other computers</span>Send a task to that computer</a>
+<a href="/docs/bots/#create"><span>Bots</span>Create a bot</a>
+<a href="/docs/bots/#test"><span>Bots</span>Try one request</a>
+<a href="/docs/bots/#schedule"><span>Bots</span>Schedule a routine</a>
+<a href="/docs/settings/#levels"><span>Settings and permissions</span>Choose a permission level</a>
+<a href="/docs/settings/#requests"><span>Settings and permissions</span>Handle a request</a>
+<a href="/docs/settings/#preferences"><span>Settings and permissions</span>Find a setting</a>
+<a href="/docs/troubleshooting/#missing"><span>Troubleshooting</span>An agent is missing</a>
+<a href="/docs/troubleshooting/#waiting"><span>Troubleshooting</span>A thread has stopped responding</a>
+<a href="/docs/troubleshooting/#pairing"><span>Troubleshooting</span>A phone won’t connect</a>
+<a href="/docs/troubleshooting/#help"><span>Troubleshooting</span>Ask for help</a>
+<a href="/guides/run-multiple-claude-code-sessions/#with-trek"><span>Run multiple Claude Code sessions at once</span>In Trek</a>
+<a href="/guides/run-multiple-claude-code-sessions/#in-a-terminal"><span>Run multiple Claude Code sessions at once</span>In a terminal</a>
+<a href="/guides/run-multiple-claude-code-sessions/#same-folder"><span>Run multiple Claude Code sessions at once</span>What happens when two sessions share a folder</a>
+<a href="/guides/run-multiple-claude-code-sessions/#how-many"><span>Run multiple Claude Code sessions at once</span>How many to run</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#with-trek"><span>Use Claude Code and Codex together, side by side</span>In Trek</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#in-a-terminal"><span>Use Claude Code and Codex together, side by side</span>In a terminal</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#share-one-agents-md"><span>Use Claude Code and Codex together, side by side</span>Share one AGENTS.md between Claude Code and Codex</a>
+<a href="/guides/codex-review-claude-code/#with-trek"><span>Have Codex review Claude Code’s work</span>In Trek</a>
+<a href="/guides/codex-review-claude-code/#in-a-terminal"><span>Have Codex review Claude Code’s work</span>In a terminal</a>
+<a href="/guides/codex-review-claude-code/#what-it-found"><span>Have Codex review Claude Code’s work</span>What a real review found</a>
+<a href="/guides/undo-claude-code-changes/#with-trek"><span>Undo changes made by Claude Code or Codex</span>In Trek</a>
+<a href="/guides/undo-claude-code-changes/#in-a-terminal"><span>Undo changes made by Claude Code or Codex</span>In a terminal</a>
+<a href="/guides/undo-claude-code-changes/#tested"><span>Undo changes made by Claude Code or Codex</span>What a rewind puts back</a>
+<a href="/guides/undo-claude-code-changes/#never-committed"><span>Undo changes made by Claude Code or Codex</span>If the file was never committed</a>
+<a href="/guides/two-claude-code-accounts/#with-trek"><span>Use two Claude Code or Codex accounts on one computer</span>In Trek</a>
+<a href="/guides/two-claude-code-accounts/#in-a-terminal"><span>Use two Claude Code or Codex accounts on one computer</span>In a terminal</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#with-trek"><span>Run coding agents in parallel git worktrees</span>In Trek</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#in-a-terminal"><span>Run coding agents in parallel git worktrees</span>In a terminal</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#what-a-worktree-is"><span>Run coding agents in parallel git worktrees</span>What a git worktree is</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#what-breaks"><span>Run coding agents in parallel git worktrees</span>What breaks, and the fix for each</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#desktop-agent-managers"><span>Run coding agents in parallel git worktrees</span>Desktop agent managers that run each agent in its own git worktree</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#what-to-pick"><span>Run coding agents in parallel git worktrees</span>Which worktree manager to pick for Claude Code and Codex</a>
+<a href="/guides/coding-agent-waiting-for-approval/#with-trek"><span>Know when a coding agent is waiting for your approval</span>In Trek</a>
+<a href="/guides/coding-agent-waiting-for-approval/#desktop-apps"><span>Know when a coding agent is waiting for your approval</span>Desktop apps that show pending approvals across sessions</a>
+<a href="/guides/coding-agent-waiting-for-approval/#no-new-app"><span>Know when a coding agent is waiting for your approval</span>In a terminal, a notification from each agent</a>
+<a href="/guides/coding-agent-waiting-for-approval/#in-tmux"><span>Know when a coding agent is waiting for your approval</span>Pending approvals across tmux panes</a>
+<a href="/guides/approve-coding-agent-from-phone/#with-trek"><span>Answer a coding agent’s approval prompts from your phone</span>In Trek, from an iPhone or Android</a>
+<a href="/guides/approve-coding-agent-from-phone/#which-way"><span>Answer a coding agent’s approval prompts from your phone</span>Which way suits you</a>
+<a href="/guides/approve-coding-agent-from-phone/#claude-code"><span>Answer a coding agent’s approval prompts from your phone</span>Claude Code, in the Claude app</a>
+<a href="/guides/approve-coding-agent-from-phone/#codex"><span>Answer a coding agent’s approval prompts from your phone</span>Codex, in the ChatGPT app</a>
+<a href="/guides/approve-coding-agent-from-phone/#copilot"><span>Answer a coding agent’s approval prompts from your phone</span>GitHub Copilot CLI, in GitHub Mobile</a>
+<a href="/guides/approve-coding-agent-from-phone/#several-agents"><span>Answer a coding agent’s approval prompts from your phone</span>Several agents, in one app</a>
+<a href="/guides/approve-coding-agent-from-phone/#before-you-tap-allow"><span>Answer a coding agent’s approval prompts from your phone</span>Before you tap Allow</a>
+<a href="/guides/claude-code-phone-notifications/#with-trek"><span>Get a notification when Claude Code finishes or needs you</span>In Trek</a>
+<a href="/guides/claude-code-phone-notifications/#in-a-terminal"><span>Get a notification when Claude Code finishes or needs you</span>In a terminal</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#with-trek"><span>Let your coding agent check its own change in a browser</span>In Trek</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#in-a-terminal"><span>Let your coding agent check its own change in a browser</span>In a terminal</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#desktop-app-browsers"><span>Let your coding agent check its own change in a browser</span>Browsers built into the desktop apps</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#with-trek"><span>Run Claude Code and Codex on Windows and Linux</span>In Trek</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#by-hand"><span>Run Claude Code and Codex on Windows and Linux</span>In a terminal</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#what-differs"><span>Run Claude Code and Codex on Windows and Linux</span>What differs on each system</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#native-or-wsl"><span>Run Claude Code and Codex on Windows and Linux</span>Windows itself or WSL</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#other-apps"><span>Run Claude Code and Codex on Windows and Linux</span>Other apps that run both</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#one-agent"><span>Run Claude Code and Codex on Windows and Linux</span>If you use only one of them</a>
+<a href="/guides/claude-code-desktop-app-windows/#with-trek"><span>Claude Code on Windows</span>In Trek</a>
+<a href="/guides/claude-code-desktop-app-windows/#the-claude-desktop-app"><span>Claude Code on Windows</span>The Claude Code desktop app for Windows</a>
+<a href="/guides/claude-code-desktop-app-windows/#in-a-terminal"><span>Claude Code on Windows</span>In a terminal</a>
+<a href="/guides/claude-code-desktop-app-windows/#native-or-wsl"><span>Claude Code on Windows</span>Native Windows or WSL</a>
+<a href="/guides/claude-code-desktop-app-windows/#other-desktop-apps"><span>Claude Code on Windows</span>Other desktop apps that run Claude Code</a>
+<a href="/guides/claude-code-desktop-app-windows/#codex-too"><span>Claude Code on Windows</span>If you also use Codex</a>
+<a href="/guides/claude-code-desktop-app-linux/#with-trek"><span>Claude Code and Claude Desktop on Linux</span>In Trek</a>
+<a href="/guides/claude-code-desktop-app-linux/#what-exists"><span>Claude Code and Claude Desktop on Linux</span>What exists today</a>
+<a href="/guides/claude-code-desktop-app-linux/#in-a-terminal"><span>Claude Code and Claude Desktop on Linux</span>In a terminal</a>
+<a href="/guides/claude-code-desktop-app-linux/#ubuntu-and-debian"><span>Claude Code and Claude Desktop on Linux</span>Ubuntu and Debian</a>
+<a href="/guides/claude-code-desktop-app-linux/#fedora-and-rhel"><span>Claude Code and Claude Desktop on Linux</span>Fedora and RHEL</a>
+<a href="/guides/claude-code-desktop-app-linux/#arch"><span>Claude Code and Claude Desktop on Linux</span>Arch</a>
+<a href="/guides/claude-code-desktop-app-linux/#cowork"><span>Claude Code and Claude Desktop on Linux</span>Claude Cowork on Linux</a>
+<a href="/guides/claude-code-desktop-app-linux/#a-window-on-fedora-or-arch"><span>Claude Code and Claude Desktop on Linux</span>Claude Code in a window on Fedora or Arch</a>
+<a href="/guides/claude-code-desktop-app-linux/#codex-too"><span>Claude Code and Claude Desktop on Linux</span>If you also use Codex</a></nav>
+  <p hidden role="status">No matching sections. Try a shorter search.</p>
+</dialog>
+</body></html>

@@ -8,7 +8,9 @@ use gpui_kit::TestAppContext;
 use std::sync::{Mutex, MutexGuard};
 use trek_agents::AgentEvent;
 use trek_app::ipc::Reply;
+use trek_app::settings_view::shown;
 use trek_app::workspace::permission_requests::ReplyNote;
+use trek_app::workspace::{Route, SettingsPage};
 use trek_core::permission_rules::{PermissionRule, RuleAction, RuleKind};
 use trek_core::settings::FollowUp;
 use trek_core::store::{Item, ToolStatus};
@@ -474,5 +476,38 @@ fn a_bad_request_for_a_secret_never_reaches_a_card() {
             assert!(matches!(rx.try_recv(), Ok(Reply::Done(Err(_)))), "{name}");
             assert!(!card_up(&trek, cx, &id), "{name}");
         }
+    });
+}
+
+/// Why Add didn't take a rule stays on the page, in the language picked since.
+#[test]
+fn a_refused_rule_follows_a_change_of_language() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        let trek = open(cx);
+        trek_i18n::test::preview(true);
+        trek_i18n::apply(Some("en"));
+        cx.simulate_window_resize(
+            trek.window,
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(2400.)),
+        );
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::Permissions), cx)
+        });
+        trek.render(cx);
+        trek.click(cx, "rule-add");
+        for (code, why) in [
+            ("en", "Type what the rule is for."),
+            ("it", "Scrivi a cosa si applica la regola."),
+        ] {
+            trek_i18n::apply(Some(code));
+            shown::take();
+            trek.update(cx, |_, cx| cx.notify());
+            trek.render(cx);
+            let said = shown::take();
+            assert!(said.iter().any(|s| s == why), "{code}: {said:?}");
+        }
+        trek_i18n::set(trek_i18n::english());
+        trek_i18n::test::preview(false);
     });
 }

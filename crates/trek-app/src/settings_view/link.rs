@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use trek_core::payments::link::{self, Session};
 use trek_core::payments::{self, limits, region};
 use trek_core::permission_rules::{PermissionRule, RuleAction, RuleKind};
+use trek_i18n::t;
 
 /// The ask rules Trek adds while Link is connected (decision 4), so an agent that runs the CLI
 /// on its own still meets a card.
@@ -32,7 +33,20 @@ pub const ASK_RULES: [&str; 4] = [
     "link-cli serve*",
 ];
 
-pub(crate) const HOW_IT_WORKS: &str = "Trek runs Stripe's link-cli itself; agents never get it, your sign-in or a card number. Each purchase shows you Link's own merchant and amount on the thread's card, checks Trek's limits, and needs your OK there, then in the Link app. The one-time card goes straight from Link into the checkout in Trek's Browser. Trek never asks for card details: you add cards in Link's own wallet.";
+/// The download's line in the row and the sheet.
+fn progress_words(p: &link::Progress) -> String {
+    match p {
+        link::Progress::Downloading { done, total } if *total > 0 => t!(
+            "link-downloading-percent",
+            percent = (done * 100 / total).min(99)
+        ),
+        link::Progress::Downloading { done, .. } => t!(
+            "link-downloading-size",
+            size = format!("{:.0}", *done as f64 / 1e6)
+        ),
+        link::Progress::Finishing => t!("link-setting-up"),
+    }
+}
 
 /// What the row reads off the main thread.
 #[derive(Debug, Clone)]
@@ -125,24 +139,16 @@ pub(crate) fn status(
         return (Tone::Quiet, line.clone(), None, Next::Busy);
     }
     if row.sign_in.is_some() {
-        return (
-            Tone::NeedsYou,
-            "Waiting for you in Link".into(),
-            None,
-            Next::SignIn,
-        );
+        return (Tone::NeedsYou, t!("link-waiting"), None, Next::SignIn);
     }
     let Some(p) = probe else {
-        return (Tone::Quiet, "Checking…".into(), None, Next::Busy);
+        return (Tone::Quiet, t!("connections-checking"), None, Next::Busy);
     };
     if !p.installed {
         return (
             Tone::Quiet,
-            "Not installed".into(),
-            Some(format!(
-                "Connect downloads Stripe's link-cli ({})",
-                link::download_size()
-            )),
+            t!("connections-not-installed"),
+            Some(t!("link-not-installed-note", size = link::download_size())),
             Next::Connect,
         );
     }
@@ -150,60 +156,54 @@ pub(crate) fn status(
         Session::Locked => {
             return (
                 Tone::NeedsYou,
-                "Locked".into(),
-                Some("Another build of Trek signed in to Link".into()),
+                t!("managers-locked"),
+                Some(t!("link-locked")),
                 Next::SignIn,
             );
         }
         Session::None if p.signed_out => {
-            return (
-                Tone::NeedsYou,
-                "Signed out by Link".into(),
-                None,
-                Next::SignIn,
-            );
+            return (Tone::NeedsYou, t!("link-signed-out"), None, Next::SignIn);
         }
-        Session::None => return (Tone::Quiet, "Not signed in".into(), None, Next::SignIn),
+        Session::None => return (Tone::Quiet, t!("link-not-signed-in"), None, Next::SignIn),
         Session::Kept => {}
     }
     let email = p.account.as_ref().and_then(|a| a.email.clone());
     let connected = match &email {
-        Some(e) => format!("Connected · {e}"),
-        None => "Connected".into(),
+        Some(e) => t!("link-connected", email = e),
+        None => t!("connections-connected"),
     };
     if let Some(url) = p.account.as_ref().and_then(|a| a.verify_url.clone()) {
-        return (
-            Tone::NeedsYou,
-            "Link needs you to verify".into(),
-            email,
-            Next::Open(url),
-        );
+        return (Tone::NeedsYou, t!("link-verify"), email, Next::Open(url));
     }
     if p.methods.as_ref().is_some_and(Vec::is_empty) {
         return (
             Tone::NeedsYou,
-            "No card in Link".into(),
-            Some("Add one in Link's wallet; Trek has no card form".into()),
+            t!("link-no-card"),
+            Some(t!("link-no-card-note")),
             Next::Open(link::WALLET_URL.into()),
         );
     }
     let Some(l) = limits else {
         return (
             Tone::NeedsYou,
-            format!("{connected} · Set limits first"),
+            t!("link-limits-first", connected = connected),
             None,
             Next::Limits,
         );
     };
     let m = |n| payments::money(n, &l.currency);
-    let mut detail = vec![format!("Trek: {} of {} today", m(p.spent.0), m(l.per_day))];
+    let mut detail = vec![t!(
+        "link-spent-trek",
+        spent = m(p.spent.0),
+        limit = m(l.per_day)
+    )];
     if let Some(a) = &p.account
         && let Some(limit) = a.daily.limit
     {
-        detail.push(format!(
-            "Link: {} of {} today",
-            payments::money(a.daily.used.unwrap_or(0), "usd"),
-            payments::money(limit, "usd")
+        detail.push(t!(
+            "link-spent-link",
+            spent = payments::money(a.daily.used.unwrap_or(0), "usd"),
+            limit = payments::money(limit, "usd")
         ));
     }
     (
@@ -265,12 +265,12 @@ impl SettingsView {
             return self.link_sign_in(cx);
         }
         self.link.error = None;
-        self.link.installing = Some("Downloading Link…".into());
+        self.link.installing = Some(t!("link-downloading"));
         let (tx, rx) = async_channel::unbounded::<Result<Option<String>, String>>();
         trek_core::runtime().spawn(async move {
             let progress_tx = tx.clone();
             let done = link::install(&move |p| {
-                let _ = progress_tx.try_send(Ok(Some(p.label())));
+                let _ = progress_tx.try_send(Ok(Some(progress_words(&p))));
             })
             .await;
             let _ = tx.try_send(done.map(|()| None));
@@ -398,7 +398,7 @@ impl SettingsView {
     /// The Payments section: Link where it's offered, and Shop.
     pub(super) fn payments_section(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows = vec![];
-        let mut note = "You pay on the shop's own page: agents can't buy anything.".to_string();
+        let mut note = t!("link-payments-note");
         // Where Link isn't offered, whether Trek is signed in to it decides: asked once, off the
         // window's thread.
         if !shown() && link::session_seen().is_none() {
@@ -406,14 +406,11 @@ impl SettingsView {
         }
         if shown() {
             rows.push(self.link_row(cx));
-            note = format!(
-                "Every purchase needs your yes, with {}. Trek never keeps card details.",
-                crate::presence::method()
-            );
+            note = t!("link-payments-note-link");
         }
         rows.push(self.shop_row(cx));
         vec![
-            self.section(None, "Payments", &note, cx),
+            self.section(None, &t!("link-payments"), &note, cx),
             crate::ui::group(rows, cx),
         ]
     }
@@ -435,7 +432,7 @@ impl SettingsView {
                     .small()
                     .outline()
                     .icon(crate::assets::Lucide::Download)
-                    .label(format!("Connect · {}", link::download_size()))
+                    .label(t!("link-connect", size = link::download_size()))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.link_connect(cx);
                         this.open_link_sheet(window, cx);
@@ -445,9 +442,9 @@ impl SettingsView {
                     .small()
                     .outline()
                     .label(if self.link.sign_in.is_some() {
-                        "Show phrase"
+                        t!("link-show-phrase")
                     } else {
-                        "Sign in…"
+                        t!("connections-sign-in-more")
                     })
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.link_sign_in(cx);
@@ -460,9 +457,9 @@ impl SettingsView {
                         .small()
                         .outline()
                         .label(if url == link::WALLET_URL {
-                            "Open Link wallet"
+                            t!("link-open-wallet")
                         } else {
-                            "Open Link"
+                            t!("link-open")
                         })
                         .on_click(move |_, _, cx| cx.open_url(&url))
                         .into_any_element()
@@ -471,9 +468,9 @@ impl SettingsView {
                     .small()
                     .ghost()
                     .label(if limits.is_some() {
-                        "Limits…"
+                        t!("link-limits")
                     } else {
-                        "Set limits…"
+                        t!("link-set-limits")
                     })
                     .disabled(next == Next::Busy)
                     .on_click(cx.listener(|this, _, window, cx| this.open_link_sheet(window, cx)))
@@ -484,7 +481,7 @@ impl SettingsView {
                     Button::new("link-activity")
                         .small()
                         .ghost()
-                        .label("Activity")
+                        .label(t!("managers-activity"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_secrets_activity(window, cx)
                         })),
@@ -498,7 +495,7 @@ impl SettingsView {
         Self::integration(
             Self::picture_mark("integrations/stripe.svg", cx),
             "Link",
-            "Agents pay with your Link wallet, within limits you set.",
+            t!("link-note"),
             Self::status_line("link-status", tone, words, detail, cx),
             controls,
             cx,
@@ -519,7 +516,7 @@ impl SettingsView {
                     Button::new("link-sheet-docs")
                         .small()
                         .ghost()
-                        .label("Link's docs")
+                        .label(t!("link-docs"))
                         .on_click(|_, _, cx| {
                             cx.open_url("https://docs.stripe.com/agentic-commerce/link-cli")
                         }),
@@ -529,7 +526,7 @@ impl SettingsView {
                     Button::new("link-disconnect")
                         .small()
                         .ghost()
-                        .label("Disconnect")
+                        .label(t!("link-disconnect"))
                         .on_click(move |_, window, cx| {
                             view.update(cx, |s, cx| s.link_disconnect(cx));
                             window.close_dialog(cx);
@@ -538,7 +535,7 @@ impl SettingsView {
             }
             let _ = cx;
             dialog
-                .title("Connect Link")
+                .title(t!("link-title"))
                 .w(px(600.))
                 .child(sheet.clone())
                 .footer(
@@ -546,7 +543,7 @@ impl SettingsView {
                         Button::new("link-sheet-done")
                             .small()
                             .primary()
-                            .label("Done")
+                            .label(t!("usage-picked"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
                 )
@@ -627,19 +624,19 @@ impl LinkSheet {
                 })
             };
         let per_purchase = input(
-            "A purchase, like 50",
+            &t!("link-purchase-hint"),
             have.as_ref().map(|l| l.per_purchase),
             window,
             cx,
         );
         let per_day = input(
-            "A day, like 100",
+            &t!("link-day-hint"),
             have.as_ref().map(|l| l.per_day),
             window,
             cx,
         );
         let per_month = input(
-            "30 days, like 300",
+            &t!("link-month-hint"),
             have.as_ref().map(|l| l.per_30_days),
             window,
             cx,
@@ -671,7 +668,7 @@ impl LinkSheet {
             read(&self.per_month),
         );
         let (Some(a), Some(b), Some(c)) = (a, b, c) else {
-            return self.limits_made(Err("Type an amount for each limit.".into()), cx);
+            return self.limits_made(Err(t!("link-limits-missing")), cx);
         };
         if std::mem::replace(&mut self.saving, true) {
             return;
@@ -770,23 +767,27 @@ impl Render for LinkSheet {
                 .child(s.to_string())
                 .into_any_element()
         };
+        let how = t!("link-how");
         #[cfg(any(test, feature = "test-support"))]
-        super::shown::text(HOW_IT_WORKS);
+        super::shown::text(&how);
         let download = match (&installing, installed) {
             (Some(line), _) => small(line),
-            (None, true) => small(&format!("link-cli {} is installed, checked against its SHA-256.", link::VERSION)),
+            (None, true) => small(&t!("link-step-installed", version = link::VERSION)),
             (None, false) => v_flex()
                 .gap_2()
-                .child(small(&format!(
-                    "Stripe's link-cli {}, checked against the SHA-256 Trek pins. Nothing is downloaded until you press it.",
-                    link::VERSION
+                .child(small(&t!(
+                    "link-step-download-note",
+                    version = link::VERSION
                 )))
                 .child(
                     Button::new("link-sheet-download")
                         .small()
                         .outline()
                         .icon(crate::assets::Lucide::Download)
-                        .label(format!("Download · {}", link::download_size()))
+                        .label(t!(
+                            "link-step-download-button",
+                            size = link::download_size()
+                        ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.settings.update(cx, |s, cx| s.link_connect(cx))
                         })),
@@ -798,9 +799,7 @@ impl Render for LinkSheet {
                 let url = p.url.clone();
                 v_flex()
                     .gap_2()
-                    .child(small(
-                        "Open Link, check the phrase matches, and approve Trek.",
-                    ))
+                    .child(small(&t!("link-step-phrase")))
                     .child(
                         div()
                             .id("link-phrase")
@@ -820,14 +819,14 @@ impl Render for LinkSheet {
                                 Button::new("link-open-approve")
                                     .small()
                                     .primary()
-                                    .label("Open Link")
+                                    .label(t!("link-open"))
                                     .on_click(move |_, _, cx| cx.open_url(&url)),
                             )
                             .child(
                                 Button::new("link-cancel-sign-in")
                                     .small()
                                     .ghost()
-                                    .label("Cancel")
+                                    .label(t!("connections-cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.settings.update(cx, |s, cx| s.link_cancel_sign_in(cx))
                                     })),
@@ -835,31 +834,23 @@ impl Render for LinkSheet {
                     )
                     .into_any_element()
             }
-            (Some(None), _) => small("Asking Link for a phrase…"),
+            (Some(None), _) => small(&t!("link-step-phrase-asked")),
             (None, true) => small(&match probe
                 .as_ref()
                 .and_then(|p| p.account.as_ref())
                 .and_then(|a| a.email.clone())
             {
-                Some(e) => format!(
-                    "Signed in as {e}. Trek keeps the sign-in in {} and writes it out only while one Link call runs.",
-                    crate::words::words().your_credential_store
-                ),
-                None => format!(
-                    "Signed in. Trek keeps the sign-in in {} and writes it out only while one Link call runs.",
-                    crate::words::words().your_credential_store
-                ),
+                Some(e) => t!("link-step-signed-in-as", email = e),
+                None => t!("link-step-signed-in"),
             }),
             (None, false) => v_flex()
                 .gap_2()
-                .child(small(
-                    "Link shows Trek by name in its app when you approve the phrase.",
-                ))
+                .child(small(&t!("link-step-sign-in-note")))
                 .child(
                     Button::new("link-sheet-sign-in")
                         .small()
                         .outline()
-                        .label("Sign in…")
+                        .label(t!("connections-sign-in-more"))
                         .disabled(!installed)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.settings.update(cx, |s, cx| s.link_sign_in(cx))
@@ -881,16 +872,24 @@ impl Render for LinkSheet {
         };
         let limits_body = v_flex()
             .gap_2()
-            .child(small(&format!(
-                "In {}. Checked before Link is asked; no purchase can be made until they're set, and only you can raise them, here.",
-                home_currency()
+            .child(small(&t!(
+                "link-step-limits-note",
+                currency = home_currency()
             )))
             .child(
                 h_flex()
                     .gap_2()
-                    .child(field("link-limit-purchase", "Each purchase", &self.per_purchase))
-                    .child(field("link-limit-day", "Each day", &self.per_day))
-                    .child(field("link-limit-month", "Each 30 days", &self.per_month)),
+                    .child(field(
+                        "link-limit-purchase",
+                        &t!("link-each-purchase"),
+                        &self.per_purchase,
+                    ))
+                    .child(field("link-limit-day", &t!("link-each-day"), &self.per_day))
+                    .child(field(
+                        "link-limit-month",
+                        &t!("link-each-month"),
+                        &self.per_month,
+                    )),
             )
             .child(
                 h_flex().gap_2().child(
@@ -898,9 +897,9 @@ impl Render for LinkSheet {
                         .small()
                         .outline()
                         .label(match (self.saving, self.saved) {
-                            (true, _) => "Saving…",
-                            (_, true) => "Saved",
-                            _ => "Save limits",
+                            (true, _) => t!("connections-saving"),
+                            (_, true) => t!("link-saved"),
+                            _ => t!("link-save-limits"),
                         })
                         .disabled(self.saving)
                         .on_click(cx.listener(|this, _, _, cx| this.save_limits(cx))),
@@ -923,15 +922,21 @@ impl Render for LinkSheet {
             ))
             .child(Self::step(
                 "1",
-                "Download Link's CLI",
+                &t!("link-step-download"),
                 installed,
                 download,
                 cx,
             ))
-            .child(Self::step("2", "Sign in to Link", signed_in, sign_in, cx))
+            .child(Self::step(
+                "2",
+                &t!("link-step-sign-in"),
+                signed_in,
+                sign_in,
+                cx,
+            ))
             .child(Self::step(
                 "3",
-                "Set Trek's spending limits",
+                &t!("link-step-limits"),
                 limits.is_some(),
                 limits_body,
                 cx,
@@ -946,7 +951,7 @@ impl Render for LinkSheet {
                         .child(e),
                 )
             })
-            .child(small(HOW_IT_WORKS))
+            .child(small(&how))
     }
 }
 

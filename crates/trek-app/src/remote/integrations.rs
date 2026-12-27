@@ -14,7 +14,7 @@
 use crate::bots::Character;
 use crate::settings_view::connections::Tone;
 use crate::settings_view::mcp_groups::{
-    Fix, UNTICKED, account_status, other_client_label, sign_in_words, tools_words,
+    Fix, account_status, other_client_label, sign_in_words, tools_words,
 };
 use crate::workspace::bots::NewTrekBot;
 use crate::workspace::{McpCheck, McpSignIn, Workspace};
@@ -709,8 +709,8 @@ impl Workspace {
                     remote: m.is_http(),
                     on: m.enabled,
                     state,
-                    words,
-                    detail,
+                    words: words.into(),
+                    detail: detail.map(String::from),
                     next,
                     sign_in: step,
                     logo: entry.and_then(|e| logo_hash(e.id)),
@@ -738,7 +738,7 @@ impl Workspace {
                 let at = self.mcp_sign_ins.get(&key)?;
                 let (_, words, _, _) = sign_in_words(at);
                 Some(tr::ConnectionAdding {
-                    words,
+                    words: words.into(),
                     failed: matches!(at, McpSignIn::Failed(_)),
                     sign_in: sign_in_step(at),
                     other_client: self.remote_other_client(&key),
@@ -762,7 +762,7 @@ impl Workspace {
     /// What starting sign-in `key` over as the other client is called, as the Mac's row has it.
     fn remote_other_client(&self, key: &str) -> Option<String> {
         self.other_client(key)
-            .map(|own| other_client_label(own).to_string())
+            .map(|own| other_client_label(own).into())
     }
 
     fn remote_connection_account(
@@ -807,7 +807,7 @@ impl Workspace {
                     (Tone::Bad, _) => tr::ConnectionState::Error,
                     (Tone::Good | Tone::Quiet, _) => calm,
                 };
-                (state, words, next)
+                (state, String::from(words), next)
             }
         };
         let apps = match family.has_apps() {
@@ -822,12 +822,14 @@ impl Workspace {
                         logo: logo_hash(a.entry.id),
                         on: a.state == AppState::On,
                         words: match refused {
-                            true => UNTICKED.to_string(),
+                            true => trek_i18n::said!("mcp-unticked-app").into(),
                             false => (a.lead().filter(|_| a.state == AppState::On))
                                 .and_then(|n| {
                                     let m = servers.iter().find(|s| s.name == n)?;
                                     match self.mcp_checks.get(n)? {
-                                        McpCheck::Works(tools) => Some(tools_words(m, tools)),
+                                        McpCheck::Works(tools) => {
+                                            Some(tools_words(m, tools).into())
+                                        }
                                         _ => None,
                                     }
                                 })

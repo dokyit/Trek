@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use trek_i18n::{Said, said, t};
 
 /// The name Trek registers under, which the vendor's consent page shows.
 pub const CLIENT_NAME: &str = "Trek";
@@ -154,8 +155,8 @@ pub enum Door {
 
 /// Whether Trek will talk OAuth to `url`: https, or this computer over http (a server under
 /// development, a test).
-fn safe(url: &str) -> Result<url::Url, String> {
-    let parsed = url::Url::parse(url).map_err(|_| format!("{url} isn't an address."))?;
+fn safe(url: &str) -> Result<url::Url, Said> {
+    let parsed = url::Url::parse(url).map_err(|_| said!("mcp-why-not-address", url = url))?;
     let local = matches!(
         parsed.host_str(),
         Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
@@ -163,27 +164,27 @@ fn safe(url: &str) -> Result<url::Url, String> {
     match parsed.scheme() {
         "https" => Ok(parsed),
         "http" if local => Ok(parsed),
-        _ => Err(format!(
-            "{} isn't reached over https, so Trek won't sign in there.",
-            parsed.host_str().unwrap_or(url)
+        _ => Err(said!(
+            "mcp-why-not-https",
+            host = parsed.host_str().unwrap_or(url)
         )),
     }
 }
 
-fn http() -> Result<reqwest::Client, String> {
+fn http() -> Result<reqwest::Client, Said> {
     crate::mcp_check::client()
         .timeout(HTTP_TIMEOUT)
         .build()
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string().into())
 }
 
-fn unreachable(e: reqwest::Error) -> String {
+fn unreachable(e: reqwest::Error) -> Said {
     if e.is_timeout() {
-        format!("No answer within {} seconds.", HTTP_TIMEOUT.as_secs())
+        crate::mcp_check::silent(HTTP_TIMEOUT)
     } else if e.is_connect() {
-        "Couldn't reach it. Is the address right, and are you online?".to_string()
+        said!("mcp-why-unreached-online")
     } else {
-        format!("Couldn't reach it: {e}")
+        said!("bot-error-unreachable", why = e.to_string())
     }
 }
 
@@ -244,13 +245,13 @@ fn issuer_documents(issuer: &url::Url) -> Vec<String> {
 }
 
 /// Ask `url` without a token and follow what it says to its sign-in.
-pub async fn discover(url: &str) -> Result<Door, String> {
+pub async fn discover(url: &str) -> Result<Door, Said> {
     discover_with(url, None).await
 }
 
 /// [`discover`], for a sign-in as `own`: then the server is signed in to even when it answers
 /// a first hello without a token, and `own`'s scope is what's asked for.
-pub async fn discover_with(url: &str, own: Option<&OwnClient>) -> Result<Door, String> {
+pub async fn discover_with(url: &str, own: Option<&OwnClient>) -> Result<Door, Said> {
     let url = &*crate::stand_in::at(url);
     let server = safe(url)?;
     let client = http()?;
@@ -270,10 +271,7 @@ pub async fn discover_with(url: &str, own: Option<&OwnClient>) -> Result<Door, S
         return Ok(Door::Open);
     }
     if !status.is_success() && status.as_u16() != 401 {
-        return Err(format!(
-            "The server answered {} to a first hello, not a request to sign in.",
-            status.as_u16()
-        ));
+        return Err(said!("mcp-why-no-hello", status = status.as_u16()));
     }
     let asked = challenge(
         resp.headers()
@@ -303,15 +301,11 @@ pub async fn discover_with(url: &str, own: Option<&OwnClient>) -> Result<Door, S
         }
     }
     let host = server.host_str().unwrap_or(url).to_string();
-    let about = about.ok_or_else(|| {
-        format!("{host} wants a sign-in but doesn't say where (no OAuth metadata). If it takes a token, edit the server and add it as a header.")
-    })?;
+    let about = about.ok_or_else(|| said!("mcp-why-nowhere", host = &host))?;
     let resource = match about["resource"].as_str() {
         Some(named) if covers(named, url) => named.to_string(),
         Some(named) => {
-            return Err(format!(
-                "{host}'s sign-in is for another address ({named}), so Trek won't use it."
-            ));
+            return Err(said!("mcp-why-elsewhere", host = &host, address = named));
         }
         None => url.to_string(),
     };
@@ -330,22 +324,19 @@ pub async fn discover_with(url: &str, own: Option<&OwnClient>) -> Result<Door, S
             }
         }
     }
-    let metadata = metadata.ok_or_else(|| {
-        format!("{host}'s sign-in ({issuer}) doesn't describe itself, so Trek can't use it.")
-    })?;
-    let endpoint = |key: &str| -> Result<String, String> {
+    let metadata =
+        metadata.ok_or_else(|| said!("mcp-why-undescribed", host = &host, issuer = &issuer))?;
+    let endpoint = |key: &str| -> Result<String, Said> {
         let at = metadata[key]
             .as_str()
-            .ok_or_else(|| format!("{host}'s sign-in has no {key}."))?;
+            .ok_or_else(|| said!("mcp-why-lacks", host = &host, field = key))?;
         safe(at).map(|_| at.to_string())
     };
     if !words(&metadata["code_challenge_methods_supported"])
         .iter()
         .any(|m| m == "S256")
     {
-        return Err(format!(
-            "{host}'s sign-in doesn't offer PKCE (S256), which Trek requires."
-        ));
+        return Err(said!("mcp-why-no-pkce", host = &host));
     }
     let register = match metadata["registration_endpoint"].as_str() {
         Some(at) => Some(safe(at).map(|_| at.to_string())?),
@@ -443,8 +434,8 @@ fn now() -> u64 {
 }
 
 /// A fresh random string for PKCE's verifier and the `state`: 64 hex characters.
-pub(crate) fn random() -> Result<String, String> {
-    trek_ipc::token().map_err(|e| format!("No random numbers from the system: {e}"))
+pub(crate) fn random() -> Result<String, Said> {
+    trek_ipc::token().map_err(|e| said!("mcp-why-no-random", error = e.to_string()))
 }
 
 /// PKCE's challenge for `verifier` (S256).
@@ -479,15 +470,13 @@ async fn register(
     client: &reqwest::Client,
     found: &Found,
     redirect: &str,
-) -> Result<(String, Option<String>, String), String> {
+) -> Result<(String, Option<String>, String), Said> {
     let host = url::Url::parse(&found.issuer)
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
         .unwrap_or_else(|| found.issuer.clone());
     let Some(at) = &found.register else {
-        return Err(format!(
-            "{host} doesn't let apps register themselves to sign in. If it takes a token from your account, edit the server and add it as a header (Authorization: Bearer …)."
-        ));
+        return Err(said!("mcp-why-no-registering", host = host));
     };
     let method = auth_method(found);
     let mut ask = json!({
@@ -513,9 +502,10 @@ async fn register(
     let body: Value = resp.json().await.unwrap_or(Value::Null);
     let id = body["client_id"].as_str().filter(|_| status.is_success());
     let Some(id) = id else {
-        return Err(format!(
-            "{host} didn't register Trek ({}).",
-            refusal(&body).unwrap_or_else(|| status.as_u16().to_string())
+        return Err(said!(
+            "mcp-why-not-registered",
+            host = host,
+            why = refusal(&body).unwrap_or_else(|| status.as_u16().to_string())
         ));
     };
     let secret = body["client_secret"].as_str().map(str::to_string);
@@ -543,13 +533,13 @@ struct Granted {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
     /// The sign-in is over (the refresh token was turned down, or there is none): sign in again.
-    SignInAgain(String),
+    SignInAgain(Said),
     /// It couldn't be asked just now.
-    Later(String),
+    Later(Said),
 }
 
 impl Refused {
-    pub fn words(&self) -> &str {
+    pub fn words(&self) -> &Said {
         match self {
             Refused::SignInAgain(w) | Refused::Later(w) => w,
         }
@@ -596,7 +586,10 @@ async fn token_request(
         .as_str()
         .filter(|_| status.is_success())
     else {
-        let why = refusal(&body).unwrap_or_else(|| format!("it answered {}", status.as_u16()));
+        let why = refusal(&body).map_or_else(
+            || said!("mcp-why-token-status", status = status.as_u16()),
+            Said::from,
+        );
         // A server error isn't a no: the sign-in may still stand.
         return Err(if status.is_server_error() {
             Refused::Later(why)
@@ -734,7 +727,7 @@ pub enum Begun {
 /// Start signing in to the server at `url`: find its sign-in, register (or carry on as the
 /// client `was` registered, when it's the same sign-in and its port is free), and open a port
 /// for the browser to come back to.
-pub async fn begin(url: &str, was: Option<&Saved>) -> Result<Begun, String> {
+pub async fn begin(url: &str, was: Option<&Saved>) -> Result<Begun, Said> {
     begin_with(url, was, None).await
 }
 
@@ -751,14 +744,13 @@ pub async fn begin_with(
     url: &str,
     was: Option<&Saved>,
     own: Option<&OwnClient>,
-) -> Result<Begun, String> {
+) -> Result<Begun, Said> {
     begin_avoiding(url, was, own, &[]).await
 }
 
 /// A port of this computer's for the browser to come back to, none of `avoid`.
-pub(crate) async fn open_port(avoid: &[u16]) -> Result<tokio::net::TcpListener, String> {
-    let why =
-        |e: std::io::Error| format!("Couldn't open a port for the browser to come back to: {e}");
+pub(crate) async fn open_port(avoid: &[u16]) -> Result<tokio::net::TcpListener, Said> {
+    let why = |e: std::io::Error| said!("mcp-why-no-port", error = e.to_string());
     // Those turned down stay open meanwhile, so each try is given another.
     let mut turned_down = vec![];
     loop {
@@ -780,7 +772,7 @@ pub async fn begin_avoiding(
     was: Option<&Saved>,
     own: Option<&OwnClient>,
     avoid: &[u16],
-) -> Result<Begun, String> {
+) -> Result<Begun, Said> {
     let found = match discover_with(url, own).await? {
         Door::Open => return Ok(Begun::Open),
         Door::SignIn(found) => found,
@@ -902,7 +894,7 @@ impl SignIn {
 
     /// Wait for the browser to come back (five minutes at most), then trade what it brings for
     /// tokens. Dropping this gives the sign-in up and closes the port.
-    pub async fn finish(self) -> Result<Saved, String> {
+    pub async fn finish(self) -> Result<Saved, Said> {
         let (listener, phone, state) = (self.listener, self.phone, &self.state);
         let came = async move {
             let Some(phone) = phone else {
@@ -921,14 +913,14 @@ impl SignIn {
         };
         let came = tokio::time::timeout(SIGN_IN_TIMEOUT, came)
             .await
-            .map_err(|_| "The browser didn't come back within five minutes.".to_string())??;
+            .map_err(|_| said!("mcp-why-browser-late"))??;
         // The sign-in that answered must be the one that was asked (RFC 9207).
         match &came.issuer {
             Some(iss) if *iss != self.found.issuer => {
-                return Err("Another sign-in answered than the one Trek asked.".into());
+                return Err(said!("mcp-why-other-answered"));
             }
             None if self.found.names_itself => {
-                return Err("The sign-in came back without saying who it was.".into());
+                return Err(said!("mcp-why-nameless"));
             }
             _ => {}
         }
@@ -950,7 +942,7 @@ impl SignIn {
             ),
         )
         .await
-        .map_err(|e| format!("The sign-in didn't give a token: {}.", e.words()))?;
+        .map_err(|e| said!("mcp-why-no-token", why = e.words()))?;
         Ok(Saved {
             issuer: self.found.issuer,
             token_endpoint: self.found.token,
@@ -974,7 +966,7 @@ impl SignIn {
 pub(crate) async fn code_from_browser(
     listener: tokio::net::TcpListener,
     state: &str,
-) -> Result<String, String> {
+) -> Result<String, Said> {
     came_back(listener, state, true).await.map(|came| came.code)
 }
 
@@ -985,12 +977,12 @@ async fn came_back(
     listener: tokio::net::TcpListener,
     state: &str,
     no_state_on_no: bool,
-) -> Result<Came, String> {
+) -> Result<Came, Said> {
     loop {
         let (mut sock, _) = listener
             .accept()
             .await
-            .map_err(|e| format!("The port for the browser closed: {e}"))?;
+            .map_err(|e| said!("mcp-why-port-closed", error = e.to_string()))?;
         let mut raw = vec![];
         let mut buf = [0u8; 2048];
         // The whole head is read before the answer, though only its first line counts: a
@@ -1027,13 +1019,16 @@ async fn came_back(
         let answer = if ours {
             Some(answer_of(&query))
         } else if declined {
-            Some(Err("It was declined in the browser.".to_string()))
+            Some(Err(said!("mcp-why-declined")))
         } else {
             None
         };
         let reply = match &answer {
-            Some(Ok(_)) => page("Signed in", "You can close this tab and go back to Trek."),
-            Some(Err(_)) => page("Not signed in", "Trek says why. You can close this tab."),
+            Some(Ok(_)) => page(&t!("settings-signed-in"), &t!("mcp-back-signed-in-note")),
+            Some(Err(_)) => page(
+                &t!("settings-not-signed-in"),
+                &t!("mcp-back-not-signed-in-note"),
+            ),
             None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 .to_string(),
         };
@@ -1051,7 +1046,7 @@ struct Came {
 }
 
 /// What a callback with this sign-in's `state` brought: the code, or why there's none.
-fn answer_of(query: &Query) -> Result<Came, String> {
+fn answer_of(query: &Query) -> Result<Came, Said> {
     if let Some(code) = query.get("code") {
         return Ok(Came {
             code: code.clone(),
@@ -1059,12 +1054,12 @@ fn answer_of(query: &Query) -> Result<Came, String> {
         });
     }
     Err(match query.get("error").map(String::as_str) {
-        Some("access_denied") => "It was declined in the browser.".to_string(),
-        Some(e) => format!(
-            "The sign-in said: {}.",
-            query.get("error_description").map_or(e, String::as_str)
+        Some("access_denied") => said!("mcp-why-declined"),
+        Some(e) => said!(
+            "mcp-why-sign-in-said",
+            words = query.get("error_description").map_or(e, String::as_str)
         ),
-        None => "The browser came back with nothing.".to_string(),
+        None => said!("mcp-why-browser-empty"),
     })
 }
 
@@ -1292,7 +1287,7 @@ async fn token_of(name: &str, saved: Option<Saved>, renew: bool) -> Result<Strin
     let server = name.to_string();
     tokio::task::spawn_blocking(move || keep_renewed(&server, &saved, &fresh))
         .await
-        .map_err(|e| Refused::Later(e.to_string()))?
+        .map_err(|e| Refused::Later(e.to_string().into()))?
 }
 
 #[cfg(test)]
@@ -1859,12 +1854,12 @@ mod tests {
                         ))
                     }
                     Ok(Begun::Open) => Err("answers without a sign-in".to_string()),
-                    Err(why) => Err(why),
+                    Err(why) => Err(why.into()),
                 },
                 Access::Open => match discover(entry.url).await {
                     Ok(Door::Open) => Ok("answers without a sign-in".to_string()),
                     Ok(Door::SignIn(_)) => Err("wants a sign-in".to_string()),
-                    Err(why) => Err(why),
+                    Err(why) => Err(why.into()),
                 },
                 // As a client the user made (a made-up one: nothing is sent to Google but the
                 // discovery): Trek reaches Google's sign-in page, asking for offline access.
@@ -1887,7 +1882,7 @@ mod tests {
                         }
                         Ok(Begun::Browser(_)) => Err("no offline access asked for".into()),
                         Ok(Begun::Open) => Err("treated as open".into()),
-                        Err(why) => Err(why),
+                        Err(why) => Err(why.into()),
                     }
                 }
                 Access::DeviceCode => Ok("runs on this computer and signs in itself".to_string()),

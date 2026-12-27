@@ -7,6 +7,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
+use trek_i18n::{Said, said};
 
 /// How long the code is good for at Microsoft (fifteen minutes), and so the sign-in.
 pub const LOGIN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -59,12 +60,16 @@ fn command(
     cmd
 }
 
-fn not_started(program: &str, e: std::io::Error) -> String {
+fn not_started(program: &str, e: std::io::Error) -> Said {
     match e.kind() {
         std::io::ErrorKind::NotFound => {
-            format!("{program} isn't installed, or isn't on your PATH (it comes with Node.js).")
+            said!("mcp-why-not-on-path-node", command = program)
         }
-        _ => format!("{program} couldn't start: {e}"),
+        _ => said!(
+            "mcp-why-not-started",
+            command = program,
+            error = e.to_string()
+        ),
     }
 }
 
@@ -75,7 +80,7 @@ pub async fn login(
     args: &[String],
     env: &[(String, String)],
     code: tokio::sync::oneshot::Sender<DeviceCode>,
-) -> Result<(), String> {
+) -> Result<(), Said> {
     let mut child = crate::spawn_group(&mut command(program, args, "--login", env))
         .map_err(|e| not_started(program, e))?;
     let tail = crate::StderrTail::capture(child.stderr.take().expect("piped"), "mcp-login");
@@ -101,14 +106,14 @@ pub async fn login(
             .next_back();
         match (status.success(), code.is_some(), last) {
             (true, false, _) => Ok(()),
-            (true, true, _) => Err("It finished without giving a code to sign in with.".into()),
-            (false, _, Some(line)) => Err(format!("The sign-in didn't finish: {}", line.trim())),
-            (false, _, None) => Err("The sign-in didn't finish.".into()),
+            (true, true, _) => Err(said!("mcp-why-no-code")),
+            (false, _, Some(line)) => Err(said!("mcp-why-unfinished-saying", line = line.trim())),
+            (false, _, None) => Err(said!("mcp-why-unfinished")),
         }
     };
     let out = tokio::time::timeout(LOGIN_TIMEOUT, run).await;
     child.terminate().await;
-    out.unwrap_or_else(|_| Err("The code wasn't entered within fifteen minutes.".into()))
+    out.unwrap_or_else(|_| Err(said!("mcp-why-code-late")))
 }
 
 /// Whether the server started by `program args` is signed in (`--verify-login`, which prints
@@ -117,7 +122,7 @@ pub async fn signed_in(
     program: &str,
     args: &[String],
     env: &[(String, String)],
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, Said> {
     let mut child = crate::spawn_group(&mut command(program, args, "--verify-login", env))
         .map_err(|e| not_started(program, e))?;
     let _tail = crate::StderrTail::capture(child.stderr.take().expect("piped"), "mcp-verify");

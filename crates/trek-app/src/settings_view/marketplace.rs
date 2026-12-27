@@ -6,7 +6,7 @@
 //! Keys: typing goes to the search; ↓ from the search moves into the grid, the arrows move
 //! between cards, Return opens one (and on its page, adds it); Esc closes the sheet.
 
-use super::mcp_family::FamilyPage;
+use super::mcp_family::{FamilyPage, client_words};
 use super::mcp_servers::{NextStep, next_step, server_status};
 use crate::palette;
 use crate::scale::{radius, text};
@@ -29,6 +29,45 @@ use trek_core::mcp_accounts::Family;
 use trek_core::mcp_catalog::{self, Access, Category, ENTRIES, Entry};
 use trek_core::secrets::Provider;
 use trek_core::settings::McpServerConfig;
+use trek_i18n::t;
+
+/// A category's name (`Category::name` is what phones are sent).
+fn category_name(c: Category) -> String {
+    match c {
+        Category::Code => t!("market-category-code"),
+        Category::Cloud => t!("market-category-cloud"),
+        Category::Databases => t!("market-category-databases"),
+        Category::Ai => t!("market-category-ai"),
+        Category::Docs => t!("market-category-docs"),
+        Category::Browsers => t!("market-category-browsers"),
+        Category::Mobile => t!("market-category-mobile"),
+        Category::Work => t!("market-category-work"),
+        // Products' names.
+        Category::Google | Category::Microsoft => c.name().to_string(),
+        Category::Design => t!("market-category-design"),
+        Category::Comms => t!("market-category-comms"),
+        Category::Sales => t!("market-category-sales"),
+        Category::Business => t!("market-category-business"),
+        Category::Analytics => t!("market-category-analytics"),
+        Category::Monitoring => t!("market-category-monitoring"),
+        Category::Security => t!("market-category-security"),
+        Category::Automation => t!("market-category-automation"),
+        Category::Essentials => t!("market-category-essentials"),
+    }
+}
+
+/// How a server lets Trek in, in a few words.
+fn access_words(access: Access) -> String {
+    match access {
+        Access::SignIn => t!("market-access-sign-in"),
+        Access::Open => t!("market-access-open"),
+        Access::Token { .. } => t!("market-access-token"),
+        Access::OwnClient { .. } => t!("market-access-client"),
+        Access::DeviceCode => t!("market-access-code"),
+        Access::Cli { .. } => t!("market-access-cli"),
+        Access::Browser { .. } => t!("market-access-browser"),
+    }
+}
 
 /// The sheet's size: filtering never resizes it.
 const WIDTH: f32 = 920.;
@@ -163,6 +202,7 @@ pub(crate) fn standing(entry: &Entry, ws: &Workspace) -> Standing {
     };
     let (check, sign_in) = (ws.mcp_checks.get(&m.name), ws.mcp_sign_ins.get(&m.name));
     let (tone, words, _) = server_status(m, check, sign_in);
+    let words = words.shown().into_owned();
     use super::connections::Tone;
     match (sign_in, tone) {
         (Some(s), _) if s.busy() => Standing::SigningIn { words },
@@ -255,18 +295,22 @@ fn control(
     match standing {
         Standing::Available => {
             let (ws, entry, open) = (workspace.clone(), entry, on_open.clone());
-            ui::icon_button(named("add"), IconName::Plus, format!("Add {}", entry.name))
-                .when(!quiet, |b| b.outline())
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    // One that needs something first (a client, a key, a runtime) asks on its page.
-                    if needs_page(entry, ws.read(cx)) {
-                        open(window, cx);
-                    } else {
-                        add(&ws, entry, cx);
-                    }
-                })
-                .into_any_element()
+            ui::icon_button(
+                named("add"),
+                IconName::Plus,
+                t!("market-add", name = entry.name),
+            )
+            .when(!quiet, |b| b.outline())
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                // One that needs something first (a client, a key, a runtime) asks on its page.
+                if needs_page(entry, ws.read(cx)) {
+                    open(window, cx);
+                } else {
+                    add(&ws, entry, cx);
+                }
+            })
+            .into_any_element()
         }
         Standing::SigningIn { .. } => div()
             .id(named("signing-in"))
@@ -279,12 +323,16 @@ fn control(
             .into_any_element(),
         Standing::Failed { .. } => {
             let (ws, entry) = (workspace.clone(), entry);
-            ui::icon_button(named("retry"), IconName::RefreshCw, "Try again")
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    retry(&ws, entry, cx);
-                })
-                .into_any_element()
+            ui::icon_button(
+                named("retry"),
+                IconName::RefreshCw,
+                t!("connections-try-again"),
+            )
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                retry(&ws, entry, cx);
+            })
+            .into_any_element()
         }
         Standing::Added { .. } | Standing::NeedsYou { .. } => div()
             .id(named("added"))
@@ -293,7 +341,7 @@ fn control(
             .flex()
             .items_center()
             .justify_center()
-            .tip("Added")
+            .tip(t!("market-added"))
             .child(
                 Icon::new(IconName::Check)
                     .size(px(16.))
@@ -309,13 +357,14 @@ pub(crate) fn plain_tile(
     id: impl Into<SharedString>,
     logo: AnyElement,
     name: &'static str,
-    about: &'static str,
+    about: impl Into<SharedString>,
     end: AnyElement,
     on_open: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
     #[cfg(any(test, feature = "test-support"))]
     super::shown::text(name);
+    let about: SharedString = about.into();
     let theme = cx.theme();
     tile_place()
         .child(
@@ -543,7 +592,7 @@ fn manager_card(
     #[cfg(any(test, feature = "test-support"))]
     {
         super::shown::text(provider.name());
-        super::shown::text(line);
+        super::shown::text(&line);
     }
     let size: f32 = 40.;
     let (corner, inside) = icon_corners(size);
@@ -607,7 +656,7 @@ fn manager_card(
                 .flex()
                 .items_center()
                 .justify_center()
-                .tip("Set up in Passwords & Keys")
+                .tip(t!("market-set-up-in-passwords"))
                 .child(
                     Icon::new(IconName::ChevronRight)
                         .size(px(16.))
@@ -683,15 +732,12 @@ impl IntegrationsSheet {
         cx: &mut Context<Self>,
     ) -> Self {
         let search = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(format!("Search {} integrations", ENTRIES.len()))
+            InputState::new(window, cx).placeholder(t!("market-search", count = ENTRIES.len()))
         });
-        let client_id = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Client ID (…apps.googleusercontent.com)")
-        });
+        let client_id = cx.new(|cx| InputState::new(window, cx).placeholder(t!("mcp-client-id")));
         let client_secret = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Client secret")
+                .placeholder(t!("managers-field-client-secret"))
                 .masked(true)
         });
         let subs = vec![
@@ -741,10 +787,10 @@ impl IntegrationsSheet {
             .map(|ask| {
                 cx.new(|cx| {
                     let hint = match (ask.hint.is_empty(), ask.optional) {
-                        (true, false) => "Paste it here".to_string(),
-                        (true, true) => "Optional".to_string(),
+                        (true, false) => t!("market-ask-paste"),
+                        (true, true) => t!("market-ask-optional"),
                         (false, false) => ask.hint.to_string(),
-                        (false, true) => format!("{} (optional)", ask.hint),
+                        (false, true) => t!("market-ask-optional-of", label = ask.hint),
                     };
                     InputState::new(window, cx)
                         .placeholder(hint)
@@ -817,7 +863,7 @@ impl IntegrationsSheet {
                 .filter_map(|c| {
                     let these: Vec<&'static Entry> =
                         found.iter().copied().filter(|e| e.category == *c).collect();
-                    (!these.is_empty()).then(|| (SharedString::from(c.name()), these))
+                    (!these.is_empty()).then(|| (SharedString::from(category_name(*c)), these))
                 })
                 .collect::<Vec<_>>()
         };
@@ -826,12 +872,7 @@ impl IntegrationsSheet {
             if found.is_empty() {
                 return vec![];
             }
-            let n = found.len();
-            let heading = if n == 1 {
-                "1 integration".to_string()
-            } else {
-                format!("{n} integrations")
-            };
+            let heading = t!("market-found", count = found.len());
             return vec![(heading.into(), found)];
         }
         match self.scope {
@@ -841,7 +882,7 @@ impl IntegrationsSheet {
                     ENTRIES.iter().filter(|e| e.added(servers)).collect();
                 by_category(added)
             }
-            Scope::Category(c) => vec![(c.name().into(), c.entries().collect())],
+            Scope::Category(c) => vec![(category_name(c).into(), c.entries().collect())],
         }
     }
 
@@ -861,7 +902,7 @@ impl IntegrationsSheet {
         }
         let managers = managers_named(&query);
         if !managers.is_empty() {
-            lines.push(Line::Heading("In Passwords & Keys".into()));
+            lines.push(Line::Heading(t!("market-in-passwords").into()));
             for pair in managers.chunks(2) {
                 lines.push(Line::Managers(pair.to_vec()));
             }
@@ -1114,10 +1155,7 @@ impl IntegrationsSheet {
     fn header(&self, cx: &App) -> AnyElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let about = format!(
-            "MCP servers your agents can use, each at the address its maker documents. Add one and Trek signs in to it, keeps the sign-in in {}, and hands it to every agent.",
-            crate::words::words().your_credential_store
-        );
+        let about = t!("market-note");
         v_flex()
             .flex_none()
             .px(px(PAD))
@@ -1128,7 +1166,7 @@ impl IntegrationsSheet {
                 div()
                     .text_size(px(text::HEADING))
                     .font_semibold()
-                    .child("Integrations"),
+                    .child(t!("market-title")),
             )
             .child(
                 div()
@@ -1155,14 +1193,14 @@ impl IntegrationsSheet {
         let added = ENTRIES.iter().filter(|e| e.added(&servers)).count();
         let mut items: Vec<(Scope, SharedString, usize, SharedString)> = vec![(
             Scope::All,
-            "All".into(),
+            t!("market-all").into(),
             ENTRIES.len(),
             "mkt-scope-all".into(),
         )];
         if added > 0 {
             items.push((
                 Scope::Added,
-                "Added".into(),
+                t!("market-scope-added").into(),
                 added,
                 "mkt-scope-added".into(),
             ));
@@ -1173,7 +1211,7 @@ impl IntegrationsSheet {
             .map(|(i, c)| {
                 (
                     Scope::Category(*c),
-                    SharedString::from(c.name()),
+                    SharedString::from(category_name(*c)),
                     c.entries().count(),
                     SharedString::from(format!("mkt-scope-{i}")),
                 )
@@ -1238,7 +1276,7 @@ impl IntegrationsSheet {
                     .text_size(px(text::META))
                     .font_medium()
                     .text_color(theme.muted_foreground)
-                    .child("Categories"),
+                    .child(t!("market-categories")),
             )
             .children(rest)
             .into_any_element()
@@ -1250,7 +1288,7 @@ impl IntegrationsSheet {
         if lines.is_empty() {
             let query = self.query(cx);
             #[cfg(any(test, feature = "test-support"))]
-            super::shown::text(&format!("No integration matches “{query}”."));
+            super::shown::text(&t!("market-no-match", query = &query));
             return v_flex()
                 .id("mkt-empty")
                 .test_support()
@@ -1264,9 +1302,9 @@ impl IntegrationsSheet {
                 .child(
                     div()
                         .text_color(theme.foreground)
-                        .child(format!("No integration matches “{query}”.")),
+                        .child(t!("market-no-match", query = query)),
                 )
-                .child("Any other server can be added by its address, under Add a connection.")
+                .child(t!("market-no-match-note"))
                 .into_any_element();
         }
         let ws = self.workspace.read(cx);
@@ -1380,17 +1418,12 @@ impl IntegrationsSheet {
         let line = |s: String| div().line_height(relative(1.5)).child(s);
         let mut form = v_flex().id("mkt-client").test_support().gap(px(8.));
         if let Some(id) = &saved {
-            form = form.child(line(format!(
-                "Trek signs in to {}'s servers as your client {id}. To use another, paste it below.",
-                setup.name
-            )));
+            form = form.child(line(t!("market-client-kept", name = setup.name, id = id)));
         } else {
-            form = form.child(line(format!(
-                "{} needs a client of your own before Trek can sign in:",
-                setup.name
-            )));
+            form = form.child(line(t!("market-client-needed", name = setup.name)));
         }
-        for (i, step) in setup.steps.iter().enumerate() {
+        let (steps, otherwise) = client_words(setup);
+        for (i, step) in steps.into_iter().enumerate() {
             form = form.child(
                 h_flex()
                     .items_start()
@@ -1402,7 +1435,7 @@ impl IntegrationsSheet {
                             .text_color(muted)
                             .child(format!("{}.", i + 1)),
                     )
-                    .child(line(step.to_string()).flex_1().min_w_0()),
+                    .child(line(step).flex_1().min_w_0()),
             );
         }
         let console = setup.console;
@@ -1413,7 +1446,7 @@ impl IntegrationsSheet {
                     .outline()
                     .small()
                     .icon(crate::assets::Lucide::SquareArrowOutUpRight)
-                    .label(format!("Open {} Cloud", setup.name))
+                    .label(t!("mcp-open-cloud", name = setup.name))
                     .on_click(move |_, _, cx| cx.open_url(console)),
             ),
         )
@@ -1430,8 +1463,8 @@ impl IntegrationsSheet {
                     .primary()
                     .small()
                     .label(match saved {
-                        Some(_) => "Save and sign in again",
-                        None => "Save and sign in",
+                        Some(_) => t!("market-client-save-again"),
+                        None => t!("market-client-save"),
                     })
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.save_client(entry_for_save, cx)),
@@ -1443,7 +1476,7 @@ impl IntegrationsSheet {
                 .text_size(px(text::LABEL))
                 .line_height(relative(1.5))
                 .text_color(muted)
-                .child(setup.otherwise),
+                .child(otherwise),
         )
         .into_any_element()
     }
@@ -1452,13 +1485,10 @@ impl IntegrationsSheet {
     fn runtime_fact(&self, runtime: &'static mcp_catalog::Runtime, cx: &App) -> AnyElement {
         let line = |s: String| div().line_height(relative(1.5)).child(s);
         let Some(missing) = self.detail.and_then(missing_runtime) else {
-            return line(format!("{}, which is installed.", runtime.name)).into_any_element();
+            return line(t!("market-runtime-here", name = runtime.name)).into_any_element();
         };
         let install = missing.install;
-        let words = format!(
-            "{}, which isn't on this computer yet. Install it, then come back to add this.",
-            missing.name
-        );
+        let words = t!("market-runtime-missing", name = missing.name);
         #[cfg(any(test, feature = "test-support"))]
         super::shown::text(&words);
         v_flex()
@@ -1472,7 +1502,7 @@ impl IntegrationsSheet {
                         .outline()
                         .small()
                         .icon(crate::assets::Lucide::SquareArrowOutUpRight)
-                        .label(format!("Get {}", missing.name))
+                        .label(t!("market-runtime-get", name = missing.name))
                         .on_click(move |_, _, cx| cx.open_url(install)),
                 ),
             )
@@ -1491,7 +1521,7 @@ impl IntegrationsSheet {
                         .outline()
                         .small()
                         .icon(crate::assets::Lucide::SquareArrowOutUpRight)
-                        .label(format!("Get it from {}", entry.name))
+                        .label(t!("market-get-from", name = entry.name))
                         .on_click(move |_, _, cx| cx.open_url(from)),
                 ),
             );
@@ -1508,7 +1538,7 @@ impl IntegrationsSheet {
                     .gap(px(4.))
                     .child(div().text_size(px(text::LABEL)).text_color(muted).child(
                         match ask.optional {
-                            true => format!("{} (optional)", ask.label),
+                            true => t!("market-ask-optional-of", label = ask.label),
                             false => ask.label.to_string(),
                         },
                     ))
@@ -1524,8 +1554,8 @@ impl IntegrationsSheet {
                     .small()
                     .icon(IconName::Plus)
                     .label(match saving {
-                        true => "Saving…".to_string(),
-                        false => format!("Add {}", entry.name),
+                        true => t!("connections-saving"),
+                        false => t!("market-add", name = entry.name),
                     })
                     .loading(saving)
                     .disabled(!ready)
@@ -1560,7 +1590,7 @@ impl IntegrationsSheet {
                     .ghost()
                     .small()
                     .icon(IconName::ChevronLeft)
-                    .label("All integrations")
+                    .label(t!("market-back"))
                     .on_click(cx.listener(|this, _, window, cx| this.close_detail(window, cx))),
             )
             .into_any_element()
@@ -1581,59 +1611,39 @@ impl IntegrationsSheet {
             None => (None, None),
         };
         let address_host = match entry.runs_here() {
-            true => "On this computer".to_string(),
-            false if entry.asks_address() => "At your own address".to_string(),
+            true => t!("composer-on-this-computer"),
+            false if entry.asks_address() => t!("market-own-address"),
             false => host(entry.url),
         };
-        let store = crate::words::words().your_credential_store;
-        let runs_with = entry
-            .runtime()
-            .map(|r| {
-                format!(
-                    "It runs on this computer, started with {} ({}). ",
-                    r.program, r.name
-                )
-            })
-            .unwrap_or_default();
+        // What it runs with, where it runs here, comes before how it signs in.
+        let running = |then: String| match entry.runtime() {
+            Some(r) => format!(
+                "{} {then}",
+                t!("market-runs-here", program = r.program, runtime = r.name)
+            ),
+            None => then,
+        };
         let how = match entry.access {
-            Access::Open if entry.runs_here() => {
-                format!("{runs_with}There's nothing to sign in to.")
+            Access::Open if entry.runs_here() => running(t!("market-how-nothing")),
+            Access::Token { .. } if entry.runs_here() => {
+                running(t!("market-how-key", name = entry.name))
             }
-            Access::Token { .. } if entry.runs_here() => format!(
-                "{runs_with}It takes a key from your {} account, which Trek keeps in {store} and hands to the server alone; no agent is given it.",
-                entry.name
-            ),
-            Access::Token { .. } if entry.asks.iter().any(|a| a.secret) => format!(
-                "It takes a token from your {} account, which Trek keeps in {store} and sends with each request; no agent is given it.",
-                entry.name
-            ),
-            Access::Cli { login } => format!(
-                "{runs_with}It acts as you, with the sign-in of {}'s own command line: run {login} once in a terminal.",
-                entry.name
-            ),
-            Access::Browser { account } => format!(
-                "{runs_with}It works through a page in your browser, as the {account} account you're signed in to there. Trek never has that sign-in."
-            ),
-            Access::SignIn => format!(
-                "Trek opens {}'s sign-in in your browser, registers itself there, and keeps the sign-in in {store}. Agents reach the server through Trek, so none of them is handed the token.",
-                entry.name
-            ),
-            Access::Open if host(entry.url).starts_with("localhost:") => {
-                "It's on this computer and answers any program here: there's nothing to sign in to.".to_string()
+            Access::Token { .. } if entry.asks.iter().any(|a| a.secret) => {
+                t!("market-how-token", name = entry.name)
             }
-            Access::Open => "It answers anyone: there's nothing to sign in to.".to_string(),
-            Access::Token { .. } => format!(
-                "Make a token in your {} account and add it to the server here. Trek keeps it in {store} and sends it as Authorization: Bearer.",
-                entry.name
-            ),
-            Access::OwnClient { setup, .. } => format!(
-                "{} lets in only apps registered with it, so Trek signs in as an OAuth client you make in {} Cloud (once, for all of {}'s servers). Trek keeps its secret and the sign-in in {store}; agents reach the server through Trek, so none of them is handed the token.",
-                setup.name, setup.name, setup.name
-            ),
-            Access::DeviceCode => "It runs on this computer (through npx, which comes with Node.js) and keeps its own sign-in. Sign in gives you a code to enter at Microsoft's page, in your browser, with a personal Microsoft account or a work or school one.".to_string(),
+            Access::Cli { login } => {
+                running(t!("market-how-cli", name = entry.name, login = login))
+            }
+            Access::Browser { account } => running(t!("market-how-browser", account = account)),
+            Access::SignIn => t!("market-how-sign-in", name = entry.name),
+            Access::Open if host(entry.url).starts_with("localhost:") => t!("market-how-local"),
+            Access::Open => t!("market-how-open"),
+            Access::Token { .. } => t!("market-how-own-token", name = entry.name),
+            Access::OwnClient { setup, .. } => t!("market-how-own-client", name = setup.name),
+            Access::DeviceCode => t!("market-how-code"),
         };
         let wants_client = needs_client(entry, ws);
-        let access_words = entry.access.words();
+        let access_words = access_words(entry.access);
         let action: AnyElement = match &standing {
             // Its client, or what it asks for, first: the form below.
             Standing::Available if wants_client || needs_page(entry, ws) => {
@@ -1645,7 +1655,7 @@ impl IntegrationsSheet {
                     .small()
                     .primary()
                     .icon(IconName::Plus)
-                    .label(format!("Add {}", entry.name))
+                    .label(t!("market-add", name = entry.name))
                     .on_click(move |_, _, cx| add(&ws, entry, cx))
                     .into_any_element()
             }
@@ -1655,7 +1665,7 @@ impl IntegrationsSheet {
                     .small()
                     .outline()
                     .icon(IconName::RefreshCw)
-                    .label("Try again")
+                    .label(t!("connections-try-again"))
                     .on_click(move |_, _, cx| retry(&ws, entry, cx))
                     .into_any_element()
             }
@@ -1670,7 +1680,7 @@ impl IntegrationsSheet {
                                 Button::new("mkt-detail-sign-in")
                                     .small()
                                     .outline()
-                                    .label("Sign in")
+                                    .label(t!("settings-sign-in"))
                                     .on_click(move |_, _, cx| {
                                         ws.update(cx, |ws, cx| ws.sign_in_mcp_server(&name, cx))
                                     }),
@@ -1681,7 +1691,7 @@ impl IntegrationsSheet {
                                 Button::new("mkt-detail-cancel")
                                     .small()
                                     .ghost()
-                                    .label("Cancel")
+                                    .label(t!("connections-cancel"))
                                     .on_click(move |_, _, cx| {
                                         ws.update(cx, |ws, cx| ws.cancel_mcp_sign_in(&name, cx))
                                     }),
@@ -1692,7 +1702,7 @@ impl IntegrationsSheet {
                                 Button::new("mkt-detail-token")
                                     .small()
                                     .outline()
-                                    .label("Get a token")
+                                    .label(t!("mcp-get-token"))
                                     .on_click(move |_, _, cx| cx.open_url(from)),
                             )
                         }
@@ -1715,20 +1725,26 @@ impl IntegrationsSheet {
                                     .size(px(14.))
                                     .text_color(palette::emerald(cx)),
                             )
-                            .child("Added"),
+                            .child(t!("market-added")),
                     )
                     .into_any_element()
             }
         };
         let status = server.as_ref().map(|m| {
             let (tone, words, detail) = server_status(m, check.as_ref(), sign_in.as_ref());
-            super::SettingsView::status_line("mkt-detail-status", tone, words, detail, cx)
+            super::SettingsView::status_line(
+                "mkt-detail-status",
+                tone,
+                words.shown().into_owned(),
+                detail.map(|d| d.shown().into_owned()),
+                cx,
+            )
         });
         let tools: Option<Vec<String>> = match &check {
             Some(McpCheck::Works(tools)) if !tools.is_empty() => Some(tools.clone()),
             _ => None,
         };
-        let fact = |label: &'static str, value: AnyElement| {
+        let fact = |label: String, value: AnyElement| {
             h_flex()
                 .w_full()
                 .items_start()
@@ -1762,7 +1778,11 @@ impl IntegrationsSheet {
             .cursor_pointer()
             .hover(|el| el.underline())
             .on_click(move |_, _, cx| cx.open_url(entry.docs))
-            .child(format!("{}'s page on {docs_host}", entry.name))
+            .child(t!(
+                "market-docs-page",
+                name = entry.name,
+                docs_host = docs_host
+            ))
             .child(
                 Icon::new(crate::assets::Lucide::SquareArrowOutUpRight)
                     .size(px(12.))
@@ -1771,12 +1791,12 @@ impl IntegrationsSheet {
             .into_any_element();
         let mono = theme.mono_font_family.clone();
         let mut facts = vec![
-            fact("Signs in", words(how)),
+            fact(t!("market-fact-signs-in"), words(how)),
             fact(
                 if entry.runs_here() {
-                    "Command"
+                    t!("market-fact-command")
                 } else {
-                    "Address"
+                    t!("passwords-address")
                 },
                 div()
                     .font_family(mono.clone())
@@ -1784,14 +1804,17 @@ impl IntegrationsSheet {
                     .child(entry.url)
                     .into_any_element(),
             ),
-            fact("Documentation", docs),
-            fact("Category", words(entry.category.name().to_string())),
+            fact(t!("market-fact-docs"), docs),
+            fact(
+                t!("market-fact-category"),
+                words(category_name(entry.category)),
+            ),
         ];
         if let Some(note) = entry.note {
             let label = match entry.category {
-                Category::Microsoft => "Accounts",
-                _ if note.contains("region") => "Other regions",
-                _ => "Good to know",
+                Category::Microsoft => t!("market-fact-accounts"),
+                _ if note.contains("region") => t!("market-fact-regions"),
+                _ => t!("market-fact-good-to-know"),
             };
             facts.insert(2, fact(label, words(note.to_string())));
         }
@@ -1805,21 +1828,27 @@ impl IntegrationsSheet {
             let at = if saved.is_none() { 0 } else { 1 };
             facts.insert(
                 at,
-                fact("Your client", self.client_form(entry, setup, saved, cx)),
+                fact(
+                    t!("market-fact-client"),
+                    self.client_form(entry, setup, saved, cx),
+                ),
             );
         }
         if let Some(runtime) = entry.runtime() {
-            facts.insert(1, fact("Needs", self.runtime_fact(runtime, cx)));
+            facts.insert(
+                1,
+                fact(t!("market-fact-needs"), self.runtime_fact(runtime, cx)),
+            );
         }
         if !entry.asks.is_empty() && matches!(standing, Standing::Available) && !wants_client {
-            facts.insert(0, fact("Before adding", self.asks_form(entry, cx)));
+            facts.insert(0, fact(t!("market-fact-before"), self.asks_form(entry, cx)));
         }
         if let Some(status) = status {
-            facts.insert(0, fact("Status", status));
+            facts.insert(0, fact(t!("market-fact-status"), status));
         }
         if let Some(tools) = tools {
             facts.push(fact(
-                "Tools",
+                t!("settings-page-tools"),
                 div()
                     .font_family(mono)
                     .text_size(px(text::LABEL))

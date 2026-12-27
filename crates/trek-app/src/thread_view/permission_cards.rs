@@ -7,6 +7,7 @@ use super::*;
 use crate::scale::{radius, text, to_rems};
 use crate::workspace::{PendingPermission, WorkspaceEvent};
 use trek_core::permission_rules::{self as rules, RuleAction};
+use trek_i18n::Said;
 
 /// The rule being written on an approval card.
 pub(super) struct AlwaysAllow {
@@ -255,7 +256,7 @@ impl ThreadView {
         request: &PendingPermission,
         cwd: Option<&std::path::Path>,
         cx: &App,
-    ) -> Result<rules::PermissionRule, &'static str> {
+    ) -> Result<rules::PermissionRule, Said> {
         let writing = self.always_allow.as_ref().ok_or("")?;
         let pattern = writing.input.read(cx).value().trim().to_string();
         if let Some(problem) = rules::problem(writing.kind, &pattern) {
@@ -268,9 +269,9 @@ impl ThreadView {
         match rules::decide(&all, call, cwd).map(|v| v.action) {
             Some(RuleAction::Allow) => Ok(rule),
             Some(RuleAction::Deny | RuleAction::Ask) => {
-                Err("Another of your rules would still stop this.")
+                Err("Another of your rules would still stop this.".into())
             }
-            None => Err("That wouldn't cover what's on this card."),
+            None => Err("That wouldn't cover what's on this card.".into()),
         }
     }
 
@@ -329,7 +330,7 @@ impl ThreadView {
         let hint: SharedString = match &check {
             Ok(_) => "It runs without asking from now on. Settings › Permissions lists it, and it can be removed there."
                 .into(),
-            Err(problem) => (*problem).into(),
+            Err(problem) => problem.to_string().into(),
         };
         let (off, input) = (check.is_err(), writing.input.clone());
         Some(

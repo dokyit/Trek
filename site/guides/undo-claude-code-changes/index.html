@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undo changes made by Claude Code or Codex</title>
+<meta name="description" content="Undo a turn with a button in Trek, use /rewind in Claude Code, or Git for Codex. We tested what a rewind puts back, and which files stay gone.">
+<link rel="canonical" href="https://trekdesktop.com/guides/undo-claude-code-changes/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1522" media="(prefers-color-scheme: dark)">
+
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Trek">
+<meta property="og:url" content="https://trekdesktop.com/guides/undo-claude-code-changes/">
+<meta property="og:title" content="Undo changes made by Claude Code or Codex">
+<meta property="og:description" content="Undo a turn with a button in Trek, use /rewind in Claude Code, or Git for Codex. We tested what a rewind puts back, and which files stay gone.">
+<meta property="og:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+<meta property="article:published_time" content="2026-12-26">
+<meta property="article:modified_time" content="2026-12-27">
+<script src="/assets/ask/docs-search.js?v=a2f114da" defer></script>
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Undo changes made by Claude Code or Codex">
+<meta name="twitter:description" content="Undo a turn with a button in Trek, use /rewind in Claude Code, or Git for Codex. We tested what a rewind puts back, and which files stay gone.">
+<meta name="twitter:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
+<meta name="twitter:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+
+<link rel="icon" href="/favicon.ico?v=8bcf0ae8" sizes="48x48">
+<link rel="icon" href="/favicon.svg?v=acedc7a9" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=23e32ebb">
+<link rel="manifest" href="/site.webmanifest?v=02e339f4">
+<link rel="stylesheet" href="/assets/ask/ask.css?v=d202dec8">
+<script src="/assets/ask/pre.js?v=5e9f31db"></script>
+<script src="/assets/ask/ask.js?v=212ea69b" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://trekdesktop.com/#org",
+  "name": "Trek",
+  "alternateName": [
+    "Trek ADE",
+    "Trek Desktop",
+    "trekdesktop.com"
+  ],
+  "url": "https://trekdesktop.com/",
+  "logo": {
+    "@type": "ImageObject",
+    "url": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+    "width": 512,
+    "height": 512
+  },
+  "description": "Makers of Trek, a free, open-source desktop app that runs coding agents side by side.",
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://x.com/trekdesktop"
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "@id": "https://trekdesktop.com/#app",
+  "name": "Trek",
+  "alternateName": [
+    "Trek ADE",
+    "Trek Desktop",
+    "Trek for coding agents"
+  ],
+  "description": "A free, open-source desktop app that runs coding agents side by side, from one inbox. It runs Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents, and API and local models. Each thread can run in its own git worktree.",
+  "disambiguatingDescription": "The open-source desktop app for coding agents at trekdesktop.com, with its source at github.com/dokyit/Trek.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Windows, Linux",
+  "softwareRequirements": "macOS 13 or later (Apple silicon or Intel), Windows 11 (x64), or Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later)",
+  "url": "https://trekdesktop.com/",
+  "image": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+  "screenshot": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "downloadUrl": "https://github.com/dokyit/Trek/releases/latest",
+  "installUrl": "https://trekdesktop.com/#install",
+  "releaseNotes": "https://github.com/dokyit/Trek/releases",
+  "license": {
+    "@type": "CreativeWork",
+    "name": "Apache-2.0",
+    "url": "https://www.apache.org/licenses/LICENSE-2.0"
+  },
+  "isAccessibleForFree": true,
+  "author": {
+    "@type": "Person",
+    "name": "Toby Dokyi",
+    "url": "https://github.com/dokyit"
+  },
+  "publisher": {
+    "@id": "https://trekdesktop.com/#org"
+  },
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://www.npmjs.com/package/trek-desktop"
+  ],
+  "softwareVersion": "0.4.83"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Trek",
+      "item": "https://trekdesktop.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Docs",
+      "item": "https://trekdesktop.com/docs/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Undo changes made by Claude Code or Codex",
+      "item": "https://trekdesktop.com/guides/undo-claude-code-changes/"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Undo changes made by Claude Code or Codex",
+  "description": "Undo a turn with a button in Trek, use /rewind in Claude Code, or Git for Codex. We tested what a rewind puts back, and which files stay gone.",
+  "url": "https://trekdesktop.com/guides/undo-claude-code-changes/",
+  "inLanguage": "en",
+  "datePublished": "2026-12-26",
+  "dateModified": "2026-12-27",
+  "image": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "author": {
+    "@type": "Person",
+    "name": "Toby Dokyi",
+    "url": "https://github.com/dokyit"
+  },
+  "publisher": {
+    "@id": "https://trekdesktop.com/#org"
+  },
+  "keywords": [
+    "Claude Code undo",
+    "Claude Code revert changes",
+    "claude /rewind",
+    "Codex undo",
+    "Claude Code deleted my files"
+  ],
+  "isPartOf": {
+    "@type": "CollectionPage",
+    "name": "Trek docs",
+    "url": "https://trekdesktop.com/docs/"
+  },
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": "https://trekdesktop.com/guides/undo-claude-code-changes/"
+  },
+  "mentions": [
+    {
+      "@id": "https://trekdesktop.com/#app"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Undo changes made by Claude Code or Codex",
+  "description": "Undo a turn with a button in Trek, use /rewind in Claude Code, or Git for Codex. We tested what a rewind puts back, and which files stay gone.",
+  "url": "https://trekdesktop.com/guides/undo-claude-code-changes/#trek-step",
+  "tool": [
+    {
+      "@type": "HowToTool",
+      "name": "Trek"
+    }
+  ],
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Open the undo",
+      "text": "Point at the end of the turn you want gone and click Undo this turn.",
+      "url": "https://trekdesktop.com/guides/undo-claude-code-changes/#trek-step-1"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Check the files",
+      "text": "Keep Also restore files on, and look at the list below it. It says what happens to each file: revert, bring back or delete.",
+      "url": "https://trekdesktop.com/guides/undo-claude-code-changes/#trek-step-2"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Undo it",
+      "text": "Click Undo turn. That turn and every turn after it leave the conversation, the agent forgets them, and your message comes back to edit.",
+      "url": "https://trekdesktop.com/guides/undo-claude-code-changes/#trek-step-3"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Can Claude Code undo changes?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, with /rewind or its other name, /undo. It keeps file snapshots for the 100 most recent checkpoints in a session and deletes them after about 30 days."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does Codex have an undo command?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. It had /undo, and the request to bring it back was still open on 26 December 2026. People there share plugins that add an undo through Codex’s hooks. Read what a hook runs before you trust it. Pressing Esc twice goes back in the conversation, not in your files."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I rewind after I close Claude Code?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Checkpoints are saved with the conversation. Open it again with claude --resume, then run /rewind."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body class="manual">
+<a href="#main" class="skip">Skip to the page</a>
+<header class="manual-bar">
+  <button class="pages-menu" popovertarget="pages" aria-label="Browse docs">☰</button>
+  <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg?v=7cbb7d26#post"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-a"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-b"/></svg><span>trek</span></a>
+  <a href="/docs/" class="manual-name">Docs</a>
+  <button class="find" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" class="stroke"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg>Search<span> docs</span><kbd>/</kbd></button>
+  <a href="/#install">Download ↓</a>
+</header>
+<div class="manual-grid" id="top">
+  <nav id="pages" aria-label="Documentation" popover><div><strong>Get started</strong><a href="/docs/">Your first thread</a><a href="/docs/agents/">Agents and accounts</a></div><div><strong>Working in Trek</strong><a href="/docs/worktrees/">Worktrees and changes</a><a href="/docs/phone/">Pair a phone</a><a href="/docs/machines/">Other computers</a><a href="/docs/bots/">Bots</a></div><div><strong>Preferences and help</strong><a href="/docs/settings/">Settings and permissions</a><a href="/docs/troubleshooting/">Troubleshooting</a></div><div><strong>Guides</strong><a href="/guides/run-multiple-claude-code-sessions/">Multiple sessions</a><a href="/guides/claude-code-and-codex-side-by-side/">Claude Code and Codex</a><a href="/guides/codex-review-claude-code/">Codex reviews Claude</a><a href="/guides/undo-claude-code-changes/" aria-current="page">Undo an agent’s changes</a><a href="/guides/two-claude-code-accounts/">Two accounts</a><a href="/guides/parallel-coding-agents-git-worktrees/">Parallel worktrees</a><a href="/guides/coding-agent-waiting-for-approval/">Waiting for approval</a><a href="/guides/approve-coding-agent-from-phone/">Phone approvals</a><a href="/guides/claude-code-phone-notifications/">Notifications</a><a href="/guides/agent-checks-its-change-in-a-browser/">Browser checks</a><a href="/guides/run-claude-code-and-codex-on-windows-and-linux/">Windows and Linux</a><a href="/guides/claude-code-desktop-app-windows/">Claude Code on Windows</a><a href="/guides/claude-code-desktop-app-linux/">Claude Code on Linux</a></div>
+    <a href="/support/">Contact support ↗</a>
+  </nav>
+  <nav class="contents" aria-label="On this page"><button type="button" aria-expanded="false">On this page</button><strong>On this page</strong><div><a href="#with-trek">In Trek</a><a href="#in-a-terminal">In a terminal</a><a href="#tested">What a rewind puts back</a><a href="#never-committed">If the file was never committed</a><a href="#faq">Questions</a><a href="#sources">Sources</a></div></nav>
+  <main id="main">
+    <h1 id="doc-h">Undo changes made by Claude Code or Codex</h1>
+    <p class="summary">In Trek, point at the end of the agent’s turn and click <strong>Undo this turn</strong>. In Claude Code, type <code>/rewind</code>, pick the message to go back to and choose Restore code. That puts back files Claude changed with its editing tools, but not files that only a command or a subagent changed. Codex has no undo command, so use Git there, and commit before each task.</p>
+    <div class="prose"><p>Ways to do it: <a href="#with-trek">in Trek</a>, with a button, <a href="#claude-code">in Claude Code</a>, or <a href="#codex">with Git</a>, for Codex and any other agent.</p>
+
+<h2 id="with-trek">In Trek</h2>
+<p>Trek ADE is a free desktop app, made by us, that runs Claude Code, Codex and other agents. In a Git project it takes a snapshot before each message you send. It covers every file Git tracks and every new file Git doesn’t ignore, whether the agent used an editing tool or a command.</p>
+<ol class="steps"><li id="trek-step-1">Point at the end of the turn you want gone and click <strong>Undo this turn</strong>.<figure class="crop fig crop-ui"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-button-narrow-night@1x.webp?v=5a31ef70 1x, /assets/img/ask/g-undo-button-narrow-night.webp?v=8edf929e 2x" width="360" height="232"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-undo-button-narrow-paper@1x.webp?v=7f254aca 1x, /assets/img/ask/g-undo-button-narrow-paper.webp?v=b72f05e0 2x" width="360" height="232"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-button-night@1x.webp?v=277ffaf0 1x, /assets/img/ask/g-undo-button-night.webp?v=20829a84 2x" width="640" height="232"><img src="/assets/img/ask/g-undo-button-paper.webp?v=501d8581" srcset="/assets/img/ask/g-undo-button-paper@1x.webp?v=e65737e8 1x, /assets/img/ask/g-undo-button-paper.webp?v=501d8581 2x" width="640" height="232" alt="The end of an agent&#x27;s turn in Trek, with three edited files. The pointer is on the arrow below them, Undo this turn." loading="lazy" decoding="async"></picture><figcaption>Undo this turn, at the end of the agent’s answer.</figcaption></figure></li><li id="trek-step-2">Keep <strong>Also restore files</strong> on, and look at the list below it. It says what happens to each file: revert, bring back or delete.<figure class="crop fig crop-ui"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-narrow-night@1x.webp?v=2fc969ee 1x, /assets/img/ask/g-undo-narrow-night.webp?v=e0552a8f 2x" width="356" height="286"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-undo-narrow-paper@1x.webp?v=9ed1d0d0 1x, /assets/img/ask/g-undo-narrow-paper.webp?v=ee5c8d49 2x" width="356" height="286"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-night@1x.webp?v=f1afa0f8 1x, /assets/img/ask/g-undo-night.webp?v=0fcd3ea0 2x" width="640" height="292"><img src="/assets/img/ask/g-undo-paper.webp?v=b00e30fe" srcset="/assets/img/ask/g-undo-paper@1x.webp?v=3b9151fd 1x, /assets/img/ask/g-undo-paper.webp?v=b00e30fe 2x" width="640" height="292" alt="Trek&#x27;s question, Undo this turn? Also restore files is on, over three files: legacy-login.ts, bring back; login.test.ts, delete; login.ts, revert. Below are Cancel and Undo turn." loading="lazy" decoding="async"></picture><figcaption>Trek lists what it will do with each file before you agree.</figcaption></figure></li><li id="trek-step-3">Click <strong>Undo turn</strong>. That turn and every turn after it leave the conversation, the agent forgets them, and your message comes back to edit.</li></ol>
+<p>What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or restore files while any agent is working in the same folder. It keeps snapshots for about the last 100 turns of a thread. Only files those turns changed go back. If you edited one of them afterwards, that edit goes too, and you can click <strong>Undo</strong> in the note that follows to take the restore back.</p>
+<h3 id="one-file-in-trek">One file, or every change you haven’t staged</h3>
+<ol>
+<li>Click <strong>Editor</strong> at the top of the window, then the branch icon on the left, <strong>Source Control</strong>.</li>
+<li>Point at the file under <strong>Changes</strong> and click <strong>Discard Changes</strong>. It goes back to your last commit, or to what you staged if you have staged some of it. For all of them, click <strong>Discard All Changes</strong> on the heading.<figure class="crop fig crop-mid"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-discard-narrow-night@1x.webp?v=ccb039ec 1x, /assets/img/ask/g-discard-narrow-night.webp?v=f218716d 2x" width="260" height="250"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-discard-narrow-paper@1x.webp?v=85e4c851 1x, /assets/img/ask/g-discard-narrow-paper.webp?v=6dae0131 2x" width="260" height="250"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-discard-night@1x.webp?v=6ae223b0 1x, /assets/img/ask/g-discard-night.webp?v=d6c584bc 2x" width="820" height="296"><img src="/assets/img/ask/g-discard-paper.webp?v=8fa3efe0" srcset="/assets/img/ask/g-discard-paper@1x.webp?v=16a7e581 1x, /assets/img/ask/g-discard-paper.webp?v=8fa3efe0 2x" width="820" height="296" alt="Source Control in Trek&#x27;s Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list." loading="lazy" decoding="async"></picture><figcaption>Discard Changes, on a file in Source Control.</figcaption></figure></li>
+</ol>
+<p>Trek asks before it discards anything, and it can’t bring the changes back afterwards. A file that is new to Git goes to the Trash. To save a point to go back to before a task, write a message in the same place and click <strong>Commit all</strong>. If you have staged files, the button says <strong>Commit</strong> and takes only those.</p>
+
+<h2 id="in-a-terminal">In a terminal</h2>
+<h3 id="claude-code">Undo in Claude Code</h3>
+<ol>
+<li>Type <code>/rewind</code>, or press Esc twice while the message box is empty.</li>
+<li>Pick the message you want to go back to.</li>
+<li>Choose <strong>Restore code</strong> to undo the files and keep the conversation, or <strong>Restore code and conversation</strong> to undo both.</li>
+</ol>
+<p>In the VS Code extension, point at a message and click its rewind button. If you edited the same files yourself after that message, a restore can take your edits away too. Look at <code>git diff</code> first.</p>
+
+<h3 id="codex">Undo in Codex, or anywhere, with Git</h3>
+<p>Save a point to return to before you send the task, and give it a name.</p>
+<pre><code>git add -A
+git commit -m "Before the agent"
+git tag -f before-agent</code></pre>
+<p>After the task, compare with that point. The first command also shows what the agent has staged or committed since. The second lists new files.</p>
+<pre><code>git diff before-agent
+git status --short</code></pre>
+<p>The next commands also throw away edits of your own made since that point. To put one file back, name it. Add <code>-p</code> to choose change by change.</p>
+<pre><code>git restore --source=before-agent --staged --worktree src/login.ts</code></pre>
+<p>To put everything back, go to the project’s top folder first, because the dot means the folder you’re in. The second command lists the new files, and deletes nothing.</p>
+<pre><code>git restore --source=before-agent --staged --worktree .
+git clean -nd</code></pre>
+<p>If you want none of the files on that list, delete them. Git can’t bring them back.</p>
+<pre><code>git clean -fd</code></pre>
+<p>If the agent made commits, they stay in the history, and your files are as they were before them. Commit once more to record that. Files Git ignores, such as <code>.env</code>, are neither saved nor restored.</p>
+
+<h2 id="tested">What a rewind puts back</h2>
+<p>On 26 December 2026 we asked Claude Code 2.1.358 for five changes in one message, then rewound to that message with a script.</p>
+<div class="table table-even">
+<table>
+<thead><tr><th scope="col">What Claude did</th><th scope="col">After the rewind</th><th scope="col">Can Git bring it back?</th></tr></thead>
+<tbody>
+<tr><th scope="row">Edited a file with its Edit tool</th><td data-h="After the rewind">Restored</td><td data-h="Can Git bring it back?">Yes, if it was committed</td></tr>
+<tr><th scope="row">Made a new file with its Write tool</th><td data-h="After the rewind">Removed again</td><td data-h="Can Git bring it back?">Not needed</td></tr>
+<tr><th scope="row">Changed a file only with a <code>perl</code> command</th><td data-h="After the rewind">Still changed</td><td data-h="Can Git bring it back?">Yes, if it was committed</td></tr>
+<tr><th scope="row">Deleted a committed file with <code>rm</code></th><td data-h="After the rewind">Still gone</td><td data-h="Can Git bring it back?">Yes</td></tr>
+<tr><th scope="row">Deleted a file that was never committed with <code>rm</code></th><td data-h="After the rewind">Still gone</td><td data-h="Can Git bring it back?">No</td></tr>
+</tbody>
+</table>
+</div>
+<p>The last row is the one that hurts. Claude Code’s docs explain the rule. A rewind restores the files Claude edited with its tools in your conversation, and later changes a command made to those same files. A file that only a command changed stays as it is. So do most edits made by a subagent. Use Git for those.</p>
+
+<h2 id="never-committed">If the file was never committed</h2>
+<p>Stop the agent first, so it doesn’t write over anything. Then look in your editor’s local history, or in a backup such as Time Machine. If Claude read or wrote the file earlier in the session, ask it to print what it saw.</p></div><div class="read-after"><section class="doc-sec doc-faq" id="faq" aria-labelledby="faq-h"><h2 id="faq-h">Questions</h2><details class="qa"><summary><h3>Can Claude Code undo changes?</h3><span class="pm" aria-hidden="true"></span></summary><p>Yes, with <code>/rewind</code> or its other name, <code>/undo</code>. It keeps file snapshots for the 100 most recent checkpoints in a session and deletes them after about 30 days.</p></details><details class="qa"><summary><h3>Does Codex have an undo command?</h3><span class="pm" aria-hidden="true"></span></summary><p>No. It had <code>/undo</code>, and <a href="https://github.com/openai/codex/issues/9203">the request to bring it back</a> was still open on 26 December 2026. People there share plugins that add an undo through Codex’s hooks. Read what a hook runs before you trust it. Pressing Esc twice goes back in the conversation, not in your files.</p></details><details class="qa"><summary><h3>Can I rewind after I close Claude Code?</h3><span class="pm" aria-hidden="true"></span></summary><p>Yes. Checkpoints are saved with the conversation. Open it again with <code>claude --resume</code>, then run <code>/rewind</code>.</p></details></section><section class="doc-sec doc-sources" id="sources" aria-labelledby="sources-h"><h2 id="sources-h">Sources</h2><ul><li><a class="text-link" href="https://code.claude.com/docs/en/checkpointing">Checkpointing, Claude Code</a></li><li><a class="text-link" href="https://learn.chatgpt.com/docs/developer-commands">Command line reference, Codex</a></li><li><a class="text-link" href="https://github.com/openai/codex/issues/9203">Please make /undo back, Codex issue 9203</a></li><li><a class="text-link" href="https://git-scm.com/docs/git-restore">git restore</a></li><li><a class="text-link" href="https://git-scm.com/docs/git-clean">git clean</a></li><li><a class="text-link" href="https://github.com/dokyit/Trek/blob/v0.4.83/crates/trek-core/src/checkpoint.rs">What a Trek checkpoint holds (crates/trek-core/src/checkpoint.rs)</a></li></ul></section></div><nav class="doc-also vs" aria-labelledby="rel-h"><h2 id="rel-h" data-rise>Read next</h2><ul class="vs-list"><li><a href="/docs/worktrees/"><span class="vs-name">Worktrees and changes</span><span class="vs-line">When two agents change the same project, start each in a new worktree so it has its own folder and branch. You review the changes in the thread that made them.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/codex-review-claude-code/"><span class="vs-name">Have Codex review Claude Code’s work</span><span class="vs-line">Click Consult in Trek, or run codex review --uncommitted on what Claude Code changed. Have Codex read the plan first. What a real review found.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/run-multiple-claude-code-sessions/"><span class="vs-name">Run multiple Claude Code sessions</span><span class="vs-line">Give each Claude Code session its own git worktree, with a click in Trek or claude --worktree in a terminal. What happens when two edit one file, tested.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/docs/settings/"><span class="vs-name">Settings and permissions</span><span class="vs-line">A thread’s permission level decides what its agent may do without asking. Check it in the message box before you send a task.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li></ul></nav>
+    <nav class="adjacent" aria-label="More docs"><a rel="prev" href="/guides/codex-review-claude-code/"><span>← Previous</span>Codex reviews Claude</a><a rel="next" href="/guides/two-claude-code-accounts/"><span>Next →</span>Two accounts</a></nav>
+  </main>
+</div>
+<footer><a href="/compare/">Compare</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="https://github.com/sponsors/dokyit">Sponsor Trek</a></footer>
+<dialog class="search" aria-label="Search docs">
+  <div><input type="search" placeholder="Search docs" aria-label="Search docs" autofocus><button>Close</button></div>
+  <nav aria-label="Search results"><a href="/docs/#what-you-need"><span>Your first thread</span>What you need</a>
+<a href="/docs/#install-trek"><span>Your first thread</span>Install Trek</a>
+<a href="/docs/#install-an-agent"><span>Your first thread</span>Connect an agent</a>
+<a href="/docs/#first-thread"><span>Your first thread</span>Ask about a project</a>
+<a href="/docs/#needs-you"><span>Your first thread</span>Answer an inbox request</a>
+<a href="/docs/#next"><span>Your first thread</span>Where to go next</a>
+<a href="/docs/#if-it-doesnt-work"><span>Your first thread</span>If the agent stays quiet</a>
+<a href="/docs/agents/#accounts"><span>Agents and accounts</span>Install an agent and sign in</a>
+<a href="/docs/agents/#change-account"><span>Agents and accounts</span>Change or add an account</a>
+<a href="/docs/agents/#in-a-terminal"><span>Agents and accounts</span>In a terminal</a>
+<a href="/docs/agents/#models"><span>Agents and accounts</span>API keys and local models</a>
+<a href="/docs/worktrees/#choose"><span>Worktrees and changes</span>Choose where edits go</a>
+<a href="/docs/worktrees/#defaults"><span>Worktrees and changes</span>Set project defaults</a>
+<a href="/docs/worktrees/#bring-back"><span>Worktrees and changes</span>Bring the work back</a>
+<a href="/docs/worktrees/#review"><span>Worktrees and changes</span>Review a turn</a>
+<a href="/docs/phone/#code"><span>Pair a phone</span>Show a pairing code</a>
+<a href="/docs/phone/#scan"><span>Pair a phone</span>Connect your device</a>
+<a href="/docs/phone/#alerts"><span>Pair a phone</span>Turn on alerts</a>
+<a href="/docs/phone/#away"><span>Pair a phone</span>Away from home</a>
+<a href="/docs/machines/#host"><span>Other computers</span>Prepare the computer doing the work</a>
+<a href="/docs/machines/#pair"><span>Other computers</span>Pair from your laptop</a>
+<a href="/docs/machines/#run"><span>Other computers</span>Send a task to that computer</a>
+<a href="/docs/bots/#create"><span>Bots</span>Create a bot</a>
+<a href="/docs/bots/#test"><span>Bots</span>Try one request</a>
+<a href="/docs/bots/#schedule"><span>Bots</span>Schedule a routine</a>
+<a href="/docs/settings/#levels"><span>Settings and permissions</span>Choose a permission level</a>
+<a href="/docs/settings/#requests"><span>Settings and permissions</span>Handle a request</a>
+<a href="/docs/settings/#preferences"><span>Settings and permissions</span>Find a setting</a>
+<a href="/docs/troubleshooting/#missing"><span>Troubleshooting</span>An agent is missing</a>
+<a href="/docs/troubleshooting/#waiting"><span>Troubleshooting</span>A thread has stopped responding</a>
+<a href="/docs/troubleshooting/#pairing"><span>Troubleshooting</span>A phone won’t connect</a>
+<a href="/docs/troubleshooting/#help"><span>Troubleshooting</span>Ask for help</a>
+<a href="/guides/run-multiple-claude-code-sessions/#with-trek"><span>Run multiple Claude Code sessions at once</span>In Trek</a>
+<a href="/guides/run-multiple-claude-code-sessions/#in-a-terminal"><span>Run multiple Claude Code sessions at once</span>In a terminal</a>
+<a href="/guides/run-multiple-claude-code-sessions/#same-folder"><span>Run multiple Claude Code sessions at once</span>What happens when two sessions share a folder</a>
+<a href="/guides/run-multiple-claude-code-sessions/#how-many"><span>Run multiple Claude Code sessions at once</span>How many to run</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#with-trek"><span>Use Claude Code and Codex together, side by side</span>In Trek</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#in-a-terminal"><span>Use Claude Code and Codex together, side by side</span>In a terminal</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#share-one-agents-md"><span>Use Claude Code and Codex together, side by side</span>Share one AGENTS.md between Claude Code and Codex</a>
+<a href="/guides/codex-review-claude-code/#with-trek"><span>Have Codex review Claude Code’s work</span>In Trek</a>
+<a href="/guides/codex-review-claude-code/#in-a-terminal"><span>Have Codex review Claude Code’s work</span>In a terminal</a>
+<a href="/guides/codex-review-claude-code/#what-it-found"><span>Have Codex review Claude Code’s work</span>What a real review found</a>
+<a href="/guides/undo-claude-code-changes/#with-trek"><span>Undo changes made by Claude Code or Codex</span>In Trek</a>
+<a href="/guides/undo-claude-code-changes/#in-a-terminal"><span>Undo changes made by Claude Code or Codex</span>In a terminal</a>
+<a href="/guides/undo-claude-code-changes/#tested"><span>Undo changes made by Claude Code or Codex</span>What a rewind puts back</a>
+<a href="/guides/undo-claude-code-changes/#never-committed"><span>Undo changes made by Claude Code or Codex</span>If the file was never committed</a>
+<a href="/guides/two-claude-code-accounts/#with-trek"><span>Use two Claude Code or Codex accounts on one computer</span>In Trek</a>
+<a href="/guides/two-claude-code-accounts/#in-a-terminal"><span>Use two Claude Code or Codex accounts on one computer</span>In a terminal</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#with-trek"><span>Run coding agents in parallel git worktrees</span>In Trek</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#in-a-terminal"><span>Run coding agents in parallel git worktrees</span>In a terminal</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#what-a-worktree-is"><span>Run coding agents in parallel git worktrees</span>What a git worktree is</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#what-breaks"><span>Run coding agents in parallel git worktrees</span>What breaks, and the fix for each</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#desktop-agent-managers"><span>Run coding agents in parallel git worktrees</span>Desktop agent managers that run each agent in its own git worktree</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#what-to-pick"><span>Run coding agents in parallel git worktrees</span>Which worktree manager to pick for Claude Code and Codex</a>
+<a href="/guides/coding-agent-waiting-for-approval/#with-trek"><span>Know when a coding agent is waiting for your approval</span>In Trek</a>
+<a href="/guides/coding-agent-waiting-for-approval/#desktop-apps"><span>Know when a coding agent is waiting for your approval</span>Desktop apps that show pending approvals across sessions</a>
+<a href="/guides/coding-agent-waiting-for-approval/#no-new-app"><span>Know when a coding agent is waiting for your approval</span>In a terminal, a notification from each agent</a>
+<a href="/guides/coding-agent-waiting-for-approval/#in-tmux"><span>Know when a coding agent is waiting for your approval</span>Pending approvals across tmux panes</a>
+<a href="/guides/approve-coding-agent-from-phone/#with-trek"><span>Answer a coding agent’s approval prompts from your phone</span>In Trek, from an iPhone or Android</a>
+<a href="/guides/approve-coding-agent-from-phone/#which-way"><span>Answer a coding agent’s approval prompts from your phone</span>Which way suits you</a>
+<a href="/guides/approve-coding-agent-from-phone/#claude-code"><span>Answer a coding agent’s approval prompts from your phone</span>Claude Code, in the Claude app</a>
+<a href="/guides/approve-coding-agent-from-phone/#codex"><span>Answer a coding agent’s approval prompts from your phone</span>Codex, in the ChatGPT app</a>
+<a href="/guides/approve-coding-agent-from-phone/#copilot"><span>Answer a coding agent’s approval prompts from your phone</span>GitHub Copilot CLI, in GitHub Mobile</a>
+<a href="/guides/approve-coding-agent-from-phone/#several-agents"><span>Answer a coding agent’s approval prompts from your phone</span>Several agents, in one app</a>
+<a href="/guides/approve-coding-agent-from-phone/#before-you-tap-allow"><span>Answer a coding agent’s approval prompts from your phone</span>Before you tap Allow</a>
+<a href="/guides/claude-code-phone-notifications/#with-trek"><span>Get a notification when Claude Code finishes or needs you</span>In Trek</a>
+<a href="/guides/claude-code-phone-notifications/#in-a-terminal"><span>Get a notification when Claude Code finishes or needs you</span>In a terminal</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#with-trek"><span>Let your coding agent check its own change in a browser</span>In Trek</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#in-a-terminal"><span>Let your coding agent check its own change in a browser</span>In a terminal</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#desktop-app-browsers"><span>Let your coding agent check its own change in a browser</span>Browsers built into the desktop apps</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#with-trek"><span>Run Claude Code and Codex on Windows and Linux</span>In Trek</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#by-hand"><span>Run Claude Code and Codex on Windows and Linux</span>In a terminal</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#what-differs"><span>Run Claude Code and Codex on Windows and Linux</span>What differs on each system</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#native-or-wsl"><span>Run Claude Code and Codex on Windows and Linux</span>Windows itself or WSL</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#other-apps"><span>Run Claude Code and Codex on Windows and Linux</span>Other apps that run both</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#one-agent"><span>Run Claude Code and Codex on Windows and Linux</span>If you use only one of them</a>
+<a href="/guides/claude-code-desktop-app-windows/#with-trek"><span>Claude Code on Windows</span>In Trek</a>
+<a href="/guides/claude-code-desktop-app-windows/#the-claude-desktop-app"><span>Claude Code on Windows</span>The Claude Code desktop app for Windows</a>
+<a href="/guides/claude-code-desktop-app-windows/#in-a-terminal"><span>Claude Code on Windows</span>In a terminal</a>
+<a href="/guides/claude-code-desktop-app-windows/#native-or-wsl"><span>Claude Code on Windows</span>Native Windows or WSL</a>
+<a href="/guides/claude-code-desktop-app-windows/#other-desktop-apps"><span>Claude Code on Windows</span>Other desktop apps that run Claude Code</a>
+<a href="/guides/claude-code-desktop-app-windows/#codex-too"><span>Claude Code on Windows</span>If you also use Codex</a>
+<a href="/guides/claude-code-desktop-app-linux/#with-trek"><span>Claude Code and Claude Desktop on Linux</span>In Trek</a>
+<a href="/guides/claude-code-desktop-app-linux/#what-exists"><span>Claude Code and Claude Desktop on Linux</span>What exists today</a>
+<a href="/guides/claude-code-desktop-app-linux/#in-a-terminal"><span>Claude Code and Claude Desktop on Linux</span>In a terminal</a>
+<a href="/guides/claude-code-desktop-app-linux/#ubuntu-and-debian"><span>Claude Code and Claude Desktop on Linux</span>Ubuntu and Debian</a>
+<a href="/guides/claude-code-desktop-app-linux/#fedora-and-rhel"><span>Claude Code and Claude Desktop on Linux</span>Fedora and RHEL</a>
+<a href="/guides/claude-code-desktop-app-linux/#arch"><span>Claude Code and Claude Desktop on Linux</span>Arch</a>
+<a href="/guides/claude-code-desktop-app-linux/#cowork"><span>Claude Code and Claude Desktop on Linux</span>Claude Cowork on Linux</a>
+<a href="/guides/claude-code-desktop-app-linux/#a-window-on-fedora-or-arch"><span>Claude Code and Claude Desktop on Linux</span>Claude Code in a window on Fedora or Arch</a>
+<a href="/guides/claude-code-desktop-app-linux/#codex-too"><span>Claude Code and Claude Desktop on Linux</span>If you also use Codex</a></nav>
+  <p hidden role="status">No matching sections. Try a shorter search.</p>
+</dialog>
+</body></html>
