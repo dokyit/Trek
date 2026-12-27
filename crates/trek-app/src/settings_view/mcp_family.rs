@@ -17,12 +17,43 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashSet;
 use trek_core::mcp_accounts::{self, AppState, Family, short_name};
-use trek_core::mcp_catalog::Entry;
+use trek_core::mcp_catalog::{self, ClientSetup, Entry};
+use trek_i18n::t;
 
 const WIDTH: f32 = 520.;
 
-/// What picking a client of one's own means, beside the choice.
-pub(super) const OWN_CLIENT_WORDS: &str = "A client made with Google's personal setup lets in only the Google account that made it. Accounts already here keep the sign-in they have.";
+/// The steps that make a client for `setup`, and what else an account may need: the texts of
+/// `ClientSetup::steps` and `otherwise`.
+pub(super) fn client_words(setup: &'static ClientSetup) -> (Vec<String>, String) {
+    if std::ptr::eq(setup, &mcp_catalog::GOOGLE_CLOUD) {
+        return (
+            vec![
+                t!("mcp-cloud-step-client"),
+                t!("mcp-cloud-step-api"),
+                t!("mcp-google-step-copy"),
+            ],
+            t!("mcp-cloud-otherwise"),
+        );
+    }
+    if std::ptr::eq(setup, &mcp_catalog::GOOGLE_SEARCH) {
+        return (
+            vec![
+                t!("mcp-search-step-client"),
+                t!("mcp-search-step-api"),
+                t!("mcp-search-step-copy"),
+            ],
+            t!("mcp-search-otherwise"),
+        );
+    }
+    (
+        vec![
+            t!("mcp-google-step-setup"),
+            t!("mcp-google-step-name"),
+            t!("mcp-google-step-copy"),
+        ],
+        t!("mcp-google-otherwise"),
+    )
+}
 
 /// An app to tick, with its logo.
 pub(super) fn app_tick(
@@ -52,7 +83,7 @@ pub(super) fn sign_in_as(
 ) -> AnyElement {
     ui::segmented(
         id,
-        vec![(false, "Trek"), (true, "Your own client")],
+        vec![(false, "Trek".to_string()), (true, t!("mcp-own-client"))],
         own,
         on_pick,
         cx,
@@ -104,13 +135,13 @@ impl FamilyPage {
         let name = family.name();
         let client_id = cx.new(|cx| {
             InputState::new(window, cx).placeholder(match family {
-                Family::Google => "Client ID (…apps.googleusercontent.com)".to_string(),
-                _ => format!("{name} client ID"),
+                Family::Google => t!("mcp-client-id"),
+                _ => t!("mcp-client-id-of", name = name),
             })
         });
         let client_secret = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Client secret")
+                .placeholder(t!("managers-field-client-secret"))
                 .masked(true)
         });
         // What's kept, to change; its secret stays as it is unless another is typed.
@@ -121,7 +152,7 @@ impl FamilyPage {
         if let Some(id) = saved {
             client_id.update(cx, |s, cx| s.set_value(id, window, cx));
             client_secret.update(cx, |s, cx| {
-                s.set_placeholder("Client secret (stays as saved)", window, cx)
+                s.set_placeholder(t!("mcp-client-secret-kept"), window, cx)
             });
         }
         let client_open = !workspace.read(cx).can_sign_in_to(family);
@@ -202,7 +233,7 @@ impl FamilyPage {
             .update(cx, |s, cx| s.set_value("", window, cx));
         self.client_secret.update(cx, |s, cx| {
             s.set_value("", window, cx);
-            s.set_placeholder("Client secret", window, cx);
+            s.set_placeholder(t!("managers-field-client-secret"), window, cx);
         });
         self.client_open = !self.workspace.read(cx).can_sign_in_to(self.family);
         cx.notify();
@@ -218,7 +249,8 @@ impl FamilyPage {
                 .line_height(relative(1.5))
                 .child(s)
         };
-        let steps = setup.steps.iter().enumerate().map(|(i, step)| {
+        let (steps, otherwise) = client_words(setup);
+        let steps = steps.into_iter().enumerate().map(|(i, step)| {
             h_flex()
                 .items_start()
                 .gap(px(8.))
@@ -228,7 +260,7 @@ impl FamilyPage {
                         .w(px(16.))
                         .text_color(muted),
                 )
-                .child(line(step.to_string()).flex_1().min_w_0())
+                .child(line(step).flex_1().min_w_0())
         });
         let console = setup.console;
         let tools = &self.workspace.read(cx).settings.tools;
@@ -247,7 +279,7 @@ impl FamilyPage {
                             .outline()
                             .small()
                             .icon(crate::assets::Lucide::SquareArrowOutUpRight)
-                            .label(format!("Open {} Cloud", setup.name))
+                            .label(t!("mcp-open-cloud", name = setup.name))
                             .on_click(move |_, _, cx| cx.open_url(console)),
                     ),
                 )
@@ -258,7 +290,7 @@ impl FamilyPage {
                         .small()
                         .mask_toggle(),
                 )
-                .child(line(OWN_CLIENT_WORDS.into()).text_color(muted))
+                .child(line(t!("mcp-own-client-note")).text_color(muted))
                 .child(
                     h_flex()
                         .pt(px(4.))
@@ -267,7 +299,7 @@ impl FamilyPage {
                             Button::new("mkt-client-save")
                                 .primary()
                                 .small()
-                                .label("Use this client")
+                                .label(t!("mcp-use-client"))
                                 .disabled(self.client_id.read(cx).value().trim().is_empty())
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.save_client(window, cx)),
@@ -278,7 +310,7 @@ impl FamilyPage {
                                 Button::new("mkt-client-back")
                                     .ghost()
                                     .small()
-                                    .label("Cancel")
+                                    .label(t!("connections-cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.client_open = false;
                                         cx.notify();
@@ -290,7 +322,7 @@ impl FamilyPage {
                                 Button::new("mkt-client-forget")
                                     .ghost()
                                     .small()
-                                    .label("Forget this client")
+                                    .label(t!("mcp-forget-client"))
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.forget(window, cx)),
                                     ),
@@ -303,7 +335,7 @@ impl FamilyPage {
                         .text_size(px(text::LABEL))
                         .line_height(relative(1.5))
                         .text_color(muted)
-                        .child(setup.otherwise),
+                        .child(otherwise),
                 )
                 .into_any_element(),
         )
@@ -341,12 +373,12 @@ impl FamilyPage {
                             true => div()
                                 .text_size(px(text::BODY))
                                 .text_color(muted)
-                                .child(format!("{name} is on"))
+                                .child(t!("mcp-is-on", name = name))
                                 .into_any_element(),
                             false => Button::new(SharedString::from(format!("mkt-turn-on-{i}")))
                                 .small()
                                 .outline()
-                                .label(format!("Turn on {name}"))
+                                .label(t!("mcp-turn-on", name = name))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.workspace.update(cx, |ws, cx| {
                                         ws.set_account_app(&lead, entry, true, cx)
@@ -402,14 +434,8 @@ impl Render for FamilyPage {
         if self.client_open {
             return page
                 .child(words(match has_trek {
-                    true => format!(
-                        "Make a client in your own {} Cloud project, then paste it here.",
-                        family.name()
-                    ),
-                    false => format!(
-                        "Trek signs in to {} as a client you make. It takes a few minutes, once.",
-                        family.name()
-                    ),
+                    true => t!("mcp-make-client", name = family.name()),
+                    false => t!("mcp-as-client", name = family.name()),
                 }))
                 .children(self.client_form(cx));
         }
@@ -454,10 +480,8 @@ impl Render for FamilyPage {
                         )
                 });
                 let ticks: Vec<_> = ticks.collect();
-                page.child(words(
-                    "One sign-in for the apps you tick. You can change them later.".into(),
-                ))
-                .child(v_flex().w_full().children(ticks))
+                page.child(words(t!("mcp-family-note")))
+                    .child(v_flex().w_full().children(ticks))
             }
         };
         let choice = has_trek.then(|| {
@@ -484,7 +508,7 @@ impl Render for FamilyPage {
             Button::new("mkt-client-edit")
                 .small()
                 .ghost()
-                .label("Edit client")
+                .label(t!("mcp-edit-client"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.client_open = true;
                     cx.notify();
@@ -495,7 +519,7 @@ impl Render for FamilyPage {
                 h_flex()
                     .w_full()
                     .gap(px(8.))
-                    .when(has_trek, |el| el.child(words("Sign in as".into())))
+                    .when(has_trek, |el| el.child(words(t!("mcp-sign-in-as"))))
                     .children(choice)
                     .children(edit)
                     .child(div().flex_1())
@@ -504,13 +528,31 @@ impl Render for FamilyPage {
                             .small()
                             .map(|b| if some { b.outline() } else { b.primary() })
                             .label(match some {
-                                true => "Add account".to_string(),
-                                false => format!("Sign in with {}", family.name()),
+                                true => t!("mcp-add-account"),
+                                false => t!("mcp-sign-in-with", name = family.name()),
                             })
                             .disabled(self.ticked.is_empty())
                             .on_click(cx.listener(|this, _, window, cx| this.sign_in(window, cx))),
                     ),
             )
-            .when(own, |el| el.child(words(OWN_CLIENT_WORDS.into())))
+            .when(own, |el| el.child(words(t!("mcp-own-client-note"))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::client_words;
+    use trek_core::mcp_catalog::{Access, ENTRIES};
+
+    /// An app is told how to make its own client, not another's.
+    #[test]
+    fn a_clients_words_are_its_setups() {
+        for entry in ENTRIES {
+            if let Access::OwnClient { setup, .. } = entry.access {
+                let (steps, otherwise) = client_words(setup);
+                assert_eq!(steps, setup.steps, "{}", entry.id);
+                assert_eq!(otherwise, setup.otherwise, "{}", entry.id);
+            }
+        }
     }
 }

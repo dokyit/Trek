@@ -6,6 +6,7 @@ mod common;
 use common::{open, run};
 use gpui_kit::SharedString;
 use trek_app::keys::{self, Id};
+use trek_app::settings_view::shown;
 use trek_app::workspace::{Route, SettingsPage};
 
 /// The platform's own spelling of ⌘K opens the palette (Ctrl+K on Windows), and again closes it.
@@ -88,5 +89,67 @@ fn the_shortcuts_page_shows_the_tables_rows() {
                 "{id}"
             );
         }
+    });
+}
+
+/// The search's placeholder, and the answer waiting under a command: why its new keys are refused,
+/// or whose they are.
+#[test]
+fn the_shortcuts_page_follows_a_change_of_language() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek_i18n::test::preview(true);
+        trek_i18n::apply(Some("en"));
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::Shortcuts), cx)
+        });
+        trek.render(cx);
+        let mac = keys::is_mac();
+        let page = || keys::page(mac, false, &[]);
+        // A command of the first section, on screen without scrolling, and the keys of another that
+        // works in the same place.
+        let (name, taken) = {
+            let page = page();
+            let all = keys::commands(&page);
+            keys::commands(&page[..1])
+                .into_iter()
+                .find_map(|me| {
+                    all.iter()
+                        .filter_map(|c| c.keys.clone())
+                        .find(|k| {
+                            keys::refusal(k, mac, me.plain_ok).is_none()
+                                && !keys::conflicts(&all, &me.name, k, mac).is_empty()
+                        })
+                        .map(|k| (me.name.clone(), k))
+                })
+                .expect("two commands that can want the same keys")
+        };
+        for (pressed, refused) in [("a", true), (taken.as_str(), false)] {
+            trek_i18n::apply(Some("en"));
+            trek.click(cx, SharedString::from(format!("shortcut-keys-{name}")));
+            trek.press(cx, pressed);
+            for (code, search) in [("en", "Search shortcuts"), ("it", "Cerca scorciatoie")] {
+                trek_i18n::apply(Some(code));
+                shown::take();
+                trek.update(cx, |_, cx| cx.notify());
+                trek.render(cx);
+                let said = shown::take();
+                assert!(said.iter().any(|s| s == search), "{code}: {said:?}");
+                let reason = if refused {
+                    keys::refusal(pressed, mac, false).unwrap()
+                } else {
+                    let page = page();
+                    keys::conflicts(&keys::commands(&page), &name, pressed, mac)[0]
+                        .title
+                        .clone()
+                };
+                assert!(
+                    said.iter().any(|s| s.contains(&reason)),
+                    "{code}: no {reason:?} in {said:?}"
+                );
+            }
+        }
+        trek_i18n::set(trek_i18n::english());
+        trek_i18n::test::preview(false);
     });
 }

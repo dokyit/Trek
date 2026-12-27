@@ -639,3 +639,31 @@ fn platform_words_follow_the_platform() {
         "Keep the computer awake while agents work"
     );
 }
+
+/// An error's words with those of its causes, each once: some say their cause themselves.
+#[test]
+fn an_error_says_each_cause_once() {
+    #[derive(Debug)]
+    struct Failed(&'static str, Option<Box<Failed>>);
+    impl std::fmt::Display for Failed {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+    impl std::error::Error for Failed {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.1.as_deref().map(|e| e as _)
+        }
+    }
+    let of = |top, cause, root| {
+        let root = Some(Box::new(Failed(root, None)));
+        let error = Failed(top, Some(Box::new(Failed(cause, root))));
+        trek_i18n::Said::of(&error).to_string()
+    };
+    assert_eq!(of("not saved", "disk", "full"), "not saved: disk: full");
+    assert_eq!(
+        of("storage failure: code 5", "code 5", "denied"),
+        "storage failure: code 5: denied"
+    );
+    assert_eq!(of("a: b: c", "b: c", "c"), "a: b: c");
+}

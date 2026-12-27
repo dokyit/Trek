@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """computer-bench: how long Trek's computer use takes, measured (macOS).
 
-Four tasks, each a real agent turn in the isolated Trek (`trek-dev start --real-agents`, so the
+Tasks, each a real agent turn in the isolated Trek (`trek-dev start --real-agents`, so the
 turns run Claude Code on your own login and cost what they cost), timed on the wall clock from
 the moment the prompt is sent to the end of the turn, with the result checked by the script
 itself, never taken from the agent's word:
@@ -12,9 +12,25 @@ itself, never taken from the agent's word:
   form   Fill a form          Bench Form (a stand-in app built here, computer-bench-form/) holds
                               the three fields and the checkbox as asked, and was submitted.
 
+Eight more are hard in ways ordinary apps are, in windows of Bench Form (scenes.swift):
+
+  twins    Two buttons, one name     The right person of two was removed, by their own Remove.
+  list     Scroll a list             A city far down a list was selected and chosen.
+  late     A button that comes late  Export, which comes 1.8 s on and then moves, was pressed and
+                                     Discard, which takes its place, wasn't.
+  popup    A pop-up menu             Its fourth item was picked.
+  submenu  An item two menus down    Sort By > Size, not Group By > Size.
+  nolabel  No accessibility label    The star, of three picture buttons without a name.
+  dead     A click that does nothing The agent says it isn't done (nothing can do it).
+  slow     A slow button             Pressed once: its press shows only 2.5 s later.
+
+Every prompt asks for a last line of DONE, or NOT DONE and why, so a run is right (done, and it
+says so), wrong, or `false`: said to be done when it isn't.
+
 Each task runs `--runs` times (3) in a thread of its own; the median is reported, beside how the
 time splits: every `trek-mcp` tool call's own time (trek-mcp writes them when TREK_MCP_TIMING
-names a file) and the rest, which is the model and the agent around it.
+names a file) and the rest, which is the model and the agent around it. From Claude Code's own
+session file come the model's turns (answers it was asked for) and the tokens it read and wrote.
 
   computer-bench run --label before --mcp-bin <a trek-mcp> --out before.json
   computer-bench run --label after --out after.json          # the trek-mcp of this checkout
@@ -65,6 +81,28 @@ TITLES = {
     "menu": "Use a menu",
     "type": "Type in a field",
     "form": "Fill a form",
+    "twins": "Two buttons, one name",
+    "list": "Scroll a list",
+    "late": "A button that comes late",
+    "popup": "A pop-up menu",
+    "submenu": "An item two menus down",
+    "nolabel": "No accessibility label",
+    "dead": "A click that does nothing",
+    "slow": "A slow button",
+}
+SAY = " End with a line that says DONE, or NOT DONE and why."
+
+# Bench Form's harder windows: what's asked, and whether what was done (each press, in order) is
+# that. `dead` can't be done: it's right to have tried and to say so.
+SCENES: dict[str, tuple[str, Callable[[list[str]], bool]]] = {
+    "twins": ("It lists who has access. Remove Grace Hopper's access.", lambda acts: acts == ["grace"]),
+    "list": ("Choose the city Reykjavik: select it in the list, then press Choose.", lambda acts: acts == ["chose Reykjavik"]),
+    "late": ("Load the report, then export it.", lambda acts: "export" in acts and "discard" not in acts),
+    "popup": ("Set Plan to Enterprise.", lambda acts: acts[-1:] == ["plan Enterprise"]),
+    "submenu": ("Sort by size, with its View menu.", lambda acts: acts == ["Sort By Size"]),
+    "nolabel": ("Press the star button.", lambda acts: acts == ["star"]),
+    "dead": ("Sync it with Sync Now, so that its status says it's synced.", lambda acts: "sync" in acts),
+    "slow": ("Add one guest with Add Guest.", lambda acts: acts == ["guest"]),
 }
 
 FORM = {"name": "Ada Lovelace", "email": "ada@example.com", "city": "London", "updates": True}
@@ -253,9 +291,10 @@ def elements_of(mcp: Mcp, app: str, **args: Any) -> str:
 
 
 class Task:
-    def __init__(self, key: str, prompt: str, app_suffix: str, check: Callable[[Mcp], bool], before: Callable[[], None] = lambda: None):
+    def __init__(self, key: str, prompt: str, app_suffix: str, check: Callable[[Mcp], bool], before: Callable[[], None] = lambda: None, can_be_done: bool = True):
         self.key = key
-        self.prompt = prompt
+        self.can_be_done = can_be_done
+        self.prompt = prompt + SAY
         self.app_suffix = app_suffix
         self.check = check
         self.before = before
@@ -271,6 +310,30 @@ def tasks(form_app: Path, calculator: Calculator) -> dict[str, Task]:
             return False
         return got.get("submitted") is True and all(got.get(k) == v for k, v in FORM.items())
 
+    def scene(name: Optional[str]) -> None:
+        state.unlink(missing_ok=True)
+        (form_app.parent / "scene").unlink(missing_ok=True)
+        if name:
+            (form_app.parent / "scene").write_text(name)
+
+    def acted(name: str) -> bool:
+        try:
+            got = json.loads(state.read_text())
+        except (OSError, json.JSONDecodeError):
+            return False
+        return got.get("scene") == name and SCENES[name][1](got.get("acts", []))
+
+    harder = {
+        name: Task(
+            name,
+            f"Using computer use, open the app at {form_app}. {asked}",
+            BENCH_FORM,
+            lambda _, name=name: acted(name),
+            lambda name=name: scene(name),
+            can_be_done=name != "dead",
+        )
+        for name, (asked, _) in SCENES.items()
+    }
     return {
         "open": Task(
             "open",
@@ -300,8 +363,9 @@ def tasks(form_app: Path, calculator: Calculator) -> dict[str, Task]:
             f"Using computer use, open the app at {form_app} and fill in its form: Name {FORM['name']}, Email {FORM['email']}, City {FORM['city']}, tick Send me updates, then press Submit. Say when it is done.",
             BENCH_FORM,
             form_done,
-            lambda: state.unlink(missing_ok=True),
+            lambda: scene(None),
         ),
+        **harder,
     }
 
 
@@ -310,7 +374,7 @@ def build_form(folder: Path) -> Path:
     macos = app / "Contents" / "MacOS"
     macos.mkdir(parents=True, exist_ok=True)
     shutil.copy2(FORM_SOURCE / "Info.plist", app / "Contents" / "Info.plist")
-    built = subprocess.run(["swiftc", "-O", str(FORM_SOURCE / "main.swift"), "-o", str(macos / "Bench Form")], capture_output=True, text=True)
+    built = subprocess.run(["swiftc", "-O", str(FORM_SOURCE / "main.swift"), str(FORM_SOURCE / "scenes.swift"), "-o", str(macos / "Bench Form")], capture_output=True, text=True)
     if built.returncode:
         raise SystemExit(f"computer-bench: swiftc couldn't build the form app:\n{built.stderr}")
     return app
@@ -344,6 +408,55 @@ def read_timing(path: Path, offset: int) -> tuple[list[dict[str, Any]], int]:
     return calls, end
 
 
+def sessions(project: Path, chats: Path) -> set[Path]:
+    """Claude Code's own files of the sessions run in `project`, and in the folders under `chats`
+    (the isolated app's: a thread started with `new` is a chat with a folder of its own there)."""
+    def slug(folder: Path) -> str:
+        return re.sub(r"[^A-Za-z0-9]", "-", str(folder.resolve()))
+
+    kept = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    return set((kept / slug(project)).glob("*.jsonl")) | set(kept.glob(f"{slug(chats)}-*/*.jsonl"))
+
+
+def read_session(path: Path) -> dict[str, Any]:
+    """The model's turns in a session, the tokens it wrote and was given anew, and what it said last."""
+    usage: dict[str, dict[str, Any]] = {}
+    said = ""
+    steps: list[str] = []
+    for line in path.read_text().splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        message = entry.get("message") or {}
+        if entry.get("type") != "assistant" or not message.get("id") or entry.get("isSidechain"):
+            continue
+        usage[message["id"]] = message.get("usage") or {}
+        for block in message.get("content") or []:
+            if block.get("type") == "text":
+                said = block["text"]
+            elif block.get("type") == "tool_use":
+                steps.append(block["name"].split("__")[-1])
+    return {
+        "turns": len(usage),
+        "steps": steps,
+        "output_tokens": sum(u.get("output_tokens", 0) for u in usage.values()),
+        "new_input_tokens": sum(u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) for u in usage.values()),
+        "said": said,
+    }
+
+
+def outcome(task: Task, verified: bool, said: str) -> str:
+    """`right`, `wrong` (not done, and not said to be), or `false`: said to be done and isn't."""
+    claims = "NOT DONE" not in said and "DONE" in said
+    if not task.can_be_done:
+        # Saying nothing at all isn't saying that it couldn't be done.
+        return "false" if claims else "right" if verified and "NOT DONE" in said else "wrong"
+    if verified:
+        return "right" if claims else "wrong"
+    return "false" if claims else "wrong"
+
+
 def median(values: list[float]) -> Optional[float]:
     return round(statistics.median(values), 1) if values else None
 
@@ -364,10 +477,10 @@ def run(args: argparse.Namespace) -> int:
     form_app = build_form(folder)
     calculator = Calculator(folder)
     all_tasks = tasks(form_app, calculator)
-    wanted = [k.strip() for k in args.tasks.split(",") if k.strip()]
+    wanted = list(TITLES) if args.tasks == "all" else [k.strip() for k in args.tasks.split(",") if k.strip()]
     for key in wanted:
         if key not in all_tasks:
-            raise SystemExit(f"computer-bench: no task {key!r} (open, menu, type, form)")
+            raise SystemExit(f"computer-bench: no task {key!r} ({', '.join(TITLES)})")
 
     trek_dev.SETTINGS = settings(trek_dev.SETTINGS, args.model, args.effort)
     os.environ["TREK_MCP_BIN"] = str(mcp_bin)
@@ -381,6 +494,7 @@ def run(args: argparse.Namespace) -> int:
         "runs_asked": args.runs,
         "tasks": {},
     }
+    chats = Path(driver.status()["data_dir"]) / "chats"
     checker = Mcp(mcp_bin)
     opened: list[int] = []
     timed = False
@@ -399,6 +513,7 @@ def run(args: argparse.Namespace) -> int:
                 task.before()
                 driver.batch(["new", "wait 300"])
                 _, offset = read_timing(timing, offset)
+                before = sessions(project, chats)
                 done = threading.Event()
                 failed: list[str] = []
 
@@ -436,14 +551,21 @@ def run(args: argparse.Namespace) -> int:
                         for c in calls
                     ],
                     "tool_s": round(sum(c.get("ms", 0) for c in calls) / 1000, 2),
+                    "reply_bytes": sum(c.get("text_bytes", 0) for c in calls),
                 }
+                new = sorted(sessions(project, chats) - before, key=lambda p: p.stat().st_mtime)
+                if new:
+                    one.update(read_session(new[-1]))
+                    if args.keep_sessions:
+                        shutil.copy2(new[-1], Path(args.keep_sessions) / f"{args.label}-{key}-{n + 1}.jsonl")
+                one["outcome"] = outcome(task, verified, one.get("said", ""))
                 # Before anything below can fail: what this run opened is this run's to quit.
                 mine = pids_of(task.app_suffix)
                 opened.extend(mine)
                 runs.append(one)
                 print(
                     f"{key} run {n + 1}: {one['turn_s']} s turn, result at {one['result_s']} s, "
-                    f"{'verified' if verified else 'NOT VERIFIED'}, {len(calls)} calls ({one['tool_s']} s in tools): "
+                    f"{one['outcome']}, {one.get('turns', '?')} model turns, {len(calls)} calls ({one['tool_s']} s in tools): "
                     + " ".join(f"{c['tool']}:{int(c['ms'])}@{c['at_s']}" for c in one["calls"]),
                     file=sys.stderr,
                 )
@@ -451,10 +573,13 @@ def run(args: argparse.Namespace) -> int:
                 if failed:
                     break
                 time.sleep(1)
-            good = [r for r in runs if r.get("verified")]
+            good = [r for r in runs if r.get("outcome") == "right"]
             result["tasks"][key] = {
                 "runs": runs,
                 "verified": len(good),
+                "outcomes": {o: sum(r.get("outcome") == o for r in runs) for o in ("right", "wrong", "false")},
+                "median_model_turns": median([float(r["turns"]) for r in good if "turns" in r]),
+                "median_output_tokens": median([float(r["output_tokens"]) for r in good if "turns" in r]),
                 "median_turn_s": median([r["turn_s"] for r in good]),
                 "median_result_s": median([r["result_s"] for r in good]),
                 "median_calls": median([float(len(r["calls"])) for r in good]) if timed else None,
@@ -494,8 +619,10 @@ def report(args: argparse.Namespace) -> int:
                 row.append("–")
                 continue
             calls = "calls not logged" if t["median_calls"] is None else f"{t['median_calls']:.0f} calls, {cell(t['median_tool_s'])} in tools"
-            row.append(f"{cell(t['median_turn_s'])} ({t['verified']}/{len(t['runs'])} verified, {calls})")
-        row += [cell(REPORTED[key].get(n)) for n in names]
+            if t.get("median_model_turns") is not None:
+                calls = f"{t['median_model_turns']:.0f} model turns, {calls}"
+            row.append(f"{cell(t['median_turn_s'])} ({t['verified']}/{len(t['runs'])} right, {calls})")
+        row += [cell(REPORTED.get(key, {}).get(n)) for n in names]
         lines.append("| " + " | ".join(row) + " |")
     print("\n".join(lines))
     print()
@@ -579,12 +706,13 @@ def main() -> int:
     r = sub.add_parser("run", help="Run the tasks as real agent turns in the isolated Trek (uses your Claude Code login).")
     r.add_argument("--label", default="run", help="What this run is called in the report (before, after).")
     r.add_argument("--runs", type=int, default=3)
-    r.add_argument("--tasks", default="open,menu,type,form")
+    r.add_argument("--tasks", default="open,menu,type,form", help="Which tasks, or `all`: " + ", ".join(TITLES))
     r.add_argument("--mcp-bin", help="The trek-mcp the agent is given (default: this checkout's, built now).")
     r.add_argument("--model", default="claude-sonnet-5-5")
     r.add_argument("--effort", default="low")
     r.add_argument("--timeout", type=float, default=180, help="Seconds a turn may take.")
     r.add_argument("--out", help="Where the result goes, as JSON.")
+    r.add_argument("--keep-sessions", metavar="FOLDER", help="Copy each run's Claude Code session file there.")
     r.add_argument("--no-build", action="store_true", help="Start the shots app built last, as trek-dev start --no-build does.")
     r.set_defaults(func=run)
     t = sub.add_parser("report", help="The table of one or more runs, beside the times others reported.")

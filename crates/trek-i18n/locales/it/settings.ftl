@@ -324,7 +324,6 @@ settings-video = Video
 settings-color-green = Verde
 settings-color-teal = Verde acqua
 settings-color-blue = Blu
-
 ## Words several pages use
 
 settings-not-signed-in = Accesso non effettuato
@@ -402,7 +401,7 @@ settings-privacy-shared = Cosa condivide Trek
 settings-privacy-totals = Condividi i totali di utilizzo
 settings-privacy-never = Cosa non condivide mai
 settings-privacy-install = Questa installazione
-settings-privacy-install-id-note = { $id }. È casuale e non rivela altro su questa installazione. «Reimposta» ne crea uno nuovo.
+settings-privacy-install-id-note = { $id }. È casuale, e di questa installazione non si sa altro. «Reimposta» ne crea uno nuovo.
 settings-privacy-install-id-none = Ancora nessuno. Trek lo crea quando dai il consenso.
 settings-privacy-destination = PostHog ({ $host }).
 settings-privacy-destination-key = PostHog ({ $host }), con la chiave in { $path }.

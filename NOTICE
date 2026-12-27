@@ -9,6 +9,9 @@ Third-party materials bundled in this repository:
   github.com/wooorm/markdown-rs), MIT (vendor/markdown/license).
 * vendor/vt100 — a patched copy of vt100 0.16.2 (Jesse Luehrs, github.com/doy/vt100-rust), MIT
   (vendor/vt100/LICENSE).
+* vendor/minidumper — a patched copy of minidumper 0.10.1 (Embark Studios,
+  github.com/EmbarkStudios/crash-handling), MIT or Apache-2.0 (vendor/minidumper/LICENSE-MIT and
+  LICENSE-APACHE).
 * vendor/xim-ctext, vendor/xim-parser and vendor/zed-xim — patched copies of the X Input Method
   crates of xim-rs (Riey and contributors, github.com/Riey/xim-rs), the last in Zed's version, MIT
   (a LICENSE in each). vendor/gpui-pre-linux — a patched copy of GPUI's Linux platform (Zed

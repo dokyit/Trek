@@ -347,7 +347,8 @@ impl Workspace {
         let cwd = self.thread(id).and_then(|t| t.cwd.clone());
         let rules = &thread_rules(self, id);
         let verdict = permission_rules::decide(rules, request.call.as_ref()?, cwd.as_deref())?;
-        (verdict.action == RuleAction::Ask).then(|| EveryTime::Rule(rules[verdict.rule].shown()))
+        (verdict.action == RuleAction::Ask)
+            .then(|| EveryTime::Rule(rules[verdict.rule].named().into()))
     }
 
     /// The user typed a reply while cards wait on `id`: they're declined, for the words to go

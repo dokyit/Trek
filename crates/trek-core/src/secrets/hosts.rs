@@ -146,7 +146,7 @@ fn read(
     windows: bool,
 ) -> Result<BTreeSet<String>, String> {
     if let Some(why) = parsed.opaque {
-        return Err(why.to_string());
+        return Err(why.said().into());
     }
     let mut hosts = BTreeSet::new();
     for part in &parsed.parts {

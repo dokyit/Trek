@@ -716,14 +716,7 @@ impl SettingsView {
         let mut key_inputs = HashMap::new();
         let mut saved_keys = HashMap::new();
         for p in DIRECT_PROVIDERS.iter().filter(|p| !p.local) {
-            key_inputs.insert(
-                p.id,
-                cx.new(|cx| {
-                    InputState::new(window, cx)
-                        .masked(true)
-                        .placeholder(t!("settings-keys-paste"))
-                }),
-            );
+            key_inputs.insert(p.id, cx.new(|cx| InputState::new(window, cx).masked(true)));
             saved_keys.insert(p.id, SavedKey::Reading);
         }
         let anthropic_workspace = cx.new(|cx| InputState::new(window, cx).placeholder("wrkspc_…"));
@@ -755,25 +748,14 @@ impl SettingsView {
                 },
             ));
         }
-        let mcp_name =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings-mcp-name")));
-        let mcp_find =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings-mcp-find")));
-        let mcp_command =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings-mcp-command")));
-        let mcp_header_name =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings-mcp-header-name")));
-        let mcp_header_value = cx.new(|cx| {
-            InputState::new(window, cx)
-                .masked(true)
-                .placeholder(t!("settings-mcp-header-value"))
-        });
-        let skill_filter =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings-skills-filter")));
-        let skill_name =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings-skills-name")));
-        let skill_desc =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings-skills-when")));
+        let mcp_name = cx.new(|cx| InputState::new(window, cx));
+        let mcp_find = cx.new(|cx| InputState::new(window, cx));
+        let mcp_command = cx.new(|cx| InputState::new(window, cx));
+        let mcp_header_name = cx.new(|cx| InputState::new(window, cx));
+        let mcp_header_value = cx.new(|cx| InputState::new(window, cx).masked(true));
+        let skill_filter = cx.new(|cx| InputState::new(window, cx));
+        let skill_name = cx.new(|cx| InputState::new(window, cx));
+        let skill_desc = cx.new(|cx| InputState::new(window, cx));
         subs.push(cx.observe(&skill_filter, |_, _, cx| cx.notify()));
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         let passwords = passwords::Page::new(window, cx);
@@ -915,13 +897,9 @@ impl SettingsView {
                 }
             },
         ));
-        let project_name = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t!("settings-project-name-placeholder"))
-        });
-        let action_name = cx
-            .new(|cx| InputState::new(window, cx).placeholder(t!("settings-project-action-name")));
-        let worktree_copy = cx
-            .new(|cx| InputState::new(window, cx).placeholder(t!("settings-project-copied-none")));
+        let project_name = cx.new(|cx| InputState::new(window, cx));
+        let action_name = cx.new(|cx| InputState::new(window, cx));
+        let worktree_copy = cx.new(|cx| InputState::new(window, cx));
         subs.push(cx.subscribe_in(
             &worktree_copy,
             window,
@@ -952,9 +930,7 @@ impl SettingsView {
                 }
             },
         ));
-        let action_command = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t!("settings-project-action-command"))
-        });
+        let action_command = cx.new(|cx| InputState::new(window, cx));
         let frost = frost_of(workspace.read(cx).settings.appearance.glass_tint);
         let (sizes, size_subs) = keyboard::Sizes::new(window, cx);
         subs.extend(size_subs);
@@ -3435,14 +3411,51 @@ impl SettingsView {
     }
 }
 
+impl SettingsView {
+    /// The fields' placeholders in the language of now: the fields live as long as the window.
+    fn keep_placeholders(&self, window: &mut Window, cx: &mut App) {
+        for input in self.key_inputs.values() {
+            ui::keep_placeholder(input, t!("settings-keys-paste"), window, cx);
+        }
+        for (input, text) in [
+            (&self.mcp_name, t!("settings-mcp-name")),
+            (&self.mcp_find, t!("settings-mcp-find")),
+            (&self.mcp_command, t!("settings-mcp-command")),
+            (&self.mcp_header_name, t!("settings-mcp-header-name")),
+            (&self.mcp_header_value, t!("settings-mcp-header-value")),
+            (&self.skill_filter, t!("settings-skills-filter")),
+            (&self.skill_name, t!("settings-skills-name")),
+            (&self.skill_desc, t!("settings-skills-when")),
+            (&self.project_name, t!("settings-project-name-placeholder")),
+            (&self.worktree_copy, t!("settings-project-copied-none")),
+            (&self.action_name, t!("settings-project-action-name")),
+            (&self.action_command, t!("settings-project-action-command")),
+            (self.keys.filter(), t!("settings-shortcuts-search")),
+        ] {
+            ui::keep_placeholder(input, text, window, cx);
+        }
+        if let Some(inputs) = &self.endpoint_inputs {
+            inputs.keep_hints(window, cx);
+        }
+    }
+}
+
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.keep_placeholders(window, cx);
         let page = self.page(cx);
         if page == SettingsPage::Project {
             self.sync_project_name(window, cx);
         }
         if page == SettingsPage::Appearance {
             self.sync_sizes(window, cx);
+        }
+        if page == SettingsPage::Permissions {
+            self.rules.keep_hints(window, cx);
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if page == SettingsPage::Passwords {
+            ui::keep_placeholder(self.passwords.search(), t!("passwords-search"), window, cx);
         }
         // The firewall can have changed since the iPhone page was last open: read it again.
         if page == SettingsPage::Mobile && self.scrolled_page != Some(page) {

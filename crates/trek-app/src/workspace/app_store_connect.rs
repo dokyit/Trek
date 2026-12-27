@@ -232,10 +232,11 @@ impl Workspace {
             return fail("This thread isn't in Trek any more.".into());
         }
         // The user's yes, on this thread's card (and the phone's), each time.
-        let title = format!("App Store Connect: {}", risk.title());
+        let title = risk.title();
         let detail = asc::card_detail(&tool, &arguments, risk);
         let thread = call.thread.clone();
-        let (request, rx) = self.browser_ask_every_call(&thread, title.clone(), detail, cx);
+        let (request, rx) =
+            self.browser_ask_every_call(&thread, title.clone().into(), detail.into(), cx);
         cx.spawn(async move |this, cx| {
             let started = Instant::now();
             let decision = loop {

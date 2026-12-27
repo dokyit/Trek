@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use trek_core::plugins::Manifest;
 use trek_core::plugins::page::{self as core, Request};
+use trek_i18n::t;
 
 /// The web view a page runs in: a native view, or (in tests) a stand-in that keeps what it was
 /// told.
@@ -534,28 +535,29 @@ pub fn page_of(plugin: &str, page: &str, cx: &App) -> Option<(Manifest, PathBuf,
 /// Trek stopped it (and why), it waits to be allowed, it's off, or it's gone.
 pub fn why_closed(plugin: &str, cx: &App) -> String {
     let Some(p) = cx.try_global::<Plugins>() else {
-        return "This page's plugin isn't running.".into();
+        return t!("plugin-page-not-running");
     };
     if let Some(problem) = p.problems.iter().find(|pr| pr.id == plugin) {
-        return format!(
-            "This page's plugin couldn't be loaded: {}",
-            problem.message.lines().next().unwrap_or_default()
+        return t!(
+            "plugin-page-not-loaded",
+            why = problem.message.lines().next().unwrap_or_default()
         );
     }
     let Some(pl) = p.find(plugin) else {
-        return "This page's plugin isn't installed any more.".into();
+        return t!("plugin-page-gone");
     };
     let name = &pl.manifest.name;
     let choice = p.state.choice(plugin);
     if let Some(why) = &choice.stopped {
-        format!(
-            "{name} was stopped: {}",
-            why.lines().next().unwrap_or_default()
+        t!(
+            "plugin-page-stopped",
+            name = name,
+            why = why.lines().next().unwrap_or_default()
         )
     } else if choice.on || choice.waiting {
-        format!("{name} is waiting for you to allow what it asks for.")
+        t!("plugin-page-waiting", name = name)
     } else {
-        format!("{name} is off.")
+        t!("plugin-page-off", name = name)
     }
 }
 
@@ -578,7 +580,7 @@ impl Render for PageHost {
                 web.run(&core::theme_script(&self.nonce, &css, &theme_value(cx)), cx);
             }
         }
-        let note = |text: &'static str| {
+        let note = |text: String| {
             v_flex()
                 .size_full()
                 .items_center()
@@ -592,9 +594,9 @@ impl Render for PageHost {
         let body = match (&self.web, self.open.is_some()) {
             (Web::Made(web), _) => div().size_full().child(web.element()).into_any_element(),
             (Web::Unavailable, _) => note(if cfg!(windows) {
-                "Pages show in Microsoft Edge WebView2, which couldn't be started on this PC."
+                t!("plugin-page-no-webview")
             } else {
-                "This page couldn't be shown."
+                t!("plugin-page-not-shown")
             })
             .into_any_element(),
             (Web::None, true) => div().size_full().into_any_element(),
@@ -625,7 +627,7 @@ impl Render for PageHost {
                         Button::new("plugin-page-settings")
                             .small()
                             .outline()
-                            .label("Open Settings › Plugins")
+                            .label(t!("plugin-page-open-settings"))
                             .on_click(move |_, _, cx| {
                                 ws.update(cx, |ws, cx| {
                                     ws.navigate(

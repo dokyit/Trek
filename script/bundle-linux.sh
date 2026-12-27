@@ -113,9 +113,10 @@ render() { # render <svg> <px> <png>
   else die "needs resvg or rsvg-convert (apt install librsvg2-bin) to draw the icons"
   fi
 }
-# Night, the app icon on every platform; 16 and 32 px from the art drawn for those sizes.
+# Night, the app icon on every platform, its tile filling the box as on Windows; 16 and 32 px from
+# the art drawn for those sizes.
 for px in 16 32 48 64 128 256 512; do
-  art=assets/brand/trek-icon-night.svg
+  art=assets/brand/trek-icon-night-full.svg
   [[ -f assets/brand/trek-icon-night-$px.svg ]] && art=assets/brand/trek-icon-night-$px.svg
   render "$art" "$px" "$icons/$px.png"
 done
@@ -147,7 +148,7 @@ install_share() {
   for px in 16 32 48 64 128 256 512; do
     install -Dm644 "$icons/$px.png" "$share/icons/hicolor/${px}x${px}/apps/$app_id.png"
   done
-  install -Dm644 assets/brand/trek-icon-night.svg "$share/icons/hicolor/scalable/apps/$app_id.svg"
+  install -Dm644 assets/brand/trek-icon-night-full.svg "$share/icons/hicolor/scalable/apps/$app_id.svg"
 }
 
 if command -v desktop-file-validate >/dev/null; then

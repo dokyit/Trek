@@ -136,9 +136,14 @@ pub(super) fn send_unlisted(
         }
     }
     for row in rows {
-        if remote.unlisted.get(&row.id) != Some(&row) {
-            remote.unlisted.insert(row.id.clone(), row.clone());
-            remote.handle.push(tr::HostEvent::Unlisted(row));
-        }
+        send_unlisted_row(remote, row);
+    }
+}
+
+/// Send an unlisted row, if it isn't as last sent.
+pub(super) fn send_unlisted_row(remote: &mut Remote, row: tr::ThreadSummary) {
+    if remote.unlisted.get(&row.id) != Some(&row) {
+        remote.unlisted.insert(row.id.clone(), row.clone());
+        remote.handle.push(tr::HostEvent::Unlisted(row));
     }
 }

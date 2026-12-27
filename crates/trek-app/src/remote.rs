@@ -119,6 +119,9 @@ pub struct Remote {
     pub told: HashMap<String, Vec<thread_truth::Told>>,
     /// What the thread rows were last built from (`push_remote_changes`).
     rows_key: Option<(u64, u64, i64)>,
+    /// Each open transcript as the rows last saw it (`row_mark`): only the rows of those that
+    /// moved are built again.
+    rows_marks: HashMap<String, (u64, usize)>,
     /// The projects, agents (with their models) and Full access phones were last sent, hashed:
     /// only a snapshot carries them, so one goes out when they change (`push_remote_changes`).
     pub snapshot_key: Option<u64>,
@@ -179,6 +182,7 @@ impl Remote {
             dormant: HashMap::new(),
             told: HashMap::new(),
             rows_key: None,
+            rows_marks: HashMap::new(),
             snapshot_key: None,
             advert,
             announce: None,
@@ -190,11 +194,29 @@ impl Remote {
         }
     }
 
+    /// Send a listed thread's row, if it isn't as last sent.
+    fn send_row(&mut self, row: tr::ThreadSummary) {
+        if self.sent.get(&row.id) != Some(&row) {
+            self.sent.insert(row.id.clone(), row.clone());
+            #[cfg(any(test, feature = "test-support"))]
+            tests::ROWS_PUSHED.with(|r| r.borrow_mut().push(row.clone()));
+            self.handle.push(tr::HostEvent::Thread(row));
+        }
+    }
+
     // Read by `phone_link`, which Settings › Phone is yet to show.
     #[allow(dead_code)]
     fn policy(&self) -> link::LinkPolicy {
         *self.policy.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// What of an open transcript its row is built from can have changed when this has: its revision,
+/// and its background tasks being stopped, which change no transcript (the phone's strip says
+/// "Stopping…" at once).
+fn row_mark(live: &crate::workspace::LiveThread) -> (u64, usize) {
+    let stopping = live.background.iter().filter(|b| b.stopping).count();
+    (live.revision, stopping)
 }
 
 /// A transcript phones follow: what each item looked like when last sent.
@@ -239,9 +261,13 @@ pub struct Watched {
 const STREAM_STEP: usize = 64 << 10;
 
 /// Thread rows are built and compared at least this often (the times they show move on), and
-/// otherwise only when something of the threads has changed (`Workspace::threads_gen`, a
-/// transcript's revision): with hundreds of threads and nothing happening, a tick does nothing.
+/// otherwise only when something of the threads has changed (`Workspace::threads_gen`): with
+/// hundreds of threads and nothing happening, a tick does nothing. While an answer streams, only
+/// its own thread's row and those of the threads above it are (`push_moved_rows`).
 const ROWS_AT_LEAST_MS: i64 = 4_000;
+/// What only a snapshot carries (projects, agents and their models, how the Mac looks) is built and
+/// compared every so many ticks: once a second. It's a copy of every model of every agent.
+const CHOICES_EVERY: u32 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Sent {
@@ -2439,6 +2465,8 @@ impl Workspace {
 
     /// A thread's row on the phone.
     pub(crate) fn remote_summary(&self, t: &Thread, now: i64) -> tr::ThreadSummary {
+        #[cfg(any(test, feature = "test-support"))]
+        tests::ROWS_BUILT.with(|r| r.borrow_mut().push(t.id.clone()));
         let live = self.live.get(&t.id);
         let needs = live
             .and_then(|l| l.permissions.first())
@@ -2824,6 +2852,54 @@ impl Workspace {
             release: Some(phone_update::release(&self.updater)),
             look: Some(self.remote_look(cx)),
             power: self.power.and_then(crate::power::Power::told),
+        }
+    }
+
+    /// Send the rows of threads whose transcript moved since the rows were last built, and of those
+    /// above them, whose rows tell of their sub-agents. Nothing else of the list has changed
+    /// (`threads_gen`), and an answer streaming moves its transcript at every tick.
+    fn push_moved_rows(&mut self, now: i64) {
+        let Some(remote) = self.remote.as_ref() else {
+            return;
+        };
+        let moved: Vec<(String, (u64, usize))> = self
+            .live
+            .iter()
+            .map(|(id, l)| (id, row_mark(l)))
+            .filter(|(id, mark)| remote.rows_marks.get(*id) != Some(mark))
+            .map(|(id, mark)| (id.clone(), mark))
+            .collect();
+        if moved.is_empty() {
+            return;
+        }
+        let mut ids: Vec<&str> = vec![];
+        for (id, _) in &moved {
+            let mut at = Some(id.as_str());
+            while let Some(id) = at.filter(|id| !ids.contains(id)) {
+                ids.push(id);
+                at = self.thread(id).and_then(|t| t.parent_id.as_deref());
+            }
+        }
+        // Only rows phones have: a thread that joins the list has every row built.
+        let rows: Vec<(bool, tr::ThreadSummary)> = ids
+            .into_iter()
+            .filter_map(|id| {
+                let listed = remote.sent.contains_key(id);
+                let shown = listed || remote.unlisted.contains_key(id);
+                let t = self.thread(id).filter(|_| shown)?;
+                Some((listed, self.remote_summary(t, now)))
+            })
+            .collect();
+        let Some(remote) = self.remote.as_mut() else {
+            return;
+        };
+        remote.rows_marks.extend(moved);
+        for (listed, row) in rows {
+            if listed {
+                remote.send_row(row);
+            } else {
+                sub_agents::send_unlisted_row(remote, row);
+            }
         }
     }
 
@@ -3411,8 +3487,13 @@ impl Workspace {
     }
 
     /// Send phones what changed since the last tick: thread rows, and the transcripts they
-    /// follow (only what can have changed in them).
+    /// follow (only what can have changed in them), and what a snapshot alone carries.
     pub fn push_remote_changes(&mut self, cx: &mut Context<Self>) {
+        self.push_remote(true, cx);
+    }
+
+    /// `push_remote_changes`, with `choices` (`CHOICES_EVERY`) or without.
+    pub fn push_remote(&mut self, choices: bool, cx: &mut Context<Self>) {
         let Some(remote) = self.remote.as_ref() else {
             return;
         };
@@ -3420,23 +3501,23 @@ impl Workspace {
             return;
         }
         let now = now_ms();
-        // Thread rows, when something of them can have changed (or it's been a while). A
-        // background task being stopped changes no transcript: it counts here, so the phone's
-        // strip says "Stopping…" at once.
-        let key = (
-            self.threads_gen,
-            self.live.values().fold(0u64, |sum, l| {
-                sum.wrapping_add(l.revision)
-                    .wrapping_add((l.background.iter().filter(|b| b.stopping).count() as u64) << 48)
-            }),
-            now / ROWS_AT_LEAST_MS,
-        );
-        let rows: Option<Vec<tr::ThreadSummary>> = (remote.rows_key != Some(key)).then(|| {
+        // Every thread's row, when something of them can have changed (or it's been a while, or
+        // phones have other transcripts open, which the unlisted rows go by).
+        let open = remote.watched.keys().map(hash).fold(0, u64::wrapping_add);
+        let key = (self.threads_gen, open, now / ROWS_AT_LEAST_MS);
+        let all = remote.rows_key != Some(key) || remote.rows_marks.len() != self.live.len();
+        let rows: Option<Vec<tr::ThreadSummary>> = all.then(|| {
             self.remote_threads()
                 .into_iter()
                 .map(|t| self.remote_summary(t, now))
                 .collect()
         });
+        if !all {
+            self.push_moved_rows(now);
+        }
+        let Some(remote) = self.remote.as_ref() else {
+            return;
+        };
         let unlisted = rows.as_ref().map(|rows| {
             (
                 self.remote_unlisted(rows, now),
@@ -3451,41 +3532,50 @@ impl Workspace {
         // fetched, a project added, Full access unlocked).
         // And the newest Trek this Mac knows of, which phones offer to update to, and how the
         // Mac looks (its theme and art), which phones that match it follow.
-        let choices = self.remote_choices();
-        let release = Some(phone_update::release(&self.updater));
-        let look = Some(self.remote_look(cx));
-        let power = self.power.and_then(crate::power::Power::told);
-        let choices_key = hash(&(&choices.0, &choices.1, choices.2, &release, &look, &power));
-        let snapshot = (remote.snapshot_key != Some(choices_key)).then(|| {
-            let threads: Vec<tr::ThreadSummary> = self
-                .remote_threads()
-                .into_iter()
-                .map(|t| self.remote_summary(t, now))
-                .collect();
-            let unlisted = self.remote_unlisted(&threads, now);
-            let (projects, agents, full_access) = choices;
-            tr::Snapshot {
-                threads,
-                projects,
-                agents,
-                full_access,
-                unlisted,
-                release,
-                look,
-                power,
-            }
-        });
+        let snapshot = choices
+            .then(|| {
+                let (projects, agents, full_access) = self.remote_choices();
+                let release = Some(phone_update::release(&self.updater));
+                let look = Some(self.remote_look(cx));
+                let power = self.power.and_then(crate::power::Power::told);
+                let key = hash(&(&projects, &agents, full_access, &release, &look, &power));
+                (remote.snapshot_key != Some(key)).then(|| {
+                    let threads: Vec<tr::ThreadSummary> = self
+                        .remote_threads()
+                        .into_iter()
+                        .map(|t| self.remote_summary(t, now))
+                        .collect();
+                    let unlisted = self.remote_unlisted(&threads, now);
+                    let snapshot = tr::Snapshot {
+                        threads,
+                        projects,
+                        agents,
+                        full_access,
+                        unlisted,
+                        release,
+                        look,
+                        power,
+                    };
+                    (key, snapshot)
+                })
+            })
+            .flatten();
         let Some(remote) = self.remote.as_mut() else {
             return;
         };
-        if let Some(snapshot) = snapshot {
-            remote.snapshot_key = Some(choices_key);
+        if let Some((key, snapshot)) = snapshot {
+            remote.snapshot_key = Some(key);
             #[cfg(any(test, feature = "test-support"))]
             tests::SNAPSHOTS_PUSHED.with(|n| n.set(n.get() + 1));
             remote.handle.push(tr::HostEvent::Snapshot(snapshot));
         }
         if let Some(rows) = rows {
             remote.rows_key = Some(key);
+            remote.rows_marks = self
+                .live
+                .iter()
+                .map(|(id, l)| (id.clone(), row_mark(l)))
+                .collect();
             let ids: HashSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
             let gone: Vec<String> = remote
                 .sent
@@ -3507,12 +3597,7 @@ impl Workspace {
                 remote.handle.push(tr::HostEvent::ThreadRemoved(id));
             }
             for row in rows {
-                if remote.sent.get(&row.id) != Some(&row) {
-                    remote.sent.insert(row.id.clone(), row.clone());
-                    #[cfg(any(test, feature = "test-support"))]
-                    tests::ROWS_PUSHED.with(|r| r.borrow_mut().push(row.clone()));
-                    remote.handle.push(tr::HostEvent::Thread(row));
-                }
+                remote.send_row(row);
             }
         }
         if let Some((unlisted, existing)) = unlisted {
@@ -4439,9 +4524,10 @@ fn announced(addresses: &Addresses, reach: trek_core::settings::Reach) -> bool {
 /// Push what changed, every tick, while the server runs.
 fn push_changes(ws: WeakEntity<Workspace>, cx: &mut Context<Workspace>) -> Task<()> {
     cx.spawn(async move |_, cx: &mut AsyncApp| {
-        loop {
+        for tick in 0u32.. {
             cx.background_executor().timer(TICK).await;
-            let pushed = ws.update(cx, |ws, cx| ws.push_remote_changes(cx));
+            let choices = tick % CHOICES_EVERY == 0;
+            let pushed = ws.update(cx, |ws, cx| ws.push_remote(choices, cx));
             if pushed.is_err() {
                 break;
             }
@@ -4492,6 +4578,8 @@ pub mod tests {
         pub static TURN_FILES: RefCell<HashMap<(String, usize), Vec<trek_remote::ChangedFile>>> = RefCell::default();
         /// Snapshots `push_remote_changes` has pushed to phones.
         pub static SNAPSHOTS_PUSHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// Threads whose rows were built for phones (`remote_summary`), in order.
+        pub static ROWS_BUILT: RefCell<Vec<String>> = RefCell::default();
         /// Rows `push_remote_changes` has pushed to phones, in order.
         pub static ROWS_PUSHED: RefCell<Vec<trek_remote::ThreadSummary>> = RefCell::default();
         /// What open transcripts `push_remote_changes` has pushed to phones, in order.

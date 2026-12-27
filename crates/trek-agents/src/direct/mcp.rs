@@ -144,7 +144,8 @@ impl Conn {
                 ..
             } => post(client, url, headers, session.as_deref(), true, message)
                 .await
-                .map(|_| ()),
+                .map(|_| ())
+                .map_err(String::from),
         }
     }
 

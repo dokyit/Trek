@@ -12,7 +12,10 @@
 //!   (`SLSWindowIsOrderedIn`), whatever Space it was on.
 //! - **Its picture**: `screencapture -l` and ScreenCaptureKit give nothing for a window on another
 //!   Space; `SLSHWCaptureWindowList` gives the window's own buffer as it was last drawn, as window
-//!   switchers use it (cua-driver, CUA-1351). It orders, activates and switches nothing.
+//!   switchers use it (cua-driver, CUA-1351). It orders, activates and switches nothing. Only for
+//!   that: a window's own copy leaves out the sheet that's open on it, and the system answers one
+//!   process of a program at a time (`replayd` drops the other's connection, whose call then hangs
+//!   for 30 s), while each of Trek's threads has a trek-mcp of its own.
 //!
 //! All of it reads only, and is best effort: a call that's missing or an app that doesn't answer
 //! leaves the window "not showing", which `computer` gives a few seconds and then lets go.
@@ -28,17 +31,17 @@ use std::sync::OnceLock;
 use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFType, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
+use core_foundation::data::CFData;
 use core_foundation::number::CFNumber;
 use core_foundation::string::{CFString, CFStringRef};
-use core_foundation::url::{CFURL, CFURLRef};
 use core_graphics::base::{kCGBitmapByteOrder32Big, kCGImageAlphaPremultipliedLast};
-use core_graphics::color_space::CGColorSpace;
-use core_graphics::context::CGContext;
+use core_graphics::color_space::{CGColorSpace, kCGColorSpaceSRGB};
+use core_graphics::context::{CGContext, CGInterpolationQuality};
 use core_graphics::geometry::{CGPoint, CGRect, CGSize};
 use core_graphics::image::CGImage;
 use foreign_types::ForeignType as _;
 
-use super::{Whereabouts, WindowInfo};
+use super::{Rect, Whereabouts, WindowInfo};
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -56,10 +59,15 @@ unsafe extern "C" {
     fn CGImageGetTypeID() -> core_foundation::base::CFTypeID;
 }
 
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFDataCreateMutable(allocator: *const c_void, capacity: isize) -> *mut c_void;
+}
+
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
-    fn CGImageDestinationCreateWithURL(
-        url: CFURLRef,
+    fn CGImageDestinationCreateWithData(
+        data: CFTypeRef,
         kind: CFStringRef,
         count: usize,
         options: *const c_void,
@@ -70,7 +78,7 @@ unsafe extern "C" {
         options: *const c_void,
     );
     fn CGImageDestinationFinalize(destination: CFTypeRef) -> bool;
-    fn CGImageSourceCreateWithURL(url: CFURLRef, options: *const c_void) -> CFTypeRef;
+    fn CGImageSourceCreateWithData(data: CFTypeRef, options: *const c_void) -> CFTypeRef;
     fn CGImageSourceCreateImageAtIndex(
         source: CFTypeRef,
         index: usize,
@@ -304,9 +312,59 @@ fn showing(calls: &Calls, cid: i32, wid: u32) -> Option<u64> {
     })
 }
 
-/// Window `id` as the window server last drew it, as a PNG at `path`, wherever it is. Fails when
+/// `image`, a capture of `w`, whole or cut to its `region` (in the window's points), scaled down to
+/// `max_side` at most: as a PNG, and its size in pixels.
+pub fn fitted(
+    image: CGImage,
+    w: &WindowInfo,
+    region: Option<Rect>,
+    max_side: u32,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    let mut image = image;
+    if let Some((x, y, rw, rh)) = region {
+        // Pixels per point in this capture (2 on a Retina display).
+        let scale = image.width() as f64 / w.w.max(1.0);
+        let cut = CGRect::new(
+            &CGPoint::new((x * scale).round(), (y * scale).round()),
+            &CGSize::new((rw * scale).round().max(1.0), (rh * scale).round().max(1.0)),
+        );
+        // What's asked for outside the window is left out; nothing of it inside is no picture.
+        image = image
+            .cropped(cut)
+            .ok_or("that part is outside the window")?;
+    }
+    let (full_w, full_h) = (image.width() as f64, image.height() as f64);
+    let scale = (max_side.max(1) as f64 / full_w.max(full_h)).min(1.0);
+    let (width, height) = (
+        (full_w * scale).round().max(1.0),
+        (full_h * scale).round().max(1.0),
+    );
+    // SAFETY: a color space's name, which the system keeps for good.
+    let srgb = CGColorSpace::create_with_name(unsafe { kCGColorSpaceSRGB })
+        .ok_or("this macOS has no sRGB")?;
+    let context = CGContext::create_bitmap_context(
+        None,
+        width as usize,
+        height as usize,
+        8,
+        width as usize * 4,
+        &srgb,
+        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big,
+    );
+    context.set_interpolation_quality(CGInterpolationQuality::CGInterpolationQualityHigh);
+    context.draw_image(
+        CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(width, height)),
+        &image,
+    );
+    let drawn = context
+        .create_image()
+        .ok_or("couldn't scale the window's picture")?;
+    Ok((png(&drawn)?, width as u32, height as u32))
+}
+
+/// Window `id` as the window server last drew it, at its full size, wherever it is. Fails when
 /// there's no picture, or one with nothing in it.
-pub fn capture(id: i64, path: &str) -> Result<(), String> {
+pub fn capture(id: i64) -> Result<CGImage, String> {
     let calls = calls().ok_or("this macOS has no SkyLight")?;
     let capture = calls
         .capture
@@ -341,29 +399,28 @@ pub fn capture(id: i64, path: &str) -> Result<(), String> {
     if !visible(&image) {
         return Err("the window's picture is empty".into());
     }
-    write_png(&image, path)
+    Ok(image)
 }
 
-/// Whether the PNG at `path` has any pixel that isn't fully transparent.
-pub fn has_content(path: &str) -> bool {
-    let Some(url) = CFURL::from_path(path, false) else {
-        return false;
-    };
+/// The picture in the file at `path`. An image is decoded only once it's drawn, so it's read from
+/// the file's bytes, which it keeps: the file can go meanwhile.
+pub fn read(path: &str) -> Option<CGImage> {
+    let bytes = CFData::from_buffer(&std::fs::read(path).ok()?);
     // SAFETY: a +1 image source and image (or null), each released by its wrapper.
     unsafe {
-        let source = CGImageSourceCreateWithURL(url.as_concrete_TypeRef(), std::ptr::null());
+        let source = CGImageSourceCreateWithData(bytes.as_CFTypeRef(), std::ptr::null());
         if source.is_null() {
-            return false;
+            return None;
         }
         let source = CFType::wrap_under_create_rule(source);
         let image = CGImageSourceCreateImageAtIndex(source.as_CFTypeRef(), 0, std::ptr::null());
-        !image.is_null() && visible(&CGImage::from_ptr(image.cast()))
+        (!image.is_null()).then(|| CGImage::from_ptr(image.cast()))
     }
 }
 
 /// Whether any pixel of `image` shows: the window server hands back a fully transparent picture
 /// for a window with nothing drawn.
-fn visible(image: &CGImage) -> bool {
+pub fn visible(image: &CGImage) -> bool {
     let (w, h) = (image.width(), image.height());
     if w == 0 || h == 0 {
         return false;
@@ -388,14 +445,20 @@ fn visible(image: &CGImage) -> bool {
         .any(|pixel| pixel[3] != 0)
 }
 
-fn write_png(image: &CGImage, path: &str) -> Result<(), String> {
-    let url = CFURL::from_path(path, false).ok_or("bad capture path")?;
-    let png = CFString::from_static_string("public.png");
-    // SAFETY: a +1 destination (or null), released by the wrapper, given one live image.
+/// `image` as a PNG.
+fn png(image: &CGImage) -> Result<Vec<u8>, String> {
+    let kind = CFString::from_static_string("public.png");
+    // SAFETY: a +1 mutable data and a +1 destination writing to it (or null), each released by
+    // its wrapper, given one live image. The bytes are copied out while the data is alive.
     unsafe {
-        let destination = CGImageDestinationCreateWithURL(
-            url.as_concrete_TypeRef(),
-            png.as_concrete_TypeRef(),
+        let data = CFDataCreateMutable(std::ptr::null(), 0);
+        if data.is_null() {
+            return Err("couldn't write the window's picture".into());
+        }
+        let data = CFData::wrap_under_create_rule(data.cast_const().cast());
+        let destination = CGImageDestinationCreateWithData(
+            data.as_CFTypeRef(),
+            kind.as_concrete_TypeRef(),
             1,
             std::ptr::null(),
         );
@@ -411,13 +474,70 @@ fn write_png(image: &CGImage, path: &str) -> Result<(), String> {
         if !CGImageDestinationFinalize(destination.as_CFTypeRef()) {
             return Err("couldn't write the window's picture".into());
         }
+        Ok(data.bytes().to_vec())
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_read_from_a_file_is_whole_once_the_file_has_gone() {
+        // 40x20 pixels, its right half red.
+        let mut context = CGContext::create_bitmap_context(
+            None,
+            40,
+            20,
+            8,
+            160,
+            &CGColorSpace::create_device_rgb(),
+            kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big,
+        );
+        for pixel in context
+            .data()
+            .chunks_exact_mut(160)
+            .flat_map(|row| row[80..].chunks_exact_mut(4))
+        {
+            pixel.copy_from_slice(&[255, 0, 0, 255]);
+        }
+        let file = crate::util::TempFile::new("png");
+        std::fs::write(&file.0, png(&context.create_image().unwrap()).unwrap()).unwrap();
+        let read = || read(file.path_str()).unwrap();
+        let (whole, right, left) = (read(), read(), read());
+        drop(file);
+        // The window is half as many points: two pixels each.
+        let w = WindowInfo {
+            owner: "Notes".into(),
+            title: String::new(),
+            pid: 1,
+            id: 1,
+            x: 0.0,
+            y: 0.0,
+            w: 20.0,
+            h: 10.0,
+        };
+        let shows = |image: CGImage, region, max_side| {
+            let (png, width, height) = fitted(image, &w, region, max_side).unwrap();
+            assert_eq!(crate::util::png_size(&png), Some((width, height)));
+            let file = crate::util::TempFile::new("png");
+            std::fs::write(&file.0, png).unwrap();
+            (
+                width,
+                height,
+                visible(&super::read(file.path_str()).unwrap()),
+            )
+        };
+        assert_eq!(shows(whole, None, 20), (20, 10, true));
+        assert_eq!(
+            shows(right, Some((10.0, 0.0, 10.0, 10.0)), 100),
+            (20, 20, true)
+        );
+        assert_eq!(
+            shows(left, Some((0.0, 0.0, 10.0, 10.0)), 100),
+            (20, 20, false)
+        );
+    }
 
     /// Read-only, on the real desktop: says where each app window the system lists off screen
     /// is, and that asking never checked this process in as an app. Run by hand
@@ -471,21 +591,15 @@ mod tests {
             }
             let place = off_screen(w.clone());
             // A window that's out of sight but kept (another Space, a hidden app's) is pictured
-            // from the window server's copy; the PNG is only measured, then removed.
+            // from the window server's copy; the PNG is only measured.
             if matches!(
                 place,
                 Whereabouts::OtherSpace { .. } | Whereabouts::Hidden(_)
             ) {
-                let png = crate::util::TempFile::new("png");
-                match capture(w.id, png.path_str()) {
-                    Ok(()) => {
-                        assert!(has_content(png.path_str()));
-                        println!(
-                            "{} {}: pictured, {:?}",
-                            w.id,
-                            w.owner,
-                            crate::util::png_size(&std::fs::read(&png.0).unwrap())
-                        );
+                match capture(w.id).and_then(|image| fitted(image, &w, None, u32::MAX)) {
+                    Ok((png, width, height)) => {
+                        assert_eq!(crate::util::png_size(&png), Some((width, height)));
+                        println!("{} {}: pictured, {width}x{height}", w.id, w.owner);
                     }
                     // A helper window with nothing drawn in it.
                     Err(e) => println!("{} {}: no picture ({e})", w.id, w.owner),

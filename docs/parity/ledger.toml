@@ -2771,6 +2771,7 @@ linux = "yes"
 live = ["privacy-demo", "wait 300", "count consent-card 1", "click consent-no", "route settings:privacy", "wait 300", "count privacy-consent 1"]
 how = { macos = "The OS version sent is sw_vers's (26.1). Sentry's crash reporter process shows as Trek Crash Reporter (its argv[0]).", windows = "The OS version sent is Windows' own, from the registry (11 (26100)). Sentry's crash reporter process shows as trek.exe, Windows having no argv[0] to name it by.", linux = "Sentry's crash reporter process shows as Trek Crash Reporter (its argv[0])." }
 code = ["crates/trek-app/src/privacy.rs", "crates/trek-telemetry/src/crashes.rs"]
+tests = ["crates/trek-telemetry/tests/native_crash.rs"]
 
 [[feature]]
 id = "keep-undo-review"

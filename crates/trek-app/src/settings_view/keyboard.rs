@@ -38,13 +38,13 @@ pub(super) struct KeysPage {
     offer: Option<Offer>,
 }
 
-/// Keys pressed for `name` that need an answer: refused (why), or another command's already.
+/// Keys pressed for `name` that need an answer: refused (`keys::refusal`), or another command's
+/// already.
 struct Offer {
     name: String,
     keys: String,
-    refused: Option<String>,
-    /// The commands that have the keys there now: their names and titles.
-    taken_from: Vec<(String, String)>,
+    /// The names of the commands that have the keys there now; none when they're refused.
+    taken_from: Vec<String>,
 }
 
 /// Appearance › Text size: each size's own field, the zoom's slider, and whether Custom is open
@@ -64,8 +64,7 @@ pub(super) struct Sizes {
 
 impl KeysPage {
     pub(super) fn new(window: &mut Window, cx: &mut Context<SettingsView>) -> (Self, Subscription) {
-        let filter =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings-shortcuts-search")));
+        let filter = cx.new(|cx| InputState::new(window, cx));
         let sub = cx.observe(&filter, |_, _, cx| cx.notify());
         (
             Self {
@@ -77,6 +76,11 @@ impl KeysPage {
             },
             sub,
         )
+    }
+
+    /// The page's search.
+    pub(super) fn filter(&self) -> &Entity<InputState> {
+        &self.filter
     }
 }
 
@@ -501,19 +505,18 @@ impl SettingsView {
         let Some(me) = all.iter().find(|c| c.name == name) else {
             return;
         };
-        if let Some(why) = keys::refusal(&keys, mac, me.plain_ok) {
+        if keys::refusal(&keys, mac, me.plain_ok).is_some() {
             self.keys.offer = Some(Offer {
                 name,
                 keys,
-                refused: Some(why.to_string()),
                 taken_from: vec![],
             });
             cx.notify();
             return;
         }
-        let taken: Vec<(String, String)> = keys::conflicts(&all, &name, &keys, mac)
+        let taken: Vec<String> = keys::conflicts(&all, &name, &keys, mac)
             .into_iter()
-            .map(|c| (c.name.clone(), c.title.clone()))
+            .map(|c| c.name.clone())
             .collect();
         if taken.is_empty() {
             self.set_keys(&name, Some(&keys), cx);
@@ -521,7 +524,6 @@ impl SettingsView {
             self.keys.offer = Some(Offer {
                 name,
                 keys,
-                refused: None,
                 taken_from: taken,
             });
         }
@@ -551,7 +553,7 @@ impl SettingsView {
         let Some(offer) = self.keys.offer.take() else {
             return;
         };
-        for (other, _) in &offer.taken_from {
+        for other in &offer.taken_from {
             self.set_keys(other, None, cx);
         }
         self.set_keys(&offer.name, Some(&offer.keys), cx);
@@ -574,6 +576,8 @@ impl SettingsView {
     }
 
     pub(super) fn shortcuts_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        #[cfg(any(test, feature = "test-support"))]
+        super::shown::text(self.keys.filter.read(cx).presentation().placeholder());
         let mac = keys::is_mac();
         let theme = cx.theme().clone();
         let page = self.key_page(cx);
@@ -778,12 +782,16 @@ impl SettingsView {
             return line.into_any_element();
         };
         let label = keys::label_for(&offer.keys, mac);
-        let note = match (&offer.refused, offer.taken_from.as_slice()) {
-            (Some(why), _) => t!("settings-shortcuts-refused", label = label, why = why),
-            (None, taken) => {
-                let titles = taken
-                    .iter()
-                    .map(|(_, title)| title.clone())
+        let refusal = keys::refusal(&offer.keys, mac, c.plain_ok);
+        let refused = refusal.is_some();
+        let note = match refusal {
+            Some(why) => t!("settings-shortcuts-refused", label = label, why = why),
+            None => {
+                let page = self.key_page(cx);
+                let titles = keys::commands(&page)
+                    .into_iter()
+                    .filter(|other| offer.taken_from.contains(&other.name))
+                    .map(|other| other.title.clone())
                     .reduce(|titles, title| {
                         t!(
                             "settings-shortcuts-taken-and",
@@ -795,7 +803,8 @@ impl SettingsView {
                 t!("settings-shortcuts-taken", label = label, title = titles)
             }
         };
-        let refused = offer.refused.is_some();
+        #[cfg(any(test, feature = "test-support"))]
+        super::shown::text(&note);
         v_flex()
             .child(line)
             .child(
