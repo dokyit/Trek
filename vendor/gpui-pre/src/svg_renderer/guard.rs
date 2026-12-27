@@ -21,8 +21,9 @@ const HUGE: usize = 16;
 /// library stops only at a million a line: 8 s. This many are more than fit side by side.
 const DASHES: f32 = 100_000.;
 /// How much larger than a square around the picture a group drawn apart may be. The library clips
-/// one to five times the picture's sides, which is twice that area for a group turned on its side.
-const LAYER: f32 = 50.;
+/// one to five times the picture's sides: 25 times its area, 50 for a group turned by 45 degrees,
+/// and somewhat more here so that none of those is refused.
+const LAYER: f32 = 60.;
 /// And at most, in pixels: that clip of the largest picture drawn (`MAX_SIZE`).
 const LARGEST_LAYER: f32 = 25. * 8192. * 8192.;
 
@@ -147,8 +148,12 @@ fn layers_fit(
             ];
             paints.into_iter().flatten().all(|paint| match paint {
                 usvg::Paint::Pattern(pattern) => {
+                    // Its tile is a picture of its own, clipped to nothing.
                     let transform = scale_of(transform.pre_concat(pattern.transform()));
-                    layers_fit(pattern.root(), transform, size, clip, most)
+                    let tile = pattern.rect();
+                    let size = (tile.width() * transform.sx, tile.height() * transform.sy);
+                    size.0 * size.1 <= most
+                        && layers_fit(pattern.root(), transform, size, clip, most)
                 }
                 _ => true,
             })
@@ -194,7 +199,9 @@ fn group_fits(
         let Some(area) = group.layer_bounding_box().transform(transform) else {
             return true;
         };
-        size = (area.width().min(clip.0), area.height().min(clip.1));
+        // In whole pixels, and with a margin, as the library has it.
+        let side = |length: f32, clip: f32| (length.ceil() + 4.).min(clip.ceil());
+        size = (side(area.width(), clip.0), side(area.height(), clip.1));
         if size.0 * size.1 > most {
             return false;
         }
@@ -205,7 +212,7 @@ fn group_fits(
         && masks.all(|mask| layers_fit(mask.root(), transform, size, clip, most))
         && in_filters.all(|part| match part.kind() {
             usvg::filter::Kind::Image(image) => {
-                layers_fit(image.root(), scale_of(transform), size, clip, most)
+                layers_fit(image.root(), scale_of(transform), size, size, most)
             }
             _ => true,
         })
@@ -438,18 +445,19 @@ mod tests {
     /// The library's clip for a group drawn apart grows with how flat the group is.
     #[test]
     fn a_nearly_flat_group_isnt_drawn_on_a_picture_far_larger_than_its_own() {
-        let svg = |region: &str, groups: &[&str]| {
+        let sized = |height: u32, region: &str, groups: &[&str]| {
             let open: String = groups
                 .iter()
                 .map(|turn| format!("<g transform='{turn}' filter='url(#f)'>"))
                 .collect();
             format!(
-                "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'>
+                "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='{height}'>
                 <filter id='f' {region}><feFlood/></filter>
                 {open}<rect width='20' height='20'/>{}</svg>",
                 "</g>".repeat(groups.len())
             )
         };
+        let svg = |region: &str, groups: &[&str]| sized(50, region, groups);
         let endless = "filterUnits='userSpaceOnUse' x='-1e6' y='-1e6' width='2e6' height='2e6'";
         for turn in [
             "rotate(45)",
@@ -460,6 +468,10 @@ mod tests {
         ] {
             assert!(drawn(&svg("", &[turn])).is_ok(), "{turn}");
             assert!(drawn(&svg(endless, &[turn])).is_ok(), "{turn}, clipped");
+            assert!(
+                drawn(&sized(100, endless, &[turn])).is_ok(),
+                "{turn}, square"
+            );
             assert!(drawn(&svg("", &[turn; 6])).is_ok(), "{turn}, six deep");
         }
         // Flat, but no larger for it.
@@ -467,6 +479,8 @@ mod tests {
         for turns in [&["skewX(89.9)"][..], &["skewX(60)"; 6], &["rotate(45)"; 12]] {
             assert!(drawn(&svg(endless, turns)).is_err(), "{turns:?}");
         }
+        let thin = "filterUnits='userSpaceOnUse' x='-1e9' y='0' width='2e9' height='1e-7'";
+        assert!(drawn(&svg(thin, &["skewX(89.9999)"])).is_err(), "thin");
         // Wherever it's drawn from.
         let flat = "<g transform='skewX(89.9)' filter='url(#f)'><rect width='9' height='9'/></g>";
         let filter = format!("<filter id='f' {endless}><feFlood/></filter>");
@@ -476,6 +490,9 @@ mod tests {
                 "<pattern id='p' width='1' height='1'>{flat}</pattern>
                 <rect width='9' height='9' fill='url(#p)'/>"
             ),
+            "<pattern id='p' width='4e4' height='4e4' patternUnits='userSpaceOnUse'>
+                <rect width='4e4' height='4e4'/></pattern><rect width='9' height='9' fill='url(#p)'/>"
+                .to_string(),
         ] {
             let svg = format!(
                 "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'>{filter}{from}</svg>"
