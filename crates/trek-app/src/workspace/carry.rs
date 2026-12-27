@@ -87,8 +87,9 @@ pub(crate) struct Away {
     /// The person asked for it back, and it isn't here yet.
     #[serde(default)]
     pub returning: bool,
-    /// Why it didn't come back when it was last asked for.
-    #[serde(default)]
+    /// Why it didn't come back when it was last asked for. Saved in English, as earlier Treks
+    /// read it.
+    #[serde(default, serialize_with = "in_english")]
     pub lost: Option<Said>,
     /// That computer is still to hear that it isn't fetched now, and goes on there.
     #[serde(default)]
@@ -106,6 +107,10 @@ pub(crate) struct Away {
     #[serde(default)]
     pub others: Vec<Untold>,
     pub at: i64,
+}
+
+fn in_english<S: serde::Serializer>(lost: &Option<Said>, to: S) -> Result<S::Ok, S::Error> {
+    lost.as_deref().serialize(to)
 }
 
 /// A computer that's still to hear that a move's thread is back here, or went on without it.
@@ -2492,6 +2497,39 @@ mod tests {
             serde_json::from_str::<Carried>(later).unwrap(),
             Carried::Unknown
         );
+    }
+
+    #[test]
+    fn why_it_did_not_come_back_is_saved_as_plain_text() {
+        let away = Carried::Away(Away {
+            move_id: "m".into(),
+            host: "h".into(),
+            name: "Studio".into(),
+            there: None,
+            sent: Work {
+                head: "a".into(),
+                files: "b".into(),
+                branch: None,
+            },
+            staged: None,
+            dir: "/repo".into(),
+            returning: false,
+            lost: Some(said!("carry-silent")),
+            stay: false,
+            earlier: String::new(),
+            went: vec![],
+            before: None,
+            others: vec![],
+            at: 1,
+        });
+        let saved = serde_json::to_value(&away).unwrap();
+        // What an earlier Trek reads there: a string, never the message it's made of.
+        let why = saved["lost"].as_str().unwrap().to_string();
+        assert!(!why.is_empty());
+        let Carried::Away(back) = serde_json::from_value(saved).unwrap() else {
+            panic!("the record reads back");
+        };
+        assert_eq!(back.lost.unwrap(), why);
     }
 
     #[test]
