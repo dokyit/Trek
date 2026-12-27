@@ -797,6 +797,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # A Swift test that reads a file the plan doesn't know of fails here, on the change that adds it
+      # (the script tests don't run for a change to ios/TrekTests).
+      - name: The plan knows what the tests read
+        run: python3 script/tests/ci-plan.py Plan.test_every_file_the_iphone_tests_read_is_accounted_for
+
       # Starts while the app builds, so the tests don't wait for it.
       - name: Xcode and the simulator
         run: |
@@ -823,11 +828,7 @@ jobs:
       - name: Build the app and its tests
         run: ios/scripts/ci-test.sh build "$UDID" "$DERIVED_DATA"
 
-      - name: Test
-        run: |
-          xcrun simctl bootstatus "$UDID"
-          ios/scripts/ci-test.sh test "$UDID" "$DERIVED_DATA"
-
+      # Before the tests: what a passing build made is worth keeping when one of them fails.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: needs.plan.outputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
         with:
@@ -835,6 +836,11 @@ jobs:
             target/ios/SourcePackages
             target/ios/CompilationCache.noindex
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Test
+        run: |
+          xcrun simctl bootstatus "$UDID"
+          ios/scripts/ci-test.sh test "$UDID" "$DERIVED_DATA"
 
   # The one check that sums up the run: it fails when any job failed or was cancelled, and passes
   # when every job passed or was skipped for this change. Branch protection (and an agent about to

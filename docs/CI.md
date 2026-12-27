@@ -32,7 +32,7 @@ The first job, **Plan** (`script/ci-plan.py`, tests in `script/tests/ci-plan.py`
 - **The Android app** (`android/`) is built by its own job when a file in `android/` or `ci.yml`
   changes, and on a push, a dispatch or `ci:full`; no crate reads it, so it builds no Rust.
 - **The iPhone app** (`ios/`) is built and tested by its own job, on a Mac, when one of these changes: a
-  file in `ios/` that's built or read (not its pages or store pictures), the protocol it speaks with the
+  file in `ios/` that's built or read (not its pages, store pictures or `TrekDriver`), the protocol it speaks with the
   computer (trek-remote's `protocol.rs`, `protocol/` and `pairing.rs`), a file its tests read elsewhere
   (trek-core's `fixtures/` and `themes/`, a few sources: `IOS_PREFIX` and `IOS_EXACT`; a plan test fails
   when a Swift test reads one that isn't there) or `ci.yml`. And on a push, a dispatch or `ci:full`; never

@@ -206,7 +206,8 @@ class Plan(unittest.TestCase):
     def test_other_changes_leave_the_iphone_app_alone(self):
         for files in (['crates/trek-app/src/lib.rs'], ['crates/trek-core/src/lib.rs', 'docs/notes.md'],
                       ['crates/trek-remote/src/web.rs'], ['android/app/build.gradle.kts'], ['Cargo.lock'],
-                      ['.github/workflows/live.yml'], ['ios/README.md', 'ios/docs/APP_STORE.md', 'ios/screenshots/a.png']):
+                      ['.github/workflows/live.yml'], ['ios/README.md', 'ios/docs/APP_STORE.md', 'ios/screenshots/a.png',
+                       'ios/TrekDriver/Driver/Elements.swift']):
             self.assertEqual(self.plan(files)['ios'], 'false', files)
 
     def test_a_push_or_the_label_tests_the_iphone_app(self):

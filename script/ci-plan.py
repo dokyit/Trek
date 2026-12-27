@@ -115,7 +115,8 @@ ANDROID_EXACT = {'.github/workflows/ci.yml'}
 # What the iPhone app's job (its build and tests on a simulator) builds on: the app, the protocol it
 # speaks with the computer, the files its tests read elsewhere in the repository (a test in
 # script/tests/ci-plan.py fails when one isn't here) and the workflow that runs it. What's in ios/
-# but is neither built nor read (pages, store pictures) starts no Mac.
+# but is neither built nor read by that job (pages, store pictures, the driver's own project) starts
+# no Mac. Nor does Cargo.toml, whose version the app takes: ios/scripts/tests/app-version.sh covers it.
 IOS_PREFIX = ('ios/', 'crates/trek-remote/src/protocol/',
               # The shared cases of broken blocks, and the Mac's themes.
               'crates/trek-core/fixtures/', 'crates/trek-core/themes/')
@@ -124,7 +125,7 @@ IOS_EXACT = {'.github/workflows/ci.yml', 'crates/trek-remote/src/protocol.rs', '
              # The model catalogue, the backgrounds and the iCloud wording, held to the Mac's own source.
              'crates/trek-core/src/catalog.rs', 'crates/trek-app/src/backgrounds.rs', 'crates/trek-app/src/icloud.rs',
              'script/site/test/viz-slips.mjs'}
-IOS_UNBUILT_PREFIX = ('ios/docs/', 'ios/screenshots/')
+IOS_UNBUILT_PREFIX = ('ios/docs/', 'ios/screenshots/', 'ios/TrekDriver/')
 IOS_UNBUILT_SUFFIX = ('.md',)
 # A file under these is never matched by its bare name: android/ holds licence files and fonts whose
 # names a crate's test also writes ("OFL-KaTeX.txt" in trek-assets), which made a change to

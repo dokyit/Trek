@@ -40,7 +40,7 @@ case $what in
       echo "No test results: the run ended before its tests did (exit $status)."
       exit 1
     }
-    python3 - "$dd/ci-test.json" <<'EOF' || status=1
+    python3 - "$dd/ci-test.json" "$status" <<'EOF' || status=1
 import json, os, sys
 
 with open(sys.argv[1], encoding='utf-8') as f:
@@ -54,7 +54,10 @@ for t in s['testFailures']:
     if os.environ.get('GITHUB_ACTIONS'):
         text = why.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
         print(f'::error title=iPhone test failed::{name}: {text}')
-sys.exit(1 if s['failedTests'] else 0)
+if s['failedTests']:
+    sys.exit(1)
+if sys.argv[2] != '0':
+    sys.exit(f'No test failed, but xcodebuild did (exit {sys.argv[2]}): its reason is above the summary.')
 EOF
     exit "$status"
     ;;
