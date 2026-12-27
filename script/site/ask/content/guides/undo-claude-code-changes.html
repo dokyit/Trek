@@ -5,12 +5,12 @@
 <p>Trek ADE is a free desktop app, made by us, that runs Claude Code, Codex and other agents. In a Git project it takes a snapshot before each message you send. It covers every file Git tracks and every new file Git doesn’t ignore, whether the agent used an editing tool or a command.</p>
 <!--howto-->
 <p>What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or restore files while any agent is working in the same folder. It keeps snapshots for about the last 100 turns of a thread. Only files those turns changed go back. If you edited one of them afterwards, that edit goes too, and you can click <strong>Undo</strong> in the note that follows to take the restore back.</p>
-<h3 id="one-file-in-trek">One file, or everything since your last commit</h3>
+<h3 id="one-file-in-trek">One file, or every change you haven’t staged</h3>
 <ol>
 <li>Click <strong>Editor</strong> at the top of the window, then the branch icon on the left, <strong>Source Control</strong>.</li>
-<li>Point at the file under <strong>Changes</strong> and click <strong>Discard Changes</strong>. It goes back to how Git has it. For all of them, click <strong>Discard All Changes</strong> on the heading.<!--pic:g-discard|Discard Changes, on a file in Source Control.--></li>
+<li>Point at the file under <strong>Changes</strong> and click <strong>Discard Changes</strong>. It goes back to your last commit, or to what you staged if you have staged some of it. For all of them, click <strong>Discard All Changes</strong> on the heading.<!--pic:g-discard|Discard Changes, on a file in Source Control.--></li>
 </ol>
-<p>Trek asks before it discards anything, and it can’t bring the changes back afterwards. A file that is new to Git goes to the Trash. To save a point to go back to before a task, write a message in the same place and click <strong>Commit all</strong>.</p>
+<p>Trek asks before it discards anything, and it can’t bring the changes back afterwards. A file that is new to Git goes to the Trash. To save a point to go back to before a task, write a message in the same place and click <strong>Commit all</strong>. If you have staged files, the button says <strong>Commit</strong> and takes only those.</p>
 
 <h2 id="in-a-terminal">In a terminal</h2>
 <h3 id="claude-code">Undo in Claude Code</h3>

@@ -623,13 +623,13 @@ brew install --cask dokyit/trek/trek
 
 ## Connect an agent
 
-Open Trek and choose Get started. If you already use an agent in your terminal, look for it in the model picker below the message box. Otherwise open Settings › Agents & Subscriptions, click Install on the agent’s row and then Sign in.
+Open Trek and choose Get started. If you already use an agent in your terminal, look for it in the model picker in the message box. Otherwise open Settings › Agents & Subscriptions, click Install on the agent’s row and then Sign in.
 
 [Set up Claude Code](https://trekdesktop.com/docs/agents/#claude-code) or [sign in to Codex](https://trekdesktop.com/docs/agents/#codex). You don’t need a Trek account.
 
 ## Ask about a project
 
-- Open the project menu below the message box. Choose Open folder… or Clone from GitHub….
+- Open the project menu next to the message box. Choose Open folder… or Clone from GitHub…
 
 - Check the agent and model. Choose Supervised to be asked before edits and commands.
 
@@ -731,7 +731,7 @@ When two agents change the same project, start each in a new worktree so it has 
 
 With Local, the agent edits your open folder. Two local threads can change the same files. A Git worktree gives a thread its own folder and branch, so you can run a second approach without overwriting the first.
 
-- Start a new thread in a Git project. Before sending, look at the chip below the message box. If it says Local, click it and choose New worktree. If it already says New worktree, leave it.
+- Start a new thread in a Git project. Before sending, look at the chip next to the message box. If it says Local, click it and choose New worktree. If it already says New worktree, leave it.
 
 - Describe the task and send it.
 
@@ -809,7 +809,7 @@ Open the same settings on your laptop. Under Machines, choose Add a machine…, 
 
 ## Send a task to that computer
 
-- Open a new thread in your project. Use the computer selector below the message box to choose the paired machine.
+- Open a new thread in your project. Use the computer selector next to the message box to choose the paired machine.
 
 - If the project is missing there, choose Add to another machine… to clone it. A clone won’t include edits you haven’t committed and pushed.
 
@@ -853,11 +853,11 @@ Updated: 2026-12-26
 
 # Settings and permissions
 
-A thread’s permission level decides what its agent may do without asking. Check it below the message box before you send a task.
+A thread’s permission level decides what its agent may do without asking. Check it in the message box before you send a task.
 
 ## Choose a permission level
 
-Use the permission picker below the message box. The available choices depend on the agent. For unfamiliar projects, start with Supervised.
+Use the permission picker in the message box. The available choices depend on the agent. For unfamiliar projects, start with Supervised.
 
 - Supervised asks before edits and commands.
 
@@ -929,11 +929,11 @@ Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), with buttons, o
 
 Trek ADE is a free desktop app, made by us. It runs Claude Code, Codex and other agents with your own sign-ins, and each session is a thread in one window.
 
-- Point at your project in the sidebar and click +, New thread here. For a project that isn’t there yet, press ⌘N, or Ctrl+N on Windows and Linux, open the project menu below the message box and choose Open folder…
+- Point at your project in the sidebar and click New thread here, the button at the right of its name. For a project that isn’t there yet, press ⌘N, or Ctrl+N on Windows and Linux, open the project menu next to the message box and choose Open folder…
 
-Click Local below the message box and choose New worktree: a branch of its own.
+Click Local next to the message box and choose New worktree: a branch of its own.
 
-Where a new thread runs, below the message box.
+Where a new thread runs.
 
 - Click the model in the message box, pick one of Claude Code’s, then write the task and send it.
 
@@ -1052,13 +1052,13 @@ Trek runs the `claude` and `codex` you installed, signed in as they already are.
 
 - Open Settings › Agents & Subscriptions. If you already use both, they are listed there with the logins they have. If one is missing, click Install on its row, then Sign in.
 
-- Point at your project in the sidebar and click +, New thread here. Click the model in the message box and pick one of Claude Code’s.
+- Point at your project in the sidebar and click New thread here, the button at the right of its name. Click the model in the message box and pick one of Claude Code’s.
 
-Click Local below the message box and choose New worktree: a branch of its own. Then write the task and send it. Your `.env` is copied in.
+Click Local next to the message box and choose New worktree: a branch of its own. Then write the task and send it. Your `.env` is copied in.
 
-Where a new thread runs, below the message box.
+Where a new thread runs.
 
-Click + on the project again, pick a Codex model and a worktree of its own, and send the second task. Then right-click the Claude Code thread in the sidebar and choose Open beside.
+Click New thread here again, pick a Codex model and a worktree of its own, and send the second task. Then right-click the Claude Code thread in the sidebar and choose Open beside.
 
 Claude Code and Codex in two panes of one Trek window. A third thread waits in the Inbox.
 
@@ -1066,7 +1066,7 @@ Claude Code and Codex in two panes of one Trek window. A third thread waits in t
 
 Once both are there, they can also work together.
 
-- For a second opinion, click Consult in the message box and choose the other agent. It gives advice before the thread’s own agent acts, and only reads. The answer comes back into the same thread.
+- For a second opinion, click Consult in the message box and choose the other agent. It gives advice before the thread’s own agent acts, and only reads. The answer comes back into the same thread. If you don’t see Consult, make the pane wider.
 
 - To move a conversation from one agent to the other, pick a model of the other agent. Your next message moves the thread and carries a recap: the conversation, the open to-do list, the changes made so far and where the work stands. You can read it before it goes.
 
@@ -1194,7 +1194,7 @@ Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), in one thread, 
 
 Trek ADE is a free desktop app, made by us, that runs both agents with your own sign-ins.
 
-- In the Claude Code thread, click Consult in the message box and choose a Codex model.
+- In the Claude Code thread, click Consult in the message box and choose a Codex model. In a narrow pane it can be hidden, so make the pane wider if you don’t see it.
 
 Keep Advise and choose Just report, so nothing changes yet.
 
@@ -1338,15 +1338,15 @@ Trek lists what it will do with each file before you agree.
 
 What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or restore files while any agent is working in the same folder. It keeps snapshots for about the last 100 turns of a thread. Only files those turns changed go back. If you edited one of them afterwards, that edit goes too, and you can click Undo in the note that follows to take the restore back.
 
-### One file, or everything since your last commit
+### One file, or every change you haven’t staged
 
 - Click Editor at the top of the window, then the branch icon on the left, Source Control.
 
-Point at the file under Changes and click Discard Changes. It goes back to how Git has it. For all of them, click Discard All Changes on the heading.
+Point at the file under Changes and click Discard Changes. It goes back to your last commit, or to what you staged if you have staged some of it. For all of them, click Discard All Changes on the heading.
 
 Discard Changes, on a file in Source Control.
 
-Trek asks before it discards anything, and it can’t bring the changes back afterwards. A file that is new to Git goes to the Trash. To save a point to go back to before a task, write a message in the same place and click Commit all.
+Trek asks before it discards anything, and it can’t bring the changes back afterwards. A file that is new to Git goes to the Trash. To save a point to go back to before a task, write a message in the same place and click Commit all. If you have staged files, the button says Commit and takes only those.
 
 ## In a terminal
 
@@ -1546,7 +1546,7 @@ If one account belongs to your employer, use it only for the work it is meant fo
 
 ### Do I have to log out to switch accounts?
 
-No. In Trek you pick the account below the message box. In a terminal, with a folder for each account, you choose one by the command you start. Both stay signed in.
+No. In Trek click the model in the message box and open Account. In a terminal, with a folder for each account, you choose one by the command you start. Both stay signed in.
 
 ### Is it allowed to use two Claude Code accounts?
 
@@ -1587,13 +1587,13 @@ Two ways to do it: [in Trek](https://trekdesktop.com#with-trek), with buttons, o
 
 Trek runs each agent in a thread of its own, so Claude Code can fix one bug in one worktree while Codex fixes another in a second. It works the same on macOS, Windows and Linux, where Trek is a preview.
 
-- Point at your project in the sidebar and click +, New thread here.
+- Point at your project in the sidebar and click New thread here, the button at the right of its name.
 
-Click Local below the message box and choose New worktree: a branch of its own. Pick the agent’s model, write the task and send it.
+Click Local next to the message box and choose New worktree: a branch of its own. Pick the agent’s model, write the task and send it.
 
-Where a new thread runs, below the message box.
+Where a new thread runs.
 
-- Click + again for a second thread, with the other agent’s model and a worktree of its own. To see both at once, right-click the first in the sidebar and choose Open beside.
+- Click New thread here again for a second thread, with the other agent’s model and a worktree of its own. To see both at once, right-click the first in the sidebar and choose Open beside.
 
 Open the tools panel at the top right and choose Git. It shows the thread’s branch against its base, file by file. Write a message and click Commit all to save what isn’t committed yet.
 
@@ -1607,11 +1607,11 @@ The Git tool for a thread in its own worktree.
 
 In a terminal | In Trek
 
-`git worktree add` | Local › New worktree below the message box. For every new thread in a project, right-click the project, choose Project settings and set Runs in to New worktree.
+`git worktree add` | Local › New worktree next to the message box. For every new thread in a project, right-click the project, choose Project settings and set Runs in to New worktree.
 
 `cp .env` | Done for you. Project settings › Copy into new worktrees has the list. A folder works, globs don’t.
 
-`npm ci`, or a dev server on another port | Project settings › Actions. Give the command a name and click Add. Then run it from the Run menu in the title bar, in the worktree of the thread you’re in. Trek doesn’t install or assign ports by itself.
+`npm ci`, or a dev server on another port | Project settings › Actions. Give the command a name and click Add. Then pick it from the Run row of Overview, at the right of the title bar. It runs in the worktree of the thread you’re in. Trek doesn’t install or assign ports by itself.
 
 `git worktree list` | The threads in the sidebar. Each keeps its own worktree.
 
@@ -3045,11 +3045,11 @@ Trek is a free, open-source desktop app. It runs the `claude` and `codex` on you
 
 - Open Settings › Agents & Subscriptions. Agents you already use are listed with the logins they have. For one that’s missing, click Install on its row, then Sign in.
 
-- Press Ctrl+N. Open the project menu below the message box and choose Open folder… Then click the model and pick one of Claude Code’s.
+- Press Ctrl+N. Open the project menu next to the message box and choose Open folder… Then click the model and pick one of Claude Code’s.
 
-If both agents will edit files, click Local below the message box and choose New worktree: a branch of its own before you send.
+If both agents will edit files, click Local next to the message box and choose New worktree: a branch of its own before you send.
 
-Where a new thread runs, below the message box. This is a Mac.
+Where a new thread runs. This is a Mac.
 
 Press Ctrl+N again, pick a Codex model and do the same there. Then right-click the Claude Code thread in the sidebar and choose Open beside.
 
@@ -3231,7 +3231,7 @@ Trek is a free desktop app, made by us, that runs Claude Code, Codex, OpenCode a
 
 - Open Settings › Agents & Subscriptions. If you already use Claude Code, it’s there with your login. If not, click Install on its row, then Sign in.
 
-- Press Ctrl+N. Open the project menu below the message box, choose Open folder… and write what you want done.
+- Press Ctrl+N. Open the project menu next to the message box, choose Open folder… and write what you want done.
 
 Or install Trek from PowerShell.
 
@@ -3422,7 +3422,7 @@ Trek, which we make, runs Claude Code beside Codex, OpenCode and other agents, w
 
 - Open Settings › Agents & Subscriptions. If you already use Claude Code, it’s there with your login. If not, click Install on its row, then Sign in.
 
-- Press Ctrl+N. Open the project menu below the message box, choose Open folder… and write what you want done.
+- Press Ctrl+N. Open the project menu next to the message box, choose Open folder… and write what you want done.
 
 Or install Trek with one command. It gets the AppImage. Add `-s -- --deb` after `sh` for the .deb.
 
@@ -4133,7 +4133,7 @@ A fresh checkout has no ignored files, so Trek copies `.env` and `.env.local` in
 
 Change the list in Project Settings, under New threads, Copy into new worktrees. Separate entries with commas. A folder name works and is copied whole. Globs don’t.
 
-That is all Trek does when it makes a worktree. It doesn’t install dependencies and doesn’t assign ports. [How to run a setup script in each worktree](https://trekdesktop.com/worktrees/#env-and-setup) has the steps. Orca, Emdash Classic and Conductor run a setup script for each new worktree, as [the ranking](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) shows. In Trek, a project’s Actions, in the title bar’s Run menu, run in the worktree of the thread you’re in, so an install step or a dev server on another port can be an Action. [The worktree guide](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/) covers ports and the other things that break.
+That is all Trek does when it makes a worktree. It doesn’t install dependencies and doesn’t assign ports. [How to run a setup script in each worktree](https://trekdesktop.com/worktrees/#env-and-setup) has the steps. Orca, Emdash Classic and Conductor run a setup script for each new worktree, as [the ranking](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) shows. In Trek, a project’s Actions, in the Run row of the title bar’s Overview, run in the worktree of the thread you’re in, so an install step or a dev server on another port can be an Action. [The worktree guide](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/) covers ports and the other things that break.
 
 ## Review, commit and merge
 
