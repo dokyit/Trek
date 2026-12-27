@@ -19,6 +19,8 @@ args=(
   # Signed to run locally: the keychain test needs the app's entitlements.
   CODE_SIGN_IDENTITY=-
   COMPILER_INDEX_STORE_ENABLE=NO
+  # No debug info, as in CI's Rust builds: a failing test names its file and line without it.
+  GCC_GENERATE_DEBUGGING_SYMBOLS=NO DEBUG_INFORMATION_FORMAT=
   # The app has no shaders of its own, and MLX (whose shaders these are) can't run a model in a
   # simulator: left out, so the build needs no Metal toolchain.
   'EXCLUDED_SOURCE_FILE_NAMES=*.metal'
