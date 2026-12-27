@@ -317,6 +317,8 @@ struct Watch {
     /// when such a hold was last seen.
     switching: bool,
     switched: Option<std::time::Instant>,
+    /// When it was last looked at.
+    looked: std::time::Instant,
     /// Why the watch ended before its time.
     end: Option<End>,
 }
@@ -1700,9 +1702,11 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
             u.watch.pid == watch.pid && u.watch.front.id == watch.front.id && u.watch.end.is_none()
         };
         if let Some(kept) = self.unsettled.iter_mut().find(same) {
-            kept.least = kept
-                .least
-                .max((now + least).saturating_duration_since(kept.started));
+            // Timed afresh, so that one input after another doesn't add up to `WATCH_MAX`.
+            kept.least = (kept.started + kept.least)
+                .saturating_duration_since(now)
+                .max(least);
+            kept.started = now;
             return;
         }
         self.unsettled.push(Unsettled {
@@ -1719,17 +1723,22 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
     /// meanwhile. Whether it said anything.
     fn quieten(&mut self, since: std::time::Instant, latest: std::time::Instant) -> bool {
         loop {
+            self.keep_watching(&mut || true);
             let now = std::time::Instant::now();
-            let heard = self
-                .desktop
-                .heard()
-                .filter(|ago| now.checked_sub(*ago).is_some_and(|at| at >= since));
+            let heard = self.spoke(since);
             if heard.is_some_and(|ago| ago >= HUSH) || now >= latest {
                 return heard.is_some();
             }
-            self.keep_watching(&mut || true);
             sleep((now + LOOK).saturating_duration_since(std::time::Instant::now()));
         }
+    }
+
+    /// How long ago the app listened to last said something changed, where that was after `since`.
+    fn spoke(&self, since: std::time::Instant) -> Option<Duration> {
+        let now = std::time::Instant::now();
+        self.desktop
+            .heard()
+            .filter(|ago| now.checked_sub(*ago).is_some_and(|at| at >= since))
     }
 
     /// When a window of the app the agent works in has come in front of another app's window
@@ -1804,6 +1813,7 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
             name: name.to_string(),
             opening,
             started: now,
+            looked: now,
             behind: self.desktop.windows().unwrap_or_default(),
             since: None,
             by_window: false,
@@ -1832,6 +1842,8 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
             return order;
         };
         let now = std::time::Instant::now();
+        let gap = now.saturating_duration_since(watch.looked);
+        watch.looked = now;
         // The app switcher's keys, read at every look: it brings an app forward only when
         // Command is let go, which may be between two looks.
         match self.desktop.switch_keys() {
@@ -1874,7 +1886,7 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
         }
         // The user's own switch is never undone: asked at every look that finds the app in
         // front, since they may switch to it while a put-back of its own grab is under way.
-        if let Some(by) = self.users_doing(watch) {
+        if let Some(by) = self.users_doing(watch, gap) {
             watch.end = Some(End::Users(by));
             return order;
         }
@@ -1946,8 +1958,14 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
     /// app that takes the front while they click or type there is put back all the same. A
     /// click that falls when the agent's own last click did may be that click, as the system
     /// counts it (`user_idle`), and isn't taken for theirs.
-    fn users_doing(&self, watch: &Watch) -> Option<By> {
-        if watch.switched.is_some_and(|at| at.elapsed() < SWITCHED) {
+    ///
+    /// "A moment ago" counts back from the look before this one, `gap` ago: a slow app can hold
+    /// up the looks while it's read.
+    fn users_doing(&self, watch: &Watch, gap: Duration) -> Option<By> {
+        if watch
+            .switched
+            .is_some_and(|at| at.elapsed() < SWITCHED + gap)
+        {
             return Some(By::Keys);
         }
         let (ago, (x, y)) = self.desktop.last_click()?;
@@ -1955,7 +1973,7 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
             let since = at.elapsed();
             ago + Duration::from_millis(50) >= since && ago <= since + Duration::from_millis(500)
         });
-        if ours || ago >= CLICKED || ago >= watch.started.elapsed() {
+        if ours || ago >= CLICKED + gap || ago >= watch.started.elapsed() {
             return None;
         }
         if window_at(&watch.behind, x, y).is_some_and(|w| watch.is_apps(w)) {
@@ -2472,6 +2490,33 @@ impl Computer {
                 _ => self.pause(RELOOK),
             }
             now = self.look_at();
+        } else if let (
+            Some(Acted {
+                at,
+                listening: true,
+                ..
+            }),
+            Ok((id, _, body)),
+        ) = (acted, &now)
+        {
+            // The first of several changes, perhaps: the app was at it again while it was read, or
+            // only the focus or the selection has moved, which comes before what a press does.
+            let latest = at + AFTER_INPUT;
+            let only_marked = before
+                .as_ref()
+                .is_some_and(|(was, lines)| was == id && unmarked(lines) == unmarked(body));
+            let more = if only_marked {
+                timing::part("wait", || self.quieten(looked, latest));
+                true
+            } else {
+                self.spoke(looked).is_some()
+                    && timing::part("wait", || {
+                        self.quieten(looked, latest.max(std::time::Instant::now() + HUSH))
+                    })
+            };
+            if more && let Ok(again) = self.look_at() {
+                now = Ok(again);
+            }
         }
         let (id, header, body) = match now {
             Ok(now) => now,
@@ -2577,6 +2622,15 @@ fn body_lines(outlined: &str) -> Vec<String> {
         .skip(1)
         .filter(|l| !l.trim().is_empty())
         .map(str::to_string)
+        .collect()
+}
+
+/// `lines` without what says which element has the focus or is selected.
+fn unmarked(lines: &[String]) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|l| !l.starts_with("Focused: "))
+        .map(|l| l.replace(" [focused]", "").replace(" [selected]", ""))
         .collect()
 }
 
@@ -2783,16 +2837,22 @@ impl Computer {
             self.refs.clear();
             self.listed = Some(scope.w.id);
         }
-        timing::part("read", || {
-            self.desktop.elements(
-                &scope.w,
-                &Reading {
-                    menu_bar,
-                    find: find.map(str::to_string),
-                    ..Reading::default()
-                },
-            )
-        })
+        let reading = Reading {
+            menu_bar,
+            find: find.map(str::to_string),
+            ..Reading::default()
+        };
+        // What came forward while a slow app is read still goes back at once.
+        let mut watching = std::mem::take(&mut self.unsettled);
+        let read = timing::part("read", || {
+            self.desktop.elements_with(&scope.w, &reading, &mut || {
+                for one in &mut watching {
+                    self.look(Some(&mut one.watch));
+                }
+            })
+        });
+        self.unsettled = watching;
+        read
     }
 
     /// How `scope`'s elements are written: frames in the pixels x/y tools take.
@@ -2916,7 +2976,10 @@ impl Computer {
         let place = self.refs.get(r)?.place.clone();
         let now = timing::part("find", || self.desktop.element_at(&scope.w, &place))?;
         let refused = match (self.refs.prove(r, now.as_ref()), now) {
-            (Ok(_), Some(now)) => return Ok((scope, now)),
+            (Ok(_), Some(now)) => {
+                self.row_still_says(r, &scope, &now)?;
+                return Ok((scope, now));
+            }
             (Ok(_), None) => "That element isn't there any more. Read the elements again.".into(),
             (Err(e), _) => e,
         };
@@ -2930,10 +2993,36 @@ impl Computer {
             Err(why) => Err(format!("{refused} {why}")),
             // As it is now that it's about to be acted on, with the actions it says it has.
             Ok(Some(found)) => match self.desktop.element_at(&scope.w, &found.place)? {
-                Some(now) if self.refs.prove(r, Some(&now)).is_ok() => Ok((scope, now)),
+                Some(now) if self.refs.prove(r, Some(&now)).is_ok() => {
+                    self.row_still_says(r, &scope, &now)?;
+                    Ok((scope, now))
+                }
                 _ => Err(refused),
             },
         }
+    }
+
+    /// Refuses when `now`, the element ref `r` names, is in a list's row that says something else
+    /// than it did (`Refs::prove_row`).
+    fn row_still_says(&self, r: &str, scope: &Scope, now: &Node) -> Result<(), String> {
+        let Some(row) = &self.refs.get(r)?.row else {
+            return Ok(());
+        };
+        if self.mode != Mode::Background || row.place.len() > now.place.len() {
+            return Ok(());
+        }
+        // The element was just found at its place, so its row is what that place goes through.
+        let row = timing::part("find", || {
+            self.desktop.row_at(&scope.w, &now.place[..row.place.len()])
+        })?;
+        self.refs.prove_row(r, row.as_ref())
+    }
+
+    /// How a reply names `now`, the element ref `r` names: a row by the first of its words.
+    fn called(&self, r: Option<&str>, now: &Node) -> String {
+        r.filter(|_| now.role == "row" && now.name.is_empty())
+            .and_then(|r| self.refs.get(r).ok())
+            .map_or_else(|| now.describe(), outline::Seen::describe)
     }
 
     /// Whether the centre of `frame` (an element's, in the window's own coordinates) is within
@@ -3011,7 +3100,7 @@ impl Computer {
         if self.mode == Mode::Background {
             self.keep_out_of_users_app(&w)?;
         }
-        let what = now.describe();
+        let what = self.called(opt_str(args, "ref"), &now);
         if now.disabled {
             return Err(format!("{what} is disabled, so nothing was done."));
         }
@@ -3054,11 +3143,16 @@ impl Computer {
             now.role == "menu item" && now.place.first() == Some(&0) && self.menu_closed(&w, &now);
         match done {
             Performed::Done => {
-                let after = self.desktop.element_at(&w, &now.place).ok().flatten();
                 let after = if closed {
                     " Its menu has closed.".to_string()
                 } else {
-                    after_action(&now, after.as_ref(), self.mode == Mode::Background)
+                    // An app that doesn't answer has said nothing about it.
+                    match self.desktop.element_at(&w, &now.place) {
+                        Ok(after) => {
+                            after_action(&now, after.as_ref(), self.mode == Mode::Background)
+                        }
+                        Err(_) => String::new(),
+                    }
                 };
                 if let Some(acted) = &mut self.acted {
                     acted.shown = !after.is_empty();
@@ -3094,8 +3188,14 @@ impl Computer {
         timing::part("wait", || {
             loop {
                 let looked = std::time::Instant::now();
-                let open = self.desktop.element_at(w, &item.place);
-                if !matches!(open, Ok(Some(n)) if n.role == item.role && n.name == item.name) {
+                // Another object at its place is something else of the window. An app that doesn't
+                // answer hasn't said either way.
+                let closed = match self.desktop.element_at(w, &item.place) {
+                    Ok(None) => true,
+                    Ok(Some(n)) => n.role != item.role || n.identity != item.identity,
+                    Err(_) => false,
+                };
+                if closed {
                     self.quieten(looked, looked + HUSH);
                     return true;
                 }
@@ -3160,7 +3260,7 @@ impl Computer {
         if self.mode == Mode::Background {
             self.keep_out_of_users_app(&w)?;
         }
-        let what = now.describe();
+        let what = self.called(Some(r), &now);
         let Some(mut frame) = now.frame else {
             return Err(format!(
                 "{what} doesn't say where it is, so there's nowhere to click. Nothing was done: use press with its ref."
@@ -3362,9 +3462,9 @@ impl Computer {
             .unwrap_or(10_000.0)
             .clamp(0.0, TIMEOUT_MOST_MS);
         let within = Duration::from_millis(within as u64);
+        let started = std::time::Instant::now();
         let listening = self.mode == Mode::Background
             && self.working_window().is_ok_and(|w| self.desktop.listen(&w));
-        let started = std::time::Instant::now();
         loop {
             let looked = std::time::Instant::now();
             let scope = self.scope()?;
@@ -3432,7 +3532,9 @@ impl Computer {
             }
             // An app that's listened to says when there's something new to read.
             if listening {
-                timing::part("wait", || self.quieten(looked, looked + WAIT_POLL));
+                timing::part("wait", || {
+                    self.quieten(looked, std::time::Instant::now() + WAIT_POLL)
+                });
             } else {
                 self.pause(WAIT_POLL);
             }
@@ -5680,14 +5782,14 @@ mod tests {
         let notes = c.desktop.windows().unwrap().remove(0);
         let watch = c.watch(Some(notes), 42, "Safari", false).unwrap();
         assert_eq!(
-            c.users_doing(&watch),
+            c.users_doing(&watch, Duration::ZERO),
             Some(By::Window),
             "on Safari's window, behind Notes"
         );
         c.clicked = Some(std::time::Instant::now());
-        assert_eq!(c.users_doing(&watch), None);
+        assert_eq!(c.users_doing(&watch, Duration::ZERO), None);
         c.clicked = Some(std::time::Instant::now() - Duration::from_secs(5));
-        assert_eq!(c.users_doing(&watch), Some(By::Window));
+        assert_eq!(c.users_doing(&watch, Duration::ZERO), Some(By::Window));
     }
 
     /// Safari, running, asked for one more window: it opens behind the user's Notes window
@@ -6948,14 +7050,11 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
                     roots[0].children.push(twin);
                 },
             ),
-            // The only one, but another object among other neighbours: another question's "Save".
+            // The only one, but another object: another question's "Save", perhaps.
             (
                 "Another button \"Save\" is where the one you read was (things have moved).",
-                " What's around the button \"Save\" there is now has changed, so it may be another one.",
-                |roots| {
-                    roots[0].children[2].identity = Some(33);
-                    roots[0].children[6].name = "Replace the other file?".into();
-                },
+                " The one there now is another, so it may not be the one meant.",
+                |roots| roots[0].children[2].identity = Some(33),
             ),
         ];
         for (why, more, change) in changes {
@@ -6993,7 +7092,7 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
 
     #[test]
     fn a_ref_follows_its_element_where_theres_no_doubt_which_it_is() {
-        let changes: [(&str, fn(&mut Vec<Node>), (f64, f64)); 3] = [
+        let changes: [(&str, fn(&mut Vec<Node>), (f64, f64)); 2] = [
             // It moved.
             (
                 "moved",
@@ -7007,12 +7106,6 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
                     let banner = control("button", "Update", 50, (0.0, 0.0, 80.0, 24.0));
                     roots[0].children.insert(0, banner);
                 },
-                (740.0, 572.0),
-            ),
-            // The app made its objects anew.
-            (
-                "made anew",
-                |roots| roots[0].children[2].identity = Some(33),
                 (740.0, 572.0),
             ),
         ];
@@ -7034,6 +7127,157 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
                 "{what}"
             );
         }
+    }
+
+    /// A list of files, each row with a button of its own.
+    fn files(names: &[(&str, &str, u64)]) -> Vec<Node> {
+        let rows = names.iter().enumerate().map(|(i, (name, size, id))| {
+            let y = 40.0 + 24.0 * i as f64;
+            let words = |s: &str| Node {
+                role: "text".into(),
+                name: s.into(),
+                ..Node::default()
+            };
+            Node {
+                children: vec![
+                    words(name),
+                    words(size),
+                    control("button", "Delete", id + 100, (300.0, y, 60.0, 20.0)),
+                ],
+                ..control("row", "", *id, (0.0, y, 400.0, 24.0))
+            }
+        });
+        vec![Node {
+            role: "window".into(),
+            name: "Docs".into(),
+            children: vec![Node {
+                role: "table".into(),
+                children: rows.collect(),
+                ..Node::default()
+            }],
+            ..Node::default()
+        }]
+    }
+
+    #[test]
+    fn a_rows_ref_is_good_only_while_the_row_says_what_it_said() {
+        let read = |fake: &Recording| {
+            let mut c = behind(fake);
+            let said = reply(c.call("elements", &json!({"window_id": 7})));
+            assert!(said.contains("row [ref=e3]"), "{said}");
+            c
+        };
+        let before = [("notes.txt", "4 KB", 1), ("taxes.pdf", "2 MB", 2)];
+        // The list went down by one and shows other files in the same objects, in place.
+        let fake = behind_the_users().with_elements(files(&before));
+        let mut c = read(&fake);
+        fake.redraw(|roots| *roots = files(&[("taxes.pdf", "2 MB", 1), ("will.pdf", "1 MB", 2)]));
+        for (tool, r, what) in [
+            ("press", "e4", "button \"Delete\""),
+            ("click", "e4", "button \"Delete\""),
+            ("press", "e3", "row \"taxes.pdf\""),
+        ] {
+            assert_eq!(
+                c.call(tool, &json!({"ref": r})),
+                Err(format!(
+                    "The row {what} was in reads \"will.pdf | 1 MB | Delete\" now. Nothing was done. Read the elements again (elements) and use the ref it has now."
+                )),
+            );
+        }
+        assert_eq!(acted(&fake), vec![]);
+        // The same file, whose size has gone on growing, further down since: it's followed.
+        let fake = behind_the_users().with_elements(files(&before));
+        let mut c = read(&fake);
+        fake.redraw(|roots| *roots = files(&[("notes.txt", "4 KB", 1), ("taxes.pdf", "3 MB", 2)]));
+        let said = reply(c.call("press", &json!({"ref": "e3"})));
+        assert!(said.contains("row \"taxes.pdf\""), "{said}");
+        fake.redraw(|roots| {
+            *roots = files(&[
+                ("new.txt", "1 KB", 9),
+                ("notes.txt", "4 KB", 1),
+                ("taxes.pdf", "3 MB", 2),
+            ]);
+        });
+        reply(c.call("press", &json!({"ref": "e4"})));
+        let pressed: Vec<u64> = acted(&fake)
+            .iter()
+            .filter_map(|e| match e {
+                Event::Perform { identity, .. } => Some(*identity),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pressed, vec![2, 102]);
+        // Moved, and another file's now: refused.
+        let fake = behind_the_users().with_elements(files(&before));
+        let mut c = read(&fake);
+        fake.redraw(|roots| {
+            *roots = files(&[
+                ("new.txt", "1 KB", 9),
+                ("notes.txt", "4 KB", 1),
+                ("will.pdf", "1 MB", 2),
+            ]);
+        });
+        let err = c.call("press", &json!({"ref": "e4"})).unwrap_err();
+        assert!(
+            err.contains("Nothing was done.")
+                && err.ends_with("The row it's in reads \"will.pdf | 1 MB | Delete\" now."),
+            "{err}"
+        );
+        assert_eq!(acted(&fake), vec![]);
+    }
+
+    #[test]
+    fn an_app_that_comes_forward_while_it_is_read_is_put_back_meanwhile() {
+        let mut popup = textedit_window(42, 70);
+        popup.owner = "Safari".into();
+        let mut fake = Recording {
+            jumps_forward: true,
+            idle: Some(Duration::from_secs(300)),
+            listens: true,
+            ..behind_the_users()
+        }
+        .with_elements(form());
+        fake.opens.borrow_mut().push(popup);
+        let mut c = behind(&fake);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        let during = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = during.clone();
+        fake.while_reading = Some(std::rc::Rc::new(move |fake: &Recording, between| {
+            *fake.opened.borrow_mut() = true;
+            between();
+            seen.set(put_backs(fake));
+        }));
+        c.desktop = Box::new(fake.clone());
+        let front = c.desktop.key_window().unwrap().unwrap();
+        let watch = c.watch(Some(front), 42, "Safari", false).unwrap();
+        c.watch_on(watch, std::time::Instant::now(), Duration::from_secs(1));
+        reply(c.call("elements", &json!({})));
+        assert_eq!(during.get(), 1, "put back before the reading was over");
+    }
+
+    #[test]
+    fn an_app_that_stops_answering_after_a_press_isnt_said_to_have_changed() {
+        let mut fake = behind_the_users().with_elements(form());
+        fake.mutes = true;
+        let mut c = behind(&fake);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        let said = reply(c.call("press", &json!({"ref": "e3"})));
+        assert!(
+            said.contains("Nothing in the window's elements changed.")
+                && !said.contains("no longer"),
+            "{said}"
+        );
+        // Nor is an open menu taken to have closed.
+        let mut fake = behind_the_users().with_elements(form());
+        (fake.mutes, fake.listens) = (true, true);
+        fake.redraw(|roots| {
+            let item = control("menu item", "Enterprise", 60, (78.0, 142.0, 200.0, 24.0));
+            roots[0].children.push(item);
+        });
+        let mut c = behind(&fake);
+        reply(c.call("elements", &json!({"window_id": 7, "filter": "Enterprise"})));
+        let said = reply(c.call("press", &json!({"ref": "e1"})));
+        assert!(!said.contains("menu has closed"), "{said}");
     }
 
     #[test]

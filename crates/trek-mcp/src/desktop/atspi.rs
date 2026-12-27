@@ -590,6 +590,7 @@ pub fn node(
         actions: if acts { actions(p) } else { vec![] },
         identity,
         place: place.to_vec(),
+        hint: None,
         children: vec![],
     }
 }

@@ -61,9 +61,11 @@ agent never has to think about Retina or downscaling. An element's frame is in t
 Elements follow the Browser tools' `browser_snapshot`: an element keeps its ref while it stays, and a
 ref is acted on only after the element is found again and proven the same (the same object, role and
 name, at its place in the tree, about where it was). In a window, one that has moved is followed
-where there's no doubt which it is (`Refs::follow`: the only one of its role and name, or the same
-object among the same neighbours), and otherwise refused, saying why. The Mac reads a long list as
-the rows that show; `elements` with a `filter` also searches the ones that don't, and pressing a row
+where there's no doubt which it is (`Refs::follow`: the same object, still the only one of its role
+and name, or in a row that says what it said), and otherwise refused, saying why. A ref in a list's
+row is also refused once that row says something else (`Refs::prove_row`): lists use one row's
+objects again for another. The Mac reads a long list as the rows that show; `elements` with a
+`filter` also searches the ones that don't, and pressing a row
 selects it. The outline and its refs are `src/outline.rs`,
 shared with the Simulator and the iPhone (`sim_elements`, `phone_elements`: one format, one set of
 checks); reading a Mac window's tree is `src/desktop/ax.rs`, and a Windows window's is

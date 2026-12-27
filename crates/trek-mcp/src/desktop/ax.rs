@@ -40,7 +40,7 @@ use core_foundation::string::{CFString, CFStringRef};
 use core_graphics::geometry::{CGPoint, CGSize};
 
 use super::{Elements, Performed, Reading, WindowInfo};
-use crate::outline::{Action, Checked, Frame, Node};
+use crate::outline::{Action, Checked, Frame, Node, UNSEEN};
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -135,14 +135,19 @@ impl Listener {
         for name in CHANGES {
             let name = CFString::from_static_string(name);
             // SAFETY: a live observer, element and name; `last` outlives the observer.
-            any |= unsafe {
+            let added = unsafe {
                 AXObserverAddNotification(
                     observer.as_CFTypeRef(),
                     app.as_CFTypeRef(),
                     name.as_concrete_TypeRef(),
                     Rc::as_ptr(&last).cast_mut().cast(),
                 )
-            } == 0;
+            };
+            // An app that doesn't answer now would keep each of the others waiting as long.
+            if added == CANNOT_COMPLETE {
+                return None;
+            }
+            any |= added == 0;
         }
         if !any {
             return None;
@@ -398,9 +403,6 @@ fn read(el: &CFType) -> Result<Raw, i32> {
     })
 }
 
-/// A list's rows that don't show are numbered from here on in an element's place, by their number
-/// among all its rows: the rows that show come and go from those numbered before it.
-const UNSEEN: usize = 1 << 32;
 /// How long the rows that don't show are searched, and how many that match are given.
 const SEARCH: Duration = Duration::from_secs(2);
 const FOUND_MAX: usize = 20;
@@ -707,6 +709,7 @@ impl Ax {
             actions,
             identity: acts.then(|| self.identity(el)),
             place: place.to_vec(),
+            hint: None,
             children: vec![],
         }
     }
@@ -810,7 +813,12 @@ impl Ax {
             })
     }
 
-    pub fn elements(&self, w: &WindowInfo, reading: &Reading) -> Result<Elements, String> {
+    pub fn elements(
+        &self,
+        w: &WindowInfo,
+        reading: &Reading,
+        between: &mut dyn FnMut(),
+    ) -> Result<Elements, String> {
         let app = self.app(w)?;
         let waking = self.wake(&app, w);
         let window = self.window(&app, w)?;
@@ -825,6 +833,8 @@ impl Ax {
                 cut: None,
                 stopped: false,
                 find: reading.find.as_deref().map(|f| f.trim().to_lowercase()),
+                between: &mut *between,
+                called: Instant::now(),
             };
             let mut roots = vec![];
             roots.extend(scan.walk(&window, &mut vec![0]));
@@ -868,6 +878,42 @@ impl Ax {
     }
 
     pub fn element_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+        let found = self.at(w, place)?;
+        Ok(found.map(|(el, raw, origin)| self.node(&el, &raw, origin, place, true)))
+    }
+
+    /// The element at `place` with what's in it: a list's row.
+    pub fn row_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+        let Some((el, _, origin)) = self.at(w, place)? else {
+            return Ok(None);
+        };
+        let reading = Reading::default();
+        let mut scan = Scan {
+            ax: self,
+            origin,
+            left: reading.max_nodes,
+            deadline: Instant::now() + reading.within,
+            max_depth: reading.max_depth,
+            cut: None,
+            stopped: false,
+            find: None,
+            between: &mut || {},
+            called: Instant::now(),
+        };
+        let row = scan.walk(&el, &mut place.to_vec());
+        if scan.stopped {
+            return Err(slow(w));
+        }
+        Ok(row)
+    }
+
+    /// The element at `place`, what it says of itself, and where its frame is measured from.
+    #[allow(clippy::type_complexity)]
+    fn at(
+        &self,
+        w: &WindowInfo,
+        place: &[usize],
+    ) -> Result<Option<(CFType, Raw, Option<(f64, f64)>)>, String> {
         let Some((root, rest)) = place.split_first() else {
             return Ok(None);
         };
@@ -881,18 +927,10 @@ impl Ax {
             },
             _ => return Ok(None),
         };
-        // An app that doesn't answer in time has said nothing about what's there: that's no
-        // proof the element changed.
-        let slow = || {
-            format!(
-                "{} didn't answer in time when asked about that element, so nothing was done. Try again in a moment.",
-                w.owner
-            )
-        };
         for i in rest {
             let raw = match read(&el) {
                 Ok(raw) => raw,
-                Err(CANNOT_COMPLETE) => return Err(slow()),
+                Err(CANNOT_COMPLETE) => return Err(slow(w)),
                 Err(_) => return Ok(None),
             };
             let Some(child) = child_at(&el, raw, *i) else {
@@ -901,8 +939,8 @@ impl Ax {
             el = child;
         }
         match read(&el) {
-            Ok(raw) => Ok(Some(self.node(&el, &raw, origin, place, true))),
-            Err(CANNOT_COMPLETE) => Err(slow()),
+            Ok(raw) => Ok(Some((el, raw, origin))),
+            Err(CANNOT_COMPLETE) => Err(slow(w)),
             Err(_) => Ok(None),
         }
     }
@@ -1211,6 +1249,18 @@ fn window_by_token(pid: i32, wid: u32) -> Option<CFType> {
     None
 }
 
+/// How often a reading calls `Scan::between`.
+const BETWEEN: Duration = Duration::from_millis(6);
+
+/// An app that doesn't answer in time has said nothing about what's there: that's no proof the
+/// element changed.
+fn slow(w: &WindowInfo) -> String {
+    format!(
+        "{} didn't answer in time when asked about that element, so nothing was done. Try again in a moment.",
+        w.owner
+    )
+}
+
 /// Whether a reading holds no web area that's still empty.
 fn has_page(roots: &[Node]) -> bool {
     fn empty_page(n: &Node) -> bool {
@@ -1232,10 +1282,17 @@ struct Scan<'a> {
     stopped: bool,
     /// Words to look for in the rows of lists that don't show (`Reading::find`).
     find: Option<String>,
+    /// Called every `BETWEEN` or so while it reads, and when.
+    between: &'a mut dyn FnMut(),
+    called: Instant,
 }
 
 impl Scan<'_> {
     fn walk(&mut self, el: &CFType, place: &mut Vec<usize>) -> Option<Node> {
+        if self.called.elapsed() >= BETWEEN {
+            (self.between)();
+            self.called = Instant::now();
+        }
         if self.left == 0 {
             self.cut
                 .get_or_insert("it has more elements than are read at once");
@@ -1290,14 +1347,14 @@ impl Scan<'_> {
         Some(node)
     }
 
-    /// Of a list that holds more rows than show: how many, as its value, and the ones that don't
+    /// Of a list that holds more rows than show: how many, as a hint, and the ones that don't
     /// show whose words contain what's looked for.
     fn unseen_rows(&mut self, el: &CFType, node: &mut Node, place: &mut Vec<usize>) {
         let shown = node.children.iter().filter(|n| n.role == "row").count();
         let Some(all) = count(el, "AXRows").filter(|all| *all > shown) else {
             return;
         };
-        node.value = Some(format!(
+        node.hint = Some(format!(
             "{shown} of {all} rows show; filter finds the others"
         ));
         let Some(wanted) = self.find.take().filter(|_| !self.stopped) else {
@@ -1306,7 +1363,8 @@ impl Scan<'_> {
         // Rows are searched on a bound of their own: running out of it says nothing about the
         // rest of the window.
         let (left, deadline) = (self.left, self.deadline);
-        self.deadline = Instant::now() + SEARCH;
+        let began = Instant::now();
+        self.deadline = began + SEARCH;
         self.left = usize::MAX;
         let showing: HashSet<u64> = node.children.iter().filter_map(|n| n.identity).collect();
         let rows = attribute(el, "AXRows")
@@ -1314,7 +1372,7 @@ impl Scan<'_> {
             .unwrap_or_default();
         let mut found = 0;
         for (i, row) in rows.iter().enumerate() {
-            if self.stopped || found >= FOUND_MAX {
+            if self.stopped {
                 break;
             }
             place.push(UNSEEN + i);
@@ -1324,6 +1382,12 @@ impl Scan<'_> {
                 n.identity.is_none_or(|id| !showing.contains(&id))
                     && crate::outline::has_text(std::slice::from_ref(n), &wanted)
             });
+            if read.is_some() && found == FOUND_MAX {
+                self.cut = Some(
+                    "more of a list's rows match than are looked up out of view; a longer filter finds fewer",
+                );
+                break;
+            }
             found += usize::from(read.is_some());
             node.children.extend(read);
         }
@@ -1331,7 +1395,7 @@ impl Scan<'_> {
             self.cut = Some("a list was too long to search to its end");
             self.stopped = false;
         }
-        (self.left, self.deadline) = (left, deadline);
+        (self.left, self.deadline) = (left, deadline + began.elapsed());
         self.find = Some(wanted);
     }
 }

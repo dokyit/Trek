@@ -367,6 +367,21 @@ pub trait Desktop {
     fn elements(&self, _w: &WindowInfo, _reading: &Reading) -> Result<Elements, String> {
         Err(NO_ELEMENTS.into())
     }
+    /// `elements`, calling `between` every moment or so while it reads, for what can't wait until
+    /// a slow app has answered. A platform with nothing to keep an eye on meanwhile just reads.
+    fn elements_with(
+        &self,
+        w: &WindowInfo,
+        reading: &Reading,
+        _between: &mut dyn FnMut(),
+    ) -> Result<Elements, String> {
+        self.elements(w, reading)
+    }
+    /// The element at `place` with what's in it, as it is now: a list's row, to see that it still
+    /// says the same. Only where apps are worked in behind (`works_behind`).
+    fn row_at(&self, _w: &WindowInfo, _place: &[usize]) -> Result<Option<Node>, String> {
+        Err(NO_ELEMENTS.into())
+    }
     /// The element at `place` in `w`'s tree as it is now, without its children; `None` when
     /// nothing is there any more.
     fn element_at(&self, _w: &WindowInfo, _place: &[usize]) -> Result<Option<Node>, String> {
@@ -591,6 +606,12 @@ pub mod fake {
         pub listens: bool,
         /// A menu item pressed takes its menu's items away with it, as one that closes does.
         pub closes_menu: bool,
+        /// What happens while the elements are read, given what `elements_with` calls meanwhile.
+        #[allow(clippy::type_complexity)]
+        pub while_reading: Option<Rc<dyn Fn(&Recording, &mut dyn FnMut())>>,
+        /// Once an element has done its action, the app doesn't answer when asked about one.
+        pub mutes: bool,
+        pub muted: Rc<RefCell<bool>>,
     }
 
     impl Recording {
@@ -647,6 +668,9 @@ pub mod fake {
                 reveals: None,
                 listens: false,
                 closes_menu: false,
+                while_reading: None,
+                mutes: false,
+                muted: Rc::default(),
             }
         }
 
@@ -1013,7 +1037,26 @@ pub mod fake {
                 cut: self.cut,
             })
         }
+        fn elements_with(
+            &self,
+            w: &WindowInfo,
+            reading: &Reading,
+            between: &mut dyn FnMut(),
+        ) -> Result<Elements, String> {
+            if let Some(happens) = &self.while_reading {
+                happens(self, between);
+            }
+            self.elements(w, reading)
+        }
+        fn row_at(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+            let tree = self.tree.borrow();
+            let roots = tree.as_ref().ok_or(NO_ELEMENTS)?;
+            Ok(crate::outline::at(roots, place).cloned())
+        }
         fn element_at(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+            if *self.muted.borrow() {
+                return Err("It didn't answer in time.".into());
+            }
             let tree = self.tree.borrow();
             let roots = tree.as_ref().ok_or(NO_ELEMENTS)?;
             Ok(crate::outline::at(roots, place).map(|n| Node {
@@ -1047,6 +1090,7 @@ pub mod fake {
                     });
                 }
             }
+            *self.muted.borrow_mut() = self.mutes;
             self.performs.clone()
         }
         /// The element takes the focus from whichever had it, when `focuses`.

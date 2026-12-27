@@ -16,7 +16,8 @@ use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::{CGPoint, CGRect};
 use core_graphics::window::{
     copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
-    kCGWindowListOptionIncludingWindow, kCGWindowListOptionOnScreenOnly,
+    kCGWindowListOptionIncludingWindow, kCGWindowListOptionOnScreenAboveWindow,
+    kCGWindowListOptionOnScreenOnly,
 };
 
 use super::{
@@ -403,16 +404,22 @@ impl Desktop for Mac {
     }
 
     /// The window server's own copy of the window (`spaces::picture`): what covers it doesn't
-    /// show, and it's there on another Space too. Where that can't be had, `screencapture -l`,
-    /// which draws the window from its own buffer but has nothing to give off screen. A zoom is
-    /// cut from the full-resolution capture.
+    /// show, and it's there on another Space too. Where that can't be had, or a window of its
+    /// own app lies over it, `screencapture -l`: it draws the window with the sheet that's open on
+    /// it, which is a window of its own, but has nothing to give off screen. A zoom is cut from
+    /// the full-resolution capture.
     fn capture_window(
         &self,
         w: &WindowInfo,
         region: Option<Rect>,
         max_side: u32,
     ) -> Result<Capture, String> {
-        if let Ok((png, width, height)) = super::spaces::picture(w, region, max_side) {
+        let on_screen = self.window(w.id).ok().flatten().is_some();
+        // Without the permission the picture could be had with its contents left out.
+        if !(on_screen && under_its_own(w))
+            && unsafe { CGPreflightScreenCaptureAccess() }
+            && let Ok((png, width, height)) = super::spaces::picture(w, region, max_side)
+        {
             return Ok(Capture {
                 png_base64: util::base64(&png),
                 width,
@@ -421,7 +428,6 @@ impl Desktop for Mac {
             });
         }
         let tmp = TempFile::new("png");
-        let on_screen = self.window(w.id).ok().flatten().is_some();
         let out = util::run(
             "/usr/sbin/screencapture",
             &[
@@ -749,7 +755,20 @@ impl Desktop for Mac {
     }
 
     fn elements(&self, w: &WindowInfo, reading: &Reading) -> Result<Elements, String> {
-        self.ax.elements(w, reading)
+        self.ax.elements(w, reading, &mut || {})
+    }
+
+    fn elements_with(
+        &self,
+        w: &WindowInfo,
+        reading: &Reading,
+        between: &mut dyn FnMut(),
+    ) -> Result<Elements, String> {
+        self.ax.elements(w, reading, between)
+    }
+
+    fn row_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+        self.ax.row_at(w, place)
     }
 
     fn element_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
@@ -936,6 +955,25 @@ fn on_screen_windows() -> Result<Vec<WindowInfo>, String> {
         .collect())
 }
 
+/// Whether another window of `w`'s own app, at any layer, lies over part of it: a sheet or a
+/// popover that's open on it, perhaps, which its own picture doesn't have.
+fn under_its_own(w: &WindowInfo) -> bool {
+    let Some(above) = u32::try_from(w.id)
+        .ok()
+        .and_then(|id| copy_window_info(kCGWindowListOptionOnScreenAboveWindow, id))
+    else {
+        return true;
+    };
+    above
+        .iter()
+        .filter_map(|item| any_window(*item as CFDictionaryRef, false))
+        .any(|(_, o)| o.pid == w.pid && o.id != w.id && overlap(&o, w))
+}
+
+fn overlap(a: &WindowInfo, b: &WindowInfo) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
 /// Whether a window of a screen saver is on screen, at any layer.
 fn screen_saver_on() -> bool {
     let Some(arr) = copy_window_info(kCGWindowListOptionOnScreenOnly, kCGNullWindowID) else {
@@ -958,6 +996,13 @@ fn is_screen_saver(owner: &str) -> bool {
 /// An app's window (layer 0, at least 2x2) from its window-list entry. `on_screen`: only one
 /// that's on screen now (not minimised, not on another Space).
 fn window_info(item: CFDictionaryRef, on_screen: bool) -> Option<WindowInfo> {
+    any_window(item, on_screen)
+        .filter(|(layer, _)| *layer == 0)
+        .map(|(_, w)| w)
+}
+
+/// `window_info` of a window at any layer, with its layer.
+fn any_window(item: CFDictionaryRef, on_screen: bool) -> Option<(i64, WindowInfo)> {
     let key = CFString::from_static_string;
     let dict: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(item) };
     let get_str = |k: &'static str| {
@@ -972,9 +1017,6 @@ fn window_info(item: CFDictionaryRef, on_screen: bool) -> Option<WindowInfo> {
             .and_then(|n| n.to_i64())
             .unwrap_or(-1)
     };
-    if get_num("kCGWindowLayer") != 0 {
-        return None;
-    }
     if on_screen
         && !dict
             .find(key("kCGWindowIsOnscreen"))
@@ -990,7 +1032,7 @@ fn window_info(item: CFDictionaryRef, on_screen: bool) -> Option<WindowInfo> {
     if bounds.size.width < 2.0 || bounds.size.height < 2.0 {
         return None;
     }
-    Some(WindowInfo {
+    let w = WindowInfo {
         owner: get_str("kCGWindowOwnerName"),
         title: get_str("kCGWindowName"),
         pid: get_num("kCGWindowOwnerPID"),
@@ -999,12 +1041,31 @@ fn window_info(item: CFDictionaryRef, on_screen: bool) -> Option<WindowInfo> {
         y: bounds.origin.y,
         w: bounds.size.width,
         h: bounds.size.height,
-    })
+    };
+    Some((get_num("kCGWindowLayer"), w))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_beside_another_doesnt_lie_over_it() {
+        let at = |x: f64, y: f64, w: f64, h: f64| WindowInfo {
+            owner: "Notes".into(),
+            title: String::new(),
+            pid: 1,
+            id: 1,
+            x,
+            y,
+            w,
+            h,
+        };
+        let window = at(200.0, 575.0, 420.0, 332.0);
+        assert!(overlap(&at(205.0, 618.0, 410.0, 246.0), &window), "a sheet");
+        assert!(!overlap(&at(620.0, 575.0, 300.0, 332.0), &window));
+        assert!(!overlap(&at(200.0, 100.0, 420.0, 475.0), &window));
+    }
 
     #[test]
     fn the_running_apps_are_read_from_lsappinfo() {
