@@ -35,7 +35,10 @@ case $what in
     result="$dd/ci-test.xcresult"
     rm -rf "$result"
     status=0
-    xcodebuild test-without-building "${args[@]}" -resultBundlePath "$result" || status=$?
+    # One test at a time: nearly all of them run on the main thread, so 900 started together only wait
+    # for each other, and on a slow or busy Mac the ones that wait for something (a page to show, a
+    # server on this device to answer) ran out of time.
+    xcodebuild test-without-building "${args[@]}" -parallel-testing-enabled NO -resultBundlePath "$result" || status=$?
     xcrun xcresulttool get test-results summary --path "$result" > "$dd/ci-test.json" || {
       echo "No test results: the run ended before its tests did (exit $status)."
       exit 1
