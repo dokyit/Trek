@@ -2096,6 +2096,7 @@ impl Window {
                                     window.refresh();
                                 }
                                 let arena_clear_needed = window.draw(cx);
+                                window.keep_drawn_frame(cx);
                                 window.present();
                                 arena_clear_needed.clear(cx);
                             })
@@ -3004,6 +3005,7 @@ impl Window {
         self.viewport_size = self.platform_window.content_size().map(|d| d / self.ui_zoom);
         self.display_id = self.platform_window.display().map(|display| display.id());
         self.mouse_position = self.platform_window.mouse_position() / self.ui_zoom;
+        self.keep_no_frame();
 
         self.refresh();
 
@@ -3924,7 +3926,7 @@ impl Window {
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
         let present_start = Instant::now();
-        self.platform_window.draw(self.shown_scene());
+        self.draw_shown();
         #[cfg(feature = "profiler")]
         self.window_profiler.record_present(
             present_start,

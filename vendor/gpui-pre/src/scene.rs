@@ -15,6 +15,9 @@ use std::{
     slice,
 };
 
+mod patches;
+pub use patches::{ScenePatch, ScenePatches};
+
 #[allow(non_camel_case_types, unused)]
 #[expect(missing_docs)]
 pub type PathVertex_ScaledPixels = PathVertex<ScaledPixels>;

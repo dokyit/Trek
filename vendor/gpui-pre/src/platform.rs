@@ -42,9 +42,9 @@ use crate::{
     DEFAULT_WINDOW_SIZE, DevicePixels, DispatchEventResult, Edges, ExternalDragPayload, Font,
     FontId, FontMetrics, FontRun, ForegroundExecutor, GlyphId, GpuSpecs, Hsla, ImageSource, Keymap,
     LineLayout, MissingGlyphSink, Pixels, PlatformGestures, PlatformInput, Point, Priority,
-    RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Scene, ShapedGlyph,
-    ShapedRun, SharedString, Size, SvgRenderer, SystemWindowTab, Task, Window, WindowControlArea,
-    hash, point, px, size,
+    RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Scene, ScenePatches,
+    ShapedGlyph, ShapedRun, SharedString, Size, SvgRenderer, SystemWindowTab, Task, Window,
+    WindowControlArea, hash, point, px, size,
 };
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use anyhow::bail;
@@ -980,6 +980,16 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);
+    /// Trek: whether `draw_patched` draws less than the whole window.
+    fn draws_patches(&self) -> bool {
+        false
+    }
+    /// Trek: show `still` with `patches` over it, which are what moved in it (`Window::paint_live`).
+    /// `id` says which picture `still` is, so a renderer that kept it needn't draw it again. Only
+    /// asked of a window that `draws_patches`.
+    fn draw_patched(&self, still: &Scene, _id: u64, _patches: &ScenePatches) {
+        self.draw(still)
+    }
     fn schedule_frame(&self) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
     fn is_subpixel_rendering_supported(&self) -> bool;
@@ -1110,6 +1120,17 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn render_to_image(&self, _scene: &Scene) -> Result<RgbaImage> {
         anyhow::bail!("render_to_image not implemented for this platform")
     }
+
+    /// Trek: what `draw_patched` shows, as an image.
+    #[cfg(any(test, feature = "test-support"))]
+    fn render_patched_to_image(
+        &self,
+        _still: &Scene,
+        _id: u64,
+        _patches: &ScenePatches,
+    ) -> Result<RgbaImage> {
+        anyhow::bail!("render_patched_to_image not implemented for this platform")
+    }
 }
 
 /// A renderer for headless windows that can produce real rendered output.
@@ -1128,6 +1149,33 @@ pub trait PlatformHeadlessRenderer {
     /// same CPU-side scene encoding and GPU submission as drawing to a real
     /// window, but doesn't block on GPU completion or copy pixels back.
     fn render_scene(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Result<()>;
+
+    /// Trek: whether it can draw a window from the picture it kept and the pieces that moved.
+    fn draws_patches(&self) -> bool {
+        false
+    }
+
+    /// Trek: `render_scene`, of `still` with `patches` over it (`PlatformWindow::draw_patched`).
+    fn render_patched_scene(
+        &mut self,
+        _still: &Scene,
+        _id: u64,
+        _patches: &ScenePatches,
+        _size: Size<DevicePixels>,
+    ) -> Result<()> {
+        anyhow::bail!("this renderer draws no patches")
+    }
+
+    /// Trek: that, as an image.
+    fn render_patched_to_image(
+        &mut self,
+        _still: &Scene,
+        _id: u64,
+        _patches: &ScenePatches,
+        _size: Size<DevicePixels>,
+    ) -> Result<RgbaImage> {
+        anyhow::bail!("this renderer draws no patches")
+    }
 
     /// Returns the sprite atlas used by this renderer.
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
