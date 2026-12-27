@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use sha2::Digest as _;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 /// The name Trek registers under, which the vendor's consent page shows.
@@ -1219,14 +1219,65 @@ fn keep_renewed(server: &str, was: &Saved, fresh: &Saved) -> Result<String, Refu
 pub async fn token(name: &str, renew: bool) -> Result<String, Refused> {
     let turn = turn(name);
     let _mine = turn.lock().await;
+    let saved = saved(name).await;
+    token_of(name, saved, renew).await
+}
+
+/// How long a sign-in that couldn't be renewed is left alone by `renew_ahead`.
+const AHEAD_AGAIN: Duration = Duration::from_secs(10 * 60);
+
+/// Renew the sign-in kept under `name` as an agent's session starts, if it's at its end, so the
+/// agent's first call needn't wait for it (each call renews it too, when it must: `token`). One
+/// that couldn't be renewed isn't asked about again for a while, however many sessions start,
+/// unless what's saved has changed since: the user signed in again. Why it failed, when this
+/// tried and it did.
+pub async fn renew_ahead(name: &str) -> Option<Refused> {
+    static FAILED: Mutex<Option<HashMap<String, (Instant, u64)>>> = Mutex::new(None);
+    let turn = turn(name);
+    let _mine = turn.lock().await;
+    let saved = saved(name).await;
+    let mark = {
+        use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+        let mut h = DefaultHasher::new();
+        saved.as_ref().map(Saved::text).hash(&mut h);
+        h.finish()
+    };
+    let failed = || FAILED.lock().unwrap_or_else(|e| e.into_inner());
+    if (failed().as_ref().and_then(|f| f.get(name)))
+        .is_some_and(|(at, was)| *was == mark && at.elapsed() < AHEAD_AGAIN)
+    {
+        return None;
+    }
+    match token_of(name, saved, false).await {
+        Ok(_) => {
+            if let Some(f) = failed().as_mut() {
+                f.remove(name);
+            }
+            None
+        }
+        Err(e) => {
+            failed()
+                .get_or_insert_with(HashMap::new)
+                .insert(name.to_string(), (Instant::now(), mark));
+            Some(e)
+        }
+    }
+}
+
+/// What's kept under `name`, read off the caller's thread.
+async fn saved(name: &str) -> Option<Saved> {
     let server = name.to_string();
-    let saved = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         trek_core::settings::secrets::mcp_sign_in(&server).and_then(|t| Saved::parse(&t))
     })
     .await
     .ok()
     .flatten()
-    .ok_or_else(|| Refused::SignInAgain("it isn't signed in".into()))?;
+}
+
+/// `token`, of what was `saved` under `name`, in its turn.
+async fn token_of(name: &str, saved: Option<Saved>, renew: bool) -> Result<String, Refused> {
+    let saved = saved.ok_or_else(|| Refused::SignInAgain("it isn't signed in".into()))?;
     if !renew && !saved.stale() {
         return Ok(saved.access);
     }
@@ -1675,6 +1726,64 @@ mod tests {
         assert_eq!(discover(&format!("{base}/open")).await, Ok(Door::Open));
         let said = discover(&format!("{base}/mcp")).await.err().unwrap();
         assert!(said.contains("doesn't say where"), "{said}");
+    }
+
+    /// A sign-in that's over was asked about again by every session that started. Signing in
+    /// again is seen at once, and an agent's call still asks by itself.
+    #[tokio::test]
+    async fn a_sign_in_that_cant_be_renewed_isnt_asked_about_by_every_session() {
+        use trek_core::settings::secrets::{delete_mcp_sign_in, set_mcp_sign_in};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        let asked = || ASKED.load(Ordering::SeqCst);
+        let (base, _server) = serve(|_, _, body, _| {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+            match form(body)["refresh_token"].as_str() {
+                "good" => json_reply(
+                    json!({ "access_token": "a-2", "refresh_token": "good", "expires_in": 1 }),
+                ),
+                _ => reply(
+                    "400 Bad Request",
+                    "Content-Type: application/json\r\n",
+                    &json!({ "error": "invalid_grant" }).to_string(),
+                ),
+            }
+        })
+        .await;
+        let name = "renewed-ahead";
+        let keep = |refresh: &str| {
+            let saved = Saved {
+                issuer: base.clone(),
+                token_endpoint: format!("{base}/token"),
+                client_id: "trek".into(),
+                client_secret: None,
+                auth_method: "none".into(),
+                port: 0,
+                resource: format!("{base}/mcp"),
+                access: "a-1".into(),
+                refresh: Some(refresh.into()),
+                expires_at: Some(1),
+                scope: None,
+                who: None,
+            };
+            set_mcp_sign_in(name, &saved.text()).unwrap();
+        };
+        keep("over");
+        assert!(matches!(
+            renew_ahead(name).await,
+            Some(Refused::SignInAgain(_))
+        ));
+        for _ in 0..20 {
+            assert_eq!(renew_ahead(name).await, None);
+        }
+        assert_eq!(asked(), 1, "twenty more sessions asked nothing");
+        assert!(token(name, false).await.is_err());
+        assert_eq!(asked(), 2, "a call asks by itself");
+        // Signed in again: renewed at once, each time it's at its end.
+        keep("good");
+        assert_eq!(renew_ahead(name).await, None);
+        assert_eq!(renew_ahead(name).await, None);
+        assert_eq!(asked(), 4);
+        delete_mcp_sign_in(name);
     }
 
     /// Trek says who it is to every server, signing in or checking: Mermaid's refuses a client
