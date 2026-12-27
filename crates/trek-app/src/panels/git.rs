@@ -1317,7 +1317,7 @@ impl GitPanel {
                             }
                             lines
                         }
-                        Err(why) => word(why.into()),
+                        Err(why) => word(why),
                     }
                 })
             }

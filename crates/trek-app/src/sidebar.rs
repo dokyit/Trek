@@ -3916,7 +3916,6 @@ impl Render for Sidebar {
         // projects, so a device's glyph stands where a project's badge would.
         let machines: Vec<(String, String, bool, Option<String>, Vec<Thread>)> = {
             let ws = self.workspace.read(cx);
-            let this = crate::words::words().this_computer;
             ws.machines
                 .list
                 .iter()
@@ -3925,7 +3924,7 @@ impl Render for Sidebar {
                         m.id().to_string(),
                         m.entry.name.clone(),
                         m.reachable(),
-                        crate::machines::offline_note(m, &ws.machines.here, this),
+                        crate::machines::offline_note(m, &ws.machines.here),
                         m.listed().into_iter().cloned().collect::<Vec<_>>(),
                     )
                 })

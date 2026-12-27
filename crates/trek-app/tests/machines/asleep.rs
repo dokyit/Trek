@@ -45,7 +45,7 @@ fn plugged_in() -> Option<tr::Power> {
 fn note(trek: &Trek, cx: &TestAppContext) -> Option<String> {
     trek.read(cx, |ws, _| {
         let m = ws.machines.get(M).unwrap();
-        machines::offline_note(m, &ws.machines.here, "this Mac")
+        machines::offline_note(m, &ws.machines.here)
     })
 }
 

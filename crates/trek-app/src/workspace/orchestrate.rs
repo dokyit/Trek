@@ -2345,12 +2345,11 @@ impl Workspace {
     }
 
     /// What else someone is to know who has thread `id` archived or deleted (`verb`).
-    pub fn leave_note(&self, id: &str, verb: &str) -> Option<String> {
+    pub fn leave_note(&self, id: &str, verb: &str) -> Option<Said> {
         let away = (self.carry_delete_note(id)).filter(|_| verb == "deleted");
-        let notes: Vec<String> = (self.sub_agents_note(id, verb).into_iter())
+        (self.sub_agents_note(id, verb).map(Said::from).into_iter())
             .chain(away)
-            .collect();
-        (!notes.is_empty()).then(|| notes.join(" "))
+            .reduce(|note, more| note.and(" ", more))
     }
 
     /// What archiving or deleting `id` does to its sub-agents, for the confirmation: `None`
@@ -2417,7 +2416,7 @@ impl Workspace {
         thread: &str,
         row: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         if crate::machines::is_remote(thread) {
             return self.machine_stop_sub_agent(thread, row, cx);
         }
@@ -2455,7 +2454,8 @@ impl Workspace {
             return Err(format!(
                 "{} doesn't let Trek stop its sub-agents.",
                 agent.display_name()
-            ));
+            )
+            .into());
         }
         let _ = tx.try_send(Command::StopTask { id: row.into() });
         Ok(())
@@ -2469,7 +2469,7 @@ impl Workspace {
         row: &str,
         text: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let text = text.trim();
         if text.is_empty() {
             return Err("Write something to send.".into());
@@ -2482,7 +2482,7 @@ impl Workspace {
             .map(|t| t.agent.clone())
             .ok_or("No such thread.")?;
         if !trek_agents::SubAgentControl::of(&agent).message {
-            return Err(trek_agents::SubAgentControl::no_message(&agent));
+            return Err(trek_agents::SubAgentControl::no_message(&agent).into());
         }
         let live = self.live.get_mut(thread).ok_or("No such thread.")?;
         if !live.tasks.iter().any(|t| t.id == row && t.done.is_none()) {

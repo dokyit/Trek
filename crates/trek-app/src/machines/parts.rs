@@ -139,7 +139,7 @@ pub fn card(sent: &tr::RemoteCard) -> Option<(String, String)> {
         resolving: sent.resolving,
         merging: sent.merging,
         branch_deleted: sent.branch_deleted,
-        step: sent.step.clone(),
+        step: sent.step.clone().into(),
         version: sent.version.clone(),
         channel: sent.channel.clone(),
         stages: sent

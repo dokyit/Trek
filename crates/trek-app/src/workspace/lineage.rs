@@ -1225,7 +1225,7 @@ impl Workspace {
             return Err("You can only message threads you started with start_thread.".into());
         }
         if let Some(why) = self.carry_closed_why(id) {
-            return Err(why);
+            return Err(why.into());
         }
         google::check(&t.agent, t.cwd.as_deref(), Driver::SendToThread)?;
         let prompt = (prompt.map(str::trim).filter(|p| !p.is_empty()))

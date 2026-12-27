@@ -17,6 +17,7 @@ use trek_core::carry::{self, Way};
 use trek_core::lineage::{self, Link};
 use trek_core::store::now_ms;
 use trek_core::{AgentId, HandHolding};
+use trek_i18n::t;
 use trek_remote as tr;
 
 /// The branches and stashes the project had as a move's work came, among the move's files.
@@ -698,11 +699,11 @@ impl Workspace {
         }
         if !self.carry_goes_on(id, Step::Kept, cx) {
             cx.emit(WorkspaceEvent::Failure {
-                message: "Couldn't open it here: Trek couldn't save.".into(),
+                message: t!("carry-open-failed", why = t!("carry-not-saved")),
             });
         } else if !left {
             cx.emit(WorkspaceEvent::Toast {
-                message: format!("Goes on here. {name} can't bring it back any more."),
+                message: t!("carry-goes-on-here", machine = name),
                 undo: None,
             });
         }

@@ -68,6 +68,28 @@ composer-use-skill = Usa una skill
 composer-source-control = Controllo del codice sorgente
 
 composer-ask-again = Chiedi di nuovo
+
+## What a message or its box says
+
+composer-message = Messaggio
+composer-images = { $count ->
+    [one] { $count } immagine
+   *[other] { $count } immagini
+}
+composer-restore-machine-away = Il suo computer non è connesso.
+
 ## Which computer a thread is on
 
 composer-on-this-computer = Su { -this-computer }
+composer-machine-title = Il nuovo thread lavora su
+composer-machine-add = Aggiungi a un altro computer…
+composer-machine-reconnecting = riconnessione in corso…
+composer-machine-asleep = in stop
+
+## Attachments on their way to another computer
+
+composer-upload-packing = Preparazione di una cartella da inviare a { $machine }…
+composer-upload-sending = Invio di { $count } file a { $machine } · { $sent } di { $total }
+composer-upload-too-big = { $name } è troppo grande per inviarlo a { $machine }: il limite per ogni file è { $limit }.
+composer-upload-failed = Impossibile inviare { $name } a { $machine }: { $why }
+composer-upload-dropped = Impossibile inviare { $name } a { $machine }: la connessione è caduta. Invia di nuovo quando torna.

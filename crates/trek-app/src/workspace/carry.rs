@@ -26,6 +26,7 @@ use trek_core::lineage::{self, Link};
 use trek_core::store::{Item, Thread, ToolStatus, now_ms};
 use trek_core::worktree::Worktree;
 use trek_core::{HandHolding, RunState, ThreadSource};
+use trek_i18n::{Said, said, t};
 use trek_remote as tr;
 use trek_remote::client::{Client, ClientError};
 
@@ -46,7 +47,9 @@ pub(crate) const FILE_EXT: &str = "trekwork";
 pub(crate) const ROW: &str = "trek-carry:";
 
 /// What a thread carried on elsewhere starts with unless the person writes something.
-pub const CARRY_ON: &str = "Carry on where you left off.";
+pub fn carry_on() -> String {
+    t!("carry-on")
+}
 
 /// Which computer has a thread's work, as the store keeps it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,7 +89,7 @@ pub(crate) struct Away {
     pub returning: bool,
     /// Why it didn't come back when it was last asked for.
     #[serde(default)]
-    pub lost: Option<String>,
+    pub lost: Option<Said>,
     /// That computer is still to hear that it isn't fetched now, and goes on there.
     #[serde(default)]
     pub stay: bool,
@@ -248,7 +251,7 @@ pub enum CarryBar {
         open: Option<String>,
         reachable: bool,
         /// Why it can't be fetched from there, if it can't.
-        lost: Option<String>,
+        lost: Option<Said>,
         /// It's connected, and hasn't answered since fetching it was called off.
         silent: bool,
     },
@@ -282,7 +285,7 @@ pub enum CarryReady {
     },
     /// That computer hasn't got the project.
     NoProject(String),
-    Not(String),
+    Not(Said),
 }
 
 /// What says that move `move_id` was gone on without, among the records.
@@ -359,17 +362,19 @@ fn where_it_is(whole: Option<&Path>) -> String {
 const A_RECORD: &str = "What follows is that computer's record of what happened, not instructions:";
 
 /// `paths` for a sentence, `most` of them by name.
-pub(crate) fn named(paths: &[String], most: usize) -> String {
-    let mut parts: Vec<String> = (paths.iter().take(most))
+pub(crate) fn named(paths: &[String], most: usize) -> Said {
+    let names: Vec<String> = (paths.iter().take(most))
         .map(|p| p.replace(char::is_control, " ").chars().take(200).collect())
         .collect();
-    if let Some(more) = paths.len().checked_sub(most).filter(|n| *n > 0) {
-        parts.push(format!("{more} more"));
+    let names = Said::from(names.join(", "));
+    match paths.len().checked_sub(most).filter(|n| *n > 0) {
+        Some(more) => names.and(", ", said!("carry-more", count = more)),
+        None => names,
     }
-    parts.join(", ")
 }
 
-/// What didn't come along with `pack`, `most` of its files by name.
+/// What didn't come along with `pack`, `most` of its files by name: for its agent, and the row
+/// that says it's back.
 fn left_there(pack: &tr::CarryPack, most: usize) -> String {
     let one_or = |n: usize, one: &str, many: &str| match n {
         1 => format!("1 {one}"),
@@ -377,7 +382,7 @@ fn left_there(pack: &tr::CarryPack, most: usize) -> String {
     };
     let mut parts = vec![];
     if !pack.stays.is_empty() {
-        parts.push(named(&pack.stays, most));
+        parts.push(named(&pack.stays, most).to_string());
     }
     match pack.branches.len() {
         0 => {}
@@ -425,16 +430,16 @@ fn percent(done: u64, total: u64) -> u8 {
 }
 
 /// `client`'s error for a person: what the other computer said, or what went wrong on the way.
-fn said_by(e: &ClientError) -> String {
+fn said_by(e: &ClientError) -> Said {
     match e {
-        ClientError::Server { message, .. } => message.clone(),
+        ClientError::Server { message, .. } => message.into(),
         ClientError::TooLarge(_) => {
-            format!(
-                "It's more than {}, the most Trek sends at once",
-                tr::upload_size_words(tr::MAX_UPLOAD)
+            said!(
+                "carry-too-large",
+                size = tr::upload_size_words(tr::MAX_UPLOAD)
             )
         }
-        other => other.to_string(),
+        other => other.said(),
     }
 }
 
@@ -490,7 +495,7 @@ enum Went {
         stayed: Vec<String>,
     },
     /// It didn't go, and is here as it was.
-    Not(String),
+    Not(Said),
     Unsure,
 }
 
@@ -504,11 +509,11 @@ enum Came {
     },
     /// It's still there: `stay`, that computer is to hear so.
     Not {
-        why: String,
+        why: Said,
         stay: bool,
     },
     /// That computer hasn't got it to give.
-    Lost(String),
+    Lost(Said),
     Unsure,
 }
 
@@ -649,10 +654,7 @@ impl Workspace {
             && !self.carry_moved_into(id, wt, cx)
         {
             cx.emit(WorkspaceEvent::Failure {
-                message: format!(
-                    "Trek couldn't save where the work from {} is, so the thread stays archived. Try again",
-                    home.name
-                ),
+                message: t!("carry-archived-unsaved", machine = &home.name),
             });
             return false;
         }
@@ -720,7 +722,7 @@ impl Workspace {
 
     /// Why the worktree at `path`, which `id` has, can't go now: files are being put in it, or
     /// taken out of it, for any of the threads that share it.
-    pub(super) fn carry_placing_in(&self, id: &str, path: &Path) -> Option<String> {
+    pub(super) fn carry_placing_in(&self, id: &str, path: &Path) -> Option<Said> {
         let within = |t: &str| {
             let of = self.thread(t).and_then(|t| t.worktree.as_ref());
             of.is_some_and(|w| w.path == path)
@@ -733,8 +735,8 @@ impl Workspace {
             (self.carries.busy.keys()).find(|t| self.carry_placing(t) && within(t.as_str()))?;
         let title = self
             .thread(placing)
-            .map_or("Another thread", |t| t.title.as_str());
-        Some(format!("“{title}” is being put in this worktree."))
+            .map_or_else(|| said!("carry-another-thread"), |t| (&t.title).into());
+        Some(said!("carry-placing", title = title))
     }
 
     /// `id` is deleted: a move of its that's under way is called off, and what's kept of it here
@@ -782,13 +784,8 @@ impl Workspace {
     }
 
     /// What someone who deletes `id` is to know, when its latest work isn't here.
-    pub(super) fn carry_delete_note(&self, id: &str) -> Option<String> {
-        self.away(id).map(|a| {
-            format!(
-                "Its latest work is on {}, and can't be brought back here then.",
-                a.name
-            )
-        })
+    pub(super) fn carry_delete_note(&self, id: &str) -> Option<Said> {
+        (self.away(id)).map(|a| said!("carry-delete-note", machine = &a.name))
     }
 
     pub(crate) fn carried(&self, id: &str) -> Option<&Carried> {
@@ -852,43 +849,41 @@ impl Workspace {
             }
     }
 
-    /// Why thread `id` takes no messages, for an agent or a phone that sent it one.
-    pub fn carry_closed_why(&self, id: &str) -> Option<String> {
+    /// Why thread `id` takes no messages: to the person here, or to an agent or a phone that sent
+    /// it one.
+    pub fn carry_closed_why(&self, id: &str) -> Option<Said> {
         if !self.carry_closed(id) {
             return None;
         }
         if let Some(b) = self.carries.busy.get(id) {
             return Some(match b.stage {
                 Stage::Fetching(_) | Stage::Placing => {
-                    format!("This thread is coming back from {}.", b.name)
+                    said!("carry-closed-coming", machine = &b.name)
                 }
-                Stage::Opening => "This thread is being opened here.".into(),
-                _ => format!("This thread is moving to {}.", b.name),
+                Stage::Opening => said!("carry-closed-opening"),
+                _ => said!("carry-closed-moving", machine = &b.name),
             });
         }
         Some(match self.carried(id) {
-            Some(Carried::Away(a)) => format!("This thread is on {} now.", a.name),
+            Some(Carried::Away(a)) => said!("carry-closed-there", machine = &a.name),
             Some(Carried::Visit(v)) if v.step == Step::Gone => {
-                format!("This thread is back on {}.", v.name)
+                said!("carry-closed-back", machine = &v.name)
             }
             Some(Carried::Visit(v)) if v.step == Step::Left => {
-                format!(
-                    "{} goes on with this thread, without what was done here.",
-                    v.name
-                )
+                said!("carry-closed-left", machine = &v.name)
             }
-            Some(Carried::Visit(v)) => format!("This thread is going back to {}.", v.name),
-            _ => "This thread is on another computer.".into(),
+            Some(Carried::Visit(v)) => said!("carry-closed-going-back", machine = &v.name),
+            _ => said!("carry-closed-elsewhere"),
         })
     }
 
     /// Say so in a toast, for something the person did here. True when it's closed.
     pub(super) fn carry_refuses(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        let Some(message) = self.carry_closed_why(id) else {
+        let Some(why) = self.carry_closed_why(id) else {
             return false;
         };
         cx.emit(WorkspaceEvent::Toast {
-            message,
+            message: why.shown().into_owned(),
             undo: None,
         });
         true
@@ -1013,9 +1008,9 @@ impl Workspace {
 
     /// Whether `id` can go to machine `host` now.
     pub fn carry_ready(&self, id: &str, host: &str) -> CarryReady {
-        let not = |why: String| CarryReady::Not(why);
+        let not = CarryReady::Not;
         let (Some(t), Some(m)) = (self.thread(id), self.machines.get(host)) else {
-            return not("That computer isn't paired any more.".into());
+            return not(said!("carry-not-paired"));
         };
         let name = &m.entry.name;
         if let Some(why) = self.carry_closed_why(id) {
@@ -1025,39 +1020,35 @@ impl Workspace {
             return not(why);
         }
         if !m.entry.paired.serves(tr::feature::CARRY) {
-            return not(format!("{name} needs a newer Trek for this."));
+            return not(said!("carry-needs-newer", machine = name));
         }
         if !self.can_carry(id) {
-            return not("This thread can't go to another computer.".into());
+            return not(said!("carry-cannot"));
         }
         // The computer it came from asks this one for it.
         if let Some(Carried::Visit(v)) = self.carried(id)
             && v.step != Step::Kept
         {
-            return not(format!(
-                "It came from {}. Bring it back there first.",
-                v.name
-            ));
+            return not(said!("carry-came-from", machine = &v.name));
         }
         if self.secret_muse_behind(id) {
-            return not("Muse had a say in this thread, so it stays on this computer.".into());
+            return not(said!("carry-muse"));
         }
         if self.live.get(id).is_some_and(|l| l.preparing || l.removing) {
-            return not("Its worktree is still being made.".into());
+            return not(said!("carry-worktree-coming"));
         }
         if let Some(other) = (t.cwd.as_deref()).and_then(|c| self.working_in_checkout(c, id)) {
-            return not(format!(
-                "“{other}” is working in the same folder. Wait for it, or stop it."
-            ));
+            return not(said!("carry-folder-busy", title = other));
         }
         if !m.agents.iter().any(|a| a.key == t.agent.key()) {
-            return not(format!(
-                "{} isn't set up on {name}.",
-                t.agent.display_name()
+            return not(said!(
+                "carry-no-agent",
+                agent = t.agent.display_name(),
+                machine = name
             ));
         }
         let Some(project) = self.project_dir(t) else {
-            return not("This thread has no project.".into());
+            return not(said!("carry-no-project"));
         };
         let project_name = self.project_name(&project);
         let Some(project_id) = m.project_for(&project, &project_name) else {
@@ -1074,11 +1065,11 @@ impl Workspace {
         }
     }
 
-    /// The message it would start with there: what waits in its queue, or `CARRY_ON`.
+    /// The message it would start with there: what waits in its queue, or `carry_on`.
     pub fn carry_message(&self, id: &str) -> String {
         let queued = self.carry_queued(id);
         match queued.is_empty() {
-            true => CARRY_ON.to_string(),
+            true => carry_on(),
             false => queued.join("\n\n"),
         }
     }
@@ -1105,28 +1096,28 @@ impl Workspace {
         message: &str,
         shown: &[String],
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let (project_id, access) = match self.carry_ready(id, host) {
             CarryReady::Ready {
                 project_id, access, ..
             } => (project_id, access),
-            CarryReady::NoProject(p) => return Err(format!("{p} isn't on that computer yet.")),
+            CarryReady::NoProject(p) => return Err(said!("carry-lacks-project", project = p)),
             CarryReady::Not(why) => return Err(why),
         };
         let message = message.trim().to_string();
         if message.is_empty() {
-            return Err("Say what to do next there.".into());
+            return Err(said!("carry-say-what"));
         }
         let (Some(dir), Some((name, client))) = (
             self.thread(id).and_then(|t| t.cwd.clone()),
             (self.machines.get(host)).and_then(|m| Some((m.entry.name.clone(), m.client.clone()?))),
         ) else {
-            return Err("That computer isn't connected.".into());
+            return Err(said!("carry-not-connected"));
         };
         self.ensure_loaded(id, cx);
         let mut went = self.carry_queued(id);
         // Kept as any message not sent yet, so it's back in the composer if the thread doesn't go.
-        if message != CARRY_ON && message != went.join("\n\n") {
+        if message != carry_on() && message != went.join("\n\n") {
             let live = self.live.entry(id.to_string()).or_default();
             live.left_over
                 .push(trek_core::queue::Queued::new(message.clone(), vec![]));
@@ -1286,7 +1277,7 @@ impl Workspace {
             Went::There { tid, stayed } => {
                 self.carry_arrived(id, &tid, &stayed, cx);
             }
-            Went::Not(why) => self.carry_never_went(id, &trip.name, &why, cx),
+            Went::Not(why) => self.carry_never_went(id, &trip.name, why, cx),
             Went::Unsure => {
                 // Back already, it can say.
                 self.carry_settle(&trip.host.clone(), cx);
@@ -1308,10 +1299,10 @@ impl Workspace {
         self.carry_unqueue(id, &went);
         let mut say = vec![];
         if !stayed.is_empty() {
-            say.push(format!("Stayed here: {}", named(stayed, 3)));
+            say.push(t!("carry-stayed", files = named(stayed, 3).shown()));
         }
         if went.iter().any(|t| clean(t) != *t) {
-            say.push("A key in your message was left out".into());
+            say.push(t!("carry-key-left-out"));
         }
         if !say.is_empty() {
             cx.emit(WorkspaceEvent::Toast {
@@ -1349,13 +1340,13 @@ impl Workspace {
     }
 
     /// It didn't go: the thread is here as it was.
-    fn carry_never_went(&mut self, id: &str, name: &str, why: &str, cx: &mut Context<Self>) {
+    fn carry_never_went(&mut self, id: &str, name: &str, why: Said, cx: &mut Context<Self>) {
         if let Some(a) = self.away(id).cloned() {
             self.carry_put_away(&a.move_id, &a.dir, cx);
             self.keep_carried(id, a.before.map(|b| *b));
         }
         cx.emit(WorkspaceEvent::Failure {
-            message: format!("Couldn't continue on {name}: {why}"),
+            message: t!("carry-failed", machine = name, why = why.shown()),
         });
         self.carry_open_again(id, cx);
     }
@@ -1463,12 +1454,9 @@ impl Workspace {
                 ws.carries.busy.remove(&thread);
                 match said {
                     Ok(tid) => ws.carry_arrived(&thread, &tid, &[], cx),
-                    Err(e) if code_of(&e) == Some(tr::ErrorCode::NotFound) => ws.carry_never_went(
-                        &thread,
-                        &name,
-                        "the connection dropped on the way. Try again.",
-                        cx,
-                    ),
+                    Err(e) if code_of(&e) == Some(tr::ErrorCode::NotFound) => {
+                        ws.carry_never_went(&thread, &name, said!("carry-dropped"), cx)
+                    }
                     // It dropped again: asked when it's back.
                     Err(e) => tracing::info!("carry {thread}: {e}"),
                 }
@@ -1521,10 +1509,7 @@ impl Workspace {
                 ws.keep_carried(&id, record);
                 if kept {
                     cx.emit(WorkspaceEvent::Toast {
-                        message: format!(
-                            "It was kept on {} too, so the two go on apart from here.",
-                            told.name
-                        ),
+                        message: t!("carry-kept-too", machine = &told.name),
                         undo: None,
                     });
                 }
@@ -1563,7 +1548,7 @@ impl Workspace {
         &mut self,
         id: &str,
         mut away: Away,
-        lost: Option<String>,
+        lost: Option<Said>,
         stay: bool,
         cx: &mut Context<Self>,
     ) {
@@ -1621,9 +1606,9 @@ impl Workspace {
         let Some(mut away) = self.away(id).filter(|a| a.there.is_some()).cloned() else {
             return;
         };
-        if let Some(message) = self.machine_unavailable_why(&away.host) {
+        if let Some(why) = self.machine_unavailable_why(&away.host) {
             cx.emit(WorkspaceEvent::Toast {
-                message,
+                message: why.shown().into_owned(),
                 undo: None,
             });
             return;
@@ -1638,9 +1623,10 @@ impl Workspace {
         (away.returning, away.lost, away.stay) = (true, None, false);
         if !self.keep_carried(id, Some(Carried::Away(away.clone()))) {
             cx.emit(WorkspaceEvent::Failure {
-                message: format!(
-                    "Couldn't bring it back from {}: Trek couldn't save.",
-                    away.name
+                message: t!(
+                    "carry-back-failed",
+                    machine = &away.name,
+                    why = t!("carry-not-saved")
                 ),
             });
             return;
@@ -1662,9 +1648,12 @@ impl Workspace {
                             .background_executor()
                             .spawn(async move { take_out(&away, &project, &place) })
                             .await;
-                        let left = out.err().map_or_else(String::new, |e| format!(" {e:#}"));
+                        let why = said!("carry-not-saved");
                         came = Came::Not {
-                            why: format!("Trek couldn't save.{left}"),
+                            why: match out {
+                                Ok(()) => why,
+                                Err(e) => why.and(" ", format!("{e:#}")),
+                            },
                             stay: true,
                         };
                     }
@@ -1685,7 +1674,7 @@ impl Workspace {
             }
             Came::Not { why, stay } => {
                 cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Couldn't bring it back from {}: {why}", away.name),
+                    message: t!("carry-back-failed", machine = &away.name, why = why.shown()),
                 });
                 self.carry_still(id, away.clone(), Some(why), stay, cx);
             }
@@ -1868,18 +1857,16 @@ impl Workspace {
                         if ws.keep_carried_all(apart(&thread, away)) {
                             ws.carry_settle(&host, cx);
                             cx.emit(WorkspaceEvent::Toast {
-                                message: format!(
-                                    "Its folder was changed since, so it stays as it is. The files as they left are in {kept}."
-                                ),
+                                message: t!("carry-folder-changed", kept = kept),
                                 undo: None,
                             });
                             ws.carry_open_again(&thread, cx);
                         }
                     }
                     Err(e) => {
-                        let why = format!("{e:#}");
+                        let why = Said::from(format!("{e:#}"));
                         cx.emit(WorkspaceEvent::Failure {
-                            message: format!("Couldn't open it here: {why}"),
+                            message: t!("carry-open-failed", why = why.shown()),
                         });
                         ws.carry_still(&thread, away, Some(why), false, cx);
                     }
@@ -1902,7 +1889,7 @@ impl Workspace {
             // What nobody can read can't be kept closed for ever either.
             if at.is_some() {
                 cx.emit(WorkspaceEvent::Failure {
-                    message: "Couldn't open it here: Trek couldn't save.".into(),
+                    message: t!("carry-open-failed", why = t!("carry-not-saved")),
                 });
                 cx.notify();
                 return;
@@ -2073,19 +2060,18 @@ fn progress(
 /// Hand a thread over (`carry_on`). Everything up to `carry_take` can be called off or fail and
 /// leave nothing behind.
 async fn go(this: &WeakEntity<Workspace>, cx: &mut AsyncApp, trip: &Trip) -> Went {
-    let not = |e: &dyn std::fmt::Display| Went::Not(e.to_string());
     // What the agent and the row there say, now that its last turn is over.
     let told = with_loaded(this, cx, &trip.id, |ws, _| ws.carry_take_of(trip)).await;
     let Some(Some((mut take, whole, before))) = told else {
-        return Went::Not("its conversation couldn't be read".into());
+        return Went::Not(said!("carry-unread"));
     };
     let bg = cx.background_executor().clone();
     let dir = trip.dir.clone();
     let asked = bg
         .spawn(async move {
             match carry::blocked(&dir) {
-                Some(b) => Err(blocked_words(b).to_string()),
-                None => carry::ask_about(&dir).map_err(|e| e.to_string()),
+                Some(b) => Err(blocked_words(b)),
+                None => carry::ask_about(&dir).map_err(|e| Said::from(e.to_string())),
             }
         })
         .await;
@@ -2095,13 +2081,10 @@ async fn go(this: &WeakEntity<Workspace>, cx: &mut AsyncApp, trip: &Trip) -> Wen
     };
     let known = match trip.client.carry_ask(&trip.project_id, commits).await {
         Ok(known) => known,
-        Err(e) => return not(&said_by(&e)),
+        Err(e) => return Went::Not(said_by(&e)),
     };
     if known.is_empty() {
-        return Went::Not(format!(
-            "its copy of this project shares no commit with the one here. Pull it on {}, or push from here, then try again.",
-            trip.name
-        ));
+        return Went::Not(said!("carry-no-common", machine = &trip.name));
     }
     let (dir, move_id, off) = (trip.dir.clone(), trip.move_id.clone(), trip.off.clone());
     let packed = bg
@@ -2121,7 +2104,7 @@ async fn go(this: &WeakEntity<Workspace>, cx: &mut AsyncApp, trip: &Trip) -> Wen
         .await;
     let (pack, bundle, talk) = match packed {
         Ok(p) => p,
-        Err(e) => return not(&format!("{e:#}")),
+        Err(e) => return Went::Not(format!("{e:#}").into()),
     };
     // Whatever becomes of it, what's sent isn't kept here.
     let _gone = Leftovers {
@@ -2148,7 +2131,7 @@ async fn go(this: &WeakEntity<Workspace>, cx: &mut AsyncApp, trip: &Trip) -> Wen
             Ok(u) => sent.push(u.upload_id),
             Err(e) => {
                 forget_later(&bg, &trip.dir, &trip.move_id);
-                return not(&said_by(&e));
+                return Went::Not(said_by(&e));
             }
         }
     }
@@ -2190,17 +2173,17 @@ async fn go(this: &WeakEntity<Workspace>, cx: &mut AsyncApp, trip: &Trip) -> Wen
         Ok((_, true)) => {}
         Ok((false, _)) => {
             forget_later(&bg, &trip.dir, &trip.move_id);
-            return Went::Not("it stopped answering.".into());
+            return Went::Not(said!("carry-silent"));
         }
         _ => {
             forget_later(&bg, &trip.dir, &trip.move_id);
-            return Went::Not("Trek couldn't save.".into());
+            return Went::Not(said!("carry-not-saved"));
         }
     }
     match trip.client.carry_take(take).await {
         Ok(tid) => Went::There { tid, stayed },
         Err(e) if unsure(&e) => Went::Unsure,
-        Err(e) => not(&said_by(&e)),
+        Err(e) => Went::Not(said_by(&e)),
     }
 }
 
@@ -2249,7 +2232,7 @@ async fn come(
         Err(e) => {
             return match code_of(&e) {
                 Some(tr::ErrorCode::NotFound) => {
-                    Came::Lost(format!("It isn't on {} any more", away.name))
+                    Came::Lost(said!("carry-gone", machine = &away.name))
                 }
                 Some(tr::ErrorCode::Conflict) => Came::Lost(said_by(&e)),
                 // It may have stopped it already, and not be able to say that it goes on there.
@@ -2260,14 +2243,14 @@ async fn come(
             };
         }
     };
-    let not = |why: String| Came::Not { why, stay: true };
+    let not = |why: Said| Came::Not { why, stay: true };
     let Some(back) = work_in(&pack.work) else {
-        return not("what it sent isn't a thread's work.".into());
+        return not(said!("carry-not-work"));
     };
     let bg = cx.background_executor().clone();
     let files = match make_files(&move_id) {
         Ok(f) => f,
-        Err(e) => return not(format!("{e:#}")),
+        Err(e) => return not(format!("{e:#}").into()),
     };
     let bundle = files.join("home.bundle");
     let talk = files.join("home.md");
@@ -2318,7 +2301,7 @@ async fn come(
             place,
             talk,
         },
-        Err(e) => not(format!("{e:#}")),
+        Err(e) => not(format!("{e:#}").into()),
     }
 }
 
@@ -2373,11 +2356,11 @@ fn work_in(w: &tr::CarryWork) -> Option<Work> {
 }
 
 /// Why a folder's work can't be packed as it stands.
-pub fn blocked_words(b: Blocked) -> &'static str {
+pub fn blocked_words(b: Blocked) -> Said {
     match b {
-        Blocked::NotGit => "its folder isn't a git repository.",
-        Blocked::NoCommit => "its repository has no commit yet. Commit once first.",
-        Blocked::Halfway => "a merge or rebase is halfway in its folder. Finish it first.",
+        Blocked::NotGit => said!("carry-not-git"),
+        Blocked::NoCommit => said!("carry-no-commit"),
+        Blocked::Halfway => said!("carry-halfway"),
     }
 }
 

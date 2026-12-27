@@ -8,6 +8,7 @@ use crate::workspace::Workspace;
 use gpui_kit::*;
 use std::time::Duration;
 use trek_core::store::now_ms;
+use trek_i18n::t;
 use trek_remote as tr;
 
 /// Windows may let Trek run for some seconds in the middle of a sleep. One that's back after a sleep
@@ -56,23 +57,22 @@ impl super::Machine {
         if !self.pauses() || matches!(self.reach, Reach::Stopped(_)) {
             return None;
         }
-        let pauses = match self.on_battery() {
-            true => "Windows pauses Trek while it sleeps on battery",
-            false => "Windows pauses Trek while it sleeps",
-        };
+        let battery = self.on_battery();
         if let Some(at) = self.asleep.at.filter(|_| self.asleep.is()) {
-            return Some(format!(
-                "Went to sleep at {}. {pauses}. Press a key on it to go on.",
-                crate::time::clock(at)
-            ));
+            let when = crate::time::clock(at);
+            return Some(match battery {
+                true => t!("machine-asleep-battery", when = when),
+                false => t!("machine-asleep", when = when),
+            });
         }
         // Off, asleep and out of reach look the same from here.
         let since = (self.reach == Reach::Connecting)
             .then(|| self.offline_since.or(self.entry.last_seen))??;
-        Some(format!(
-            "Offline since {}. If it's asleep, press a key on it: {pauses}.",
-            crate::time::clock(since)
-        ))
+        let when = crate::time::clock(since);
+        Some(match battery {
+            true => t!("machine-maybe-asleep-battery", when = when),
+            false => t!("machine-maybe-asleep", when = when),
+        })
     }
 }
 

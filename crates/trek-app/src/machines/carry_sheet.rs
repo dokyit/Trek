@@ -2,6 +2,7 @@
 //! message it starts with there, and the button that sends it (`workspace::carry`).
 
 use crate::scale::text;
+use crate::settings_view::level_name;
 use crate::workspace::Workspace;
 use crate::workspace::carry::{CarryReady, blocked_words, named};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -14,6 +15,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::carry::{self, Preview};
+use trek_i18n::{Said, said, t};
 
 const PAD: f32 = crate::scale::space::XL;
 /// Files that stay, named before "and 4 more".
@@ -39,9 +41,9 @@ pub struct CarrySheet {
     host: String,
     message: Entity<TextareaState>,
     /// What would go, once it's read; or why none can.
-    preview: Option<Result<Preview, String>>,
+    preview: Option<Result<Preview, Said>>,
     /// Why it wasn't sent.
-    error: Option<String>,
+    error: Option<Said>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -55,9 +57,7 @@ impl CarrySheet {
     ) -> Self {
         let first = workspace.read(cx).carry_message(id);
         let message = cx.new(|cx| {
-            let mut state = TextareaState::new(window, cx)
-                .auto_grow(2, 8)
-                .placeholder("What to do next");
+            let mut state = TextareaState::new(window, cx).auto_grow(2, 8);
             state.set_value(first, window, cx);
             state
         });
@@ -70,10 +70,10 @@ impl CarrySheet {
             let read = cx
                 .background_executor()
                 .spawn(async move {
-                    let dir = dir.ok_or("This thread has no folder.")?;
+                    let dir = dir.ok_or_else(|| said!("carry-no-folder"))?;
                     match carry::blocked(&dir) {
-                        Some(b) => Err(format!("It can't go now: {}", blocked_words(b))),
-                        None => carry::preview(&dir).map_err(|e| format!("{e:#}")),
+                        Some(b) => Err(said!("carry-not-now", why = blocked_words(b))),
+                        None => carry::preview(&dir).map_err(|e| format!("{e:#}").into()),
                     }
                 })
                 .await;
@@ -116,43 +116,49 @@ impl CarrySheet {
 /// "The conversation, and main with 3 changed files and 2 commits that aren't pushed (.env in
 /// them)".
 fn goes(p: &Preview) -> String {
-    let branch = p.branch.as_deref().unwrap_or("the current commit");
-    let mut with = vec![];
-    match p.changed {
-        0 => {}
-        1 => with.push("1 changed file".to_string()),
-        n => with.push(format!("{n} changed files")),
+    let branch = (p.branch.clone()).unwrap_or_else(|| t!("carry-current-commit"));
+    let changed = || t!("carry-goes-changed", count = p.changed);
+    let unpushed = || t!("carry-goes-unpushed", count = p.unpushed);
+    let goes = match (p.changed, p.unpushed) {
+        (0, 0) => t!("carry-goes", branch = branch),
+        (_, 0) => t!("carry-goes-with", branch = branch, what = changed()),
+        (0, _) => t!("carry-goes-with", branch = branch, what = unpushed()),
+        _ => t!(
+            "carry-goes-with-both",
+            branch = branch,
+            files = changed(),
+            commits = unpushed()
+        ),
+    };
+    match p.keys.is_empty() {
+        true => goes,
+        false => t!(
+            "carry-goes-keys",
+            goes = goes,
+            keys = named(&p.keys, NAMED).shown()
+        ),
     }
-    match p.unpushed {
-        0 => {}
-        1 => with.push("1 commit that isn't pushed".to_string()),
-        n => with.push(format!("{n} commits that aren't pushed")),
-    }
-    let mut said = format!("The conversation, and {branch}");
-    if !with.is_empty() {
-        said.push_str(&format!(" with {}", with.join(" and ")));
-    }
-    if !p.keys.is_empty() {
-        said.push_str(&format!(" ({} in them)", named(&p.keys, NAMED)));
-    }
-    said
 }
 
 /// "notes.key, .env.local and files git ignores".
 fn stays(p: &Preview) -> String {
     match p.stays.is_empty() {
-        true => "Files git ignores".into(),
-        false => format!("{} and files git ignores", named(&p.stays, NAMED)),
+        true => t!("carry-stays-ignored"),
+        false => t!("carry-stays", files = named(&p.stays, NAMED).shown()),
     }
 }
 
 impl Render for CarrySheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hint = SharedString::from(t!("carry-message-hint"));
+        if self.message.read(cx).presentation().placeholder() != &hint {
+            (self.message).update(cx, |s, cx| s.set_placeholder(hint, window, cx));
+        }
         let theme = cx.theme().clone();
         let ws = self.workspace.read(cx);
         let name = (ws.machines.get(&self.host))
             .map(|m| m.entry.name.clone())
-            .unwrap_or_else(|| "another computer".into());
+            .unwrap_or_else(|| t!("carry-another"));
         let ready = ws.carry_ready(&self.id, &self.host);
         let running = ws.turn_running(&self.id);
         let agent = ws
@@ -161,7 +167,7 @@ impl Render for CarrySheet {
             .unwrap_or_default();
         let plans = ws.live.get(&self.id).is_some_and(|l| l.plan);
         let project = ws.thread(&self.id).and_then(|t| ws.project_dir(t));
-        let row = |id: &'static str, label: &'static str, value: AnyElement| {
+        let row = |id: &'static str, label: String, value: AnyElement| {
             h_flex()
                 .items_start()
                 .gap(px(8.))
@@ -185,17 +191,19 @@ impl Render for CarrySheet {
             ) => Some(
                 v_flex()
                     .gap(px(8.))
-                    .child(row("carry-goes", "Goes along", words(goes(p))))
-                    .child(row("carry-stays", "Stays here", words(stays(p))))
+                    .child(row("carry-goes", t!("carry-goes-label"), words(goes(p))))
+                    .child(row("carry-stays", t!("carry-stays-label"), words(stays(p))))
                     .child(row(
                         "carry-access",
-                        "Access",
+                        t!("carry-access-label"),
                         words(match (lowered, plans) {
-                            (true, _) => {
-                                format!("{} (Full access is off on {name})", access.label())
-                            }
-                            (_, true) => format!("{}, planning first", access.label()),
-                            _ => access.label().to_string(),
+                            (true, _) => t!(
+                                "carry-access-lowered",
+                                level = level_name(*access),
+                                machine = &name
+                            ),
+                            (_, true) => t!("carry-access-plan", level = level_name(*access)),
+                            _ => level_name(*access),
                         }),
                     )),
             ),
@@ -205,7 +213,11 @@ impl Render for CarrySheet {
         let missing = matches!(ready, CarryReady::NoProject(_));
         let wrong = match (&ready, &self.preview) {
             (CarryReady::Not(why), _) => Some(why.clone()),
-            (CarryReady::NoProject(p), _) => Some(format!("{p} isn't on {name} yet.")),
+            (CarryReady::NoProject(p), _) => Some(said!(
+                "carry-lacks-project-there",
+                project = p,
+                machine = &name
+            )),
             (_, Some(Err(why))) => Some(why.clone()),
             _ => self.error.clone(),
         };
@@ -221,7 +233,7 @@ impl Render for CarrySheet {
                 div()
                     .text_size(px(text::HEADING))
                     .font_semibold()
-                    .child(format!("Continue on {name}")),
+                    .child(t!("carry-title", machine = &name)),
             )
             .when(reading, |el| {
                 el.child(
@@ -230,7 +242,7 @@ impl Render for CarrySheet {
                         .text_size(px(text::BODY))
                         .text_color(theme.muted_foreground)
                         .child(Spinner::new().xsmall())
-                        .child("Reading the files…"),
+                        .child(t!("carry-reading")),
                 )
             })
             .children(facts)
@@ -241,14 +253,14 @@ impl Render for CarrySheet {
                         .test_support()
                         .text_size(px(text::BODY))
                         .text_color(theme.muted_foreground)
-                        .child(format!("{agent} stops here and goes on there.")),
+                        .child(t!("carry-stops", agent = agent)),
                 )
             })
             .when(!missing, |el| {
                 el.child(
                     div().id("carry-message").test_support().child(
                         Textarea::new(&self.message)
-                            .aria_label("Message")
+                            .aria_label(t!("composer-message"))
                             .text_size(px(text::BODY)),
                     ),
                 )
@@ -263,7 +275,7 @@ impl Render for CarrySheet {
                             true => theme.muted_foreground,
                             false => crate::palette::red(cx),
                         })
-                        .child(why),
+                        .child(why.shown().into_owned()),
                 )
             })
             .child(
@@ -277,7 +289,7 @@ impl Render for CarrySheet {
                         Button::new("carry-cancel")
                             .small()
                             .ghost()
-                            .label("Cancel")
+                            .label(t!("connections-cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .map(|el| match project.filter(|_| missing) {
@@ -285,7 +297,7 @@ impl Render for CarrySheet {
                             Button::new("carry-add-project")
                                 .small()
                                 .primary()
-                                .label(format!("Add it to {name}…"))
+                                .label(t!("carry-add-project", machine = &name))
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
                                     super::sheets::open_clone(
@@ -300,7 +312,7 @@ impl Render for CarrySheet {
                             Button::new("carry-go")
                                 .small()
                                 .primary()
-                                .label("Continue there")
+                                .label(t!("carry-go"))
                                 .disabled(!can)
                                 .on_click(cx.listener(|this, _, window, cx| this.go(window, cx))),
                         ),

@@ -47,4 +47,8 @@ answer-image-unreadable = Impossibile mostrare qui questa immagine
 server-yes = Sì
 server-no = No
 
-hub-this-computer = { -this-computer }
+## Which computer something is on, or from
+
+answer-on-machine = Su { $machine }: { $path }
+hub-source-on = Su { $machine }
+hub-source-image = Immagine { $number }
