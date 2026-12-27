@@ -9,17 +9,7 @@
 //! Any type ending in `*Proxy` is in `atspi-proxies`.
 //!
 
-#[macro_use]
-extern crate static_assertions;
-#[macro_use]
-pub(crate) mod macros;
-
 pub mod action;
-#[cfg(feature = "wrappers")]
-pub use crate::events::event_wrappers::{
-	CacheEvents, DocumentEvents, Event, EventListenerEvents, FocusEvents, KeyboardEvents,
-	MouseEvents, ObjectEvents, TerminalEvents, WindowEvents,
-};
 pub use action::Action;
 pub mod object_match;
 pub use object_match::{MatchType, ObjectMatchRule, SortOrder, TreeTraversalType};
@@ -36,14 +26,13 @@ pub use cache::{CacheItem, LegacyCacheItem};
 pub mod error;
 pub use error::AtspiError;
 pub mod events;
-pub use events::{EventProperties, EventTypeProperties};
 mod role;
 pub use role::Role;
 mod relation_type;
 pub use relation_type::RelationType;
 
 use serde::{Deserialize, Serialize};
-use zvariant::Type;
+use zbus::Type;
 
 pub type Result<T> = std::result::Result<T, AtspiError>;
 
@@ -203,11 +192,6 @@ impl TryFrom<i32> for Politeness {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use std::str::FromStr;
-	use zbus_lockstep::{
-		method_args_signature, method_return_signature, signal_body_type_signature,
-	};
-	use zvariant::Signature;
 
 	#[test]
 	fn convert_i32_to_live() {
@@ -216,63 +200,5 @@ mod tests {
 		assert_eq!(Politeness::Assertive, Politeness::try_from(2).unwrap());
 		assert!(Politeness::try_from(3).is_err());
 		assert!(Politeness::try_from(-1).is_err());
-	}
-
-	#[test]
-	fn validate_live_signature() {
-		let signature = signal_body_type_signature!("Announcement");
-		let politeness_signature_str = &signature.to_string_no_parens();
-		let politeness_signature = Signature::from_str(&politeness_signature_str.as_str()[1..2])
-			.expect("Valid signature pattern");
-		assert_eq!(*<Politeness as Type>::SIGNATURE, politeness_signature);
-	}
-
-	#[test]
-	fn validate_scroll_type_signature() {
-		let signature = method_args_signature!(member: "ScrollTo", interface: "org.a11y.atspi.Component", argument: "type");
-		assert_eq!(*<ScrollType as Type>::SIGNATURE, signature);
-	}
-
-	#[test]
-	fn validate_layer_signature() {
-		let signature = method_return_signature!("GetLayer");
-		assert_eq!(*<Layer as Type>::SIGNATURE, signature);
-	}
-
-	#[test]
-	fn validate_granularity_signature() {
-		let signature = method_args_signature!(member: "GetStringAtOffset", interface: "org.a11y.atspi.Text", argument: "granularity");
-		assert_eq!(*<Granularity as Type>::SIGNATURE, signature);
-	}
-
-	#[test]
-	fn validate_clip_type_signature() {
-		let signature = method_args_signature!(member: "GetTextAtOffset", interface: "org.a11y.atspi.Text", argument: "type");
-		assert_eq!(*<ClipType as Type>::SIGNATURE, signature);
-	}
-
-	#[test]
-	fn validate_coord_type_signature() {
-		let signature = method_args_signature!(member: "GetImagePosition", interface: "org.a11y.atspi.Image", argument: "coordType");
-		assert_eq!(*<CoordType as Type>::SIGNATURE, signature);
-	}
-
-	#[test]
-	fn validate_match_type_signature() {
-		let rule_signature = method_args_signature!(member: "GetMatchesTo", interface: "org.a11y.atspi.Collection", argument: "rule");
-		let match_type_signature_str = rule_signature.to_string();
-		let match_type_signature = Signature::from_str(&match_type_signature_str.as_str()[3..4])
-			.expect("Valid signature pattern");
-		assert_eq!(*<MatchType as Type>::SIGNATURE, match_type_signature);
-	}
-
-	#[test]
-	fn validate_text_selection_signature() {
-		let selection_signature = method_args_signature!(member: "GetTextSelections", interface: "org.a11y.atspi.Document", argument: "selections");
-		let selection_signature_str = selection_signature.to_string();
-		let selection_signature = Signature::from_str(&selection_signature_str.as_str()[1..])
-			.expect("Valid signature pattern");
-		// this signature is written: `a(...)`, where `(...)` is the signature we want to compare against
-		assert_eq!(*<TextSelection as Type>::SIGNATURE, selection_signature);
 	}
 }

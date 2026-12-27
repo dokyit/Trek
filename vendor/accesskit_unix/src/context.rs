@@ -7,7 +7,6 @@ use accesskit::{ActivationHandler, DeactivationHandler};
 use accesskit_atspi_common::{Adapter as AdapterImpl, AppContext, Event};
 #[cfg(not(feature = "tokio"))]
 use async_channel::{Receiver, Sender};
-use atspi::proxy::bus::StatusProxy;
 #[cfg(not(feature = "tokio"))]
 use futures_util::{StreamExt, pin_mut as pin, select};
 use std::{
@@ -25,8 +24,7 @@ use zbus::{Connection, connection::Builder, proxy::PropertyChanged};
 
 use crate::{
     adapter::{AdapterState, Callback, Message},
-    atspi::{Bus, map_or_ignoring_recoverable_error, zbus_error_is_unrecoverable},
-    executor::Executor,
+    atspi::{Bus, StatusProxy, map_or_ignoring_recoverable_error, zbus_error_is_unrecoverable},
     util::block_on,
 };
 
@@ -53,19 +51,15 @@ pub(crate) fn get_or_init_messages() -> Sender<Message> {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
 
             thread::spawn(|| {
-                let executor = Executor::new();
-                block_on(executor.run(async {
-                    if let Ok(session_bus) = Builder::session() {
-                        if let Ok(session_bus) = session_bus.internal_executor(false).build().await
-                        {
-                            if let Err(error) = run_event_loop(&executor, session_bus, rx).await {
-                                if zbus_error_is_unrecoverable(&error) {
-                                    panic!("Accessibility event loop failed: {error}");
-                                }
+                block_on(async {
+                    if let Ok(session_bus) = Builder::session().build().await {
+                        if let Err(error) = run_event_loop(session_bus, rx).await {
+                            if zbus_error_is_unrecoverable(&error) {
+                                panic!("Accessibility event loop failed: {error}");
                             }
                         }
                     }
-                }))
+                })
             });
 
             tx
@@ -142,14 +136,13 @@ fn deactivate_adapter(entry: &mut AdapterEntry) {
 async fn bus_after_status_change(
     change: Option<PropertyChanged<'_, bool>>,
     session_bus: &Connection,
-    executor: &Executor<'_>,
 ) -> zbus::Result<Option<Bus>> {
     let enabled = match change {
         Some(change) => change.get().await?,
         None => false,
     };
     if enabled {
-        map_or_ignoring_recoverable_error(Bus::new(session_bus, executor).await, None, Some)
+        map_or_ignoring_recoverable_error(Bus::new(session_bus).await, None, Some)
     } else {
         Ok(None)
     }
@@ -166,21 +159,7 @@ fn sync_adapters(adapters: &mut [AdapterEntry], atspi_bus: &Option<Bus>) {
     }
 }
 
-async fn run_event_loop(
-    executor: &Executor<'_>,
-    session_bus: Connection,
-    rx: Receiver<Message>,
-) -> zbus::Result<()> {
-    let session_bus_copy = session_bus.clone();
-    let _session_bus_task = executor.spawn(
-        async move {
-            loop {
-                session_bus_copy.executor().tick().await;
-            }
-        },
-        "accesskit_session_bus_task",
-    );
-
+async fn run_event_loop(session_bus: Connection, rx: Receiver<Message>) -> zbus::Result<()> {
     let status = StatusProxy::new(&session_bus).await?;
     let changes = status.receive_is_enabled_changed().await.fuse();
     pin!(changes);
@@ -197,7 +176,7 @@ async fn run_event_loop(
     loop {
         select! {
             change = changes.next() => {
-                atspi_bus = bus_after_status_change(change, &session_bus, executor).await?;
+                atspi_bus = bus_after_status_change(change, &session_bus).await?;
                 sync_adapters(&mut adapters, &atspi_bus);
 
             }

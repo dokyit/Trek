@@ -53,32 +53,22 @@ targets = [
     "x86_64-pc-windows-msvc",
 ]
 
+# Trek: without the async store (async-secret-service), which Trek never built. Its secret-service 4 and
+# zbus 4 stood in Cargo.lock all the same, for the names `crypto-rust` below gives them.
 [features]
 apple-native = ["dep:security-framework"]
-async-io = ["zbus?/async-io"]
-async-secret-service = [
-    "dep:secret-service",
-    "dep:zbus",
-]
 crypto-openssl = [
     "dbus-secret-service?/crypto-openssl",
-    "secret-service?/crypto-openssl",
 ]
 crypto-rust = [
     "dbus-secret-service?/crypto-rust",
-    "secret-service?/crypto-rust",
 ]
 linux-native = ["dep:linux-keyutils"]
-linux-native-async-persistent = [
-    "linux-native",
-    "async-secret-service",
-]
 linux-native-sync-persistent = [
     "linux-native",
     "sync-secret-service",
 ]
 sync-secret-service = ["dep:dbus-secret-service"]
-tokio = ["zbus?/tokio"]
 vendored = [
     "dbus-secret-service?/vendored",
     "openssl?/vendored",
@@ -106,14 +96,6 @@ version = "0.3"
 version = "4.0.1"
 optional = true
 
-[target.'cfg(target_os = "freebsd")'.dependencies.secret-service]
-version = "4"
-optional = true
-
-[target.'cfg(target_os = "freebsd")'.dependencies.zbus]
-version = "4"
-optional = true
-
 [target.'cfg(target_os = "ios")'.dependencies.security-framework]
 version = "2"
 optional = true
@@ -127,28 +109,12 @@ version = "0.2"
 features = ["std"]
 optional = true
 
-[target.'cfg(target_os = "linux")'.dependencies.secret-service]
-version = "4"
-optional = true
-
-[target.'cfg(target_os = "linux")'.dependencies.zbus]
-version = "4"
-optional = true
-
 [target.'cfg(target_os = "macos")'.dependencies.security-framework]
 version = "3"
 optional = true
 
 [target.'cfg(target_os = "openbsd")'.dependencies.dbus-secret-service]
 version = "4.0.0-rc.1"
-optional = true
-
-[target.'cfg(target_os = "openbsd")'.dependencies.secret-service]
-version = "4"
-optional = true
-
-[target.'cfg(target_os = "openbsd")'.dependencies.zbus]
-version = "4"
 optional = true
 
 [target.'cfg(target_os = "windows")'.dependencies.byteorder]
@@ -165,3 +131,9 @@ optional = true
 
 [target.'cfg(target_os = "windows")'.dependencies.zeroize]
 version = "1.8.1"
+
+# Trek: the source still asks for the two features taken out above.
+[lints.rust.unexpected_cfgs]
+level = "warn"
+priority = 0
+check-cfg = ['cfg(feature, values("async-secret-service", "linux-native-async-persistent"))']

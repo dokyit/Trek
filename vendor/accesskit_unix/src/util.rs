@@ -10,7 +10,8 @@ use crate::atspi::ObjectId;
 
 #[cfg(not(feature = "tokio"))]
 pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    futures_lite::future::block_on(future)
+    // Trek: and drives the connections made in it (zbus's own runtime, one for each thread).
+    zbus::block_on(future)
 }
 
 #[cfg(feature = "tokio")]

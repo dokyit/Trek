@@ -165,10 +165,10 @@ features = [
 ]
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.notify-rust]
-version = "4"
+version = "4.19"
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.oo7]
-version = "0.6"
+version = "0.7"
 features = [
     "async-std",
     "native_crypto",

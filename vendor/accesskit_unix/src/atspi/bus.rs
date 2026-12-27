@@ -4,63 +4,45 @@
 // the LICENSE-MIT file), at your option.
 
 use crate::{
-    atspi::{ObjectId, cache_path, interfaces::*},
+    atspi::{
+        ObjectId, cache_path,
+        interfaces::*,
+        proxies::{BusProxy, SocketProxy},
+    },
     context::get_or_init_app_context,
-    executor::{Executor, Task},
 };
 use accesskit_atspi_common::{
     NodeId, NodeIdOrRoot, ObjectEvent, PlatformNode, PlatformRoot, Property, WindowEvent,
 };
-use atspi::{
-    Interface, InterfaceSet, ObjectRefOwned,
-    events::EventBodyBorrowed,
-    proxy::{bus::BusProxy, socket::SocketProxy},
-};
+use atspi::{Interface, InterfaceSet, ObjectRefOwned, events::EventBodyBorrowed};
 use std::{
     env::var,
     sync::{Arc, OnceLock},
 };
 use zbus::{
-    Address, Connection, Result,
+    Address, Connection, Result, Str, Variant,
     connection::Builder,
     names::{BusName, InterfaceName, MemberName, OwnedUniqueName},
-    zvariant::{Str, Value},
 };
 
 pub(crate) struct Bus {
     conn: Connection,
-    _task: Task<()>,
     socket_proxy: SocketProxy<'static>,
     desktop: Arc<OnceLock<ObjectRefOwned>>,
 }
 
 impl Bus {
-    pub(crate) async fn new(
-        session_bus: &Connection,
-        executor: &Executor<'_>,
-    ) -> zbus::Result<Self> {
+    pub(crate) async fn new(session_bus: &Connection) -> zbus::Result<Self> {
         let address = match var("AT_SPI_BUS_ADDRESS") {
             Ok(address) if !address.is_empty() => address,
             _ => BusProxy::new(session_bus).await?.get_address().await?,
         };
         let address: Address = address.as_str().try_into()?;
-        let conn = Builder::address(address)?
-            .internal_executor(false)
-            .build()
-            .await?;
-        let conn_copy = conn.clone();
-        let _task = executor.spawn(
-            async move {
-                loop {
-                    conn_copy.executor().tick().await;
-                }
-            },
-            "accesskit_atspi_bus_task",
-        );
+        // Trek: its work runs on the thread in `util::block_on`, as the session bus's does.
+        let conn = Builder::address(address).build().await?;
         let socket_proxy = SocketProxy::new(&conn).await?;
         let mut bus = Bus {
             conn,
-            _task,
             socket_proxy,
             desktop: Arc::new(OnceLock::new()),
         };
@@ -81,6 +63,7 @@ impl Bus {
             .object_server()
             .at(path.clone(), ApplicationInterface(node.clone()))
             .await?
+            .is_none()
         {
             let desktop = self
                 .socket_proxy
@@ -174,7 +157,7 @@ impl Bus {
         map_or_ignoring_recoverable_error(
             self.conn.object_server().at(path, interface).await,
             false,
-            |result| result,
+            |already| already.is_none(),
         )
     }
 
@@ -273,7 +256,7 @@ impl Bus {
             }
             ObjectEvent::BoundsChanged(bounds) => {
                 let mut body = EventBodyBorrowed::default();
-                body.any_data = Value::from(bounds);
+                body.any_data = Variant::from(bounds);
                 self.emit_event(target, interface, signal, body).await
             }
             ObjectEvent::CaretMoved(offset) => {
@@ -325,8 +308,8 @@ impl Bus {
                         };
                         parent.to_address(self.unique_name().inner()).into()
                     }
-                    Property::Role(value) => Value::U32(value as u32),
-                    Property::Value(value) => Value::F64(value),
+                    Property::Role(value) => Variant::U32(value as u32),
+                    Property::Value(value) => Variant::F64(value),
                 };
                 self.emit_event(target, interface, signal, body).await
             }
@@ -412,7 +395,7 @@ impl Bus {
 
     async fn emit_cache_signal<B>(&self, signal_name: &str, body: &B) -> Result<()>
     where
-        B: serde::Serialize + zbus::zvariant::DynamicType,
+        B: serde::Serialize + zbus::wire::DynamicType,
     {
         map_or_ignoring_recoverable_error(
             self.conn

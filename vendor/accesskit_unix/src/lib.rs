@@ -21,7 +21,6 @@ compile_error!(
 mod adapter;
 mod atspi;
 mod context;
-mod executor;
 mod util;
 
 pub use adapter::Adapter;

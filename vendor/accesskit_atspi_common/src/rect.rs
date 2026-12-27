@@ -4,10 +4,10 @@
 // the LICENSE-MIT file), at your option.
 
 use serde::{Deserialize, Serialize};
-use zvariant::{OwnedValue, Type, Value};
+use zbus::{OwnedVariant, Type, Variant};
 
 #[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, OwnedValue, Type, Value,
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, OwnedVariant, Type, Variant,
 )]
 pub struct Rect {
     pub x: i32,

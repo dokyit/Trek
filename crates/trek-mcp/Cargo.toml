@@ -36,7 +36,7 @@ x11rb = { version = "0.13", features = ["xtest"] }
 # Elements: apps' accessibility trees over AT-SPI's D-Bus (src/desktop/atspi/bus.rs). The version
 # GPUI's Linux platform, the desktop portal's crate and the notifications are on, already in the
 # lockfile.
-zbus = "5"
+zbus = "6.9"
 # `watch_video`'s transcripts without a whisper install: Whisper on the computer, with the speech
 # model dictation downloaded (the folder Trek names in TREK_DICTATION_DIR).
 trek-dictate = { path = "../trek-dictate" }

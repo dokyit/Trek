@@ -5,15 +5,12 @@
 
 use atspi::ObjectRef;
 use serde::{Deserialize, Serialize};
-use zbus::{
-    names::UniqueName,
-    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Type, Value},
-};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Type, Variant, names::UniqueName};
 
 // https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/const.DBUS_PATH_NULL.html
 const NULL_PATH: &str = "/org/a11y/atspi/null";
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, OwnedValue, Type, Value)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, OwnedVariant, Type, Variant)]
 pub(crate) struct OwnedObjectAddress {
     bus_name: String,
     path: OwnedObjectPath,

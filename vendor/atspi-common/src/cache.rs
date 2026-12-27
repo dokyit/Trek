@@ -3,13 +3,11 @@
 
 use crate::{object_ref::ObjectRefOwned, InterfaceSet, ObjectRef, Role, StateSet};
 use serde::{Deserialize, Serialize};
-use zbus_lockstep_macros::validate;
-use zvariant::Type;
+use zbus::Type;
 
 /// The item type provided by `Cache:Add` signals
 #[allow(clippy::module_name_repetitions)]
 #[derive(Clone, Debug, Serialize, Deserialize, Type, PartialEq, Eq, Hash)]
-#[validate(signal: "AddAccessible")]
 pub struct CacheItem {
 	/// The accessible object (within the application)   (so)
 	pub object: ObjectRefOwned,
@@ -117,6 +115,17 @@ fn zvariant_type_signature_of_legacy_cache_item() {
 	use std::str::FromStr;
 	assert_eq!(
 		*<LegacyCacheItem as Type>::SIGNATURE,
-		zbus::zvariant::Signature::from_str("((so)(so)(so)a(so)assusau)").unwrap()
+		zbus::Signature::from_str("((so)(so)(so)a(so)assusau)").unwrap()
 	);
+}
+
+// Trek: in place of zbus-lockstep's comparison with the protocol's XML, which has no zbus 6 release.
+#[cfg(test)]
+#[test]
+fn signatures_are_the_protocols() {
+	use crate::{events::EventBodyOwned, Action};
+	assert_eq!(<CacheItem as Type>::SIGNATURE.to_string(), "((so)(so)(so)iiassusau)");
+	assert_eq!(<EventBodyOwned as Type>::SIGNATURE.to_string(), "(siiva{sv})");
+	assert_eq!(<ObjectRefOwned as Type>::SIGNATURE.to_string(), "(so)");
+	assert_eq!(<Action as Type>::SIGNATURE.to_string(), "(sss)");
 }

@@ -57,6 +57,6 @@ features = ["macros"]
 [dependencies.serde]
 version = "1.0"
 
-[dependencies.zvariant]
-version = "5.4"
+[dependencies.zbus]
+version = "6.9"
 default-features = false

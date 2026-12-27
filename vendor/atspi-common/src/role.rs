@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use zvariant::Type;
+use zbus::Type;
 
 use crate::AtspiError;
 
@@ -620,14 +620,14 @@ impl std::fmt::Display for Role {
 #[cfg(test)]
 pub mod tests {
 	use super::Role;
-	use zvariant::serialized::Context;
-	use zvariant::{to_bytes, LE};
+	use zbus::wire::serialized::Context;
+	use zbus::wire::{to_bytes, LE};
 
 	const HIGHEST_ROLE_VALUE: u32 = 129;
 
 	#[test]
 	fn test_serialization_matches_from_impl() {
-		let ctxt = Context::new_dbus(LE, 0);
+		let ctxt = Context::new(LE, 0);
 
 		for role_num in 1..=HIGHEST_ROLE_VALUE {
 			let from_role = Role::try_from(role_num)
