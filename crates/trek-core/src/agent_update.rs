@@ -30,6 +30,7 @@ use crate::types::AgentId;
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// What separates the folders of a PATH string.
 const PATH_SEP: char = if cfg!(windows) { ';' } else { ':' };
@@ -1179,11 +1180,11 @@ pub struct UpdateCommand {
     /// What particular exit codes mean, said instead of "stopped with code n" (a package move
     /// that put the old package back).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub on_exit: Vec<(i32, String)>,
+    pub on_exit: Vec<(i32, Said)>,
     /// What to show instead of the program and its arguments, for a script that runs through
     /// PowerShell (`irm https://… | iex`) and does more than it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display: Option<String>,
+    pub display: Option<Said>,
     /// Run as an administrator (`run_elevated`): the package manager of an install that's the
     /// machine's (Chocolatey's, a global Scoop's, a machine-wide WinGet package's) upgrades only
     /// elevated. Windows asks the user to allow it. Never on macOS.
@@ -1294,7 +1295,7 @@ impl UpdateCommand {
     /// package move run where there's no `/bin/sh`. Shown as `shown`.
     pub fn powershell(script: &str, shown: &str) -> Self {
         Self {
-            display: Some(shown.to_string()),
+            display: Some(shown.into()),
             ..Self::new(
                 powershell(),
                 &[
@@ -1319,10 +1320,15 @@ impl UpdateCommand {
             .join(&PATH_SEP.to_string())
     }
 
+    /// `shown`, or Trek's own words for what it does itself (`builtin`).
+    pub fn said(&self) -> Said {
+        self.display.clone().unwrap_or_else(|| self.shown().into())
+    }
+
     /// As the user would type it: "npm install -g @openai/codex@latest", "claude update".
     pub fn shown(&self) -> String {
         if let Some(shown) = &self.display {
-            return shown.clone();
+            return shown.to_string();
         }
         let program = self
             .program
@@ -1442,12 +1448,16 @@ pub fn update_command(
             on_exit: vec![
                 (
                     PUT_BACK,
-                    format!("Couldn't install {new}, so {back} was put back."),
+                    said!("agent-update-put-back", new = new, old = &back),
                 ),
                 (
                     LOST,
-                    format!(
-                        "Couldn't install {new}, nor put {back} back: {name} isn't installed now. Run {add} {new} to install it."
+                    said!(
+                        "agent-update-not-put-back",
+                        new = new,
+                        old = &back,
+                        agent = name,
+                        command = format!("{add} {new}")
                     ),
                 ),
             ],
@@ -1580,10 +1590,7 @@ pub fn update_command(
         // where that installer puts it; no script is run, and no wizard started.
         Install::Native if h.bundle_install(binary) => Some(UpdateCommand {
             builtin: Some(Builtin::DevinBundle),
-            display: Some(format!(
-                "{}'s installer steps, without its setup wizard",
-                h.name()
-            )),
+            display: Some(said!("agent-update-devin-steps", agent = h.name())),
             ..UpdateCommand::new(binary, &[])
         }),
         Install::Native => own().or_else(|| {
@@ -1612,29 +1619,44 @@ fn needs_admin(path: &Path) -> bool {
 
 /// What `winget upgrade`'s exit codes (`winget`'s return-codes table) mean, said in words. None
 /// asks the user to type anything: what's left to them is to wait, or to close the agent.
-fn winget_exits(h: &Harness) -> Vec<(i32, String)> {
-    let name = h.name();
+fn winget_exits(h: &Harness) -> Vec<(i32, Said)> {
+    let name = &h.name();
     vec![
         // The check asks `winget` first; it falls back to winget-pkgs, which WinGet's own source
         // index follows by a few hours (and `winget` itself may be a few minutes behind its source).
-        (0x8A15002Bu32 as i32, format!("WinGet's package list doesn't have this version of {name} yet. Trek tries again on its next check.")),
-        (0x8A150019u32 as i32, format!("WinGet needs an administrator to upgrade {name}.")),
-        (0x8A150010u32 as i32, format!("WinGet has no installer of {name} for this computer.")),
-        (0x8A150008u32 as i32, format!("WinGet couldn't download {name}'s update: offline, or the download was blocked.")),
-        (0x8A150045u32 as i32, "WinGet couldn't open its package source: offline, or it's busy. Try again in a minute.".into()),
-        (0x8A15004Bu32 as i32, "WinGet couldn't open its package sources: offline, or they're busy. Try again in a minute.".into()),
-        (0x8A150101u32 as i32, format!("{name} is running somewhere else (a terminal?). Close it and try again.")),
-        (0x8A150103u32 as i32, format!("{name}'s files are in use by something else. Close it and try again.")),
-        (0x8A150102u32 as i32, "Another installation is under way on this computer. Try again once it's done.".into()),
+        (0x8A15002Bu32 as i32, said!("winget-not-yet", agent = name)),
+        (
+            0x8A150019u32 as i32,
+            said!("winget-needs-admin", agent = name),
+        ),
+        (
+            0x8A150010u32 as i32,
+            said!("winget-no-installer", agent = name),
+        ),
+        (
+            0x8A150008u32 as i32,
+            said!("winget-not-downloaded", agent = name),
+        ),
+        (0x8A150045u32 as i32, said!("winget-source")),
+        (0x8A15004Bu32 as i32, said!("winget-sources")),
+        (0x8A150101u32 as i32, said!("winget-running", agent = name)),
+        (0x8A150103u32 as i32, said!("winget-in-use", agent = name)),
+        (0x8A150102u32 as i32, said!("winget-busy")),
         // A portable package whose files aren't the ones WinGet put there: it updated itself, or
         // something else replaced them. WinGet won't remove them, so it can't put the new ones in.
-        (0x8A150057u32 as i32, format!("WinGet won't replace {name}: its files have changed since WinGet installed them (it may have updated itself), so WinGet no longer recognizes them.")),
-        (0x8A150054u32 as i32, format!("WinGet found another copy of {name} where it installs its own, and won't overwrite it.")),
-        (0x8A150068u32 as i32, format!("{name} is pinned to its version in WinGet, so WinGet won't upgrade it.")),
-        (0x8A15008Eu32 as i32, format!("WinGet can't upgrade {name} in place: its new version installs a different way from the one installed.")),
-        (0x8A150014u32 as i32, format!("WinGet doesn't find {name} among the packages it installed.")),
+        (0x8A150057u32 as i32, said!("winget-changed", agent = name)),
+        (
+            0x8A150054u32 as i32,
+            said!("winget-another-copy", agent = name),
+        ),
+        (0x8A150068u32 as i32, said!("winget-pinned", agent = name)),
+        (
+            0x8A15008Eu32 as i32,
+            said!("winget-other-installer", agent = name),
+        ),
+        (0x8A150014u32 as i32, said!("winget-not-its", agent = name)),
         // `--disable-interactivity` and the agreements' flags are newer than the oldest WinGets.
-        (0x8A150002u32 as i32, "This WinGet is older than the options Trek runs it with. Updating App Installer from the Microsoft Store brings a newer one.".into()),
+        (0x8A150002u32 as i32, said!("winget-too-old")),
     ]
 }
 
@@ -1656,7 +1678,7 @@ pub struct AgentVersion {
     pub command: Option<UpdateCommand>,
     /// Why the newest version isn't known ("offline", "no feed").
     #[serde(default)]
-    pub error: Option<String>,
+    pub error: Option<Said>,
 }
 
 impl AgentVersion {
@@ -1749,9 +1771,11 @@ fn client() -> reqwest::Client {
 /// Why there's no version from a feed that asked to be left alone when no answer of it was kept
 /// either (what the check before found stays, `carry_over`). A limit with an answer kept is no
 /// error: that answer is used, and the row says nothing of it.
-const LIMITED: &str = "The release feed is rate-limited, so Trek asks again later";
+fn limited() -> Said {
+    said!("agent-feed-limited")
+}
 
-async fn fetch_latest(feeds: &Feeds, source: &Source) -> Result<Latest, String> {
+async fn fetch_latest(feeds: &Feeds, source: &Source) -> Result<Latest, Said> {
     fetch_from(feeds, source, urls(source), "winget").await
 }
 
@@ -1763,29 +1787,39 @@ async fn fetch_from(
     source: &Source,
     urls: Vec<String>,
     winget: &str,
-) -> Result<Latest, String> {
+) -> Result<Latest, Said> {
     if let Source::Winget(id) = source
         && let Some(latest) = crate::winget::latest(winget, id).await
     {
         return Ok(latest);
     }
-    let mut last = "Nothing to ask".to_string();
+    let mut last = said!("agent-feed-nothing");
     for url in urls {
         match feeds.get(&url).await {
             // A feed that's out of requests answers with what it said last, as of then.
             Ok(Reply::Body(body) | Reply::Remembered { body, .. }) => {
                 match parse_latest(source, &body) {
                     Some(l) => return Ok(l),
-                    None => last = format!("No version in {url}"),
+                    None => last = said!("agent-feed-no-version", url = url),
                 }
             }
-            Ok(Reply::Limited { .. }) => last = LIMITED.into(),
-            Ok(Reply::Refused(status)) => last = format!("{url} answered {status}"),
-            Err(e) if e.is_connect() || e.is_timeout() => {
-                last = "Offline, or the release feed didn't answer".into()
+            Ok(Reply::Limited { .. }) => last = limited(),
+            Ok(Reply::Refused(status)) => {
+                last = said!(
+                    "update-error-answered",
+                    host = url,
+                    status = status.to_string()
+                )
             }
-            Err(e) if e.is_body() || e.is_decode() => last = format!("Couldn't read {url}: {e}"),
-            Err(e) => last = format!("Couldn't reach {url}: {e}"),
+            Err(e) if e.is_connect() || e.is_timeout() => last = said!("agent-feed-offline"),
+            Err(e) if e.is_body() || e.is_decode() => {
+                last = said!(
+                    "browser-adblock-unreadable",
+                    path = url,
+                    error = e.to_string()
+                )
+            }
+            Err(e) => last = said!("agent-feed-unreachable", url = url, error = e.to_string()),
         }
     }
     Err(last)
@@ -1844,7 +1878,7 @@ pub async fn check(h: &Harness, feeds: &Feeds) -> Option<AgentVersion> {
     });
     let latest = match source {
         Some(s) => fetch_latest(feeds, &s).await,
-        None => Err("Its vendor publishes no release feed Trek can read".into()),
+        None => Err(said!("agent-feed-none")),
     };
     let auto_updates = latest.as_ref().is_ok_and(|l| l.auto_updates);
     Some(AgentVersion {
@@ -1885,7 +1919,7 @@ pub enum Outcome {
     /// Now at `version` (as `--version` says afterwards).
     Updated { version: String, output: String },
     /// `summary` is a sentence; `output` what the command printed.
-    Failed { summary: String, output: String },
+    Failed { summary: Said, output: String },
 }
 
 /// Terminal colours and cursor moves out of a command's output.
@@ -2044,7 +2078,7 @@ async fn run_update_settling(v: &AgentVersion, settle: (u32, Duration)) -> Outco
 /// version the registry's index lists now (the check has just fetched it), never an older one.
 /// The new version's receipt is what the app puts in settings (`registry::receipt`).
 async fn registry_update(v: &AgentVersion) -> Outcome {
-    let failed = |summary: String| Outcome::Failed {
+    let failed = |summary: Said| Outcome::Failed {
         summary,
         output: String::new(),
     };
@@ -2054,16 +2088,10 @@ async fn registry_update(v: &AgentVersion) -> Outcome {
     let Some(current) = crate::catalog::added_agent(id)
         .filter(|a| a.source == crate::registry::AgentSource::Registry)
     else {
-        return failed(format!(
-            "{} isn't installed from the ACP Registry anymore.",
-            v.name
-        ));
+        return failed(said!("agent-update-left-registry", agent = &v.name));
     };
     let Some(listed) = crate::registry::load_cached().and_then(|r| r.agent(id).cloned()) else {
-        return failed(format!(
-            "{} isn't in the copy of the ACP Registry Trek has. Check again, then update.",
-            v.name
-        ));
+        return failed(said!("agent-update-not-listed", agent = &v.name));
     };
     match tokio::time::timeout(
         UPDATE_TIMEOUT,
@@ -2075,10 +2103,11 @@ async fn registry_update(v: &AgentVersion) -> Outcome {
             version: added.version.unwrap_or(listed.version),
             output: said,
         },
-        Ok(Err(e)) => failed(format!("{e:#}")),
-        Err(_) => failed(format!(
-            "Installing {} {} took longer than 15 minutes, so Trek stopped.",
-            v.name, listed.version
+        Ok(Err(e)) => failed(crate::registry::why(&e)),
+        Err(_) => failed(said!(
+            "agent-update-install-too-long",
+            agent = &v.name,
+            version = listed.version
         )),
     }
 }
@@ -2089,7 +2118,7 @@ async fn registry_update(v: &AgentVersion) -> Outcome {
 /// registry has a build of it for this computer. Rows are `registry:<id>`.
 pub fn registry_rows(
     added: &[crate::registry::AddedAgent],
-    registry: Result<&crate::registry::Registry, &str>,
+    registry: Result<&crate::registry::Registry, &Said>,
     target: Option<&str>,
 ) -> Vec<AgentVersion> {
     added
@@ -2116,12 +2145,8 @@ pub fn registry_rows(
                 error: None,
             };
             match registry.map(|r| r.agent(&a.id)) {
-                Err(e) => row.error = Some(e.trim_end_matches('.').to_string()),
-                Ok(None) => {
-                    row.error = Some(
-                        "It's no longer listed in the ACP Registry, so it stays as it is".into(),
-                    )
-                }
+                Err(e) => row.error = Some(e.clone()),
+                Ok(None) => row.error = Some(said!("agent-feed-unlisted")),
                 Ok(Some(listed)) => {
                     row.latest = Some(crate::registry::bare_version(&listed.version).to_string());
                     let newer = a
@@ -2131,17 +2156,17 @@ pub fn registry_rows(
                     if crate::registry::plan(listed, target).is_some() {
                         row.command = Some(UpdateCommand {
                             builtin: Some(Builtin::Registry),
-                            display: Some(format!(
-                                "Trek's download of {} from the ACP Registry",
-                                listed.version
+                            display: Some(said!(
+                                "agent-update-registry-download",
+                                version = &listed.version
                             )),
                             ..UpdateCommand::new(&row.binary, &[])
                         });
                     } else if newer {
-                        row.error = Some(format!(
-                            "The ACP Registry's {} has no build for {}",
-                            listed.version,
-                            if cfg!(windows) { "this PC" } else { "this Mac" }
+                        row.error = Some(said!(
+                            "agent-feed-no-build",
+                            version = &listed.version,
+                            pc = if cfg!(windows) { "yes" } else { "no" }
                         ));
                     }
                 }
@@ -2162,24 +2187,27 @@ pub async fn check_registry() -> Vec<AgentVersion> {
         return vec![];
     }
     // The outermost reason only ("Couldn't reach the ACP Registry"): the row says it in a line.
-    let fetched = crate::registry::fetch().await.map_err(|e| e.to_string());
-    registry_rows(
-        &added,
-        fetched.as_ref().map_err(String::as_str),
-        crate::registry::current_target(),
-    )
+    let fetched = crate::registry::fetch().await.map_err(|e| {
+        e.downcast_ref::<Said>()
+            .cloned()
+            .unwrap_or_else(|| e.to_string().into())
+    });
+    registry_rows(&added, fetched.as_ref(), crate::registry::current_target())
 }
 
 fn no_command(v: &AgentVersion) -> Outcome {
     Outcome::Failed {
-        summary: format!("Trek doesn't know how to update {}.", v.name),
+        summary: said!("agent-update-unknown-how", agent = &v.name),
         output: String::new(),
     }
 }
 
 fn not_installed(cmd: &UpdateCommand) -> Outcome {
     Outcome::Failed {
-        summary: format!("{} isn't installed.", cmd.program.display()),
+        summary: said!(
+            "unready-not-installed",
+            name = cmd.program.display().to_string()
+        ),
         output: String::new(),
     }
 }
@@ -2234,7 +2262,11 @@ async fn run_command(
                 .replace("^D\u{8}\u{8}", ""),
         )),
         Ok(Err(e)) => Err(Outcome::Failed {
-            summary: format!("Couldn't run {}: {e}", cmd.shown()),
+            summary: said!(
+                "format-not-run",
+                program = cmd.said(),
+                error = e.to_string()
+            ),
             output: String::new(),
         }),
         Err(_) => Err(timed_out(cmd)),
@@ -2243,10 +2275,7 @@ async fn run_command(
 
 fn timed_out(cmd: &UpdateCommand) -> Outcome {
     Outcome::Failed {
-        summary: format!(
-            "{} took longer than 15 minutes, so Trek stopped it.",
-            cmd.shown()
-        ),
+        summary: said!("agent-update-too-long", command = cmd.said()),
         output: String::new(),
     }
 }
@@ -2273,13 +2302,17 @@ async fn conclude(
                 output,
             };
         }
-        let code = code.map_or("a signal".to_string(), code_words);
+        let stopped = match code {
+            Some(code) => said!(
+                "agent-update-stopped-code",
+                command = cmd.said(),
+                code = code_words(code)
+            ),
+            None => said!("agent-update-stopped-signal", command = cmd.said()),
+        };
         // What it printed last is often the reason (WinGet's "Failed to uninstall portable package").
-        let said = failure_lines(&output)
-            .map(|l| format!(" It said: {l}"))
-            .unwrap_or_default();
         return Outcome::Failed {
-            summary: format!("{} stopped with {code}.{said}", cmd.shown()),
+            summary: with_words(stopped, failure_lines(&output)),
             output,
         };
     }
@@ -2395,19 +2428,19 @@ async fn install_devin_bundle(
     entry: &Path,
     manifest_url: &str,
     host: &str,
-) -> Result<String, String> {
+) -> Result<String, Said> {
     use sha2::Digest as _;
     use tokio::io::AsyncWriteExt as _;
     let cli = entry
         .parent()
         .and_then(Path::parent)
-        .ok_or_else(|| format!("{} isn't in Devin's install folder.", entry.display()))?;
+        .ok_or_else(|| said!("devin-other-folder", path = entry.display().to_string()))?;
     let client = reqwest::Client::builder()
         .user_agent(format!("Trek/{}", crate::VERSION))
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(60))
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(plain)?;
     let manifest = async {
         client
             .get(manifest_url)
@@ -2418,9 +2451,10 @@ async fn install_devin_bundle(
             .await
     }
     .await
-    .map_err(|e| format!("Couldn't read Devin's release manifest: {e}"))?;
+    .map_err(|e| said!("devin-manifest-unread", error = e.to_string()))?;
     let target = windows_target();
-    let bundle = devin_bundle(&manifest, target, host).ok_or_else(|| format!("Devin's release manifest names no bundle for {target} that Trek can check (a download from {host} with its SHA-256), so Trek didn't install it."))?;
+    let bundle = devin_bundle(&manifest, target, host)
+        .ok_or_else(|| said!("devin-no-bundle", target = target, host = host))?;
     let mut said = vec![format!("Devin {} for {target}", bundle.version)];
     let versions = cli.join("_versions");
     let dir = versions.join(&bundle.version);
@@ -2428,8 +2462,13 @@ async fn install_devin_bundle(
     if exe.is_file() {
         said.push(format!("Already unpacked in {}", dir.display()));
     } else {
-        std::fs::create_dir_all(&versions)
-            .map_err(|e| format!("Couldn't make {}: {e}", versions.display()))?;
+        std::fs::create_dir_all(&versions).map_err(|e| {
+            said!(
+                "iphone-driver-no-folder",
+                folder = versions.display().to_string(),
+                e = e.to_string()
+            )
+        })?;
         let (download, staging) = (
             versions.join(format!(".download-{}", std::process::id())),
             versions.join(format!(".unpack-{}", std::process::id())),
@@ -2441,48 +2480,57 @@ async fn install_devin_bundle(
                 .send()
                 .await
                 .and_then(|r| r.error_for_status())
-                .map_err(|e| format!("Couldn't download {}: {e}", bundle.url))?;
-            let mut file = tokio::fs::File::create(&download)
-                .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| {
+                    said!(
+                        "devin-not-downloaded",
+                        url = &bundle.url,
+                        error = e.to_string()
+                    )
+                })?;
+            let mut file = tokio::fs::File::create(&download).await.map_err(plain)?;
             let (mut hasher, mut done) = (sha2::Sha256::new(), 0u64);
             while let Some(chunk) = resp
                 .chunk()
                 .await
-                .map_err(|e| format!("The download of {} was cut off: {e}", bundle.url))?
+                .map_err(|e| said!("devin-cut-off", url = &bundle.url, error = e.to_string()))?
             {
                 done += chunk.len() as u64;
                 if done > MAX_BUNDLE_BYTES {
-                    return Err(format!(
-                        "{} is larger than 1 GB, so it wasn't installed.",
-                        bundle.url
-                    ));
+                    return Err(said!("devin-too-large", url = &bundle.url));
                 }
                 hasher.update(&chunk);
-                file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+                file.write_all(&chunk).await.map_err(plain)?;
             }
-            file.flush().await.map_err(|e| e.to_string())?;
+            file.flush().await.map_err(plain)?;
             drop(file);
             if hex::encode(hasher.finalize()) != bundle.sha256 {
-                return Err(format!(
-                    "{} doesn't match the SHA-256 in Devin's manifest, so it wasn't installed.",
-                    bundle.url
-                ));
+                return Err(said!("devin-bad-checksum", url = &bundle.url));
             }
             let (zip, into) = (download.clone(), staging.clone());
             tokio::task::spawn_blocking(move || crate::registry::unpack_zip(&zip, &into))
                 .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| format!("Couldn't unpack {}: {e:#}", bundle.url))?;
+                .map_err(plain)?
+                .map_err(|e| {
+                    said!(
+                        "devin-not-unpacked",
+                        url = &bundle.url,
+                        error = crate::registry::why(&e)
+                    )
+                })?;
             if !staging.join("bin").join("devin.exe").is_file() {
-                return Err(format!("{} has no bin\\devin.exe.", bundle.url));
+                return Err(said!(
+                    "devin-no-program",
+                    url = &bundle.url,
+                    file = r"bin\devin.exe"
+                ));
             }
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::rename(&staging, &dir).map_err(|e| {
-                format!(
-                    "Couldn't move Devin {} into {}: {e}",
-                    bundle.version,
-                    dir.display()
+                said!(
+                    "devin-not-moved",
+                    version = &bundle.version,
+                    folder = dir.display().to_string(),
+                    error = e.to_string()
                 )
             })?;
             Ok(done)
@@ -2503,15 +2551,23 @@ async fn install_devin_bundle(
     Ok(said.join("\n"))
 }
 
+/// A system error, in its own words.
+fn plain(e: impl std::fmt::Display) -> Said {
+    e.to_string().into()
+}
+
 /// Put `new` in place of `entry`, which may be running (Devin open in a terminal): Windows lets a
 /// running program be renamed but not overwritten, so it's moved aside first, and put back
 /// should the copy fail. The copy moved aside goes now if it can, or at the next update.
-fn replace_entry(new: &Path, entry: &Path) -> Result<(), String> {
+fn replace_entry(new: &Path, entry: &Path) -> Result<(), Said> {
     let (Some(dir), Some(name)) = (
         entry.parent(),
         entry.file_name().map(|n| n.to_string_lossy().into_owned()),
     ) else {
-        return Err(format!("{} isn't a file.", entry.display()));
+        return Err(said!(
+            "devin-not-a-file",
+            path = entry.display().to_string()
+        ));
     };
     let old = format!("{name}.old-");
     for left in std::fs::read_dir(dir)
@@ -2525,16 +2581,22 @@ fn replace_entry(new: &Path, entry: &Path) -> Result<(), String> {
     let aside = dir.join(format!("{old}{}", crate::store::now_ms()));
     let moved = entry.exists();
     if moved {
-        std::fs::rename(entry, &aside)
-            .map_err(|e| format!("Couldn't move the old {} aside: {e}", entry.display()))?;
+        std::fs::rename(entry, &aside).map_err(|e| {
+            said!(
+                "devin-old-not-moved",
+                path = entry.display().to_string(),
+                error = e.to_string()
+            )
+        })?;
     }
     if let Err(e) = std::fs::copy(new, entry) {
         if moved {
             let _ = std::fs::rename(&aside, entry);
         }
-        return Err(format!(
-            "Couldn't copy the new version to {}: {e}",
-            entry.display()
+        return Err(said!(
+            "devin-not-copied",
+            path = entry.display().to_string(),
+            error = e.to_string()
         ));
     }
     if moved {
@@ -2545,8 +2607,12 @@ fn replace_entry(new: &Path, entry: &Path) -> Result<(), String> {
 
 /// What the card says when Windows' prompt was turned down, and when it gave up unanswered
 /// (`elevated::refused` tells them apart by how long it was up; Windows words both the same).
-pub const DECLINED: &str = "Windows didn't allow it (the prompt was cancelled).";
-pub const UNANSWERED: &str = "Windows's prompt went unanswered for two minutes. Try Update again when you're at the computer.";
+pub fn declined() -> Said {
+    said!("agent-update-declined")
+}
+pub fn unanswered() -> Said {
+    said!("agent-update-unanswered")
+}
 
 /// Run the updates of `vs` that are run as an administrator (`UpdateCommand::elevated`), together:
 /// one script, so Windows asks once. Each is then told apart (its own output and exit code) and
@@ -2619,7 +2685,7 @@ async fn run_elevated_with(
     }
     if !steps.is_empty() {
         let fail_all = |outcomes: &mut Vec<Option<Outcome>>,
-                        summary: &dyn Fn(&UpdateCommand) -> String| {
+                        summary: &dyn Fn(&UpdateCommand) -> Said| {
             for &i in &rows {
                 let cmd = vs[i]
                     .command
@@ -2635,32 +2701,44 @@ async fn run_elevated_with(
         // the run is done (`Run`): it is read by an administrator's process after the user says yes.
         match Run::create(&crate::paths::data_dir().join("tmp")) {
             Err(e) => fail_all(&mut outcomes, &|c| {
-                format!(
-                    "Couldn't write the script that runs {} as an administrator: {e}",
-                    c.shown()
+                said!(
+                    "agent-update-script-unwritten",
+                    command = c.said(),
+                    error = &e
                 )
             }),
             Ok(mut run) => {
                 let written = crate::elevated::script(run.dir(), &steps)
                     .and_then(|text| run.seal(&text, steps.len()));
-                let ran = match written {
-                    Err(why) => Err(Failure::Other(format!(
-                        "Trek couldn't write the script for it: {why}"
-                    ))),
-                    Ok(script) => {
-                        tokio::task::spawn_blocking(move || launch(&script, UPDATE_TIMEOUT))
-                            .await
-                            .unwrap_or_else(|e| Err(Failure::Other(e.to_string())))
-                    }
+                let not_run = |c: &UpdateCommand, why: Said| {
+                    said!(
+                        "agent-update-admin-not-run",
+                        command = c.said(),
+                        error = why
+                    )
                 };
                 let dir = run.dir().to_path_buf();
+                let ran = match written {
+                    Err(why) => {
+                        fail_all(&mut outcomes, &|c| {
+                            not_run(c, said!("agent-update-script-failed", error = &why))
+                        });
+                        None
+                    }
+                    Ok(script) => Some(
+                        tokio::task::spawn_blocking(move || launch(&script, UPDATE_TIMEOUT))
+                            .await
+                            .unwrap_or_else(|e| Err(Failure::Other(e.to_string()))),
+                    ),
+                };
                 match ran {
-                    Err(Failure::Cancelled) => fail_all(&mut outcomes, &|_| DECLINED.into()),
-                    Err(Failure::Unanswered) => fail_all(&mut outcomes, &|_| UNANSWERED.into()),
-                    Err(Failure::Other(e)) => fail_all(&mut outcomes, &|c| {
-                        format!("Couldn't run {} as an administrator: {e}", c.shown())
-                    }),
-                    ran => {
+                    None => {}
+                    Some(Err(Failure::Cancelled)) => fail_all(&mut outcomes, &|_| declined()),
+                    Some(Err(Failure::Unanswered)) => fail_all(&mut outcomes, &|_| unanswered()),
+                    Some(Err(Failure::Other(e))) => {
+                        fail_all(&mut outcomes, &|c| not_run(c, Said::from(&e)))
+                    }
+                    Some(ran) => {
                         let stopped = match ran {
                             Err(Failure::TimedOut { ended }) => Some(ended),
                             _ => None,
@@ -2684,23 +2762,20 @@ async fn run_elevated_with(
                                     conclude(v, cmd, Some(code), output, settle).await
                                 }
                                 (None, Some(true)) => Outcome::Failed {
-                                    summary: format!(
-                                        "{} took longer than 15 minutes, so Trek stopped it.",
-                                        cmd.shown()
-                                    ),
+                                    summary: said!("agent-update-too-long", command = cmd.said()),
                                     output,
                                 },
                                 (None, Some(false)) => Outcome::Failed {
-                                    summary: format!(
-                                        "{} took longer than 15 minutes. Trek stopped waiting, but Windows doesn't let it end what runs as an administrator: it may still be running.",
-                                        cmd.shown()
+                                    summary: said!(
+                                        "agent-update-admin-too-long",
+                                        command = cmd.said()
                                     ),
                                     output,
                                 },
                                 (None, None) => Outcome::Failed {
-                                    summary: format!(
-                                        "{} didn't say how it went: the administrator's script stopped before it was done.",
-                                        cmd.shown()
+                                    summary: said!(
+                                        "agent-update-admin-silent",
+                                        command = cmd.said()
                                     ),
                                     output,
                                 },
@@ -2742,10 +2817,7 @@ fn is_what_trek_would_run(v: &AgentVersion) -> bool {
 
 fn not_trek_command(v: &AgentVersion) -> Outcome {
     Outcome::Failed {
-        summary: format!(
-            "Trek didn't run the update of {}: its command isn't the one Trek works out for how it's installed. Check again, and then update.",
-            v.name
-        ),
+        summary: said!("agent-update-not-treks", agent = &v.name),
         output: String::new(),
     }
 }
@@ -2765,12 +2837,20 @@ fn all_output(stdout: &[u8], stderr: &[u8]) -> String {
         .join("\n")
 }
 
-/// "code 1"; a Windows status as its documentation writes it ("code 0x8A15002B (-1978335189)").
+/// "1"; a Windows status as its documentation writes it ("0x8A15002B (-1978335189)").
 fn code_words(code: i32) -> String {
     if code < 0 {
-        format!("code 0x{:08X} ({code})", code as u32)
+        format!("0x{:08X} ({code})", code as u32)
     } else {
-        format!("code {code}")
+        code.to_string()
+    }
+}
+
+/// `what`, then the words an updater left, if any.
+fn with_words(what: Said, words: Option<String>) -> Said {
+    match words {
+        Some(words) => what.and(" ", said!("agent-update-it-said", words = words)),
+        None => what,
     }
 }
 
@@ -2811,37 +2891,35 @@ fn failure_lines(output: &str) -> Option<String> {
 /// npm's words for files it couldn't replace because something has them open: EBUSY, and on
 /// Windows EPERM, which is how Windows refuses to delete or rename a file in use (a running
 /// agent's executable, or one an antivirus is scanning). `None` for any other failure.
-fn npm_failure(name: &str, output: &str) -> Option<String> {
+fn npm_failure(name: &str, output: &str) -> Option<Said> {
     let code = |c: &str| {
         output.lines().any(|l| {
             let l = l.trim();
             l == format!("npm error code {c}") || l == format!("npm ERR! code {c}")
         })
     };
-    (code("EBUSY") || (cfg!(windows) && code("EPERM"))).then(|| {
-        format!(
-            "npm couldn't replace {name}'s files because something has them open: {name} running in a terminal or an editor, or an antivirus scan. Close it and try again."
-        )
-    })
+    (code("EBUSY") || (cfg!(windows) && code("EPERM")))
+        .then(|| said!("agent-update-files-open", agent = name))
 }
 
 /// What an update that ran without error came to, given the version installed afterwards.
 pub fn verify(v: &AgentVersion, now: Option<String>, output: String) -> Outcome {
     // An updater that exits 0 and changes nothing usually says why (Devin's: "To update, run: …").
-    let said = last_lines(&output)
-        .map(|l| format!(" It said: {l}"))
-        .unwrap_or_default();
+    let words = last_lines(&output);
     match now {
         Some(now) if v.latest.as_ref().is_none_or(|l| !is_newer(l, &now)) => Outcome::Updated {
             version: now,
             output,
         },
         Some(now) => Outcome::Failed {
-            summary: format!("{} is still at {now} after the update.{said}", v.name),
+            summary: with_words(
+                said!("agent-update-still-at", agent = &v.name, version = now),
+                words,
+            ),
             output,
         },
         None => Outcome::Failed {
-            summary: format!("{} didn't say its version after the update.{said}", v.name),
+            summary: with_words(said!("agent-update-no-version", agent = &v.name), words),
             output,
         },
     }
@@ -4548,9 +4626,9 @@ mod tests {
             winget_exits(claude)
         );
         // Any other Windows status is shown the way its documentation writes it.
-        assert_eq!(code_words(-1978335189), "code 0x8A15002B (-1978335189)");
-        assert_eq!(code_words(1), "code 1");
-        assert_eq!(code_words(243), "code 243");
+        assert_eq!(code_words(-1978335189), "0x8A15002B (-1978335189)");
+        assert_eq!(code_words(1), "1");
+        assert_eq!(code_words(243), "243");
     }
 
     #[test]
@@ -5175,7 +5253,7 @@ mod tests {
             root.join(r"clis\a\version.txt").display()
         );
         std::fs::write(&manager, script).unwrap();
-        let admin = |args: &[&str], on_exit: Vec<(i32, String)>| {
+        let admin = |args: &[&str], on_exit: Vec<(i32, Said)>| {
             Some(UpdateCommand {
                 on_exit,
                 ..UpdateCommand::new(&manager, args).as_admin()
@@ -5227,7 +5305,10 @@ mod tests {
         assert_eq!(
             outcomes[2],
             Outcome::Failed {
-                summary: format!("{} isn't installed.", odd.join("gone.exe").display()),
+                summary: said!(
+                    "unready-not-installed",
+                    name = odd.join("gone.exe").display().to_string()
+                ),
                 output: String::new()
             }
         );
@@ -5250,7 +5331,7 @@ mod tests {
             assert_eq!(
                 *o,
                 Outcome::Failed {
-                    summary: "Windows didn't allow it (the prompt was cancelled).".into(),
+                    summary: declined(),
                     output: String::new()
                 }
             );
@@ -5264,7 +5345,13 @@ mod tests {
             (0, Duration::ZERO),
             unanswered,
         ));
-        assert_eq!(outcomes[0], Outcome::Failed { summary: "Windows's prompt went unanswered for two minutes. Try Update again when you're at the computer.".into(), output: String::new() });
+        assert_eq!(
+            outcomes[0],
+            Outcome::Failed {
+                summary: said!("agent-update-unanswered"),
+                output: String::new()
+            }
+        );
         assert!(matches!(
             crate::elevated::refused(Duration::from_secs(4)),
             Failure::Cancelled
@@ -5751,7 +5838,7 @@ mod tests {
         let (base, seen) = serve(vec![limited]);
         assert_eq!(
             ask(&memory(), "no-such-winget", &format!("{base}/pkgs")),
-            Err(LIMITED.to_string())
+            Err(super::limited())
         );
         assert_eq!(seen.lock().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&root);
@@ -5813,7 +5900,7 @@ mod tests {
             "winget",
         ));
         assert_eq!(
-            offline,
+            offline.map_err(String::from),
             Err("Offline, or the release feed didn't answer".into())
         );
     }
@@ -6531,7 +6618,7 @@ mod tests {
         assert!(!rows[0].update_available());
 
         // Unreachable: it says it couldn't check, and has no newest version of its own.
-        let rows = registry_rows(&added, Err("Couldn't reach the ACP Registry"), mac);
+        let rows = registry_rows(&added, Err(&said!("registry-unreachable")), mac);
         assert_eq!(rows[0].latest, None);
         assert_eq!(
             rows[0].error.as_deref(),

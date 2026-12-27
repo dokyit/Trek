@@ -3083,8 +3083,8 @@ impl Workspace {
             // Windows: trek-update couldn't swap the update in, and put this version back.
             if let Some(failure) = trek_core::update::take_install_failure() {
                 match relocate::failure_offer(&failure, windows) {
-                    Some(undo) => launch_actions.push((failure, undo)),
-                    None => launch_toasts.push(failure),
+                    Some(undo) => launch_actions.push((failure.shown().into_owned(), undo)),
+                    None => launch_toasts.push(failure.shown().into_owned()),
                 }
             }
             // A first launch has nothing new to show; one after an update shows what it brought
@@ -3125,10 +3125,7 @@ impl Workspace {
         if let Some(from) = after_update {
             tracing::info!("updated from {from} to {}", trek_core::VERSION);
             // Spawned so it lands after the window has subscribed to workspace events.
-            let message = format!(
-                "Trek updated to {} (from {from}). See what changed under What's new, at the bottom of the sidebar.",
-                trek_core::VERSION
-            );
+            let message = t!("launch-updated", version = trek_core::VERSION, from = from);
             cx.spawn(async move |this, cx| {
                 let _ = this.update(cx, |_, cx| {
                     cx.emit(WorkspaceEvent::Toast {
@@ -4102,11 +4099,17 @@ impl Workspace {
                 let _ = this.update(cx, |ws, cx| {
                     ws.update_task = None;
                     cx.emit(WorkspaceEvent::Failure {
-                        message: format!(
-                            "Couldn't {} the update while Trek is closed: {e}",
-                            if want { "set up" } else { "stop" }
-                        )
-                        .into(),
+                        message: if want {
+                            t!(
+                                "update-closed-not-set-up",
+                                error = Said::of(e.as_ref()).shown()
+                            )
+                        } else {
+                            t!(
+                                "update-closed-not-stopped",
+                                error = Said::of(e.as_ref()).shown()
+                            )
+                        },
                     })
                 });
             }
@@ -13546,7 +13549,7 @@ impl Workspace {
                 .send(
                     trek_core::update::check(&urls, channel)
                         .await
-                        .map_err(|e| format!("{e:#}")),
+                        .map_err(|e| trek_core::update::why(&e)),
                 )
                 .await;
         });
@@ -13664,7 +13667,7 @@ impl Workspace {
         let version = update.version.to_string();
         cx.notify();
         // The error, and whether it may pass (offline) so it's worth retrying within the hour.
-        let (tx, rx) = async_channel::bounded::<Result<PathBuf, (String, bool)>>(1);
+        let (tx, rx) = async_channel::bounded::<Result<PathBuf, (Said, bool)>>(1);
         let (ptx, prx) = async_channel::unbounded::<f32>();
         trek_core::runtime().spawn(async move {
             let staged = async {
@@ -13679,7 +13682,10 @@ impl Workspace {
                 .await?
             };
             let result = staged.await.map_err(|e: anyhow::Error| {
-                (format!("{e:#}"), trek_core::update::is_transient(&e))
+                (
+                    trek_core::update::why(&e),
+                    trek_core::update::is_transient(&e),
+                )
             });
             let _ = tx.send(result).await;
         });
@@ -13714,7 +13720,7 @@ impl Workspace {
                         message: if running.any() {
                             this.update_view(cx).line
                         } else {
-                            format!("Trek {version} is ready. It's installed when Trek quits.")
+                            t!("update-ready", version = version)
                         },
                         undo: Some(if running.any() {
                             UndoAction::InstallWhenFree
@@ -13892,8 +13898,10 @@ impl Workspace {
             Ok(installed) => installed,
             Err(e) => {
                 tracing::warn!("update install failed: {e:#}");
-                self.updater.status =
-                    UpdateStatus::Failed(format!("Couldn't install the update: {e:#}"));
+                self.updater.status = UpdateStatus::Failed(said!(
+                    "update-not-installed",
+                    error = trek_core::update::why(&e)
+                ));
                 cx.notify();
                 return;
             }
@@ -13905,9 +13913,9 @@ impl Workspace {
             // On Windows the relaunch is the install (trek-update swaps the folder once Trek has
             // quit): nothing changed, and the next check downloads the update again.
             let message = if cfg!(windows) {
-                format!("Couldn't install the update: {e:#}")
+                said!("update-not-installed", error = trek_core::update::why(&e))
             } else {
-                "The update is installed. Quit and reopen Trek to start it.".into()
+                said!("update-installed")
             };
             self.updater.status = UpdateStatus::Failed(message);
             cx.notify();
@@ -13924,7 +13932,7 @@ impl Workspace {
         if self.work_in_flight() {
             self.restart_wanted = true;
             cx.emit(WorkspaceEvent::Toast {
-                message: "Trek will restart when your agents finish.".into(),
+                message: t!("restart-later"),
                 undo: None,
             });
             cx.notify();
@@ -13937,7 +13945,7 @@ impl Workspace {
         if let Err(e) = trek_core::update::restart(crate::system::app_is_active()) {
             tracing::warn!("restart failed: {e:#}");
             cx.emit(WorkspaceEvent::Failure {
-                message: format!("Couldn't restart Trek: {e:#}"),
+                message: t!("restart-failed", error = trek_core::update::why(&e).shown()),
             });
             return;
         }
@@ -14105,11 +14113,7 @@ fn chat_at_work(l: &LiveThread) -> bool {
 
 /// The toast before an update restart, naming the background work it will end.
 fn restart_message(secs: u64, to_update: bool, work: &[&str]) -> String {
-    let restarts = if to_update {
-        "restarts to update"
-    } else {
-        "restarts"
-    };
+    let why = if to_update { "update" } else { "plain" };
     let name = |t: &str| {
         t.lines()
             .next()
@@ -14120,11 +14124,18 @@ fn restart_message(secs: u64, to_update: bool, work: &[&str]) -> String {
             .collect::<String>()
     };
     match work {
-        [] => format!("Trek {restarts} in {secs} seconds."),
-        [one] => format!("Trek {restarts} in {secs} seconds, stopping {}.", name(one)),
-        _ => format!(
-            "Trek {restarts} in {secs} seconds, stopping {} background tasks.",
-            work.len()
+        [] => t!("restart-in", why = why, seconds = secs),
+        [one] => t!(
+            "restart-stops-one",
+            why = why,
+            seconds = secs,
+            task = name(one)
+        ),
+        _ => t!(
+            "restart-stops",
+            why = why,
+            seconds = secs,
+            count = work.len()
         ),
     }
 }

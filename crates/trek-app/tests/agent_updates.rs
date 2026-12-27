@@ -316,7 +316,7 @@ fn a_declined_prompt_is_said_in_words_and_can_be_retried() {
                 v.command = v.command.take().map(|c| c.as_admin());
             }
             u.runner = Runner::Fake(Arc::new(|_: &AgentVersion| Outcome::Failed {
-                summary: trek_core::agent_update::DECLINED.into(),
+                summary: trek_core::agent_update::declined(),
                 output: String::new(),
             }));
             ws.update_agent("opencode", cx);
@@ -328,7 +328,7 @@ fn a_declined_prompt_is_said_in_words_and_can_be_retried() {
         assert_eq!(
             job(&trek, cx, "opencode"),
             Some(Job::Failed {
-                summary: "Windows didn't allow it (the prompt was cancelled).".into(),
+                summary: trek_core::agent_update::declined(),
                 output: String::new()
             })
         );

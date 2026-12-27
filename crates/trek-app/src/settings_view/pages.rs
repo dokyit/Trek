@@ -25,6 +25,14 @@ use trek_core::settings::{
 use trek_core::{AgentId, Effort, HandHolding};
 use trek_i18n::t;
 
+fn channel_name(channel: Channel) -> String {
+    match channel {
+        Channel::Stable => t!("settings-updates-stable"),
+        Channel::Beta => t!("settings-updates-beta"),
+        Channel::Nightly => t!("settings-updates-nightly"),
+    }
+}
+
 impl SettingsView {
     /// The sites the user allowed every page an agent writes ("Always allow" on a page's card,
     /// "Always from this site" on a video), each with a button that forgets it. Nothing while
@@ -1996,7 +2004,12 @@ impl SettingsView {
                 )
                 .children(old.action.map(|a| button("old-copy-action", a, true, cx)));
             ui::group(
-                vec![Self::row("The old copy of Trek", old.line, controls, cx)],
+                vec![Self::row(
+                    t!("settings-updates-old-copy"),
+                    old.line,
+                    controls,
+                    cx,
+                )],
                 cx,
             )
         });
@@ -2067,8 +2080,11 @@ impl SettingsView {
         page.push(header);
         if let Some(changes) = pending {
             let title = match changes.releases.as_slice() {
-                [one] => format!("What's new in Trek {}", one.version),
-                many => format!("What's changed · {} releases", many.len()),
+                [one] => t!(
+                    "updater-whats-new-in-trek",
+                    version = one.version.to_string()
+                ),
+                many => t!("updater-changes", count = many.len()),
             };
             page.push(
                 h_flex()
@@ -2082,7 +2098,7 @@ impl SettingsView {
                     )
                     .child(div().flex_1())
                     .when_some(changes.compare, |el, url| {
-                        el.child(ui::web_link("compare-link", "Compare on GitHub", url, cx))
+                        el.child(ui::web_link("compare-link", t!("updater-compare"), url, cx))
                     })
                     .into_any_element(),
             );
@@ -2103,33 +2119,44 @@ impl SettingsView {
         page.push(ui::group(
             vec![
                 Self::row(
-                    "Channel",
-                    "Stable gets finished releases. Beta and Nightly get new things first, with the occasional rough edge, and every stable release too.",
+                    t!("settings-updates-channel"),
+                    t!("settings-updates-channel-note"),
                     ui::segmented(
                         "channel",
-                        vec![(Channel::Stable, "Stable"), (Channel::Beta, "Beta"), (Channel::Nightly, "Nightly")],
+                        [Channel::Stable, Channel::Beta, Channel::Nightly]
+                            .map(|channel| (channel, channel_name(channel)))
+                            .to_vec(),
                         s.updates.channel,
                         self.setter(|s, v| s.updates.channel = v),
                         cx,
                     ),
                     cx,
                 ),
-                Self::row("Check automatically", "Every 15 minutes, in the background.", self.switch("auto-check", s.updates.auto_check, |s, v| s.updates.auto_check = v), cx),
+                Self::row(
+                    t!("settings-updates-check"),
+                    t!("settings-updates-check-note"),
+                    self.switch("auto-check", s.updates.auto_check, |s, v| {
+                        s.updates.auto_check = v
+                    }),
+                    cx,
+                ),
             ]
             .into_iter()
             // Not for a .deb or the tarball, which nothing is downloaded for.
             .chain((!by_hand).then(|| {
                 Self::row(
-                    "Download automatically",
-                    "Gets the update ready in the background. It installs when you restart or quit Trek, never while an agent is working.",
-                    self.switch("auto-dl", s.updates.auto_download, |s, v| s.updates.auto_download = v),
+                    t!("settings-updates-download"),
+                    t!("settings-updates-download-note"),
+                    self.switch("auto-dl", s.updates.auto_download, |s, v| {
+                        s.updates.auto_download = v
+                    }),
                     cx,
                 )
             }))
             .chain(cfg!(windows).then(|| {
                 Self::row(
-                    "Update while Trek is closed",
-                    "Every half hour while you're signed in to Windows, a closed Trek is updated to the newest release on its channel (a task in Task Scheduler, under Trek).",
+                    t!("settings-updates-closed"),
+                    t!("settings-updates-closed-note"),
                     self.switch("update-while-closed", s.updates.while_closed, |s, v| {
                         s.updates.while_closed = v
                     }),
@@ -2149,13 +2176,13 @@ impl SettingsView {
                         div()
                             .text_size(px(text::TITLE))
                             .font_semibold()
-                            .child("Release history"),
+                            .child(t!("settings-updates-history")),
                     )
                     .child(div().flex_1())
                     .when_some(repo, |el, repo| {
                         el.child(ui::web_link(
                             "all-releases",
-                            "All releases",
+                            t!("settings-updates-all"),
                             format!("https://github.com/{repo}/releases"),
                             cx,
                         ))

@@ -5,11 +5,12 @@
 
 use super::{RESTART_GRACE, UndoAction, UpdateAction, UpdateView, Workspace, WorkspaceEvent};
 use crate::shortcuts::{self, Report};
-use crate::updater::{OldCopy, with_shortcuts};
+use crate::updater::{OldCopy, runs_from};
 use gpui_kit::{Context, Task};
 use std::path::{Path, PathBuf};
-use trek_core::update::Blocker;
 use trek_core::update::relocate::{self, Moved, Prepared, Relocated, Removal};
+use trek_core::update::{Blocker, why};
+use trek_i18n::{Said, said, t};
 
 /// Where a move is.
 #[derive(Default)]
@@ -52,9 +53,7 @@ impl Default for Mover {
 fn remove_here(old: &Path) -> Removal {
     match relocate::running_from() {
         Some(here) => relocate::remove_old_copy(old, &here),
-        None => Removal::Kept(
-            "Trek can't tell which folder it runs from, so it left the old copy alone.".into(),
-        ),
+        None => Removal::Kept(said!("old-copy-unknown-here")),
     }
 }
 
@@ -64,7 +63,7 @@ impl Workspace {
         match &self.moving {
             Moving::No => view,
             Moving::Copying => UpdateView {
-                line: format!("Copying Trek to {}…", relocate::destination_hint()),
+                line: t!("move-copying", folder = relocate::destination_hint()),
                 action: None,
                 secondary: None,
                 busy: true,
@@ -72,10 +71,7 @@ impl Workspace {
                 choices: None,
             },
             Moving::Waiting(p) | Moving::Starting(p, _) => UpdateView {
-                line: format!(
-                    "Trek moves to {} when your agents finish their turns. Moving now stops them.",
-                    p.to.display()
-                ),
+                line: t!("move-waiting", folder = p.to.display().to_string()),
                 action: Some(UpdateAction::MoveNow),
                 secondary: None,
                 busy: false,
@@ -183,31 +179,26 @@ impl Workspace {
         let task = cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { copy().map_err(|e| format!("{e:#}")) })
+                .spawn(async move { copy().map_err(|e| why(&e)) })
                 .await;
             let _ = this.update(cx, |this, cx| this.copied(result, cx));
         });
         self.keep(task);
     }
 
-    fn copied(&mut self, result: Result<Prepared, String>, cx: &mut Context<Self>) {
+    fn copied(&mut self, result: Result<Prepared, Said>, cx: &mut Context<Self>) {
         match result {
             Err(e) => {
                 tracing::warn!("relocation: {e}");
                 self.moving = Moving::No;
                 cx.emit(WorkspaceEvent::Failure {
-                    message: format!(
-                        "Trek couldn't move itself to its own folder: {e}. Nothing was changed."
-                    ),
+                    message: t!("move-failed", error = e.shown()),
                 });
                 cx.notify();
             }
             Ok(prepared) if self.work_in_flight() => {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: format!(
-                        "Trek is copied to {}. It moves there when your agents finish their turns.",
-                        prepared.to.display()
-                    ),
+                    message: t!("move-copied", folder = prepared.to.display().to_string()),
                     undo: None,
                 });
                 self.moving = Moving::Waiting(prepared);
@@ -226,10 +217,10 @@ impl Workspace {
         if self.work_in_flight() {
             return;
         }
-        let message = format!(
-            "Trek moves to {} in {} seconds.",
-            prepared.to.display(),
-            RESTART_GRACE.as_secs()
+        let message = t!(
+            "move-countdown",
+            folder = prepared.to.display().to_string(),
+            seconds = RESTART_GRACE.as_secs()
         );
         cx.emit(WorkspaceEvent::Toast {
             message,
@@ -281,7 +272,13 @@ impl Workspace {
         self.moving = Moving::No;
         if let Err(e) = (self.mover.start)(&prepared, crate::system::app_is_active()) {
             tracing::warn!("relocation: {e:#}");
-            cx.emit(WorkspaceEvent::Failure { message: format!("Trek couldn't start from {}: {e:#}. It's still running here, and nothing was changed.", prepared.to.display()) });
+            cx.emit(WorkspaceEvent::Failure {
+                message: t!(
+                    "move-start-failed",
+                    folder = prepared.to.display().to_string(),
+                    error = why(&e).shown()
+                ),
+            });
             cx.notify();
             return;
         }
@@ -328,32 +325,22 @@ impl Workspace {
 /// What Trek says when the old copy was dealt with.
 pub fn removal_message(old: &Path, removal: &Removal) -> String {
     match removal {
-        Removal::Removed => format!("Removed the old copy of Trek in {}.", old.display()),
-        Removal::Gone => format!("The old copy in {} is gone already.", old.display()),
-        Removal::Kept(why) => why.clone(),
+        Removal::Removed => t!("old-copy-removed", folder = old.display().to_string()),
+        Removal::Gone => t!("old-copy-gone", folder = old.display().to_string()),
+        Removal::Kept(why) => why.shown().into_owned(),
         // The one thing left to the user, and only when Windows refuses.
-        Removal::Refused => format!(
-            "Windows wouldn't let Trek remove it; delete {} yourself when convenient.",
-            old.display()
-        ),
+        Removal::Refused => t!("old-copy-refused", folder = old.display().to_string()),
     }
 }
 
 /// At launch, from the copy of a Trek that moved: where Trek runs now, the old copy to remove, and
 /// what became of the user's shortcuts.
 pub fn moved_note(moved: &Moved, shortcuts: &Report) -> (String, Option<UndoAction>) {
-    let runs = format!("Trek now runs from {}", moved.to.display());
-    if !relocate::old_copy_remains(&moved.from) {
-        return (with_shortcuts(&runs, shortcuts), None);
-    }
-    let message = with_shortcuts(
-        &format!(
-            "{runs}. The copy in {} isn't needed any more",
-            moved.from.display()
-        ),
-        shortcuts,
-    );
-    (message, Some(UndoAction::RemoveOldCopy(moved.from.clone())))
+    let old = relocate::old_copy_remains(&moved.from).then_some(moved.from.as_path());
+    (
+        runs_from(&moved.to, old, shortcuts),
+        old.map(|old| UndoAction::RemoveOldCopy(old.to_path_buf())),
+    )
 }
 
 /// At launch, from a folder Windows's ransomware protection guards: the offer to move, every
@@ -362,10 +349,10 @@ pub fn guarded_offer(blocker: Option<Blocker>, windows: bool) -> Option<(String,
     let Some(Blocker::GuardedFolder(folder)) = blocker.filter(|_| windows) else {
         return None;
     };
-    let message = format!(
-        "Trek is in {}, which Windows's ransomware protection guards, so it can't update itself there. It can move itself to {} and start from there.",
-        folder.name(),
-        relocate::destination_hint()
+    let message = t!(
+        "move-guarded",
+        guarded = folder.said().shown(),
+        folder = relocate::destination_hint()
     );
     Some((message, UndoAction::MoveTrek))
 }

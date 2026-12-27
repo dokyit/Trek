@@ -18,7 +18,7 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use trek_core::AgentId;
 use trek_core::agent_update::{AgentVersion, CHECK_EVERY_MS, Outcome};
-use trek_i18n::t;
+use trek_i18n::{Said, t};
 
 /// Where an update asked for stands.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,7 +33,7 @@ pub enum Job {
         output: String,
     },
     Failed {
-        summary: String,
+        summary: Said,
         output: String,
     },
 }
@@ -121,7 +121,7 @@ impl Runner {
                     .await
                     .pop()
                     .unwrap_or(Outcome::Failed {
-                        summary: String::new(),
+                        summary: Said::default(),
                         output: String::new(),
                     })
             }
@@ -425,12 +425,12 @@ impl AgentUpdates {
         let names: Vec<&str> = missed.iter().map(|v| v.name.as_str()).collect();
         let names = and_list(&names);
         // One reason for all of them reads as one ("offline"); several are each the row's own.
-        let first = missed.iter().find_map(|v| v.error.as_deref());
+        let first = missed.iter().find_map(|v| v.error.as_ref());
         Some(match first {
-            Some(e) if missed.iter().all(|v| v.error.as_deref() == Some(e)) => t!(
+            Some(e) if missed.iter().all(|v| v.error.as_ref() == Some(e)) => t!(
                 "agent-updates-unchecked-why",
                 names = names,
-                why = lower_first(e.trim_end_matches('.'))
+                why = lower_first(e.shown().trim_end_matches('.'))
             ),
             _ if missed.iter().all(|v| v.installed.is_none()) => t!(
                 "agent-updates-unchecked-version",
@@ -637,40 +637,53 @@ pub fn detail(
     stale: bool,
 ) -> (String, bool) {
     let agent = AgentId::from_key(&v.agent);
-    let shown = v.command.as_ref().map(|c| c.shown()).unwrap_or_default();
+    let shown = v
+        .command
+        .as_ref()
+        .map(|c| c.said().shown().into_owned())
+        .unwrap_or_default();
     let admin = v.command.as_ref().is_some_and(|c| c.elevated);
     let registry = matches!(v.install, trek_core::agent_update::Install::Registry { .. });
     let via = match v.install {
-        trek_core::agent_update::Install::Native => "Via its own installer".to_string(),
-        ref i => format!("Via {}", i.label()),
+        trek_core::agent_update::Install::Native => t!("agent-update-via-installer"),
+        trek_core::agent_update::Install::Registry { .. } => t!("agent-update-via-registry"),
+        ref i => t!("agent-update-via", source = i.label()),
     };
     let line = match job {
-        None if admin => format!("{via} · Windows will ask to allow it"),
+        None if admin => t!("agent-update-via-admin", via = via),
         None => via,
-        Some(Job::Running) if registry => format!(
-            "Installing {} beside {}, then starting it once to check it",
-            v.latest.as_deref().unwrap_or("the new version"),
-            v.installed.as_deref().unwrap_or("the one in use")
+        Some(Job::Running) if registry => t!(
+            "agent-update-installing",
+            new = v
+                .latest
+                .clone()
+                .unwrap_or_else(|| t!("agent-update-new-version")),
+            old = v
+                .installed
+                .clone()
+                .unwrap_or_else(|| t!("agent-update-version-in-use"))
         ),
-        Some(Job::Queued) if stale => "Checks what's installed first".into(),
+        Some(Job::Queued) if stale => t!("agent-update-checks-first"),
         Some(Job::Queued) if hold == Some(Hold::Turn) => {
-            format!("Waits for {}'s turn to end", agent.display_name())
+            t!("agent-update-waits-turn", agent = agent.display_name())
         }
-        Some(Job::Queued) if hold == Some(Hold::Background) => format!(
-            "Waits for {}'s background tasks to end",
-            agent.display_name()
+        Some(Job::Queued) if hold == Some(Hold::Background) => t!(
+            "agent-update-waits-background",
+            agent = agent.display_name()
         ),
-        Some(Job::Queued) => "Next, after the update under way".into(),
-        Some(Job::Running) if admin => format!("Running {shown} as an administrator"),
-        Some(Job::Running) => format!("Running {shown}"),
-        Some(Job::Updated { .. }) => "New sessions use it".into(),
-        Some(Job::Failed { summary, .. }) => return (summary.clone(), true),
+        Some(Job::Queued) => t!("agent-update-next"),
+        Some(Job::Running) if admin => t!("agent-update-running-admin", command = shown),
+        Some(Job::Running) => t!("agent-update-running", command = shown),
+        Some(Job::Updated { .. }) => t!("agent-update-new-sessions"),
+        Some(Job::Failed { summary, .. }) => return (summary.shown().into_owned(), true),
     };
     (line, false)
 }
 
 /// The card's footer line, as MonoCode puts it.
-pub const WHY: &str = "New models often need the latest version.";
+pub fn why() -> String {
+    t!("agent-updates-why")
+}
 
 /// One row per agent with an update out (or one under way): logo, name, installed → latest,
 /// and what can be done. `ws` acts on clicks.
@@ -706,7 +719,11 @@ fn row(
     let muted = theme.muted_foreground;
     let agent = AgentId::from_key(&v.agent);
     let key = v.id.clone();
-    let shown = v.command.as_ref().map(|c| c.shown()).unwrap_or_default();
+    let shown = v
+        .command
+        .as_ref()
+        .map(|c| c.said().shown().into_owned())
+        .unwrap_or_default();
     let versions = match job {
         Some(Job::Updated {
             from: Some(from),
@@ -743,18 +760,22 @@ fn row(
         }
     };
     let runs = if matches!(v.install, trek_core::agent_update::Install::Registry { .. }) {
-        "Downloads it from the ACP Registry, checks its SHA-256, and keeps the version in use until the new one starts".to_string()
+        t!("agent-update-registry-tip")
     } else if admin {
-        format!("Runs {shown} as an administrator")
+        t!("agent-update-admin-tip", command = shown)
     } else {
-        format!("Runs {shown}")
+        t!("agent-update-tip", command = shown)
     };
     let control = match job {
         None | Some(Job::Failed { .. }) => {
             Button::new(SharedString::from(format!("agent-update-{key}")))
                 .small()
                 .outline()
-                .label(if job.is_some() { "Retry" } else { "Update" })
+                .label(if job.is_some() {
+                    t!("sidebar-retry")
+                } else {
+                    t!("agent-update-install")
+                })
                 .tooltip(SharedString::from(runs))
                 .on_click(update)
                 .into_any_element()
@@ -769,7 +790,7 @@ fn row(
             .bg(theme.foreground.opacity(0.05))
             .text_size(px(text::BODY))
             .child(Spinner::new().xsmall().color(muted))
-            .child("Updating")
+            .child(t!("agent-update-updating"))
             .into_any_element(),
         Some(Job::Queued) => h_flex()
             .id(SharedString::from(format!("agent-update-waiting-{key}")))
@@ -783,9 +804,9 @@ fn row(
             .text_color(muted)
             .child(Icon::new(crate::assets::Lucide::Clock).xsmall())
             .child(if hold.is_some() && !stale {
-                "Waiting"
+                t!("sidebar-waiting")
             } else {
-                "Queued"
+                t!("ide-chat-queued")
             })
             .into_any_element(),
         Some(Job::Updated { .. }) => h_flex()
@@ -800,7 +821,7 @@ fn row(
                     .xsmall()
                     .text_color(crate::palette::emerald(cx)),
             )
-            .child("Updated")
+            .child(t!("agent-update-updated"))
             .into_any_element(),
     };
     let toggle = output.as_ref().map(|_| {
@@ -812,7 +833,11 @@ fn row(
             .cursor_pointer()
             .text_color(muted)
             .hover(|s| s.text_color(theme.foreground))
-            .child(if open { "Hide output" } else { "Show output" })
+            .child(if open {
+                t!("agent-update-hide-output")
+            } else {
+                t!("agent-update-show-output")
+            })
             .on_click(move |_, _, cx| {
                 ws.update(cx, |ws, cx| {
                     let u = &mut ws.agent_updates;
@@ -925,7 +950,7 @@ pub fn update_all(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
         Button::new("agent-updates-all")
             .small()
             .primary()
-            .label("Update all")
+            .label(t!("agent-updates-all"))
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.update_all_agents(cx)))
             .into_any_element()
     })
@@ -940,9 +965,9 @@ pub fn card(ws: &Entity<Workspace>, window: Pixels, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let u = &ws.read(cx).agent_updates;
     let title = if u.pending() > 0 {
-        "Agent updates available"
+        t!("agent-updates-available")
     } else {
-        "Agent updates"
+        t!("agent-updates-title")
     };
     let line = theme.foreground.opacity(0.07);
     crate::ui::menu_surface(cx)
@@ -995,7 +1020,7 @@ pub fn card(ws: &Entity<Workspace>, window: Pixels, cx: &App) -> AnyElement {
                         .min_w_0()
                         .text_size(px(text::BODY))
                         .text_color(theme.muted_foreground)
-                        .child(WHY),
+                        .child(why()),
                 )
                 .children(update_all(ws, cx).map(|b| div().flex_none().child(b))),
         )
@@ -1017,6 +1042,7 @@ mod tests {
     use trek_core::agent_update::{
         AgentVersion, CHECK_EVERY_MS, Install, Outcome, UpdateCommand, mock_versions,
     };
+    use trek_i18n::Said;
 
     fn updates() -> AgentUpdates {
         AgentUpdates {
@@ -1110,16 +1136,16 @@ mod tests {
         // A prompt turned down and one nobody answered are each said as they are, on the row.
         for (summary, said) in [
             (
-                trek_core::agent_update::DECLINED,
+                trek_core::agent_update::declined(),
                 "Windows didn't allow it (the prompt was cancelled).",
             ),
             (
-                trek_core::agent_update::UNANSWERED,
+                trek_core::agent_update::unanswered(),
                 "Windows's prompt went unanswered for two minutes. Try Update again when you're at the computer.",
             ),
         ] {
             let failed = Job::Failed {
-                summary: summary.into(),
+                summary,
                 output: String::new(),
             };
             assert_eq!(
@@ -1342,7 +1368,7 @@ mod tests {
                 builtin: Some(trek_core::agent_update::Builtin::Registry),
                 ..UpdateCommand::new("/x/agy_acp_server.par", &[])
             }),
-            error: error.map(String::from),
+            error: error.map(Said::from),
         }
     }
 

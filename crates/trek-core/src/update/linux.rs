@@ -14,10 +14,11 @@
 
 use super::{
     Blocker, Installed, LOCAL_UPDATES_ENV, PREVIOUS_DIR, RELAUNCH_KEEPS, SKIP_MARKER,
-    UPDATED_MARKER, download_dir_of, is_cargo_output, writable,
+    UPDATED_MARKER, because, download_dir_of, is_cargo_output, writable,
 };
 use anyhow::{Context as _, Result, bail};
 use std::path::{Path, PathBuf};
+use trek_i18n::said;
 
 /// The file beside the binary that says a package manager installed it (its name inside: `deb`).
 pub const PACKAGED_MARKER: &str = "packaged-by";
@@ -132,7 +133,7 @@ pub fn install(staged: &Path, updates: &Path) -> Result<Installed> {
 
 fn install_over(staged: &Path, target: &Path, updates: &Path, from: &str) -> Result<Installed> {
     if !staged.is_file() {
-        bail!("the downloaded update is gone; check again");
+        bail!(said!("update-error-gone"));
     }
     let dir = target.parent().context("the AppImage has no folder")?;
     let name = target.file_name().context("the AppImage has no name")?;
@@ -148,10 +149,13 @@ fn install_over(staged: &Path, target: &Path, updates: &Path, from: &str) -> Res
     // Beside it, so the swap is one rename on one file system.
     let incoming = dir.join(format!(".{}.update", name.to_string_lossy()));
     let result = (|| {
-        std::fs::copy(staged, &incoming).with_context(|| {
-            format!(
-                "Trek can't write to {}; move the AppImage to a folder you own",
-                dir.display()
+        std::fs::copy(staged, &incoming).map_err(|e| {
+            because(
+                said!(
+                    "update-error-cant-write-appimage",
+                    folder = dir.display().to_string()
+                ),
+                e,
             )
         })?;
         std::fs::rename(&incoming, target).context("couldn't put the update in place")
@@ -247,7 +251,9 @@ pub fn relaunch(installed: &Installed, foreground: bool, updates: &Path) -> Resu
 pub fn restart(foreground: bool, updates: &Path) -> Result<()> {
     let bundle = match install_kind() {
         Some(Install::AppImage(path)) => path,
-        _ => std::env::current_exe().context("Trek can't tell where it runs from")?,
+        _ => {
+            std::env::current_exe().map_err(|e| because(said!("update-error-unknown-place"), e))?
+        }
     };
     relaunch(
         &Installed {
