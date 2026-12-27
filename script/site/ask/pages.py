@@ -39,6 +39,8 @@ PICS = {
     "worktree": (253, 134, "crop-menu", "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own."),
     "pr": (611, 246, "crop-pr", "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button."),
     "w-a-split": (1360, 850, "crop-win", b.ALT["split"]),
+    "detail-consult": (428, 194, "crop-detail", "Trek's message box in a Claude Code thread. It says Ask Codex to check the invoice query before editing, with Codex chosen as the model to consult."),
+    "detail-advice": (359, 310, "crop-detail", "A Claude Code thread in Trek with Codex's advice in it: sum refunds by invoice before the join, otherwise two refunds can count the same invoice twice."),
     "terminal": (611, 240, "crop-term", "The terminal under a Trek thread after cargo test: 14 passed, 0 failed."),
 }
 
@@ -103,7 +105,11 @@ GUIDE_LABELS = {
     "parallel-coding-agents-git-worktrees": "Parallel worktrees",
     "claude-code-and-codex-side-by-side": "Claude Code and Codex",
     "approve-coding-agent-from-phone": "Phone approvals",
-    "claude-code-phone-notifications": "Claude Code alerts",
+    "claude-code-phone-notifications": "Notifications",
+    "run-multiple-claude-code-sessions": "Multiple sessions",
+    "codex-review-claude-code": "Codex reviews Claude",
+    "undo-claude-code-changes": "Undo an agent’s changes",
+    "two-claude-code-accounts": "Two accounts",
     "coding-agent-waiting-for-approval": "Waiting for approval",
     "agent-checks-its-change-in-a-browser": "Browser checks",
     "claude-code-desktop-app-linux": "Claude Code on Linux",
@@ -217,11 +223,12 @@ def article(m, reg):
 def features_hub(reg):
     name, path, items = "Features", "/features/", FEATURES
     h1 = "What Trek does"
-    lede = "Follow a thread from the inbox to the browser, another computer or your phone."
+    lede = ("Trek ADE runs Claude Code, Codex and other coding agents side by side in one desktop window. Threads that need you rise into one "
+            "Inbox. Each can work in its own git worktree, use a browser beside the chat or ask another agent for a review.")
     desc = ("Trek runs Claude Code, Codex and other agents side by side, with one inbox, a worktree for any thread, a browser and computer "
             "use for agents, and delegation.")
     ld = [b.crumbs(name, path),
-          {"@context": "https://schema.org", "@type": "CollectionPage", "name": f"Trek {name.lower()}", "url": b.ORIGIN + path,
+          {"@context": "https://schema.org", "@type": "CollectionPage", "name": h1, "url": b.ORIGIN + path,
            "description": desc, "publisher": {"@id": b.ORG_ID}, "dateModified": max(m.get("modified", m["date"]) for m in items),
            "hasPart": [{"@type": "WebPage", "name": m["h1"], "url": b.ORIGIN + m["path"]} for m in items]}]
     listing = f'<nav class="vs read-list" aria-label="{name}"><ul class="vs-list">{vs_items([m["path"] for m in items], reg)}</ul></nav>'
@@ -284,13 +291,14 @@ def compare_hub(reg):
     desc = ("Trek beside Claude Code’s apps, the Codex app, Conductor, Paradev, Nimbalyst, T3 Code, Orca, cmux and tmux, and Vibe Kanban. "
             f"{when}.")
     ld = [b.crumbs("Compare", "/compare/"),
-          {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Trek compared", "url": b.ORIGIN + "/compare/",
+          {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Trek compared with other apps for coding agents", "url": b.ORIGIN + "/compare/",
            "description": desc, "dateModified": checked, "publisher": {"@id": b.ORG_ID},
            "mainEntity": {"@type": "ItemList", "itemListElement": [
                {"@type": "ListItem", "position": i + 1, "url": b.ORIGIN + path, "name": label} for i, (path, label) in enumerate(comparisons)]}}]
     return b.read(path="/compare/", title="Trek compared with other apps for coding agents", desc=desc, og_desc=desc, ld=ld,
                   og_type="website", h1="Trek compared with other apps for coding agents",
-                  lede="Compare the agents each app runs, where they work and how they handle a thread that needs your attention.",
+                  lede="Trek ADE is a free, open-source desktop app that runs Claude Code, Codex and other coding agents with one inbox. "
+                       "See it beside ten other apps: the agents each one runs, where it works and how it shows a thread that needs you.",
                   after=f'<div class="read-after read-wide">{roundups}{table}</div>{listing}', date=checked,
                   parts=[("#rankings", "Rankings and alternatives"), ("#table", "Feature comparison"), ("#numbers", "Measurements"),
                          ("#details", "Agents, platforms and licences"), ("#each-h", "Individual comparisons")]

@@ -2,7 +2,7 @@
 
 > Trek ADE (Trek for short; ADE means agentic development environment) is a free, open-source (Apache-2.0) desktop app for macOS, Windows and Linux (a preview) that runs coding agents side by side, in one window with one inbox. Source: https://github.com/dokyit/Trek
 
-Each page below starts with its address and the date it was last changed. Built 2026-12-24.
+Each page below starts with its address and the date it was last changed. Built 2026-12-26.
 
 ---
 
@@ -294,13 +294,13 @@ Sponsoring Trek helps pay for the time and costs of building it. The desktop app
 ---
 
 URL: https://trekdesktop.com/worktrees/
-Updated: 2026-12-05
+Updated: 2026-12-26
 
 # Run Claude Code, Codex and more in parallel git worktrees
 
-Give each agent a separate checkout so its changes stay out of the others’ way. Compare how Trek, Conductor, Pane, the Codex app and Claude Code handle setup, ignored files and ports.
+Trek ADE is a desktop app that runs Claude Code, Codex and other agents side by side, each thread in its own git worktree, with your .env and .env.local copied in. The steps are below, then how Conductor, Pane, the Codex app and Claude Code handle setup, ignored files and ports.
 
-Updated 5 December 2026
+Updated 26 December 2026
 
 ## Run agents in parallel worktrees with Trek
 
@@ -597,7 +597,7 @@ Yes. It is free and open source under Apache-2.0, with no account. It runs on ma
 ---
 
 URL: https://trekdesktop.com/docs/
-Updated: 2026-12-22
+Updated: 2026-12-26
 
 # Your first thread
 
@@ -650,15 +650,15 @@ Still stuck? [Contact support](https://trekdesktop.com/support/).
 ---
 
 URL: https://trekdesktop.com/docs/agents/
-Updated: 2026-12-22
+Updated: 2026-12-26
 
 # Agents and accounts
 
-Use an agent’s own sign-in, a provider key or a local model. Choose the model below the message box before you send.
+Trek runs the Claude Code, Codex and other agents you already have, each on its own sign-in. You can also add a provider key or a local model.
 
 ## Check your sign-in
 
-Open Settings › Agents & Subscriptions. Find the agent you want to run on this computer. Installing the command and signing in are separate steps. If you already use the command, check which account it opens before starting work.
+Open Settings › Agents & Subscriptions. Find the agent you want to run on this computer. Installing the command and signing in are separate steps. If you already use the command, check which account it opens before starting work. You can also [keep two accounts of one agent signed in](https://trekdesktop.com/guides/two-claude-code-accounts/).
 
 For a quick check, open a new terminal on the computer that will run the thread. Use the command for your agent below.
 
@@ -691,11 +691,11 @@ For a local model, start your model server, such as Ollama, and make sure it has
 ---
 
 URL: https://trekdesktop.com/docs/worktrees/
-Updated: 2026-12-22
+Updated: 2026-12-26
 
 # Worktrees and changes
 
-When two agents need to edit the same project, give each task a separate checkout. Review the result in the thread that made it.
+When two agents change the same project, start each in a new worktree so it has its own folder and branch. You review the changes in the thread that made them.
 
 ## Choose where edits go
 
@@ -719,14 +719,16 @@ When a turn changes files, look below the answer for its changes card. Open a fi
 
 Select a line in the diff and press C to leave a comment. For example, “What happens here when the list is empty?” Add any other comments, then send them together to the agent. Its next answer and edits stay in that thread.
 
+To take a turn back, point at its end and choose Undo this turn. [Undo an agent’s changes](https://trekdesktop.com/guides/undo-claude-code-changes/) says what comes back and what can’t.
+
 ---
 
 URL: https://trekdesktop.com/docs/phone/
-Updated: 2026-12-22
+Updated: 2026-12-26
 
 # Pair a phone
 
-Follow a desktop thread and answer requests from your phone. Keep Trek open on the computer running the agent.
+Pair your phone to follow a desktop thread and answer its requests. The agent keeps running on your computer, so leave Trek open there.
 
 ## Show a pairing code
 
@@ -755,11 +757,11 @@ The phone needs a route back to your computer to open a thread. If it works on W
 ---
 
 URL: https://trekdesktop.com/docs/machines/
-Updated: 2026-12-22
+Updated: 2026-12-26
 
 # Other computers
 
-Start a thread from your laptop and run it on another computer. Its agent works with the files and tools on that computer.
+Pair two computers that run Trek, and a thread you start on your laptop can run on the other one, with the files and tools that are there.
 
 ## Prepare the computer doing the work
 
@@ -784,11 +786,11 @@ Find the thread under the other computer’s name in the sidebar. If it stops re
 ---
 
 URL: https://trekdesktop.com/docs/bots/
-Updated: 2026-12-22
+Updated: 2026-12-26
 
 # Bots
 
-Give a recurring job to a bot. Its standing instructions describe how to work, and each message gives it a particular task.
+A bot is an agent with a standing job. Its instructions say how to work, and each message or scheduled run gives it one task.
 
 ## Create a bot
 
@@ -813,11 +815,11 @@ Check the bot’s chat for its answer or a request that needs you. Choose Pause 
 ---
 
 URL: https://trekdesktop.com/docs/settings/
-Updated: 2026-12-22
+Updated: 2026-12-26
 
 # Settings and permissions
 
-Choose how much an agent can do on its own. Check the level in the thread before sending a task.
+A thread’s permission level decides what its agent may do without asking. Check it below the message box before you send a task.
 
 ## Choose a permission level
 
@@ -850,11 +852,11 @@ For a one-off task, allow just that request. If you choose Always allow, read th
 ---
 
 URL: https://trekdesktop.com/docs/troubleshooting/
-Updated: 2026-12-22
+Updated: 2026-12-26
 
 # Troubleshooting
 
-Start on the computer running the thread. Check the agent there, then the thread and any devices connected to it.
+When an agent is missing, a thread stops or a phone won’t connect, start on the computer that runs the thread, then check the devices connected to it.
 
 ## An agent is missing
 
@@ -880,12 +882,115 @@ If the thread opens but alerts never arrive, check the phone’s notification pe
 
 ---
 
+URL: https://trekdesktop.com/guides/run-multiple-claude-code-sessions/
+Updated: 2026-12-26
+
+# Run multiple Claude Code sessions at once
+
+Yes, you can run several Claude Code sessions at once, each in its own terminal or in the background. When they change the same project, start each with `claude --worktree` so it gets a folder and a branch of its own. They all draw on the same plan limits, so ten sessions use them about ten times as fast as one.
+
+## Give each session its own worktree
+
+In your project folder, open one terminal for each task and name the worktree after the task.
+
+```
+claude --worktree login-fix
+claude --worktree search-tests
+```
+
+Each command makes a folder under `.claude/worktrees/` and a branch, such as `worktree-login-fix`, and starts Claude Code there. If you’ve never used Claude Code in this project, run `claude` once first and accept the trust prompt.
+
+- Add `.claude/worktrees/` to `.gitignore`, so the folders don’t show up as new files.
+
+- Ignored files such as `.env` don’t come along. List them in a `.worktreeinclude` file at the root of the project and Claude Code copies them.
+
+- Two dev servers can’t share a port. Tell each session which one to use.
+
+When a session is done, review its branch and merge it like any other. [The git worktree guide](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/) has the commands for plain Git and for other agents.
+
+## What happens when two sessions share a folder
+
+We tried it on 26 December 2026 with Claude Code 2.1.358, once for each case. Session A read a small settings file. Session B then changed its first line. Then we asked A for a change of its own.
+
+What A did next | What happened
+
+Edited another line | Both changes stayed. Claude Code told A that the file had changed since it read it.
+
+Edited the same line | A’s edit was refused, with “String to replace not found in file”. B’s change stayed.
+
+Wrote the whole file again | A had noticed B’s change and kept it.
+
+So Claude Code handled a small file well. A shared folder still has one branch and one set of files, which Claude Code can’t fix. A’s tests run on B’s half-finished work, and a commit from A can take in B’s changes. For two sessions that only read and answer questions, one folder is fine.
+
+## Run sessions in the background
+
+You don’t need a terminal for each session. Start one in the background, then open the list.
+
+```
+claude --bg "find out why the login test is flaky"
+claude agents
+```
+
+The list is called agent view, and sessions that need an answer come first. Inside a session, `/bg` moves it to the background. In a Git project, a background session moves to its own worktree before it edits files.
+
+Two limits to know. Agent view is a research preview, so its keys may change. And deleting a session there also deletes the worktree Claude made for it, so commit the work first.
+
+## Notice which session needs you
+
+With several sessions, the lost time is usually an approval nobody saw. [Set up a notification for when Claude Code finishes or needs you](https://trekdesktop.com/guides/claude-code-phone-notifications/), or [compare the apps that show waiting sessions in one list](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/).
+
+## How many to run
+
+Claude Code’s docs say that ten agents in parallel use your quota roughly ten times as fast as one. You also have to read what each one did. Start with two tasks that touch different parts of the project, and add a third when you keep up with the reviews.
+
+## In one window, with Trek
+
+Trek ADE is a desktop app that runs Claude Code, Codex and other agents, with your own sign-ins. Each session is a thread in one sidebar.
+
+- Start a new thread, and choose New worktree where the message box says Local.
+
+- Press ⌘\, or Ctrl+\ on Windows and Linux, to open a second thread beside it.
+
+- When a thread needs an answer, it goes to the Inbox at the top of the sidebar.
+
+Two threads in one Trek window. A third waits in the Inbox.
+
+Trek doesn’t raise your plan’s limits. A thread uses as much of them as the same session in a terminal. It does save memory: 90 seconds after a turn ends, Trek closes that thread’s agent and brings it back with your next message. Ten quiet Claude Code threads took 123 MB with Trek itself, down from 1,623 MB when their agents stayed open.
+
+## Questions
+
+### Can I run multiple Codex sessions at once?
+
+Yes, the same way. Open each in its own terminal, and start it with `codex --worktree` to run it in a new managed git worktree.
+
+### What’s the difference between a second session and a subagent?
+
+A subagent works inside one session and reports back to it. A second session is a conversation of its own, which you steer yourself.
+
+### Can two Claude Code sessions talk to each other?
+
+Yes. Claude Code’s [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging) lets your sessions pass findings to each other.
+
+## Sources
+
+- [Run parallel sessions with worktrees, Claude Code](https://code.claude.com/docs/en/worktrees)
+
+- [Agent view, Claude Code](https://code.claude.com/docs/en/agent-view)
+
+- [Run agents in parallel, Claude Code](https://code.claude.com/docs/en/agents)
+
+- [Command line reference, Codex](https://learn.chatgpt.com/docs/developer-commands)
+
+- [Memory with 10 quiet Claude Code threads (pull request 109)](https://github.com/dokyit/Trek/pull/109)
+
+---
+
 URL: https://trekdesktop.com/guides/claude-code-and-codex-side-by-side/
-Updated: 2026-12-24
+Updated: 2026-12-26
 
-# Run Claude Code and Codex side by side
+# Use Claude Code and Codex together, side by side
 
-Trek ADE is a desktop app for both, with one inbox of threads instead of terminal tabs. Claude Code works in one thread and Codex in another, each in its own git worktree if you choose. Or do it by hand, with two terminal panes, one AGENTS.md for both and a worktree each. Both ways are below. We make Trek, so check what we say.
+Yes, you can use Claude Code and Codex on one project at the same time. Trek ADE is a desktop app that gives each a thread in one window, with one inbox for both. Or do it by hand, with two terminal panes, one AGENTS.md for both and a git worktree each. We make Trek, so check what we say.
 
 ## In one window, with Trek
 
@@ -919,13 +1024,13 @@ curl -fsSL https://claude.ai/install.sh | bash
 curl -fsSL https://chatgpt.com/codex/install.sh | sh
 ```
 
-On Windows, both have a PowerShell installer, `irm https://claude.ai/install.ps1 | iex` for Claude Code and `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"` for Codex. Both are also on npm and Homebrew. Run `claude` and `codex` once each to sign in.
+On Windows, both have a PowerShell installer, `irm https://claude.ai/install.ps1 | iex` for Claude Code and `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"` for Codex. Both are also on npm and Homebrew. If you’d rather have a window than a terminal, see the [desktop apps for Claude Code on Windows](https://trekdesktop.com/guides/claude-code-desktop-app-windows/) and [on Linux](https://trekdesktop.com/guides/claude-code-desktop-app-linux/). Run `claude` and `codex` once each to sign in.
 
 ## Two terminals
 
 Split your terminal window in two. In Windows Terminal, `Alt+Shift++` [splits it side by side](https://learn.microsoft.com/en-us/windows/terminal/panes). In tmux, `Ctrl-b %` does. Start `claude` in one pane and `codex` in the other, in the same project folder.
 
-Each agent keeps its own login, history and settings. Neither knows the other is there. To see which one is waiting for an answer, you look at each pane. To have each agent notify you when it waits, see [how to know when a coding agent is waiting for approval](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/).
+Each agent keeps its own login, history and settings. Neither knows the other is there. To see which one is waiting for an answer, you look at each pane. To have each agent tell you when it finishes or waits, [set up notifications](https://trekdesktop.com/guides/claude-code-phone-notifications/), or see [how to know when a coding agent is waiting for approval](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/).
 
 ## Share one AGENTS.md between Claude Code and Codex
 
@@ -954,6 +1059,8 @@ cat PLAN.md | claude -p "Review this plan from another agent. List risks and mis
 ```
 
 `codex exec` [runs read-only](https://learn.chatgpt.com/docs/non-interactive-mode) unless you pass `--sandbox workspace-write`. To review code that is already written, `codex review --uncommitted` reads your staged, unstaged and untracked changes.
+
+[Have Codex review Claude Code’s work](https://trekdesktop.com/guides/codex-review-claude-code/) shows what both commands found in a real test.
 
 If you work in Claude Code, OpenAI’s [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) lets you use Codex from inside it, for code reviews or to hand Codex a task. Add its marketplace and install it from Claude Code’s prompt.
 
@@ -1007,6 +1114,339 @@ Yes. When no agent is ready, the new-thread screen offers to install Claude Code
 - [Installing an agent from the new-thread screen (crates/trek-app/src/workspace/setup.rs)](https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/workspace/setup.rs)
 
 - [Panes, Windows Terminal docs](https://learn.microsoft.com/en-us/windows/terminal/panes)
+
+---
+
+URL: https://trekdesktop.com/guides/codex-review-claude-code/
+Updated: 2026-12-26
+
+# Have Codex review Claude Code’s work
+
+Yes, Codex can review what Claude Code wrote. Run `codex review --uncommitted` in the project folder, and Codex reads the changes and lists problems without editing your files. You can also have it check Claude’s plan first, or ask for the review from inside Claude Code.
+
+## Review the changes with one command
+
+You need the Codex CLI, signed in. `codex login status` tells you. Let Claude Code finish, then run this in the same folder.
+
+```
+codex review --uncommitted
+```
+
+Codex reads everything you haven’t committed: staged, unstaged and new files. If Claude has already committed to a branch, compare it with the branch you’ll merge into.
+
+```
+codex review --base main
+```
+
+## What a real review found
+
+We planted two bugs in a small Python function that adds up what each customer owes, and ran the first command on 26 December 2026 with Codex 0.180.0.
+
+```
+def total_due(invoices, refunds, seen=[]):
+    due = {}
+    for inv in invoices:
+        if inv["id"] in seen:
+            continue
+        seen.append(inv["id"])
+        due[inv["customer"]] = due.get(inv["customer"], 0) + inv["amount"]
+        for r in refunds:
+            if r["customer"] == inv["customer"]:
+                due[inv["customer"]] -= r["amount"]
+    return due
+```
+
+Codex found both in 46 seconds, ran the function to prove them and changed no files.
+
+- The `seen` list lives on between calls. “Calling the function twice with the same 100-cent invoice” returned `{'A': 100}` and then `{}`.
+
+- Each refund is taken off once per invoice. “Two 100-cent invoices and a single 30-cent refund produce a balance of 140 cents instead of 170.”
+
+That is one small test with bugs we chose. A review of a large change takes longer and can miss things, so keep running your tests.
+
+## Review the plan before any code
+
+A wrong plan is cheaper to fix than wrong code. Ask Claude Code to write its plan to a file, then hand the file to Codex.
+
+```
+cat PLAN.md | codex exec "Review this plan from another agent. List risks and missing steps."
+```
+
+We gave Codex the three-line plan behind the function above. In 22 seconds it named both bugs and asked for four tests the plan had left out.
+
+## Ask for the review inside Claude Code
+
+OpenAI makes a [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc). It needs Node.js 18.18 or later. Type these at Claude Code’s prompt.
+
+```
+/plugin marketplace add openai/codex-plugin-cc
+/plugin install codex@openai-codex
+/reload-plugins
+/codex:setup
+```
+
+Then `/codex:review` reviews your uncommitted changes, and `/codex:adversarial-review` questions the approach as well. The plugin can also run a review each time Claude stops. Its README warns that this can use up your limits quickly, so leave it off until you want it.
+
+## Give the findings back to Claude
+
+Paste the review into Claude Code and ask it to check each point before it changes anything.
+
+```
+Another agent reviewed your change. For each finding, first show me whether it is
+real, with a test or a line of code. Fix only the real ones.
+```
+
+A reviewer can be wrong, and Claude may agree too easily. Asking for proof first keeps it from “fixing” code that was right.
+
+## In one thread, with Trek
+
+Trek ADE is a desktop app that runs both agents, with your own sign-ins. In a Claude Code thread, open Consult below the message box and choose a Codex model. Claude asks it for advice before it edits, Codex only reads, and its answer comes back into the thread.
+
+Codex picked as the adviser for a Claude Code message.
+
+Codex’s advice, back in the Claude Code thread.
+
+Codex sees the brief Claude writes for it, not your whole conversation. The review uses your Codex limits, as it does in a terminal. [How agents ask each other in Trek](https://trekdesktop.com/features/delegation/) has the other modes and their limits.
+
+## Questions
+
+### Does Codex change my files during a review?
+
+Not in our test: `codex review` ran in a read-only sandbox. `codex exec` is also read-only unless you pass `--sandbox workspace-write`.
+
+### Can Claude Code review Codex’s work?
+
+Yes. Pipe the changes to it: `git diff | claude -p "Review this diff from another agent. List bugs and missing tests."` `git diff` leaves out new files until you `git add` them, and then you need `git diff --staged`.
+
+### Which plan do I need for Codex?
+
+A ChatGPT plan, Free included, or an OpenAI API key. Reviews count toward your Codex limits.
+
+## Sources
+
+- [Code review, Codex](https://learn.chatgpt.com/docs/code-review)
+
+- [Command line reference, Codex](https://learn.chatgpt.com/docs/developer-commands)
+
+- [Non-interactive mode, Codex](https://learn.chatgpt.com/docs/non-interactive-mode)
+
+- [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc)
+
+---
+
+URL: https://trekdesktop.com/guides/undo-claude-code-changes/
+Updated: 2026-12-26
+
+# Undo changes made by Claude Code or Codex
+
+In Claude Code, type `/rewind`, pick the message to go back to and choose Restore code. That puts back files Claude changed with its editing tools, but not files changed by a command it ran. Codex has no undo command, so use Git there, and commit before each task.
+
+## Undo in Claude Code
+
+- Type `/rewind`, or press Esc twice while the message box is empty.
+
+- Pick the message you want to go back to.
+
+- Choose Restore code to undo the files and keep the conversation, or Restore code and conversation to undo both.
+
+In the VS Code extension, point at a message and click its rewind button. If you edited the same files yourself after that message, a restore can take your edits away too. Look at `git diff` first.
+
+## What a rewind puts back
+
+On 26 December 2026 we asked Claude Code 2.1.358 for five changes in one message, then rewound to that message with a script.
+
+What Claude did | After the rewind | Can Git bring it back?
+
+Edited a file with its Edit tool | Restored | Yes, if it was committed
+
+Made a new file with its Write tool | Removed again | Not needed
+
+Changed a file with a `perl` command | Still changed | Yes, if it was committed
+
+Deleted a committed file with `rm` | Still gone | Yes
+
+Deleted a file that was never committed with `rm` | Still gone | No
+
+The last row is the one that hurts. Claude Code’s docs say the same: checkpoints follow its editing tools, not the commands it runs, and they don’t replace Git.
+
+## Undo in Codex, or anywhere, with Git
+
+Save a point to return to before you send the task.
+
+```
+git add -A
+git commit -m "Before the agent"
+```
+
+After the task, see what changed. The second command lists new files.
+
+```
+git diff
+git status --short
+```
+
+To put one file back, or to choose change by change, name the file.
+
+```
+git restore src/login.ts
+git restore -p src/login.ts
+```
+
+To put everything back, restore all files, then look at which new files would go before you delete them.
+
+```
+git restore --staged --worktree .
+git clean -nd
+git clean -fd
+```
+
+These commands also throw away edits of your own that you haven’t committed. Files Git ignores, such as `.env`, are neither saved nor restored.
+
+## If the file was never committed
+
+Stop the agent first, so it doesn’t write over anything. Then look in your editor’s local history, or in a backup such as Time Machine. If Claude read or wrote the file earlier in the session, ask it to print what it saw.
+
+## Undo a whole turn in Trek
+
+Trek ADE is a desktop app that runs Claude Code, Codex and other agents. In a Git project it takes a snapshot before each message you send. It covers every file Git tracks and every new file Git doesn’t ignore, whether the agent used an editing tool or a command.
+
+- Point at the end of the turn and choose Undo this turn.
+
+- Keep Also restore files on, and check the list of files below it.
+
+- Choose Undo turn. The agent forgets the turn too, and your message comes back to edit.
+
+What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or undo while the agent is working. It keeps the newest 100 snapshots of a thread. If you edited files yourself after the turn, they go back as well, and you can undo the restore.
+
+## Questions
+
+### Can Claude Code undo changes?
+
+Yes, with `/rewind` or its other name, `/undo`. It keeps file snapshots for the 100 most recent checkpoints in a session and deletes them after about 30 days.
+
+### Does Codex have an undo command?
+
+No. It had `/undo`, and [the request to bring it back](https://github.com/openai/codex/issues/9203) was still open on 26 December 2026. People there share plugins that add an undo through Codex’s hooks. Read what a hook runs before you trust it. Pressing Esc twice goes back in the conversation, not in your files.
+
+### Can I rewind after I close Claude Code?
+
+Yes. Checkpoints are saved with the conversation. Open it again with `claude --resume`, then run `/rewind`.
+
+## Sources
+
+- [Checkpointing, Claude Code](https://code.claude.com/docs/en/checkpointing)
+
+- [Command line reference, Codex](https://learn.chatgpt.com/docs/developer-commands)
+
+- [Please make /undo back, Codex issue 9203](https://github.com/openai/codex/issues/9203)
+
+- [git restore](https://git-scm.com/docs/git-restore)
+
+- [git clean](https://git-scm.com/docs/git-clean)
+
+- [What a Trek checkpoint holds (crates/trek-core/src/checkpoint.rs)](https://github.com/dokyit/Trek/blob/v0.4.83/crates/trek-core/src/checkpoint.rs)
+
+---
+
+URL: https://trekdesktop.com/guides/two-claude-code-accounts/
+Updated: 2026-12-26
+
+# Use two Claude Code or Codex accounts on one computer
+
+Yes, you can stay signed in to two Claude Code accounts at once, such as one for work and one of your own. Give the second account its own folder with `CLAUDE_CONFIG_DIR`. Codex does the same with `CODEX_HOME`, and neither login signs the other out.
+
+## Two Claude Code accounts
+
+Leave your first account as it is. On macOS and Linux, add a second command to `~/.zshrc` or `~/.bashrc`.
+
+```
+alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'
+```
+
+Open a new terminal, run `claude-work` and sign in with the work account. From then on `claude` is your own account and `claude-work` is the other, and you can run both at the same time.
+
+In PowerShell on Windows, add this to the file that `$PROFILE` names.
+
+```
+function claude-work {
+  $env:CLAUDE_CONFIG_DIR = "$HOME/.claude-work"
+  try { claude @args } finally { Remove-Item Env:CLAUDE_CONFIG_DIR }
+}
+```
+
+## Two Codex accounts
+
+Make the folder first. Without it, Codex 0.180.0 stopped with “Error loading configuration” when we tried.
+
+```
+mkdir -p ~/.codex-work
+alias codex-work='CODEX_HOME=~/.codex-work codex'
+codex-work login
+```
+
+Put the `alias` line in your shell’s file as well, so it is there next time.
+
+## Check which account you’re on
+
+```
+claude auth status
+claude-work auth status
+codex login status
+codex-work login status
+```
+
+We ran these on 26 December 2026 with a new second folder. The new one said it wasn’t signed in, and the first account stayed signed in before and after.
+
+## What the second account doesn’t have
+
+The new folder starts empty. Your settings, skills, history and personal `CLAUDE.md` stay with the first account. To use the same instructions and settings in both, link them.
+
+```
+ln -s ~/.claude/CLAUDE.md ~/.claude-work/CLAUDE.md
+ln -s ~/.claude/settings.json ~/.claude-work/settings.json
+```
+
+Conversations don’t move between accounts, because each folder keeps its own. Don’t copy login files from one folder to the other. Sign in to each account instead.
+
+If one account belongs to your employer, use it only for the work it is meant for. The code and prompts you send go to the account you started, so check it before you open a client’s project.
+
+## Pick the account in Trek
+
+Trek ADE is a desktop app that runs both agents. Open Settings › Agents & Subscriptions and choose + on the row of Claude Code or Codex. Name the account and sign in through the agent’s own login.
+
+The account is then in the model list below the message box, so two threads can use two accounts side by side. Trek links your settings, skills and instructions into the new account for you. Its login and conversations stay separate.
+
+If you move a thread to another account, a new session starts there with a recap of the conversation, not the full history. Removing an account signs it out and deletes only its own folder.
+
+## Questions
+
+### Do I have to log out to switch accounts?
+
+No. With a folder for each account, both stay signed in. You choose one by the command you start.
+
+### Is it allowed to use two Claude Code accounts?
+
+Claude Code’s docs describe this setup for people with a work and a personal account. For anything else, read the terms of your own plan.
+
+### Can the Claude desktop app switch between accounts?
+
+Its users have asked for that, and [the request](https://github.com/anthropics/claude-code/issues/18435) was still open on 26 December 2026. The folders on this page are for Claude Code in a terminal.
+
+### Can I set CLAUDE_CONFIG_DIR for one project?
+
+Not in the project’s settings file, where Claude Code ignores it. Set it in your shell, or start that project with the second command.
+
+## Sources
+
+- [Authentication, Claude Code](https://code.claude.com/docs/en/authentication)
+
+- [Environment variables, Claude Code](https://code.claude.com/docs/en/env-vars)
+
+- [Advanced configuration, Codex](https://learn.chatgpt.com/docs/config-file/config-advanced)
+
+- [Authentication, Codex](https://learn.chatgpt.com/docs/auth)
+
+- [How Trek keeps accounts apart (crates/trek-core/src/accounts.rs)](https://github.com/dokyit/Trek/blob/v0.4.83/crates/trek-core/src/accounts.rs)
 
 ---
 
@@ -1946,11 +2386,11 @@ Pane and Agent Session Manager Desktop. Pane shows each request as a card with t
 ---
 
 URL: https://trekdesktop.com/guides/approve-coding-agent-from-phone/
-Updated: 2026-12-24
+Updated: 2026-12-26
 
 # Answer a coding agent’s approval prompts from your phone
 
-Trek ADE puts the thread that needs you at the top and notifies you, and Trek for iPhone lets you allow or deny the request from your phone. We make Trek, so check what we say. Pane, T3 Code and Nimbalyst also do it for several agents. With one agent, its maker’s own phone app is enough: the Claude app for Claude Code, the ChatGPT app for Codex and GitHub Mobile for GitHub Copilot CLI.
+Yes, you can approve a coding agent from your phone while it runs on your computer. With one agent, its maker’s app is enough: the Claude app for Claude Code, the ChatGPT app for Codex or GitHub Mobile for Copilot CLI. For several, Trek ADE notifies you and Trek for iPhone lets you allow or deny each request. We make Trek, so check what we say. Pane, T3 Code and Nimbalyst do this too.
 
 ## Which way suits you
 
@@ -2022,7 +2462,7 @@ With two or three agents from different makers, you would be checking two or thr
 
 Check what an app does with prompts before you count on it. [Orca starts agents with their prompts bypassed](https://orca.dev/docs/agents/supported) unless you change a setting, so there may be nothing to approve. [Conductor’s iPhone app](https://www.conductor.build/changelog/0.103.0-antigravity-in-conductor) answers questions and plans. The pages we read don’t say whether it can approve a command.
 
-## With Trek on an iPhone
+## Approve a coding agent from an iPhone with Trek
 
 Trek runs Claude Code, Codex, Grok Build, GitHub Copilot and other agents in one desktop window. Your iPhone gets the same threads.
 
@@ -2127,19 +2567,87 @@ Pane’s iPhone app can. In Trek, tapping the notification opens the request in 
 ---
 
 URL: https://trekdesktop.com/guides/claude-code-phone-notifications/
-Updated: 2026-12-16
+Updated: 2026-12-26
 
-# Get a phone notification when Claude Code needs approval
+# Get a notification when Claude Code finishes or needs you
 
-Claude Code stops when it needs your yes. A Notification hook can push that to your phone. Trek can also let you answer from it.
+Add a Notification hook to Claude Code’s settings, and your computer tells you when Claude is waiting for you or has finished. The hook runs any command, so it can show a banner, play a sound or send a push to your phone. Codex has a setting of its own for this.
 
-## Choose a notification event
+## On your computer
 
-Claude Code runs a hook on its `Notification` event. With the matcher `permission_prompt` it fires once an approval has waited about six seconds. With `idle_prompt` it fires when Claude finished about a minute ago and you haven’t typed since.
+Open `~/.claude/settings.json`, or make it, and add the hook for your system. If the file already has a `hooks` part, put the `Notification` entry inside it.
 
-A hook is a shell command. So it can send a message anywhere a command can.
+### Mac
 
-## Send a test notification with ntfy
+```
+{
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "permission_prompt|idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "osascript -e 'display notification \"Claude Code needs you\" with title \"Claude Code\" sound name \"Glass\"'"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+### Linux
+
+Use the same hook with this command. It needs a desktop session with notifications.
+
+```
+"command": "notify-send 'Claude Code' 'Claude Code needs you'"
+```
+
+### Windows
+
+Use the same hook with this command. It opens a small dialog, which can land behind your terminal.
+
+```
+"command": "powershell.exe -Command \"[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.MessageBox]::Show('Claude Code needs you', 'Claude Code')\""
+```
+
+To test it, ask Claude to run a command it has to ask you about, then wait a few seconds.
+
+## Choose when it tells you
+
+The `matcher` decides which moments count. Join several with `|`, or leave the matcher out for all of them.
+
+- `permission_prompt`: an approval has waited about six seconds.
+
+- `idle_prompt`: Claude finished about a minute ago and you haven’t typed since.
+
+For a signal the moment Claude finishes, use the `Stop` event in place of `Notification`, without a matcher. It runs after every answer, short ones included.
+
+## Without a hook
+
+Ghostty, Kitty and iTerm2 can show Claude Code’s alerts as banners by themselves. In iTerm2, first turn on Notification Center Alerts in its settings. In other terminals, ask for the terminal bell.
+
+```
+{ "preferredNotifChannel": "terminal_bell" }
+```
+
+Apple’s Terminal plays it only if Audible bell is on for your profile.
+
+## Codex
+
+In `~/.codex/config.toml`, name the moments you want. Codex then alerts you through your terminal, as a banner where the terminal supports one and as a bell where it doesn’t.
+
+```
+[tui]
+notifications = ["agent-turn-complete", "approval-requested"]
+notification_condition = "always"
+```
+
+Codex can also run a program of yours with `notify`, but only when a turn completes, not when it waits for approval.
+
+## On your phone, with ntfy
 
 [ntfy](https://ntfy.sh) is a free push service with apps for iPhone and Android. Subscribe to a topic in the app. Anything posted to that topic shows up on your phone.
 
@@ -2165,8 +2673,6 @@ Add this to `~/.claude/settings.json`. Pick a long random topic name. On the pub
 
 The hook also gets the event as JSON on standard input. Its `message` field holds the notification text. A short script can read it and send that instead.
 
-To test it, ask Claude to run a command it has to ask you about. Then wait a few seconds.
-
 ## Answering from the phone
 
 A push only tells you. To say yes you still need the session itself. Some people reach it with SSH and tmux from a phone app.
@@ -2178,6 +2684,8 @@ Claude Code also has a `PermissionRequest` hook. It can allow or deny a request 
 ## Set up Trek notifications
 
 Trek is a free desktop app that runs Claude Code and other agents in one window. Each approval shows as a card in its thread. That thread moves to the top of the sidebar until you answer.
+
+On your computer it works without a hook. In Settings › Notifications, Alerts covers a finished turn and an agent waiting for approval, as a banner, a sound or both, for every agent Trek runs.
 
 To answer from your phone, open Settings › Phone & Machines in Trek. Turn on Let your phone connect. Then, in Settings › Notifications, turn on Tell my phone when a thread needs me and pick When I’m away or Always. Away means no keyboard or mouse for two minutes, or a locked screen.
 
@@ -2192,6 +2700,32 @@ A notification says only that a thread needs you. Turn on Name the thread and it
 Both phones show the request with Allow and Deny. They connect straight to your computer, over your Wi-Fi or Tailscale. No Trek server sits in between.
 
 Trek never answers for you.
+
+## Questions
+
+### How do I know when Claude Code is done?
+
+Use the `idle_prompt` matcher. It fires about 60 seconds after Claude finishes, if you haven’t typed since. For an alert at once, use a `Stop` hook, which runs each time Claude finishes an answer.
+
+### Why does my Mac show no banner?
+
+The `osascript` command sends its banner through Script Editor. If that app may not show notifications, the command fails without a word. Open Script Editor, run `display notification "test"` once, then allow it in System Settings › Notifications.
+
+### Does it work over SSH?
+
+The hook runs on the computer Claude Code runs on, so a banner shows there. For a remote server, send a push to your phone instead.
+
+## Sources
+
+- [Automate actions with hooks, Claude Code](https://code.claude.com/docs/en/hooks-guide)
+
+- [Hooks reference, Claude Code](https://code.claude.com/docs/en/hooks)
+
+- [Terminal setup, Claude Code](https://code.claude.com/docs/en/terminal-config)
+
+- [Notifications, Codex](https://learn.chatgpt.com/docs/config-file/config-advanced#notifications)
+
+- [ntfy](https://docs.ntfy.sh/)
 
 ---
 
@@ -2906,26 +3440,26 @@ No. New versions arrive with your system’s updates, through apt or your softwa
 ---
 
 URL: https://trekdesktop.com/features/
-Updated: 2026-12-12
+Updated: 2026-12-26
 
 # What Trek does
 
-Follow a thread from the inbox to the browser, another computer or your phone.
+Trek ADE runs Claude Code, Codex and other coding agents side by side in one desktop window. Threads that need you rise into one Inbox. Each can work in its own git worktree, use a browser beside the chat or ask another agent for a review.
 
-Updated 12 December 2026, for Trek 0.4.83
+Updated 26 December 2026, for Trek 0.4.83
 
 [Compare](https://trekdesktop.com/compare/) · [Docs](https://trekdesktop.com/docs/)
 
 ---
 
 URL: https://trekdesktop.com/features/inbox/
-Updated: 2026-12-04
+Updated: 2026-12-26
 
-# One inbox for every agent
+# One inbox for every agent that needs you
 
-Open a question, review a plan or grant a permission. Threads waiting for you rise above your projects.
+Trek lists every thread waiting on you in an Inbox above your projects, with the reason on each row. You answer Claude Code, Codex and every other agent in the same card.
 
-Updated 4 December 2026
+Updated 26 December 2026
 
 ## What lands in the Inbox
 
@@ -3038,13 +3572,13 @@ Yes. Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other A
 ---
 
 URL: https://trekdesktop.com/features/browser/
-Updated: 2026-12-04
+Updated: 2026-12-26
 
-# Browse beside your agent
+# A browser beside the chat that your agents can use
 
-Pick an element and send it to the chat. Your agent can click, type and check the result while you watch.
+Trek’s Browser is a web view beside the chat that your agents can use too. An agent opens your page, clicks, types and reads the result while you watch, and you can pick an element on the page and send it to the chat.
 
-Updated 4 December 2026
+Updated 26 December 2026
 
 ## Open it
 
@@ -3151,13 +3685,13 @@ Yes. On a Wayland desktop Trek runs through Xwayland, where the Browser works. I
 ---
 
 URL: https://trekdesktop.com/features/computer-use/
-Updated: 2026-12-12
+Updated: 2026-12-26
 
-# Share a Mac window with an agent
+# Background computer use on a Mac for coding agents
 
-Let your agent click and type in one window in the background while you keep working in another.
+On a Mac, an agent in Trek can click and type in one app window behind yours while you keep the pointer and keyboard. On Windows, and on Linux in an X11 session, it works in front. It is off until you turn it on.
 
-Updated 12 December 2026
+Updated 26 December 2026
 
 ## Turn it on
 
@@ -3246,13 +3780,13 @@ Every agent Trek runs, once the setting is on. That means Claude Code, Codex, Op
 ---
 
 URL: https://trekdesktop.com/features/delegation/
-Updated: 2026-12-04
+Updated: 2026-12-26
 
-# Get a second opinion
+# Get a second opinion from another coding agent
 
-Ask Codex to review Claude Code’s plan before it edits a file. Choose which models to consult and how they work together.
+In Trek, Claude Code can ask Codex, or another agent or model you have set up, to review its plan before it changes a file. The other agent only reads, and its advice comes back into the same thread.
 
-Updated 4 December 2026
+Updated 26 December 2026
 
 ## Ask another agent before it changes code
 
@@ -3282,7 +3816,7 @@ The agent it asks sees only the brief the thread’s agent writes, not your conv
 
 OpenAI’s [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc#what-you-get) runs Codex from a Claude Code session, according to its README on 4 December 2026. `/codex:review` and `/codex:adversarial-review` are read-only Codex reviews of changes Claude has already made, and `/codex:rescue` hands Codex a task. An optional review gate runs a Codex review each time Claude stops, and the README warns that it can drain usage limits quickly. The plugin [needs](https://github.com/openai/codex-plugin-cc#requirements) a ChatGPT plan, Free included, or an OpenAI API key.
 
-With no plugin, Claude Code can run `codex exec` from its shell, which [runs read-only](https://learn.chatgpt.com/docs/non-interactive-mode) by default. [The side-by-side guide](https://trekdesktop.com/guides/claude-code-and-codex-side-by-side/#have-codex-review-claude-codes-plan) shows the commands.
+With no plugin, Claude Code can run `codex exec` from its shell, which [runs read-only](https://learn.chatgpt.com/docs/non-interactive-mode) by default. [Have Codex review Claude Code’s work](https://trekdesktop.com/guides/codex-review-claude-code/) has the commands, and what a real review found.
 
 ## Sub-agents
 
@@ -3373,13 +3907,13 @@ Not when it is signed in with a personal Google account, because its terms rule 
 ---
 
 URL: https://trekdesktop.com/features/worktrees/
-Updated: 2026-12-05
+Updated: 2026-12-26
 
-# A Git worktree for each thread
+# A git worktree for each thread
 
-Start a thread in its own checkout. Each agent can edit files on a separate branch without disturbing your other work.
+Pick New worktree when you start a thread, and Trek gives it a folder and a branch of its own. Two agents can then change the same project at once without editing each other’s files.
 
-Updated 5 December 2026
+Updated 26 December 2026
 
 ## Start a thread in a worktree
 
@@ -3484,13 +4018,13 @@ Updated: 2026-12-16
 
 # Trek compared with other apps for coding agents
 
-Compare the agents each app runs, where they work and how they handle a thread that needs your attention.
+Trek ADE is a free, open-source desktop app that runs Claude Code, Codex and other coding agents with one inbox. See it beside ten other apps: the agents each one runs, where it works and how it shows a thread that needs you.
 
 Checked 16 December 2026
 
 ## Rankings and alternatives
 
-- [Best apps, rankedOrca, Emdash, Pane, T3 Code, Trek and 10 more apps that run coding agents at once, scored on seven stated criteria by Trek’s maker. Checked 4 to 16 December 2026.](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/)
+- [Best apps, rankedOrca, Emdash, Pane, T3 Code, Trek and 10 more apps that run coding agents at once, scored on seven criteria by Trek’s maker. Checked 4 to 16 December 2026.](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/)
 
 - [T3 Code alternativesWho should stay with T3 Code, and which app fits if you leave. Orca, Pane, Paseo, Trek and others, from their own docs on 14 December 2026.](https://trekdesktop.com/guides/t3-code-alternatives/)
 
@@ -4894,7 +5428,7 @@ T3 Code [runs Grok Build locally through its bundled SDK](https://t3.codes/docs/
 
 ### Can I move from T3 Code to Trek?
 
-Yes. Settings › Import Threads lists the worktrees T3 Code left in ~/.t3/worktrees, and bringing them over makes each one a project and thread in Trek, with its agent session. The worktrees stay put ([details](https://trekdesktop.com/features/worktrees/)).
+Yes. Settings › Import Threads lists the worktrees T3 Code left in ~/.t3/worktrees, and bringing them over makes each one a project and thread in Trek, with its agent session. The worktrees stay put. [How Trek uses worktrees](https://trekdesktop.com/features/worktrees/).
 
 ### Are there other apps like these two?
 
@@ -5594,13 +6128,13 @@ No. [Since release 0.1.46](https://github.com/BloopAI/vibe-kanban/releases/tag/v
 ---
 
 URL: https://trekdesktop.com/guides/best-apps-to-run-coding-agents/
-Updated: 2026-12-16
+Updated: 2026-12-26
 
 # The best apps to run several coding agents at once (2026)
 
 Orca scores highest, 14 of 14. Emdash Classic, Pane, T3 Code and Trek follow with 13. Trek’s maker scored 15 apps on seven criteria from each app’s own pages, on 4 December 2026. Orca, Paradev and cmux were checked again on 16 December.
 
-Updated 16 December 2026
+Updated 26 December 2026
 
 ## How the apps were ranked
 

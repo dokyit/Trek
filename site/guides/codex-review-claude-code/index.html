@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can Codex review Claude Code’s work? How to set it up</title>
+<meta name="description" content="Run codex review --uncommitted on what Claude Code changed, or have Codex read the plan first. The commands, and what a real review found.">
+<link rel="canonical" href="https://trekdesktop.com/guides/codex-review-claude-code/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1522" media="(prefers-color-scheme: dark)">
+
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Trek">
+<meta property="og:url" content="https://trekdesktop.com/guides/codex-review-claude-code/">
+<meta property="og:title" content="Can Codex review Claude Code’s work? How to set it up">
+<meta property="og:description" content="Run codex review --uncommitted on what Claude Code changed, or have Codex read the plan first. The commands, and what a real review found.">
+<meta property="og:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+<meta property="article:published_time" content="2026-12-26">
+<meta property="article:modified_time" content="2026-12-26">
+<script src="/assets/ask/docs-search.js?v=43345db6" defer></script>
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Can Codex review Claude Code’s work? How to set it up">
+<meta name="twitter:description" content="Run codex review --uncommitted on what Claude Code changed, or have Codex read the plan first. The commands, and what a real review found.">
+<meta name="twitter:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
+<meta name="twitter:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+
+<link rel="icon" href="/favicon.ico?v=8bcf0ae8" sizes="48x48">
+<link rel="icon" href="/favicon.svg?v=acedc7a9" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=23e32ebb">
+<link rel="manifest" href="/site.webmanifest?v=02e339f4">
+<link rel="stylesheet" href="/assets/ask/ask.css?v=9bba4753">
+<script src="/assets/ask/pre.js?v=5e9f31db"></script>
+<script src="/assets/ask/ask.js?v=212ea69b" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://trekdesktop.com/#org",
+  "name": "Trek",
+  "alternateName": [
+    "Trek ADE",
+    "Trek Desktop",
+    "trekdesktop.com"
+  ],
+  "url": "https://trekdesktop.com/",
+  "logo": {
+    "@type": "ImageObject",
+    "url": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+    "width": 512,
+    "height": 512
+  },
+  "description": "Makers of Trek, a free, open-source desktop app that runs coding agents side by side.",
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://x.com/trekdesktop"
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "@id": "https://trekdesktop.com/#app",
+  "name": "Trek",
+  "alternateName": [
+    "Trek ADE",
+    "Trek Desktop",
+    "Trek for coding agents"
+  ],
+  "description": "A free, open-source desktop app that runs coding agents side by side, from one inbox. It runs Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents, and API and local models. Each thread can run in its own git worktree.",
+  "disambiguatingDescription": "The open-source desktop app for coding agents at trekdesktop.com, with its source at github.com/dokyit/Trek.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Windows, Linux",
+  "softwareRequirements": "macOS 13 or later (Apple silicon or Intel), Windows 11 (x64), or Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later)",
+  "url": "https://trekdesktop.com/",
+  "image": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+  "screenshot": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "downloadUrl": "https://github.com/dokyit/Trek/releases/latest",
+  "installUrl": "https://trekdesktop.com/#install",
+  "releaseNotes": "https://github.com/dokyit/Trek/releases",
+  "license": {
+    "@type": "CreativeWork",
+    "name": "Apache-2.0",
+    "url": "https://www.apache.org/licenses/LICENSE-2.0"
+  },
+  "isAccessibleForFree": true,
+  "author": {
+    "@type": "Person",
+    "name": "Toby Dokyi",
+    "url": "https://github.com/dokyit"
+  },
+  "publisher": {
+    "@id": "https://trekdesktop.com/#org"
+  },
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://www.npmjs.com/package/trek-desktop"
+  ],
+  "softwareVersion": "0.4.83"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Trek",
+      "item": "https://trekdesktop.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Docs",
+      "item": "https://trekdesktop.com/docs/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Have Codex review Claude Code’s work",
+      "item": "https://trekdesktop.com/guides/codex-review-claude-code/"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Have Codex review Claude Code’s work",
+  "description": "Run codex review --uncommitted on what Claude Code changed, or have Codex read the plan first. The commands, and what a real review found.",
+  "url": "https://trekdesktop.com/guides/codex-review-claude-code/",
+  "inLanguage": "en",
+  "datePublished": "2026-12-26",
+  "dateModified": "2026-12-26",
+  "image": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "author": {
+    "@type": "Person",
+    "name": "Toby Dokyi",
+    "url": "https://github.com/dokyit"
+  },
+  "publisher": {
+    "@id": "https://trekdesktop.com/#org"
+  },
+  "keywords": [
+    "can Codex review Claude Code",
+    "Codex review Claude Code plan",
+    "use Codex in Claude Code",
+    "Claude Code for development and Codex for review",
+    "codex review --uncommitted"
+  ],
+  "isPartOf": {
+    "@type": "CollectionPage",
+    "name": "Trek docs",
+    "url": "https://trekdesktop.com/docs/"
+  },
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": "https://trekdesktop.com/guides/codex-review-claude-code/"
+  },
+  "mentions": [
+    {
+      "@id": "https://trekdesktop.com/#app"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Does Codex change my files during a review?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not in our test: codex review ran in a read-only sandbox. codex exec is also read-only unless you pass --sandbox workspace-write."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can Claude Code review Codex’s work?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Pipe the changes to it: git diff | claude -p \"Review this diff from another agent. List bugs and missing tests.\" git diff leaves out new files until you git add them, and then you need git diff --staged."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which plan do I need for Codex?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "A ChatGPT plan, Free included, or an OpenAI API key. Reviews count toward your Codex limits."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body class="manual">
+<a href="#main" class="skip">Skip to the page</a>
+<header class="manual-bar">
+  <button class="pages-menu" popovertarget="pages" aria-label="Browse docs">☰</button>
+  <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg?v=7cbb7d26#post"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-a"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-b"/></svg><span>trek</span></a>
+  <a href="/docs/" class="manual-name">Docs</a>
+  <button class="find" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" class="stroke"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg>Search<span> docs</span><kbd>/</kbd></button>
+  <a href="/#install">Download ↓</a>
+</header>
+<div class="manual-grid" id="top">
+  <nav id="pages" aria-label="Documentation" popover><div><strong>Get started</strong><a href="/docs/">Your first thread</a><a href="/docs/agents/">Agents and accounts</a></div><div><strong>Working in Trek</strong><a href="/docs/worktrees/">Worktrees and changes</a><a href="/docs/phone/">Pair a phone</a><a href="/docs/machines/">Other computers</a><a href="/docs/bots/">Bots</a></div><div><strong>Preferences and help</strong><a href="/docs/settings/">Settings and permissions</a><a href="/docs/troubleshooting/">Troubleshooting</a></div><div><strong>Guides</strong><a href="/guides/run-multiple-claude-code-sessions/">Multiple sessions</a><a href="/guides/claude-code-and-codex-side-by-side/">Claude Code and Codex</a><a href="/guides/codex-review-claude-code/" aria-current="page">Codex reviews Claude</a><a href="/guides/undo-claude-code-changes/">Undo an agent’s changes</a><a href="/guides/two-claude-code-accounts/">Two accounts</a><a href="/guides/parallel-coding-agents-git-worktrees/">Parallel worktrees</a><a href="/guides/coding-agent-waiting-for-approval/">Waiting for approval</a><a href="/guides/approve-coding-agent-from-phone/">Phone approvals</a><a href="/guides/claude-code-phone-notifications/">Notifications</a><a href="/guides/agent-checks-its-change-in-a-browser/">Browser checks</a><a href="/guides/run-claude-code-and-codex-on-windows-and-linux/">Windows and Linux</a><a href="/guides/claude-code-desktop-app-windows/">Claude Code on Windows</a><a href="/guides/claude-code-desktop-app-linux/">Claude Code on Linux</a></div>
+    <a href="/support/">Contact support ↗</a>
+  </nav>
+  <nav class="contents" aria-label="On this page"><button type="button" aria-expanded="false">On this page</button><strong>On this page</strong><div><a href="#review-changes">Review the changes with one command</a><a href="#what-it-found">What a real review found</a><a href="#review-plan">Review the plan before any code</a><a href="#inside-claude-code">Ask for the review inside Claude Code</a><a href="#use-the-findings">Give the findings back to Claude</a><a href="#with-trek">In one thread, with Trek</a><a href="#faq">Questions</a><a href="#sources">Sources</a></div></nav>
+  <main id="main">
+    <h1 id="doc-h">Have Codex review Claude Code’s work</h1>
+    <p class="summary">Yes, Codex can review what Claude Code wrote. Run <code>codex review --uncommitted</code> in the project folder, and Codex reads the changes and lists problems without editing your files. You can also have it check Claude’s plan first, or ask for the review from inside Claude Code.</p>
+    <div class="prose"><h2 id="review-changes">Review the changes with one command</h2>
+<p>You need the Codex CLI, signed in. <code>codex login status</code> tells you. Let Claude Code finish, then run this in the same folder.</p>
+<pre><code>codex review --uncommitted</code></pre>
+<p>Codex reads everything you haven’t committed: staged, unstaged and new files. If Claude has already committed to a branch, compare it with the branch you’ll merge into.</p>
+<pre><code>codex review --base main</code></pre>
+
+<h2 id="what-it-found">What a real review found</h2>
+<p>We planted two bugs in a small Python function that adds up what each customer owes, and ran the first command on 26 December 2026 with Codex 0.180.0.</p>
+<pre><code>def total_due(invoices, refunds, seen=[]):
+    due = {}
+    for inv in invoices:
+        if inv["id"] in seen:
+            continue
+        seen.append(inv["id"])
+        due[inv["customer"]] = due.get(inv["customer"], 0) + inv["amount"]
+        for r in refunds:
+            if r["customer"] == inv["customer"]:
+                due[inv["customer"]] -= r["amount"]
+    return due</code></pre>
+<p>Codex found both in 46 seconds, ran the function to prove them and changed no files.</p>
+<ul>
+<li>The <code>seen</code> list lives on between calls. “Calling the function twice with the same 100-cent invoice” returned <code>{'A': 100}</code> and then <code>{}</code>.</li>
+<li>Each refund is taken off once per invoice. “Two 100-cent invoices and a single 30-cent refund produce a balance of 140 cents instead of 170.”</li>
+</ul>
+<p>That is one small test with bugs we chose. A review of a large change takes longer and can miss things, so keep running your tests.</p>
+
+<h2 id="review-plan">Review the plan before any code</h2>
+<p>A wrong plan is cheaper to fix than wrong code. Ask Claude Code to write its plan to a file, then hand the file to Codex.</p>
+<pre><code>cat PLAN.md | codex exec "Review this plan from another agent. List risks and missing steps."</code></pre>
+<p>We gave Codex the three-line plan behind the function above. In 22 seconds it named both bugs and asked for four tests the plan had left out.</p>
+
+<h2 id="inside-claude-code">Ask for the review inside Claude Code</h2>
+<p>OpenAI makes a <a href="https://github.com/openai/codex-plugin-cc">Codex plugin for Claude Code</a>. It needs Node.js 18.18 or later. Type these at Claude Code’s prompt.</p>
+<pre><code>/plugin marketplace add openai/codex-plugin-cc
+/plugin install codex@openai-codex
+/reload-plugins
+/codex:setup</code></pre>
+<p>Then <code>/codex:review</code> reviews your uncommitted changes, and <code>/codex:adversarial-review</code> questions the approach as well. The plugin can also run a review each time Claude stops. Its README warns that this can use up your limits quickly, so leave it off until you want it.</p>
+
+<h2 id="use-the-findings">Give the findings back to Claude</h2>
+<p>Paste the review into Claude Code and ask it to check each point before it changes anything.</p>
+<pre><code>Another agent reviewed your change. For each finding, first show me whether it is
+real, with a test or a line of code. Fix only the real ones.</code></pre>
+<p>A reviewer can be wrong, and Claude may agree too easily. Asking for proof first keeps it from “fixing” code that was right.</p>
+
+<h2 id="with-trek">In one thread, with Trek</h2>
+<p>Trek ADE is a desktop app that runs both agents, with your own sign-ins. In a Claude Code thread, open <strong>Consult</strong> below the message box and choose a Codex model. Claude asks it for advice before it edits, Codex only reads, and its answer comes back into the thread.</p>
+<figure class="crop fig crop-detail"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/detail-consult-night.webp?v=ae0fbef4 2x" width="428" height="194"><img src="/assets/img/ask/detail-consult-paper.webp?v=fd6f0231" srcset="/assets/img/ask/detail-consult-paper.webp?v=fd6f0231 2x" width="428" height="194" alt="Trek&#x27;s message box in a Claude Code thread. It says Ask Codex to check the invoice query before editing, with Codex chosen as the model to consult." loading="lazy" decoding="async"></picture><figcaption>Codex picked as the adviser for a Claude Code message.</figcaption></figure>
+<figure class="crop fig crop-detail"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/detail-advice-night.webp?v=f73c1741 2x" width="359" height="310"><img src="/assets/img/ask/detail-advice-paper.webp?v=2db85163" srcset="/assets/img/ask/detail-advice-paper.webp?v=2db85163 2x" width="359" height="310" alt="A Claude Code thread in Trek with Codex&#x27;s advice in it: sum refunds by invoice before the join, otherwise two refunds can count the same invoice twice." loading="lazy" decoding="async"></picture><figcaption>Codex’s advice, back in the Claude Code thread.</figcaption></figure>
+<p>Codex sees the brief Claude writes for it, not your whole conversation. The review uses your Codex limits, as it does in a terminal. <a href="/features/delegation/">How agents ask each other in Trek</a> has the other modes and their limits.</p></div><div class="read-after"><section class="doc-sec doc-faq" id="faq" aria-labelledby="faq-h"><h2 id="faq-h">Questions</h2><details class="qa"><summary><h3>Does Codex change my files during a review?</h3><span class="pm" aria-hidden="true"></span></summary><p>Not in our test: <code>codex review</code> ran in a read-only sandbox. <code>codex exec</code> is also read-only unless you pass <code>--sandbox workspace-write</code>.</p></details><details class="qa"><summary><h3>Can Claude Code review Codex’s work?</h3><span class="pm" aria-hidden="true"></span></summary><p>Yes. Pipe the changes to it: <code>git diff | claude -p "Review this diff from another agent. List bugs and missing tests."</code> <code>git diff</code> leaves out new files until you <code>git add</code> them, and then you need <code>git diff --staged</code>.</p></details><details class="qa"><summary><h3>Which plan do I need for Codex?</h3><span class="pm" aria-hidden="true"></span></summary><p>A ChatGPT plan, Free included, or an OpenAI API key. Reviews count toward your Codex limits.</p></details></section><section class="doc-sec doc-sources" id="sources" aria-labelledby="sources-h"><h2 id="sources-h">Sources</h2><ul><li><a class="text-link" href="https://learn.chatgpt.com/docs/code-review">Code review, Codex</a></li><li><a class="text-link" href="https://learn.chatgpt.com/docs/developer-commands">Command line reference, Codex</a></li><li><a class="text-link" href="https://learn.chatgpt.com/docs/non-interactive-mode">Non-interactive mode, Codex</a></li><li><a class="text-link" href="https://github.com/openai/codex-plugin-cc">Codex plugin for Claude Code</a></li></ul></section></div><nav class="doc-also vs" aria-labelledby="rel-h"><h2 id="rel-h" data-rise>Read next</h2><ul class="vs-list"><li><a href="/features/delegation/"><span class="vs-name">Delegation between agents</span><span class="vs-line">In Trek, Claude Code or another agent can ask Codex or other models for a second opinion before it acts, or hand a scoped task to a sub-agent.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/claude-code-and-codex-side-by-side/"><span class="vs-name">Use Claude Code and Codex together</span><span class="vs-line">Run Claude Code and Codex on one project at the same time, in Trek ADE or two terminals. Share one AGENTS.md, use a worktree each, have one review the other.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/undo-claude-code-changes/"><span class="vs-name">Undo an agent’s changes</span><span class="vs-line">Use /rewind in Claude Code and Git for Codex. We tested what a rewind puts back, and which deleted files neither one can return.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/run-multiple-claude-code-sessions/"><span class="vs-name">Run multiple Claude Code sessions</span><span class="vs-line">Open each Claude Code session in its own git worktree, or in the background with claude --bg. What happens when two sessions edit one file, tested.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li></ul></nav>
+    <nav class="adjacent" aria-label="More docs"><a rel="prev" href="/guides/claude-code-and-codex-side-by-side/"><span>← Previous</span>Claude Code and Codex</a><a rel="next" href="/guides/undo-claude-code-changes/"><span>Next →</span>Undo an agent’s changes</a></nav>
+  </main>
+</div>
+<footer><a href="/compare/">Compare</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="https://github.com/sponsors/dokyit">Sponsor Trek</a></footer>
+<dialog class="search" aria-label="Search docs">
+  <div><input type="search" placeholder="Search docs" aria-label="Search docs" autofocus><button>Close</button></div>
+  <nav aria-label="Search results"><a href="/docs/#what-you-need"><span>Your first thread</span>What you need</a>
+<a href="/docs/#install-trek"><span>Your first thread</span>Install Trek</a>
+<a href="/docs/#install-an-agent"><span>Your first thread</span>Connect an agent</a>
+<a href="/docs/#first-thread"><span>Your first thread</span>Ask about a project</a>
+<a href="/docs/#needs-you"><span>Your first thread</span>Answer an inbox request</a>
+<a href="/docs/#if-it-doesnt-work"><span>Your first thread</span>If the agent stays quiet</a>
+<a href="/docs/agents/#accounts"><span>Agents and accounts</span>Check your sign-in</a>
+<a href="/docs/agents/#claude-code"><span>Agents and accounts</span>Claude Code</a>
+<a href="/docs/agents/#codex"><span>Agents and accounts</span>Codex</a>
+<a href="/docs/agents/#models"><span>Agents and accounts</span>API keys and local models</a>
+<a href="/docs/worktrees/#choose"><span>Worktrees and changes</span>Choose where edits go</a>
+<a href="/docs/worktrees/#defaults"><span>Worktrees and changes</span>Set project defaults</a>
+<a href="/docs/worktrees/#review"><span>Worktrees and changes</span>Review a turn</a>
+<a href="/docs/phone/#code"><span>Pair a phone</span>Show a pairing code</a>
+<a href="/docs/phone/#scan"><span>Pair a phone</span>Connect your device</a>
+<a href="/docs/phone/#alerts"><span>Pair a phone</span>Turn on alerts</a>
+<a href="/docs/phone/#away"><span>Pair a phone</span>Away from home</a>
+<a href="/docs/machines/#host"><span>Other computers</span>Prepare the computer doing the work</a>
+<a href="/docs/machines/#pair"><span>Other computers</span>Pair from your laptop</a>
+<a href="/docs/machines/#run"><span>Other computers</span>Send a task to that computer</a>
+<a href="/docs/bots/#create"><span>Bots</span>Create a bot</a>
+<a href="/docs/bots/#test"><span>Bots</span>Try one request</a>
+<a href="/docs/bots/#schedule"><span>Bots</span>Schedule a routine</a>
+<a href="/docs/settings/#levels"><span>Settings and permissions</span>Choose a permission level</a>
+<a href="/docs/settings/#requests"><span>Settings and permissions</span>Handle a request</a>
+<a href="/docs/settings/#preferences"><span>Settings and permissions</span>Find a setting</a>
+<a href="/docs/troubleshooting/#missing"><span>Troubleshooting</span>An agent is missing</a>
+<a href="/docs/troubleshooting/#waiting"><span>Troubleshooting</span>A thread has stopped responding</a>
+<a href="/docs/troubleshooting/#pairing"><span>Troubleshooting</span>A phone won’t connect</a>
+<a href="/docs/troubleshooting/#help"><span>Troubleshooting</span>Ask for help</a>
+<a href="/guides/run-multiple-claude-code-sessions/#worktrees"><span>Run multiple Claude Code sessions at once</span>Give each session its own worktree</a>
+<a href="/guides/run-multiple-claude-code-sessions/#same-folder"><span>Run multiple Claude Code sessions at once</span>What happens when two sessions share a folder</a>
+<a href="/guides/run-multiple-claude-code-sessions/#background"><span>Run multiple Claude Code sessions at once</span>Run sessions in the background</a>
+<a href="/guides/run-multiple-claude-code-sessions/#which-needs-you"><span>Run multiple Claude Code sessions at once</span>Notice which session needs you</a>
+<a href="/guides/run-multiple-claude-code-sessions/#how-many"><span>Run multiple Claude Code sessions at once</span>How many to run</a>
+<a href="/guides/run-multiple-claude-code-sessions/#with-trek"><span>Run multiple Claude Code sessions at once</span>In one window, with Trek</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#with-trek"><span>Use Claude Code and Codex together, side by side</span>In one window, with Trek</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#install-both"><span>Use Claude Code and Codex together, side by side</span>By hand: install both</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#two-terminals"><span>Use Claude Code and Codex together, side by side</span>Two terminals</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#share-one-agents-md"><span>Use Claude Code and Codex together, side by side</span>Share one AGENTS.md between Claude Code and Codex</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#give-each-agent-its-own-git-worktree"><span>Use Claude Code and Codex together, side by side</span>Give each agent its own git worktree</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#have-codex-review-claude-codes-plan"><span>Use Claude Code and Codex together, side by side</span>Have Codex review Claude Code’s plan</a>
+<a href="/guides/codex-review-claude-code/#review-changes"><span>Have Codex review Claude Code’s work</span>Review the changes with one command</a>
+<a href="/guides/codex-review-claude-code/#what-it-found"><span>Have Codex review Claude Code’s work</span>What a real review found</a>
+<a href="/guides/codex-review-claude-code/#review-plan"><span>Have Codex review Claude Code’s work</span>Review the plan before any code</a>
+<a href="/guides/codex-review-claude-code/#inside-claude-code"><span>Have Codex review Claude Code’s work</span>Ask for the review inside Claude Code</a>
+<a href="/guides/codex-review-claude-code/#use-the-findings"><span>Have Codex review Claude Code’s work</span>Give the findings back to Claude</a>
+<a href="/guides/codex-review-claude-code/#with-trek"><span>Have Codex review Claude Code’s work</span>In one thread, with Trek</a>
+<a href="/guides/undo-claude-code-changes/#claude-code"><span>Undo changes made by Claude Code or Codex</span>Undo in Claude Code</a>
+<a href="/guides/undo-claude-code-changes/#tested"><span>Undo changes made by Claude Code or Codex</span>What a rewind puts back</a>
+<a href="/guides/undo-claude-code-changes/#codex"><span>Undo changes made by Claude Code or Codex</span>Undo in Codex, or anywhere, with Git</a>
+<a href="/guides/undo-claude-code-changes/#never-committed"><span>Undo changes made by Claude Code or Codex</span>If the file was never committed</a>
+<a href="/guides/undo-claude-code-changes/#with-trek"><span>Undo changes made by Claude Code or Codex</span>Undo a whole turn in Trek</a>
+<a href="/guides/two-claude-code-accounts/#claude-code"><span>Use two Claude Code or Codex accounts on one computer</span>Two Claude Code accounts</a>
+<a href="/guides/two-claude-code-accounts/#codex"><span>Use two Claude Code or Codex accounts on one computer</span>Two Codex accounts</a>
+<a href="/guides/two-claude-code-accounts/#check"><span>Use two Claude Code or Codex accounts on one computer</span>Check which account you’re on</a>
+<a href="/guides/two-claude-code-accounts/#what-is-separate"><span>Use two Claude Code or Codex accounts on one computer</span>What the second account doesn’t have</a>
+<a href="/guides/two-claude-code-accounts/#with-trek"><span>Use two Claude Code or Codex accounts on one computer</span>Pick the account in Trek</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#set-up-two-agents"><span>Run coding agents in parallel git worktrees</span>Set up two coding agents in separate git worktrees</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#what-a-worktree-is"><span>Run coding agents in parallel git worktrees</span>What a git worktree is</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#what-breaks"><span>Run coding agents in parallel git worktrees</span>What breaks, and the fix for each</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#claude-code-worktree-flag"><span>Run coding agents in parallel git worktrees</span>Claude Code worktrees, the --worktree flag</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#codex-worktrees"><span>Run coding agents in parallel git worktrees</span>Codex worktrees</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#worktree-managers"><span>Run coding agents in parallel git worktrees</span>Git worktree managers for parallel coding agents</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#desktop-agent-managers"><span>Run coding agents in parallel git worktrees</span>Desktop agent managers that run each agent in its own git worktree</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#what-to-pick"><span>Run coding agents in parallel git worktrees</span>Which worktree manager to pick for Claude Code and Codex</a>
+<a href="/guides/parallel-coding-agents-git-worktrees/#with-trek"><span>Run coding agents in parallel git worktrees</span>With Trek</a>
+<a href="/guides/coding-agent-waiting-for-approval/#desktop-apps"><span>Know when a coding agent is waiting for your approval</span>Desktop apps that show pending approvals across sessions</a>
+<a href="/guides/coding-agent-waiting-for-approval/#no-new-app"><span>Know when a coding agent is waiting for your approval</span>No new app, a notification from each agent</a>
+<a href="/guides/coding-agent-waiting-for-approval/#in-tmux"><span>Know when a coding agent is waiting for your approval</span>Pending approvals across tmux panes</a>
+<a href="/guides/coding-agent-waiting-for-approval/#with-trek"><span>Know when a coding agent is waiting for your approval</span>With Trek</a>
+<a href="/guides/approve-coding-agent-from-phone/#which-way"><span>Answer a coding agent’s approval prompts from your phone</span>Which way suits you</a>
+<a href="/guides/approve-coding-agent-from-phone/#claude-code"><span>Answer a coding agent’s approval prompts from your phone</span>Claude Code, in the Claude app</a>
+<a href="/guides/approve-coding-agent-from-phone/#codex"><span>Answer a coding agent’s approval prompts from your phone</span>Codex, in the ChatGPT app</a>
+<a href="/guides/approve-coding-agent-from-phone/#copilot"><span>Answer a coding agent’s approval prompts from your phone</span>GitHub Copilot CLI, in GitHub Mobile</a>
+<a href="/guides/approve-coding-agent-from-phone/#several-agents"><span>Answer a coding agent’s approval prompts from your phone</span>Several agents, in one app</a>
+<a href="/guides/approve-coding-agent-from-phone/#with-trek"><span>Answer a coding agent’s approval prompts from your phone</span>Approve a coding agent from an iPhone with Trek</a>
+<a href="/guides/approve-coding-agent-from-phone/#before-you-tap-allow"><span>Answer a coding agent’s approval prompts from your phone</span>Before you tap Allow</a>
+<a href="/guides/claude-code-phone-notifications/#on-your-computer"><span>Get a notification when Claude Code finishes or needs you</span>On your computer</a>
+<a href="/guides/claude-code-phone-notifications/#what-claude-code-gives-you"><span>Get a notification when Claude Code finishes or needs you</span>Choose when it tells you</a>
+<a href="/guides/claude-code-phone-notifications/#without-a-hook"><span>Get a notification when Claude Code finishes or needs you</span>Without a hook</a>
+<a href="/guides/claude-code-phone-notifications/#codex"><span>Get a notification when Claude Code finishes or needs you</span>Codex</a>
+<a href="/guides/claude-code-phone-notifications/#a-push-with-ntfy"><span>Get a notification when Claude Code finishes or needs you</span>On your phone, with ntfy</a>
+<a href="/guides/claude-code-phone-notifications/#answering-from-the-phone"><span>Get a notification when Claude Code finishes or needs you</span>Answering from the phone</a>
+<a href="/guides/claude-code-phone-notifications/#with-trek"><span>Get a notification when Claude Code finishes or needs you</span>Set up Trek notifications</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#what-the-agent-needs"><span>Let your coding agent check its own change in a browser</span>What the agent needs</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#playwright-mcp"><span>Let your coding agent check its own change in a browser</span>Playwright MCP</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#chrome-devtools-mcp"><span>Let your coding agent check its own change in a browser</span>Chrome DevTools MCP</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#claude-in-chrome"><span>Let your coding agent check its own change in a browser</span>Claude in Chrome</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#desktop-app-browsers"><span>Let your coding agent check its own change in a browser</span>Browsers built into the desktop apps</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#ask-it-to-check"><span>Let your coding agent check its own change in a browser</span>Ask it to check</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#two-agents-two-browsers"><span>Let your coding agent check its own change in a browser</span>Two agents, two browsers</a>
+<a href="/guides/agent-checks-its-change-in-a-browser/#with-trek"><span>Let your coding agent check its own change in a browser</span>With Trek</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#with-trek"><span>Run Claude Code and Codex on Windows and Linux</span>With Trek</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#what-differs"><span>Run Claude Code and Codex on Windows and Linux</span>What differs on each system</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#by-hand"><span>Run Claude Code and Codex on Windows and Linux</span>By hand, in two terminals</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#native-or-wsl"><span>Run Claude Code and Codex on Windows and Linux</span>Windows itself or WSL</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#other-apps"><span>Run Claude Code and Codex on Windows and Linux</span>Other apps that run both</a>
+<a href="/guides/run-claude-code-and-codex-on-windows-and-linux/#one-agent"><span>Run Claude Code and Codex on Windows and Linux</span>If you use only one of them</a>
+<a href="/guides/claude-code-desktop-app-windows/#install-claude-code"><span>Claude Code on Windows</span>Install Claude Code on Windows</a>
+<a href="/guides/claude-code-desktop-app-windows/#if-the-install-fails"><span>Claude Code on Windows</span>If the install fails</a>
+<a href="/guides/claude-code-desktop-app-windows/#native-or-wsl"><span>Claude Code on Windows</span>Native Windows or WSL</a>
+<a href="/guides/claude-code-desktop-app-windows/#git-bash-or-powershell"><span>Claude Code on Windows</span>Git for Windows</a>
+<a href="/guides/claude-code-desktop-app-windows/#the-claude-desktop-app"><span>Claude Code on Windows</span>The Claude Code desktop app for Windows</a>
+<a href="/guides/claude-code-desktop-app-windows/#other-desktop-apps"><span>Claude Code on Windows</span>Other desktop apps that run Claude Code</a>
+<a href="/guides/claude-code-desktop-app-windows/#with-trek"><span>Claude Code on Windows</span>With Trek</a>
+<a href="/guides/claude-code-desktop-app-windows/#codex-too"><span>Claude Code on Windows</span>If you also use Codex</a>
+<a href="/guides/claude-code-desktop-app-linux/#what-exists"><span>Claude Code and Claude Desktop on Linux</span>What exists today</a>
+<a href="/guides/claude-code-desktop-app-linux/#install-claude-code"><span>Claude Code and Claude Desktop on Linux</span>Install Claude Code on any distribution</a>
+<a href="/guides/claude-code-desktop-app-linux/#ubuntu-and-debian"><span>Claude Code and Claude Desktop on Linux</span>Ubuntu and Debian</a>
+<a href="/guides/claude-code-desktop-app-linux/#fedora-and-rhel"><span>Claude Code and Claude Desktop on Linux</span>Fedora and RHEL</a>
+<a href="/guides/claude-code-desktop-app-linux/#arch"><span>Claude Code and Claude Desktop on Linux</span>Arch</a>
+<a href="/guides/claude-code-desktop-app-linux/#cowork"><span>Claude Code and Claude Desktop on Linux</span>Claude Cowork on Linux</a>
+<a href="/guides/claude-code-desktop-app-linux/#a-window-on-fedora-or-arch"><span>Claude Code and Claude Desktop on Linux</span>Claude Code in a window on Fedora or Arch</a>
+<a href="/guides/claude-code-desktop-app-linux/#with-trek"><span>Claude Code and Claude Desktop on Linux</span>With Trek</a>
+<a href="/guides/claude-code-desktop-app-linux/#codex-too"><span>Claude Code and Claude Desktop on Linux</span>If you also use Codex</a></nav>
+  <p hidden role="status">No matching sections. Try a shorter search.</p>
+</dialog>
+</body></html>

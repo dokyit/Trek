@@ -1,0 +1,53 @@
+{"slug": "undo-claude-code-changes", "order": 3.7, "date": "2026-12-26", "title": "Undo changes made by Claude Code or Codex", "h1": "Undo changes made by Claude Code or Codex", "link": "Undo an agent’s changes", "description": "Use /rewind in Claude Code and Git for Codex. We tested what a rewind puts back, and which deleted files neither one can return.", "lede": "In Claude Code, type <code>/rewind</code>, pick the message to go back to and choose Restore code. That puts back files Claude changed with its editing tools, but not files changed by a command it ran. Codex has no undo command, so use Git there, and commit before each task.", "question": "How do I undo changes made by Claude Code or Codex?", "keywords": ["Claude Code undo", "Claude Code revert changes", "claude /rewind", "Codex undo", "Claude Code deleted my files"], "faq": [["Can Claude Code undo changes?", "Yes, with <code>/rewind</code> or its other name, <code>/undo</code>. It keeps file snapshots for the 100 most recent checkpoints in a session and deletes them after about 30 days."], ["Does Codex have an undo command?", "No. It had <code>/undo</code>, and <a href=\"https://github.com/openai/codex/issues/9203\">the request to bring it back</a> was still open on 26 December 2026. People there share plugins that add an undo through Codex’s hooks. Read what a hook runs before you trust it. Pressing Esc twice goes back in the conversation, not in your files."], ["Can I rewind after I close Claude Code?", "Yes. Checkpoints are saved with the conversation. Open it again with <code>claude --resume</code>, then run <code>/rewind</code>."]], "sources": [["Checkpointing, Claude Code", "https://code.claude.com/docs/en/checkpointing"], ["Command line reference, Codex", "https://learn.chatgpt.com/docs/developer-commands"], ["Please make /undo back, Codex issue 9203", "https://github.com/openai/codex/issues/9203"], ["git restore", "https://git-scm.com/docs/git-restore"], ["git clean", "https://git-scm.com/docs/git-clean"], ["What a Trek checkpoint holds (crates/trek-core/src/checkpoint.rs)", "https://github.com/dokyit/Trek/blob/v0.4.83/crates/trek-core/src/checkpoint.rs"]], "related": ["/docs/worktrees/", "/guides/codex-review-claude-code/", "/guides/run-multiple-claude-code-sessions/", "/docs/settings/"]}
+<h2 id="claude-code">Undo in Claude Code</h2>
+<ol>
+<li>Type <code>/rewind</code>, or press Esc twice while the message box is empty.</li>
+<li>Pick the message you want to go back to.</li>
+<li>Choose <strong>Restore code</strong> to undo the files and keep the conversation, or <strong>Restore code and conversation</strong> to undo both.</li>
+</ol>
+<p>In the VS Code extension, point at a message and click its rewind button. If you edited the same files yourself after that message, a restore can take your edits away too. Look at <code>git diff</code> first.</p>
+
+<h2 id="tested">What a rewind puts back</h2>
+<p>On 26 December 2026 we asked Claude Code 2.1.358 for five changes in one message, then rewound to that message with a script.</p>
+<div class="table">
+<table>
+<thead><tr><th scope="col">What Claude did</th><th scope="col">After the rewind</th><th scope="col">Can Git bring it back?</th></tr></thead>
+<tbody>
+<tr><th scope="row">Edited a file with its Edit tool</th><td>Restored</td><td>Yes, if it was committed</td></tr>
+<tr><th scope="row">Made a new file with its Write tool</th><td>Removed again</td><td>Not needed</td></tr>
+<tr><th scope="row">Changed a file with a <code>perl</code> command</th><td>Still changed</td><td>Yes, if it was committed</td></tr>
+<tr><th scope="row">Deleted a committed file with <code>rm</code></th><td>Still gone</td><td>Yes</td></tr>
+<tr><th scope="row">Deleted a file that was never committed with <code>rm</code></th><td>Still gone</td><td>No</td></tr>
+</tbody>
+</table>
+</div>
+<p>The last row is the one that hurts. Claude Code’s docs say the same: checkpoints follow its editing tools, not the commands it runs, and they don’t replace Git.</p>
+
+<h2 id="codex">Undo in Codex, or anywhere, with Git</h2>
+<p>Save a point to return to before you send the task.</p>
+<pre><code>git add -A
+git commit -m "Before the agent"</code></pre>
+<p>After the task, see what changed. The second command lists new files.</p>
+<pre><code>git diff
+git status --short</code></pre>
+<p>To put one file back, or to choose change by change, name the file.</p>
+<pre><code>git restore src/login.ts
+git restore -p src/login.ts</code></pre>
+<p>To put everything back, restore all files, then look at which new files would go before you delete them.</p>
+<pre><code>git restore --staged --worktree .
+git clean -nd
+git clean -fd</code></pre>
+<p>These commands also throw away edits of your own that you haven’t committed. Files Git ignores, such as <code>.env</code>, are neither saved nor restored.</p>
+
+<h2 id="never-committed">If the file was never committed</h2>
+<p>Stop the agent first, so it doesn’t write over anything. Then look in your editor’s local history, or in a backup such as Time Machine. If Claude read or wrote the file earlier in the session, ask it to print what it saw.</p>
+
+<h2 id="with-trek">Undo a whole turn in Trek</h2>
+<p>Trek ADE is a desktop app that runs Claude Code, Codex and other agents. In a Git project it takes a snapshot before each message you send. It covers every file Git tracks and every new file Git doesn’t ignore, whether the agent used an editing tool or a command.</p>
+<ol>
+<li>Point at the end of the turn and choose <strong>Undo this turn</strong>.</li>
+<li>Keep <strong>Also restore files</strong> on, and check the list of files below it.</li>
+<li>Choose <strong>Undo turn</strong>. The agent forgets the turn too, and your message comes back to edit.</li>
+</ol>
+<!--later:undo-turn|Trek lists the files before it puts them back.-->
+<p>What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or undo while the agent is working. It keeps the newest 100 snapshots of a thread. If you edited files yourself after the turn, they go back as well, and you can undo the restore.</p>

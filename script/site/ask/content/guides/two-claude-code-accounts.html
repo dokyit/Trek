@@ -1,0 +1,37 @@
+{"slug": "two-claude-code-accounts", "order": 3.8, "date": "2026-12-26", "title": "Use two Claude Code or Codex accounts on one computer", "h1": "Use two Claude Code or Codex accounts on one computer", "link": "Use two Claude Code or Codex accounts", "description": "Give each login its own folder with CLAUDE_CONFIG_DIR or CODEX_HOME, and work and personal accounts stay signed in together. Commands for each system.", "lede": "Yes, you can stay signed in to two Claude Code accounts at once, such as one for work and one of your own. Give the second account its own folder with <code>CLAUDE_CONFIG_DIR</code>. Codex does the same with <code>CODEX_HOME</code>, and neither login signs the other out.", "question": "Can I use two Claude Code accounts on one computer?", "keywords": ["Claude Code multiple accounts", "switch Claude Code accounts", "CLAUDE_CONFIG_DIR", "multiple Codex accounts", "CODEX_HOME"], "faq": [["Do I have to log out to switch accounts?", "No. With a folder for each account, both stay signed in. You choose one by the command you start."], ["Is it allowed to use two Claude Code accounts?", "Claude Code’s docs describe this setup for people with a work and a personal account. For anything else, read the terms of your own plan."], ["Can the Claude desktop app switch between accounts?", "Its users have asked for that, and <a href=\"https://github.com/anthropics/claude-code/issues/18435\">the request</a> was still open on 26 December 2026. The folders on this page are for Claude Code in a terminal."], ["Can I set CLAUDE_CONFIG_DIR for one project?", "Not in the project’s settings file, where Claude Code ignores it. Set it in your shell, or start that project with the second command."]], "sources": [["Authentication, Claude Code", "https://code.claude.com/docs/en/authentication"], ["Environment variables, Claude Code", "https://code.claude.com/docs/en/env-vars"], ["Advanced configuration, Codex", "https://learn.chatgpt.com/docs/config-file/config-advanced"], ["Authentication, Codex", "https://learn.chatgpt.com/docs/auth"], ["How Trek keeps accounts apart (crates/trek-core/src/accounts.rs)", "https://github.com/dokyit/Trek/blob/v0.4.83/crates/trek-core/src/accounts.rs"]], "related": ["/docs/agents/", "/guides/run-multiple-claude-code-sessions/", "/guides/claude-code-and-codex-side-by-side/", "/privacy/"]}
+<h2 id="claude-code">Two Claude Code accounts</h2>
+<p>Leave your first account as it is. On macOS and Linux, add a second command to <code>~/.zshrc</code> or <code>~/.bashrc</code>.</p>
+<pre><code>alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'</code></pre>
+<p>Open a new terminal, run <code>claude-work</code> and sign in with the work account. From then on <code>claude</code> is your own account and <code>claude-work</code> is the other, and you can run both at the same time.</p>
+<p>In PowerShell on Windows, add this to the file that <code>$PROFILE</code> names.</p>
+<pre><code>function claude-work {
+  $env:CLAUDE_CONFIG_DIR = "$HOME/.claude-work"
+  try { claude @args } finally { Remove-Item Env:CLAUDE_CONFIG_DIR }
+}</code></pre>
+
+<h2 id="codex">Two Codex accounts</h2>
+<p>Make the folder first. Without it, Codex 0.180.0 stopped with “Error loading configuration” when we tried.</p>
+<pre><code>mkdir -p ~/.codex-work
+alias codex-work='CODEX_HOME=~/.codex-work codex'
+codex-work login</code></pre>
+<p>Put the <code>alias</code> line in your shell’s file as well, so it is there next time.</p>
+
+<h2 id="check">Check which account you’re on</h2>
+<pre><code>claude auth status
+claude-work auth status
+codex login status
+codex-work login status</code></pre>
+<p>We ran these on 26 December 2026 with a new second folder. The new one said it wasn’t signed in, and the first account stayed signed in before and after.</p>
+
+<h2 id="what-is-separate">What the second account doesn’t have</h2>
+<p>The new folder starts empty. Your settings, skills, history and personal <code>CLAUDE.md</code> stay with the first account. To use the same instructions and settings in both, link them.</p>
+<pre><code>ln -s ~/.claude/CLAUDE.md ~/.claude-work/CLAUDE.md
+ln -s ~/.claude/settings.json ~/.claude-work/settings.json</code></pre>
+<p>Conversations don’t move between accounts, because each folder keeps its own. Don’t copy login files from one folder to the other. Sign in to each account instead.</p>
+<p>If one account belongs to your employer, use it only for the work it is meant for. The code and prompts you send go to the account you started, so check it before you open a client’s project.</p>
+
+<h2 id="with-trek">Pick the account in Trek</h2>
+<p>Trek ADE is a desktop app that runs both agents. Open <strong>Settings › Agents &amp; Subscriptions</strong> and choose <strong>+</strong> on the row of Claude Code or Codex. Name the account and sign in through the agent’s own login.</p>
+<!--later:accounts|A second Claude Code and Codex account in Trek’s settings.-->
+<p>The account is then in the model list below the message box, so two threads can use two accounts side by side. Trek links your settings, skills and instructions into the new account for you. Its login and conversations stay separate.</p>
+<p>If you move a thread to another account, a new session starts there with a recap of the conversation, not the full history. Removing an account signs it out and deletes only its own folder.</p>

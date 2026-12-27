@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings and permissions · Trek Docs</title>
-<meta name="description" content="Choose how much an agent can do on its own. Check the level in the thread before sending a task.">
+<title>Permission levels for coding agents · Trek Docs</title>
+<meta name="description" content="A thread’s permission level decides what its agent may do without asking. Check it below the message box before you send a task.">
 <link rel="canonical" href="https://trekdesktop.com/docs/settings/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
@@ -13,16 +13,16 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Trek">
 <meta property="og:url" content="https://trekdesktop.com/docs/settings/">
-<meta property="og:title" content="Settings and permissions · Trek Docs">
-<meta property="og:description" content="Choose how much an agent can do on its own. Check the level in the thread before sending a task.">
+<meta property="og:title" content="Permission levels for coding agents · Trek Docs">
+<meta property="og:description" content="A thread’s permission level decides what its agent may do without asking. Check it below the message box before you send a task.">
 <meta property="og:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
-<script src="/assets/ask/docs-search.js?v=70b9202f" defer></script>
+<script src="/assets/ask/docs-search.js?v=43345db6" defer></script>
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Settings and permissions · Trek Docs">
-<meta name="twitter:description" content="Choose how much an agent can do on its own. Check the level in the thread before sending a task.">
+<meta name="twitter:title" content="Permission levels for coding agents · Trek Docs">
+<meta name="twitter:description" content="A thread’s permission level decides what its agent may do without asking. Check it below the message box before you send a task.">
 <meta name="twitter:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
 <meta name="twitter:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
 
@@ -30,7 +30,7 @@
 <link rel="icon" href="/favicon.svg?v=acedc7a9" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=23e32ebb">
 <link rel="manifest" href="/site.webmanifest?v=02e339f4">
-<link rel="stylesheet" href="/assets/ask/ask.css?v=5b7fa731">
+<link rel="stylesheet" href="/assets/ask/ask.css?v=9bba4753">
 <script src="/assets/ask/pre.js?v=5e9f31db"></script>
 <script src="/assets/ask/ask.js?v=212ea69b" defer></script>
 <script type="application/ld+json">
@@ -138,13 +138,13 @@
   <a href="/#install">Download ↓</a>
 </header>
 <div class="manual-grid" id="top">
-  <nav id="pages" aria-label="Documentation" popover><div><strong>Get started</strong><a href="/docs/">Your first thread</a><a href="/docs/agents/">Agents and accounts</a></div><div><strong>Working in Trek</strong><a href="/docs/worktrees/">Worktrees and changes</a><a href="/docs/phone/">Pair a phone</a><a href="/docs/machines/">Other computers</a><a href="/docs/bots/">Bots</a></div><div><strong>Preferences and help</strong><a href="/docs/settings/" aria-current="page">Settings and permissions</a><a href="/docs/troubleshooting/">Troubleshooting</a></div><div><strong>Guides</strong><a href="/guides/claude-code-and-codex-side-by-side/">Claude Code and Codex</a><a href="/guides/parallel-coding-agents-git-worktrees/">Parallel worktrees</a><a href="/guides/coding-agent-waiting-for-approval/">Waiting for approval</a><a href="/guides/approve-coding-agent-from-phone/">Phone approvals</a><a href="/guides/claude-code-phone-notifications/">Claude Code alerts</a><a href="/guides/agent-checks-its-change-in-a-browser/">Browser checks</a><a href="/guides/run-claude-code-and-codex-on-windows-and-linux/">Windows and Linux</a><a href="/guides/claude-code-desktop-app-windows/">Claude Code on Windows</a><a href="/guides/claude-code-desktop-app-linux/">Claude Code on Linux</a></div>
+  <nav id="pages" aria-label="Documentation" popover><div><strong>Get started</strong><a href="/docs/">Your first thread</a><a href="/docs/agents/">Agents and accounts</a></div><div><strong>Working in Trek</strong><a href="/docs/worktrees/">Worktrees and changes</a><a href="/docs/phone/">Pair a phone</a><a href="/docs/machines/">Other computers</a><a href="/docs/bots/">Bots</a></div><div><strong>Preferences and help</strong><a href="/docs/settings/" aria-current="page">Settings and permissions</a><a href="/docs/troubleshooting/">Troubleshooting</a></div><div><strong>Guides</strong><a href="/guides/run-multiple-claude-code-sessions/">Multiple sessions</a><a href="/guides/claude-code-and-codex-side-by-side/">Claude Code and Codex</a><a href="/guides/codex-review-claude-code/">Codex reviews Claude</a><a href="/guides/undo-claude-code-changes/">Undo an agent’s changes</a><a href="/guides/two-claude-code-accounts/">Two accounts</a><a href="/guides/parallel-coding-agents-git-worktrees/">Parallel worktrees</a><a href="/guides/coding-agent-waiting-for-approval/">Waiting for approval</a><a href="/guides/approve-coding-agent-from-phone/">Phone approvals</a><a href="/guides/claude-code-phone-notifications/">Notifications</a><a href="/guides/agent-checks-its-change-in-a-browser/">Browser checks</a><a href="/guides/run-claude-code-and-codex-on-windows-and-linux/">Windows and Linux</a><a href="/guides/claude-code-desktop-app-windows/">Claude Code on Windows</a><a href="/guides/claude-code-desktop-app-linux/">Claude Code on Linux</a></div>
     <a href="/support/">Contact support ↗</a>
   </nav>
   <nav class="contents" aria-label="On this page"><button type="button" aria-expanded="false">On this page</button><strong>On this page</strong><div><a href="#levels">Choose a permission level</a><a href="#requests">Handle a request</a><a href="#preferences">Find a setting</a></div></nav>
   <main id="main">
     <h1 id="doc-h">Settings and permissions</h1>
-    <p class="summary">Choose how much an agent can do on its own. Check the level in the thread before sending a task.</p>
+    <p class="summary">A thread’s permission level decides what its agent may do without asking. Check it below the message box before you send a task.</p>
     <div class="prose"><h2 id="levels">Choose a permission level</h2>
 <p>Use the permission picker below the message box. The available choices depend on the agent. For unfamiliar projects, start with Supervised.</p>
 <ul>
@@ -201,12 +201,34 @@
 <a href="/docs/troubleshooting/#waiting"><span>Troubleshooting</span>A thread has stopped responding</a>
 <a href="/docs/troubleshooting/#pairing"><span>Troubleshooting</span>A phone won’t connect</a>
 <a href="/docs/troubleshooting/#help"><span>Troubleshooting</span>Ask for help</a>
-<a href="/guides/claude-code-and-codex-side-by-side/#with-trek"><span>Run Claude Code and Codex side by side</span>In one window, with Trek</a>
-<a href="/guides/claude-code-and-codex-side-by-side/#install-both"><span>Run Claude Code and Codex side by side</span>By hand: install both</a>
-<a href="/guides/claude-code-and-codex-side-by-side/#two-terminals"><span>Run Claude Code and Codex side by side</span>Two terminals</a>
-<a href="/guides/claude-code-and-codex-side-by-side/#share-one-agents-md"><span>Run Claude Code and Codex side by side</span>Share one AGENTS.md between Claude Code and Codex</a>
-<a href="/guides/claude-code-and-codex-side-by-side/#give-each-agent-its-own-git-worktree"><span>Run Claude Code and Codex side by side</span>Give each agent its own git worktree</a>
-<a href="/guides/claude-code-and-codex-side-by-side/#have-codex-review-claude-codes-plan"><span>Run Claude Code and Codex side by side</span>Have Codex review Claude Code’s plan</a>
+<a href="/guides/run-multiple-claude-code-sessions/#worktrees"><span>Run multiple Claude Code sessions at once</span>Give each session its own worktree</a>
+<a href="/guides/run-multiple-claude-code-sessions/#same-folder"><span>Run multiple Claude Code sessions at once</span>What happens when two sessions share a folder</a>
+<a href="/guides/run-multiple-claude-code-sessions/#background"><span>Run multiple Claude Code sessions at once</span>Run sessions in the background</a>
+<a href="/guides/run-multiple-claude-code-sessions/#which-needs-you"><span>Run multiple Claude Code sessions at once</span>Notice which session needs you</a>
+<a href="/guides/run-multiple-claude-code-sessions/#how-many"><span>Run multiple Claude Code sessions at once</span>How many to run</a>
+<a href="/guides/run-multiple-claude-code-sessions/#with-trek"><span>Run multiple Claude Code sessions at once</span>In one window, with Trek</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#with-trek"><span>Use Claude Code and Codex together, side by side</span>In one window, with Trek</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#install-both"><span>Use Claude Code and Codex together, side by side</span>By hand: install both</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#two-terminals"><span>Use Claude Code and Codex together, side by side</span>Two terminals</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#share-one-agents-md"><span>Use Claude Code and Codex together, side by side</span>Share one AGENTS.md between Claude Code and Codex</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#give-each-agent-its-own-git-worktree"><span>Use Claude Code and Codex together, side by side</span>Give each agent its own git worktree</a>
+<a href="/guides/claude-code-and-codex-side-by-side/#have-codex-review-claude-codes-plan"><span>Use Claude Code and Codex together, side by side</span>Have Codex review Claude Code’s plan</a>
+<a href="/guides/codex-review-claude-code/#review-changes"><span>Have Codex review Claude Code’s work</span>Review the changes with one command</a>
+<a href="/guides/codex-review-claude-code/#what-it-found"><span>Have Codex review Claude Code’s work</span>What a real review found</a>
+<a href="/guides/codex-review-claude-code/#review-plan"><span>Have Codex review Claude Code’s work</span>Review the plan before any code</a>
+<a href="/guides/codex-review-claude-code/#inside-claude-code"><span>Have Codex review Claude Code’s work</span>Ask for the review inside Claude Code</a>
+<a href="/guides/codex-review-claude-code/#use-the-findings"><span>Have Codex review Claude Code’s work</span>Give the findings back to Claude</a>
+<a href="/guides/codex-review-claude-code/#with-trek"><span>Have Codex review Claude Code’s work</span>In one thread, with Trek</a>
+<a href="/guides/undo-claude-code-changes/#claude-code"><span>Undo changes made by Claude Code or Codex</span>Undo in Claude Code</a>
+<a href="/guides/undo-claude-code-changes/#tested"><span>Undo changes made by Claude Code or Codex</span>What a rewind puts back</a>
+<a href="/guides/undo-claude-code-changes/#codex"><span>Undo changes made by Claude Code or Codex</span>Undo in Codex, or anywhere, with Git</a>
+<a href="/guides/undo-claude-code-changes/#never-committed"><span>Undo changes made by Claude Code or Codex</span>If the file was never committed</a>
+<a href="/guides/undo-claude-code-changes/#with-trek"><span>Undo changes made by Claude Code or Codex</span>Undo a whole turn in Trek</a>
+<a href="/guides/two-claude-code-accounts/#claude-code"><span>Use two Claude Code or Codex accounts on one computer</span>Two Claude Code accounts</a>
+<a href="/guides/two-claude-code-accounts/#codex"><span>Use two Claude Code or Codex accounts on one computer</span>Two Codex accounts</a>
+<a href="/guides/two-claude-code-accounts/#check"><span>Use two Claude Code or Codex accounts on one computer</span>Check which account you’re on</a>
+<a href="/guides/two-claude-code-accounts/#what-is-separate"><span>Use two Claude Code or Codex accounts on one computer</span>What the second account doesn’t have</a>
+<a href="/guides/two-claude-code-accounts/#with-trek"><span>Use two Claude Code or Codex accounts on one computer</span>Pick the account in Trek</a>
 <a href="/guides/parallel-coding-agents-git-worktrees/#set-up-two-agents"><span>Run coding agents in parallel git worktrees</span>Set up two coding agents in separate git worktrees</a>
 <a href="/guides/parallel-coding-agents-git-worktrees/#what-a-worktree-is"><span>Run coding agents in parallel git worktrees</span>What a git worktree is</a>
 <a href="/guides/parallel-coding-agents-git-worktrees/#what-breaks"><span>Run coding agents in parallel git worktrees</span>What breaks, and the fix for each</a>
@@ -225,12 +247,15 @@
 <a href="/guides/approve-coding-agent-from-phone/#codex"><span>Answer a coding agent’s approval prompts from your phone</span>Codex, in the ChatGPT app</a>
 <a href="/guides/approve-coding-agent-from-phone/#copilot"><span>Answer a coding agent’s approval prompts from your phone</span>GitHub Copilot CLI, in GitHub Mobile</a>
 <a href="/guides/approve-coding-agent-from-phone/#several-agents"><span>Answer a coding agent’s approval prompts from your phone</span>Several agents, in one app</a>
-<a href="/guides/approve-coding-agent-from-phone/#with-trek"><span>Answer a coding agent’s approval prompts from your phone</span>With Trek on an iPhone</a>
+<a href="/guides/approve-coding-agent-from-phone/#with-trek"><span>Answer a coding agent’s approval prompts from your phone</span>Approve a coding agent from an iPhone with Trek</a>
 <a href="/guides/approve-coding-agent-from-phone/#before-you-tap-allow"><span>Answer a coding agent’s approval prompts from your phone</span>Before you tap Allow</a>
-<a href="/guides/claude-code-phone-notifications/#what-claude-code-gives-you"><span>Get a phone notification when Claude Code needs approval</span>Choose a notification event</a>
-<a href="/guides/claude-code-phone-notifications/#a-push-with-ntfy"><span>Get a phone notification when Claude Code needs approval</span>Send a test notification with ntfy</a>
-<a href="/guides/claude-code-phone-notifications/#answering-from-the-phone"><span>Get a phone notification when Claude Code needs approval</span>Answering from the phone</a>
-<a href="/guides/claude-code-phone-notifications/#with-trek"><span>Get a phone notification when Claude Code needs approval</span>Set up Trek notifications</a>
+<a href="/guides/claude-code-phone-notifications/#on-your-computer"><span>Get a notification when Claude Code finishes or needs you</span>On your computer</a>
+<a href="/guides/claude-code-phone-notifications/#what-claude-code-gives-you"><span>Get a notification when Claude Code finishes or needs you</span>Choose when it tells you</a>
+<a href="/guides/claude-code-phone-notifications/#without-a-hook"><span>Get a notification when Claude Code finishes or needs you</span>Without a hook</a>
+<a href="/guides/claude-code-phone-notifications/#codex"><span>Get a notification when Claude Code finishes or needs you</span>Codex</a>
+<a href="/guides/claude-code-phone-notifications/#a-push-with-ntfy"><span>Get a notification when Claude Code finishes or needs you</span>On your phone, with ntfy</a>
+<a href="/guides/claude-code-phone-notifications/#answering-from-the-phone"><span>Get a notification when Claude Code finishes or needs you</span>Answering from the phone</a>
+<a href="/guides/claude-code-phone-notifications/#with-trek"><span>Get a notification when Claude Code finishes or needs you</span>Set up Trek notifications</a>
 <a href="/guides/agent-checks-its-change-in-a-browser/#what-the-agent-needs"><span>Let your coding agent check its own change in a browser</span>What the agent needs</a>
 <a href="/guides/agent-checks-its-change-in-a-browser/#playwright-mcp"><span>Let your coding agent check its own change in a browser</span>Playwright MCP</a>
 <a href="/guides/agent-checks-its-change-in-a-browser/#chrome-devtools-mcp"><span>Let your coding agent check its own change in a browser</span>Chrome DevTools MCP</a>

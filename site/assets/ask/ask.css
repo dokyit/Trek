@@ -454,6 +454,7 @@ html:not(.js) #get .get-pane { grid-area: auto; }
 .prose > .fig.crop-sub { max-width: 894px; }
 .prose > .fig.crop-pr, .prose > .fig.crop-term { max-width: 611px; }
 .prose > .fig.crop-menu { max-width: 253px; }
+.prose > .fig.crop-detail { max-width: 428px; }
 .prose > .fig.crop-phone { max-width: 288px; }
 .crop-phone img { height: auto; border-radius: 0; box-shadow: none; }
 .prose > .fig figcaption { margin-top: 10px; text-wrap: pretty; font-size: var(--note); color: var(--ink-2); }

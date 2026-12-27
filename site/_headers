@@ -58,3 +58,7 @@
   Permissions-Policy: accelerometer=(), camera=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(self), payment=(), usb=()
   Cache-Control: no-cache
   X-Robots-Tag: noindex
+
+# The same site at its Cloudflare address: search engines are to list trekdesktop.com only.
+https://trekdesktop.pages.dev/*
+  X-Robots-Tag: noindex

@@ -491,8 +491,7 @@ def read(*, path, title, desc, og_desc, ld, h1, lede, prose="", after="", date=N
     contents = contents_nav(sections, "contents" if prose else "jumps") if len(sections) >= 3 else ""
     visual = ""
     slug = path.rstrip("/").split("/")[-1]
-    if path.startswith("/features/") and slug in tour.FEATURES:
-        h1, lede = tour.FEATURES[slug]
+    if path.startswith("/features/") and slug in tour.DETAILS:
         visual = tour.panel(slug)
     main_html = f"""<article class="doc read" id="top" aria-labelledby="doc-h">
   <header class="doc-head">
