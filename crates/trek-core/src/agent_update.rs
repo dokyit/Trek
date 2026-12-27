@@ -4774,6 +4774,32 @@ mod tests {
             Some("npm install -g @openai/codex@latest"),
             "others stay"
         );
+        // Its texts were plain strings, before they were messages of the catalog.
+        let mut old = serde_json::to_value(version("opencode", "1.2.27", None)).unwrap();
+        old["error"] = "offline".into();
+        old["command"] = serde_json::json!({
+            "program": "sh",
+            "args": ["-c", "install"],
+            "on_exit": [[3, "The old package was put back."]],
+            "display": "curl https://example.com/install | sh",
+        });
+        std::fs::write(
+            crate::paths::data_dir().join("agent-versions.json"),
+            serde_json::json!({ "checked_at": 1, "agents": [old] }).to_string(),
+        )
+        .unwrap();
+        let snap = Snapshot::load();
+        assert_eq!(snap.checked_at, 1, "the file loads");
+        assert_eq!(snap.agents[0].error, Some("offline".into()));
+        let command = snap.agents[0].command.as_ref().unwrap();
+        assert_eq!(
+            command.on_exit,
+            [(3, "The old package was put back.".into())]
+        );
+        assert_eq!(
+            command.display,
+            Some("curl https://example.com/install | sh".into())
+        );
         // Round trips with the new fields.
         let elevated = AgentVersion {
             command: Some(UpdateCommand::new("choco", &["upgrade", "opencode", "-y"]).as_admin()),

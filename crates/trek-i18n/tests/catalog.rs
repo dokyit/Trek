@@ -569,6 +569,8 @@ fn a_saved_text_shows_in_the_language_of_the_day() {
     // Words of an agent's, a message a later build has and an argument that went stay in English.
     for (json, shown) in [
         (r#"{"text":"boom"}"#, "boom"),
+        // Written by a build whose field was a string.
+        (r#""boom""#, "boom"),
         (r#"{"text":"New","said":{"key":"no-such-key"}}"#, "New"),
         (r#"{"text":"New","said":{"later":true}}"#, "New"),
         (r#"{"text":"Old","said":{"key":"notice-restarted"}}"#, "Old"),

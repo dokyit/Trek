@@ -36,10 +36,11 @@ pub enum Value {
 }
 
 /// A `said` of a shape this build doesn't know (a later one's), given twice, or that doesn't make
-/// the English text beside it leaves that text alone, rather than losing or replacing it.
+/// the English text beside it leaves that text alone, rather than losing or replacing it. A plain
+/// string, as an earlier build wrote a field that wasn't a `Said` yet, is that text.
 impl<'de> Deserialize<'de> for Said {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Said, D::Error> {
-        d.deserialize_struct("Said", &["text", "said"], SaidVisitor)
+        d.deserialize_any(SaidVisitor)
     }
 }
 
@@ -66,6 +67,10 @@ impl<'de> Visitor<'de> for SaidVisitor {
 
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("a text of Trek's")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Said, E> {
+        Ok(text.into())
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Said, A::Error> {
