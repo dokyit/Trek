@@ -11,6 +11,7 @@ story of what was slow there: [PERF.md](PERF.md).
 ./bin/agent-cli perf launch idle                     # some of it: launch idle working stream long checkpoint memory
 ./bin/agent-cli perf working long --long-items 25000 --long-cards 553 --long-sub-agents 30   # a thread that directs others
 ./bin/agent-cli perf memory --mem-idle-secs 540      # a session's memory, phase by phase, then left alone
+./bin/agent-cli perf memory --mem-cases plain,blocker,long   # or one part at a time: what each adds, and what comes back
 ./bin/agent-cli perf idle --front                    # idle on screen too: a small window above yours for 20 s
 ./bin/agent-cli perf --bin <trek> --tools <folder>   # a Trek you built, and the perf_seed and perf_checkpoint examples
 ./bin/agent-cli perf --out dist/perf/mac.json        # the results as JSON too
@@ -313,6 +314,17 @@ launch, by Basecamp's first read of everything ten seconds later and by reading 
 gives them back after each of those, and with the transcripts. (A Trek built together with the perf
 examples has `test-support` on and skips that first read: for a large store's numbers, build
 `-p trek-app --bin trek --features shots` alone.)
+
+**The ad blocker's builds.** Trek's own blocker is built when it's turned on, at launch and when its
+lists are fetched again. A build parses every filter twice (Trek's engine, and WebKit's rules as
+JSON): hundreds of megabytes for a few seconds. All of it was freed, and `footprint` went up anyway:
+the allocator keeps large blocks it's handed back ("Malloc Large (empty)"), and each build found
+other gaps. Five builds took a new Trek from 66 MB to 2.5 GB, with 95 MB of it in use. Now a build is
+made by a helper process, Trek's own executable started again
+(`crates/trek-app/src/panels/browser_adblock/build.rs`), which leaves the engine and the rules in
+files that Trek maps; and nothing is made while the lists, the user's filters and the engine are the
+same as last time, a restart included. `tests/blocker_memory.rs` counts the bytes; `perf memory
+--mem-cases plain,blocker --mem-builds 4` shows it in the app.
 
 ## Dictation
 

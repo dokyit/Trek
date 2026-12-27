@@ -10587,6 +10587,7 @@ dependencies = [
  "log",
  "lsp-types",
  "markdown",
+ "memmap2",
  "notify 9.0.0",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

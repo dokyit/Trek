@@ -14,6 +14,7 @@ use super::lists::{self, List};
 use adblock::Engine;
 use adblock::content_blocking::{CbRule, CbType};
 use adblock::lists::{FilterFormat, FilterSet, ParseOptions, RuleTypes};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -60,7 +61,7 @@ fn options(source: &Source, rule_types: RuleTypes) -> ParseOptions {
 }
 
 /// What a build came to.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stats {
     pub lists: usize,
     /// Network filters read, and how many became WebKit rules.
@@ -69,8 +70,9 @@ pub struct Stats {
     /// WebKit rules, in how many lists.
     pub rules: usize,
     pub webkit_lists: usize,
-    /// Reading the lists into WebKit rules, building the page engine, and WebKit's compile (or
-    /// finding the compiled lists in its store: `compiled` says how many it compiled).
+    /// Reading the lists into WebKit rules (when they were made), opening the page engine, and
+    /// WebKit's compile (or finding the compiled lists in its store: `compiled` says how many it
+    /// compiled).
     pub took: Duration,
     pub engine_took: Duration,
     pub webkit_took: Duration,
@@ -78,31 +80,8 @@ pub struct Stats {
 }
 
 /// Network filters of `sources` (and the user's own `user` lines) as WebKit content-rule lists
-/// (JSON), each within [`MAX_RULES`].
-/// A key for what `sources` and `user` hold, the same from one run to the next: WebKit's
-/// compiled lists are found again by it (the rules' JSON itself isn't byte for byte the same each
-/// time: the converter's sets have no order).
-pub fn key(sources: &[Source], user: &str) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut eat = |bytes: &[u8]| {
-        for b in bytes {
-            hash ^= u64::from(*b);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
-    };
-    for s in sources {
-        eat(s.list.map_or("user", |l| l.id).as_bytes());
-        eat(s.text.as_bytes());
-    }
-    // Only the user's network filters make WebKit rules: an element they picked to hide doesn't.
-    for line in user.lines().filter(|l| is_network_line(l)) {
-        eat(line.as_bytes());
-    }
-    // A newer converter makes other rules from the same lists.
-    eat(env!("CARGO_PKG_VERSION").as_bytes());
-    hash
-}
-
+/// (JSON), each within [`MAX_RULES`]. (The JSON isn't byte for byte the same each time: the
+/// converter's sets have no order. `build::keys` says whether it's worth making again.)
 pub fn content_rules(sources: &[Source], user: &str) -> (Vec<String>, Stats) {
     let started = Instant::now();
     let mut set = FilterSet::new(true);
@@ -139,7 +118,7 @@ pub fn content_rules(sources: &[Source], user: &str) -> (Vec<String>, Stats) {
 }
 
 /// Whether `line` is a network filter (not a comment, a cosmetic filter or a directive).
-fn is_network_line(line: &str) -> bool {
+pub fn is_network_line(line: &str) -> bool {
     let l = line.trim();
     !(l.is_empty()
         || l.starts_with('!')
@@ -466,12 +445,9 @@ mod tests {
     }
 
     #[test]
-    fn the_user_s_own_filters_hide_run_and_keep_the_lists_key() {
+    fn the_user_s_own_filters_hide_and_run() {
         let lists = [source("||ads.example^\n")];
         let mine = "shop.test##.promo\nshop.test##div.card:has-text(Buy now)\nshop.test##+js(set-flag, ads, 0)";
-        // Elements the user picked change no WebKit rule: the compiled lists are kept.
-        assert_eq!(key(&lists, ""), key(&lists, mine));
-        assert_ne!(key(&lists, ""), key(&lists, "||tracker.test^"));
         use base64::Engine as _;
         let set_flag = adblock::resources::Resource {
             name: "set-flag.js".into(),
