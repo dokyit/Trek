@@ -149,7 +149,10 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # (`Window::painted_polychrome_sprites`).
 # And an SVG can't end the app: one nested deep is
 # read on a stack made for it, one with impossible numbers or countless dashes is refused, a panic
-# reading one leaves no crash note, and none opens the files it names. See vendor/gpui-pre/src/svg_renderer/guard.rs.
+# reading one leaves no crash note, and none opens the files it names; a group that is nearly flat isn't
+# drawn on a picture far larger than its own. See vendor/gpui-pre/src/svg_renderer/guard.rs. And SVGs are
+# drawn with resvg and usvg 0.49 (upstream has 0.46), the version trek-app and gpui-component (0.45 upstream,
+# for Windows' menus) use too: raise all of them together, or two versions of `usvg::Tree` meet.
 gpui-pre = { path = "vendor/gpui-pre" }
 # And to gpui-pre-scheduler, which runs the tests' apps: an app shutting down as another thread woke
 # it could leave the two waiting for each other's lock, and the test never ended. See "Trek:" in
