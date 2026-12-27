@@ -1665,14 +1665,21 @@ async fn artifacts(
     Ok(())
 }
 
-/// The ad blocker is on and blocks: its lists are read, and the web view has compiled them.
+/// The ad blocker is on and blocks: its lists are read, and WebKit has compiled them (WebView2
+/// asks the engine itself).
 fn blocker_ready(state: &serde_json::Value) -> bool {
     let b = &state["blocker"];
     b["on"] == true
         && b["ready"] == true
         && b["busy"].is_null()
         && b["error"].is_null()
-        && b["stats"]["webkit_lists"].as_u64().is_some_and(|n| n > 0)
+        && b["stats"][if cfg!(windows) {
+            "network"
+        } else {
+            "webkit_lists"
+        }]
+        .as_u64()
+        .is_some_and(|n| n > 0)
 }
 
 /// `browser expect`'s conditions on the Browser's state (`shots_state`): one of them, `want`.

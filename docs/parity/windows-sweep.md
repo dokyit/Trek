@@ -244,7 +244,8 @@ The rest are gaps. Each has a note in the ledger on what would close it.
   - `native-builds`: there's no ARM64 build.
   - `snapshots`: these go through Snipping Tool.
   - `quick-look`: a file opens in its default app.
-  - `ad-blocker`: there's no per-site allow, and it stops when Edge drops Manifest V2.
+  - `ad-blocker`: an imported uBlock Origin has no per-site allow, and stops when Edge drops
+    Manifest V2. Trek's own blocker (`trek-ad-blocker`) has both.
   - `browser-extensions`: WebView2 runs only their content scripts.
   - `machine-target`: a PC as the target is tested on both CIs, but no run between two real
     computers has had a PC as the target yet.

@@ -569,6 +569,8 @@ pub fn eval(
 
 #[cfg(target_os = "macos")]
 pub use mac::{in_passwords_world, install, origin_of};
+#[cfg(windows)]
+pub use win::cdp_in;
 
 /// The frames WebView2 keeps in processes of their own: the DevTools protocol attaches to each
 /// (a session of its own), and a call names the session it's for.
@@ -579,7 +581,8 @@ mod win {
     use std::collections::HashMap;
     use std::rc::Rc;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2, ICoreWebView2_11, ICoreWebView2DevToolsProtocolEventReceiver,
+        ICoreWebView2, ICoreWebView2_11, ICoreWebView2DevToolsProtocolEventReceivedEventArgs2,
+        ICoreWebView2DevToolsProtocolEventReceiver,
     };
     use webview2_com::{
         CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
@@ -643,6 +646,17 @@ mod win {
                     return Ok(());
                 };
                 if said["targetInfo"]["type"].as_str() != Some("iframe") {
+                    return Ok(());
+                }
+                // The ad blocker's sessions have their own frames.
+                let under = args.cast::<ICoreWebView2DevToolsProtocolEventReceivedEventArgs2>();
+                let under = under.and_then(|args| {
+                    let mut id = PWSTR::null();
+                    // SAFETY: the event's own arguments, on the view's thread, during the event.
+                    unsafe { args.SessionId(&mut id)? };
+                    Ok(webview2_com::take_pwstr(id))
+                });
+                if under.is_ok_and(|id| crate::panels::browser_adblock::page::owns(&id)) {
                     return Ok(());
                 }
                 {
