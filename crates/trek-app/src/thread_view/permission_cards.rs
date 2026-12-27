@@ -357,7 +357,7 @@ impl ThreadView {
                             Button::new("always-allow-cancel")
                                 .small()
                                 .ghost()
-                                .map(card_button)
+                                .map(control_button)
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.always_allow = None;
@@ -467,7 +467,7 @@ impl ThreadView {
                         Button::new("secret-decline")
                             .small()
                             .ghost()
-                            .map(card_button)
+                            .map(control_button)
                             .label("Decline")
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.clear_secrets(window, cx);

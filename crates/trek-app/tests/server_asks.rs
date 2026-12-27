@@ -742,6 +742,9 @@ fn a_yes_that_lasts_is_the_persons_to_pick() {
         let call = calling(&client, "book_again", json!({ "id": "r1" }));
         let (request, form) = card(&trek, cx, &id, None).await;
         assert!(form.lasts() && form.fields[0].default.is_none());
+        let [cancel, answer] = ["server-cancel", "server-answer"]
+            .map(|button| trek.bounds(cx, button).expect(button).size.height);
+        assert_eq!(cancel, answer);
         trek.click(cx, "server-answer");
         trek.render(cx);
         assert_eq!(answers_sent(&server), 0, "nothing was picked");
