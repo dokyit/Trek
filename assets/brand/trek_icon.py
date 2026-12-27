@@ -11,10 +11,12 @@ Writes, next to this script:
                        on a near-black navy tile, the post cream
   trek-icon-paper.svg  alternative: the signpost on a lavender tile, the post near-black
   trek-icon-glass.svg  alternative: glass boards and a frosted post against a dusk sky
+  trek-icon-*-full.svg the same three with the tile filling the whole box, for Windows and Linux:
+                       only the Mac's icons keep a margin round it
   trek-icon-*-ios.svg  the same three, full bleed, for iOS (ios/scripts/app-icons.sh renders them)
   trek-icon-{dark,tinted}-ios.svg  the iOS icon's dark and tinted variants: the signpost on clear
   trek-icon-{night,paper,glass}-{16,32}.svg  the three drawn pixel by pixel for 16 and 32 px,
-                       where the full art blurs (Windows' .ico frames)
+                       where the full art blurs (Windows' .ico frames, Linux's smallest)
   trek-mark.svg        the signpost alone in Night's colours (cream post), for a dark ground
   trek-mark-paper.svg  the same in Paper's colours (near-black post), for a light ground
   menubar-{idle,working,attention}.svg   44 pt glyphs for the menu bar and tray (idle a template)
@@ -51,8 +53,8 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 # plate (a smaller tile inside the system's); the superellipse Trek drew before (n = 4.2) was
 # plated at 32 and 1024 px. 0.26 was fitted to the mask Icon Composer's ictool draws (macOS,
 # design generations 26 and 27) and to the tile the system draws for an accepted .icns, to well
-# under a pixel at 1024. The 16 and 32 px art is Windows' only (the Mac draws those sizes from
-# the full art, see script/bundle.sh) and keeps the superellipse it was drawn on.
+# under a pixel at 1024. The 16 and 32 px art is Windows' and Linux's only (the Mac draws those
+# sizes from the full art, see script/bundle.sh) and keeps the superellipse it was drawn on.
 MASK_RADIUS = 0.26
 # The continuous corner as UIBezierPath draws it: each corner runs 1.52866483 r along its edges
 # in three cubic curves. (a, b, c, d, e, f, g) are its control points' offsets, in r.
@@ -73,6 +75,9 @@ def apple_tile(x=100, y=100, side=824, places=2):
     return out + "Z"
 
 TILE = apple_tile()
+# Windows and Linux show an icon as it is, edge to edge: there the tile fills the box, or Trek's
+# would be a fifth smaller than the icons beside it.
+FULL_TILE = apple_tile(0, 0, 1024)
 
 def squircle(cx, cy, half, n=4.2, steps=120, places=2):
     """A superellipse: the small art's tile."""
@@ -289,7 +294,7 @@ def grid(px, post, boards):
     return ["".join(row) for row in g]
 
 def small_grids(slug):
-    """A variant's small art: on the tile at 16 and 32 px (the tile 1 to 15 and 3 to 29), and the
+    """A variant's small art: on the tile at 16 and 32 px (the signpost 2 to 14 and 4 to 28), and the
     bare mark in a 16 pt box a point a pixel (mark16) and two pixels a point (mark32). Level
     boards: a one-row step reads as a kink this small."""
     lower = dict(left="swallow") if slug in ("a", "c") else dict(left="point", chamfer_top=False)
@@ -329,14 +334,17 @@ def pixels(rows, post, board):
                    for ch, colour in (("#", post), ("o", board)))
 
 # On the Mac the tile is Apple's grid: 824 of 1024 across, and the 96-unit square is the tile's
-# box. On iOS the icon is full bleed (iOS masks the corners itself), the square the whole canvas.
+# box. On Windows and Linux the tile fills the canvas, and on iOS the icon is full bleed (iOS
+# masks the corners itself): there the square is the whole canvas.
 SQUARE = "M0 0H1024V1024H0Z"
-TILE_CLIP = f'<clipPath id="tileclip"><path d="{TILE}"/></clipPath>'
 
-def hairline(color, opacity):
-    """A faint line just inside the Mac tile's edge, so a flat tile keeps its shape on a ground
-    of its own colour (Night in a dark Dock, Paper in a white Finder window). 3 px of 1024."""
-    return f'<path d="{TILE}" fill="none" stroke="{color}" stroke-opacity="{opacity}" stroke-width="6" clip-path="url(#tileclip)"/>'
+def flat_icon(tile, m, c, edge, opacity):
+    """The signpost `m` on a flat `tile` in the colours `c`, with a faint line just inside the
+    tile's edge, so it keeps its shape on a ground of its own colour (Night in a dark Dock or
+    taskbar, Paper in a white Finder window). 3 px of 1024."""
+    return svg(f'<path d="{tile}" fill="{c["tile"]}"/>'
+               f'<path d="{tile}" fill="none" stroke="{edge}" stroke-opacity="{opacity}" stroke-width="6" clip-path="url(#tileclip)"/>'
+               + m.flat(**colours(c)), f'<clipPath id="tileclip"><path d="{tile}"/></clipPath>')
 
 # Glass: the boards are slabs of ember glass against the dusk, lit along their top edges, the
 # blaze a window through to the sky; the post frosted, pale. No shadows.
@@ -344,7 +352,6 @@ GLASS = (lin("glassboard", [(0, "#FFD2B0", .92), (.55, "#FFA36A", .82), (1, "#F0
          + lin("glassedge", [(0, "#FFFFFF", .95), (.5, "#FFE2CC", .25), (1, "#FFD0AC", .55)])
          + lin("glasspost", [(0, "#FFF6EE", .92), (1, "#E9D6CA", .72)]))
 RIM = lin("rim", [(0, "#fff", .4), (.18, "#fff", .08), (.6, "#fff", 0), (1, "#000", .25)])
-GLASS_RIM = f'<path d="{TILE}" fill="none" stroke="url(#rim)" stroke-width="5" opacity=".9"/>'
 
 def dusk(shape):
     return f'<path d="{shape}" fill="url(#dusk)"/><path d="{shape}" fill="url(#duskglow)"/>'
@@ -357,6 +364,10 @@ def glass(m):
         g += f'<path d="{d}" fill="url(#glassboard)" fill-rule="evenodd"/>'
         g += f'<path d="{d}" fill="none" stroke="url(#glassedge)" stroke-width="{num(m.k * .45)}"/>'
     return g
+
+def glass_icon(tile, m):
+    rim = f'<path d="{tile}" fill="none" stroke="url(#rim)" stroke-width="5" opacity=".9"/>'
+    return svg(dusk(tile) + glass(m) + rim, DUSK + GLASS + RIM)
 
 # The Mac app icon for macOS 26 and later: an Icon Composer document (Xcode's "Creating your app
 # icon using Icon Composer"), its layers full bleed on the 1024 canvas, unmasked, the signpost in
@@ -449,10 +460,12 @@ class Writer:
     def all(self):
         s = self.sign
         on_tile, full = Drawn(s, 824 / 96, 100, 100), Drawn(s, 1024 / 96, 0, 0)
-        for slug, c, edge in (("night", NIGHT, hairline("#FFFFFF", ".09")), ("paper", PAPER, hairline("#2A2140", ".12"))):
-            self.write(f"trek-icon-{slug}.svg", svg(f'<path d="{TILE}" fill="{c["tile"]}"/>' + edge + on_tile.flat(**colours(c)), TILE_CLIP))
+        for suffix, tile, m in (("", TILE, on_tile), ("-full", FULL_TILE, full)):
+            self.write(f"trek-icon-night{suffix}.svg", flat_icon(tile, m, NIGHT, "#FFFFFF", ".09"))
+            self.write(f"trek-icon-paper{suffix}.svg", flat_icon(tile, m, PAPER, "#2A2140", ".12"))
+            self.write(f"trek-icon-glass{suffix}.svg", glass_icon(tile, m))
+        for slug, c in (("night", NIGHT), ("paper", PAPER)):
             self.write(f"trek-icon-{slug}-ios.svg", svg(f'<path d="{SQUARE}" fill="{c["tile"]}"/>' + full.flat(**colours(c))))
-        self.write("trek-icon-glass.svg", svg(dusk(TILE) + glass(on_tile) + GLASS_RIM, DUSK + GLASS + RIM))
         self.write("trek-icon-glass-ios.svg", svg(dusk(SQUARE) + glass(full), DUSK + GLASS))
         # iOS 18's dark and tinted Home Screen icons: the signpost alone on clear (iOS draws the
         # dark tile, or tints the grey drawing itself). Dark wears Night's colours; tinted is
@@ -463,14 +476,13 @@ class Writer:
         x, y, w, h = s.box
         for name, c in (("trek-mark.svg", NIGHT), ("trek-mark-paper.svg", PAPER)):
             self.write(name, svg(Drawn(s).flat(**colours(c)), box=f"{x} {y} {w} {h}"))
-        # 16 and 32 px, pixel by pixel on each tile.
+        # 16 and 32 px, pixel by pixel on each tile, which fills the box.
         tiles = {"night": ("", lambda t: f'<path d="{t}" fill="{NIGHT["tile"]}"/>', colours(NIGHT)),
                  "paper": ("", lambda t: f'<path d="{t}" fill="{PAPER["tile"]}"/>', colours(PAPER)),
                  "glass": (DUSK, dusk, dict(post=GLASS_POST, board=GLASS_BOARD))}
         for slug, (defs, tile, c) in tiles.items():
             for px in (16, 32):
-                half = 7 if px == 16 else 13
-                body = tile(squircle(px / 2, px / 2, half)) + pixels(self.grids[f"tile{px}"], c["post"], c["board"])
+                body = tile(squircle(px / 2, px / 2, px / 2)) + pixels(self.grids[f"tile{px}"], c["post"], c["board"])
                 self.write(f"trek-icon-{slug}-{px}.svg", svg(body, defs, box=f"0 0 {px} {px}"))
         for state in ("idle", "working", "attention"):
             self.write(f"menubar-{state}.svg", menubar(state))

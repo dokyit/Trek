@@ -3,7 +3,8 @@
 
 Writes:
   assets/brand/trek.ico                                 the app icon (night, as the Mac bundle's
-                                                        .icns), 16 20 24 32 48 64 128 256 px,
+                                                        .icns, but its tile fills the box:
+                                                        trek-icon-night-full.svg), 16 20 24 32 48 64 128 256 px,
                                                         embedded in trek.exe by crates/trek-app/build.rs;
                                                         16 and 32 px from the art drawn for those sizes
                                                         (trek-icon-night-16.svg, -32.svg)
@@ -51,7 +52,7 @@ DOTS = {
 MENUBAR_OUT = os.path.join(ROOT, "crates", "trek-assets", "assets", "brand")
 # Night is the Mac bundle's icon (script/bundle.sh: the signpost on navy) and the exe's own;
 # paper and glass are the other two Appearance can put on the windows while Trek runs.
-APP_ICONS = [("trek.ico", "trek-icon-night.svg"), ("trek-paper.ico", "trek-icon-paper.svg"), ("trek-glass.ico", "trek-icon-glass.svg")]
+APP_ICONS = [("trek.ico", "trek-icon-night"), ("trek-paper.ico", "trek-icon-paper"), ("trek-glass.ico", "trek-icon-glass")]
 
 
 def resvg(svg, out, px):
@@ -121,11 +122,11 @@ def main():
             glyphs(tmp)
             print("wrote", os.path.relpath(TRAY_OUT, ROOT), "and the menu bar's working and needs-you glyphs")
             return
-        for name, svg in APP_ICONS:
+        for name, icon in APP_ICONS:
             frames = []
             for px in ICO_SIZES:
                 png = os.path.join(tmp, f"app-{px}.png")
-                art = svg.replace(".svg", f"-{px}.svg") if px in SMALL_ART else svg
+                art = f"{icon}-{px if px in SMALL_ART else 'full'}.svg"
                 resvg(os.path.join(BRAND, art), png, px)
                 with open(png, "rb") as f:
                     frames.append((px, f.read()))
