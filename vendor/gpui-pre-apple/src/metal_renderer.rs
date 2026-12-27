@@ -1,5 +1,5 @@
 use crate::drawables::{Drawables, IdleCheck, schedule_idle_check};
-use crate::kept::{self, Kept, Pieces, new_target, room_after, texture_size};
+use crate::kept::{self, Failed, Kept, Pieces, new_target, room_after, texture_size};
 use crate::metal_atlas::MetalAtlas;
 use anyhow::{Context as _, Result};
 use block2::RcBlock;
@@ -527,18 +527,21 @@ impl MetalRenderer {
     ) -> Result<metal::CommandBuffer> {
         let kept = self.drawables.kept.borrow_mut().take();
         let mut kept = kept
-            .filter(|kept| texture_size(&kept.picture) == viewport_size)
+            .filter(|kept| texture_size(&kept.picture) == viewport_size && !kept.failed.is_set())
             .unwrap_or_else(|| Kept {
                 picture: new_target(&self.device, viewport_size),
                 id: None,
+                failed: Failed::default(),
                 opaque: self.opaque,
                 pieces: None,
                 used: std::time::Instant::now(),
             });
         kept.used = std::time::Instant::now();
         if kept.id != Some(id) || kept.opaque != self.opaque {
-            self.render_frame(still, &kept.picture, viewport_size)?
-                .commit();
+            let command_buffer = self.render_frame(still, &kept.picture, viewport_size)?;
+            // Not known until it's done: a frame after that finds out, and draws another picture.
+            kept.failed = Failed::of(&command_buffer);
+            command_buffer.commit();
             kept.id = Some(id);
             kept.opaque = self.opaque;
         }
@@ -1933,6 +1936,13 @@ impl MetalHeadlessRenderer {
         let instance_buffer_pool = Arc::new(Mutex::new(InstanceBufferPool::default()));
         let renderer = MetalRenderer::new_headless(instance_buffer_pool);
         Self { renderer }
+    }
+
+    /// Trek: as if the GPU had given up drawing the picture kept, for tests.
+    pub fn fail_kept_picture(&self) {
+        if let Some(kept) = &*self.renderer.drawables.kept.borrow() {
+            kept.failed.set();
+        }
     }
 }
 
