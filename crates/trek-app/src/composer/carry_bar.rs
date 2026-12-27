@@ -175,7 +175,7 @@ impl Composer {
             .test_support()
             .w_full()
             .flex_wrap()
-            .p(px(look::PAD))
+            .p(px(space::L))
             .gap(px(space::M))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()

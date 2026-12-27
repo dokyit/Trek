@@ -3,6 +3,7 @@
 //! the composer is its own view (`working_bar`).
 
 use crate::activity::{Place, ToolKind, kind_icon, placement, summarize, tool_kind};
+use crate::composer::look;
 use crate::fluent;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
@@ -3019,12 +3020,12 @@ impl ThreadView {
                                                     // Its parts are one bubble: as wide as each
                                                     // other, whatever their lines are.
                                                     .when(!whole, |el| el.w_full())
-                                                    .px(px(16.))
+                                                    .px(px(look::PAD))
                                                     .when(first, |el| {
-                                                        el.pt(px(12.)).rounded_t(corner)
+                                                        el.pt(px(look::PAD_Y)).rounded_t(corner)
                                                     })
                                                     .when(last, |el| {
-                                                        el.pb(px(12.)).rounded_b(corner)
+                                                        el.pb(px(look::PAD_Y)).rounded_b(corner)
                                                     })
                                                     .bg(theme.secondary)
                                             }
@@ -6541,7 +6542,8 @@ impl Render for ThreadView {
                             },
                         )
                         .with_list_style(StyleRefinement::default().pt_4().pb(px(TAIL_ROOM)))
-                        .with_row_style(StyleRefinement::default().pb_0())
+                        // A row's column has the pane's room beside it, as the composer's has.
+                        .with_row_style(StyleRefinement::default().px_0().pb_0())
                         .jump_button(false),
                     )
                     .children(jump),
