@@ -35,6 +35,8 @@ Without --metadata it runs `cargo metadata --no-deps`. Results go to $GITHUB_OUT
   audit     Cargo.lock changed (or full)            arm      trek-app or trek-mcp affected
   rust      anything to build at all
   android   the Android app's job runs: a file in android/ or this workflow changed (or a full run)
+  ios       the iPhone app's job runs: a file of the app, of the protocol it speaks with the computer
+            or one its tests read changed, or this workflow (or a full run; never a Linux-only one)
 """
 import argparse
 import json
@@ -110,6 +112,20 @@ GENERIC_NAMES = {'README.md', 'SKILL.md', 'CHANGELOG.md', 'LICENSE.md', 'mod.rs'
 # that runs it. android/ is in UNREAD_PREFIX, as no crate builds or reads it.
 ANDROID_PREFIX = ('android/',)
 ANDROID_EXACT = {'.github/workflows/ci.yml'}
+# What the iPhone app's job (its build and tests on a simulator) builds on: the app, the protocol it
+# speaks with the computer, the files its tests read elsewhere in the repository (a test in
+# script/tests/ci-plan.py fails when one isn't here) and the workflow that runs it. What's in ios/
+# but is neither built nor read (pages, store pictures) starts no Mac.
+IOS_PREFIX = ('ios/', 'crates/trek-remote/src/protocol/',
+              # The shared cases of broken blocks, and the Mac's themes.
+              'crates/trek-core/fixtures/', 'crates/trek-core/themes/')
+IOS_EXACT = {'.github/workflows/ci.yml', 'crates/trek-remote/src/protocol.rs', 'crates/trek-remote/src/pairing.rs',
+             'crates/trek-remote/tests/protocol.rs',
+             # The model catalogue, the backgrounds and the iCloud wording, held to the Mac's own source.
+             'crates/trek-core/src/catalog.rs', 'crates/trek-app/src/backgrounds.rs', 'crates/trek-app/src/icloud.rs',
+             'script/site/test/viz-slips.mjs'}
+IOS_UNBUILT_PREFIX = ('ios/docs/', 'ios/screenshots/')
+IOS_UNBUILT_SUFFIX = ('.md',)
 # A file under these is never matched by its bare name: android/ holds licence files and fonts whose
 # names a crate's test also writes ("OFL-KaTeX.txt" in trek-assets), which made a change to
 # android/OFL-KaTeX.txt look like a change to a file that crate reads. A crate that reads one of these
@@ -373,11 +389,19 @@ def declared_gate(text, name):
     return out
 
 
+def reaches_ios(path):
+    """Whether the iPhone app is built from `path`, or tested against it."""
+    if path in IOS_EXACT:
+        return True
+    return (path.startswith(IOS_PREFIX) and not path.startswith(IOS_UNBUILT_PREFIX)
+            and not path.endswith(IOS_UNBUILT_SUFFIX))
+
+
 # --- the plan --------------------------------------------------------------------------------
 
 def plan(files, ws, event, labels=()):
     result = {'full': False, 'reasons': [], 'packages': set(), 'platforms': set(), 'scripts': False,
-              'audit': False, 'android': False}
+              'audit': False, 'android': False, 'ios': False}
 
     def full(why):
         result['full'] = True
@@ -393,6 +417,8 @@ def plan(files, ws, event, labels=()):
     for path in files:
         if path in ANDROID_EXACT or path.startswith(ANDROID_PREFIX):
             result['android'] = True
+        if reaches_ios(path):
+            result['ios'] = True
         if path in FULL_EXACT or path.startswith(FULL_PREFIX) or path.endswith('/build.rs') or path == 'build.rs':
             full(f'{path} can affect every crate')
             if path == 'Cargo.lock':
@@ -433,10 +459,11 @@ def plan(files, ws, event, labels=()):
         result['platforms'] = set(PLATFORMS)
         result['scripts'] = True
         result['audit'] = True
-        # A push, a dispatch or `ci:full` builds the Android app too; a change to .github/ that
-        # isn't its workflow doesn't.
+        # A push, a dispatch or `ci:full` builds the Android and iPhone apps too; a change to
+        # .github/ that isn't their workflow doesn't.
         if event != 'pull_request' or LABEL_FULL in labels:
             result['android'] = True
+            result['ios'] = True
     else:
         result['packages'] = ws.closure(touched) | read_by
         if not result['packages']:
@@ -445,6 +472,7 @@ def plan(files, ws, event, labels=()):
     if event == 'pull_request' and LABEL_LINUX in labels and LABEL_FULL not in labels:
         result['linux_only'] = True
         result['platforms'] = {'linux'} if result['packages'] else set()
+        result['ios'] = False  # a Mac's job
     return result
 
 
@@ -469,6 +497,7 @@ def outputs(result):
         'arm': str(bool({APP, 'trek-mcp'} & set(pk)) and 'linux' in plat).lower(),
         'rust': str(bool(pk) and bool(plat)).lower(),
         'android': str(result['android']).lower(),
+        'ios': str(result['ios']).lower(),
     }
     return out
 
@@ -538,7 +567,7 @@ def main(argv):
     report += [f'  full: {r}' for r in result['reasons'][:10]]
     report.append(f"  crates: {out['packages'] or 'none'}")
     report.append(f"  platforms: {', '.join(p for p in PLATFORMS if out[p] == 'true') or 'none'}")
-    report.append(f"  scripts: {out['scripts']}, audit: {out['audit']}, android: {out['android']}")
+    report.append(f"  scripts: {out['scripts']}, audit: {out['audit']}, android: {out['android']}, ios: {out['ios']}")
     print('\n'.join(report), file=sys.stderr)
     lines = [f'{k}={v}' for k, v in out.items()]
     print('\n'.join(lines))

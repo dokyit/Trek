@@ -191,6 +191,57 @@ class Plan(unittest.TestCase):
         self.assertEqual(self.plan([], event='push')['android'], 'true')
         self.assertEqual(self.plan(['docs/notes.md'], labels=['ci:full'])['android'], 'true')
 
+    def test_an_ios_change_tests_the_iphone_app_and_no_crate(self):
+        out = self.plan(['ios/Trek/App/TrekApp.swift'])
+        self.assertEqual((out['ios'], out['rust'], out['packages'], out['scope']), ('true', 'false', '', 'partial'))
+        for path in ['ios/Trek.xcodeproj/project.pbxproj', 'ios/TrekTests/LookTests.swift', 'ios/TrekPlus.storekit',
+                     'ios/scripts/ci-test.sh', '.github/workflows/ci.yml']:
+            self.assertEqual(self.plan([path])['ios'], 'true', path)
+
+    def test_the_protocol_and_the_shared_fixtures_test_the_iphone_app(self):
+        for path in ['crates/trek-remote/src/protocol.rs', 'crates/trek-remote/src/protocol/integrations.rs',
+                     'ios/TrekTests/Fixtures/integrations-wire.jsonl', 'crates/trek-core/fixtures/viz-broken.json']:
+            self.assertEqual(self.plan(['docs/notes.md', path])['ios'], 'true', path)
+
+    def test_other_changes_leave_the_iphone_app_alone(self):
+        for files in (['crates/trek-app/src/lib.rs'], ['crates/trek-core/src/lib.rs', 'docs/notes.md'],
+                      ['crates/trek-remote/src/web.rs'], ['android/app/build.gradle.kts'], ['Cargo.lock'],
+                      ['.github/workflows/live.yml'], ['ios/README.md', 'ios/docs/APP_STORE.md', 'ios/screenshots/a.png']):
+            self.assertEqual(self.plan(files)['ios'], 'false', files)
+
+    def test_a_push_or_the_label_tests_the_iphone_app(self):
+        self.assertEqual(self.plan([], event='push')['ios'], 'true')
+        self.assertEqual(self.plan(['docs/notes.md'], labels=['ci:full'])['ios'], 'true')
+        # A Linux-only run starts no Mac.
+        self.assertEqual(self.plan(['ios/Trek/App/TrekApp.swift'], labels=['ci:linux'])['ios'], 'false')
+
+    def test_every_file_the_iphone_tests_read_is_accounted_for(self):
+        # What a Swift test reads outside ios/ (`root.appending(path: "crates/…")`) has to be in
+        # ci-plan.py's IOS_PREFIX or IOS_EXACT, or a change to it would skip the tests that read it.
+        import glob, re
+        read = set()
+        for f in glob.glob(os.path.join(ROOT, 'ios', 'TrekTests', '**', '*.swift'), recursive=True):
+            text = open(f, encoding='utf-8').read()
+            for path in re.findall(r'root\s*\.append\w*\((?:path: )?"([^"]+)"', text):
+                if '\\(' in path:  # a name filled in: any file of that folder
+                    path = os.path.dirname(path.split('\\(')[0]) + '/any'
+                elif os.path.isdir(os.path.join(ROOT, path)):
+                    path += '/any'
+                if os.path.exists(os.path.join(ROOT, path.split('/')[0])):
+                    read.add(path)
+        self.assertIn('crates/trek-core/fixtures/viz-broken.json', read)
+        missing = {p for p in read if not plan_mod.reaches_ios(p)}
+        self.assertFalse(missing, f'read by the iPhone tests, not in ci-plan.py IOS_PREFIX/IOS_EXACT: {sorted(missing)}')
+
+    def test_the_workflow_sums_up_every_job(self):
+        # "CI result" needs every other job: one it left out could fail unseen.
+        import re
+        text = open(os.path.join(ROOT, '.github', 'workflows', 'ci.yml'), encoding='utf-8').read()
+        jobs = set(re.findall(r'^  ([a-z][\w-]*):$', text.split('\njobs:\n')[1], re.M)) - {'result'}
+        needs = re.search(r'\n  result:.*?needs: \[([^\]]+)\]', text, re.S).group(1)
+        self.assertIn('ios', jobs)
+        self.assertEqual({n.strip() for n in needs.split(',')}, jobs)
+
     def test_the_linux_label_plans_the_same_crates_on_linux_alone(self):
         for files in (['crates/trek-app/src/lib.rs'], ['crates/trek-core/src/lib.rs'], ['crates/trek-parity/src/lib.rs'],
                       ['crates/trek-app/src/lib.rs', 'script/tests/ci-plan.py'], ['Cargo.lock']):
