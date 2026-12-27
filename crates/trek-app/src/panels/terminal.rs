@@ -229,9 +229,47 @@ fn powershell_quote(s: &str) -> String {
     out
 }
 
-/// The last line of a command's terminal, with `code` where its exit code goes.
-fn ended(code: &str) -> String {
-    t!("terminal-ended", code = code)
+/// `s` as a POSIX shell's single-quoted string.
+fn posix_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// The statement of a `flavor` shell that prints `said`, the last line of a command's terminal,
+/// in brackets, with the exit code at each NUL. `said` is a translator's words: whatever is in
+/// them, the shell only prints it.
+fn say_ended(flavor: Flavor, said: &str) -> String {
+    let line = format!("[{said}]");
+    let pieces = line.split('\0');
+    match flavor {
+        Flavor::Posix => {
+            let format = pieces
+                .map(|s| s.replace('\\', r"\\").replace('%', "%%"))
+                .collect::<Vec<_>>()
+                .join("%s");
+            let format = posix_quote(&format!("\\n\\033[2m{format}\\033[0m\\n"));
+            format!("printf {format} $code")
+        }
+        Flavor::PowerShell => {
+            let sum = pieces.map(powershell_quote).collect::<Vec<_>>();
+            format!("Write-Host ({})", sum.join(" + $code + "))
+        }
+        // `call` has cmd read the line twice, so no escape lasts: what means something to cmd is
+        // left out. `^%` defers `%errorlevel%` to when `call` reaches it, after the command has
+        // set it.
+        Flavor::Cmd => {
+            let plain = |c: char| match c {
+                '"' => '\'',
+                '&' | '|' | '<' | '>' | '^' | '%' => ' ',
+                c if c.is_control() => ' ',
+                c => c,
+            };
+            let pieces = pieces.map(|s| s.chars().map(plain).collect::<String>());
+            format!(
+                "call echo {}",
+                pieces.collect::<Vec<_>>().join("%^errorlevel%")
+            )
+        }
+    }
 }
 
 /// The arguments that start a `flavor` shell, or that run `command` in one. A command's shell
@@ -242,42 +280,34 @@ fn ended(code: &str) -> String {
 /// printed is the command as given). Set in the environment it wouldn't last: the profile runs
 /// after, and `brew shellenv` in it puts Homebrew's folder first again.
 fn shell_args(flavor: Flavor, command: Option<&str>, path: Option<&str>) -> Vec<String> {
+    let ended = say_ended(flavor, &t!("terminal-ended", code = "\0"));
     match (flavor, command) {
         (Flavor::Posix, None) => vec!["-l".into()],
         (Flavor::Posix, Some(c)) => {
-            let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-            let quoted = quote(c);
+            let quoted = posix_quote(c);
             let path = path
-                .map(|p| format!("export PATH={}:\"$PATH\"; ", quote(p)))
+                .map(|p| format!("export PATH={}:\"$PATH\"; ", posix_quote(p)))
                 .unwrap_or_default();
             vec![
                 "-l".into(),
                 "-c".into(),
                 format!(
-                    "{path}printf '\\033[1m$ %s\\033[0m\\n\\n' {quoted}; {c}; code=$?; printf {} $code; exit $code",
-                    quote(&format!("\\n\\033[2m[{}]\\033[0m\\n", ended("%s")))
+                    "{path}printf '\\033[1m$ %s\\033[0m\\n\\n' {quoted}; {c}; code=$?; {ended}; exit $code"
                 ),
             ]
         }
         (Flavor::PowerShell, None) => vec!["-NoLogo".into()],
         (Flavor::PowerShell, Some(c)) => vec!["-NoLogo".into(), "-Command".into(), {
-            let line = format!("[{}]", ended("\0"));
-            let (before, after) = line.split_once('\0').unwrap_or((&line, ""));
-            let (before, after) = (powershell_quote(before), powershell_quote(after));
             // `$?` is only the command's until the next statement; a native program's code is in `$LASTEXITCODE`.
             format!(
-                "Write-Host {}; Write-Host ''; $global:LASTEXITCODE = $null; {c}; $ok = $?; $code = if ($null -ne $LASTEXITCODE) {{ $LASTEXITCODE }} elseif ($ok) {{ 0 }} else {{ 1 }}; Write-Host ''; Write-Host ({before} + $code + {after}); exit $code",
+                "Write-Host {}; Write-Host ''; $global:LASTEXITCODE = $null; {c}; $ok = $?; $code = if ($null -ne $LASTEXITCODE) {{ $LASTEXITCODE }} elseif ($ok) {{ 0 }} else {{ 1 }}; Write-Host ''; {ended}; exit $code",
                 powershell_quote(&format!("$ {c}"))
             )
         }],
         (Flavor::Cmd, None) => vec![],
-        // cmd reads the rest of its command line as the command, quotes and all; `^%` defers
-        // `%errorlevel%` to when `call` reaches it, after the command has set it. Only that one
-        // `call`: another before it (`call echo.`) would reset the level to 0.
-        (Flavor::Cmd, Some(c)) => vec![
-            "/c".into(),
-            format!("{c} & echo. & call echo [{}]", ended("%^errorlevel%")),
-        ],
+        // cmd reads the rest of its command line as the command, quotes and all. Only
+        // `ended`'s one `call`: another before it (`call echo.`) would reset the level to 0.
+        (Flavor::Cmd, Some(c)) => vec!["/c".into(), format!("{c} & echo. & {ended}")],
     }
 }
 
@@ -1996,7 +2026,8 @@ mod tests {
     use super::{
         Flavor, Job, Reading, Screen, Shortcut, choose_shell, cursor_queries, cursor_report,
         execution_policy_args, flavor, home_end, new_screen, paste_bytes, plain_path,
-        powershell_quote, pump, shell_args, shell_cwd, shell_for, shortcut, wheel_report,
+        powershell_quote, pump, say_ended, shell_args, shell_cwd, shell_for, shortcut,
+        wheel_report,
     };
     use gpui_kit::Modifiers;
     use std::path::{Path, PathBuf};
@@ -2214,6 +2245,45 @@ mod tests {
             ],
             "one `call`: an earlier one resets the exit code"
         );
+    }
+
+    /// The last line's words come from the catalog: no translation can become a command, a
+    /// variable or a format.
+    #[test]
+    fn a_translation_of_the_last_line_is_only_printed() {
+        let said = "l'exit \"100%\" %s %PATH% $HOME `id` \\n & | <a> ^ \0; \0";
+        assert_eq!(
+            say_ended(Flavor::PowerShell, said),
+            "Write-Host ('[l''exit \"100%\" %s %PATH% $HOME `id` \\n & | <a> ^ ' + $code + '; ' + $code + ']')"
+        );
+        assert_eq!(
+            say_ended(Flavor::Cmd, said),
+            "call echo [l'exit '100 '  s  PATH  $HOME `id` \\n      a    %^errorlevel%; %^errorlevel%]"
+        );
+        assert_eq!(
+            say_ended(Flavor::Cmd, "one\ntwo"),
+            "call echo [one two]",
+            "a line break would end the command"
+        );
+        #[cfg(unix)]
+        {
+            let said = "l'exit \"100%\" %s %PATH% $HOME `id` \\n & | <a> ^ \0;";
+            let script = format!("code=7; {}", say_ended(Flavor::Posix, said));
+            for shell in ["/bin/sh", "/bin/bash", "/bin/zsh"] {
+                if !Path::new(shell).exists() {
+                    continue;
+                }
+                let out = std::process::Command::new(shell)
+                    .args(["-c", &script])
+                    .output()
+                    .unwrap();
+                assert_eq!(
+                    String::from_utf8_lossy(&out.stdout),
+                    format!("\n\u{1b}[2m[{}]\u{1b}[0m\n", said.replace('\0', "7")),
+                    "{shell}"
+                );
+            }
+        }
     }
 
     #[cfg(unix)]
