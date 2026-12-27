@@ -4389,6 +4389,123 @@ fn background_tasks_show_their_output_and_stop_from_the_phone() {
     });
 }
 
+/// An answer streaming had every thread's row built again at each tick. Now its own is, and those of
+/// the threads above it, which tell of their sub-agents.
+#[test]
+fn an_answer_streaming_has_only_its_own_row_and_its_parents_built() {
+    use trek_app::remote::tests::ROWS_BUILT;
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, _| ws.start_test_remote());
+        let mut ids = vec![];
+        for text in ["parent", "child", "another"] {
+            trek.update(cx, |ws, cx| ws.new_thread(cx));
+            let id = trek.send(cx, text);
+            trek.wait_done(cx, &id, RunState::Idle).await;
+            ids.push(id);
+        }
+        trek.update(cx, |ws, _| {
+            let child = ws.threads.iter_mut().find(|t| t.id == ids[1]).unwrap();
+            child.parent_id = Some(ids[0].clone());
+            ws.threads_gen += 1;
+        });
+        let built = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext| {
+            ROWS_BUILT.with(|r| r.borrow_mut().clear());
+            trek.update(cx, |ws, cx| ws.push_remote(false, cx));
+            ROWS_BUILT.with(|r| r.borrow().clone())
+        };
+        let more = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext, id: &str| {
+            trek.update(cx, |ws, _| ws.live.get_mut(id).unwrap().revision += 1);
+        };
+        // Every row is built again every four seconds: one of two tries is between those.
+        let between = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext, id: &str| {
+            (0..2)
+                .map(|_| {
+                    built(trek, cx);
+                    more(trek, cx, id);
+                    built(trek, cx)
+                })
+                .min_by_key(Vec::len)
+                .unwrap()
+        };
+        assert_eq!(between(&trek, cx, &ids[2]), [ids[2].clone()]);
+        assert_eq!(
+            between(&trek, cx, &ids[1]),
+            [ids[1].clone(), ids[0].clone()]
+        );
+        // A phone that leaves one transcript and opens another between two ticks has them all built:
+        // the one it opened may be in no list.
+        let watch = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext, id: &str| {
+            trek.update(cx, |ws, cx| {
+                ws.remote.as_mut().unwrap().watched.clear();
+                _ = ws.remote_transcript(id, None, None, cx);
+            });
+        };
+        watch(&trek, cx, &ids[0]);
+        built(&trek, cx);
+        watch(&trek, cx, &ids[1]);
+        assert!(built(&trek, cx).len() >= ids.len());
+        // What it says still goes: the parent's row tells of a child that asks.
+        built(&trek, cx);
+        trek.update(cx, |ws, _| {
+            let child = ws.threads.iter_mut().find(|t| t.id == ids[1]).unwrap();
+            child.run_state = RunState::NeedsYou;
+        });
+        more(&trek, cx, &ids[1]);
+        built(&trek, cx);
+        let row = trek.read(cx, |ws, _| {
+            ws.remote.as_ref().unwrap().sent[&ids[0]].clone()
+        });
+        assert_eq!(row.needs_thread.as_ref(), Some(&ids[1]));
+    });
+}
+
+/// How long a tick takes with many threads and a phone connected (run with `--ignored --nocapture`).
+#[test]
+#[ignore]
+fn timing_of_a_tick_with_many_threads() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "first thread");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.update(cx, |ws, cx| {
+            for n in 0..200 {
+                let agent =
+                    [trek_core::AgentId::ClaudeCode, trek_core::AgentId::Codex][n % 2].clone();
+                let level = trek_core::HandHolding::Supervised;
+                let mut t = (ws.store)
+                    .create_thread(None, agent, None, trek_core::Effort::Medium, level)
+                    .unwrap();
+                t.title = format!("Thread {n}");
+                ws.store.save_thread(&t).unwrap();
+            }
+            ws.reload(cx);
+            ws.start_test_remote();
+        });
+        for (label, streams) in [("idle", false), ("an answer streaming", true)] {
+            let mut took = std::time::Duration::ZERO;
+            for _ in 0..200 {
+                trek.update(cx, |ws, cx| {
+                    ws.live.get_mut(&id).unwrap().revision += u64::from(streams);
+                    let t = std::time::Instant::now();
+                    ws.push_remote_changes(cx);
+                    took += t.elapsed();
+                });
+            }
+            eprintln!("200 threads, {label}: {:?} a tick", took / 200);
+        }
+        let mut took = std::time::Duration::ZERO;
+        for _ in 0..200 {
+            trek.update(cx, |ws, cx| {
+                let t = std::time::Instant::now();
+                ws.push_remote(false, cx);
+                took += t.elapsed();
+            });
+        }
+        eprintln!("200 threads, idle, three ticks of four: {:?}", took / 200);
+    });
+}
+
 /// A thread whose turn is over while a command it started still runs: its row says so at once,
 /// the Stop pressed on the phone shows within a tick, and the row lets go once the task ends.
 #[test]
@@ -4600,6 +4717,9 @@ fn projects_agents_and_full_access_reach_a_phone_connected_before_they_changed()
                 install_hint: None,
             })
         });
+        // Looked at once a second: the ticks between leave it.
+        trek.update(cx, |ws, cx| ws.push_remote(false, cx));
+        assert_eq!(pushed(), start, "a tick that doesn't look");
         tick(&trek, cx);
         assert_eq!(pushed(), start + 1, "agents found");
         tick(&trek, cx);
