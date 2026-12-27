@@ -408,11 +408,14 @@ def read_timing(path: Path, offset: int) -> tuple[list[dict[str, Any]], int]:
     return calls, end
 
 
-def sessions(project: Path) -> set[Path]:
-    """Claude Code's own files of the sessions run in `project`."""
-    slug = re.sub(r"[^A-Za-z0-9]", "-", str(project.resolve()))
-    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    return set((config / "projects" / slug).glob("*.jsonl"))
+def sessions(project: Path, chats: Path) -> set[Path]:
+    """Claude Code's own files of the sessions run in `project`, and in the folders under `chats`
+    (the isolated app's: a thread started with `new` is a chat with a folder of its own there)."""
+    def slug(folder: Path) -> str:
+        return re.sub(r"[^A-Za-z0-9]", "-", str(folder.resolve()))
+
+    kept = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    return set((kept / slug(project)).glob("*.jsonl")) | set(kept.glob(f"{slug(chats)}-*/*.jsonl"))
 
 
 def read_session(path: Path) -> dict[str, Any]:
@@ -490,6 +493,7 @@ def run(args: argparse.Namespace) -> int:
         "runs_asked": args.runs,
         "tasks": {},
     }
+    chats = Path(driver.status()["data_dir"]) / "chats"
     checker = Mcp(mcp_bin)
     opened: list[int] = []
     timed = False
@@ -508,7 +512,7 @@ def run(args: argparse.Namespace) -> int:
                 task.before()
                 driver.batch(["new", "wait 300"])
                 _, offset = read_timing(timing, offset)
-                before = sessions(project)
+                before = sessions(project, chats)
                 done = threading.Event()
                 failed: list[str] = []
 
@@ -548,7 +552,7 @@ def run(args: argparse.Namespace) -> int:
                     "tool_s": round(sum(c.get("ms", 0) for c in calls) / 1000, 2),
                     "reply_bytes": sum(c.get("text_bytes", 0) for c in calls),
                 }
-                new = sorted(sessions(project) - before, key=lambda p: p.stat().st_mtime)
+                new = sorted(sessions(project, chats) - before, key=lambda p: p.stat().st_mtime)
                 if new:
                     one.update(read_session(new[-1]))
                     if args.keep_sessions:

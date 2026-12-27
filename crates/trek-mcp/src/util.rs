@@ -198,11 +198,12 @@ pub fn load_png(path: &Path) -> Result<(String, u32, u32), String> {
     let bytes =
         std::fs::read(path).map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
     let (w, h) = png_size(&bytes).ok_or_else(|| "Screenshot is not a valid PNG".to_string())?;
-    Ok((
-        base64::engine::general_purpose::STANDARD.encode(&bytes),
-        w,
-        h,
-    ))
+    Ok((base64(&bytes), w, h))
+}
+
+/// `bytes` as a picture goes in a reply.
+pub fn base64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 /// Find an executable by name on PATH plus common install dirs.

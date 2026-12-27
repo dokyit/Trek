@@ -172,6 +172,10 @@ final class Scene: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTableVie
     @objc func remove(_ b: NSButton) {
         status.stringValue = "\(b.tag == 0 ? "Ada Lovelace" : "Grace Hopper") was removed"
         did(b.tag == 0 ? "ada" : "grace")
+        // Their row goes with them, or the window would contradict what it says.
+        for v in b.superview?.subviews ?? [] where abs(v.frame.midY - b.frame.midY) < 10 {
+            v.removeFromSuperview()
+        }
     }
 
     @objc func choose() {

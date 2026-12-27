@@ -16,19 +16,26 @@
 //! - **The same object**: an element that can be acted on is kept under a number, its
 //!   `identity`; any later reading of an equal object (`CFEqual`) gets the same number. `computer`
 //!   acts on a ref only after the element at its place in the tree is that very object.
+//! - **Listening**: an app says when something in it changes (`AXObserver`). `listen` asks for
+//!   that, `heard` says how long ago the app last said so: a reply is written once an app that
+//!   answered an input has gone quiet, not after a set time (`computer`, `Computer::quieten`).
 //! - **The menu bar** is read from the app's `AXMenuBar` without opening anything: its menus and
 //!   their items. The Apple menu is left out (it's the system's, not the app's), and a menu's
 //!   title can't be pressed (that would open the menu on the user's screen); its items can.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFHash, CFType, CFTypeID, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::number::CFNumber;
+use core_foundation::runloop::{
+    CFRunLoop, CFRunLoopRunInMode, CFRunLoopSource, CFRunLoopSourceRef, kCFRunLoopRunHandledSource,
+};
 use core_foundation::string::{CFString, CFStringRef};
 use core_graphics::geometry::{CGPoint, CGSize};
 
@@ -50,6 +57,11 @@ unsafe extern "C" {
         options: u32,
         values: *mut CFArrayRef,
     ) -> i32;
+    fn AXUIElementGetAttributeValueCount(
+        element: CFTypeRef,
+        attribute: CFStringRef,
+        count: *mut isize,
+    ) -> i32;
     fn AXUIElementCopyActionNames(element: CFTypeRef, names: *mut CFArrayRef) -> i32;
     fn AXUIElementPerformAction(element: CFTypeRef, action: CFStringRef) -> i32;
     fn AXUIElementSetAttributeValue(
@@ -61,6 +73,102 @@ unsafe extern "C" {
     fn AXValueGetTypeID() -> CFTypeID;
     fn AXValueGetType(value: CFTypeRef) -> u32;
     fn AXValueGetValue(value: CFTypeRef, kind: u32, out: *mut c_void) -> u8;
+    fn AXObserverCreate(pid: i32, heard: Heard, observer: *mut CFTypeRef) -> i32;
+    fn AXObserverAddNotification(
+        observer: CFTypeRef,
+        element: CFTypeRef,
+        notification: CFStringRef,
+        told: *mut c_void,
+    ) -> i32;
+    fn AXObserverGetRunLoopSource(observer: CFTypeRef) -> CFRunLoopSourceRef;
+}
+
+/// What an `AXObserver` calls: the observer, the element, the notification, and `told`.
+type Heard = unsafe extern "C" fn(CFTypeRef, CFTypeRef, CFStringRef, *mut c_void);
+
+/// What an app is listened to for: whatever changes what an outline of its window says.
+const CHANGES: [&str; 13] = [
+    "AXValueChanged",
+    "AXTitleChanged",
+    "AXCreated",
+    "AXUIElementDestroyed",
+    "AXLayoutChanged",
+    "AXFocusedUIElementChanged",
+    "AXFocusedWindowChanged",
+    "AXWindowCreated",
+    "AXSelectedRowsChanged",
+    "AXSelectedChildrenChanged",
+    "AXRowCountChanged",
+    "AXMenuOpened",
+    "AXMenuClosed",
+];
+/// The run loop mode notifications come in: this module's own, run only by `heard`.
+const LISTENING: &str = "dev.trek.computer.listening";
+
+/// One app listened to.
+struct Listener {
+    pid: i32,
+    /// When the app last said something changed, since `Ax::listen` was last asked.
+    last: Rc<Cell<Option<Instant>>>,
+    source: CFRunLoopSource,
+    /// Held for as long as it's listened with: `told` in its callback points into `last`.
+    _observer: CFType,
+}
+
+impl Listener {
+    fn of(app: &CFType, pid: i32) -> Option<Self> {
+        unsafe extern "C" fn heard(_: CFTypeRef, _: CFTypeRef, _: CFStringRef, told: *mut c_void) {
+            // SAFETY: `told` is the `Cell` that `Listener::last` keeps alive; the callback runs
+            // only inside `Ax::heard`, on the thread that made it.
+            unsafe { &*told.cast::<Cell<Option<Instant>>>() }.set(Some(Instant::now()));
+        }
+        let mut observer: CFTypeRef = std::ptr::null();
+        // SAFETY: on success `observer` is a +1 object, released by the wrapper.
+        let observer = unsafe {
+            if AXObserverCreate(pid, heard, &mut observer) != 0 || observer.is_null() {
+                return None;
+            }
+            CFType::wrap_under_create_rule(observer)
+        };
+        let last = Rc::new(Cell::new(None));
+        let mut any = false;
+        for name in CHANGES {
+            let name = CFString::from_static_string(name);
+            // SAFETY: a live observer, element and name; `last` outlives the observer.
+            any |= unsafe {
+                AXObserverAddNotification(
+                    observer.as_CFTypeRef(),
+                    app.as_CFTypeRef(),
+                    name.as_concrete_TypeRef(),
+                    Rc::as_ptr(&last).cast_mut().cast(),
+                )
+            } == 0;
+        }
+        if !any {
+            return None;
+        }
+        // SAFETY: the observer's own source, which it keeps; the wrapper takes a reference.
+        let source = unsafe {
+            CFRunLoopSource::wrap_under_get_rule(AXObserverGetRunLoopSource(
+                observer.as_CFTypeRef(),
+            ))
+        };
+        let mode = CFString::from_static_string(LISTENING);
+        CFRunLoop::get_current().add_source(&source, mode.as_concrete_TypeRef());
+        Some(Self {
+            pid,
+            last,
+            source,
+            _observer: observer,
+        })
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        let mode = CFString::from_static_string(LISTENING);
+        CFRunLoop::get_current().remove_source(&self.source, mode.as_concrete_TypeRef());
+    }
 }
 
 /// `AXError`s told apart here.
@@ -138,6 +246,7 @@ struct State {
 
 #[derive(Default)]
 pub struct Ax {
+    listener: RefCell<Option<Listener>>,
     state: RefCell<State>,
 }
 
@@ -194,6 +303,17 @@ fn elements_in(v: &CFType) -> Vec<CFType> {
         // SAFETY: a live CF object the array holds; the wrapper takes its own reference.
         .map(|item| unsafe { CFType::wrap_under_get_rule(item) })
         .collect()
+}
+
+/// How many elements an attribute's array holds, without reading them.
+fn count(el: &CFType, name: &str) -> Option<usize> {
+    let name = CFString::new(name);
+    let mut n: isize = 0;
+    // SAFETY: a live element, an attribute's name, and a number to fill in.
+    let err = unsafe {
+        AXUIElementGetAttributeValueCount(el.as_CFTypeRef(), name.as_concrete_TypeRef(), &mut n)
+    };
+    (err == 0).then(|| usize::try_from(n).ok()).flatten()
 }
 
 /// One attribute of an element, and the error when it has none.
@@ -276,6 +396,23 @@ fn read(el: &CFType) -> Result<Raw, i32> {
         mark: text(13),
         label: get(14),
     })
+}
+
+/// A list's rows that don't show are numbered from here on in an element's place, by their number
+/// among all its rows: the rows that show come and go from those numbered before it.
+const UNSEEN: usize = 1 << 32;
+/// How long the rows that don't show are searched, and how many that match are given.
+const SEARCH: Duration = Duration::from_secs(2);
+const FOUND_MAX: usize = 20;
+
+/// The child of `el` numbered `i` in a place.
+fn child_at(el: &CFType, raw: Raw, i: usize) -> Option<CFType> {
+    match i.checked_sub(UNSEEN) {
+        Some(row) => elements_in(&attribute(el, "AXRows").ok()?)
+            .into_iter()
+            .nth(row),
+        None => children_of(el, raw).into_iter().nth(i),
+    }
 }
 
 /// The children an element is read through: a table's or outline's rows that show (and its
@@ -519,6 +656,10 @@ impl Ax {
         } else {
             vec![]
         };
+        // A row is selected when it's asked to be pressed (`perform`).
+        if raw.role == "AXRow" && !actions.contains(&Action::Press) {
+            actions.push(Action::Press);
+        }
         // "Not expanded" is said by much that never expands (every element of a Chromium page,
         // every menu item): only a control that opens and closes is said to be collapsed.
         if expanded == Some(false)
@@ -683,6 +824,7 @@ impl Ax {
                 max_depth: reading.max_depth,
                 cut: None,
                 stopped: false,
+                find: reading.find.as_deref().map(|f| f.trim().to_lowercase()),
             };
             let mut roots = vec![];
             roots.extend(scan.walk(&window, &mut vec![0]));
@@ -753,7 +895,7 @@ impl Ax {
                 Err(CANNOT_COMPLETE) => return Err(slow()),
                 Err(_) => return Ok(None),
             };
-            let Some(child) = children_of(&el, raw).into_iter().nth(*i) else {
+            let Some(child) = child_at(&el, raw, *i) else {
                 return Ok(None);
             };
             el = child;
@@ -763,6 +905,119 @@ impl Ax {
             Err(CANNOT_COMPLETE) => Err(slow()),
             Err(_) => Ok(None),
         }
+    }
+
+    /// Listen from now on for what changes in `w`'s app: whether it can be.
+    pub fn listen(&self, w: &WindowInfo) -> bool {
+        let Ok(pid) = i32::try_from(w.pid) else {
+            return false;
+        };
+        let mut listener = self.listener.borrow_mut();
+        if listener.as_ref().is_none_or(|l| l.pid != pid) {
+            *listener = None;
+            *listener = self.app(w).ok().and_then(|app| Listener::of(&app, pid));
+        }
+        drop(listener);
+        // What it had said before now is over.
+        self.heard();
+        match self.listener.borrow().as_ref() {
+            Some(l) => {
+                l.last.set(None);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// How long ago the app listened to last said something changed, since `listen`.
+    pub fn heard(&self) -> Option<Duration> {
+        let mode = CFString::from_static_string(LISTENING);
+        for _ in 0..200 {
+            // SAFETY: runs this thread's own loop in this module's mode for no time: what has
+            // arrived is handed over, one source at a time.
+            let ran = unsafe { CFRunLoopRunInMode(mode.as_concrete_TypeRef(), 0.0, 1) };
+            if ran != kCFRunLoopRunHandledSource {
+                break;
+            }
+        }
+        let listener = self.listener.borrow();
+        listener.as_ref()?.last.get().map(|at| at.elapsed())
+    }
+
+    /// Scroll the element into view, without the pointer: asked for (a web page's element can be),
+    /// else by the scroll bar of the area it's in (AppKit's lists and pages). Whether it was.
+    pub fn reveal(&self, identity: u64) -> Result<bool, String> {
+        let el = self.kept(identity)?;
+        let ask = CFString::from_static_string("AXScrollToVisible");
+        // SAFETY: a live element and an action's name.
+        if unsafe { AXUIElementPerformAction(el.as_CFTypeRef(), ask.as_concrete_TypeRef()) } == 0 {
+            return Ok(true);
+        }
+        let place = |el: &CFType| {
+            let (x, y) = attribute(el, "AXPosition").ok().and_then(|v| point(&v))?;
+            let (w, h) = attribute(el, "AXSize").ok().and_then(|v| size(&v))?;
+            Some(Frame { x, y, w, h })
+        };
+        let role = |el: &CFType| {
+            attribute(el, "AXRole")
+                .ok()
+                .and_then(|v| string(&v))
+                .unwrap_or_default()
+        };
+        // Up to the scroll area, keeping what's right inside it: the whole of what scrolls.
+        let (mut inside, mut area) = (el.clone(), None);
+        for _ in 0..12 {
+            let Ok(up) = attribute(&inside, "AXParent") else {
+                break;
+            };
+            if role(&up) == "AXScrollArea" {
+                area = Some(up);
+                break;
+            }
+            inside = up;
+        }
+        let Some(area) = area else {
+            return Ok(false);
+        };
+        let (Some(it), Some(all), Some(shown)) = (place(&el), place(&inside), place(&area)) else {
+            return Ok(false);
+        };
+        let mut scrolled = false;
+        for (bar, at, start, long, short) in [
+            (
+                "AXVerticalScrollBar",
+                it.y + it.h / 2.0,
+                all.y,
+                all.h,
+                shown.h,
+            ),
+            (
+                "AXHorizontalScrollBar",
+                it.x + it.w / 2.0,
+                all.x,
+                all.w,
+                shown.w,
+            ),
+        ] {
+            let Ok(bar) = attribute(&area, bar) else {
+                continue;
+            };
+            if long <= short {
+                continue;
+            }
+            // Its middle in the middle of what shows, as far as that goes.
+            let to = ((at - start - short / 2.0) / (long - short)).clamp(0.0, 1.0);
+            let (name, to) = (CFString::from_static_string("AXValue"), CFNumber::from(to));
+            // SAFETY: a live element, an attribute's name and a number.
+            scrolled |= unsafe {
+                AXUIElementSetAttributeValue(
+                    bar.as_CFTypeRef(),
+                    name.as_concrete_TypeRef(),
+                    to.as_CFTypeRef(),
+                )
+            } == 0;
+        }
+        Ok(scrolled)
     }
 
     pub fn perform(&self, identity: u64, action: Action) -> Result<Performed, String> {
@@ -780,6 +1035,18 @@ impl Ax {
         // SAFETY: a live element and an action's name.
         let err =
             unsafe { AXUIElementPerformAction(el.as_CFTypeRef(), name.as_concrete_TypeRef()) };
+        // A list's row has nothing to press: it's selected, as a click on it would.
+        if action == Action::Press
+            && matches!(err, ACTION_UNSUPPORTED | ATTRIBUTE_UNSUPPORTED)
+            && attribute(&el, "AXRole")
+                .ok()
+                .and_then(|v| string(&v))
+                .as_deref()
+                == Some("AXRow")
+            && set_flag(&el, "AXSelected", true) == 0
+        {
+            return Ok(Performed::Done);
+        }
         match err {
             0 => Ok(Performed::Done),
             CANNOT_COMPLETE => Ok(Performed::Unknown("its app didn't answer in time".into())),
@@ -963,6 +1230,8 @@ struct Scan<'a> {
     cut: Option<&'static str>,
     /// Nothing more is read (out of elements or time).
     stopped: bool,
+    /// Words to look for in the rows of lists that don't show (`Reading::find`).
+    find: Option<String>,
 }
 
 impl Scan<'_> {
@@ -1006,6 +1275,7 @@ impl Scan<'_> {
             self.cut.get_or_insert("it nests deeper than is read");
             return Some(node);
         }
+        let list = matches!(raw.role.as_str(), "AXTable" | "AXOutline");
         for (i, child) in children_of(el, raw).iter().enumerate() {
             if self.stopped {
                 break;
@@ -1014,7 +1284,55 @@ impl Scan<'_> {
             node.children.extend(self.walk(child, place));
             place.pop();
         }
+        if list {
+            self.unseen_rows(el, &mut node, place);
+        }
         Some(node)
+    }
+
+    /// Of a list that holds more rows than show: how many, as its value, and the ones that don't
+    /// show whose words contain what's looked for.
+    fn unseen_rows(&mut self, el: &CFType, node: &mut Node, place: &mut Vec<usize>) {
+        let shown = node.children.iter().filter(|n| n.role == "row").count();
+        let Some(all) = count(el, "AXRows").filter(|all| *all > shown) else {
+            return;
+        };
+        node.value = Some(format!(
+            "{shown} of {all} rows show; filter finds the others"
+        ));
+        let Some(wanted) = self.find.take().filter(|_| !self.stopped) else {
+            return;
+        };
+        // Rows are searched on a bound of their own: running out of it says nothing about the
+        // rest of the window.
+        let (left, deadline) = (self.left, self.deadline);
+        self.deadline = Instant::now() + SEARCH;
+        self.left = usize::MAX;
+        let showing: HashSet<u64> = node.children.iter().filter_map(|n| n.identity).collect();
+        let rows = attribute(el, "AXRows")
+            .map(|v| elements_in(&v))
+            .unwrap_or_default();
+        let mut found = 0;
+        for (i, row) in rows.iter().enumerate() {
+            if self.stopped || found >= FOUND_MAX {
+                break;
+            }
+            place.push(UNSEEN + i);
+            let read = self.walk(row, place);
+            place.pop();
+            let read = read.filter(|n| {
+                n.identity.is_none_or(|id| !showing.contains(&id))
+                    && crate::outline::has_text(std::slice::from_ref(n), &wanted)
+            });
+            found += usize::from(read.is_some());
+            node.children.extend(read);
+        }
+        if self.stopped {
+            self.cut = Some("a list was too long to search to its end");
+            self.stopped = false;
+        }
+        (self.left, self.deadline) = (left, deadline);
+        self.find = Some(wanted);
     }
 }
 

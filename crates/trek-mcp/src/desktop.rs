@@ -147,9 +147,12 @@ pub enum Whereabouts {
 
 /// How far `Desktop::elements` reads a window's accessibility tree: it's bounded, so a huge or
 /// slow one costs a known amount.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub struct Reading {
+    /// Also a list's rows that don't show, where one's words contain this (macOS: a table or an
+    /// outline is read as the rows that show, whatever it holds).
+    pub find: Option<String>,
     /// The app's menu bar as well (its menus and their items), as a second root. On Windows,
     /// a classic app's (its Win32 menu), read without opening anything; the menu bar titles that
     /// UI Automation sees are part of the window either way.
@@ -162,6 +165,7 @@ pub struct Reading {
 impl Default for Reading {
     fn default() -> Self {
         Self {
+            find: None,
             menu_bar: false,
             max_nodes: 3000,
             max_depth: 60,
@@ -349,6 +353,14 @@ pub trait Desktop {
     /// Whether this platform can read a window's elements.
     fn has_elements(&self) -> bool {
         false
+    }
+    /// Listen from now on for `w`'s app saying that something in it changed; whether it can be.
+    fn listen(&self, _w: &WindowInfo) -> bool {
+        false
+    }
+    /// How long ago the app listened to last said so (`None`: not since `listen`).
+    fn heard(&self) -> Option<std::time::Duration> {
+        None
     }
     /// The accessibility tree of `w`, read as far as `reading` allows. An app that builds its
     /// tree only when asked (Chromium, Electron) is asked, here and nowhere else.
@@ -575,6 +587,10 @@ pub mod fake {
         pub adds_text: bool,
         /// An element asked to scroll into view (`reveal`) moves there.
         pub reveals: Option<Frame>,
+        /// Its apps say when something in them changes (macOS): always just now, here.
+        pub listens: bool,
+        /// A menu item pressed takes its menu's items away with it, as one that closes does.
+        pub closes_menu: bool,
     }
 
     impl Recording {
@@ -629,6 +645,8 @@ pub mod fake {
                 shows_later: Rc::default(),
                 adds_text: false,
                 reveals: None,
+                listens: false,
+                closes_menu: false,
             }
         }
 
@@ -965,6 +983,12 @@ pub mod fake {
         fn has_elements(&self) -> bool {
             self.tree.borrow().is_some()
         }
+        fn listen(&self, _w: &WindowInfo) -> bool {
+            self.listens
+        }
+        fn heard(&self) -> Option<std::time::Duration> {
+            self.listens.then_some(std::time::Duration::ZERO)
+        }
         fn elements(&self, w: &WindowInfo, reading: &Reading) -> Result<Elements, String> {
             if *self.busy.borrow() > 0 {
                 *self.busy.borrow_mut() -= 1;
@@ -1017,6 +1041,11 @@ pub mod fake {
                         });
                     }
                 });
+                if self.closes_menu {
+                    self.redraw(|roots| {
+                        roots[0].children.retain(|n| n.role != "menu item");
+                    });
+                }
             }
             self.performs.clone()
         }

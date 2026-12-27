@@ -402,38 +402,41 @@ impl Desktop for Mac {
         Ok(super::spaces::off_screen(w))
     }
 
-    /// `screencapture -l`, which draws the window from its own buffer: what covers it doesn't
-    /// show. Off screen (on another Space) it has nothing to give, so the window server's own copy
-    /// of the window is asked first (`spaces::capture`). A zoom is cut from the full-resolution
-    /// capture.
+    /// The window server's own copy of the window (`spaces::picture`): what covers it doesn't
+    /// show, and it's there on another Space too. Where that can't be had, `screencapture -l`,
+    /// which draws the window from its own buffer but has nothing to give off screen. A zoom is
+    /// cut from the full-resolution capture.
     fn capture_window(
         &self,
         w: &WindowInfo,
         region: Option<Rect>,
         max_side: u32,
     ) -> Result<Capture, String> {
+        if let Ok((png, width, height)) = super::spaces::picture(w, region, max_side) {
+            return Ok(Capture {
+                png_base64: util::base64(&png),
+                width,
+                height,
+                note: "",
+            });
+        }
         let tmp = TempFile::new("png");
         let on_screen = self.window(w.id).ok().flatten().is_some();
-        let drawn = !on_screen && super::spaces::capture(w.id, tmp.path_str()).is_ok();
-        let out = if drawn {
-            None
-        } else {
-            Some(util::run(
-                "/usr/sbin/screencapture",
-                &[
-                    "-x",
-                    "-o",
-                    "-t",
-                    "png",
-                    &format!("-l{}", w.id),
-                    tmp.path_str(),
-                ],
-                None,
-                Duration::from_secs(20),
-            )?)
-        };
+        let out = util::run(
+            "/usr/sbin/screencapture",
+            &[
+                "-x",
+                "-o",
+                "-t",
+                "png",
+                &format!("-l{}", w.id),
+                tmp.path_str(),
+            ],
+            None,
+            Duration::from_secs(20),
+        )?;
         let size = std::fs::metadata(&tmp.0).map(|m| m.len()).unwrap_or(0);
-        if let Some(out) = out.filter(|out| !out.success() || size == 0) {
+        if !out.success() || size == 0 {
             if !unsafe { CGPreflightScreenCaptureAccess() } {
                 return Err(format!(
                     "{SCREEN_RECORDING_ERROR}{}",
@@ -451,7 +454,7 @@ impl Desktop for Mac {
             ));
         }
         // Off screen, `screencapture` can hand back a picture with nothing in it.
-        if !on_screen && !drawn && !super::spaces::has_content(tmp.path_str()) {
+        if !on_screen && !super::spaces::has_content(tmp.path_str()) {
             return Err("the system has no picture of the window while it isn't showing".into());
         }
         let (_, w0, h0) = util::load_png(&tmp.0)?;
@@ -759,6 +762,18 @@ impl Desktop for Mac {
 
     fn focus(&self, _w: &WindowInfo, identity: u64) -> Result<bool, String> {
         self.ax.focus(identity)
+    }
+
+    fn reveal(&self, _w: &WindowInfo, identity: u64) -> Result<bool, String> {
+        self.ax.reveal(identity)
+    }
+
+    fn listen(&self, w: &WindowInfo) -> bool {
+        self.ax.listen(w)
+    }
+
+    fn heard(&self) -> Option<Duration> {
+        self.ax.heard()
     }
 }
 

@@ -38,7 +38,10 @@ call would have asked for. `open_app` answers with the window's outline (a windo
 to 1.2 s to fill in: until two readings 100 ms apart agree). A `press`, `click`, `key` or `type_text`
 answers with what it changed in the outline since a reply last gave it whole: the lines that are new
 or read differently (`+`) and those that went (`-`), the whole outline when that's most of it, or
-"Nothing in the window's elements changed". `press` takes a menu bar item by its path
+that nothing changed. On the Mac the app is listened to (`AXObserver`), so that reply is written once
+the app has said something changed and then been quiet for 40 ms, not after a set time; an app that
+says nothing gets 0.9 s, and the reply then says to take the step neither as done nor as failed.
+`wait` listens the same way. `drag` and `scroll` answer with what changed too. `press` takes a menu bar item by its path
 (`menu: "View > Enter Full Screen"`), found and pressed in one call with no menu opened; a part that
 isn't there is answered with what is. `open_app` answers once the app's window has been up and behind
 the user's for 250 ms; the rest of the watch that puts an app back when it takes the front (3 s for
@@ -47,8 +50,9 @@ a launch) goes on after the reply, between calls, and what it sees then is said 
 first, as before. `.agents/skills/verify-trek/scripts/computer-bench` measures all of it.
 
 With `TREK_MCP_TIMING` naming a file, every tool call of every family adds a line of JSON to it: the
-family and tool, the milliseconds it took, whether it failed, and the size of the text and picture
-it answered with (never what was asked or answered).
+family and tool, the milliseconds it took, whether it failed, the size of the text and picture it
+answered with (never what was asked or answered), and for `computer` its `parts`: the milliseconds
+and times spent in reading elements, finding one again, acting, watching, waiting and picturing.
 
 All coordinates are pixels in the latest full-screen screenshot (in background mode, the screenshot of
 the window worked in). trek-mcp converts them to screen points with that screenshot's scale, so the
@@ -56,7 +60,11 @@ agent never has to think about Retina or downscaling. An element's frame is in t
 
 Elements follow the Browser tools' `browser_snapshot`: an element keeps its ref while it stays, and a
 ref is acted on only after the element is found again and proven the same (the same object, role and
-name, at its place in the tree, about where it was). The outline and its refs are `src/outline.rs`,
+name, at its place in the tree, about where it was). In a window, one that has moved is followed
+where there's no doubt which it is (`Refs::follow`: the only one of its role and name, or the same
+object among the same neighbours), and otherwise refused, saying why. The Mac reads a long list as
+the rows that show; `elements` with a `filter` also searches the ones that don't, and pressing a row
+selects it. The outline and its refs are `src/outline.rs`,
 shared with the Simulator and the iPhone (`sim_elements`, `phone_elements`: one format, one set of
 checks); reading a Mac window's tree is `src/desktop/ax.rs`, and a Windows window's is
 `src/desktop/uia.rs` (what UI Automation's properties read as, and which pattern an action takes:

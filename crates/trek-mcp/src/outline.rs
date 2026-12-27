@@ -33,6 +33,7 @@
 // Off macOS some helpers go unused (Windows reads elements through UI Automation, `desktop::uia`).
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
@@ -67,6 +68,17 @@ impl Frame {
     /// Whether `(x, y)` is in it.
     pub fn holds(self, (x, y): (f64, f64)) -> bool {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+
+    /// What it shares with `other`; of no size when that's nothing.
+    fn and(self, other: Frame) -> Frame {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        Frame {
+            x,
+            y,
+            w: ((self.x + self.w).min(other.x + other.w) - x).max(0.0),
+            h: ((self.y + self.h).min(other.y + other.h) - y).max(0.0),
+        }
     }
 
     fn overlaps(self, other: Frame) -> bool {
@@ -309,6 +321,24 @@ fn siblings<'a>(roots: &'a [Node], place: &[usize]) -> &'a [Node] {
     }
 }
 
+/// `see` each node, with what's around it (`around`).
+fn each<'a>(roots: &'a [Node], see: &mut dyn FnMut(&'a Node, u64)) {
+    let beside = around(roots);
+    for n in roots {
+        see(n, beside);
+        each(&n.children, see);
+    }
+}
+
+/// How many elements there are of each role and name.
+fn named(roots: &[Node]) -> HashMap<(&str, Cow<'_, str>), usize> {
+    let mut named = HashMap::new();
+    each(roots, &mut |n, _| {
+        *named.entry((n.role.as_str(), steady(&n.name))).or_insert(0) += 1;
+    });
+    named
+}
+
 fn any(roots: &[Node], test: &dyn Fn(&Node) -> bool) -> bool {
     roots.iter().any(|n| test(n) || any(&n.children, test))
 }
@@ -397,6 +427,12 @@ pub struct Seen {
     pub actions: Vec<Action>,
     /// Its neighbours' roles and names, where there's no `identity` to go by.
     around: Option<u64>,
+    /// The same, always, and whether it was the only one of its role and name: what says it's
+    /// the one meant when it's found somewhere else (`Refs::follow`).
+    beside: u64,
+    alone: bool,
+    /// The part of the window it can show in: the scroll areas it's inside, where there are any.
+    pub within: Option<Frame>,
     /// The outline that last listed it.
     round: u64,
 }
@@ -422,13 +458,41 @@ pub struct Refs {
 struct Line<'a> {
     depth: usize,
     node: &'a Node,
-    /// Its one child's words, shown after it instead of on a line of their own.
-    words: Option<&'a str>,
+    /// Its one child's words, shown after it instead of on a line of their own; listed flat, all
+    /// the words in a row that has no name.
+    words: Option<Cow<'a, str>>,
+    /// The part of the window it can show in (`Seen::within`), whatever else the view shows.
+    within: Option<Frame>,
     /// Lines of its children follow.
     parent: bool,
     around: u64,
     /// Its identifier, where the platform gave one (`Ids`); else empty.
     id: &'a str,
+}
+
+/// The part of the window that what's inside `n` can show in, given `n`'s own part: a scroll area
+/// shows no more than its frame has room for, and a menu isn't held in by what it opened from.
+fn inside(n: &Node, within: Option<Frame>) -> Option<Frame> {
+    match (n.role.as_str(), n.frame) {
+        ("scroll area", Some(f)) => Some(within.map_or(f, |w| w.and(f))),
+        ("menu", _) => None,
+        _ => within,
+    }
+}
+
+/// All the text in `n`, for a row with no name: its cells' words, in their order.
+fn words_in(n: &Node) -> String {
+    fn walk<'a>(nodes: &'a [Node], out: &mut Vec<&'a str>) {
+        for n in nodes {
+            if !n.name.trim().is_empty() {
+                out.push(n.name.trim());
+            }
+            walk(&n.children, out);
+        }
+    }
+    let mut out = vec![];
+    walk(&n.children, &mut out);
+    out.join(" | ")
 }
 
 /// The roles and names of `siblings`, as one number (a running clock in a name doesn't change
@@ -448,7 +512,7 @@ fn around(siblings: &[Node]) -> u64 {
 /// Only a number with a unit of time straight after it counts (`s`, `sec`, `m`, `min`, `h`, `hr`,
 /// `d`, with their plurals); "Item 2", "14" and "7:00" stay what they are, since another element
 /// may differ from this one by just that.
-pub fn steady(name: &str) -> std::borrow::Cow<'_, str> {
+pub fn steady(name: &str) -> Cow<'_, str> {
     const UNITS: [&str; 12] = [
         "secs", "sec", "mins", "min", "hrs", "hr", "days", "day", "s", "m", "h", "d",
     ];
@@ -482,9 +546,9 @@ pub fn steady(name: &str) -> std::borrow::Cow<'_, str> {
     match out {
         Some(mut out) => {
             out.push_str(&name[copied..]);
-            std::borrow::Cow::Owned(out)
+            Cow::Owned(out)
         }
-        None => std::borrow::Cow::Borrowed(name),
+        None => Cow::Borrowed(name),
     }
 }
 
@@ -492,6 +556,7 @@ fn collect<'a>(
     nodes: &'a [Node],
     depth: usize,
     parent: Option<&'a Node>,
+    within: Option<Frame>,
     ids: &'a Ids,
     lines: &mut Vec<Line<'a>>,
 ) {
@@ -500,7 +565,7 @@ fn collect<'a>(
         // An identifier is something said: what has one is listed, whatever else it lacks.
         let id = ids.of(n);
         if n.is_plain() && id.is_empty() {
-            collect(&n.children, depth, parent, ids, lines);
+            collect(&n.children, depth, parent, inside(n, within), ids, lines);
             continue;
         }
         // Its parent's own label said again inside it (in whole, or for a control whose label
@@ -523,7 +588,7 @@ fn collect<'a>(
                     && n.value.as_deref().is_none_or(str::is_empty)
                     && ids.of(only).is_empty() =>
             {
-                Some(only.name.as_str())
+                Some(Cow::Borrowed(only.name.as_str()))
             }
             _ => None,
         };
@@ -532,12 +597,20 @@ fn collect<'a>(
             depth,
             node: n,
             words,
+            within,
             parent: false,
             around,
             id,
         });
-        if words.is_none() {
-            collect(&n.children, depth + 1, Some(n), ids, lines);
+        if lines[at].words.is_none() {
+            collect(
+                &n.children,
+                depth + 1,
+                Some(n),
+                inside(n, within),
+                ids,
+                lines,
+            );
             lines[at].parent = lines.len() > at + 1;
         }
     }
@@ -547,28 +620,52 @@ fn collect_flat<'a>(
     nodes: &'a [Node],
     view: &View,
     needle: Option<&str>,
+    within: Option<Frame>,
     ids: &'a Ids,
     lines: &mut Vec<Line<'a>>,
 ) {
     let around = around(nodes);
     for n in nodes {
         let id = ids.of(n);
+        // A row with no name goes by its words, on one line: that's what has the ref.
+        let words = (n.role == "row" && n.acts && n.name.is_empty())
+            .then(|| words_in(n))
+            .filter(|w| !w.is_empty());
+        let row = words.is_some();
+        let said = needle.is_some_and(|needle| {
+            words
+                .as_ref()
+                .is_some_and(|w| w.to_lowercase().contains(needle))
+        });
         let wanted = (!view.interactive_only || n.acts || n.role == "heading")
             && match needle {
-                Some(needle) => n.matches(needle) || id.to_lowercase().contains(needle),
+                Some(needle) => said || n.matches(needle) || id.to_lowercase().contains(needle),
                 None => !(n.is_plain() && id.is_empty()),
             };
         if wanted {
             lines.push(Line {
                 depth: 0,
                 node: n,
-                words: None,
+                words: words.map(Cow::Owned),
+                within,
                 parent: false,
                 around,
                 id,
             });
         }
-        collect_flat(&n.children, view, needle, ids, lines);
+        let first = lines.len();
+        collect_flat(&n.children, view, needle, inside(n, within), ids, lines);
+        // Its words are on its own line: only what can be acted on in it is listed besides.
+        if row && wanted {
+            let mut i = first;
+            while i < lines.len() {
+                if lines[i].node.acts {
+                    i += 1;
+                } else {
+                    lines.remove(i);
+                }
+            }
+        }
     }
 }
 
@@ -608,10 +705,11 @@ impl Refs {
             .filter(|f| !f.is_empty());
         let mut lines = vec![];
         if needle.is_some() || view.interactive_only {
-            collect_flat(roots, view, needle.as_deref(), ids, &mut lines);
+            collect_flat(roots, view, needle.as_deref(), None, ids, &mut lines);
         } else {
-            collect(roots, 0, None, ids, &mut lines);
+            collect(roots, 0, None, None, ids, &mut lines);
         }
+        let named = named(roots);
         let shown = lines.len().min(view.max.max(1));
         let more = lines.len() - shown;
         let mut text = String::new();
@@ -630,7 +728,10 @@ impl Refs {
             if !n.name.is_empty() {
                 s.push_str(&format!(" {}", Value::from(clip(&n.name, NAME_MAX))));
             }
-            let id = n.acts.then(|| self.give(n, line.around));
+            let id = n.acts.then(|| {
+                let alone = named.get(&(n.role.as_str(), steady(&n.name))) == Some(&1);
+                self.give(n, line, alone)
+            });
             if let Some(id) = id {
                 s.push_str(&format!(" [ref=e{id}]"));
             }
@@ -678,7 +779,11 @@ impl Refs {
                 s.push_str(&format!(" [actions={}]", names.join(",")));
             }
             if let Some(f) = n.frame {
-                if view.shows.is_some_and(|shows| !f.overlaps(shows)) {
+                if [view.shows, line.within]
+                    .iter()
+                    .flatten()
+                    .any(|shows| !f.overlaps(*shows))
+                {
                     s.push_str(" [offscreen]");
                 }
                 let (x, y, w, h) = view.pixels(f);
@@ -689,7 +794,7 @@ impl Refs {
                 .value
                 .as_deref()
                 .filter(|v| !v.is_empty() && !n.secure && v.trim() != n.name.trim());
-            match (value, line.words) {
+            match (value, line.words.as_deref()) {
                 (Some(v), _) => s.push_str(&format!(": {}", clip(v, VALUE_MAX))),
                 (None, Some(words)) => s.push_str(&format!(": {}", clip(words, VALUE_MAX))),
                 (None, None) if line.parent => s.push(':'),
@@ -713,7 +818,8 @@ impl Refs {
     }
 
     /// The ref of `n`: the one it had, brought up to date, or a new one.
-    fn give(&mut self, n: &Node, around: u64) -> u32 {
+    fn give(&mut self, n: &Node, line: &Line, alone: bool) -> u32 {
+        let around = line.around;
         let key = || {
             (
                 n.role.clone(),
@@ -749,6 +855,9 @@ impl Refs {
                 secure: n.secure,
                 actions: n.actions.clone(),
                 around: n.identity.is_none().then_some(around),
+                beside: around,
+                alone,
+                within: line.within,
                 round: self.round,
             },
         );
@@ -821,6 +930,60 @@ impl Refs {
             (Some(_), None) => Err(format!("{what} no longer says where it is. {again}")),
             _ => Ok(seen),
         }
+    }
+
+    /// The element ref `r` names, looked for in the whole of `roots` (a fresh reading) when
+    /// `prove` didn't find it at its place: it moved, or what's before it came or went. It's
+    /// followed only where there's no doubt which it is: the same object with the same role and
+    /// name, that's either the only one of them (then and now) or has the same neighbours (a list
+    /// can use one row's button again for another row); or, where the app made its objects anew,
+    /// the only element of that role and name, then and now, with the same neighbours (the
+    /// "Delete" of another question isn't the one that was read). From then on the ref names it where
+    /// it is now. `None`: there's nothing of that role and name. `Err`: why it can't be told.
+    pub fn follow(&mut self, r: &str, roots: &[Node]) -> Result<Option<Node>, String> {
+        let seen = self.get(r)?.clone();
+        let mut like: Vec<(&Node, u64)> = vec![];
+        let name = steady(&seen.name).into_owned();
+        each(roots, &mut |n, beside| {
+            if n.role == seen.role && steady(&n.name) == name {
+                like.push((n, beside));
+            }
+        });
+        let only = like.len() == 1;
+        let same = like
+            .iter()
+            .find(|(n, _)| seen.identity.is_some() && n.identity == seen.identity);
+        let found = match same {
+            Some((n, beside)) if (seen.alone && only) || *beside == seen.beside => n,
+            None if seen.alone && only && !name.is_empty() && like[0].1 == seen.beside => like[0].0,
+            _ if like.is_empty() => return Ok(None),
+            _ => {
+                return Err(if only {
+                    format!(
+                        "What's around the {} there is now has changed, so it may be another one.",
+                        seen.describe()
+                    )
+                } else {
+                    format!(
+                        "There are {} like it now, so which one was meant can't be told.",
+                        like.len()
+                    )
+                });
+            }
+        };
+        let id = r
+            .trim_matches(|c: char| !c.is_ascii_digit())
+            .parse::<u32>()
+            .unwrap_or_default();
+        if let Some(kept) = self.kept.get_mut(&id) {
+            kept.place = found.place.clone();
+            kept.frame = found.frame;
+            kept.identity = found.identity;
+        }
+        if let Some(identity) = found.identity {
+            self.by_identity.insert(identity, id);
+        }
+        Ok(Some(found.clone()))
     }
 
     /// The element ref `r` names in `roots`, a fresh reading of the whole tree numbered by
@@ -969,6 +1132,47 @@ mod tests {
   - cell [ref=e5] [frame=0,130,80,20]: Open
 "
         );
+    }
+
+    #[test]
+    fn a_long_lists_rows_go_by_their_words_and_say_when_the_list_doesnt_show_them() {
+        // A window 400 high whose list shows 100 of it: the second row is in the window's frame
+        // but past the list's edge.
+        let row = |name: &str, y: f64| {
+            with(
+                control("row", "", 0.0, y, 200.0, 20.0),
+                vec![
+                    with(
+                        framed(node("cell", ""), 0.0, y, 100.0, 20.0),
+                        vec![framed(node("text", name), 0.0, y, 100.0, 20.0)],
+                    ),
+                    with(
+                        framed(node("cell", ""), 100.0, y, 100.0, 20.0),
+                        vec![framed(node("text", "Capital"), 100.0, y, 100.0, 20.0)],
+                    ),
+                ],
+            )
+        };
+        let mut roots = vec![with(
+            framed(node("scroll area", ""), 0.0, 0.0, 200.0, 100.0),
+            vec![with(
+                node("table", "Cities"),
+                vec![row("Oslo", 40.0), row("Reykjavik", 140.0)],
+            )],
+        )];
+        number(&mut roots);
+        let mut refs = Refs::new("elements");
+        let view = View {
+            filter: Some("reykjavik"),
+            ..View::default()
+        };
+        let out = refs.outline(&roots, &view);
+        assert_eq!(
+            out.text,
+            "- row [ref=e1] [offscreen] [frame=0,140,200,20]: Reykjavik | Capital\n"
+        );
+        let within = refs.get("e1").unwrap().within.unwrap();
+        assert!(!within.holds((100.0, 150.0)) && within.holds((100.0, 50.0)));
     }
 
     /// A sign-in window, as a platform would read it.
@@ -1249,7 +1453,7 @@ mod tests {
         ] {
             assert_eq!(steady(same), same, "{same}");
         }
-        assert!(matches!(steady("Settings"), std::borrow::Cow::Borrowed(_)));
+        assert!(matches!(steady("Settings"), Cow::Borrowed(_)));
 
         // A thread row whose label counts the seconds keeps its ref and can be acted on.
         let row = |elapsed: &str| {

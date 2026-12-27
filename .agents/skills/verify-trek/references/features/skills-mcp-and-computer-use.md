@@ -130,13 +130,18 @@ This `verify-trek` skill appears with its description, toggles persist, `$` resu
 
 ## Speed
 
-`scripts/computer-bench` times four tasks as real agent turns in the isolated app (Claude Code on
+`scripts/computer-bench` times tasks as real agent turns in the isolated app (Claude Code on
 your own login: it's `start --real-agents`, so run it only when asked to measure): open an app
 (Calculator), use a menu (Calculator's View > Scientific), type in a field (System Settings'
 search) and fill a form (Bench Form, a stand-in app it builds from `scripts/computer-bench-form/`).
+Eight more (`--tasks all`, or by name) are hard in ordinary ways, in Bench Form's other windows
+(`scenes.swift`): two buttons of one name, a list to scroll, a button that comes late and moves, a
+pop-up menu, an item two menus down, buttons with no accessibility label, a button that does nothing
+and one that's slow. A run counts as right, wrong, or false: said to be done when it isn't.
 Each result is checked by the script (the process list, the window's elements read by a second
 `trek-mcp`, the form's own state file), each task runs three times in a thread of its own, and the
-median is what's reported, with every tool call's own time beside it (`TREK_MCP_TIMING`).
+median is what's reported, with every tool call's own time beside it (`TREK_MCP_TIMING`) and the
+model's turns and tokens, from Claude Code's session file.
 
 ```sh
 export CARGO_TARGET_DIR=<this checkout's target>     # as for trek-dev
