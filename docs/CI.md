@@ -119,6 +119,7 @@ A missed cache makes a job three times as long, so:
 
 - Only `main` saves caches (pull requests read them), one job of each kind, and the jobs save before
   builds that resolve features of their own (doc tests, the CoreDevice example, the Linux packages).
+- The iPhone app's job keeps no cache: 0.5 GB would save 6 minutes of its build and push out a Rust one.
 - The workflow raises nothing itself: **raising the repository's cache limit** (Settings › Actions ›
   Caches, where the plan allows more than 10 GB) is what lets every kind stay warm; about 25 GB fits
   all of them with Live's.

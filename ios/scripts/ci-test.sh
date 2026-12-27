@@ -24,9 +24,6 @@ args=(
   # The app has no shaders of its own, and MLX (whose shaders these are) can't run a model in a
   # simulator: left out, so the build needs no Metal toolchain.
   'EXCLUDED_SOURCE_FILE_NAMES=*.metal'
-  # What a compile makes, kept by what went into it (<derived data>/CompilationCache.noindex): a
-  # fresh checkout's file times don't matter to it, so CI can carry it from one run to the next.
-  COMPILATION_CACHE_ENABLE_CACHING=YES
 )
 
 case $what in
@@ -41,8 +38,9 @@ case $what in
     # for each other, and on a slow or busy Mac the ones that wait for something (a page to show, a
     # server on this device to answer) ran out of time.
     # From the built bundle, not the project, whose packages it would work out again. And no diagnosis
-    # of the whole system after a failure: it takes minutes, and the names are enough.
-    xcodebuild test-without-building -xctestrun "$dd"/Build/Products/*.xctestrun \
+    # of the whole system after a failure: it takes minutes, and the names are enough. Nor the system's
+    # own log lines (OS_ACTIVITY_MODE): thousands, streamed out of the simulator as the tests run.
+    TEST_RUNNER_OS_ACTIVITY_MODE=disable xcodebuild test-without-building -xctestrun "$dd"/Build/Products/*.xctestrun \
       -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO \
       -collect-test-diagnostics never -resultBundlePath "$result" || status=$?
     xcrun xcresulttool get test-results summary --path "$result" > "$dd/ci-test.json" || {

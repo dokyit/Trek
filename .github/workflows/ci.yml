@@ -813,27 +813,14 @@ jobs:
           print(found[0] if found else sys.exit(f"no {os.environ["SIMULATOR"]} with {runtime} on this image"))')
           echo "UDID=$udid" >> "$GITHUB_ENV"
 
-      # The Swift packages' sources and what compiling made of them (MLX's C++ is most of a build).
-      # Named by the packages' versions and the Xcode: a new one is saved when those change.
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: cache
-        with:
-          path: |
-            target/ios/SourcePackages
-            target/ios/CompilationCache.noindex
-          key: ios-xcode${{ env.XCODE }}-${{ hashFiles('ios/Trek.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      # Nothing here is searched for, and indexing what the build writes takes a share of the runner.
+      - name: Spotlight off
+        run: sudo mdutil -a -i off
 
+      # No cache: it saved 6 minutes of the build for 0.5 GB of the repository's 10 GB, which the Rust
+      # jobs' caches already fill (docs/CI.md, "The cache budget").
       - name: Build the app and its tests
         run: ios/scripts/ci-test.sh build "$UDID" "$DERIVED_DATA"
-
-      # Before the tests: what a passing build made is worth keeping when one of them fails.
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: needs.plan.outputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
-        with:
-          path: |
-            target/ios/SourcePackages
-            target/ios/CompilationCache.noindex
-          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       # Not while the app builds: a simulator's first start takes all of the runner for minutes.
       - name: Start the simulator
