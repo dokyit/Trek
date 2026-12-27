@@ -9,6 +9,8 @@
 //! the same reading; what they do differently (PowerShell's backtick escape, say) reads as
 //! substitution or as unclosed, which fails closed too.
 
+use super::opaque::Opaque;
+
 /// How far nested commands are followed (`sh -c "sh -c '…'"`) before the line counts as opaque.
 const MAX_DEPTH: usize = 8;
 
@@ -20,8 +22,6 @@ const MAX_BRACKETS: usize = 64;
 /// a place, and a reading's commands are followed as the line's are: unbounded, a line built of
 /// many such places, or of a few in each of many nested `sh -c`, would take without end.
 const MAX_READINGS: usize = 64;
-
-const TOO_MANY_READINGS: &str = "bash and zsh read it in too many different ways to follow.";
 
 /// How many `$((…))` one line, its nested commands' lines included, may try as arithmetic and
 /// find aren't (see [`Parser::whole_arithmetic`]). Each is read again as commands, the arithmetic
@@ -199,7 +199,7 @@ pub struct Line {
     pub parts: Vec<Part>,
     /// Why some of it can't be read (an unclosed quote, a shell fed from a pipe). `None`: all of
     /// it could.
-    pub opaque: Option<&'static str>,
+    pub opaque: Option<Opaque>,
     /// `opaque` only because of a string that may not be a command at all (see
     /// [`Part::guessed`]).
     pub opaque_guessed: bool,
@@ -281,7 +281,7 @@ impl Seen {
 
 impl Line {
     /// Some of it can't be read, for `why`; `guessed`: only in a string that may not run.
-    fn not_read(&mut self, why: &'static str, guessed: bool) {
+    fn not_read(&mut self, why: Opaque, guessed: bool) {
         // A reason that surely counts goes before one that only might.
         if self.opaque.is_none() || (self.opaque_guessed && !guessed) {
             self.opaque = Some(why);
@@ -319,14 +319,10 @@ pub fn parse(line: &str) -> Line {
     start_line();
     let mut out = with_held_code(parse_at(line, 0));
     if out.parts.iter().any(sets_glob_subst) {
-        out.not_read(HELD_PATTERN, false);
+        out.not_read(Opaque::HeldPattern, false);
     }
     out
 }
-
-/// Why a line that may expand a variable's value as a pattern can't be read: a glob qualifier in
-/// it runs code (`q='*(e:…:)'; print $~q`).
-const HELD_PATTERN: &str = "It may expand a pattern held in a variable, and zsh runs code in one.";
 
 /// Whether `part` turns on zsh's `GLOB_SUBST`, which reads every variable's value as a pattern:
 /// `setopt globsubst`, `set -o GLOB_SUBST`, `zsh -o globsubst`, and `emulate sh` or `ksh`, which
@@ -531,10 +527,6 @@ const STORERS: &[&str] = &[
     "compadd",
 ];
 
-/// Why a line can't be read whose value may hold a quoted `$` that something evaluates.
-const HELD_VALUE: &str =
-    "It evaluates a value that holds a quoted `$` or backtick, whose code Trek can't tell.";
-
 /// The line, with the commands it would run from text it holds in quotes when something on it
 /// evaluates that text: arithmetic reads a variable's value as an expression, and a subscript in
 /// it runs its `$(…)` (`x='a[$(gh pr merge 1)]'; (( x ))`), and so do `${!x}`, `${x@P}`, zsh's
@@ -614,7 +606,7 @@ fn with_held_code(mut line: Line) -> Line {
             .iter()
             .any(|p| stores_held(p, &line.seen, decodes))
     {
-        line.not_read(HELD_VALUE, false);
+        line.not_read(Opaque::HeldValue, false);
     }
     line
 }
@@ -893,12 +885,12 @@ fn is_number(word: &Word) -> bool {
 /// Text that isn't whole code (an unclosed `$(`) is just text: only a reason Trek can't read it
 /// other than that counts.
 fn substituted(text: &str) -> Line {
-    const SYNTAX: &[&str] = &[
-        "A bracket never closes.",
-        "A quote never closes.",
-        "A backtick never closes.",
-        "A backslash has nothing after it.",
-        "A here-document never ends.",
+    const SYNTAX: &[Opaque] = &[
+        Opaque::OpenBracket,
+        Opaque::OpenQuote,
+        Opaque::OpenBacktick,
+        Opaque::LoneBackslash,
+        Opaque::OpenHeredoc,
     ];
     let chars: Vec<char> = text.chars().collect();
     let mut p = Parser::new(&chars, 1);
@@ -921,7 +913,7 @@ fn substituted(text: &str) -> Line {
                 if opened && p.seen.arithmetic_text.len() > kept {
                     read_as_text += 1;
                     if read_as_text > MAX_BRACKETS {
-                        p.fail("It nests commands too deeply to follow.");
+                        p.fail(Opaque::TooDeep);
                         break;
                     }
                     p.pos = at + 3;
@@ -944,7 +936,7 @@ fn substituted(text: &str) -> Line {
 fn parse_cmd_at(line: &str, depth: usize) -> Line {
     let mut out = Line::default();
     if depth > MAX_DEPTH {
-        out.opaque = Some("It nests commands too deeply to follow.");
+        out.opaque = Some(Opaque::TooDeep);
         return out;
     }
     for part in read_cmd(line) {
@@ -1138,7 +1130,7 @@ fn cmd_variable(chars: &[char]) -> Option<usize> {
 fn parse_at(line: &str, depth: usize) -> Line {
     let mut out = Line::default();
     if depth > MAX_DEPTH {
-        out.opaque = Some("It nests commands too deeply to follow.");
+        out.opaque = Some(Opaque::TooDeep);
         return out;
     }
     let (parts, opaque, seen) = read_all(line, depth, 0);
@@ -1155,7 +1147,7 @@ fn parse_at(line: &str, depth: usize) -> Line {
 /// A line's simple commands, as written (what they run inside them is `follow`'s), and what
 /// reading it noticed. `waiting`: the here-documents waiting outside it, as outside a
 /// backtick's text (see [`Parser::waiting_outside`]).
-fn read_all(line: &str, depth: usize, waiting: usize) -> (Vec<Part>, Option<&'static str>, Seen) {
+fn read_all(line: &str, depth: usize, waiting: usize) -> (Vec<Part>, Option<Opaque>, Seen) {
     let (mut parts, mut opaque, mut seen) = read_all_chars(line.chars().collect(), depth, waiting);
     // bash and zsh read a carriage return as a character of a word (`if\r[[ a || cmd ]]` and
     // `cat <<EOF x\r; cmd` run cmd), and PowerShell as a line's end: read the line both ways,
@@ -1174,12 +1166,12 @@ fn read_all_chars(
     chars: Vec<char>,
     depth: usize,
     waiting: usize,
-) -> (Vec<Part>, Option<&'static str>, Seen) {
+) -> (Vec<Part>, Option<Opaque>, Seen) {
     let mut p = Parser::new(&chars, depth);
     p.waiting_outside = waiting;
     p.list(None);
     if !p.pending.is_empty() {
-        p.fail("A here-document never ends.");
+        p.fail(Opaque::OpenHeredoc);
     }
     let bodies = std::mem::take(&mut p.bodies);
     let mut parts = std::mem::take(&mut p.parts);
@@ -1198,7 +1190,7 @@ struct Parser<'a> {
     /// Brackets open right now: a line built to run the stack out reads as opaque instead.
     nesting: usize,
     parts: Vec<Part>,
-    opaque: Option<&'static str>,
+    opaque: Option<Opaque>,
     /// Here-documents waiting for the end of their line.
     pending: Vec<Pending>,
     bodies: Vec<Option<Word>>,
@@ -1327,14 +1319,14 @@ impl<'a> Parser<'a> {
         self.chars.get(self.pos + ahead).copied()
     }
 
-    fn fail(&mut self, why: &'static str) {
+    fn fail(&mut self, why: Opaque) {
         self.opaque.get_or_insert(why);
     }
 
     /// Commands, up to `close` (`$(…)`, a subshell) or the end.
     fn list(&mut self, close: Option<char>) {
         if self.nesting >= MAX_BRACKETS {
-            self.fail("It nests commands too deeply to follow.");
+            self.fail(Opaque::TooDeep);
             self.pos = self.chars.len();
             return;
         }
@@ -1398,7 +1390,7 @@ impl<'a> Parser<'a> {
         self.arrays_here = arrays_here;
         let inside = |&(_, _, _, slot, _): &Pending| slot >= first;
         if self.pending.iter().any(inside) {
-            self.fail("A here-document in a substitution or arithmetic never ends in it.");
+            self.fail(Opaque::HeredocLeavesBrackets);
             self.pending.retain(|pending| !inside(pending));
         }
         if waits {
@@ -1416,7 +1408,7 @@ impl<'a> Parser<'a> {
             self.skip_blanks();
             let Some(c) = self.peek(0) else {
                 if close.is_some() {
-                    self.fail("A bracket never closes.");
+                    self.fail(Opaque::OpenBracket);
                 }
                 self.finish(&mut cur);
                 return;
@@ -1456,7 +1448,7 @@ impl<'a> Parser<'a> {
                     // `(( x ))` evaluates x's value as arithmetic.
                     self.seen.evals |= self.peek(1) == Some('(');
                     if self.qualifier_runs_code() {
-                        self.fail("It runs code in a zsh glob qualifier.");
+                        self.fail(Opaque::GlobQualifier);
                     }
                     // `f() …` defines a function; `a=(…)` writes an array, whose elements may be
                     // read as commands, but are values.
@@ -1816,7 +1808,7 @@ impl<'a> Parser<'a> {
             }
         }
         if values {
-            self.fail("A bracket never closes.");
+            self.fail(Opaque::OpenBracket);
         }
     }
 
@@ -1843,7 +1835,7 @@ impl<'a> Parser<'a> {
             }
             self.pos += 1;
         }
-        self.fail("A bracket never closes.");
+        self.fail(Opaque::OpenBracket);
     }
 
     /// The rest of a `[[ … ]]` test, its `[[` read where both shells read a test (nothing but
@@ -1876,7 +1868,7 @@ impl<'a> Parser<'a> {
                 // (after `(` or `|`), end the test at its `]]` and run what follows.
                 // Trek can't tell which.
                 '#' if self.starts_word() => {
-                    self.fail("It has a `#` in a test, which zsh reads as a pattern and bash as a comment.");
+                    self.fail(Opaque::HashInTest);
                     self.skip_comment();
                     continue;
                 }
@@ -2002,7 +1994,7 @@ impl<'a> Parser<'a> {
     /// that the line is opaque: it would have more readings than a line may.
     fn take_place(&mut self) -> bool {
         if self.places_left == 0 {
-            self.fail(TOO_MANY_READINGS);
+            self.fail(Opaque::TooManyReadings);
             return false;
         }
         self.places_left -= 1;
@@ -2020,7 +2012,7 @@ impl<'a> Parser<'a> {
         let chars: &'a [char] = self.chars;
         let Some(text) = chars.get(from..end) else {
             // zsh's text of a here-document in brackets runs on past their `)`.
-            self.fail("A here-document's text runs on past its brackets.");
+            self.fail(Opaque::HeredocPastBrackets);
             return;
         };
         if text.iter().all(|c| c.is_whitespace()) {
@@ -2035,7 +2027,7 @@ impl<'a> Parser<'a> {
         }
         let left = READINGS_LEFT.get();
         if left == 0 {
-            self.fail(TOO_MANY_READINGS);
+            self.fail(Opaque::TooManyReadings);
             return;
         }
         READINGS_LEFT.set(left - 1);
@@ -2054,7 +2046,7 @@ impl<'a> Parser<'a> {
         p.list(None);
         // Their text would come from past the end, after the brackets' `)`.
         if p.cut && !p.pending.is_empty() {
-            p.fail("A here-document's text runs on past its brackets.");
+            p.fail(Opaque::HeredocPastBrackets);
         }
         self.readings_done = std::mem::take(&mut p.readings_done);
         if let Some(why) = p.opaque {
@@ -2140,7 +2132,7 @@ impl<'a> Parser<'a> {
             && !(duplicate && target.text.chars().all(|c| c.is_ascii_digit()))
             && target.text != "/dev/null";
         if target.text.is_empty() {
-            self.fail("A redirect has nowhere to go.");
+            self.fail(Opaque::NoRedirectTarget);
         }
         cur.writes |= writes_file;
         if op == "<<<" {
@@ -2168,12 +2160,10 @@ impl<'a> Parser<'a> {
         // same: no here-document, and its lines run (`(( "1" <<EOF ))` + newline + `cmd`). Or
         // bash ends the arithmetic at a `))` in its text, and runs what follows.
         if self.arithmetic_as_commands_open > 0 {
-            self.fail(
-                "It opens a here-document in arithmetic, which bash and zsh may read as a shift.",
-            );
+            self.fail(Opaque::HeredocInArithmetic);
         }
         if self.waiting() >= MAX_PENDING {
-            self.fail("It opens too many here-documents at once to follow.");
+            self.fail(Opaque::TooManyHeredocs);
             return;
         }
         let slot = self.bodies.len();
@@ -2214,7 +2204,7 @@ impl<'a> Parser<'a> {
                 body.push('\n');
             }
             if !closed {
-                self.fail("A here-document never ends.");
+                self.fail(Opaque::OpenHeredoc);
             }
             if let Some(zsh) = zsh_delim.filter(|_| closed && zsh_end.is_none()) {
                 let (more, end) = self.zsh_runs_on(zsh, strip, !quoted);
@@ -2309,7 +2299,7 @@ impl<'a> Parser<'a> {
         loop {
             let left = SEARCH_LEFT.get();
             if left == 0 {
-                self.fail(TOO_MANY_READINGS);
+                self.fail(Opaque::TooManyReadings);
                 return (text, None);
             }
             let Some((line, next)) = self.heredoc_line(at, strip, joins, left) else {
@@ -2322,7 +2312,7 @@ impl<'a> Parser<'a> {
             };
             let Some(left) = left.checked_sub(next - at) else {
                 SEARCH_LEFT.set(0);
-                self.fail(TOO_MANY_READINGS);
+                self.fail(Opaque::TooManyReadings);
                 return (text, None);
             };
             SEARCH_LEFT.set(left);
@@ -2334,7 +2324,7 @@ impl<'a> Parser<'a> {
             at = next;
         }
         if self.cut {
-            self.fail("A here-document's text runs on past its brackets.");
+            self.fail(Opaque::HeredocPastBrackets);
         }
         (text, None)
     }
@@ -2345,7 +2335,7 @@ impl<'a> Parser<'a> {
     /// after this one.
     fn expand_body(&mut self, body: &str, waiting: usize) {
         if self.nesting >= MAX_BRACKETS {
-            self.fail("It nests commands too deeply to follow.");
+            self.fail(Opaque::TooDeep);
             return;
         }
         let chars: Vec<char> = body.chars().collect();
@@ -2427,7 +2417,7 @@ impl<'a> Parser<'a> {
                         self.pos += 2;
                     }
                     None => {
-                        self.fail("A backslash has nothing after it.");
+                        self.fail(Opaque::LoneBackslash);
                         self.pos += 1;
                     }
                 },
@@ -2444,7 +2434,7 @@ impl<'a> Parser<'a> {
                         text.push(c);
                     }
                     if !closed {
-                        self.fail("A quote never closes.");
+                        self.fail(Opaque::OpenQuote);
                     }
                 }
                 '"' => {
@@ -2468,7 +2458,7 @@ impl<'a> Parser<'a> {
                                         text.push('\\');
                                         text.push(next);
                                     }
-                                    None => self.fail("A quote never closes."),
+                                    None => self.fail(Opaque::OpenQuote),
                                 }
                                 self.pos = (self.pos + 2).min(self.chars.len());
                             }
@@ -2493,7 +2483,7 @@ impl<'a> Parser<'a> {
                         }
                     }
                     if !closed {
-                        self.fail("A quote never closes.");
+                        self.fail(Opaque::OpenQuote);
                     }
                 }
                 '$' => {
@@ -2628,7 +2618,7 @@ impl<'a> Parser<'a> {
                 text.push_str("${…}");
                 let inside = self.braced(quoted);
                 if braced_pattern(&inside) {
-                    self.fail(HELD_PATTERN);
+                    self.fail(Opaque::HeldPattern);
                 }
                 self.seen.evals |= braced_evaluates(&inside);
                 self.seen.decodes |= inside.starts_with('(') || inside.contains("@E");
@@ -2672,12 +2662,12 @@ impl<'a> Parser<'a> {
                     self.pos += 1;
                 }
                 if pattern {
-                    self.fail(HELD_PATTERN);
+                    self.fail(Opaque::HeldPattern);
                 }
                 if self.peek(0) == Some('{') {
                     text.push_str("{…}");
                     if braced_pattern(&self.braced(quoted)) {
-                        self.fail(HELD_PATTERN);
+                        self.fail(Opaque::HeldPattern);
                     }
                 } else {
                     while let Some(c) = self.peek(0).filter(|c| c.is_alphanumeric() || *c == '_') {
@@ -2725,7 +2715,7 @@ impl<'a> Parser<'a> {
                 self.pos += 2;
                 text.push_str("$[…]");
                 if self.nesting >= MAX_BRACKETS {
-                    self.fail("It nests commands too deeply to follow.");
+                    self.fail(Opaque::TooDeep);
                     self.pos = self.chars.len();
                 } else {
                     self.nesting += 1;
@@ -2757,9 +2747,7 @@ impl<'a> Parser<'a> {
                         return;
                     }
                 }
-                '\'' | '"' | '\\' => {
-                    self.fail("It holds a quote in a `$[…]`, which Trek can't tell the end of.")
-                }
+                '\'' | '"' | '\\' => self.fail(Opaque::QuoteInArithmetic),
                 '$' => {
                     let mut inner = String::new();
                     self.dollar(&mut inner, false);
@@ -2774,7 +2762,7 @@ impl<'a> Parser<'a> {
             }
             self.pos += 1;
         }
-        self.fail("A bracket never closes.");
+        self.fail(Opaque::OpenBracket);
     }
 
     /// `$((…))` at the cursor. It's arithmetic, read past, only if its brackets close with `))`
@@ -2838,7 +2826,7 @@ impl<'a> Parser<'a> {
         // Past these Trek can't tell: read as commands, what bash and zsh take as arithmetic
         // may hide one (`(( 1; [[ a ))` + newline + `cmd`).
         if self.arithmetic_open >= MAX_TRIED || ARITHMETIC_FAILS_LEFT.get() == 0 {
-            self.fail("It holds more arithmetic than Trek can follow.");
+            self.fail(Opaque::TooMuchArithmetic);
             return false;
         }
         let start = self.pos;
@@ -2916,7 +2904,7 @@ impl<'a> Parser<'a> {
         let mut sure = true;
         loop {
             let Some(c) = self.peek(0) else {
-                self.fail("A quote never closes.");
+                self.fail(Opaque::OpenQuote);
                 return None;
             };
             self.pos += 1;
@@ -2986,7 +2974,7 @@ impl<'a> Parser<'a> {
         // Each `${…}` in one is read again for what it holds: past Trek's nesting limit, a line
         // built of them would take seconds.
         if self.nesting >= MAX_BRACKETS {
-            self.fail("It nests commands too deeply to follow.");
+            self.fail(Opaque::TooDeep);
             self.pos = self.chars.len();
             return String::new();
         }
@@ -2998,7 +2986,6 @@ impl<'a> Parser<'a> {
 
     /// [`Parser::braced`], within Trek's nesting limit.
     fn braced_inside(&mut self, quoted: bool) -> String {
-        const UNSURE: &str = "bash and zsh would end one of its `${…}` in different places.";
         self.pos += 1;
         let start = self.pos;
         while let Some(c) = self.peek(0) {
@@ -3026,20 +3013,20 @@ impl<'a> Parser<'a> {
                     self.skip_double_quoted();
                     continue;
                 }
-                '\'' if quoted => self.fail(UNSURE),
+                '\'' if quoted => self.fail(Opaque::UnsureBrace),
                 '\'' => {
                     self.pos += 1;
                     while self.peek(0).is_some_and(|c| c != '\'') {
                         self.pos += 1;
                     }
                 }
-                '{' if !quoted => self.fail(UNSURE),
+                '{' if !quoted => self.fail(Opaque::UnsureBrace),
                 _ => {}
             }
             self.pos += 1;
         }
         self.pos = self.pos.min(self.chars.len());
-        self.fail("A bracket never closes.");
+        self.fail(Opaque::OpenBracket);
         self.chars[start.min(self.chars.len())..].iter().collect()
     }
 
@@ -3065,7 +3052,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.pos = self.pos.min(self.chars.len());
-        self.fail("A quote never closes.");
+        self.fail(Opaque::OpenQuote);
     }
 
     /// `` `…` `` at the cursor: its commands become parts.
@@ -3094,10 +3081,10 @@ impl<'a> Parser<'a> {
             }
         }
         if !closed {
-            self.fail("A backtick never closes.");
+            self.fail(Opaque::OpenBacktick);
         }
         if self.depth >= MAX_DEPTH {
-            self.fail("It nests commands too deeply to follow.");
+            self.fail(Opaque::TooDeep);
             return;
         }
         let (parts, opaque, seen) = read_all(&inner, self.depth + 1, self.waiting());
@@ -3534,7 +3521,7 @@ const NARROW: &[char] = &[' ', '\t', '\n', ';', '|', '&'];
 fn follow(mut part: Part, out: &mut Line, depth: usize) {
     // `git bisect run git bisect run …`, `xargs xargs …`: each runs the next.
     if depth > MAX_DEPTH {
-        out.not_read("It nests commands too deeply to follow.", part.guessed);
+        out.not_read(Opaque::TooDeep, part.guessed);
         return;
     }
     let Some(name) = part.program() else {
@@ -3596,7 +3583,7 @@ fn follow_program(
     let zsh_r = first.text == "r";
     let args = &part.words[at + 1..];
     let nested = |text: &str, out: &mut Line| out.absorb(parse_at(text, depth + 1), guessed);
-    let unreadable = |why: &'static str, out: &mut Line| out.not_read(why, guessed);
+    let unreadable = |why: Opaque, out: &mut Line| out.not_read(why, guessed);
     // `eval -- '…'`, `trap -- '…' EXIT`, `source -- f`: what follows `--`.
     let after_dashes = |args: &[Word]| -> usize {
         usize::from(
@@ -3608,7 +3595,7 @@ fn follow_program(
         "eval" => {
             let args = &args[after_dashes(args)..];
             if args.iter().any(|w| !w.known()) {
-                unreadable("It runs text only known when it runs.", out);
+                unreadable(Opaque::KnownAtRun, out);
             } else {
                 let text = join(args);
                 nested(&text, out);
@@ -3629,8 +3616,8 @@ fn follow_program(
                     out.absorb(parse_cmd_at(&text, depth + 1), guessed);
                     part.transparent = at == 0;
                 }
-                Some(_) => unreadable("It runs text only known when it runs.", out),
-                None if sure => unreadable("It runs text only known when it runs.", out),
+                Some(_) => unreadable(Opaque::KnownAtRun, out),
+                None if sure => unreadable(Opaque::KnownAtRun, out),
                 None => {}
             }
         }
@@ -3649,17 +3636,17 @@ fn follow_program(
                 f.len() > 1 && f.starts_with('-') && "-file".starts_with(&f)
             });
             if encoded {
-                unreadable("Its command is encoded.", out);
+                unreadable(Opaque::Encoded, out);
             } else if let Some(c) = code {
                 if args[c + 1..].iter().all(Word::known) {
                     let text = join(&args[c + 1..]);
                     nested(&text, out);
                     part.transparent = at == 0;
                 } else {
-                    unreadable("It runs text only known when it runs.", out);
+                    unreadable(Opaque::KnownAtRun, out);
                 }
             } else if !file && args.is_empty() && sure {
-                unreadable("It reads its commands from somewhere Trek can't see.", out);
+                unreadable(Opaque::UnseenSource, out);
             }
         }
         "find" => {
@@ -3747,7 +3734,7 @@ fn follow_program(
             let mut named = std::collections::BTreeSet::new();
             pres.retain(|w| named.insert(w.text.clone()));
             if pres.len() > 4 {
-                unreadable("It names more preprocessors than Trek follows.", out);
+                unreadable(Opaque::TooManyPreprocessors, out);
                 pres.clear();
             }
             for program in pres {
@@ -3781,7 +3768,7 @@ fn follow_program(
                 };
                 match pager {
                     Some(line) if line.known() => nested(&line.text, out),
-                    Some(_) => unreadable("It runs text only known when it runs.", out),
+                    Some(_) => unreadable(Opaque::KnownAtRun, out),
                     None => {}
                 }
             }
@@ -3796,10 +3783,7 @@ fn follow_program(
                         && w.text.contains('p'))
             }) =>
         {
-            unreadable(
-                "It makes a name run another program, which Trek can't follow.",
-                out,
-            );
+            unreadable(Opaque::RenamedProgram, out);
         }
         "alias" => {
             let values: Vec<String> = args
@@ -3810,7 +3794,7 @@ fn follow_program(
                 nested(&value, out);
             }
             if args.iter().any(|w| w.filled_in) {
-                unreadable("It runs text only known when it runs.", out);
+                unreadable(Opaque::KnownAtRun, out);
             }
         }
         "trap" => {
@@ -3824,7 +3808,7 @@ fn follow_program(
                     let text = code.text.clone();
                     nested(&text, out);
                 }
-                Some(_) => unreadable("It runs text only known when it runs.", out),
+                Some(_) => unreadable(Opaque::KnownAtRun, out),
                 None => {}
             }
         }
@@ -3844,15 +3828,9 @@ fn follow_program(
                 w.text.starts_with('-') && !w.text.starts_with("--") && w.text.contains('l')
             }) =>
         {
-            unreadable(
-                "It runs a command from the shell's history, which Trek can't see.",
-                out,
-            );
+            unreadable(Opaque::History, out);
         }
-        "r" if zsh_r && sure => unreadable(
-            "It runs a command from the shell's history, which Trek can't see.",
-            out,
-        ),
+        "r" if zsh_r && sure => unreadable(Opaque::History, out),
         "source" | "." => {
             let args = &args[after_dashes(args)..];
             if let Some(file) = args.first() {
@@ -4041,7 +4019,7 @@ fn git_runs(args: &[Word], out: &mut Line, depth: usize, guessed: bool) {
         if line.known() {
             out.absorb(parse_at(&line.text, depth + 1), guessed);
         } else {
-            out.not_read("It runs text only known when it runs.", guessed);
+            out.not_read(Opaque::KnownAtRun, guessed);
         }
     }
     // `bisect run cmd …` runs a program.
@@ -4137,7 +4115,7 @@ fn follow_shell(mut part: Part, out: &mut Line, depth: usize) {
         Some(code) if code.known() => {
             out.absorb(parse_at(&code.text, depth + 1), false);
         }
-        Some(_) => out.not_read("It runs text only known when it runs.", false),
+        Some(_) => out.not_read(Opaque::KnownAtRun, false),
         None => {}
     };
     if let Some(from) = code_from {
@@ -4146,10 +4124,7 @@ fn follow_shell(mut part: Part, out: &mut Line, depth: usize) {
             _ => words.len().saturating_sub(1),
         };
         if from > to || from >= words.len() {
-            out.not_read(
-                "It reads its commands from somewhere Trek can't see.",
-                false,
-            );
+            out.not_read(Opaque::UnseenSource, false);
         }
         for at in from..=to.min(words.len().saturating_sub(1)) {
             run(at, out);
@@ -4163,7 +4138,7 @@ fn follow_shell(mut part: Part, out: &mut Line, depth: usize) {
             Some(body) if body.kind == WordKind::Fixed => {
                 out.absorb(parse_at(&body.text, depth + 1), false)
             }
-            Some(_) => out.not_read("It runs text only known when it runs.", false),
+            Some(_) => out.not_read(Opaque::KnownAtRun, false),
             None => {}
         }
     } else if operand.is_none() || from_stdin {
@@ -4171,10 +4146,7 @@ fn follow_shell(mut part: Part, out: &mut Line, depth: usize) {
             Some(body) if body.kind == WordKind::Fixed => {
                 out.absorb(parse_at(&body.text, depth + 1), false)
             }
-            _ => out.not_read(
-                "It reads its commands from somewhere Trek can't see.",
-                false,
-            ),
+            _ => out.not_read(Opaque::UnseenSource, false),
         }
     } else if let Some(at) = operand {
         read_script(&words[at], part.stdin.as_ref(), out, depth, false);
@@ -4193,10 +4165,7 @@ fn is_process_substitution(word: &Word) -> bool {
 /// can't see.
 fn read_script(file: &Word, stdin: Option<&Word>, out: &mut Line, depth: usize, guessed: bool) {
     if is_process_substitution(file) {
-        out.not_read(
-            "It reads its commands from somewhere Trek can't see.",
-            guessed,
-        );
+        out.not_read(Opaque::UnseenSource, guessed);
         return;
     }
     let surely = file.kind == WordKind::Fixed && reads_stdin(&file.text);
@@ -4223,11 +4192,8 @@ fn read_script(file: &Word, stdin: Option<&Word>, out: &mut Line, depth: usize, 
         Some(body) if body.kind == WordKind::Fixed => {
             out.absorb(parse_at(&body.text, depth + 1), guessed);
         }
-        Some(_) => out.not_read("It runs text only known when it runs.", guessed),
-        None if surely => out.not_read(
-            "It reads its commands from somewhere Trek can't see.",
-            guessed,
-        ),
+        Some(_) => out.not_read(Opaque::KnownAtRun, guessed),
+        None if surely => out.not_read(Opaque::UnseenSource, guessed),
         None => {}
     }
 }
@@ -4265,7 +4231,7 @@ fn follow_interpreter(part: &mut Part, flags: &[&str], out: &mut Line, guessed: 
         if code.known() {
             part.code = Some(code.text.clone());
         } else {
-            out.not_read("It runs text only known when it runs.", guessed);
+            out.not_read(Opaque::KnownAtRun, guessed);
         }
     }
 }

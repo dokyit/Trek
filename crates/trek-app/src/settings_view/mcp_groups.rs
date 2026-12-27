@@ -21,6 +21,7 @@ use std::collections::HashSet;
 use trek_core::mcp_accounts::{Account, App as AccountApp, AppState, Family, Group, short_name};
 use trek_core::mcp_catalog::Entry;
 use trek_core::settings::McpServerConfig;
+use trek_i18n::{Said, said, t};
 
 /// An account's lines begin where the block's name does: past its mark.
 const INSET: f32 = 40.;
@@ -32,7 +33,7 @@ const LOGO: f32 = 18.;
 pub(crate) enum Fix {
     Nothing,
     /// Sign the account in (again).
-    SignIn(&'static str),
+    SignIn(String),
     /// Sign in one connection that keeps its own sign-in (Microsoft's).
     SignInTo(String),
     /// Ask for the apps its sign-in came back without.
@@ -45,59 +46,46 @@ pub(crate) enum Fix {
     Retry,
 }
 
-/// "Drive", "Drive and Docs", "Drive, Docs and Sheets".
-fn listed(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.to_string(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
-    }
+/// What's said of an account whose apps' boxes were left unticked on the sign-in's page: "Gmail
+/// and Slides were left unticked".
+fn unticked(names: &[&str]) -> Said {
+    let (last, some) = names.split_last().unwrap_or((&"", &[]));
+    said!(
+        "mcp-unticked",
+        count = names.len(),
+        some = some.join(", "),
+        last = *last
+    )
 }
-
-/// What's said of an app whose box was left unticked on the sign-in's page, at its row.
-pub(crate) const UNTICKED: &str = "Left unticked";
-
-/// And at its account: "Gmail and Slides were left unticked".
-fn unticked(names: &[&str]) -> String {
-    let were = if names.len() == 1 { "was" } else { "were" };
-    format!("{} {were} left unticked", listed(names))
-}
-
-/// What's said, here and there, of a sign-in whose page is open on a phone.
-pub(crate) const ON_PHONE: &str = "Signing in on your iPhone or iPad";
-
-/// What's said of a connection that was never signed in to, after "Not signed in yet".
-pub(crate) const NOT_YET: &str = "Agents get it once you sign in.";
 
 /// What has a sign-in start over as the other client: the user's own (`own`) or Trek's.
-pub(crate) fn other_client_label(own: bool) -> &'static str {
+pub(crate) fn other_client_label(own: bool) -> Said {
     match own {
-        true => "Use your own client instead",
-        false => "Sign in as Trek instead",
+        true => said!("mcp-use-own-client"),
+        false => said!("mcp-use-trek"),
     }
 }
 
 /// When that's what to do.
 fn other_client_words(family: Family, own: bool) -> String {
-    let blocked = format!("Blocked on {}'s page?", family.name());
     match own {
-        true => format!("{blocked} An organisation may let in only its own client."),
-        false => format!("{blocked} Your own client may let in only the account that made it."),
+        true => t!("mcp-blocked-trek", name = family.name()),
+        false => t!("mcp-blocked-own", name = family.name()),
     }
 }
 
 /// What's said of a sign-in under way, or that failed.
-pub(crate) fn sign_in_words(s: &McpSignIn) -> (Tone, String, Option<String>, Fix) {
+pub(crate) fn sign_in_words(s: &McpSignIn) -> (Tone, Said, Option<Said>, Fix) {
     match s {
         McpSignIn::Starting(_) => (
             Tone::Quiet,
-            "Opening your browser…".into(),
+            said!("mcp-opening"),
             None,
             Fix::Wait { page: None },
         ),
         McpSignIn::Waiting { url, .. } => (
             Tone::NeedsYou,
-            "Waiting for you in the browser".into(),
+            said!("mcp-waiting-you"),
             None,
             Fix::Wait {
                 page: Some(url.clone()),
@@ -105,14 +93,14 @@ pub(crate) fn sign_in_words(s: &McpSignIn) -> (Tone, String, Option<String>, Fix
         ),
         McpSignIn::OnPhone(_) => (
             Tone::NeedsYou,
-            ON_PHONE.into(),
+            said!("mcp-on-phone"),
             None,
             Fix::Wait { page: None },
         ),
         McpSignIn::Code { url, code, .. } => (
             Tone::NeedsYou,
-            format!("Enter the code {code}"),
-            Some("On the page that opened in your browser.".into()),
+            said!("mcp-code", code = code),
+            Some(said!("mcp-code-note")),
             Fix::Wait {
                 page: Some(url.clone()),
             },
@@ -128,7 +116,7 @@ pub(crate) fn account_status(
     servers: &[McpServerConfig],
     check: impl Fn(&str) -> Option<McpCheck>,
     sign_in: Option<&McpSignIn>,
-) -> Option<(Tone, String, Option<String>, Fix)> {
+) -> Option<(Tone, Said, Option<Said>, Fix)> {
     if let Some(s) = sign_in {
         return Some(sign_in_words(s));
     }
@@ -136,9 +124,9 @@ pub(crate) fn account_status(
     if one && !account.signed_in {
         return Some((
             Tone::NeedsYou,
-            "Not signed in yet".into(),
-            Some(NOT_YET.into()),
-            Fix::SignIn("Sign in"),
+            said!("mcp-not-signed-in"),
+            Some(said!("mcp-not-signed-in-note")),
+            Fix::SignIn(t!("settings-sign-in")),
         ));
     }
     let on = |a: &&AccountApp| a.state == AppState::On;
@@ -156,23 +144,23 @@ pub(crate) fn account_status(
         return Some(match (one, family.has_apps()) {
             (true, _) => (
                 Tone::NeedsYou,
-                "Your sign-in ended".into(),
+                said!("mcp-ended"),
                 None,
-                Fix::SignIn("Sign in again"),
+                Fix::SignIn(t!("settings-accounts-sign-in-again")),
             ),
             (false, true) => (
                 Tone::NeedsYou,
-                format!("{} needs you to sign in", short_name(entry)),
+                said!("mcp-app-needs-sign-in", app = short_name(entry)),
                 None,
                 Fix::SignInTo(name.clone()),
             ),
             (false, false) => (
                 Tone::NeedsYou,
                 match signed_in {
-                    true => "Your sign-in ended".into(),
-                    false => "Not signed in yet".into(),
+                    true => said!("mcp-ended"),
+                    false => said!("mcp-not-signed-in"),
                 },
-                (!signed_in).then(|| NOT_YET.into()),
+                (!signed_in).then(|| said!("mcp-not-signed-in-note")),
                 Fix::SignInTo(name.clone()),
             ),
         });
@@ -191,7 +179,7 @@ pub(crate) fn account_status(
         (checks.iter()).find(|(_, _, c)| matches!(c, McpCheck::Failed(_)))
     {
         let words = match family.has_apps() {
-            true => format!("{}: {why}", short_name(entry)),
+            true => Said::from(short_name(entry)).and(": ", why.clone()),
             false => why.clone(),
         };
         return Some((Tone::Bad, words, None, Fix::Nothing));
@@ -199,21 +187,20 @@ pub(crate) fn account_status(
     if one && account.address.is_empty() {
         return Some((
             Tone::Quiet,
-            "Sign in again to name it".into(),
+            said!("mcp-sign-in-to-name"),
             None,
-            Fix::SignIn("Sign in again"),
+            Fix::SignIn(t!("settings-accounts-sign-in-again")),
         ));
     }
     None
 }
 
 /// "11 tools", "9 of 11 tools".
-pub(crate) fn tools_words(m: &McpServerConfig, tools: &[String]) -> String {
+pub(crate) fn tools_words(m: &McpServerConfig, tools: &[String]) -> Said {
     let on = tools.iter().filter(|t| m.tool_on(t)).count();
     match (on == tools.len(), tools.len()) {
-        (true, 1) => "1 tool".into(),
-        (true, n) => format!("{n} tools"),
-        (false, n) => format!("{on} of {n} tools"),
+        (true, n) => said!("mcp-tools", count = n),
+        (false, n) => said!("mcp-tools-some", on = on, count = n),
     }
 }
 
@@ -238,7 +225,7 @@ impl SettingsView {
         let line = cx.theme().foreground.opacity(0.07);
         let counted = match (finding, shown.len()) {
             (true, _) | (false, 0 | 1) => None,
-            (false, n) => Some(format!("{n} accounts")),
+            (false, n) => Some(t!("mcp-accounts", count = n)),
         };
         #[cfg(any(test, feature = "test-support"))]
         {
@@ -270,8 +257,8 @@ impl SettingsView {
                     .small()
                     .outline()
                     .icon(IconName::Plus)
-                    .label("Add account")
-                    .accessibility_label(format!("Add a {} account", family.name()))
+                    .label(t!("mcp-add-account"))
+                    .accessibility_label(t!("mcp-add-account-of", name = family.name()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.add_family_account(family, window, cx)
                     })),
@@ -287,7 +274,7 @@ impl SettingsView {
                     .child(Self::status_line(
                         format!("mcp-finding-{id}"),
                         Tone::Quiet,
-                        "Finding out whose these are…",
+                        t!("mcp-finding"),
                         None,
                         cx,
                     ))
@@ -360,8 +347,8 @@ impl SettingsView {
                 Some(Self::status_line(
                     id("account-status"),
                     tone,
-                    words,
-                    detail,
+                    words.shown().into_owned(),
+                    detail.map(|d| d.shown().into_owned()),
                     cx,
                 )),
             ),
@@ -404,8 +391,12 @@ impl SettingsView {
                     Button::new(id("account-details"))
                         .small()
                         .ghost()
-                        .label(if open { "Hide" } else { "Details" })
-                        .accessibility_label(format!("{who}'s details"))
+                        .label(if open {
+                            t!("connections-hide")
+                        } else {
+                            t!("connections-details")
+                        })
+                        .accessibility_label(t!("mcp-details-of", name = &who))
                         .on_click(cx.listener({
                             let lead = lead.clone();
                             move |this, _, window, cx| {
@@ -417,7 +408,7 @@ impl SettingsView {
             .child(
                 Switch::new(id("account-on"))
                     .checked(account.on())
-                    .accessibility_label(format!("{who}, for agents"))
+                    .accessibility_label(t!("mcp-for-agents", name = &who))
                     .on_click(cx.listener({
                         let lead = lead.clone();
                         move |this, v: &bool, _, cx| {
@@ -494,7 +485,7 @@ impl SettingsView {
         let name = short_name(entry);
         let tip = match on {
             true => name.to_string(),
-            false => format!("Turn on {name}"),
+            false => t!("mcp-turn-on", name = name),
         };
         div()
             .id(SharedString::from(format!(
@@ -505,7 +496,7 @@ impl SettingsView {
             .test_support()
             .role(Role::Button)
             .aria_label(SharedString::from(match on {
-                true => format!("{name} is on"),
+                true => t!("mcp-is-on", name = name),
                 false => tip.clone(),
             }))
             .cursor_pointer()
@@ -563,7 +554,7 @@ impl SettingsView {
                         .small()
                         .outline()
                         .flex_none()
-                        .label(other_client_label(own))
+                        .label(other_client_label(own).shown().into_owned())
                         .disabled(apps.as_ref().is_some_and(Vec::is_empty))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.mcp_choosing = None;
@@ -587,15 +578,15 @@ impl SettingsView {
         id: &SharedString,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let button = |what: &str, label: &str| {
+        let button = |what: &str, label: String| {
             Button::new(SharedString::from(format!("{id}-{what}")))
                 .small()
-                .label(SharedString::from(label.to_string()))
+                .label(label)
         };
         let (key, lead) = (key.to_string(), lead.to_string());
-        let cancel = |what: &str, cx: &mut Context<Self>| {
+        let cancel = |cx: &mut Context<Self>| {
             let key = key.clone();
-            button("cancel", what)
+            button("cancel", t!("connections-cancel"))
                 .ghost()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.workspace
@@ -604,7 +595,7 @@ impl SettingsView {
         };
         let remove = never.then(|| {
             let lead = lead.clone();
-            button("remove", "Remove")
+            button("remove", t!("settings-remove"))
                 .ghost()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.close_connection(window, cx);
@@ -625,17 +616,19 @@ impl SettingsView {
                 .children(remove)
                 .into_any_element(),
             Fix::SignInTo(name) => row
-                .child(button("sign-in", "Sign in").outline().on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.workspace
-                            .update(cx, |ws, cx| ws.sign_in_mcp_server(&name, cx))
-                    },
-                )))
+                .child(
+                    button("sign-in", t!("settings-sign-in"))
+                        .outline()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.workspace
+                                .update(cx, |ws, cx| ws.sign_in_mcp_server(&name, cx))
+                        })),
+                )
                 .children(remove)
                 .into_any_element(),
             Fix::AskAgain(apps) => row
                 .child(
-                    button("ask-again", "Ask again")
+                    button("ask-again", t!("composer-ask-again"))
                         .outline()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
@@ -645,21 +638,25 @@ impl SettingsView {
                 .into_any_element(),
             Fix::Wait { page } => row
                 .children(page.map(|url| {
-                    button("again", "Open it again")
+                    button("again", t!("mcp-open-again"))
                         .outline()
                         .on_click(move |_, _, cx| open_sign_in_page(&url, cx))
                 }))
-                .child(cancel("Cancel", cx))
+                .child(cancel(cx))
                 .into_any_element(),
             Fix::Retry => row
-                .child(button("retry", "Try again").outline().on_click({
-                    let key = key.clone();
-                    cx.listener(move |this, _, _, cx| {
-                        this.workspace
-                            .update(cx, |ws, cx| ws.retry_account_sign_in(&key, None, cx))
-                    })
-                }))
-                .child(cancel("Cancel", cx))
+                .child(
+                    button("retry", t!("connections-try-again"))
+                        .outline()
+                        .on_click({
+                            let key = key.clone();
+                            cx.listener(move |this, _, _, cx| {
+                                this.workspace
+                                    .update(cx, |ws, cx| ws.retry_account_sign_in(&key, None, cx))
+                            })
+                        }),
+                )
+                .child(cancel(cx))
                 .into_any_element(),
         })
     }
@@ -679,7 +676,7 @@ impl SettingsView {
         let choosing = failed || (self.mcp_choosing.as_ref()).is_some_and(|(k, _)| k == key);
         let (tone, words, detail, fix) = sign_in_words(&sign_in);
         #[cfg(any(test, feature = "test-support"))]
-        super::shown::text("New account");
+        super::shown::text(&t!("mcp-new-account"));
         let id = SharedString::from(format!("mcp-new-{key}"));
         let at = key.to_string();
         let choose = (!choosing && matches!(sign_in, McpSignIn::Waiting { .. })).then(|| {
@@ -690,7 +687,7 @@ impl SettingsView {
             Button::new(SharedString::from(format!("{id}-choose")))
                 .small()
                 .ghost()
-                .label("Choose apps")
+                .label(t!("mcp-choose-apps"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.mcp_choosing = Some((at.clone(), all.clone()));
                     cx.notify();
@@ -710,7 +707,7 @@ impl SettingsView {
             .test_support()
             .w_full()
             .pt(px(8.))
-            .child(div().text_size(px(text::BODY)).child("New account"))
+            .child(div().text_size(px(text::BODY)).child(t!("mcp-new-account")))
             .child(
                 h_flex()
                     .w_full()
@@ -721,8 +718,8 @@ impl SettingsView {
                     .child(div().flex_1().min_w(px(230.)).child(Self::status_line(
                         SharedString::from(format!("{id}-status")),
                         tone,
-                        words,
-                        detail,
+                        words.shown().into_owned(),
+                        detail.map(|d| d.shown().into_owned()),
                         cx,
                     )))
                     .children(buttons),
@@ -786,8 +783,8 @@ impl SettingsView {
                             .small()
                             .outline()
                             .label(match failed {
-                                true => "Try again",
-                                false => "Sign in",
+                                true => t!("connections-try-again"),
+                                false => t!("settings-sign-in"),
                             })
                             .when(none, |b| {
                                 use gpui_kit::component::Disableable as _;
@@ -807,7 +804,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("{id}-cancel")))
                             .small()
                             .ghost()
-                            .label("Cancel")
+                            .label(t!("connections-cancel"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.mcp_choosing = None;
                                 this.workspace
@@ -853,13 +850,13 @@ impl SettingsView {
                             div()
                                 .text_size(px(text::BODY))
                                 .text_color(muted)
-                                .child(UNTICKED),
+                                .child(t!("mcp-unticked-app")),
                         )
                         .child(
                             Button::new(id("app-leave"))
                                 .small()
                                 .ghost()
-                                .label("Leave off")
+                                .label(t!("mcp-leave-off"))
                                 .on_click(cx.listener({
                                     let lead = lead.clone();
                                     move |this, _, _, cx| {
@@ -874,8 +871,8 @@ impl SettingsView {
                     Button::new(id("app-tools"))
                         .small()
                         .ghost()
-                        .label(tools_words(m, tools))
-                        .accessibility_label(format!("{name}'s tools"))
+                        .label(tools_words(m, tools).shown().into_owned())
+                        .accessibility_label(t!("mcp-tools-of", name = name))
                         .on_click(cx.listener({
                             let c = m.name.clone();
                             move |this, _, _, cx| {
@@ -891,7 +888,7 @@ impl SettingsView {
                         .pr(px(8.))
                         .text_size(px(text::BODY))
                         .text_color(muted)
-                        .child("Checking…")
+                        .child(t!("connections-checking"))
                         .into_any_element(),
                 ),
                 _ => None,
@@ -917,7 +914,7 @@ impl SettingsView {
                     .child(
                         Switch::new(id("app-on"))
                             .checked(on)
-                            .accessibility_label(format!("{name}, for agents"))
+                            .accessibility_label(t!("mcp-for-agents", name = name))
                             .on_click(cx.listener({
                                 let lead = lead.clone();
                                 move |this, v: &bool, _, cx| {
@@ -952,7 +949,7 @@ impl SettingsView {
                 Button::new(id("account-check"))
                     .small()
                     .outline()
-                    .label("Check it works")
+                    .label(t!("mcp-check"))
                     .loading(checking)
                     .on_click(cx.listener({
                         let lead = lead.clone();
@@ -966,7 +963,7 @@ impl SettingsView {
                 Button::new(id("account-again"))
                     .small()
                     .outline()
-                    .label("Sign in again")
+                    .label(t!("settings-accounts-sign-in-again"))
                     .on_click(cx.listener({
                         let lead = lead.clone();
                         move |this, _, _, cx| {
@@ -979,7 +976,7 @@ impl SettingsView {
                 Button::new(id("account-remove"))
                     .small()
                     .ghost()
-                    .label("Remove account")
+                    .label(t!("mcp-remove-account"))
                     .on_click(cx.listener({
                         let lead = lead.clone();
                         move |this, _, window, cx| {
@@ -1006,9 +1003,9 @@ impl SettingsView {
         let tools = &ws.settings.tools;
         let (own, saved) = own_client(family, ws);
         let muted = cx.theme().muted_foreground;
-        let words = |s: &'static str| {
+        let words = |s: String| {
             #[cfg(any(test, feature = "test-support"))]
-            super::shown::text(s);
+            super::shown::text(&s);
             div()
                 .text_size(px(text::BODY))
                 .line_height(relative(1.5))
@@ -1039,7 +1036,7 @@ impl SettingsView {
             Button::new("mcp-edit-client")
                 .small()
                 .ghost()
-                .label("Edit client")
+                .label(t!("mcp-edit-client"))
                 .on_click(move |_, window, cx| {
                     mcp_family::open(workspace.clone(), family, true, window, cx)
                 })
@@ -1067,14 +1064,14 @@ impl SettingsView {
                                 .gap_x(px(8.))
                                 .gap_y(px(4.))
                                 .child(words(match has_trek {
-                                    true => "New accounts sign in as",
-                                    false => "New accounts sign in as your own client",
+                                    true => t!("mcp-new-as"),
+                                    false => t!("mcp-new-as-own"),
                                 }))
                                 .children(choice),
                         )
                         .children(edit),
                 )
-                .when(own, |el| el.child(words(mcp_family::OWN_CLIENT_WORDS)))
+                .when(own, |el| el.child(words(t!("mcp-own-client-note"))))
                 .into_any_element(),
         )
     }

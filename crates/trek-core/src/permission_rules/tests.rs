@@ -2164,8 +2164,8 @@ fn treks_rule_holds_under_the_users_rules_and_says_whose_it_is() {
         "{}",
         stopped_note(rule, &Call::command("Bash", line))
     );
-    assert_eq!(rule.shown(), rule.describe());
-    assert!(!rule.shown().contains('<'), "{}", rule.shown());
+    assert_eq!(rule.named(), rule.describe());
+    assert!(!rule.named().contains('<'), "{}", rule.named());
 
     // It's in force in every process, before Settings says anything and after.
     assert!(current().iter().any(PermissionRule::is_built_in));

@@ -153,7 +153,7 @@ impl Person {
         let begin = mcp_remote::begin(target, &self.tool, self.arguments.clone());
         let mut answer = match begin.await {
             Ok(answer) => answer,
-            Err(failed) => return Came::Server(Err(failed.words)),
+            Err(failed) => return Came::Server(Err(failed.words.into())),
         };
         for round in 0.. {
             let asks = match answer {
@@ -189,11 +189,11 @@ impl Person {
                          ({}). It may have been done or not: look before you say which, and don't \
                          call {} again for it unless it's clear that it wasn't.",
                         self.from,
-                        words.trim_end_matches('.'),
+                        words.as_str().trim_end_matches('.'),
                         self.tool
                     ));
                 }
-                Err(failed) => return Came::Server(Err(failed.words)),
+                Err(failed) => return Came::Server(Err(failed.words.into())),
             };
         }
         Came::Trek(format!("{} kept asking. {PERHAPS}", self.from))

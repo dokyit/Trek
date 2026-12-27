@@ -10,9 +10,11 @@ use common::{Trek, open, run};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
+use trek_app::settings_view::shown;
 use trek_app::workspace::SettingsSection;
 use trek_app::workspace::custom_endpoints::EndpointStatus;
 use trek_core::{AgentId, RunState};
+use trek_i18n::{said, t};
 
 /// Held by a test for as long as it runs. One that failed doesn't fail the next.
 static TURN: Mutex<()> = Mutex::new(());
@@ -303,5 +305,63 @@ fn removing_an_endpoint_leaves_no_key_under_its_id() {
                 })
         })
         .await;
+    });
+}
+
+/// What the form's fields suggest, why it refused what's typed and what's wrong with an endpoint,
+/// with the form left open while the language changes.
+#[test]
+fn an_endpoint_and_its_form_follow_a_change_of_language() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    run(async |cx| {
+        let (port, _) = stand_in();
+        let trek = open(cx);
+        trek_i18n::test::preview(true);
+        trek_i18n::apply(Some("en"));
+        let id = trek
+            .update(cx, |ws, cx| {
+                ws.add_custom_endpoint("Stand-in", &format!("127.0.0.1:{port}"), "", "", cx)
+            })
+            .unwrap();
+        status_is(&trek, cx, &id, EndpointStatus::Works(2)).await;
+        let failed = said!("endpoint-key-refused", place = "127.0.0.1");
+        trek.update(cx, |ws, _| {
+            let failed = EndpointStatus::Failed(failed.clone());
+            ws.custom_status.insert(id.clone(), failed);
+        });
+        cx.simulate_window_resize(
+            trek.window,
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(2400.)),
+        );
+        trek.update(cx, |ws, cx| {
+            ws.open_settings(SettingsSection::CustomEndpoints, cx)
+        });
+        trek.render(cx);
+        trek.click(cx, "endpoint-add");
+        trek.render(cx);
+        trek.click(cx, "endpoint-save");
+        let mut english = vec![];
+        for code in ["en", "it"] {
+            trek_i18n::apply(Some(code));
+            shown::take();
+            trek.update(cx, |_, cx| cx.notify());
+            trek.render(cx);
+            let said = shown::take();
+            let wanted = vec![
+                t!("endpoint-address-example"),
+                said!("endpoint-address-missing").shown().into_owned(),
+                failed.shown().into_owned(),
+            ];
+            for words in &wanted {
+                assert!(said.contains(words), "{code}: no {words:?} in {said:?}");
+                assert!(!english.contains(words), "{code}: {words:?} is English");
+            }
+            english = wanted;
+        }
+        trek_i18n::set(trek_i18n::english());
+        trek_i18n::test::preview(false);
+        trek.update(cx, |ws, cx| ws.remove_custom_endpoint(&id, cx).detach());
+        trek.wait(cx, "it to go", |ws| ws.custom_endpoints().is_empty())
+            .await;
     });
 }

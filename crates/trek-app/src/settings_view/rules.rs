@@ -17,6 +17,7 @@ use trek_core::HandHolding;
 use trek_core::permission_rules::{
     self as rules, Call, Outcome, PermissionRule, RuleAction, RuleKind,
 };
+use trek_i18n::{Said, said, t};
 
 /// The page's fields, and what's picked next to them.
 pub(super) struct RulesForm {
@@ -24,7 +25,7 @@ pub(super) struct RulesForm {
     kind: RuleKind,
     action: RuleAction,
     /// Why Add didn't take what's typed.
-    problem: Option<&'static str>,
+    problem: Option<String>,
     test: Entity<InputState>,
     test_kind: RuleKind,
     _subscriptions: Vec<Subscription>,
@@ -32,12 +33,8 @@ pub(super) struct RulesForm {
 
 impl RulesForm {
     pub(super) fn new(window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
-        let pattern =
-            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder(RuleKind::Command)));
-        let test = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("A command to try, like rm -rf build; echo done")
-        });
+        let pattern = cx.new(|cx| InputState::new(window, cx));
+        let test = cx.new(|cx| InputState::new(window, cx));
         let on_pattern = cx.subscribe_in(
             &pattern,
             window,
@@ -69,23 +66,74 @@ impl RulesForm {
             _subscriptions: vec![on_pattern, on_test],
         }
     }
-}
 
-fn placeholder(kind: RuleKind) -> &'static str {
-    match kind {
-        RuleKind::Command => "A command, like rm or git push",
-        RuleKind::Edit => "A file or folder, like ~/.ssh/** or *.lock",
-        RuleKind::Fetch => "An address, like example.com",
-        RuleKind::Tool => "A tool's name, like WebSearch or mcp__github__*",
+    /// The fields' hints, for the kinds picked and in the language shown.
+    pub(super) fn keep_hints(&self, window: &mut Window, cx: &mut App) {
+        ui::keep_placeholder(&self.pattern, placeholder(self.kind), window, cx);
+        ui::keep_placeholder(&self.test, test_placeholder(self.test_kind), window, cx);
     }
 }
 
-fn test_placeholder(kind: RuleKind) -> &'static str {
+fn placeholder(kind: RuleKind) -> String {
     match kind {
-        RuleKind::Command => "A command to try, like rm -rf build; echo done",
-        RuleKind::Edit => "A path to try, like src/main.rs",
-        RuleKind::Fetch => "An address to try, like https://example.com/x",
-        RuleKind::Tool => "A tool's name to try, like mcp__github__create_issue",
+        RuleKind::Command => t!("rules-command-hint"),
+        RuleKind::Edit => t!("rules-edit-hint"),
+        RuleKind::Fetch => t!("rules-fetch-hint"),
+        RuleKind::Tool => t!("rules-tool-hint"),
+    }
+}
+
+fn test_placeholder(kind: RuleKind) -> String {
+    match kind {
+        RuleKind::Command => t!("rules-command-try"),
+        RuleKind::Edit => t!("rules-edit-try"),
+        RuleKind::Fetch => t!("rules-fetch-try"),
+        RuleKind::Tool => t!("rules-tool-try"),
+    }
+}
+
+/// Why `rules::problem` doesn't take `pattern`, in the user's language.
+fn problem_words(pattern: &str) -> String {
+    if pattern.is_empty() {
+        t!("rules-problem-empty")
+    } else if pattern.starts_with('-') {
+        t!("rules-problem-option")
+    } else {
+        t!("rules-problem-several")
+    }
+}
+
+fn action_name(action: RuleAction) -> String {
+    match action {
+        RuleAction::Allow => t!("rules-allow"),
+        RuleAction::Ask => t!("rules-ask"),
+        RuleAction::Deny => t!("rules-deny"),
+    }
+}
+
+fn kind_name(kind: RuleKind) -> String {
+    match kind {
+        RuleKind::Command => t!("rules-kind-command"),
+        RuleKind::Edit => t!("rules-kind-edit"),
+        RuleKind::Fetch => t!("rules-kind-fetch"),
+        RuleKind::Tool => t!("rules-kind-tool"),
+    }
+}
+
+fn outcome_name(outcome: Outcome) -> String {
+    match outcome {
+        Outcome::Refused => t!("rules-refused"),
+        Outcome::Asks => t!("rules-asks"),
+        Outcome::Runs => t!("rules-runs"),
+    }
+}
+
+fn level_name(level: HandHolding) -> String {
+    match level {
+        HandHolding::Supervised => t!("palette-supervised"),
+        HandHolding::AutoAcceptEdits => t!("palette-edits"),
+        HandHolding::Auto => t!("palette-auto"),
+        HandHolding::FullAccess => t!("palette-full"),
     }
 }
 
@@ -115,15 +163,15 @@ pub(crate) fn test_call(kind: RuleKind, text: &str) -> Call {
     }
 }
 
-/// Which rule decides what the tester holds, in words. `None` when nothing decides it.
-pub(crate) fn decided_by(rule: &PermissionRule, verdict: &rules::Verdict, whole: &str) -> String {
-    let named = rule.shown();
-    if let Some(why) = verdict.unreadable {
-        return format!("{named} decides. {why} That counts as matching.");
+/// Which rule decides what the tester holds, in words: here and on a phone that tries one.
+pub(crate) fn decided_by(rule: &PermissionRule, verdict: &rules::Verdict, whole: &str) -> Said {
+    let named = rule.named();
+    if let Some(why) = &verdict.unreadable {
+        return said!("rules-decides-unreadable", rule = named, why = why);
     }
     match verdict.part.as_deref().filter(|p| *p != whole) {
-        Some(part) => format!("{named} decides, because this line runs “{part}”."),
-        None => format!("{named} decides."),
+        Some(part) => said!("rules-decides-part", rule = named, part = part),
+        None => said!("rules-decides", rule = named),
     }
 }
 
@@ -131,8 +179,8 @@ impl SettingsView {
     fn add_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (kind, action) = (self.rules.kind, self.rules.action);
         let pattern = self.rules.pattern.read(cx).value().trim().to_string();
-        if let Some(problem) = rules::problem(kind, &pattern) {
-            self.rules.problem = Some(problem);
+        if rules::problem(kind, &pattern).is_some() {
+            self.rules.problem = Some(problem_words(&pattern));
             cx.notify();
             return;
         }
@@ -177,7 +225,7 @@ impl SettingsView {
                             .text_size(px(text::BODY))
                             .font_medium()
                             .text_color(action_tint(rule.action, cx))
-                            .child(rule.action.label()),
+                            .child(action_name(rule.action)),
                     )
                     .child(
                         div()
@@ -185,7 +233,7 @@ impl SettingsView {
                             .flex_none()
                             .text_size(px(text::BODY))
                             .text_color(theme.muted_foreground)
-                            .child(rule.kind.label()),
+                            .child(kind_name(rule.kind)),
                     )
                     .child(
                         div()
@@ -200,7 +248,7 @@ impl SettingsView {
                         ui::icon_button(
                             SharedString::from(format!("rule-del-{i}")),
                             IconName::Delete,
-                            "Remove",
+                            t!("settings-remove"),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
@@ -212,12 +260,9 @@ impl SettingsView {
             .collect();
 
         let me = cx.entity().downgrade();
-        let pick_kind = move |kind: RuleKind, window: &mut Window, cx: &mut App| {
+        let pick_kind = move |kind: RuleKind, _: &mut Window, cx: &mut App| {
             let _ = me.update(cx, |this, cx| {
                 this.rules.kind = kind;
-                this.rules
-                    .pattern
-                    .update(cx, |s, cx| s.set_placeholder(placeholder(kind), window, cx));
                 cx.notify();
             });
         };
@@ -237,14 +282,17 @@ impl SettingsView {
                     .flex_wrap()
                     .child(ui::segmented(
                         "rule-action",
-                        RuleAction::ALL.iter().map(|a| (*a, a.label())).collect(),
+                        RuleAction::ALL
+                            .iter()
+                            .map(|a| (*a, action_name(*a)))
+                            .collect(),
                         self.rules.action,
                         pick_action,
                         cx,
                     ))
                     .child(ui::segmented(
                         "rule-kind",
-                        RuleKind::ALL.iter().map(|k| (*k, k.label())).collect(),
+                        RuleKind::ALL.iter().map(|k| (*k, kind_name(*k))).collect(),
                         self.rules.kind,
                         pick_kind,
                         cx,
@@ -265,11 +313,11 @@ impl SettingsView {
                         Button::new("rule-add")
                             .small()
                             .outline()
-                            .label("Add rule")
+                            .label(t!("rules-add"))
                             .on_click(cx.listener(|this, _, window, cx| this.add_rule(window, cx))),
                     ),
             )
-            .when_some(self.rules.problem, |el, problem| {
+            .when_some(self.rules.problem.clone(), |el, problem| {
                 el.child(
                     div()
                         .text_size(px(text::BODY))
@@ -304,14 +352,14 @@ impl SettingsView {
                         div()
                             .text_size(px(text::LABEL))
                             .text_color(theme.muted_foreground)
-                            .child(level.label()),
+                            .child(level_name(level)),
                     )
                     .child(
                         div()
                             .text_size(px(text::BODY))
                             .font_medium()
                             .text_color(outcome_tint(outcome, cx))
-                            .child(outcome.label()),
+                            .child(outcome_name(outcome)),
                     )
                     .into_any_element()
             })
@@ -322,7 +370,7 @@ impl SettingsView {
                 .parts
                 .iter()
                 .filter(|p| !p.transparent)
-                .map(|p| format!("“{}”", p.display()))
+                .map(|p| t!("rules-quoted", part = p.display()))
                 .collect();
             said.dedup();
             (said, line.opaque)
@@ -332,12 +380,12 @@ impl SettingsView {
                 .py(px(12.))
                 .text_size(px(text::BODY))
                 .text_color(theme.muted_foreground)
-                .child("Type something above to see which rule decides it, and what happens at each level.")
+                .child(t!("rules-test-empty"))
                 .into_any_element()
         } else {
             let decided = match &verdict {
-                Some(v) => decided_by(&held_to[v.rule], v, &tried),
-                None => "No rule decides this, so the level does.".to_string(),
+                Some(v) => decided_by(&held_to[v.rule], v, &tried).shown().into_owned(),
+                None => t!("rules-test-no-rule"),
             };
             #[cfg(any(test, feature = "test-support"))]
             super::shown::text(&decided);
@@ -351,19 +399,20 @@ impl SettingsView {
                             div()
                                 .text_size(px(text::BODY))
                                 .text_color(theme.muted_foreground)
-                                .child(format!("Read as {}.", said.join(", "))),
+                                .child(t!("rules-read-as", parts = said.join(", "))),
                         )
                     })
-                    .when_some(opaque.filter(|_| verdict.is_none()), |el, why| {
-                        el.child(
-                            div()
-                                .text_size(px(text::BODY))
-                                .text_color(theme.muted_foreground)
-                                .child(format!(
-                                    "{why} A deny rule would catch it, and no allow rule can cover it."
-                                )),
-                        )
-                    })
+                    .when_some(
+                        opaque.filter(|_| verdict.is_none()),
+                        |el, why| {
+                            el.child(
+                                div()
+                                    .text_size(px(text::BODY))
+                                    .text_color(theme.muted_foreground)
+                                    .child(t!("rules-opaque", why = why.said().shown())),
+                            )
+                        },
+                    )
                 })
                 .child(h_flex().gap(px(12.)).children(level_cells))
                 .child(
@@ -371,20 +420,17 @@ impl SettingsView {
                         .text_size(px(text::BODY))
                         .text_color(theme.muted_foreground)
                         .child(if verdict.is_none() {
-                            "With no rule, this is what Direct does. Other agents apply their own checks at each level."
+                            t!("rules-test-direct")
                         } else {
-                            "This is what happens where Trek sees the request first. Codex inside its sandbox doesn't ask: see below."
+                            t!("rules-test-first")
                         }),
                 )
                 .into_any_element()
         };
         let me = cx.entity().downgrade();
-        let pick_test_kind = move |kind: RuleKind, window: &mut Window, cx: &mut App| {
+        let pick_test_kind = move |kind: RuleKind, _: &mut Window, cx: &mut App| {
             let _ = me.update(cx, |this, cx| {
                 this.rules.test_kind = kind;
-                this.rules.test.update(cx, |s, cx| {
-                    s.set_placeholder(test_placeholder(kind), window, cx)
-                });
                 cx.notify();
             });
         };
@@ -392,7 +438,7 @@ impl SettingsView {
             .gap(px(8.))
             .child(h_flex().child(ui::segmented(
                 "rule-test-kind",
-                RuleKind::ALL.iter().map(|k| (*k, k.label())).collect(),
+                RuleKind::ALL.iter().map(|k| (*k, kind_name(*k))).collect(),
                 self.rules.test_kind,
                 pick_test_kind,
                 cx,
@@ -407,7 +453,7 @@ impl SettingsView {
 
         // Where rules reach. Each line was checked against the real agent; see `claude.rs` and
         // `codex.rs` on how.
-        let reach = |agent: &'static str, what: &'static str| {
+        let reach = |agent: String, what: String| {
             h_flex()
                 .py(px(8.))
                 .gap(px(12.))
@@ -431,18 +477,15 @@ impl SettingsView {
                 .into_any_element()
         };
         let mut out = vec![
-            Self::heading("Rules", cx),
-            Self::note(
-                "Rules sit on top of a thread's level. Deny wins, then Ask, then Allow, wherever they are in the list. If no rule matches, the level decides. Full access still obeys a deny rule: that's what a deny rule is for.",
-                cx,
-            ),
+            Self::heading(&t!("rules-title"), cx),
+            Self::note(&t!("rules-note"), cx),
         ];
         if rows.is_empty() {
             out.push(
                 div()
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
-                    .child("No rules yet.")
+                    .child(t!("rules-none"))
                     .into_any_element(),
             );
         } else {
@@ -456,30 +499,18 @@ impl SettingsView {
                 .text_size(px(text::BODY))
                 .line_height(relative(1.5))
                 .text_color(theme.muted_foreground)
-                .child("A command rule reads a line the way a shell would, so “rm” also catches “echo y; rm x”, “FOO=1 rm x”, “/bin/rm x” and “sh -c 'rm x'”. A line Trek can't read counts as matching a deny. An allow has to cover every command on the line, exactly as written.")
+                .child(t!("rules-reading"))
                 .into_any_element(),
         );
-        out.push(Self::heading("Test a rule", cx));
+        out.push(Self::heading(&t!("rules-test"), cx));
         out.push(tester);
-        out.push(Self::heading("Where rules reach", cx));
+        out.push(Self::heading(&t!("rules-reach"), cx));
         out.push(ui::group(
             vec![
-                reach(
-                    "Direct",
-                    "Every command, edit, fetch and MCP tool call, at every level. Reading files and searching don't ask, so rules don't reach them.",
-                ),
-                reach(
-                    "Claude Code",
-                    "Every tool call, at every level including Full access, through a hook Trek adds to its sessions.",
-                ),
-                reach(
-                    "Codex",
-                    "At Full access, every command and file change, once you have a deny or ask rule. At the other levels, only what asks to leave its sandbox reaches Trek first. Inside the sandbox Codex runs it without asking: Trek hears afterward, says so, and for a deny stops the turn, but it can't undo it. Tool rules don't reach its MCP tools.",
-                ),
-                reach(
-                    "ACP agents",
-                    "Only what the agent asks about. Trek answers for it at each level and rules come first, but an agent set up to run without asking never comes to Trek.",
-                ),
+                reach("Direct".into(), t!("rules-reach-direct")),
+                reach("Claude Code".into(), t!("rules-reach-claude")),
+                reach("Codex".into(), t!("rules-reach-codex")),
+                reach(t!("rules-reach-acp-agents"), t!("rules-reach-acp")),
             ],
             cx,
         ));
@@ -490,7 +521,7 @@ impl SettingsView {
                 .text_size(px(text::BODY))
                 .line_height(relative(1.5))
                 .text_color(theme.muted_foreground)
-                .child("Rules read what an agent is about to do, not what a program does once it runs. “python x.py” or “make clean” can still delete files, another program can do what a denied one does, and a file rule doesn't see a command that writes a file. A thread on another computer follows that computer's rules.")
+                .child(t!("rules-limits"))
                 .into_any_element(),
         );
         out

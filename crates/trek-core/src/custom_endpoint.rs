@@ -17,6 +17,7 @@ use crate::catalog::{DirectProvider, Wire};
 use crate::settings::CustomEndpoint;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Mutex, RwLock};
+use trek_i18n::{Said, said};
 
 /// What every custom endpoint's provider id starts with.
 pub const PREFIX: &str = "custom-";
@@ -38,7 +39,7 @@ pub fn new_id() -> String {
 }
 
 /// Why an address can't be used, as a sentence for the person who typed it.
-pub type BadAddress = String;
+pub type BadAddress = Said;
 
 /// What the user typed as a base URL, made into the address requests go to: `192.168.1.20:11434`
 /// becomes `http://192.168.1.20:11434/v1`, `llm.example.com` becomes `https://llm.example.com/v1`,
@@ -47,10 +48,10 @@ pub type BadAddress = String;
 pub fn normalize(raw: &str) -> Result<String, BadAddress> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Err("Type the server's address.".into());
+        return Err(said!("endpoint-address-missing"));
     }
     if raw.contains(char::is_whitespace) {
-        return Err("An address has no spaces in it.".into());
+        return Err(said!("endpoint-address-spaces"));
     }
     let bare = !raw.contains("://");
     let mut url = reqwest::Url::parse(&if bare {
@@ -58,29 +59,21 @@ pub fn normalize(raw: &str) -> Result<String, BadAddress> {
     } else {
         raw.to_string()
     })
-    .map_err(|_| {
-        "That isn't an address Trek can read. It looks like http://192.168.1.20:11434 or https://llm.example.com/v1.".to_string()
-    })?;
+    .map_err(|_| said!("endpoint-address-unread-example"))?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(
-            "The address starts with https://, or http:// for a server on your own network.".into(),
-        );
+        return Err(said!("endpoint-address-scheme"));
     }
     let Some(host) = url.host_str().map(str::to_string) else {
-        return Err("That isn't an address Trek can read.".into());
+        return Err(said!("endpoint-address-unread"));
     };
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(
-            "Leave the name and password out of the address. A key goes in its own field.".into(),
-        );
+        return Err(said!("endpoint-address-password"));
     }
     if !is_private_host(&host) {
         if bare {
             let _ = url.set_scheme("https");
         } else if url.scheme() == "http" {
-            return Err(format!(
-                "{host} isn't on your own network, so it needs https://. Over http:// anyone on the way could read your messages."
-            ));
+            return Err(said!("endpoint-address-public", host = host));
         }
     }
     url.set_query(None);

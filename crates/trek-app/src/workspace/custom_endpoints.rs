@@ -12,6 +12,7 @@ use trek_core::AgentId;
 use trek_core::catalog::ModelInfo;
 use trek_core::custom_endpoint as ce;
 use trek_core::settings::{CustomEndpoint, secrets};
+use trek_i18n::{Said, said, t};
 
 /// What the last look at an endpoint's models found.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,21 +23,17 @@ pub enum EndpointStatus {
     /// It answers but lists none: the ids are typed.
     NoList,
     /// It can't be used as it is, and why.
-    Failed(String),
+    Failed(Said),
 }
 
 impl EndpointStatus {
     /// In a few words for beside its name, and whether it is bad news.
     pub fn words(&self) -> (String, bool) {
         match self {
-            EndpointStatus::Checking => ("Checking…".into(), false),
-            EndpointStatus::Works(1) => ("Works · 1 model".into(), false),
-            EndpointStatus::Works(n) => (format!("Works · {n} models"), false),
-            EndpointStatus::NoList => (
-                "Answers, but lists no models. Type the ids you want to use.".into(),
-                false,
-            ),
-            EndpointStatus::Failed(why) => (why.clone(), true),
+            EndpointStatus::Checking => (t!("connections-checking"), false),
+            EndpointStatus::Works(n) => (t!("endpoint-works", count = *n), false),
+            EndpointStatus::NoList => (t!("endpoint-no-list"), false),
+            EndpointStatus::Failed(why) => (why.shown().into_owned(), true),
         }
     }
 }
@@ -91,7 +88,7 @@ impl Workspace {
         key: &str,
         models: &str,
         cx: &mut Context<Self>,
-    ) -> Result<String, String> {
+    ) -> Result<String, Said> {
         let base_url = ce::normalize(address)?;
         let name = match ce::clean_name(name) {
             n if n.is_empty() => ce::default_name(&base_url),
@@ -165,7 +162,10 @@ impl Workspace {
                 Err(e) => {
                     this.custom_status.insert(
                         id,
-                        EndpointStatus::Failed(format!("Couldn't save the key: {e}")),
+                        EndpointStatus::Failed(said!(
+                            "settings-keys-not-saved",
+                            error = e.to_string()
+                        )),
                     );
                     cx.notify();
                 }
@@ -191,8 +191,8 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 cx.emit(WorkspaceEvent::Toast {
                     message: match &left {
-                        Ok(()) => "Key removed".to_string(),
-                        Err(e) => format!("Couldn't remove the key: {e}"),
+                        Ok(()) => t!("endpoint-key-removed"),
+                        Err(e) => t!("settings-keys-not-removed", error = e.to_string()),
                     },
                     undo: None,
                 });
@@ -238,11 +238,8 @@ impl Workspace {
             let _ = this.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
                     message: match &left {
-                        Ok(()) => "Endpoint removed".to_string(),
-                        Err(e) => format!(
-                            "Endpoint removed, but its key is still in {}: {e}",
-                            crate::words::words().your_credential_store
-                        ),
+                        Ok(()) => t!("endpoint-removed"),
+                        Err(e) => t!("endpoint-removed-key-left", error = e.to_string()),
                     },
                     undo: None,
                 });
@@ -305,8 +302,8 @@ impl Workspace {
                 None => match secrets::api_key_lookup(&account) {
                     trek_core::keychain::Lookup::Found(k) => Some(k),
                     trek_core::keychain::Lookup::Locked => {
-                        let why = "The saved key is locked: an earlier copy of Trek saved it, and macOS only lets that copy read it. Paste the key again.";
-                        let _ = tx.send((asked, CustomCheck::Failed(why.into()))).await;
+                        let why = said!("endpoint-key-locked");
+                        let _ = tx.send((asked, CustomCheck::Failed(why))).await;
                         return;
                     }
                     _ => None,
@@ -367,14 +364,14 @@ impl Workspace {
 /// deleted what is still there. What it can't remove is the error. Where the store lists its
 /// accounts, every other key of the endpoint goes too (under an address it had before, or the
 /// bare id an earlier build used): nothing under its id is left behind.
-fn delete_and_look(id: &str, account: Option<&str>) -> Result<(), String> {
+fn delete_and_look(id: &str, account: Option<&str>) -> Result<(), Said> {
     let mut result = Ok(());
     if let Some(account) = account {
         let deleted = secrets::delete_api_key(account);
         result = match (deleted, secrets::stored_api_key_lookup(account)) {
             (_, trek_core::keychain::Lookup::Missing) => Ok(()),
-            (Err(e), _) => Err(e.to_string()),
-            (Ok(()), _) => Err("it is still there after the delete".to_string()),
+            (Err(e), _) => Err(e.to_string().into()),
+            (Ok(()), _) => Err(said!("endpoint-key-still-there")),
         };
     }
     if let Some(all) = trek_core::keychain::accounts() {
@@ -386,7 +383,7 @@ fn delete_and_look(id: &str, account: Option<&str>) -> Result<(), String> {
         {
             if let Err(e) = secrets::delete_api_key(&other) {
                 tracing::warn!("remove a key of {id}: {e}");
-                result = result.and(Err(e.to_string()));
+                result = result.and(Err(e.to_string().into()));
             }
         }
     }
