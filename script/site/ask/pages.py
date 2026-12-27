@@ -60,8 +60,9 @@ PICS = {
     "g-discard": (820, 296, "crop-mid", "Source Control in Trek's Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list."),
 }
 
-# Whole windows too small to read on a phone: there, a close crop of the part the step is about (NAME-narrow).
-NARROW = {"g-git": (440, 816), "g-browser": (440, 590)}
+# Captures too small to read on a phone: there, a close crop of the part the step is about (NAME-narrow).
+NARROW = {"g-git": (440, 816), "g-browser": (440, 590), "g-consult": (356, 384), "g-undo": (356, 286), "g-undo-button": (360, 232),
+          "g-place": (380, 144), "g-discard": (260, 250), "g-account-pick": (536, 176)}
 
 # The iPhone captures (docs/assets/screenshots/iphone, copied by build.py), which the home page shows too.
 PHONES = {

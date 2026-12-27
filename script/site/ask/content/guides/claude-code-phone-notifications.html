@@ -18,15 +18,15 @@
 <pre><code>{
   "hooks": {
     "Notification": [
-{
-  "matcher": "permission_prompt|idle_prompt",
-  "hooks": [
-    {
-      "type": "command",
-      "command": "osascript -e 'display notification \"Claude Code needs you\" with title \"Claude Code\" sound name \"Glass\"'"
-    }
-  ]
-}
+      {
+        "matcher": "permission_prompt|idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "osascript -e 'display notification \"Claude Code needs you\" with title \"Claude Code\" sound name \"Glass\"'"
+          }
+        ]
+      }
     ]
   }
 }</code></pre>
@@ -64,15 +64,15 @@ notification_condition = "always"</code></pre>
 <pre><code>{
   "hooks": {
     "Notification": [
-{
-  "matcher": "permission_prompt",
-  "hooks": [
-    {
-      "type": "command",
-      "command": "curl -s -d 'Claude needs you' https://ntfy.sh/your-random-topic"
-    }
-  ]
-}
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -d 'Claude needs you' https://ntfy.sh/your-random-topic"
+          }
+        ]
+      }
     ]
   }
 }</code></pre>

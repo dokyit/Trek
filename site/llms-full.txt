@@ -2771,15 +2771,15 @@ Mac
 {
   "hooks": {
     "Notification": [
-{
-  "matcher": "permission_prompt|idle_prompt",
-  "hooks": [
-    {
-      "type": "command",
-      "command": "osascript -e 'display notification \"Claude Code needs you\" with title \"Claude Code\" sound name \"Glass\"'"
-    }
-  ]
-}
+      {
+        "matcher": "permission_prompt|idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "osascript -e 'display notification \"Claude Code needs you\" with title \"Claude Code\" sound name \"Glass\"'"
+          }
+        ]
+      }
     ]
   }
 }
@@ -2845,15 +2845,15 @@ Add this to `~/.claude/settings.json`. Pick a long random topic name. On the pub
 {
   "hooks": {
     "Notification": [
-{
-  "matcher": "permission_prompt",
-  "hooks": [
-    {
-      "type": "command",
-      "command": "curl -s -d 'Claude needs you' https://ntfy.sh/your-random-topic"
-    }
-  ]
-}
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -d 'Claude needs you' https://ntfy.sh/your-random-topic"
+          }
+        ]
+      }
     ]
   }
 }
@@ -2920,7 +2920,7 @@ An agent trying its own sign-in page, beside the thread.
 
 Typing a password, running a script in the page or opening a file on your computer asks you first, unless the thread has Full access. Stop, on the strip above the page, takes the browser back for the rest of the turn.
 
-Trek’s Browser uses the system’s web view: WebKit on a Mac, WebView2 on Windows and WebKitGTK on Linux. For a check that needs Chrome itself, give Trek one of the servers below. Open Settings › Connections, paste its command, such as `npx chrome-devtools-mcp@latest`, into the box, type a name and click Add. Every new thread then gets it, whichever agent it runs.
+Trek’s Browser uses the system’s web view: WebKit on a Mac, WebView2 on Windows and WebKitGTK on Linux. For a check that needs Chrome itself, give Trek one of the servers below. Open Settings › Connections, paste its command, such as `npx @playwright/mcp@latest`, into the box, type a name and click Add. Every new thread then gets it, whichever agent it runs.
 
 A server of your own, added to every new thread.
 

@@ -5,12 +5,12 @@
 <p>Trek is a free desktop app, made by us, with a browser built in. Every agent it runs can use it: Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents, and API and local models.</p>
 <!--howto-->
 <p>Typing a password, running a script in the page or opening a file on your computer asks you first, unless the thread has Full access. <strong>Stop</strong>, on the strip above the page, takes the browser back for the rest of the turn.</p>
-<p>Trek’s Browser uses the system’s web view: WebKit on a Mac, WebView2 on Windows and WebKitGTK on Linux. For a check that needs Chrome itself, give Trek one of the servers below. Open <strong>Settings › Connections</strong>, paste its command, such as <code>npx chrome-devtools-mcp@latest</code>, into the box, type a name and click <strong>Add</strong>. Every new thread then gets it, whichever agent it runs.</p>
+<p>Trek’s Browser uses the system’s web view: WebKit on a Mac, WebView2 on Windows and WebKitGTK on Linux. For a check that needs Chrome itself, give Trek one of the servers below. Open <strong>Settings › Connections</strong>, paste its command, such as <code>npx @playwright/mcp@latest</code>, into the box, type a name and click <strong>Add</strong>. Every new thread then gets it, whichever agent it runs.</p>
 <!--pic:g-conn|A server of your own, added to every new thread.-->
 <p><a href="/features/browser/">The Browser in Trek</a> lists its tools and what each hand-holding level asks.</p>
 
 <h2 id="in-a-terminal">In a terminal</h2>
-<p>A coding agent edits files and runs commands. To check a page it needs three more things: a way to open a URL, a way to read what is on the page, and a way to act on it, such as a click or a typed value. Each option below adds those as tools the agent can call.</p>
+<p id="what-the-agent-needs">A coding agent edits files and runs commands. To check a page it needs three more things: a way to open a URL, a way to read what is on the page, and a way to act on it, such as a click or a typed value. Each option below adds those as tools the agent can call.</p>
 <p>Start your dev server first, or tell the agent the command, and give it the address.</p>
 
 <h3 id="playwright-mcp">Playwright MCP</h3>

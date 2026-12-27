@@ -491,6 +491,7 @@ html:not(.js) #get .get-pane { grid-area: auto; }
 }
 @media (max-width: 720px) {
   .prose .fig { margin-inline: 0; }
+  .prose li .fig { margin-left: -1.25em; width: calc(100% + 1.25em); }
 }
 
 @keyframes op-nudge { 0% { transform: none; } 30% { transform: scale(1.035); } 100% { transform: none; } }
