@@ -3168,7 +3168,7 @@ impl ThreadView {
                         .xsmall()
                         .map(control_button)
                         .icon(Icon::new(crate::assets::Lucide::Bookmark).text_color(muted))
-                        .tooltip("Save to notebook")
+                        .tooltip(t!("answer-save-note"))
                         .on_click(move |_, _, cx| {
                             let text = workspace
                                 .read(cx)

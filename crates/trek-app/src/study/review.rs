@@ -6,7 +6,7 @@
 //!
 //! No agent runs here: it's the one part of Study that's only the learner and the material.
 
-use super::{plural, section_title};
+use super::section_title;
 use crate::fluent;
 use crate::scale::{radius, text};
 use crate::workspace::{Route, StudyPage, Workspace};
@@ -18,6 +18,7 @@ use gpui_kit::*;
 use trek_core::store::now_ms;
 use trek_core::study::review::{self, Counts, Missed, Next, Rating};
 use trek_core::study::{self, Question};
+use trek_i18n::t;
 
 use crate::assets::Lucide as L;
 
@@ -187,31 +188,31 @@ impl ReviewPage {
         let theme = cx.theme().clone();
         let ws = self.workspace.clone();
         let title = match &self.deck {
-            Some(d) => format!("Review · {}", deck_title(d)),
-            None => "Review".to_string(),
+            Some(d) => t!("study-review-of", deck = deck_title(d)),
+            None => t!("study-review"),
         };
         let c = &self.counts;
         let mut left = vec![];
         // Where they are in today's queue: the card in front, of those rated and those left.
         let total = self.done + self.queue.len() + self.missed.len();
         if total > self.done {
-            left.push(format!("{} of {total}", self.done + 1));
+            left.push(t!(
+                "study-review-place",
+                place = self.done + 1,
+                total = total
+            ));
         }
         if c.learning > 0 {
-            left.push(format!("{} learning", c.learning));
+            left.push(t!("study-count-learning", count = c.learning));
         }
         if c.due > 0 {
-            left.push(format!("{} due", c.due));
+            left.push(t!("study-count-due", count = c.due));
         }
         if c.new > 0 {
-            left.push(format!("{} new", c.new));
+            left.push(t!("study-count-new", count = c.new));
         }
         if !self.missed.is_empty() {
-            left.push(plural(
-                self.missed.len(),
-                "missed question",
-                "missed questions",
-            ));
+            left.push(t!("study-count-missed", count = self.missed.len()));
         }
         let me = cx.entity();
         let retention = self.retention;
@@ -224,7 +225,7 @@ impl ReviewPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::ArrowLeft))
-                    .tooltip("Back to Study (Esc)")
+                    .tooltip(t!("study-back-tip"))
                     .on_click(move |_, _, cx| {
                         ws.update(cx, |ws, cx| ws.navigate(Route::Study, cx))
                     }),
@@ -246,7 +247,7 @@ impl ReviewPage {
                             .text_size(px(text::LABEL))
                             .text_color(theme.muted_foreground)
                             .child(if left.is_empty() {
-                                "Nothing left for today".to_string()
+                                t!("study-review-none-left")
                             } else {
                                 left.join(" · ")
                             }),
@@ -257,13 +258,13 @@ impl ReviewPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::Ellipsis))
-                    .tooltip("Review settings and export")
+                    .tooltip(t!("study-review-menu"))
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                         let (m1, m2, m3) = (me.clone(), me.clone(), me.clone());
                         menu.min_w(px(240.))
-                            .label("Remember")
+                            .label(t!("study-review-remember"))
                             .item(
-                                PopupMenuItem::new("85% (fewer reviews)")
+                                PopupMenuItem::new(t!("study-review-fewer", percent = 85))
                                     .checked((retention - 0.85).abs() < 0.001)
                                     .on_click(move |_, _, cx| {
                                         m1.update(cx, |this, cx| this.set_retention(0.85, cx))
@@ -277,16 +278,16 @@ impl ReviewPage {
                                     }),
                             )
                             .item(
-                                PopupMenuItem::new("95% (more reviews)")
+                                PopupMenuItem::new(t!("study-review-more", percent = 95))
                                     .checked((retention - 0.95).abs() < 0.001)
                                     .on_click(move |_, _, cx| {
                                         m3.update(cx, |this, cx| this.set_retention(0.95, cx))
                                     }),
                             )
                             .separator()
-                            .label(format!("{per_day} new cards a day per map"))
+                            .label(t!("study-review-new-per-day", count = per_day))
                             .item(
-                                PopupMenuItem::new("10 a day")
+                                PopupMenuItem::new(t!("study-review-a-day", count = 10))
                                     .checked(per_day == 10)
                                     .on_click({
                                         let me = me.clone();
@@ -296,7 +297,7 @@ impl ReviewPage {
                                     }),
                             )
                             .item(
-                                PopupMenuItem::new("20 a day")
+                                PopupMenuItem::new(t!("study-review-a-day", count = 20))
                                     .checked(per_day == 20)
                                     .on_click({
                                         let me = me.clone();
@@ -306,7 +307,7 @@ impl ReviewPage {
                                     }),
                             )
                             .item(
-                                PopupMenuItem::new("40 a day")
+                                PopupMenuItem::new(t!("study-review-a-day", count = 40))
                                     .checked(per_day == 40)
                                     .on_click({
                                         let me = me.clone();
@@ -317,7 +318,7 @@ impl ReviewPage {
                             )
                             .separator()
                             .item(
-                                PopupMenuItem::new("Export to Anki…")
+                                PopupMenuItem::new(t!("study-review-export"))
                                     .icon(L::Download)
                                     .on_click(|_, window, cx| export_anki(window, cx)),
                             )
@@ -346,15 +347,15 @@ impl ReviewPage {
         let Some(cue) = next.item.cues.get(next.cue) else {
             return div().into_any_element();
         };
-        let eyebrow = format!(
-            "{} · {}{}",
-            next.item.map_title,
-            next.item.claim,
-            if next.is_new { " · new" } else { "" }
-        );
+        let from = format!("{} · {}", next.item.map_title, next.item.claim);
+        let eyebrow = if next.is_new {
+            t!("study-review-card-new", card = from)
+        } else {
+            from
+        };
         let now = now_ms();
         let waits = review::preview(&next.state, now, self.retention);
-        let rating = |ix: usize, rating: Rating, label: &'static str, cx: &mut Context<Self>| {
+        let rating = |ix: usize, rating: Rating, label: String, cx: &mut Context<Self>| {
             Button::new(("study-rate", ix))
                 .outline()
                 .flex_1()
@@ -370,7 +371,7 @@ impl ReviewPage {
                                 .text_color(theme.muted_foreground)
                                 .child(format!(
                                     "{} · {}",
-                                    review::interval_label(waits[ix]),
+                                    review::interval_label(waits[ix]).shown(),
                                     ix + 1
                                 )),
                         ),
@@ -448,10 +449,10 @@ impl ReviewPage {
                     .test_support()
                     .w_full()
                     .gap(px(8.))
-                    .child(rating(0, Rating::Again, "Again", cx))
-                    .child(rating(1, Rating::Hard, "Hard", cx))
-                    .child(rating(2, Rating::Good, "Good", cx))
-                    .child(rating(3, Rating::Easy, "Easy", cx))
+                    .child(rating(0, Rating::Again, t!("study-rate-again"), cx))
+                    .child(rating(1, Rating::Hard, t!("study-rate-hard"), cx))
+                    .child(rating(2, Rating::Good, t!("study-rate-good"), cx))
+                    .child(rating(3, Rating::Easy, t!("study-rate-easy"), cx))
                     .into_any_element()
             } else {
                 h_flex()
@@ -461,13 +462,13 @@ impl ReviewPage {
                         Button::new("study-show-answer")
                             .outline()
                             .px(px(24.))
-                            .label("Show answer")
+                            .label(t!("study-review-show-answer"))
                             .child(
                                 div()
                                     .ml(px(8.))
                                     .text_size(px(text::LABEL))
                                     .text_color(theme.muted_foreground)
-                                    .child("Space"),
+                                    .child(t!("study-review-space")),
                             )
                             .on_click(cx.listener(|this, _, _, cx| this.show(cx))),
                     )
@@ -485,7 +486,7 @@ impl ReviewPage {
         };
         let key = key_index(&q);
         let options: Vec<String> = if q.options.is_empty() && q.qtype == "truefalse" {
-            vec!["True".into(), "False".into()]
+            vec![t!("study-option-true"), t!("study-option-false")]
         } else {
             q.options.clone()
         };
@@ -557,7 +558,7 @@ impl ReviewPage {
                 div()
                     .text_size(px(text::LABEL))
                     .text_color(theme.muted_foreground)
-                    .child(format!("Missed in a quiz · {}", m.topic)),
+                    .child(t!("study-review-missed", topic = &m.topic)),
             )
             .child(crate::md::keyed(
                 SharedString::from(format!("study-missed-q-{}", m.id)),
@@ -577,9 +578,9 @@ impl ReviewPage {
                         .text_size(px(text::BODY))
                         .font_medium()
                         .child(if right {
-                            "Right this time."
+                            t!("study-review-right")
                         } else {
-                            "Not yet: it comes back in ten minutes."
+                            t!("study-review-wrong")
                         }),
                 )
                 .when(!q.explanation.is_empty(), |el| {
@@ -599,7 +600,7 @@ impl ReviewPage {
                     h_flex().justify_end().child(
                         Button::new("study-missed-next")
                             .outline()
-                            .label("Next")
+                            .label(t!("study-review-next"))
                             .on_click(cx.listener(|this, _, _, cx| this.next_missed(cx))),
                     ),
                 )
@@ -628,9 +629,9 @@ impl ReviewPage {
                     .text_size(px(text::HEADING))
                     .font_medium()
                     .child(if self.done == 0 {
-                        "Nothing to review right now"
+                        t!("study-review-nothing")
                     } else {
-                        "That's everything for now"
+                        t!("study-review-finished")
                     }),
             )
             .child(
@@ -640,20 +641,18 @@ impl ReviewPage {
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
                     .child(if self.done == 0 {
-                        "Cards come from your maps: the tutor writes a few for each idea it teaches, and Trek brings each back just before you'd forget it."
-                            .to_string()
+                        t!("study-review-nothing-note")
                     } else {
-                        format!(
-                            "{} reviewed. Each comes back just before you'd forget it.",
-                            plural(self.done, "card", "cards")
-                        )
+                        t!("study-review-finished-note", count = self.done)
                     }),
             )
             .child(
                 Button::new("study-review-home")
                     .outline()
-                    .label("Back to Study")
-                    .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.navigate(Route::Study, cx))),
+                    .label(t!("study-back"))
+                    .on_click(move |_, _, cx| {
+                        ws.update(cx, |ws, cx| ws.navigate(Route::Study, cx))
+                    }),
             )
             .into_any_element()
     }
@@ -740,23 +739,16 @@ pub fn export_anki(window: &mut Window, cx: &mut App) {
     let tsv = review::anki_tsv(&dir);
     let rows = tsv.lines().filter(|l| !l.starts_with('#')).count();
     if rows == 0 {
-        crate::toast::push(window, "No cards to export yet", cx);
+        crate::toast::push(window, t!("study-export-none"), cx);
         return;
     }
     let path = dir.join("Trek study cards.txt");
     match std::fs::write(&path, tsv) {
         Ok(()) => {
             cx.reveal_path(&path);
-            crate::toast::push(
-                window,
-                format!(
-                    "{} saved for Anki: File › Import in Anki",
-                    plural(rows, "card", "cards")
-                ),
-                cx,
-            );
+            crate::toast::push(window, t!("study-exported", count = rows), cx);
         }
-        Err(e) => crate::toast::push(window, format!("Couldn't save the cards: {e}"), cx),
+        Err(e) => crate::toast::push(window, t!("study-export-failed", error = e.to_string()), cx),
     }
 }
 

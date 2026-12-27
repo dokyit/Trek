@@ -13,6 +13,7 @@ use gpui_kit::*;
 use std::path::PathBuf;
 use trek_core::study::books::{self, Book};
 use trek_core::study::{self, Kind};
+use trek_i18n::t;
 
 use crate::assets::Lucide as L;
 use crate::ui::Tip as _;
@@ -141,10 +142,10 @@ impl BookPage {
                 let read = b.chapters.iter().filter(|c| c.read).count();
                 (
                     b.title.clone(),
-                    format!("{read} of {} chapters read", b.chapters.len()),
+                    t!("study-book-progress", read = read, total = b.chapters.len()),
                 )
             }
-            None => ("Book".to_string(), String::new()),
+            None => (t!("study-kind-book"), String::new()),
         };
         let progress = self.book.as_ref().map(|b| {
             let n = b.chapters.len().max(1) as f32;
@@ -164,7 +165,7 @@ impl BookPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::ArrowLeft))
-                    .tooltip("Back to Study (Esc)")
+                    .tooltip(t!("study-back-tip"))
                     .on_click(move |_, _, cx| {
                         ws.update(cx, |ws, cx| ws.navigate(Route::Study, cx))
                     }),
@@ -212,7 +213,7 @@ impl BookPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::MessageSquare))
-                    .label("Ask about this chapter")
+                    .label(t!("study-book-ask"))
                     .on_click(cx.listener(|this, _, _, cx| this.ask(cx))),
             )
             .child(
@@ -220,7 +221,7 @@ impl BookPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::FolderOpen))
-                    .tooltip("Open the book's folder")
+                    .tooltip(t!("study-book-open-folder"))
                     .on_click(move |_, _, cx| cx.open_with_system(&dir)),
             )
             .into_any_element()
@@ -260,8 +261,7 @@ impl BookPage {
                 .text_size(px(text::BODY))
                 .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
                 .when(!exists, |el| {
-                    el.opacity(0.45)
-                        .tip("Not written yet: ask the book's session to write this chapter")
+                    el.opacity(0.45).tip(t!("study-book-chapter-unwritten"))
                 })
                 .when(exists, |el| {
                     el.cursor_pointer()
@@ -343,7 +343,7 @@ impl BookPage {
                 .flex_1()
                 .p(px(32.))
                 .text_color(theme.muted_foreground)
-                .child("No chapter is written yet. The Book session writes them one at a time.")
+                .child(t!("study-book-empty"))
                 .into_any_element();
         };
         let chapter = &book.chapters[i];
@@ -364,9 +364,9 @@ impl BookPage {
                         .small()
                         .icon(Icon::new(L::Check))
                         .label(if next.is_some() {
-                            "Read · next chapter"
+                            t!("study-book-read-next")
                         } else {
-                            "Mark as read"
+                            t!("study-book-mark-read")
                         })
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.set_read(i, true, true, cx)),
@@ -379,7 +379,7 @@ impl BookPage {
                     Button::new("study-book-next")
                         .ghost()
                         .small()
-                        .label("Next chapter")
+                        .label(t!("study-book-next"))
                         .on_click(cx.listener(move |this, _, _, cx| this.open_chapter(j, cx))),
                 )
             });
@@ -431,7 +431,7 @@ impl BookPage {
                 .test_support()
                 .p(px(32.))
                 .text_color(cx.theme().muted_foreground)
-                .child("This book isn't in the study folder any more.")
+                .child(t!("study-book-missing"))
                 .into_any_element(),
         };
         v_flex()
@@ -514,12 +514,13 @@ pub fn flip_cards_html(cards: &[(String, String)]) -> String {
             .replace('>', "&gt;")
             .replace('"', "&quot;")
     }
+    let (front, back) = (t!("study-card-question"), t!("study-card-answer"));
     let items: String = cards
         .iter()
         .enumerate()
         .map(|(i, (q, a))| {
             format!(
-                "<button class=\"c\" aria-pressed=\"false\" data-i=\"{i}\"><span class=\"k\">Q</span>\
+                "<button class=\"c\" aria-pressed=\"false\" data-i=\"{i}\"><span class=\"k\">{front}</span>\
                  <span class=\"q\">{}</span><span class=\"a\">{}</span></button>",
                 esc(q),
                 esc(a)
@@ -538,11 +539,11 @@ border:1px solid var(--line);border-radius:10px;cursor:pointer;text-align:left}}
 .k{{font-size:11px;color:var(--muted);letter-spacing:.04em}}.a{{display:none;color:var(--muted)}}\
 .c[aria-pressed=true] .q{{display:none}}.c[aria-pressed=true] .a{{display:block;color:var(--ink)}}\
 .n{{font-size:12px;color:var(--muted);padding:8px 2px 0}}\
-</style><div class=\"g\">{items}</div><div class=\"n\">{n} cards · click one to turn it over</div>\
+</style><div class=\"g\">{items}</div><div class=\"n\">{note}</div>\
 <script>document.querySelectorAll('.c').forEach(function(b){{b.addEventListener('click',function(){{\
 var on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);\
-b.querySelector('.k').textContent=on?'A':'Q';}});}});</script>",
-        n = cards.len()
+b.querySelector('.k').textContent=on?'{back}':'{front}';}});}});</script>",
+        note = t!("study-book-cards-note", count = cards.len())
     )
 }
 
