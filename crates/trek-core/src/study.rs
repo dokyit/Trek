@@ -11,6 +11,7 @@ pub mod notebook;
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use trek_i18n::t;
 
 pub mod plan;
 pub mod progress;
@@ -216,30 +217,30 @@ impl Kind {
     }
 
     /// What it does, in a line: the kind's tooltip.
-    pub fn blurb(self) -> &'static str {
+    pub fn blurb(self) -> String {
         match self {
-            Kind::Learn => "Finds what you already know and teaches the rest step by step",
-            Kind::Practice => "Problems that adapt to your working, with hints when you're stuck",
-            Kind::Quiz => "A set of questions on a topic, or like a past paper you attach",
-            Kind::Solve => "Work through a problem with checked steps and sources",
-            Kind::Research => "A cited report or new ideas on a question",
-            Kind::Read => "Read your document with the tutor beside it, cited by page",
-            Kind::Book => "A book of chapters with quizzes and demos to work through",
-            Kind::Lesson => "A narrated video or audio lesson",
+            Kind::Learn => t!("composer-study-learn-tip"),
+            Kind::Practice => t!("composer-study-practice-tip"),
+            Kind::Quiz => t!("composer-study-quiz-tip"),
+            Kind::Solve => t!("composer-study-solve-tip"),
+            Kind::Research => t!("composer-study-research-tip"),
+            Kind::Read => t!("composer-study-read-tip"),
+            Kind::Book => t!("composer-study-book-tip"),
+            Kind::Lesson => t!("composer-study-lesson-tip"),
         }
     }
 
     /// What the Study composer asks for before a session of this kind starts.
-    pub fn placeholder(self) -> &'static str {
+    pub fn placeholder(self) -> String {
         match self {
-            Kind::Learn => "What do you want to learn? It starts from what you already know",
-            Kind::Practice => "What do you want to practise? Problems adapt to your working",
-            Kind::Quiz => "What should the quiz cover? Attach a past paper to match its style",
-            Kind::Solve => "What problem do you want to work through? Paste it or attach a photo",
-            Kind::Research => "What question should the research answer?",
-            Kind::Read => "Attach a document, then say what you want from it",
-            Kind::Book => "What should the book teach, and who is it for?",
-            Kind::Lesson => "What should the lesson explain?",
+            Kind::Learn => t!("composer-study-learn"),
+            Kind::Practice => t!("composer-study-practice"),
+            Kind::Quiz => t!("composer-study-quiz"),
+            Kind::Solve => t!("composer-study-solve"),
+            Kind::Research => t!("composer-study-research"),
+            Kind::Read => t!("composer-study-read"),
+            Kind::Book => t!("composer-study-book"),
+            Kind::Lesson => t!("composer-study-lesson"),
         }
     }
 
@@ -976,7 +977,7 @@ pub fn words_of(text: &str) -> String {
 /// page is ~10 KB, some 3,000 tokens to write out for every question.
 pub const FENCE: &str = "trek-study";
 
-/// The question card's page; `__DATA__` is where the question goes.
+/// The question card's page (`card_page`); `__DATA__` is where the question goes.
 const CARD: &str = include_str!("study_card.html");
 
 /// Whether a fence's info string (what follows the backticks) names a question block, as models
@@ -1393,15 +1394,81 @@ pub fn card_for(q: &Question) -> String {
     let data = q.to_json();
     // In a script: nothing in it may close the script element.
     let js = data.to_string().replace("</", "<\\/");
+    card_page().replacen("__DATA__", &js, 1)
+}
+
+/// The card's page with no question in it yet, its words in the language Trek is in now.
+fn card_page() -> String {
     // The page's own comments are for whoever reads its source here, not for every card a
     // transcript keeps: whole-line `//` comments are left out, and blank lines and each line's indent.
-    let page: String = CARD
+    let mut page: String = CARD
         .lines()
         .map(str::trim_start)
         .filter(|l| !l.is_empty() && !l.starts_with("// "))
         .flat_map(|l| [l, "\n"])
         .collect();
-    page.replacen("__DATA__", &js, 1)
+    page = page.replacen("[[study]]", &t!("mark-study"), 1);
+    for (mark, text) in [
+        ("[[true]]", t!("study-option-true")),
+        ("[[false]]", t!("study-option-false")),
+        ("[[easy]]", t!("study-difficulty-easy")),
+        ("[[medium]]", t!("study-difficulty-medium")),
+        ("[[hard]]", t!("study-difficulty-hard")),
+        ("[[guessing]]", t!("study-question-guessing")),
+        ("[[unsure]]", t!("study-question-unsure")),
+        ("[[fairly-sure]]", t!("study-question-fairly-sure")),
+        ("[[sure]]", t!("study-question-sure")),
+        ("[[your-code]]", t!("study-question-your-code")),
+        ("[[your-answer]]", t!("study-question-your-answer")),
+        ("[[your-working]]", t!("study-question-your-working")),
+        ("[[your-prediction]]", t!("study-question-your-prediction")),
+        ("[[your-thinking]]", t!("study-question-your-thinking")),
+        ("[[fill]]", t!("study-question-fill")),
+        ("[[few-lines]]", t!("study-question-few-lines")),
+        ("[[write-code]]", t!("study-question-write-code")),
+        ("[[in-pieces]]", t!("study-question-in-pieces")),
+        ("[[optional]]", t!("study-question-optional")),
+        ("[[messy]]", t!("study-question-messy")),
+        ("[[ask-problem]]", t!("study-question-ask-problem")),
+        ("[[ask-predict]]", t!("study-question-ask-predict")),
+        ("[[ask-why]]", t!("study-question-ask-why")),
+        ("[[ask-written]]", t!("study-question-ask-written")),
+        ("[[ask-thinking]]", t!("study-question-ask-thinking")),
+        ("[[dictate]]", t!("composer-dictate")),
+        ("[[stop-dictating]]", t!("study-question-stop-dictating")),
+        ("[[no-dictation]]", t!("study-question-no-dictation")),
+        ("[[how-sure]]", t!("study-question-how-sure")),
+        ("[[the-answer]]", t!("study-question-the-answer")),
+        ("[[why]]", t!("study-question-why")),
+        ("[[solution]]", t!("study-question-solution")),
+        ("[[dont-know]]", t!("study-question-dont-know")),
+        ("[[in-thinking]]", t!("study-question-in-thinking")),
+        ("[[not-given]]", t!("study-question-not-given")),
+        ("[[think-solved]]", t!("study-question-think-solved")),
+        ("[[gave-up]]", t!("study-outcome-gave-up")),
+        ("[[sent-code]]", t!("study-question-sent-code")),
+        ("[[answered-here]]", t!("study-question-answered-here")),
+        ("[[answered]]", t!("study-question-answered")),
+        ("[[sent]]", t!("study-question-sent")),
+        ("[[sent-once]]", t!("study-question-sent-once")),
+        // The page puts the number in, each time it's sent.
+        (
+            "[[sent-times]]",
+            t!("study-question-sent-times", count = "{n}"),
+        ),
+        ("[[not-sent]]", t!("study-question-not-sent")),
+        ("[[in-session]]", t!("study-question-in-session")),
+        ("[[hint]]", t!("study-question-hint")),
+        ("[[send-working]]", t!("study-question-send-working")),
+        ("[[give-up]]", t!("study-question-give-up")),
+        ("[[solved]]", t!("study-question-solved")),
+        ("[[answer]]", t!("study-question-answer")),
+        ("[[send]]", t!("keys-send")),
+    ] {
+        let js = serde_json::Value::from(text).to_string();
+        page = page.replace(mark, &js.replace("</", "<\\/"));
+    }
+    page
 }
 
 /// LaTeX commands that start with a letter JSON reads as an escape (`\n`, `\t`, `\r`): written
@@ -2329,11 +2396,15 @@ mod tests {
     #[test]
     fn the_card_keeps_its_answer_and_takes_dictation() {
         let dir = env!("CARGO_MANIFEST_DIR");
-        let out = match std::process::Command::new("node")
+        let page =
+            std::env::temp_dir().join(format!("trek-study-card-{}.html", uuid::Uuid::new_v4()));
+        std::fs::write(&page, card_page()).unwrap();
+        let ran = std::process::Command::new("node")
             .arg(format!("{dir}/src/study_card_test.js"))
-            .arg(format!("{dir}/src/study_card.html"))
-            .output()
-        {
+            .arg(&page)
+            .output();
+        let _ = std::fs::remove_file(&page);
+        let out = match ran {
             Ok(out) => out,
             Err(_) => return, // no node here (CI on Windows): the text checks above still run
         };

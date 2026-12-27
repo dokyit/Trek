@@ -47,6 +47,7 @@ managers-key-place-keyring = Kept in your computer's keyring
 connections-installing = Installing…
 connections-install = Install
 managers-or = { $first } or { $last }
+
 ## Shared by these pages: installing
 
 connections-downloading = Downloading…
@@ -54,6 +55,7 @@ connections-try-again = Try again
 asc-choose = Choose
 rules-allow = Allow
 plugins-reload = Reload
+
 ## Passwords & Keys: the passkey list on disk
 
 passkeys-unreadable = Trek's passkey list can't be read: { $error }
@@ -62,8 +64,18 @@ passkeys-unsaved = Trek's passkey list can't be saved: { $error }
 connections-starting = Starting…
 connections-show = Show
 connections-delete = Delete
+
 ## Shared by these pages: where a connection stands
 
 connections-checking = Checking…
 asc-building = Building…
 plugins-delete-more = Delete…
+connections-copy = Copy
+connections-edit = Edit
+
+connections-add = Add
+
+## Connections: Paper, why it can't be used
+
+paper-no-file = Paper has no file open.
+paper-not-installed = Paper isn't installed

@@ -34,6 +34,7 @@ use trek_core::orchestrate::{Consult, Consultant, Style};
 use trek_core::settings::FollowUp;
 use trek_core::store::Item;
 use trek_core::{AgentId, Effort, HandHolding, RunState};
+use trek_i18n::t;
 
 mod carry_bar;
 mod checks_bar;
@@ -3712,7 +3713,10 @@ impl Composer {
                     .tip(kind.blurb())
                     .child(ui::segmented(
                         "study-kind",
-                        Kind::ALL.iter().map(|k| (*k, k.label())).collect(),
+                        Kind::ALL
+                            .iter()
+                            .map(|k| (*k, crate::study::kind_name(*k)))
+                            .collect(),
                         kind,
                         move |k, window, cx| {
                             ws.update(cx, |ws, cx| ws.set_study_kind(k, cx));
@@ -5030,7 +5034,8 @@ impl Composer {
                             // Read as the menu opens: an agent may have started since the chip drew.
                             let blocked = cwd
                                 .as_deref()
-                                .and_then(|c| ws_entity.read(cx).switch_blocked(c));
+                                .and_then(|c| ws_entity.read(cx).switch_blocked(c))
+                                .map(|why| why.shown().into_owned());
                             menu = menu
                                 .min_w(px(220.))
                                 .max_h(px(320.))
@@ -6367,9 +6372,9 @@ impl Render for Composer {
             // can't give away the answer the session is waiting for.
             .when(session && !empty, |el| el.child(
                 Pill::new("study-aside")
-                    .tooltip("Ask this on the side: a side chat answers it without giving away the question you're on")
+                    .tooltip(t!("composer-aside-tip"))
                     .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(look::ICON)).text_color(theme.muted_foreground))
-                    .when(!narrow, |p| p.child("Aside"))
+                    .when(!narrow, |p| p.child(t!("composer-aside")))
                     .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
             ));
         // The message is the card's first line, with no row over it.
@@ -6977,9 +6982,7 @@ fn placeholder(running: Option<FollowUp>, prompt: Prompt) -> std::borrow::Cow<'s
         return kind.placeholder().into();
     }
     match running {
-        None if prompt == Prompt::Session => {
-            "Think out loud, ask a question, or say you're stuck".into()
-        }
+        None if prompt == Prompt::Session => t!("composer-placeholder-session").into(),
         None if prompt == Prompt::NoAgent => "Write now, and send once an agent is ready".into(),
         None => "Ask or build · / commands · @ files".into(),
         Some(FollowUp::Steer) => {

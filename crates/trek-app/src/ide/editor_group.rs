@@ -508,9 +508,13 @@ impl IdeWorkbench {
         let name = file_name(&view.read(cx).path);
         let answer = window.prompt(
             PromptLevel::Warning,
-            &format!("Do you want to save the changes you made to {name}?"),
-            Some("Your changes will be lost if you don't save them."),
-            &["Save", "Don't Save", "Cancel"],
+            &t!("window-save-file", file = name),
+            Some(&t!("window-save-note")),
+            &[
+                PromptButton::new(t!("connections-save")),
+                PromptButton::new(t!("window-save-not")),
+                PromptButton::cancel(t!("connections-cancel")),
+            ],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -674,7 +678,7 @@ impl IdeWorkbench {
                                 .test_support()
                                 .text_size(px(text::META))
                                 .text_color(accent)
-                                .tip("Changed by an agent: keep or undo it in the AI side bar")
+                                .tip(t!("ide-tab-agent-tip"))
                                 .child("✦"),
                         )
                     })
@@ -720,7 +724,10 @@ impl IdeWorkbench {
                                             .text_color(theme.muted_foreground),
                                     ),
                             )
-                            .tip(format!("Close ({})", keys::hint(Id::CloseTab)))
+                            .tip(t!(
+                                "window-editor-close-tip",
+                                keys = keys::hint(Id::CloseTab)
+                            ))
                             // The × closes only: the tab under it isn't brought forward first.
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -762,7 +769,7 @@ impl IdeWorkbench {
                             }
                         })
                         .detach();
-                        let act = |label: &'static str,
+                        let act = |label: String,
                                    f: fn(
                             &mut IdeWorkbench,
                             EntityId,
@@ -774,25 +781,27 @@ impl IdeWorkbench {
                                 let _ = me.update(cx, |this, cx| f(this, id, window, cx));
                             })
                         };
-                        let copy = |label: &'static str, text: String| {
+                        let copy = |label: String, text: String| {
                             PopupMenuItem::new(label).on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
                             })
                         };
                         let menu = menu
                             .min_w(px(200.))
-                            .item(act("Close", |this, id, window, cx| {
+                            .item(act(t!("palette-close"), |this, id, window, cx| {
                                 this.close(id, window, cx)
                             }))
-                            .item(act("Close Others", |this, id, _, cx| {
+                            .item(act(t!("ide-tab-close-others"), |this, id, _, cx| {
                                 this.close_many(id, false, cx)
                             }))
-                            .item(act("Close to the Right", |this, id, _, cx| {
+                            .item(act(t!("ide-tab-close-right"), |this, id, _, cx| {
                                 this.close_many(id, true, cx)
                             }))
-                            .item(act("Close Saved", |this, _, _, cx| this.close_saved(cx)))
+                            .item(act(t!("ide-tab-close-saved"), |this, _, _, cx| {
+                                this.close_saved(cx)
+                            }))
                             .separator()
-                            .item(act("Keep Open", |this, id, _, cx| {
+                            .item(act(t!("ide-tab-keep"), |this, id, _, cx| {
                                 if let Some(t) = this.tabs.iter_mut().find(|t| t.id() == id) {
                                     t.preview = false;
                                 }
@@ -808,15 +817,15 @@ impl IdeWorkbench {
                             .unwrap_or_else(|| path.display().to_string());
                         let (reveal, open) = (path.clone(), path.clone());
                         menu.separator()
-                            .item(copy("Copy Path", path.display().to_string()))
-                            .item(copy("Copy Relative Path", relative))
+                            .item(copy(t!("explorer-copy-path"), path.display().to_string()))
+                            .item(copy(t!("explorer-copy-relative"), relative))
                             .separator()
                             .item(
                                 PopupMenuItem::new(t!("platform-reveal-in-file-manager"))
                                     .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
                             )
                             .item(
-                                PopupMenuItem::new("Open in Default App")
+                                PopupMenuItem::new(t!("ide-open-default"))
                                     .on_click(move |_, _, cx| cx.open_with_system(&open)),
                             )
                     })
@@ -920,7 +929,7 @@ impl IdeWorkbench {
     /// No file open: the shortcuts worth knowing, quietly, as Cursor and VS Code show them.
     fn watermark(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let row = |label: &'static str, keys: String| {
+        let row = |label: String, keys: String| {
             h_flex()
                 .gap(px(16.))
                 .child(div().w(px(150.)).text_right().child(label))
@@ -945,19 +954,22 @@ impl IdeWorkbench {
                     .pb(px(12.))
                     .child(crate::brand::logo_mark_muted(px(56.))),
             )
-            .child(row("Go to File", keys::hint(Id::QuickOpen)))
-            .child(row("New Chat", keys::hint(Id::NewThread)))
+            .child(row(t!("ide-hint-file"), keys::hint(Id::QuickOpen)))
+            .child(row(t!("ide-new-chat"), keys::hint(Id::NewThread)))
             .child(row(
-                "Keep / Undo a Change",
+                t!("ide-hint-change"),
                 format!(
                     "{} / {}",
                     keys::hint(Id::KeepHunk),
                     keys::hint(Id::UndoHunk)
                 ),
             ))
-            .child(row("Show Terminal", keys::hint(Id::ToggleRightPanel)))
-            .child(row("Toggle AI Side Bar", keys::hint(Id::ToggleAiBar)))
-            .child(row("Switch to Agents", keys::hint(Id::SwitchMode)))
+            .child(row(
+                t!("ide-hint-terminal"),
+                keys::hint(Id::ToggleRightPanel),
+            ))
+            .child(row(t!("ide-hint-ai-bar"), keys::hint(Id::ToggleAiBar)))
+            .child(row(t!("palette-switch-agents"), keys::hint(Id::SwitchMode)))
     }
 
     /// No folder open: what to do, then recent folders and loose files.
@@ -1026,7 +1038,7 @@ impl IdeWorkbench {
                     .pb_1()
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
-                    .child("Recent folders"),
+                    .child(t!("ide-recent-folders")),
             );
             for f in folders.iter().take(6) {
                 let p = PathBuf::from(f);
@@ -1056,7 +1068,7 @@ impl IdeWorkbench {
                     .pb_1()
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
-                    .child("Recent files"),
+                    .child(t!("ide-recent-files")),
             );
             for f in &files {
                 let p = PathBuf::from(f);
@@ -1105,7 +1117,7 @@ impl IdeWorkbench {
                                 div()
                                     .text_size(to_rems(text::LABEL))
                                     .text_color(theme.muted_foreground)
-                                    .child("A folder, a file, and the agents already signed in."),
+                                    .child(t!("ide-welcome-note")),
                             ),
                     )
                     .child(
@@ -1117,7 +1129,7 @@ impl IdeWorkbench {
                                 Button::new("ide-open-folder")
                                     .outline()
                                     .icon(IconName::FolderOpen)
-                                    .label("Open folder")
+                                    .label(t!("ide-open-folder"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.workspace.update(cx, |ws, cx| ws.open_ide_folder(cx))
                                     })),
@@ -1126,7 +1138,7 @@ impl IdeWorkbench {
                                 Button::new("ide-open-file")
                                     .outline()
                                     .icon(IconName::File)
-                                    .label("Open file")
+                                    .label(t!("ide-open-file"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.workspace.update(cx, |ws, cx| ws.open_ide_file(cx))
                                     })),

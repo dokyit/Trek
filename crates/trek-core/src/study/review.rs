@@ -17,6 +17,7 @@ use chrono::{Duration, Local, NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// What the study folder's `.gitignore` should list for this module's files (Trek's own records,
 /// rewritten on every review, and generated output).
@@ -341,32 +342,39 @@ pub fn preview(state: &State, now_ms: i64, retention: f64) -> [i64; 4] {
 }
 
 /// A delay as a button shows it: "1m", "10m", "5h", "3d", "2mo", "1.2y".
-pub fn interval_label(ms: i64) -> String {
+pub fn interval_label(ms: i64) -> Said {
     let minutes = (ms as f64 / MINUTE_MS as f64).round().max(1.0);
     if minutes < 60.0 {
-        return format!("{minutes}m");
+        return said!("time-minutes", count = minutes as i64);
     }
     let hours = (minutes / 60.0).round();
     if hours < 24.0 {
-        return format!("{hours}h");
+        return said!("time-hours", count = hours as i64);
     }
     let days = (ms as f64 / DAY_MS as f64).round();
     if days < 30.0 {
-        return format!("{days}d");
+        return said!("time-days", count = days as i64);
     }
     if days < 365.0 {
-        return format!("{}mo", (days / 30.0).round().clamp(1.0, 11.0));
+        return said!(
+            "study-interval-months",
+            count = (days / 30.0).round().clamp(1.0, 11.0) as i64
+        );
     }
     let years = days / 365.0;
     if years < 10.0 {
-        let y = (years * 10.0).round() / 10.0;
-        if y.fract() == 0.0 {
-            format!("{y}y")
+        let tenths = (years * 10.0).round() as i64;
+        if tenths % 10 == 0 {
+            said!("study-interval-years", count = tenths / 10)
         } else {
-            format!("{y:.1}y")
+            said!(
+                "study-interval-years-tenths",
+                years = tenths / 10,
+                tenths = tenths % 10
+            )
         }
     } else {
-        format!("{}y", years.round())
+        said!("study-interval-years", count = years.round() as i64)
     }
 }
 

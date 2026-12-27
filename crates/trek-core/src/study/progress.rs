@@ -6,6 +6,7 @@ use chrono::{Datelike, Duration, NaiveDate};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use trek_i18n::t;
 
 /// One day's study.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -181,12 +182,24 @@ fn esc(text: &str) -> String {
     out
 }
 
-/// A kind as a label: `practice` → "Practice".
+/// A kind as a label: `practice` → "Practice"; one this build doesn't know, as it's written.
 fn kind_label(kind: &str) -> String {
-    let mut c = kind.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().chain(c).collect(),
-        None => String::new(),
+    match kind {
+        "learn" => t!("study-kind-learn"),
+        "practice" => t!("study-kind-practice"),
+        "quiz" => t!("study-kind-quiz"),
+        "solve" => t!("study-kind-solve"),
+        "research" => t!("study-kind-research"),
+        "read" => t!("study-kind-read"),
+        "book" => t!("study-kind-book"),
+        "lesson" => t!("study-kind-lesson"),
+        other => {
+            let mut c = other.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().chain(c).collect(),
+                None => String::new(),
+            }
+        }
     }
 }
 
@@ -210,7 +223,8 @@ fn heatmap(days: &[Day], today: NaiveDate) -> String {
     let width = 12 * pitch - GAP;
     let height = 7 * pitch - GAP;
     let mut svg = format!(
-        "<svg class=\"heat\" viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" role=\"img\" aria-label=\"Study each day, last 12 weeks\">"
+        "<svg class=\"heat\" viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" role=\"img\" aria-label=\"{}\">",
+        esc(&t!("study-report-heat"))
     );
     let n = days.len();
     for (i, d) in days.iter().enumerate() {
@@ -224,14 +238,17 @@ fn heatmap(days: &[Day], today: NaiveDate) -> String {
         let col = 11 - weeks_back;
         let _ = write!(
             svg,
-            "<rect x=\"{}\" y=\"{}\" width=\"{CELL}\" height=\"{CELL}\" rx=\"2\" fill=\"{}\"><title>{}: {} sessions, {} reviews, {} practised</title></rect>",
+            "<rect x=\"{}\" y=\"{}\" width=\"{CELL}\" height=\"{CELL}\" rx=\"2\" fill=\"{}\"><title>{}</title></rect>",
             col * pitch,
             row * pitch,
             heat(d.total()),
-            esc(&d.date),
-            d.sessions,
-            d.reviews,
-            d.practised,
+            esc(&t!(
+                "study-report-day",
+                date = &d.date,
+                sessions = d.sessions,
+                reviews = d.reviews,
+                practised = d.practised
+            )),
         );
     }
     svg.push_str("</svg>");
@@ -267,7 +284,7 @@ footer { margin-top: 32px; font-size: 12px; }
 
 /// A progress report as one self-contained HTML page, for reading or printing away from Trek:
 /// the learner, the last 12 weeks day by day, each map's claims and how well they're held,
-/// recent sessions and what's due.
+/// recent sessions and what's due. In the language Trek is in when it's made.
 pub fn report_html(dir: &Path, learner: &str, now_ms: i64) -> String {
     let today = review::local_date(now_ms);
     let span = 77 + today.weekday().num_days_from_monday() as usize + 1;
@@ -299,72 +316,87 @@ pub fn report_html(dir: &Path, learner: &str, now_ms: i64) -> String {
 
     let mut h = String::new();
     let title = if learner.trim().is_empty() {
-        "Study progress".to_string()
+        t!("study-report-title")
     } else {
-        format!("Study progress · {}", learner.trim())
+        t!("study-report-title-of", learner = learner.trim())
     };
     let _ = write!(
         h,
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+        "<!doctype html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
 <title>{}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n<main>\n",
+        trek_i18n::current().code,
         esc(&title)
     );
     let _ = writeln!(
         h,
         "<header><h1>{}</h1><p class=\"meta\">{} · {}</p></header>",
         esc(&title),
-        esc(&today.format("%-d %B %Y").to_string()),
-        if learner.trim().is_empty() {
-            "Study folder".to_string()
+        esc(&t!(
+            "study-report-date",
+            day = today.day(),
+            month = today.month(),
+            year = today.year()
+        )),
+        esc(&if learner.trim().is_empty() {
+            t!("study-folder")
         } else {
-            esc(learner.trim())
-        },
+            learner.trim().to_string()
+        }),
     );
 
     let total_sessions: u32 = days.iter().map(|d| d.sessions).sum();
     let total_reviews: u32 = days.iter().map(|d| d.reviews).sum();
-    let stat = |n: String, label: &str| {
+    let stat = |n: String, label: String| {
         format!(
             "<div class=\"stat\"><b>{}</b><span>{}</span></div>",
             esc(&n),
-            esc(label)
+            esc(&label)
         )
     };
     h.push_str("<section class=\"stats\">");
     h.push_str(&stat(
         streak.to_string(),
-        if streak == 1 {
-            "day in a row"
-        } else {
-            "days in a row"
-        },
+        t!("study-report-streak", count = streak),
     ));
-    h.push_str(&stat(total_sessions.to_string(), "sessions, 12 weeks"));
-    h.push_str(&stat(total_reviews.to_string(), "reviews, 12 weeks"));
+    h.push_str(&stat(
+        total_sessions.to_string(),
+        t!("study-report-sessions"),
+    ));
+    h.push_str(&stat(total_reviews.to_string(), t!("study-report-reviews")));
     h.push_str(&stat(
         (counts.due + counts.learning).to_string(),
-        "cards due today",
+        t!("study-report-due-today"),
     ));
-    h.push_str(&stat(counts.missed.to_string(), "missed to retry"));
+    h.push_str(&stat(counts.missed.to_string(), t!("study-report-missed")));
     h.push_str("</section>\n");
 
-    h.push_str("<h2>Last 12 weeks</h2>\n<div class=\"panel\">");
+    let heading = |text: String| format!("<h2>{}</h2>\n", esc(&text));
+    let empty = |text: String| format!("<p class=\"note\">{}</p>\n", esc(&text));
+    h.push_str(&heading(t!("study-report-weeks")));
+    h.push_str("<div class=\"panel\">");
     h.push_str(&heatmap(&days, today));
-    h.push_str("<div class=\"legend\">Less");
+    let _ = write!(h, "<div class=\"legend\">{}", esc(&t!("study-report-less")));
     for c in HEAT {
         let _ = write!(h, "<i style=\"background:{c}\"></i>");
     }
-    h.push_str("More</div></div>\n");
+    let _ = writeln!(h, "{}</div></div>", esc(&t!("study-report-more")));
 
-    h.push_str("<h2>Topics</h2>\n");
+    h.push_str(&heading(t!("study-report-topics")));
     if maps.is_empty() {
-        h.push_str("<p class=\"note\">No topics yet.</p>\n");
+        h.push_str(&empty(t!("study-report-no-topics")));
     } else {
-        h.push_str(
-            "<div class=\"panel\"><table><thead><tr><th>Topic</th><th class=\"n\">Claims</th>\
-<th class=\"n\">Solid</th><th class=\"n\">Due</th><th class=\"n\">Practised</th>\
-<th>Last studied</th></tr></thead><tbody>\n",
+        let _ = writeln!(
+            h,
+            "<div class=\"panel\"><table><thead><tr><th>{}</th><th class=\"n\">{}</th>\
+<th class=\"n\">{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th>\
+<th>{}</th></tr></thead><tbody>",
+            esc(&t!("study-report-topic")),
+            esc(&t!("study-report-ideas")),
+            esc(&t!("study-report-solid")),
+            esc(&t!("study-mark-due")),
+            esc(&t!("study-report-practised")),
+            esc(&t!("study-report-last")),
         );
         for m in &maps {
             let s = strengths.get(&m.slug).copied().unwrap_or_default();
@@ -384,7 +416,8 @@ pub fn report_html(dir: &Path, learner: &str, now_ms: i64) -> String {
 
     let waiting: Vec<&review::Next> = queue.iter().filter(|n| !n.is_new).collect();
     if !waiting.is_empty() {
-        h.push_str("<h2>Due for review</h2>\n<div class=\"panel\"><table><tbody>\n");
+        h.push_str(&heading(t!("study-memory-due")));
+        h.push_str("<div class=\"panel\"><table><tbody>\n");
         for n in waiting.iter().take(12) {
             let claim = if n.item.claim_text.is_empty() {
                 &n.item.cues[n.cue].question
@@ -401,19 +434,23 @@ pub fn report_html(dir: &Path, learner: &str, now_ms: i64) -> String {
         if waiting.len() > 12 {
             let _ = writeln!(
                 h,
-                "<tr><td colspan=\"2\" class=\"note\">and {} more</td></tr>",
-                waiting.len() - 12
+                "<tr><td colspan=\"2\" class=\"note\">{}</td></tr>",
+                esc(&t!("study-report-and-more", count = waiting.len() - 12))
             );
         }
         h.push_str("</tbody></table></div>\n");
     }
 
-    h.push_str("<h2>Recent sessions</h2>\n");
+    h.push_str(&heading(t!("study-report-recent")));
     if sessions.is_empty() {
-        h.push_str("<p class=\"note\">No sessions yet.</p>\n");
+        h.push_str(&empty(t!("study-report-no-sessions")));
     } else {
-        h.push_str(
-            "<div class=\"panel\"><table><thead><tr><th>Date</th><th>Kind</th><th>Topic</th></tr></thead><tbody>\n",
+        let _ = writeln!(
+            h,
+            "<div class=\"panel\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            esc(&t!("study-report-when")),
+            esc(&t!("study-report-kind")),
+            esc(&t!("study-report-topic")),
         );
         for s in sessions.iter().take(12) {
             let _ = writeln!(
@@ -429,8 +466,13 @@ pub fn report_html(dir: &Path, learner: &str, now_ms: i64) -> String {
 
     let _ = write!(
         h,
-        "<footer>Made by Trek from the study folder. Cards ready to review: {} learning, {} due, {} new.</footer>\n</main>\n</body>\n</html>\n",
-        counts.learning, counts.due, counts.new
+        "<footer>{}</footer>\n</main>\n</body>\n</html>\n",
+        esc(&t!(
+            "study-report-made",
+            learning = counts.learning,
+            due = counts.due,
+            new = counts.new
+        ))
     );
     h
 }

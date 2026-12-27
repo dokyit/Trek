@@ -12,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
 use trek_core::worktree::MergeBlock;
+use trek_i18n::t;
 
 /// How the merge arc ends on the base line.
 #[derive(Clone, Copy, PartialEq)]
@@ -62,12 +63,11 @@ pub fn end_state(ahead: usize, block: Option<&MergeBlock>, busy: bool) -> EndSta
 /// The status line under the diagram.
 pub fn end_label(end: EndState, base: &str) -> String {
     match end {
-        EndState::Ready => "Ready to merge".to_string(),
-        EndState::Working => "Working…".to_string(),
-        EndState::Conflicts(1) => format!("1 conflict with {base}"),
-        EndState::Conflicts(n) => format!("{n} conflicts with {base}"),
-        EndState::Blocked => format!("Not ready to merge into {base}"),
-        EndState::Merged => format!("Merged into {base}"),
+        EndState::Ready => t!("branch-ready"),
+        EndState::Working => t!("branch-working"),
+        EndState::Conflicts(n) => t!("pr-conflicts-with", count = n, base = base),
+        EndState::Blocked => t!("branch-blocked", base = base),
+        EndState::Merged => t!("branch-merged", base = base),
     }
 }
 

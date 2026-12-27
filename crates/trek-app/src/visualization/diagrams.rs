@@ -15,6 +15,7 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 use trek_core::visualization::{FlowEdge, FlowNode, Layer, TimePoint, TimelineEvent};
+use trek_i18n::t;
 
 // ---------- timeline ----------
 
@@ -101,12 +102,10 @@ pub(super) fn timeline(
     // The names down the side take what they need, up to a share of the width.
     let longest = events
         .iter()
-        .map(|e| {
-            text_width(if laned {
-                e.lane.as_deref().unwrap_or("Other")
-            } else {
-                &e.label
-            })
+        .map(|e| match &e.lane {
+            Some(lane) if laned => text_width(lane),
+            None if laned => text_width(&t!("viz-lane-other")),
+            _ => text_width(&e.label),
         })
         .fold(0., f32::max);
     let label_w = (longest + 18.).clamp(48., (frame.width * names_share(frame)).clamp(72., 220.));
@@ -223,7 +222,7 @@ pub(super) fn timeline(
                 rows.push((
                     if r == 0 {
                         Some(if lane.is_empty() {
-                            "Other".into()
+                            t!("viz-lane-other").into()
                         } else {
                             lane.clone()
                         })

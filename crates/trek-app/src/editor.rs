@@ -18,6 +18,7 @@ use crate::scale::{radius, text, to_rems};
 use crate::ui::Tip as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use trek_i18n::{Said, t};
 
 /// One changed line range vs `HEAD`, for the editor's diff fills.
 enum DiffMark {
@@ -835,23 +836,23 @@ impl EditorView {
             return;
         }
         if self.problem.is_some() {
-            return self.toast("This file is read-only, so there's nothing to format", cx);
+            return self.toast(t!("editor-read-only"), cx);
         }
         let Some(formatter) = crate::format::formatter_for(&self.path) else {
             return self.toast(
-                format!(
-                    "No formatter for {} on this computer",
-                    crate::format::kind_of(&self.path)
+                t!(
+                    "editor-no-formatter",
+                    kind = crate::format::kind_of(&self.path)
                 ),
                 cx,
             );
         };
         let Some((program, args)) = crate::format::resolve(&formatter) else {
             return self.toast(
-                format!(
-                    "Format Document needs {} for {} files, and it isn't on this computer",
-                    formatter.program,
-                    crate::format::kind_of(&self.path)
+                t!(
+                    "editor-formatter-missing",
+                    program = formatter.program,
+                    kind = crate::format::kind_of(&self.path)
                 ),
                 cx,
             );
@@ -902,23 +903,20 @@ impl EditorView {
         before: &str,
         caret: usize,
         scrolled: gpui_kit::Point<Pixels>,
-        result: Result<String, String>,
+        result: Result<String, Said>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.formatting = false;
         let after = match result {
             Ok(after) => crate::format::keep_line_endings(before, after),
-            Err(message) => return self.toast(message, cx),
+            Err(message) => return self.toast(message.shown(), cx),
         };
         if self.state.read(cx).value().to_string() != before {
-            return self.toast(
-                "The file changed while it was being formatted, so nothing was replaced",
-                cx,
-            );
+            return self.toast(t!("editor-changed-while-formatting"), cx);
         }
         if after == before {
-            return self.toast("Already formatted", cx);
+            return self.toast(t!("editor-already-formatted"), cx);
         }
         let to = crate::format::keep_caret(before, caret, &after);
         self.state.update(cx, |s, cx| {
@@ -954,14 +952,11 @@ impl EditorView {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
-            let what = if on_disk.is_some() {
-                "changed on disk"
+            let message = if on_disk.is_some() {
+                t!("editor-changed-on-disk", name = name)
             } else {
-                "was removed from disk"
+                t!("editor-removed-from-disk", name = name)
             };
-            let message = format!(
-                "{name} {what} since you opened it (another branch, a rewind or an agent). Save again to write your version over it."
-            );
             self.workspace.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
                     message,
@@ -984,7 +979,11 @@ impl EditorView {
             }
             Err(e) => self.workspace.update(cx, |ws, cx| {
                 cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Couldn't save {}: {e}", self.path.display()).into(),
+                    message: t!(
+                        "editor-not-saved",
+                        path = self.path.display().to_string(),
+                        error = e.to_string()
+                    ),
                 });
                 let _ = ws;
             }),
@@ -1133,13 +1132,13 @@ fn load_or_preview(path: &Path) -> (String, Option<String>, Option<crate::ide::p
         Err(e) => {
             let why = match e.kind() {
                 std::io::ErrorKind::FileTooLarge => {
-                    "Too big to edit — open it in your editor.".to_string()
+                    t!("editor-too-big")
                 }
-                std::io::ErrorKind::InvalidData => "Not text — open it in another app.".to_string(),
+                std::io::ErrorKind::InvalidData => t!("editor-not-text"),
                 std::io::ErrorKind::InvalidInput => {
-                    "Not a file (a device, a pipe or a folder) — Trek edits files only.".to_string()
+                    t!("editor-not-a-file")
                 }
-                _ => format!("Can't read it: {e}"),
+                _ => t!("editor-unreadable", error = e.to_string()),
             };
             let instead = match e.kind() {
                 std::io::ErrorKind::InvalidData => Some(NotText::Binary),
@@ -1233,9 +1232,7 @@ impl EditorView {
         };
         if !keep && self.dirty {
             // The undo goes to the file on disk, which these edits aren't in yet.
-            let message =
-                "Save or drop your edits to this file first: the undo works on the file as saved."
-                    .to_string();
+            let message = t!("editor-undo-unsaved");
             self.workspace.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
                     message,
@@ -1319,13 +1316,13 @@ impl EditorView {
                 .max(from);
             ((row + 1, row + 1), rope.slice(from..to).to_string())
         });
-        let which = if lines.0 == lines.1 {
-            format!("line {}", lines.0)
-        } else {
-            format!("lines {}–{}", lines.0, lines.1)
-        };
         let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(format!("Edit {which}: say what to change…"))
+            InputState::new(window, cx).placeholder(t!(
+                "editor-inline-placeholder",
+                count = lines.1 - lines.0 + 1,
+                first = lines.0,
+                last = lines.1
+            ))
         });
         let sub = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -1481,7 +1478,7 @@ impl EditorView {
                             crate::ui::icon_button(
                                 "editor-hunk-prev",
                                 IconName::ChevronUp,
-                                "Previous change",
+                                t!("keys-previous-change"),
                             )
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.step_hunk(-1, window, cx)),
@@ -1491,7 +1488,7 @@ impl EditorView {
                             crate::ui::icon_button(
                                 "editor-hunk-next",
                                 IconName::ChevronDown,
-                                "Next change",
+                                t!("keys-next-change"),
                             )
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.step_hunk(1, window, cx)),
@@ -1515,7 +1512,7 @@ impl EditorView {
                             el.child(span(format!("−{removed}"), palette::red(cx)))
                         })
                         .when(!removed_text.is_empty(), |el| {
-                            el.tip(format!("Taken out:\n{}", removed_text.trim_end()))
+                            el.tip(t!("editor-hunk-removed", lines = removed_text.trim_end()))
                         }),
                 )
                 .child(
@@ -1525,7 +1522,7 @@ impl EditorView {
                             s.bg(theme.foreground.opacity(0.07))
                                 .text_color(theme.foreground)
                         })
-                        .child("Undo")
+                        .child(t!("toast-undo"))
                         .child(kbd(keys::hint(Id::UndoHunk), theme.muted_foreground))
                         .on_click(cx.listener(|this, _, _, cx| this.act_on_hunk(false, cx))),
                 )
@@ -1534,7 +1531,7 @@ impl EditorView {
                         .bg(ember)
                         .text_color(palette::on_ember(cx))
                         .hover(move |s| s.bg(hover))
-                        .child("Keep")
+                        .child(t!("ide-keep"))
                         .child(kbd(
                             keys::hint(Id::KeepHunk),
                             palette::on_ember(cx).opacity(0.75),
@@ -1614,7 +1611,11 @@ impl EditorView {
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(name),
                         )
-                        .child(div().px(px(4.)).child(format!("File {} of {n}", at + 1)))
+                        .child(div().px(px(4.)).child(t!(
+                            "editor-file-position",
+                            position = at + 1,
+                            count = n
+                        )))
                         .child(
                             link("editor-file-next")
                                 .when(n < 2, |el| el.opacity(0.4))
@@ -1625,7 +1626,7 @@ impl EditorView {
                         .child(
                             link("editor-file-undo")
                                 .when(busy, |el| el.opacity(0.45).cursor_default())
-                                .child("Undo file")
+                                .child(t!("ide-undo-file"))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.act_on_file(false, cx)),
                                 ),
@@ -1633,7 +1634,7 @@ impl EditorView {
                         .child(
                             link("editor-file-keep")
                                 .text_color(theme.foreground)
-                                .child("Keep file")
+                                .child(t!("ide-keep-file"))
                                 .on_click(cx.listener(|this, _, _, cx| this.act_on_file(true, cx))),
                         ),
                 )
@@ -1658,16 +1659,17 @@ impl EditorView {
         // Where it goes: the file's own ⌘K chat (made by the first edit), never the chat in front.
         let (chat, prefs) = self.workspace.read(cx).inline_target(&self.path);
         let (a, b) = card.lines;
-        let which = if a == b {
-            format!("Edit line {a}")
-        } else {
-            format!("Edit lines {a}–{b}")
-        };
+        let which = t!(
+            "editor-inline-lines",
+            count = b - a + 1,
+            first = a,
+            last = b
+        );
         let model = prefs
             .model
             .clone()
             .unwrap_or_else(|| prefs.agent.display_name());
-        let kbd = |k: String, label: &'static str| {
+        let kbd = |k: String, label: String| {
             h_flex()
                 .gap(px(4.))
                 .child(div().text_color(theme.foreground.opacity(0.8)).child(k))
@@ -1717,7 +1719,7 @@ impl EditorView {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .child(format!("· in {chat}")),
+                                .child(t!("editor-inline-chat", chat = chat)),
                         )
                         .child(crate::ui::agent_glyph(&prefs.agent, cx))
                         .child(div().flex_none().max_w(px(140.)).truncate().child(model)),
@@ -1728,10 +1730,13 @@ impl EditorView {
                         .gap(px(12.))
                         .text_size(px(text::META))
                         .text_color(theme.muted_foreground)
-                        .child(kbd(keys::localize("↵").into_owned(), "Run"))
-                        .child(kbd("Esc".into(), "Cancel"))
+                        .child(kbd(
+                            keys::localize("↵").into_owned(),
+                            t!("settings-project-action-run"),
+                        ))
+                        .child(kbd("Esc".into(), t!("connections-cancel")))
                         .child(div().flex_1())
-                        .child("The change comes back to keep or undo"),
+                        .child(t!("editor-inline-note")),
                 )
                 .into_any_element(),
         )
@@ -1905,8 +1910,8 @@ impl Render for EditorView {
                         Button::new("editor-save")
                             .ghost()
                             .small()
-                            .label("Save")
-                            .tooltip(keys::shared("Save (⌘S)"))
+                            .label(t!("connections-save"))
+                            .tooltip(keys::shared(&t!("editor-save-tip")))
                             .when(!dirty, |b| b.disabled(true))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.save(&SaveFile, window, cx)),
@@ -1916,7 +1921,7 @@ impl Render for EditorView {
                         crate::ui::icon_button(
                             "editor-open-default",
                             IconName::ExternalLink,
-                            "Open in default app",
+                            t!("editor-open-default"),
                         )
                         .on_click(move |_, _, cx| {
                             cx.open_with_system(&path);
@@ -1927,7 +1932,7 @@ impl Render for EditorView {
                         crate::ui::icon_button(
                             "editor-close",
                             IconName::Close,
-                            format!("Close ({})", keys::hint(Id::CloseTab)),
+                            t!("window-editor-close-tip", keys = keys::hint(Id::CloseTab)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.workspace.update(cx, |_, cx| {

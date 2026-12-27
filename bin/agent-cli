@@ -1949,6 +1949,20 @@ class PerfTrek:
         parts = sorted(((name, float(n) * unit[u]) for n, u, name in rows if name != "TOTAL"), key=lambda r: -r[1])
         return float(m.group(1)) * unit[m.group(2)], {name: round(mb, 1) for name, mb in parts[:top] if mb >= 1}
 
+    def heap(self):
+        """(MB Trek has allocated, MB of pages its allocator holds), or (None, None): what's in use,
+        apart from what was freed and not handed back to the system."""
+        rc, out = run(["vmmap", "-summary", str(self.proc.pid)], timeout=60)
+        unit = {"K": 1 / 1024, "M": 1, "G": 1024}
+        # MALLOC ZONE: virtual, resident, dirty, swapped, allocation count, bytes allocated, ...
+        zones = re.findall(r"^\S.*_0x[0-9a-f]+\s+[\d.]+[KMG]\s+[\d.]+[KMG]\s+([\d.]+)([KMG])\s+([\d.]+)([KMG])\s+\d+\s+([\d.]+)([KMG])", out, re.M)
+        if rc != 0 or not zones:
+            return None, None
+        # Regions with nothing left in them ("Malloc Large (empty)") belong to no zone's row.
+        empty = re.findall(r"^MALLOC[ _]\w+ \(empty\)\s+[\d.]+[KMG]\s+[\d.]+[KMG]\s+([\d.]+)([KMG])\s+([\d.]+)([KMG])", out, re.M | re.I)
+        return (round(sum(float(z[4]) * unit[z[5]] for z in zones)),
+                round(sum(float(z[0]) * unit[z[1]] + float(z[2]) * unit[z[3]] for z in zones + empty)))
+
     def over(self, secs):
         """Average CPU (% of one core) and context switches a second over `secs`, Trek left alone."""
         _, before = self.sample()
@@ -2249,8 +2263,114 @@ def perf_png(path, width, height):
 MEMORY_PICTURES = ((3000, 2000), (2880, 1800), (3024, 1964), (1920, 1200), (1280, 800))
 
 
+def memory_phase(t, out, name, settle, say):
+    """What Trek `t` weighs after `settle` seconds, and what it says it holds, into `out`'s phases."""
+    time.sleep(settle)
+    foot, parts = t.footprint_parts()
+    rss, _ = t.sample()
+    # What Trek itself counts: transcripts in memory, parsed answers, pictures, snapshots.
+    t.batch([f"perf mem {name}"], timeout=60)
+    held = {k: int(v) for k, v in t.wait_line("mem", label=name).items() if k not in ("kind", "label")}
+    used, pages = t.heap() if IS_MAC else (None, None)
+    out["phases"][name] = {"footprint_mb": foot and round(foot), "rss_mb": round(rss), "heap_used_mb": used, "heap_pages_mb": pages, "largest_mb": parts, "held": held}
+    say(f"memory, {name}: footprint {foot and round(foot)} MB, RSS {round(rss)} MB, heap {used} MB in use of {pages}; {', '.join(f'{k} {v}' for k, v in parts.items())}")
+    say(f"        {' '.join(f'{k}={v}' for k, v in held.items())}")
+
+
+def memory_page(work):
+    """A plain page on the loopback for the Browser to load: (its server, its address)."""
+    import functools
+    import http.server
+    import threading
+    folder = Path(work) / "page"
+    folder.mkdir(exist_ok=True)
+    (folder / "index.html").write_text("<!doctype html><title>A page</title><h1>A page</h1>" + "<p class=\"row ad\">Some words.</p>" * 200)
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(folder)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}/"
+
+
+# The turns of an "Agent session" (82 items each) that make the longest thread met in real use.
+MEMORY_LONG_TURNS = 464
+
+
+def perf_memory_cases(a, trek_bin, seed_bin, work, say):
+    """One thing at a time, each in a Trek of its own: what it adds, and what of that goes again.
+    `plain`: nothing opened. `blocker`: the Browser with a page and the ad blocker's lists, built
+    again `--mem-builds` times for a list with a new line in it (as when Trek finds its lists
+    changed), then fetched again once. `long`: one thread of about 38,000 rows
+    opened, read through and searched, then left for another."""
+    out, cases = {}, a.mem_cases.split(",")
+    for case in cases:
+        if case not in ("plain", "blocker", "long"):
+            raise CliError(f"--mem-cases: {case} (one or more of plain,blocker,long)")
+    for case in cases:
+        seed = Path(work) / f"seed-memory-{case}"
+        env = {**os.environ, "TREK_DATA_DIR": str(seed), "SEED_THREADS": "20", "SEED_LONG": "4"}
+        if case == "long":
+            env |= {"SEED_SESSIONS": "1", "SEED_SESSION_TURNS": str(MEMORY_LONG_TURNS)}
+        rc, said = run([str(seed_bin)], env=env, timeout=600)
+        if rc != 0:
+            raise CliError(f"perf_seed: {said.strip()[-300:]}")
+        got = out[case] = {"phases": {}}
+        with PerfTrek(trek_bin, work, f"memory-{case}", seed, force_active=True, test_display=IS_MAC) as t:
+            t.wait_line("startup")
+            say(f"memory case {case}: pid {t.proc.pid}")
+            memory_phase(t, got, "idle", a.settle, say)
+            if case == "blocker":
+                server, address = memory_page(work)
+                try:
+                    t.batch(["perf open Long transcript", "tools browser", "wait 1500", f"browser go {address}", "wait 1000",
+                             "browser expect blocker:ready loaded"], timeout=400)
+                    memory_phase(t, got, "blocker_built", a.settle, say)
+                    changed = t.data / "adblock" / "lists" / "easylist.txt"
+                    for n in range(a.mem_builds):
+                        with changed.open("a") as f:
+                            f.write(f"\n||changed-{n}.example^\n")
+                        # Picking an element is what has the lists read again now.
+                        t.batch([f"browser blocker-hide .changed-{n}", "wait 500", "browser expect blocker:ready"], timeout=400)
+                        memory_phase(t, got, f"built_again_{n + 1}", 5, say)
+                    t.batch(["browser blocker-refresh", "wait 500", "browser expect blocker:ready"], timeout=400)
+                    memory_phase(t, got, "fetched_again", 5, say)
+                    if a.mem_idle_secs:
+                        memory_phase(t, got, "left_alone", a.mem_idle_secs, say)
+                    t.batch(["browser blocker off", "wait 500"], timeout=60)
+                    memory_phase(t, got, "blocker_off", a.settle, say)
+                finally:
+                    server.shutdown()
+            elif case == "long":
+                t.batch(["perf open Agent session #00"], timeout=300)
+                opened = t.wait_line("open")
+                got |= {"items": int(opened["items"]), "loaded_ms": float(opened["loaded"]), "first_paint_ms": float(opened["painted"])}
+                memory_phase(t, got, "long_opened", 5, say)
+                t.batch(["perf scroll @center -600 450 long-up", "perf scroll @center 600 450 long-down", "wait 200"], timeout=600)
+                s = t.wait_line("scroll", label="long-up")
+                got |= {"scroll_frame_p50_ms": float(s["frame_p50"]), "scroll_frame_p95_ms": float(s["frame_p95"])}
+                memory_phase(t, got, "long_read", 5, say)
+                t.batch(["perf open Long transcript"], timeout=60)
+                memory_phase(t, got, "long_left", a.settle, say)
+                if a.mem_idle_secs:
+                    memory_phase(t, got, "left_alone", a.mem_idle_secs, say)
+                t.batch(["perf open Agent session #00"], timeout=300)
+                opened = t.wait_line("open")
+                got |= {"reopened_loaded_ms": float(opened["loaded"]), "reopened_paint_ms": float(opened["painted"])}
+                say(f"        opened: loaded {got['loaded_ms']} ms, painted {got['first_paint_ms']} ms; again {got['reopened_loaded_ms']} / {got['reopened_paint_ms']} ms; scroll p50 {got['scroll_frame_p50_ms']} / p95 {got['scroll_frame_p95_ms']} ms")
+                memory_phase(t, got, "long_opened_again", 5, say)
+            else:
+                t.batch(["perf open Long transcript"], timeout=60)
+                memory_phase(t, got, "short_opened", a.settle, say)
+    return out
+
+
 def perf_memory(a, trek_bin, seed_bin, work, say):
     """What a session of many threads, long answers and pictures leaves in memory, phase by phase."""
+    if a.mem_cases:
+        return perf_memory_cases(a, trek_bin, seed_bin, work, say)
     heavy, picture_threads, rounds = a.mem_heavy, a.mem_picture_threads, 5
     pictures = Path(work) / "pictures"
     pictures.mkdir()
@@ -2275,15 +2395,7 @@ def perf_memory(a, trek_bin, seed_bin, work, say):
         t.wait_line("startup")
 
         def phase(name, settle=4):
-            time.sleep(settle)
-            foot, parts = t.footprint_parts()
-            rss, _ = t.sample()
-            # What Trek itself counts: transcripts in memory, parsed answers, pictures, snapshots.
-            t.batch([f"perf mem {name}"], timeout=60)
-            held = {k: int(v) for k, v in t.wait_line("mem", label=name).items() if k not in ("kind", "label")}
-            out["phases"][name] = {"footprint_mb": foot and round(foot), "rss_mb": round(rss), "largest_mb": parts, "held": held}
-            say(f"memory, {name}: footprint {foot and round(foot)} MB, RSS {round(rss)} MB; {', '.join(f'{k} {v}' for k, v in parts.items())}")
-            say(f"        {' '.join(f'{k}={v}' for k, v in held.items())}")
+            memory_phase(t, out, name, settle, say)
 
         # There and back through a transcript, a screenful a frame: every row is drawn once.
         def read(title, steps):
@@ -2403,7 +2515,7 @@ def cmd_perf(a):
         Path(a.out).write_text(json.dumps(results, indent=2) + "\n")
     # The guard: a cache that has lost its budget shows here long before anyone feels it.
     memory = results.get("memory")
-    if memory and not memory["within_limit"]:
+    if memory and not memory.get("within_limit", True):
         raise CliError(f"memory: the session left {memory['kept_mb']} MB over idle, more than the {memory['limit_mb']} MB allowed (docs/PERFORMANCE.md, \"Memory over a session\")")
     return {**results, "_text": [f"load {results['machine']['load']:.0f} before, {results['load_after']:.0f} after"] + ([f"wrote {a.out}"] if a.out else [])}
 
@@ -2540,6 +2652,9 @@ def build_parser():
     s.add_argument("--mem-rounds", type=int, default=3, help="memory: times round all the threads (default 3)")
     s.add_argument("--mem-stream-secs", type=int, default=60, help="memory: seconds of a streamed answer at the end, 0 for none (default 60)")
     s.add_argument("--mem-idle-secs", type=int, default=0, help="memory: seconds left alone at the end, for what goes when nothing is shown (default 0: skipped; 540 covers it)")
+    s.add_argument("--mem-cases", help="memory: instead of the session, one thing at a time in a Trek of its own: some of plain,blocker,long "
+                   "(blocker: the Browser with the ad blocker's lists, which are downloaded; long: a thread of about 38,000 rows, opened and left)")
+    s.add_argument("--mem-builds", type=int, default=3, help="memory: times the blocker case changes a list and has the ad blocker built again (default 3)")
     s.add_argument("--mem-limit", type=int, default=600, help="memory: MB the session may leave over idle with nothing on screen; more fails the run (default 600: it leaves 190 to 340, and left 3,560 before its caches had budgets)")
     s.add_argument("--out", help="write the results here as JSON too")
     s.add_argument("--keep", action="store_true", help="keep the scratch folder")

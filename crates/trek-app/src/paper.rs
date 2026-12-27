@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use trek_agents::mcp_check::HttpSession;
 use trek_core::paper::{self, Paper};
+use trek_i18n::{Said, said, t};
 
 /// One of Paper's tools, as its `tools/list` has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +27,7 @@ pub struct Status {
     /// The file in front in Paper.
     pub file: Option<String>,
     pub tools: Vec<Tool>,
-    /// Why its details couldn't be read, though its server answered.
+    /// Why its details couldn't be read, though its server answered, in the user's language.
     pub problem: Option<String>,
 }
 
@@ -49,13 +50,13 @@ pub fn reachable() -> bool {
 }
 
 /// A session with Paper's server, refused unless it says it's Paper's.
-async fn open() -> Result<HttpSession, String> {
+async fn open() -> Result<HttpSession, Said> {
     if !reachable() {
-        return Err("Paper isn't reached from this run.".into());
+        return Err(said!("paper-not-reached"));
     }
     let session = HttpSession::open(paper::URL, &[]).await?;
     if session.server_name() != Some(paper::SERVER_INFO) {
-        return Err("Something else answers where Paper's server lives.".into());
+        return Err(said!("paper-other-server"));
     }
     Ok(session)
 }
@@ -119,10 +120,10 @@ pub async fn status() -> Status {
                 .filter(|n| !n.is_empty());
         }
         session.close().await;
-        Ok::<_, String>(())
+        Ok::<_, Said>(())
     };
     if let Err(why) = details.await {
-        status.problem = Some(why);
+        status.problem = Some(why.shown().into_owned());
     }
     status
 }
@@ -200,17 +201,13 @@ async fn nodes(session: &mut HttpSession, file: &str, ids: &[String]) -> Vec<Val
 /// The frames the layers `touched` belong to, in the order they were first touched, each with a
 /// picture saved under `dir` (Paper's own `get_screenshot`). `file` is the one the turn's calls
 /// named; without it, the file in front in Paper. Off the main thread.
-pub async fn frames(
-    file: Option<String>,
-    touched: &[String],
-    dir: &Path,
-) -> Result<Frames, String> {
+pub async fn frames(file: Option<String>, touched: &[String], dir: &Path) -> Result<Frames, Said> {
     let mut session = open().await?;
     let (file_id, mut file_name) = match file {
         Some(id) => (id, String::new()),
         None => {
             let info = session.call("get_basic_info", json!({})).await?;
-            file_in(&info).ok_or("Paper has no file open.")?
+            file_in(&info).ok_or_else(|| said!("paper-no-file"))?
         }
     };
     let found = nodes(&mut session, &file_id, touched).await;
@@ -422,19 +419,15 @@ fn note_name(file: &str) -> String {
 
 /// "2 layers in Scratchpad" / "Scratchpad, nothing selected".
 fn summary(file: &str, selected: usize) -> String {
-    match selected {
-        0 => format!("{file}, nothing selected"),
-        1 => format!("1 layer in {file}"),
-        n => format!("{n} layers in {file}"),
-    }
+    t!("paper-selection-summary", file = file, count = selected)
 }
 
-/// Read what's open and selected in Paper and save it under `dir` for a message. Off the main
-/// thread.
+/// Read what's open and selected in Paper and save it under `dir` for a message, or say why not
+/// in the user's language. Off the main thread.
 pub async fn selection(dir: &Path) -> Result<Selection, String> {
-    let mut session = open().await?;
+    let mut session = open().await.map_err(|why| why.shown().into_owned())?;
     let info = session.call("get_basic_info", json!({})).await?;
-    let file = file_in(&info).ok_or("Open a file in Paper first.")?;
+    let file = file_in(&info).ok_or_else(|| t!("paper-open-a-file"))?;
     let info = answer(&info).unwrap_or(Value::Null);
     let selected: Vec<Value> = session
         .call("get_selection", json!({}))
@@ -459,7 +452,7 @@ pub async fn selection(dir: &Path) -> Result<Selection, String> {
         .unwrap_or_default();
     tokio::fs::create_dir_all(dir)
         .await
-        .map_err(|e| format!("Couldn't save it: {e}"))?;
+        .map_err(|e| t!("share-not-saved", why = e.to_string()))?;
     let mut picture = None;
     if let Some(id) = selected.first().and_then(|n| n["id"].as_str()) {
         if let Ok(content) = session
@@ -478,11 +471,11 @@ pub async fn selection(dir: &Path) -> Result<Selection, String> {
     let folder = dir.join(format!("paper-{}", crate::attachments::timestamp()));
     tokio::fs::create_dir_all(&folder)
         .await
-        .map_err(|e| format!("Couldn't save it: {e}"))?;
+        .map_err(|e| t!("share-not-saved", why = e.to_string()))?;
     let path = folder.join(note_name(&file.1));
     tokio::fs::write(&path, text)
         .await
-        .map_err(|e| format!("Couldn't save it: {e}"))?;
+        .map_err(|e| t!("share-not-saved", why = e.to_string()))?;
     Ok(Selection {
         note: path,
         picture,

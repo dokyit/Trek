@@ -20,7 +20,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 /// How much of a file's start decides whether it's text.
 pub const SNIFF: usize = 8 * 1024;
@@ -101,12 +101,12 @@ pub fn kind_label(path: &Path, kind: Kind) -> String {
     let ext = extension(path).map(|e| e.to_uppercase());
     match (kind, ext) {
         (Kind::Text, _) => super::status_bar::language(path).to_string(),
-        (Kind::Image, Some(e)) => format!("{e} Image"),
+        (Kind::Image, Some(e)) => t!("ide-kind-image", type = e),
         (Kind::Document, _) => "PDF".to_string(),
-        (Kind::Media, Some(e)) if is_audio(path) => format!("{e} Audio"),
-        (Kind::Media, Some(e)) => format!("{e} Video"),
-        (Kind::Binary, Some(e)) => format!("{e} File"),
-        _ => "Binary".to_string(),
+        (Kind::Media, Some(e)) if is_audio(path) => t!("ide-kind-audio", type = e),
+        (Kind::Media, Some(e)) => t!("ide-kind-video", type = e),
+        (Kind::Binary, Some(e)) => t!("ide-kind-file", type = e),
+        _ => t!("ide-kind-binary"),
     }
 }
 
@@ -146,11 +146,18 @@ pub fn unreadable_words(
         )
     {
         return match app {
-            Some(app) => format!("This file is kept online by {app} and {app} isn't running. Start {app}, or right-click the file in Explorer and choose 'Always keep on this device'."),
-            None => "This file is kept online by a cloud storage app that isn't running. Start it, or right-click the file in Explorer and choose 'Always keep on this device'.".to_string(),
+            Some(app) => t!("ide-preview-cloud-app-stopped", app = app),
+            None => t!("ide-preview-cloud-stopped"),
         };
     }
-    format!("Can't read {name}: {err}")
+    t!(
+        "ide-preview-unreadable",
+        name = name,
+        error = match err.get_ref() {
+            Some(e) => Said::of(e).shown().into_owned(),
+            None => err.to_string(),
+        }
+    )
 }
 
 /// The file's data isn't on this device (OneDrive's Files On-Demand): reading it fetches it. Asked
@@ -229,7 +236,7 @@ fn probe(path: &Path, kind: Kind) -> std::io::Result<Probe> {
     if !meta.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "not a file",
+            said!("ide-preview-not-a-file"),
         ));
     }
     match kind {
@@ -458,14 +465,12 @@ impl PreviewView {
 
     /// What the note says while the file comes from the cloud (`slow`: after `FETCH_LIMIT`).
     fn fetching_words(&self, slow: bool) -> String {
-        let app = cloud_app(&self.path).unwrap_or("the cloud");
-        if slow {
-            format!(
-                "{app} is still fetching {}. It opens here once it's on this device.",
-                self.name()
-            )
-        } else {
-            format!("Fetching {} from {app}…", self.name())
+        let name = self.name();
+        match (cloud_app(&self.path), slow) {
+            (Some(app), true) => t!("ide-preview-fetching-slow", app = app, name = name),
+            (Some(app), false) => t!("ide-preview-fetching", app = app, name = name),
+            (None, true) => t!("ide-preview-fetching-cloud-slow", name = name),
+            (None, false) => t!("ide-preview-fetching-cloud", name = name),
         }
     }
 
@@ -504,8 +509,8 @@ impl PreviewView {
 
     fn open_label(&self) -> String {
         match &self.app {
-            Some(app) => format!("Open in {app}"),
-            None => "Open in Default App".to_string(),
+            Some(app) => t!("ide-preview-open-in", app = app),
+            None => t!("ide-open-default"),
         }
     }
 
@@ -622,13 +627,24 @@ impl PreviewView {
     /// "Trek can't show blob.bin (BIN File, 12 KB)."
     fn cant_show(&self) -> String {
         let what = match (self.kind, extension(&self.path)) {
-            (Kind::Binary, Some(e)) => format!("{} file", e.to_uppercase()),
-            (Kind::Binary, None) => "binary file".to_string(),
+            (Kind::Binary, Some(e)) => t!("ide-preview-file", type = e.to_uppercase()),
+            (Kind::Binary, None) => t!("ide-preview-binary-file"),
             (kind, _) => kind_label(&self.path, kind),
         };
         match self.bytes.map(crate::image_preview::file_size) {
-            Some(size) => format!("Trek can't show {} ({what}, {size}).", self.name()),
-            None => format!("Trek can't show {} ({what}).", self.name()),
+            Some(size) => {
+                t!(
+                    "ide-preview-cannot-show",
+                    name = self.name(),
+                    what = what,
+                    size = size
+                )
+            }
+            None => t!(
+                "ide-preview-cannot-show-unsized",
+                name = self.name(),
+                what = what
+            ),
         }
     }
 
@@ -637,7 +653,7 @@ impl PreviewView {
             .small()
             .outline()
             .icon(Icon::new(Lucide::RefreshCw))
-            .label("Retry")
+            .label(t!("sidebar-retry"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PreviewEvent::Reopen { fetched: false })))
             .into_any_element()
     }
@@ -922,11 +938,11 @@ impl Render for PreviewView {
                 (Kind::Document | Kind::Media, Web::Unavailable | Web::TooBig) => {
                     let too_big = matches!(self.web, Web::TooBig);
                     let hint = if too_big {
-                        "A PDF this big is left to its own app."
+                        t!("ide-preview-pdf-too-big")
                     } else if cfg!(windows) {
-                        "PDFs, video and audio show in Microsoft Edge WebView2, which couldn't be started on this PC."
+                        t!("ide-preview-no-webview2")
                     } else {
-                        "PDFs, video and audio show in the system's web view, which isn't available."
+                        t!("ide-preview-no-web-view")
                     };
                     let mut buttons = vec![
                         self.open_button().into_any_element(),
@@ -937,7 +953,7 @@ impl Render for PreviewView {
                             Button::new("ide-preview-get-webview2")
                                 .small()
                                 .ghost()
-                                .label("Get WebView2")
+                                .label(t!("browser-get-webview2"))
                                 .on_click(|_, _, cx| {
                                     cx.open_url(crate::panels::browser::WEBVIEW2_DOWNLOAD)
                                 })
@@ -947,7 +963,7 @@ impl Render for PreviewView {
                     self.note(
                         Icon::new(IconName::File),
                         self.cant_show(),
-                        Some(hint.to_string()),
+                        Some(hint),
                         buttons,
                         cx,
                     )
