@@ -16,6 +16,9 @@ Third-party materials bundled in this repository:
   crates of xim-rs (Riey and contributors, github.com/Riey/xim-rs), the last in Zed's version, MIT
   (a LICENSE in each). vendor/gpui-pre-linux — a patched copy of GPUI's Linux platform (Zed
   Industries), Apache-2.0.
+* vendor/accesskit_atspi_common — a patched copy of accesskit_atspi_common 0.19.1 (the AccessKit
+  authors, github.com/AccessKit/accesskit), MIT or Apache-2.0, part of it from Chromium under a
+  BSD licence (vendor/accesskit_atspi_common/LICENSE-MIT, LICENSE-APACHE and LICENSE.chromium).
 * vendor/gpui-pre-scheduler — a patched copy of GPUI's scheduler (Zed Industries), Apache-2.0
   (vendor/gpui-pre-scheduler/LICENSE-APACHE).
 * crates/trek-assets/assets/file-icons — Catppuccin file icons, MIT

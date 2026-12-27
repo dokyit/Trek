@@ -840,12 +840,27 @@ impl ThreadView {
         trail
     }
 
-    /// What a screen reader announces as a turn starts and ends ("Claude Code is working",
-    /// "Claude Code finished"): a live region with nothing on screen, its words changing as the
-    /// turn does. Only a turn seen running in this thread is announced as finished.
-    fn turn_announcer(&mut self, at: &RowContext) -> impl IntoElement {
+    /// What a screen reader announces as a turn starts, waits on the user and ends ("Claude Code
+    /// is working", "Claude Code needs you. Waiting: run cargo test?", "Claude Code finished"): a
+    /// live region with nothing on screen, its words changing as the turn does. Only a turn seen
+    /// running in this thread is announced as finished.
+    fn turn_announcer(&mut self, at: &RowContext, cx: &App) -> impl IntoElement {
         let name = at.agent.display_name();
-        let words = if at.busy {
+        let ws = self.workspace.read(cx);
+        // The request whose card is up (`live_footer_card`): its own, or else a sub-agent's.
+        let asker = match ws.pending_request(&at.thread) {
+            Some(_) => Some(at.thread.clone()),
+            None => ws.sub_agent_asking(&at.thread),
+        };
+        let waits = asker.and_then(|id| {
+            let why = crate::workspace::attention::Why::of_request(ws.pending_request(&id)?);
+            let more = ws.live.get(&id)?.permissions.len() - 1;
+            let name = ws.thread(&id)?.agent.display_name();
+            Some(needs_you(&name, &why.shown(), more))
+        });
+        let words = if waits.is_some() {
+            waits
+        } else if at.busy {
             self.heard_turn = Some(at.thread.clone());
             Some(format!("{name} is working"))
         } else if self.heard_turn.as_deref() == Some(at.thread.as_str()) {
@@ -1103,6 +1118,14 @@ impl ThreadView {
         // restored thread's documents diff and re-measure like a thread still on screen.
         let mut restored = false;
         if switched {
+            // The end of its turn was announced: coming back to it is no other.
+            if self.heard_turn.is_some()
+                && self.heard_turn == self.current
+                && !(self.heard_turn.as_deref())
+                    .is_some_and(|heard| self.workspace.read(cx).turn_running(heard))
+            {
+                self.heard_turn = None;
+            }
             self.selection = Default::default();
             crate::picture_size::look_again();
             self.park(cx);
@@ -4973,6 +4996,10 @@ impl ThreadView {
                     .cloned()
                     .unwrap_or_default();
                 v_flex()
+                    // A screen reader says the question on the way to its options.
+                    .id(("question", qi))
+                    .role(Role::Group)
+                    .aria_label(q.question.clone())
                     .gap(px(6.))
                     .child(
                         div()
@@ -5000,6 +5027,11 @@ impl ThreadView {
                         h_flex()
                             .id(SharedString::from(format!("q-{request_id}-{qi}-{oi}")))
                             .test_support()
+                            .role(match multi {
+                                true => Role::CheckBox,
+                                false => Role::RadioButton,
+                            })
+                            .aria_toggled(on.into())
                             .relative()
                             .px(px(8.))
                             .py(px(6.))
@@ -5082,6 +5114,9 @@ impl ThreadView {
             .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
             .map(|el| crate::ui::needs_you_card(el, cx))
+            .id("question-card")
+            .role(Role::Group)
+            .aria_label(format!("{agent} has a question"))
             .child(
                 h_flex()
                     .gap_2()
@@ -5180,6 +5215,9 @@ impl ThreadView {
             .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
             .map(|el| crate::ui::needs_you_card(el, cx))
+            .id("plan-card")
+            .role(Role::Group)
+            .aria_label(format!("{agent}'s plan"))
             .child(
                 h_flex()
                     .gap_2()
@@ -5436,6 +5474,7 @@ impl ThreadView {
                 &p.request_id,
                 &trek_core::approval_text::shown(&p.title),
             );
+            let spoken = spoken_request(&heading, &trek_core::approval_text::shown(&p.detail));
             let respond = move |decision: Decision| {
                 let ws = ws_handle.clone();
                 let id = id.clone();
@@ -5460,6 +5499,11 @@ impl ThreadView {
                             .p_3()
                             .rounded(px(fluent::surface(theme.radius_lg.as_f32())))
                             .map(|el| crate::ui::needs_you_card(el, cx))
+                            // Named for what it asks, so a screen reader on Allow says what it
+                            // would allow.
+                            .id("permission-card")
+                            .role(Role::Group)
+                            .aria_label(spoken)
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -6153,6 +6197,32 @@ struct SentThere<'a> {
     message: crate::machines::parts::Message,
 }
 
+/// What's announced as an agent waits on the user, with `more` requests behind this one. A
+/// region is announced only when its words change, so the count also tells the next request from
+/// one that reads the same.
+fn needs_you(name: &str, why: &str, more: usize) -> String {
+    match more {
+        0 => format!("{name} needs you. {why}"),
+        _ => format!("{name} needs you. {why} {more} more after it."),
+    }
+}
+
+/// The most of a request's own text in its card's spoken name; the card has the rest.
+const SPOKEN_REQUEST_MAX: usize = 400;
+
+/// An approval card's name for a screen reader: what's asked and what it would act on. A long
+/// command is cut, and says so.
+fn spoken_request(heading: &str, detail: &str) -> String {
+    let detail = detail.trim();
+    if detail.is_empty() {
+        return heading.to_string();
+    }
+    match detail.char_indices().nth(SPOKEN_REQUEST_MAX) {
+        Some((end, _)) => format!("{heading}. {}… There's more in the card.", &detail[..end]),
+        None => format!("{heading}. {detail}"),
+    }
+}
+
 /// What every row of one render shares.
 struct RowContext {
     workspace: Entity<Workspace>,
@@ -6474,7 +6544,7 @@ impl Render for ThreadView {
             None
         };
         let selection = self.selection_bar(&at.thread, cx);
-        let announcer = self.turn_announcer(&at);
+        let announcer = self.turn_announcer(&at, cx);
         v_flex()
             .size_full()
             .relative()
@@ -6967,6 +7037,33 @@ mod tests {
         PART_MIN, Row, SPLIT_FROM, Slot, answer_parts, handoff_name, layout, notice_fix, part_of,
         row_of, split_long_messages, whole_note,
     };
+
+    /// Two requests in a row that read the same are announced apart.
+    #[test]
+    fn the_next_request_is_announced_too() {
+        let said = |more| super::needs_you("Mock", "Waiting: edit mod.rs?", more);
+        assert_eq!(said(0), "Mock needs you. Waiting: edit mod.rs?");
+        assert_eq!(
+            said(1),
+            "Mock needs you. Waiting: edit mod.rs? 1 more after it."
+        );
+        assert_ne!(said(1), said(2));
+    }
+
+    /// An approval card says its command in full, and that there's more of one too long to say.
+    #[test]
+    fn a_card_is_named_by_its_request() {
+        assert_eq!(
+            super::spoken_request("Mock wants to: Edit", " "),
+            "Mock wants to: Edit"
+        );
+        assert_eq!(
+            super::spoken_request("Mock wants to: Run command", "cargo test"),
+            "Mock wants to: Run command. cargo test"
+        );
+        let long = super::spoken_request("Mock wants to: Run command", &"é".repeat(5000));
+        assert!(long.ends_with("… There's more in the card.") && long.chars().count() < 500);
+    }
 
     /// Codex's notice that its Windows sandbox needs setting up carries the way to do it: run
     /// codex in Trek's terminal, where it asks. Other notices carry nothing.

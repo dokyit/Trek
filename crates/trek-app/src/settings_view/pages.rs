@@ -2,7 +2,7 @@
 //! Permissions, Updates and About. The rest live in settings_view.rs.
 
 use super::connections::Tone;
-use super::{SavedKey, SettingsView};
+use super::{ModelTitle, SavedKey, SettingsView};
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
@@ -1266,8 +1266,9 @@ impl SettingsView {
         name: impl Into<SharedString>,
         status: AnyElement,
         cx: &App,
-    ) -> AnyElement {
-        h_flex()
+    ) -> ModelTitle {
+        let name = name.into();
+        let drawn = h_flex()
             .w_full()
             .gap(px(12.))
             .child(
@@ -1288,11 +1289,16 @@ impl SettingsView {
                         div()
                             .text_size(px(text::BODY))
                             .font_medium()
-                            .child(name.into()),
+                            .child(name.clone()),
                     )
                     .child(status),
             )
-            .into_any_element()
+            .into_any_element();
+        ModelTitle {
+            id: agent.key().into(),
+            name,
+            drawn,
+        }
     }
 
     /// Where `id`'s saved key can be found outside Trek, for its status line's tip.

@@ -11,12 +11,18 @@ mod common;
 
 use accesskit_consumer::{Node, Tree, common_filter};
 use common::{Trek, open, open_with, run};
-use gpui_kit::accesskit::{Action, ActionRequest, Live, NodeId, Role, TreeId};
-use gpui_kit::{TestAppContext, VisualTestContext, px, size};
+use gpui_kit::accesskit::{
+    Action, ActionData, ActionRequest, Live, NodeId, Role, TextPosition, TextSelection, Toggled,
+    TreeId,
+};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::Button;
+use gpui_kit::{ParentElement as _, TestAppContext, VisualTestContext, px, size};
+use serde_json::json;
 use trek_app::settings_view::tint_at;
 use trek_app::workspace::{Route, SettingsPage};
-use trek_core::RunState;
 use trek_core::settings::Settings;
+use trek_core::{HandHolding, RunState};
 
 /// The roles the benchmark counts as controls, as AccessKit's macOS adapter maps them (a tab is
 /// a radio button there, a switch a checkbox).
@@ -29,6 +35,7 @@ fn is_control(role: Role) -> bool {
             | Role::Switch
             | Role::TextInput
             | Role::MultilineTextInput
+            | Role::PasswordInput
             | Role::SearchInput
             | Role::Link
             | Role::RadioButton
@@ -55,7 +62,12 @@ fn name(node: &Node) -> Option<String> {
     }
     let field = matches!(
         node.role(),
-        Role::TextInput | Role::MultilineTextInput | Role::SearchInput | Role::Row | Role::Cell
+        Role::TextInput
+            | Role::MultilineTextInput
+            | Role::PasswordInput
+            | Role::SearchInput
+            | Role::Row
+            | Role::Cell
     );
     field
         .then(|| node.value())
@@ -461,12 +473,6 @@ fn icon_buttons_are_named_by_their_tooltips() {
 fn a_finished_turn_is_announced() {
     run(async |cx| {
         let trek = open(cx);
-        let announcer = |tree: &Tree| {
-            find(tree, |n| {
-                n.role() == Role::Status && n.live() == Live::Polite
-            })
-            .and_then(|n| n.value())
-        };
         let id = trek.send(cx, "mock:long 2s");
         let working = tree(&trek, cx);
         assert!(
@@ -484,6 +490,420 @@ fn a_finished_turn_is_announced() {
             announcer(&done).is_some_and(|v| v.ends_with("finished")),
             "finished: {:?}",
             announcer(&done)
+        );
+        settings_and_back(&trek, cx, Route::Thread(id));
+        assert_eq!(announcer(&tree(&trek, cx)), None, "once is enough");
+    });
+}
+
+/// What the live regions say, as each platform reads them: macOS announces a region's value,
+/// Windows and Linux its name.
+fn announced(tree: &Tree) -> Vec<String> {
+    let mut nodes = vec![];
+    shown(tree.state().root(), &mut nodes);
+    (nodes.iter())
+        .filter(|n| n.role() == Role::Status && n.live() == Live::Polite)
+        .filter_map(|n| {
+            assert_eq!(n.label(), n.value(), "named by what it says");
+            n.value()
+        })
+        .collect()
+}
+
+/// What's announced of the turn, by the agent's name.
+fn announcer(tree: &Tree) -> Option<String> {
+    let agent = common::mock().display_name().to_string();
+    (announced(tree).into_iter()).find(|said| said.starts_with(&agent))
+}
+
+/// Shift+Tab in the message box switches Plan mode with the keyboard staying where it is: which
+/// way is announced, and nothing before the first switch.
+#[test]
+fn switching_plan_mode_is_announced() {
+    run(async |cx| {
+        let trek = open(cx);
+        let plan =
+            |tree: &Tree| (announced(tree).into_iter()).find(|said| said.starts_with("Plan mode"));
+        assert_eq!(plan(&tree(&trek, cx)), None);
+        trek.press(cx, "shift-tab");
+        assert_eq!(plan(&tree(&trek, cx)).as_deref(), Some("Plan mode on"));
+        trek.press(cx, "shift-tab");
+        assert_eq!(plan(&tree(&trek, cx)).as_deref(), Some("Plan mode off"));
+
+        // Going to a thread where it's the other way round is no switch.
+        trek.press(cx, "shift-tab");
+        let first = trek.quiet_thread(cx);
+        let set = |cx: &mut TestAppContext, plan| {
+            trek.update(cx, |ws, cx| {
+                let scope = ws.focused_scope();
+                let mut prefs = ws.prefs_in(&scope);
+                prefs.plan = plan;
+                ws.set_prefs_in(&scope, prefs, cx);
+            })
+        };
+        set(cx, false);
+        tree(&trek, cx);
+        trek.quiet_thread(cx);
+        assert_eq!(plan(&tree(&trek, cx)), None);
+        // The command palette switches it without a key in the message box.
+        set(cx, true);
+        assert_eq!(plan(&tree(&trek, cx)).as_deref(), Some("Plan mode on"));
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(first), cx));
+        assert_eq!(plan(&tree(&trek, cx)), None, "nobody switched it here");
+
+        // Nor is coming back from another view, where the box is there anew.
+        trek.press(cx, "shift-tab");
+        assert!(plan(&tree(&trek, cx)).is_some());
+        let here = trek.read(cx, |ws, _| ws.route.clone());
+        settings_and_back(&trek, cx, here);
+        assert_eq!(plan(&tree(&trek, cx)), None);
+        trek.press(cx, "shift-tab");
+        assert!(plan(&tree(&trek, cx)).is_some(), "a switch still is");
+    });
+}
+
+fn settings_and_back(trek: &Trek, cx: &mut TestAppContext, here: Route) {
+    trek.update(cx, |ws, cx| {
+        ws.navigate(Route::Settings(SettingsPage::Appearance), cx)
+    });
+    tree(trek, cx);
+    trek.update(cx, |ws, cx| ws.navigate(here, cx));
+}
+
+/// An approval is announced with what it asks, and its card is a group named for it, so a
+/// screen reader on Deny or Allow says what would be allowed.
+#[test]
+fn an_approval_says_what_it_asks() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "permission mock:run cargo test");
+        trek.wait_needs_you(cx, &id).await;
+        let tree = tree(&trek, cx);
+        let said = announcer(&tree).unwrap_or_default();
+        assert!(
+            said.contains("needs you") && said.contains("cargo test"),
+            "announced: {said:?}"
+        );
+        let card = find(&tree, |n| {
+            n.role() == Role::Group && n.label().is_some_and(|l| l.contains("wants to"))
+        })
+        .expect("the card is a named group");
+        assert!(
+            card.label().is_some_and(|l| l.contains("cargo test")),
+            "it says the command: {:?}",
+            card.label()
+        );
+        let mut inside = vec![];
+        shown(card, &mut inside);
+        for button in ["Deny", "Allow"] {
+            assert!(
+                inside.iter().any(|n| n.role() == Role::Button
+                    && n.label().is_some_and(|l| l.starts_with(button))),
+                "{button} is in it"
+            );
+        }
+    });
+}
+
+/// A question's card and a plan's are groups named for who asks.
+#[test]
+fn a_question_and_a_plan_are_named_cards() {
+    run(async |cx| {
+        let trek = open(cx);
+        for (prompt, name) in [("question", "has a question"), ("plan", "'s plan")] {
+            let id = trek.send(cx, prompt);
+            trek.wait_needs_you(cx, &id).await;
+            let tree = tree(&trek, cx);
+            assert!(
+                find(&tree, |n| n.role() == Role::Group
+                    && n.label().is_some_and(|l| l.ends_with(name)))
+                .is_some(),
+                "{prompt}: a group named …{name}"
+            );
+            assert!(
+                announcer(&tree).is_some_and(|said| said.contains("needs you")),
+                "{prompt} is announced"
+            );
+            if prompt == "question" {
+                options_are_heard_with_their_question(&trek, cx);
+            }
+            trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project: None }, cx));
+        }
+    });
+}
+
+/// The question card's options are choices under the question they answer, and say which is
+/// picked.
+fn options_are_heard_with_their_question(trek: &Trek, cx: &mut TestAppContext) {
+    let rid = trek.request(cx, &trek.thread_id(cx));
+    let picked = |tree: &Tree| -> Vec<(String, bool)> {
+        let question = find(tree, |n| {
+            n.role() == Role::Group && n.label().is_some_and(|l| l.contains("Which database"))
+        })
+        .expect("a group named by the question");
+        let mut inside = vec![];
+        shown(question, &mut inside);
+        (inside.iter())
+            .filter(|n| n.role() == Role::RadioButton)
+            .map(|n| (name(n).unwrap(), n.toggled() == Some(Toggled::True)))
+            .collect()
+    };
+    let before = picked(&tree(trek, cx));
+    assert!(before.len() >= 2 && before.iter().all(|(_, on)| !on));
+    trek.click(cx, format!("q-{rid}-0-1"));
+    let after = picked(&tree(trek, cx));
+    assert!(after[1].0.contains("Postgres") && after[1].1 && !after[0].1);
+}
+
+/// The message box has the focus as one types (not the window around it), and its text and caret
+/// are there to walk: what an arrow key passes, the word it's in, the line it's on.
+#[test]
+fn the_message_box_has_the_focus_and_a_caret() {
+    run(async |cx| {
+        let trek = open(cx);
+        let focused = |tree: &Tree| {
+            let field = tree.state().focus().expect("something has the focus");
+            (field.role(), field.label())
+        };
+        // (the character after the caret, the text up to it, whether a word starts there)
+        let caret = |tree: &Tree| {
+            let field = tree.state().focus().expect("the field");
+            assert!(field.supports_text_ranges(), "its text can be walked");
+            let at = field.text_selection().expect("a caret").end();
+            let mut next = at.to_degenerate_range();
+            if !at.is_document_end() {
+                next.set_end(at.forward_to_character_end());
+            }
+            let mut before = at.to_degenerate_range();
+            before.set_start(field.document_range().start());
+            (next.text(), before.text(), at.is_word_start())
+        };
+        let message = (Role::MultilineTextInput, Some("Message".to_string()));
+
+        let empty = tree(&trek, cx);
+        assert_eq!(focused(&empty), message);
+        assert_eq!(caret(&empty), (String::new(), String::new(), true));
+
+        trek.type_text(cx, "two trail signs");
+        let typed = tree(&trek, cx);
+        assert_eq!(focused(&typed), message);
+        assert_eq!(caret(&typed).1, "two trail signs");
+        trek.press(cx, "left");
+        assert_eq!(caret(&tree(&trek, cx)).0, "s", "the letter passed");
+        for _ in 0.."sign".len() {
+            trek.press(cx, "left");
+        }
+        assert_eq!(
+            caret(&tree(&trek, cx)),
+            ("s".into(), "two trail ".into(), true),
+            "a word starts here"
+        );
+        trek.press(cx, "backspace");
+        assert_eq!(caret(&tree(&trek, cx)).1, "two trail");
+
+        trek.press(cx, "shift-home");
+        let selected = tree(&trek, cx);
+        let field = selected.state().focus().unwrap();
+        assert_eq!(field.text_selection().unwrap().text(), "two trail");
+    });
+}
+
+/// A message too long for one row is read a row at a time, as Up and Down go through it, and End
+/// stays on the row it was pressed on.
+#[test]
+fn a_wrapped_message_is_read_by_rows() {
+    run(async |cx| {
+        let trek = open(cx);
+        let long = "seven steady hikers follow the marked ridge trail ".repeat(12);
+        let long = long.trim_end();
+        trek.type_text(cx, long);
+        // The row the caret is on.
+        let row = |tree: &Tree| {
+            let field = tree.state().focus().expect("the field");
+            let at = field.text_selection().expect("a caret").end();
+            let mut row = at.to_degenerate_range();
+            if !at.is_line_start() {
+                row.set_start(at.backward_to_line_start());
+            }
+            if !at.is_line_end() {
+                row.set_end(at.forward_to_line_end());
+            }
+            row.text()
+        };
+        let last = row(&tree(&trek, cx));
+        assert!(
+            !last.is_empty() && last.len() < long.len() / 2 && long.ends_with(&last),
+            "the last row: {last:?}"
+        );
+        trek.press(cx, "up");
+        let above = row(&tree(&trek, cx));
+        assert!(
+            long.ends_with(&format!("{above}{last}")),
+            "the row above: {above:?}"
+        );
+        trek.press(cx, "end");
+        assert_eq!(row(&tree(&trek, cx)), above, "End stays on its row");
+        trek.press(cx, "home");
+        assert_eq!(row(&tree(&trek, cx)), above, "and so does Home");
+    });
+}
+
+/// A screen reader can put the caret in the message box, and select in it.
+#[test]
+fn a_screen_reader_puts_the_caret() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.type_text(cx, "two trails");
+        for (anchor, focus) in [(4, 4), (0, 3), (10, 4)] {
+            let (field, run) = {
+                let tree = tree(&trek, cx);
+                let field = tree.state().focus().expect("the field");
+                let run = field.text_selection_focus().expect("a caret");
+                (node_id(&field), node_id(run.inner_node()))
+            };
+            let at = |character_index| TextPosition {
+                node: run,
+                character_index,
+            };
+            let selection = TextSelection {
+                anchor: at(anchor),
+                focus: at(focus),
+            };
+            trek.window(cx, |window, cx| {
+                window.dispatch_a11y_action(
+                    ActionRequest {
+                        action: Action::SetTextSelection,
+                        target_tree: TreeId::ROOT,
+                        target_node: field,
+                        data: Some(ActionData::SetTextSelection(selection)),
+                    },
+                    cx,
+                )
+            });
+            cx.run_until_parked();
+            let tree = tree(&trek, cx);
+            let field = tree.state().focus().expect("the field");
+            assert_eq!(
+                field.raw_text_selection(),
+                Some(&selection),
+                "{anchor} to {focus}"
+            );
+        }
+    });
+}
+
+/// A key's field is a password's to a screen reader, which then doesn't say what is typed there,
+/// and nothing in the window gives it the key.
+#[test]
+fn a_key_s_field_keeps_it_to_itself() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::Models), cx)
+        });
+        let field = {
+            let tree = tree(&trek, cx);
+            let field = find(&tree, |n| n.role() == Role::PasswordInput).expect("a key's field");
+            let rows = ["Anthropic", "OpenAI"].map(|provider| {
+                find(&tree, |n| {
+                    n.role() == Role::Group && n.label().as_deref() == Some(provider)
+                })
+                .unwrap_or_else(|| panic!("{provider}'s row is named for it"))
+            });
+            assert!(
+                rows.iter().all(|row| {
+                    let mut inside = vec![];
+                    shown(*row, &mut inside);
+                    inside.iter().any(|n| n.role() == Role::PasswordInput)
+                }),
+                "whose key a field takes is heard with it"
+            );
+            node_id(&field)
+        };
+        a11y_action(&trek, cx, field, Action::Focus);
+        trek.type_text(cx, "made-up");
+        let typed = tree(&trek, cx);
+        let focused = typed.state().focus().expect("the field");
+        assert_eq!(
+            (node_id(&focused), focused.role()),
+            (field, Role::PasswordInput)
+        );
+        let mut nodes = vec![];
+        shown(typed.state().root(), &mut nodes);
+        for node in nodes {
+            let said = [node.label(), node.value(), node.description()];
+            assert!(
+                !said.iter().flatten().any(|s| s.contains("made-up")),
+                "{:?} says the key",
+                node.role()
+            );
+        }
+    });
+}
+
+/// A sub-agent's request, whose card is up in its parent's thread, is announced there.
+#[test]
+fn a_sub_agent_s_request_is_announced_to_its_parent() {
+    run(async |cx| {
+        let trek = open(cx);
+        let parent = trek.quiet_thread(cx);
+        trek.update(cx, |ws, cx| {
+            ws.set_hand_holding(Some(&parent), HandHolding::Supervised, cx)
+        })
+        .unwrap();
+        let asks = json!({ "title": "Migrate", "prompt": "mock:permission", "mode": "implement" });
+        let doer = trek
+            .update(cx, |ws, cx| ws.delegate(&parent, &asks, cx))
+            .unwrap();
+        trek.wait_needs_you(cx, &doer).await;
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(parent.clone()), cx));
+        let said = announcer(&tree(&trek, cx)).unwrap_or_default();
+        assert!(said.contains("needs you"), "announced: {said:?}");
+    });
+}
+
+/// A dialog that opens has the focus and says its title, and its buttons are in it.
+#[test]
+fn a_dialog_says_what_it_asks() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.window(cx, |window, cx| {
+            window.open_dialog(cx, |dialog, _, _| {
+                dialog
+                    .title("Remove project?")
+                    .child("Its files stay where they are.")
+                    .footer(Button::new("remove").label("Remove"))
+            })
+        });
+        let tree = tree(&trek, cx);
+        let dialog = tree.state().focus().expect("something has the focus");
+        assert_eq!(
+            (dialog.role(), dialog.label().as_deref()),
+            (Role::Dialog, Some("Remove project?"))
+        );
+        let mut inside = vec![];
+        shown(dialog, &mut inside);
+        assert!(
+            inside
+                .iter()
+                .any(|n| n.role() == Role::Button && n.label().as_deref() == Some("Remove")),
+            "its button is in it"
+        );
+    });
+}
+
+/// The window's own node is as large as the window: Orca looks for what's on screen inside it.
+#[test]
+fn the_window_says_how_large_it_is() {
+    run(async |cx| {
+        let trek = open(cx);
+        cx.simulate_window_resize(trek.window, size(px(1200.), px(800.)));
+        let tree = tree(&trek, cx);
+        let scale = trek.window(cx, |window, _| window.scale_factor()) as f64;
+        let bounds = tree.state().root().bounding_box().expect("its bounds");
+        assert_eq!(
+            (bounds.width(), bounds.height()),
+            (1200. * scale, 800. * scale)
         );
     });
 }

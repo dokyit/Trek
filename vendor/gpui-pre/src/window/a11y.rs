@@ -246,6 +246,12 @@ impl A11y {
             // later focus on a node-less element logs again.
             self.last_focus_without_node = None;
             self.nodes.set_focus(node_id);
+        } else if let Some(field) = self.nodes.enclosing_text_field() {
+            // Trek: a text field's node is on its frame, and the keyboard goes to the editor
+            // inside it, which has none: the field has the focus. Without this a screen reader
+            // says the window's title when a field gets the keyboard, and nothing as one types.
+            self.last_focus_without_node = None;
+            self.nodes.set_focus(field);
         } else {
             // The element registered a focus handle and an id, but never got a
             // node because it has no role.
@@ -277,6 +283,19 @@ impl A11y {
         self.node_bounds.clear();
         self.action_listeners.clear();
         self.nodes.begin_frame(self.window_title.as_ref());
+    }
+
+    /// Trek: the window's own node is as large as the window (the frame just begun). On Wayland,
+    /// where a window can't tell its place on the screen, this is all there is to go by.
+    pub(crate) fn set_window_size(&mut self, size: crate::Size<crate::Pixels>, scale: f32) {
+        if let Some(root) = self.nodes.current_node_mut() {
+            root.set_bounds(accesskit::Rect {
+                x0: 0.,
+                y0: 0.,
+                x1: (size.width.0 * scale) as f64,
+                y1: (size.height.0 * scale) as f64,
+            });
+        }
     }
 
     /// Finalize the tree and produce a [`TreeUpdate`] for the platform adapter.
@@ -499,6 +518,15 @@ impl A11yNodeBuilder {
         true
     }
 
+    /// Trek: the innermost text field being built, if the element now prepainting is in one.
+    fn enclosing_text_field(&self) -> Option<NodeId> {
+        let field =
+            |(id, node): (&NodeId, &accesskit::Node)| is_text_field(node.role()).then_some(*id);
+        (self.ids_stack.iter().zip(&self.nodes_stack))
+            .rev()
+            .find_map(field)
+    }
+
     pub(crate) fn current_node_mut(&mut self) -> Option<&mut accesskit::Node> {
         self.nodes_stack.last_mut()
     }
@@ -520,6 +548,25 @@ impl A11yNodeBuilder {
                     node.set_description(tooltip);
                 }
             }
+            // Trek: words a live region holds as its value are its name too. macOS announces a
+            // region's value, Windows and Linux its name: with the value alone, NVDA, Narrator
+            // and Orca said nothing. A status keeps its name when it's no longer announced.
+            let spoken = node.role() == accesskit::Role::Status
+                || node.live().is_some_and(|live| live != accesskit::Live::Off);
+            if spoken && node.label().is_none() {
+                if let Some(words) = node.value().map(str::to_owned) {
+                    node.set_label(words);
+                    named = true;
+                }
+            }
+            // Trek: a dialog with no name of its own has its first words' (its title, or what it
+            // asks), so it's heard as it opens and takes the focus.
+            if is_dialog(node.role()) && node.label().is_none() {
+                if let Some(words) = self.first_words(&node) {
+                    node.set_label(words);
+                    named = true;
+                }
+            }
             // Trek: a labelled group (a settings row: its title, then a switch) names the one
             // control in it that has no words of its own.
             if node.role() == accesskit::Role::Group {
@@ -536,6 +583,29 @@ impl A11yNodeBuilder {
             self.index_of.insert(id, self.all_nodes.len());
             self.all_nodes.push((id, node));
         }
+    }
+
+    /// Trek: the first text in a node whose children are all built, in reading order.
+    fn first_words(&self, node: &accesskit::Node) -> Option<String> {
+        let mut stack: SmallVec<[NodeId; 16]> = node.children().iter().rev().copied().collect();
+        while let Some(id) = stack.pop() {
+            let Some(&ix) = self.index_of.get(&id) else {
+                continue;
+            };
+            let node = &self.all_nodes[ix].1;
+            // The words in a button are its own.
+            if is_control(node.role()) {
+                continue;
+            }
+            if node.role() == accesskit::Role::Label {
+                let words = node.label().or(node.value()).unwrap_or_default().trim();
+                if !words.is_empty() {
+                    return Some(words.to_owned());
+                }
+            }
+            stack.extend(node.children().iter().rev().copied());
+        }
+        None
     }
 
     /// Trek: see `pop`. Only when there's exactly one such control: with two, which is which
@@ -758,6 +828,34 @@ fn is_control(role: accesskit::Role) -> bool {
     )
 }
 
+/// Trek: a role that opens over the window and takes the focus.
+fn is_dialog(role: accesskit::Role) -> bool {
+    matches!(role, accesskit::Role::Dialog | accesskit::Role::AlertDialog)
+}
+
+/// Trek: a role a person types in.
+fn is_text_field(role: accesskit::Role) -> bool {
+    use accesskit::Role::*;
+    matches!(
+        role,
+        TextInput
+            | MultilineTextInput
+            | SearchInput
+            | DateInput
+            | DateTimeInput
+            | WeekInput
+            | MonthInput
+            | TimeInput
+            | EmailInput
+            | NumberInput
+            | PasswordInput
+            | PhoneNumberInput
+            | UrlInput
+            | EditableComboBox
+            | SpinButton
+    )
+}
+
 /// Trek: whether a node, by itself, gives its parent words to read: a label, or text.
 fn gives_words(node: &accesskit::Node) -> bool {
     node.label().is_some_and(|l| !l.trim().is_empty())
@@ -905,6 +1003,94 @@ mod tests {
 
         let update = builder.finalize();
         assert_eq!(update.focus, focused);
+    }
+
+    /// Trek: the editor inside a text field has the keyboard and no node: the field is told as
+    /// focused. Focus with no node anywhere else stays with the window.
+    #[test]
+    fn a_text_fields_editor_gives_it_the_focus() {
+        for (role, focused) in [
+            (Role::MultilineTextInput, NodeId(1)),
+            (Role::SearchInput, NodeId(1)),
+            (Role::Group, ROOT_NODE_ID),
+        ] {
+            let mut a11y = new_a11y();
+            assert!(a11y.nodes.push(NodeId(1), accesskit::Node::new(role)));
+            assert!(a11y.nodes.push(NodeId(2), test_node()));
+            a11y.set_focusable(NodeId(3), FocusId::default());
+            a11y.set_focus(NodeId(3));
+            a11y.nodes.pop();
+            a11y.nodes.pop();
+            assert_eq!(a11y.nodes.finalize().focus, focused, "{role:?}");
+        }
+    }
+
+    /// Trek: a dialog is named by its first words, not by the button before them; a name of its
+    /// own stands.
+    #[test]
+    fn a_dialog_is_named_by_its_first_words() {
+        for (own, expected) in [
+            (None, Some("Remove project?")),
+            (Some("Remove"), Some("Remove")),
+        ] {
+            let mut builder = new_builder();
+            let mut dialog = accesskit::Node::new(Role::Dialog);
+            if let Some(own) = own {
+                dialog.set_label(own);
+            }
+            assert!(builder.push(NodeId(1), dialog));
+            assert!(builder.push(NodeId(5), accesskit::Node::new(Role::Button)));
+            let mut inside = accesskit::Node::new(Role::Label);
+            inside.set_label("Back");
+            assert!(builder.push_leaf(NodeId(6), inside));
+            builder.pop();
+            for (id, role, words) in [
+                (2, Role::Button, "Close"),
+                (3, Role::Label, "Remove project?"),
+                (4, Role::Label, "Its files stay."),
+            ] {
+                let mut node = accesskit::Node::new(role);
+                node.set_label(words);
+                assert!(builder.push_leaf(NodeId(id), node));
+            }
+            builder.pop();
+            let update = builder.finalize();
+            let (_, node) = update
+                .nodes
+                .iter()
+                .find(|(id, _)| *id == NodeId(1))
+                .unwrap();
+            assert_eq!(node.label(), expected);
+        }
+    }
+
+    /// Trek: what a live region holds as its value is its name too, which is what Windows and
+    /// Linux announce; other nodes keep their value to themselves.
+    #[test]
+    fn a_live_region_is_named_by_its_words() {
+        let mut builder = new_builder();
+        let polite = Some(accesskit::Live::Polite);
+        for (id, role, live) in [
+            (1, Role::Label, polite),
+            (2, Role::Status, None),
+            (3, Role::Label, None),
+        ] {
+            let mut node = accesskit::Node::new(role);
+            if let Some(live) = live {
+                node.set_live(live);
+            }
+            node.set_value("Claude Code finished");
+            assert!(builder.push(NodeId(id), node));
+            builder.pop();
+        }
+        let update = builder.finalize();
+        let label = |id| {
+            let (_, node) = update.nodes.iter().find(|(n, _)| *n == NodeId(id)).unwrap();
+            node.label().map(str::to_owned)
+        };
+        assert_eq!(label(1).as_deref(), Some("Claude Code finished"));
+        assert_eq!(label(2).as_deref(), Some("Claude Code finished"));
+        assert_eq!(label(3), None);
     }
 
     #[test]
