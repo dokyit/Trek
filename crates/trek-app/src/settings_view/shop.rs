@@ -12,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::payments::shop;
 use trek_core::permission_rules::{PermissionRule, RuleAction, RuleKind};
+use trek_i18n::t;
 
 /// The ask rules Trek adds while Shop is on: Shop's own CLI can pay, so an agent that runs it
 /// meets a card.
@@ -23,10 +24,10 @@ pub(crate) fn status(
     answers: Option<&Result<(), String>>,
 ) -> (Tone, String, Option<String>) {
     match answers {
-        _ if !on => (Tone::Quiet, "Off".into(), None),
-        None => (Tone::Quiet, "Checking…".into(), None),
-        Some(Ok(())) => (Tone::Good, "Ready".into(), Some("No sign-in needed".into())),
-        Some(Err(why)) => (Tone::Bad, "Can't reach Shop".into(), Some(why.clone())),
+        _ if !on => (Tone::Quiet, t!("settings-off"), None),
+        None => (Tone::Quiet, t!("connections-checking"), None),
+        Some(Ok(())) => (Tone::Good, t!("shop-ready"), Some(t!("shop-ready-note"))),
+        Some(Err(why)) => (Tone::Bad, t!("shop-unreachable"), Some(why.clone())),
     }
 }
 
@@ -100,7 +101,7 @@ impl SettingsView {
                         .small()
                         .outline()
                         .loading(self.shop.loading())
-                        .label("Try again")
+                        .label(t!("connections-try-again"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.shop.invalidate();
                             this.probe_shop(cx);
@@ -113,7 +114,7 @@ impl SettingsView {
                     Button::new("shop-activity")
                         .small()
                         .ghost()
-                        .label("Activity")
+                        .label(t!("managers-activity"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_secrets_activity(window, cx)
                         })),
@@ -129,7 +130,7 @@ impl SettingsView {
         Self::integration(
             Self::picture_mark("integrations/shop.png", cx),
             "Shop",
-            "Agents find products and fill a cart. You pay on the shop's own page.",
+            t!("shop-note"),
             Self::status_line("shop-status", tone, words, detail, cx),
             controls,
             cx,

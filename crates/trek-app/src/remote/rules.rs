@@ -71,11 +71,11 @@ fn level(level: HandHolding) -> tr::Access {
 }
 
 /// What's wrong with `pattern` as a rule of `kind` written from a phone, in the page's words.
-fn problem(kind: RuleKind, pattern: &str) -> Option<&'static str> {
+fn problem(kind: RuleKind, pattern: &str) -> Option<String> {
     if pattern.len() > MAX_PATTERN {
-        return Some("That's too long for a rule.");
+        return Some("That's too long for a rule.".into());
     }
-    rules::problem(kind, pattern)
+    rules::problem(kind, pattern).map(String::from)
 }
 
 /// The rule card `p`'s "Always allow…" would add, for the approval the phone shows: none where
@@ -183,9 +183,9 @@ impl Workspace {
             .collect();
         Ok(tr::RuleTest {
             kind: req.kind,
-            decided_by: verdict
-                .as_ref()
-                .map(|v| crate::settings_view::rules::decided_by(&held_to[v.rule], v, &tried)),
+            decided_by: verdict.as_ref().map(|v| {
+                crate::settings_view::rules::decided_by(&held_to[v.rule], v, &tried).into()
+            }),
             // The place in the phone's list: none for one of Trek's own.
             rule: verdict
                 .as_ref()

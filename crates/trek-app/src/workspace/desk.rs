@@ -89,7 +89,8 @@ async fn new_mail(config: McpServerConfig, since: i64) -> Result<mail::New, Stri
         .flatten()
         .ok_or("The connection has no address.")?;
     mail::new_since(since, now_ms(), |question| {
-        trek_agents::mcp_remote::call(&target, mail::TOOL, question)
+        let asked = trek_agents::mcp_remote::call(&target, mail::TOOL, question);
+        async { asked.await.map_err(String::from) }
     })
     .await
 }

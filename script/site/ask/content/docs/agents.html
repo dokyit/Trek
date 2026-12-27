@@ -1,17 +1,28 @@
-{"slug":"agents","order":2,"group":"Get started","date":"2026-12-22","h1":"Agents and accounts","description":"Use an agent’s own sign-in, a provider key or a local model. Choose the model below the message box before you send."}
-<h2 id="accounts">Check your sign-in</h2>
-<p>Open <strong>Settings › Agents &amp; Subscriptions</strong>. Find the agent you want to run on this computer. Installing the command and signing in are separate steps. If you already use the command, check which account it opens before starting work.</p>
-<p>For a quick check, open a new terminal on the computer that will run the thread. Use the command for your agent below.</p>
+{"slug": "agents", "order": 2, "group": "Get started", "date": "2026-12-26", "h1": "Agents and accounts", "title": "Connect Claude Code, Codex or a local model · Trek Docs", "description": "Trek runs the Claude Code, Codex and other agents you already have, each on its own sign-in. You can also add a provider key or a local model.", "modified": "2026-12-27"}
+<h2 id="accounts">Install an agent and sign in</h2>
+<p>Trek runs the agents on your computer with the logins they already have. If you use Claude Code or Codex in a terminal, there is nothing to set up.</p>
+<ol>
+<li>Open <strong>Settings › Agents &amp; Subscriptions</strong>. Each agent has a row with the account it uses.</li>
+<li>If an agent isn’t on this computer yet, click <strong>Install</strong> on its row.</li>
+<li>If it isn’t signed in, click <strong>Sign in</strong> and finish the agent’s own login in your browser.</li>
+<li>If you installed an agent some other way and it’s missing, click <strong>Scan again</strong>.</li>
+</ol>
+<p>Then start a thread, click the model in the message box and pick one of that agent’s models. Send a short question to see that the account works.</p>
 
-<h2 id="claude-code">Claude Code</h2>
-<p>If you need the command, follow the <a href="https://code.claude.com/docs/en/setup">Claude Code setup instructions</a>. Start Claude Code in the terminal.</p>
+<h2 id="change-account">Change or add an account</h2>
+<p>For a second account of the same agent, click <strong>+</strong> on its row, type a name, press Enter and click <strong>Sign in</strong>. In a new thread, choose it under <strong>Account</strong> when you click the model. <a href="/guides/two-claude-code-accounts/">Use two Claude Code or Codex accounts</a> has the details.</p>
+<p>To sign in to a different account instead, open the <strong>…</strong> on the agent’s row and choose <strong>Switch account…</strong></p>
+
+<h2 id="in-a-terminal">In a terminal</h2>
+<p>You can do the same with the agents’ own commands. Trek uses whatever login they end up with.</p>
+<h3 id="claude-code">Claude Code</h3>
+<p>Install it with <a href="https://code.claude.com/docs/en/setup">Claude Code’s setup instructions</a>, then start it and follow the sign-in prompt.</p>
 <pre><code>claude</code></pre>
-<p>Follow the sign-in prompt. If Claude asks you to log in again, enter <code>/login</code> inside Claude Code and finish in your browser. Return to Trek and select Claude Code in a new thread.</p>
-
-<h2 id="codex">Codex</h2>
+<p>If Claude asks you to log in again, enter <code>/login</code> inside Claude Code and finish in your browser.</p>
+<h3 id="codex">Codex</h3>
 <p>After installing the <a href="https://developers.openai.com/codex/cli/">Codex CLI</a>, check whether it already has a login.</p>
 <pre><code>codex login status</code></pre>
-<p>If you’re signed out, run <code>codex</code> and follow the sign-in steps. Choose Codex below the message box in Trek and send a short question to confirm the account works.</p>
+<p>If you’re signed out, run <code>codex</code> and follow the sign-in steps.</p>
 
 <h2 id="models">API keys and local models</h2>
 <p>Open <strong>Settings › Models</strong>. For a hosted model, find the provider, using <strong>Show all</strong> if needed, and enter its key there. Keep keys out of messages and project files.</p>
