@@ -4030,7 +4030,12 @@ impl Render for Sidebar {
                         .test_support()
                         .mx_2()
                         .pl(px(TEXT_INSET))
-                        .pr(px(ROW_INSET))
+                        // Wake's word, not its button's edge, ends where the rows' do.
+                        .pr(px(if can_wake {
+                            ROW_INSET - space::M
+                        } else {
+                            ROW_INSET
+                        }))
                         .pb_1()
                         .gap_2()
                         .items_start()
@@ -4040,7 +4045,7 @@ impl Render for Sidebar {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .when(can_wake, |el| el.py(px(space::XS)))
+                                .when(can_wake, |el| el.py(px(space::HAIR)))
                                 .child(note),
                         )
                         .when(can_wake, |el| {

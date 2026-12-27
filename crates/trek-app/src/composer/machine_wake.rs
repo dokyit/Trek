@@ -5,7 +5,7 @@
 
 use super::Composer;
 use crate::attachments::Attaching as _;
-use crate::scale::{height, space, text};
+use crate::scale::{space, text};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -144,13 +144,8 @@ impl Composer {
                 .items_start()
                 .text_size(px(text::LABEL))
                 .text_color(cx.theme().muted_foreground)
-                // One line stands in the middle of the buttons' height; more go on under it.
-                .child(
-                    h_flex()
-                        .min_w_0()
-                        .min_h(px(height::SMALL))
-                        .child(div().min_w_0().child(words)),
-                )
+                // The first line stands level with the buttons; more go on under it.
+                .child(div().min_w_0().py(px(space::HAIR)).child(words))
                 .child(
                     h_flex()
                         .flex_none()
