@@ -8,8 +8,9 @@
     python3 script/ci-gate.py judge COMMIT
         For the release (.github/workflows/release.yml): print "<others> <linux>", each yes or no:
         whether some completed CI run tested exactly COMMIT's code and passed every job without
-        "Linux" in its name (others) and every job with it (linux). Passed means every job succeeded
-        or was skipped and at least one succeeded: a group of nothing but skipped jobs ran nothing.
+        "Linux" in its name (others) and every job with it (linux). A release needs both; two answers,
+        so that it can say which is missing. Passed means every job succeeded (one of the others may
+        have been skipped) and at least one did: a group of nothing but skipped jobs ran nothing.
         A run with a record also needs the jobs it names (and Plan and CI result, where it has them)
         to have succeeded. What it found goes to stderr.
 
@@ -95,12 +96,15 @@ class Gh:
 
 
 def groups(jobs):
-    """(others, linux): each True when every job of that group succeeded or was skipped and at least
-    one of them succeeded. A group of skipped jobs ran nothing: a run whose first job failed skips
-    every job after it, and that is no pass."""
+    """(others, linux): each True when every job of that group succeeded, or among the others was
+    skipped, and at least one of them succeeded. A group of skipped jobs ran nothing: a run whose first
+    job failed skips every job after it, and that is no pass. A full run skips one of the others by
+    design (the Mac's scripts, which its tests run) and none of Linux's, so a skipped one there is no
+    pass either."""
     def passed(linux):
         group = [j for j in jobs if ('Linux' in j['name']) == linux]
-        return (all(j.get('conclusion') in ('success', 'skipped') for j in group)
+        fine = ('success',) if linux else ('success', 'skipped')
+        return (all(j.get('conclusion') in fine for j in group)
                 and any(j.get('conclusion') == 'success' for j in group))
     return passed(False), passed(True)
 

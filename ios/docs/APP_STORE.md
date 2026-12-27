@@ -131,7 +131,7 @@ or keywords (guideline 2.3.7); the description names the agents it works with, a
 - **Support URL**: `https://trekdesktop.com/support/` · **Marketing URL**: `https://trekdesktop.com/`
 - **Privacy policy URL**: `https://trekdesktop.com/privacy/` (its "The iPhone and iPad app" section)
 - **Category**: Developer Tools (secondary: Productivity)
-- **Copyright**: `2026 Toby Justice Dokyi` (the seller name)
+- **Copyright**: `2026`, then the seller name as App Store Connect shows it
 - **Version**: the build's own: App Store Connect attaches only a build whose version matches. The
   store can be ahead of the desktop's releases (0.4.81 went to review while main still built
   0.4.80): `TREK_APP_VERSION=0.4.81 ios/scripts/testflight.sh` (ios/README.md, "Version and build").

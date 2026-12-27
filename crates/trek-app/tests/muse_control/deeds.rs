@@ -252,6 +252,19 @@ fn what_it_changes_of_a_thread_is_done_at_once_and_undone() {
             })
         };
         let before = runs(cx);
+        // None of it is a pick of the user's, for new threads to start with.
+        let defaults = |cx: &TestAppContext| {
+            trek.read(cx, |ws, _| {
+                let g = &ws.settings.general;
+                (
+                    g.default_agent.clone(),
+                    g.default_model.clone(),
+                    g.default_effort,
+                )
+            })
+        };
+        trek.update(cx, |ws, _| ws.settings.general.last_selected = true);
+        let default = defaults(cx);
         for (what, to, look) in [
             ("model", "mock-deep", "switched to its model"),
             ("effort", "high", "switched to its effort"),
@@ -262,6 +275,7 @@ fn what_it_changes_of_a_thread_is_done_at_once_and_undone() {
                 .await
                 .unwrap();
             assert_ne!(runs(cx), before, "{look}");
+            assert_eq!(defaults(cx), default, "{look}");
             undo(&trek, cx);
             assert_eq!(runs(cx), before, "{look}");
         }
@@ -277,6 +291,60 @@ fn what_it_changes_of_a_thread_is_done_at_once_and_undone() {
         undo(&trek, cx);
         assert!(!thread_gone(&trek, cx, &id));
         assert!(card(&trek, cx).is_none(), "none of it asked");
+    });
+}
+
+/// A model Muse puts a thread on is that thread's: it isn't the user's choice for OpenCode, which
+/// every later thread nobody names a model for would run on.
+#[test]
+fn a_model_muse_picks_isnt_the_users_choice_for_opencode() {
+    use trek_core::AgentId;
+    use trek_core::catalog::ModelInfo;
+    run(async |cx| {
+        let trek = open(cx);
+        running_trek(&trek, cx);
+        let id = trek.quiet_thread(cx);
+        let paid = "opencode/gpt-5";
+        trek.update(cx, |ws, cx| {
+            ws.agents = vec![DetectedAgent {
+                agent: AgentId::OpenCode,
+                name: "OpenCode".into(),
+                path: None,
+                version: None,
+                availability: Availability::Ready,
+                models: vec![],
+                install_hint: None,
+            }];
+            let info = trek_agents::AcpInfo {
+                models: ["opencode/hy4-flash-free", paid]
+                    .map(|id| ModelInfo::new(id, id, 0, &[]))
+                    .to_vec(),
+                ..Default::default()
+            };
+            ws.acp_info.insert(AgentId::OpenCode.key(), Ok(info));
+            let mut t = ws.thread(&id).cloned().unwrap();
+            (t.agent, t.model) = (AgentId::OpenCode, Some("opencode/hy4-flash-free".into()));
+            ws.store.save_thread(&t).unwrap();
+            ws.reload(cx);
+        });
+        let to = json!({ "thread_id": id, "change": "model", "to": paid });
+        want(&trek, cx, "change_thread", to).await.unwrap();
+        trek.read(cx, |ws, _| {
+            assert_eq!(ws.thread(&id).unwrap().model.as_deref(), Some(paid));
+            assert_eq!(ws.settings.general.opencode_model, None);
+        });
+        // Nor is the model it sets for new threads, which goes with the setting when it's undone.
+        trek.update(cx, |ws, _| {
+            ws.settings.general.default_agent = AgentId::OpenCode.key();
+        });
+        let to = json!({ "setting": "default_model", "to": paid });
+        want(&trek, cx, "change_settings", to).await.unwrap();
+        let general = |cx: &TestAppContext| trek.read(cx, |ws, _| ws.settings.general.clone());
+        assert_eq!(general(cx).default_model.as_deref(), Some(paid));
+        assert_eq!(general(cx).opencode_model, None);
+        undo(&trek, cx);
+        assert_eq!(general(cx).default_model, None);
+        assert_eq!(general(cx).opencode_model, None);
     });
 }
 
@@ -341,6 +409,27 @@ fn what_it_changes_of_trek_is_done_at_once_and_undone() {
             assert_ne!(now(cx), was, "{setting}");
             undo(&trek, cx);
             assert_eq!(now(cx), was, "{setting}");
+        }
+        // A default that followed the composer follows it again, on the account it was on.
+        let follows = |cx: &TestAppContext| {
+            trek.read(cx, |ws, _| {
+                let g = &ws.settings.general;
+                (g.last_selected, g.default_account.clone())
+            })
+        };
+        let work = trek.update(cx, |ws, cx| {
+            let work = ws.add_account(&common::mock(), cx).expect("an account");
+            ws.settings.general.last_selected = true;
+            ws.settings.general.default_account = Some(work.clone());
+            work
+        });
+        for (setting, to) in [("default_model", "mock-deep"), ("default_effort", "low")] {
+            let said = want(&trek, cx, "change_settings", set(setting, to)).await;
+            assert!(said.unwrap().starts_with("Changed "), "{setting}");
+            assert_eq!(follows(cx), (false, None), "{setting}");
+            undo(&trek, cx);
+            assert_eq!(now(cx), was, "{setting}");
+            assert_eq!(follows(cx), (true, Some(work.clone())), "{setting}");
         }
         assert_eq!((was.0, was.1), (ThemeChoice::System, NotifyMode::Off));
         for (setting, to) in [("theme", "pink"), ("default_agent", "codex")] {

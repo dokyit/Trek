@@ -7,6 +7,7 @@ use base64::Engine as _;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said, t};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Manifest {
@@ -20,6 +21,8 @@ pub struct Manifest {
     pub has_options: bool,
     /// API permissions (`storage`, `tabs`…), as asked for.
     pub permissions: Vec<String>,
+    /// API permissions it may ask for later (`optional_permissions`), rather than up front.
+    pub optional_permissions: Vec<String>,
     /// Sites it reaches: host permissions and its content scripts' matches.
     pub hosts: Vec<String>,
     /// The manifest's `key` made into its id (an extension from a store keeps its id unpacked).
@@ -28,11 +31,10 @@ pub struct Manifest {
 
 /// The extension in `folder`, from its manifest (and its default locale's messages).
 pub fn read(folder: &Path) -> Result<Manifest, String> {
-    let text = std::fs::read_to_string(folder.join("manifest.json")).map_err(|_| {
-        "There's no manifest.json in it: it isn't an unpacked extension.".to_string()
-    })?;
+    let text = std::fs::read_to_string(folder.join("manifest.json"))
+        .map_err(|_| t!("browser-extension-no-manifest"))?;
     let json: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|e| format!("Its manifest.json doesn't parse ({e})."))?;
+        .map_err(|e| t!("browser-extension-bad-manifest", error = e.to_string()))?;
     let messages = locale_messages(folder, json["default_locale"].as_str());
     let text = |v: &Value| localize(v.as_str().unwrap_or(""), &messages);
     let strings = |v: &Value| -> Vec<String> {
@@ -54,9 +56,16 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
         hosts.extend(strings(&script["matches"]));
     }
     permissions.dedup();
+    // Optional permissions are API names only (host ones go in `optional_host_permissions`).
+    let mut optional_permissions: Vec<String> = strings(&json["optional_permissions"])
+        .into_iter()
+        .filter(|p| !is_host(p))
+        .collect();
+    optional_permissions.dedup();
     // What Trek added for its own channel (`compat`) isn't the extension's to answer for.
+    // That's the one permission: any other in the package's own list is the extension's.
     let added = strings(&json[super::compat::ADDED_KEY]);
-    permissions.retain(|p| !added.contains(p));
+    permissions.retain(|p| p != super::compat::BRIDGE_PERMISSION || !added.contains(p));
     let mut seen = std::collections::HashSet::new();
     hosts.retain(|h| seen.insert(h.clone()));
     let action = if json["action"].is_object() {
@@ -81,6 +90,7 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
             .is_some_and(|p| !p.is_empty()),
         has_options: json["options_page"].is_string() || json["options_ui"]["page"].is_string(),
         permissions,
+        optional_permissions,
         hosts,
         key_id: json["key"].as_str().and_then(key_id),
     })
@@ -178,14 +188,14 @@ pub fn folder_id(folder: &Path, manifest: &Manifest) -> String {
 
 /// The permissions in words, the way the prompt before installing lists them: the sites first,
 /// then what the APIs let it do (ones that say nothing to a person are left out).
-pub fn describe(manifest: &Manifest) -> Vec<String> {
+pub fn describe(manifest: &Manifest) -> Vec<Said> {
     let mut out = Vec::new();
     let all_sites = manifest
         .hosts
         .iter()
         .any(|h| h == "<all_urls>" || h.starts_with("*://*/") || h.contains("://*/*"));
     if all_sites {
-        out.push("Read and change everything on every website".to_string());
+        out.push(said!("browser-can-all-sites"));
     } else if !manifest.hosts.is_empty() {
         let mut sites: Vec<String> = manifest
             .hosts
@@ -196,36 +206,36 @@ pub fn describe(manifest: &Manifest) -> Vec<String> {
         let shown = sites.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
         let more = sites.len().saturating_sub(3);
         out.push(if more > 0 {
-            format!("Read and change your data on {shown} and {more} more")
+            said!("browser-can-sites-more", sites = shown, count = more)
         } else {
-            format!("Read and change your data on {shown}")
+            said!("browser-can-sites", sites = shown)
         });
     }
     for p in &manifest.permissions {
         let said = match p.as_str() {
-            "tabs" => "See your open tabs and their addresses",
-            "history" => "Read and change your browsing history",
-            "bookmarks" => "Read and change your bookmarks",
-            "cookies" => "Read and change cookies",
-            "clipboardRead" => "Read what you copy",
-            "clipboardWrite" => "Change what's on the clipboard",
-            "downloads" => "Manage your downloads",
-            "nativeMessaging" => "Talk to other apps you have installed",
-            "webNavigation" => "See where your pages go",
-            "webRequest" | "webRequestBlocking" => "See the requests pages make",
+            "tabs" => said!("browser-can-tabs"),
+            "history" => said!("browser-can-history"),
+            "bookmarks" => said!("browser-can-bookmarks"),
+            "cookies" => said!("browser-can-cookies"),
+            "clipboardRead" => said!("browser-can-read-clipboard"),
+            "clipboardWrite" => said!("browser-can-write-clipboard"),
+            "downloads" => said!("browser-can-downloads"),
+            "nativeMessaging" => said!("browser-can-other-apps"),
+            "webNavigation" => said!("browser-can-navigation"),
+            "webRequest" | "webRequestBlocking" => said!("browser-can-requests"),
             "declarativeNetRequest" | "declarativeNetRequestWithHostAccess" => {
-                "Block content on any page"
+                said!("browser-can-block")
             }
-            "scripting" | "userScripts" => "Run its scripts in pages",
-            "notifications" => "Show notifications",
-            "privacy" => "Change privacy settings",
-            "management" => "Manage your other extensions",
-            "identity" => "Know who you are signed in as",
-            "geolocation" => "Know your location",
+            "scripting" | "userScripts" => said!("browser-can-script"),
+            "notifications" => said!("browser-can-notify"),
+            "privacy" => said!("browser-can-privacy"),
+            "management" => said!("browser-can-manage"),
+            "identity" => said!("browser-can-identity"),
+            "geolocation" => said!("browser-can-location"),
             _ => continue,
         };
-        if !out.iter().any(|o| o == said) {
-            out.push(said.to_string());
+        if !out.contains(&said) {
+            out.push(said);
         }
     }
     out
@@ -313,6 +323,22 @@ mod tests {
             ]
         );
         assert!(read(&dir.join("nowhere")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn optional_permissions_are_read_apart_from_sites() {
+        let dir = folder(&[(
+            "manifest.json",
+            r#"{"manifest_version": 3, "name": "x",
+                "permissions": ["storage"],
+                "optional_permissions": ["scripting", "tabs"],
+                "optional_host_permissions": ["https://example.com/*"]}"#,
+        )]);
+        let m = read(&dir).unwrap();
+        assert_eq!(m.permissions, ["storage"]);
+        // API names only; host patterns live elsewhere and aren't taken for permissions.
+        assert_eq!(m.optional_permissions, ["scripting", "tabs"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

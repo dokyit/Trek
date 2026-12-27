@@ -539,8 +539,7 @@ struct PaywallWordsTests {
 /// a refund, a subscription that lapses, and the free week offered.
 @MainActor @Suite(.serialized)
 struct PlusStoreKitTests {
-    private static let config = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("TrekPlus.storekit")
+    private static let config = RepoFiles.ios.appendingPathComponent("TrekPlus.storekit")
 
     private func session() throws -> SKTestSession {
         let session = try SKTestSession(contentsOf: Self.config)

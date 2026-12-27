@@ -25,9 +25,18 @@
 # before the lock is let go (script/lib/keep-built.sh). Use the copies, never the shared folder's
 # own: another checkout's build may replace them at any time.
 #
-# macOS locks with lockf and Linux with flock. With neither (Git Bash on Windows) cargo runs as it
-# is, with none of the above: nothing is shared there.
+# macOS locks with lockf, Linux with flock, and Windows (from Git Bash) through
+# script/lib/cargo-lock.ps1, whose lock is one file for the whole PC; own-sources.py isn't used
+# there. With none of them cargo runs as it is, with none of the above.
 set -u
+
+# Started again by cargo-lock.ps1, with the lock: what to run is in a variable, quoted for this
+# shell, so it doesn't go through a Windows command line.
+if [ -n "${TREK_LOCKED_RUN:-}" ]; then
+  run=$TREK_LOCKED_RUN
+  unset TREK_LOCKED_RUN MSYS2_ENV_CONV_EXCL
+  eval "exec $run"
+fi
 LOCK="${TREK_CARGO_LOCK:-/tmp/trek-cargo.lock}"
 WAIT="${TREK_CARGO_LOCK_WAIT:-60}"
 
@@ -40,7 +49,10 @@ keep=
 [ -z "${TREK_BUILT_TO:-}" ] || keep=$(cd "$(dirname "$0")" && pwd)/lib/keep-built.sh
 
 # hold <seconds> <command...>: the command under the lock, or 75 when the lock isn't free in time.
-if command -v lockf >/dev/null 2>&1; then
+windows=
+if [ "${OS:-}" = Windows_NT ] && command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+  windows=yes
+elif command -v lockf >/dev/null 2>&1; then
   hold() { secs=$1; shift; lockf -k -s -t "$secs" "$LOCK" "$@"; }
 elif command -v flock >/dev/null 2>&1; then
   hold() { secs=$1; shift; flock -o -E 75 -w "$secs" "$LOCK" "$@"; }
@@ -86,6 +98,20 @@ fi
 own=$(cd "$(dirname "$0")" && pwd)/lib/own-sources.py
 if [ -n "${CI:-}" ] || [ -z "${CARGO_TARGET_DIR:-}" ] || [ ! -x "$own" ] || ! command -v python3 >/dev/null 2>&1; then
   own=
+fi
+
+# Windows: cargo-lock.ps1 waits for the lock, says who has it, and starts this script again under it.
+if [ -n "$windows" ]; then
+  here=$(cd "$(dirname "$0")" && pwd)
+  quoted=
+  for word in ${keep:+sh "$keep"} cargo "$@"; do
+    quoted="$quoted '$(printf '%s\n' "$word" | sed "s/'/'\\\\''/g")'"
+  done
+  export TREK_LOCKED_RUN="$quoted" TREK_LOCKED_WHAT="cargo $*" TREK_CARGO_LOCK_WAIT="$WAIT"
+  export MSYS2_ENV_CONV_EXCL="TREK_LOCKED_RUN;TREK_LOCKED_WHAT"
+  [ -z "${TREK_CARGO_LOCK:-}" ] || TREK_CARGO_LOCK=$(cygpath -w "$TREK_CARGO_LOCK")
+  exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here/lib/cargo-lock.ps1")" \
+    "$(cygpath -w "$(command -v sh)")" "$(cygpath -m "$here/cargo-locked")"
 fi
 
 # True when this script runs inside a command that holds the lock: one of the processes above it is

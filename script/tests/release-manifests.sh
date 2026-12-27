@@ -122,6 +122,9 @@ expect "real run, Intel failed: Linux joins all the same" "$final" "','.join(sor
 python3 -I "$MERGE" "$final" "$FIX/intel-only.json" > "$WORK/real/intel-later.json"
 expect "real run, Intel failed: its re-run adds it after Linux" "$WORK/real/intel-later.json" "','.join(sorted(m['platforms']))" "darwin-aarch64,darwin-x86_64,linux-aarch64,linux-x86_64,windows-x86_64"
 
+# What stands between a Linux build and its release: that its packages open.
+python3 -I "$ROOT/script/tests/open-packages.py" || { echo "FAIL script/tests/open-packages.py"; fails=$((fails + 1)); }
+
 if [ "$fails" -ne 0 ]; then
   echo "$fails failed"
   exit 1

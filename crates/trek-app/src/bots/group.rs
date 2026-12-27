@@ -143,7 +143,7 @@ impl BotsView {
                     && self.adding.is_none();
                 let line: AnyElement = if needs {
                     h_flex()
-                        .gap(px(5.))
+                        .gap(px(6.))
                         .child(dot(crate::palette::needs_you(cx)))
                         .child(
                             div()
@@ -186,12 +186,12 @@ impl BotsView {
                     ))
                     .child(
                         h_flex()
-                            .px(px(10.))
-                            .py(px(9.))
-                            .gap(px(11.))
-                            .rounded(px(radius::CARD))
+                            .px(px(12.))
+                            .py(px(8.))
+                            .gap(px(12.))
+                            .rounded(px(crate::fluent::control(radius::BUTTON)))
                             .cursor_pointer()
-                            .when(active, |el| el.bg(theme.foreground.opacity(0.07)))
+                            .when(active, |el| el.bg(crate::ui::chosen_place(cx)))
                             .when(!active, |el| {
                                 el.hover(|s| s.bg(theme.foreground.opacity(0.035)))
                             })
@@ -219,7 +219,7 @@ impl BotsView {
                                                     .min_w_0()
                                                     .truncate()
                                                     .text_size(to_rems(text::META))
-                                                    .text_color(theme.muted_foreground)
+                                                    .text_color(crate::ui::muted_in(active, cx))
                                                     .child(format!("{} bots", g.members.len())),
                                             )
                                             .when_some(newest, |el, l| {
@@ -227,7 +227,7 @@ impl BotsView {
                                                     div()
                                                         .flex_none()
                                                         .text_size(to_rems(text::META))
-                                                        .text_color(theme.muted_foreground)
+                                                        .text_color(crate::ui::muted_in(active, cx))
                                                         .child(clock(l.at)),
                                                 )
                                             }),
@@ -299,7 +299,7 @@ impl BotsView {
                             .overflow_y_scroll()
                             .track_scroll(&self.group_scroll)
                             .items_center()
-                            .px(px(20.))
+                            .px(px(16.))
                             .py(px(16.))
                             .child(
                                 v_flex()
@@ -361,8 +361,8 @@ impl BotsView {
                 true => el.flex_wrap().py(px(8.)),
                 false => el.h(px(60.)),
             })
-            .px(px(20.))
-            .gap(px(10.))
+            .px(px(16.))
+            .gap(px(8.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
             .children(self.list_button(cx))
@@ -374,7 +374,7 @@ impl BotsView {
                     .aria_label(format!("{}: settings", g.name))
                     .flex_1()
                     .min_w_0()
-                    .gap(px(11.))
+                    .gap(px(12.))
                     .cursor_pointer()
                     .child(match lead_bot.as_ref() {
                         // The lead's character stands for the group; the others are listed right.
@@ -429,7 +429,7 @@ impl BotsView {
             .id("group-hello")
             .test_support()
             .w_full()
-            .pt(px(60.))
+            .pt(px(32.))
             .items_center()
             .gap(px(12.))
             .child(stack(&bots, 96.))
@@ -551,7 +551,7 @@ impl BotsView {
             .test_support()
             .mt(px(-6.))
             .mb(px(6.))
-            .pl(px(14.))
+            .pl(px(12.))
             .gap(px(6.))
             .text_size(to_rems(text::META))
             .text_color(theme.muted_foreground)
@@ -683,11 +683,11 @@ impl BotsView {
             .test_support()
             .w_full()
             .flex_wrap()
-            .gap_x(px(10.))
+            .gap_x(px(8.))
             .gap_y(px(4.))
             .px(px(12.))
             .py(px(8.))
-            .rounded(px(radius::CARD))
+            .rounded(px(crate::fluent::surface(radius::CARD)))
             .border_1()
             .border_color(theme.foreground.opacity(0.09))
             .bg(theme.background)
@@ -709,7 +709,7 @@ impl BotsView {
                     h_flex()
                         .flex_none()
                         .ml_auto()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .children(open)
                         .children(skip),
                 )
@@ -739,21 +739,13 @@ impl BotsView {
         v_flex()
             .flex_none()
             .items_center()
-            .px(px(20.))
+            .px(px(16.))
             .pb(px(16.))
             .child(
-                v_flex()
+                crate::composer::look::message_box(cx)
                     .id("group-composer")
                     .test_support()
-                    .w_full()
                     .max_w(px(super::CHAT_W))
-                    .p(px(10.))
-                    .gap(px(8.))
-                    .rounded(px(radius::CARD))
-                    .border_1()
-                    .border_color(theme.foreground.opacity(0.09))
-                    .bg(theme.background)
-                    .shadow_sm()
                     .when(!suggestions.is_empty(), |el| {
                         el.child(
                             h_flex()
@@ -770,8 +762,8 @@ impl BotsView {
                                         .aria_label(format!("Name {}", b.name))
                                         .gap(px(6.))
                                         .px(px(8.))
-                                        .py(px(3.))
-                                        .rounded_full()
+                                        .py(px(4.))
+                                        .rounded(px(crate::fluent::control(radius::CONTROL)))
                                         .cursor_pointer()
                                         // The first is what Return takes.
                                         .bg(theme.foreground.opacity(if i == 0 {
@@ -800,7 +792,7 @@ impl BotsView {
                         )
                     })
                     .child(
-                        div().px(px(4.)).text_size(px(text::BODY)).child(
+                        crate::composer::look::message_field().child(
                             Textarea::new(&self.fields.message)
                                 .aria_label(format!("Message {}", g.name))
                                 .appearance(false)
@@ -831,9 +823,13 @@ impl BotsView {
                             )
                             .child(
                                 Button::new("group-send")
-                                    .small()
-                                    .map(|b| crate::ui::ember_button(b, cx))
-                                    .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
+                                    .with_size(px(crate::composer::look::CONTROL))
+                                    .with_icon_size(px(crate::composer::look::CONTROL_GLYPH))
+                                    .map(|b| crate::ui::send_button(b, self.wrote_nothing(cx), cx))
+                                    .icon(
+                                        Icon::new(gpui_kit::component::IconName::ArrowUp)
+                                            .size(px(16.)),
+                                    )
                                     .accessibility_label("Send")
                                     .tooltip("Send")
                                     .on_click(
@@ -944,10 +940,10 @@ impl BotsView {
                         b.name,
                         if on { ", in the group" } else { "" }
                     ))
-                    .gap(px(11.))
-                    .px(px(10.))
-                    .py(px(7.))
-                    .rounded(px(radius::CARD))
+                    .gap(px(12.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .border_1()
                     .border_color(if on {
                         theme.foreground.opacity(0.45)
@@ -958,10 +954,16 @@ impl BotsView {
                         el.cursor_pointer()
                             .hover(|s| s.bg(theme.foreground.opacity(0.035)))
                     })
-                    .when(!on, |el| el.opacity(if blocked { 0.45 } else { 0.7 }))
-                    .child(avatar(b, 30.))
+                    .when(!on && blocked, |el| el.opacity(0.45))
+                    // Not its check box, whose edge has to be seen.
+                    .child(
+                        div()
+                            .when(!on && !blocked, |el| el.opacity(0.7))
+                            .child(avatar(b, 30.)),
+                    )
                     .child(
                         v_flex()
+                            .when(!on && !blocked, |el| el.opacity(0.7))
                             .flex_1()
                             .min_w_0()
                             .child(
@@ -979,13 +981,7 @@ impl BotsView {
                             ),
                     )
                     .when(!on && !blocked, |el| {
-                        el.child(
-                            div()
-                                .size(px(15.))
-                                .rounded(px(radius::TAG))
-                                .border_1()
-                                .border_color(theme.foreground.opacity(0.3)),
-                        )
+                        el.child(crate::ui::check_mark(false, None, cx))
                     })
                     .when(on, |el| {
                         el.child(
@@ -1066,6 +1062,7 @@ impl BotsView {
                 .child(
                     // Ink, not ember: ember is only "needs you" and Send (docs/COLOUR.md).
                     Button::new("group-go")
+                        .small()
                         .outline()
                         .label(if editing.is_some() {
                             "Save"
@@ -1076,6 +1073,7 @@ impl BotsView {
                 )
                 .child(
                     Button::new("group-cancel")
+                        .small()
                         .ghost()
                         .label("Cancel")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1125,8 +1123,8 @@ impl BotsView {
                     .w_full()
                     .max_w(px(640.))
                     .px(self.form_margin())
-                    .py(px(26.))
-                    .gap(px(10.))
+                    .py(px(24.))
+                    .gap(px(8.))
                     .children(body),
             )
             .into_any_element()
@@ -1187,7 +1185,7 @@ fn trek_note(i: usize, s: &str, cx: &App) -> AnyElement {
         .id(("group-note", i))
         .test_support()
         .w_full()
-        .px(px(40.))
+        .px(px(32.))
         .text_center()
         .text_size(to_rems(text::META))
         .text_color(cx.theme().muted_foreground)

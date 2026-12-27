@@ -2,7 +2,7 @@
 //! 48 px rail), and the view they pick: Explorer, Search or Source Control.
 
 use super::IdeWorkbench;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::scale::{radius, text};
 use crate::ui::Tip as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
@@ -44,7 +44,7 @@ impl SideView {
     }
 }
 
-/// A side bar section's heading: small caps text with its actions on the right.
+/// A side bar section's heading: its words with its actions on the right.
 pub(super) fn section_header(title: impl Into<SharedString>, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
@@ -52,16 +52,10 @@ pub(super) fn section_header(title: impl Into<SharedString>, cx: &App) -> Div {
         .flex_none()
         .px(px(12.))
         .gap(px(4.))
-        .text_size(px(text::META))
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(text::LABEL))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(theme.muted_foreground)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(title.into().to_uppercase()),
-        )
+        .child(div().flex_1().min_w_0().truncate().child(title.into()))
 }
 
 impl IdeWorkbench {
@@ -98,7 +92,7 @@ impl IdeWorkbench {
                     .justify_center()
                     .rounded(px(fluent::control(radius::CONTROL)))
                     .cursor_pointer()
-                    .when(on, |el| el.bg(theme.foreground.opacity(0.08)))
+                    .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
                     .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.05))))
                     .child(v.icon().size(px(16.)).text_color(if on {
                         theme.foreground
@@ -113,8 +107,8 @@ impl IdeWorkbench {
                                 .right(px(0.))
                                 .min_w(px(14.))
                                 .h(px(13.))
-                                .px(px(3.))
-                                .rounded_pill()
+                                .px(px(4.))
+                                .rounded_control()
                                 .bg(fill)
                                 .flex()
                                 .items_center()

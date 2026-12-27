@@ -236,6 +236,95 @@ struct ChatGPTTests {
         v.forget(own.id)
     }
 
+    /// The account is taken off the list while its page is still open.
+    @Test func aLateSignInCannotBringBackARemovedAccount() async throws {
+        let issuer = try Issuer(), keys = String(decoding: issuer.keys, as: UTF8.self)
+        for (removed, told) in [(false, true), (true, true), (true, false)] {
+            let host = Self.place(), vault = Self.vault(), refresh = Self.made("refresh"), revoked = Box<[String]>([])
+            var a = Self.account()
+            a.clearTokens()
+            vault.save(a)
+            let attempt = try { var x = try ChatGPTSignIn(account: a, pending: nil, hostID: "x"); x.redirect = ChatGPTSignIn.redirect(port: 9); return x }()
+            let id = try issuer.token(Self.claims(["aud": a.id, "nonce": attempt.nonce], issuer: "https://\(host)"))
+            let answer = Self.json(["access_token": Self.made("access"), "refresh_token": refresh, "id_token": id, "expires_in": 3600])
+            StubWeb.on(host) { req, web in
+                switch req.url?.path() {
+                case "/jwks": web.respond(body: keys)
+                case "/revoke":
+                    revoked.value += [web.form["token"] ?? "", web.form["client_id"] ?? ""]
+                    web.respond(status: told ? 200 : 400, body: "")
+                default: web.respond(body: answer)
+                }
+            }
+            let service = Self.service(host, vault), callback = URL(string: "\(attempt.redirect)?code=c&state=\(attempt.state)")!
+            if removed {
+                vault.forget(a.id)
+                await #expect { try await service.finish(attempt, callback: callback) } throws: {
+                    $0.localizedDescription.contains("removed") && $0.localizedDescription.contains("disconnect Trek in ChatGPT's settings") == !told
+                }
+                #expect(vault.account(a.id) == nil && Array(revoked.value.prefix(2)) == [refresh, a.id], "and what came is ended at OpenAI")
+            } else {
+                #expect(try await service.finish(attempt, callback: callback).signedIn)
+                #expect(vault.account(a.id)?.refreshToken == refresh && revoked.value.isEmpty)
+            }
+            vault.forget(a.id)
+        }
+    }
+
+    /// Signing in again to an account that's signed in, and Sign Out before that has ended.
+    @Test func aSignOutWhileASignInEndsHolds() async throws {
+        let issuer = try Issuer(), keys = String(decoding: issuer.keys, as: UTF8.self)
+        let host = Self.place(), vault = Self.vault(), a = Self.account(), late = Self.made("late"), revoked = Box<[String]>([])
+        vault.save(a)
+        let service = Self.service(host, vault)
+        let attempt = try { var x = try ChatGPTSignIn(account: a, pending: nil, hostID: "x"); x.redirect = ChatGPTSignIn.redirect(port: 9); return x }()
+        let id = try issuer.token(Self.claims(["aud": a.id, "nonce": attempt.nonce], issuer: "https://\(host)"))
+        let answer = Self.json(["access_token": Self.made("access"), "refresh_token": late, "id_token": id, "expires_in": 3600])
+        StubWeb.on(host) { req, web in
+            switch req.url?.path() {
+            case "/jwks": web.respond(body: keys)
+            case "/revoke":
+                revoked.value.append(web.form["token"] ?? "")
+                web.respond(body: "")
+            default:
+                // Its answer comes once the account is signed out.
+                nonisolated(unsafe) let web = web
+                Task {
+                    _ = try? await service.signOut(a.id)
+                    web.respond(body: answer)
+                }
+            }
+        }
+        let callback = URL(string: "\(attempt.redirect)?code=c&state=\(attempt.state)")!
+        await #expect { try await service.finish(attempt, callback: callback) } throws: { $0.localizedDescription.contains("signed out") }
+        #expect(vault.account(a.id)?.signedIn == false && revoked.value == [a.refreshToken ?? "", late], "and what came is ended at OpenAI")
+        // Signed in to afterwards, it's in again.
+        StubWeb.on(host) { req, web in web.respond(body: req.url?.path() == "/jwks" ? keys : answer) }
+        #expect(try await service.finish(attempt, callback: callback).signedIn)
+        vault.forget(a.id)
+    }
+
+    @MainActor @Test func aSignOutTheKeychainRefusedIsSaidAndCanBeTriedAgain() async {
+        let host = Self.place(), vault = Self.vault(), a = Self.account(), told = Counter()
+        vault.save(a)
+        StubWeb.on(host) { _, web in
+            told.add()
+            web.respond(body: "")
+        }
+        let accounts = ChatGPTAccounts(service: Self.service(host, vault))
+        await KeychainRefusal.$services.withValue([vault.box.service]) { await accounts.signOut(a) }
+        #expect(accounts.note?.contains("Try again") == true && accounts.leaving.isEmpty && told.value == 0)
+        #expect(accounts.all.first?.signedIn == true && vault.account(a.id)?.refreshToken == a.refreshToken, "still signed in, and shown so")
+        await accounts.signOut(a)
+        #expect(accounts.note == nil && accounts.all.first?.signedIn == false && told.value == 1)
+        // Then off the list, which the Keychain can refuse too.
+        let out = accounts.all[0]
+        KeychainRefusal.$services.withValue([vault.box.service]) { accounts.forget(out) }
+        #expect(accounts.note?.contains("Try again") == true && accounts.all.count == 1)
+        accounts.forget(out)
+        #expect(accounts.note == nil && accounts.all.isEmpty && vault.account(a.id) == nil)
+    }
+
     // MARK: Tokens
 
     @Test func aTokenIsRenewedOnceHoweverManyAsk() async throws {
@@ -284,7 +373,7 @@ struct ChatGPTTests {
         vault.forget(a.id)
     }
 
-    @Test func signingOutTellsOpenAIAndClearsTheTokensWhateverItSays() async {
+    @Test func signingOutTellsOpenAIAndClearsTheTokensWhateverItSays() async throws {
         for (status, confirmed, tries) in [(200, true, 1), (503, false, 3), (400, false, 1)] {
             let host = Self.place(), vault = Self.vault(), a = Self.account(), count = Counter()
             vault.save(a)
@@ -293,7 +382,7 @@ struct ChatGPTTests {
                 #expect(req.url?.path() == "/revoke" && web.form["token"] == a.refreshToken && web.form["token_type_hint"] == "refresh_token")
                 web.respond(status: status, body: "")
             }
-            #expect(await Self.service(host, vault).signOut(a.id) == confirmed, "\(status)")
+            #expect(try await Self.service(host, vault).signOut(a.id) == confirmed, "\(status)")
             let kept = vault.account(a.id)
             #expect(count.value == tries && kept?.signedIn == false && kept?.refreshToken == nil && kept?.idToken == nil)
             vault.forget(a.id)
@@ -312,7 +401,7 @@ struct ChatGPTTests {
             vault.save(again)
             web.respond(body: "")
         }
-        #expect(await Self.service(host, vault).signOut(a.id))
+        #expect(try await Self.service(host, vault).signOut(a.id))
         #expect(seen.value == 1, "cleared before OpenAI is told")
         #expect(vault.account(a.id)?.refreshToken == "new")
         vault.forget(a.id)

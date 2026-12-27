@@ -26,7 +26,7 @@
 
 use super::{ThreadState, started_level};
 use crate::ipc::{Call, Reply};
-use crate::machines::{self, Ending, PendingRead, StartedHere, local_id, split_id};
+use crate::machines::{self, Ending, PendingRead, Reach, StartedHere, local_id, split_id};
 use crate::workspace::Workspace;
 use gpui_kit::Context;
 use serde_json::{Value, json};
@@ -244,6 +244,23 @@ fn gone(e: tokio::task::JoinError) -> ClientError {
 }
 
 impl Workspace {
+    /// The rules that ask or refuse for thread `id` here, for the computer it's carried to.
+    pub(in crate::workspace) fn rules_to_carry(&self, id: &str) -> Vec<tr::AgentRule> {
+        rules_to_send(
+            &self.settings.permissions.rules,
+            self.rules_from_machines(id),
+        )
+    }
+
+    /// The rules that ask or refuse which go with a bot whose own are `own`, to a computer that
+    /// runs its schedule: everything here holds for it there too.
+    pub(in crate::workspace) fn bot_rules_to_carry(
+        &self,
+        own: &[trek_core::permission_rules::PermissionRule],
+    ) -> Vec<tr::AgentRule> {
+        rules_to_send(own, self.settings.permissions.rules.clone())
+    }
+
     /// Where machine thread `id` stands: as its row last said (also while its machine is out of
     /// reach), and waiting on the user while a card of its is up here.
     pub(super) fn machine_thread_state(&self, id: &str) -> ThreadState {
@@ -1244,12 +1261,13 @@ impl Workspace {
             }
         }
         let now = Instant::now();
-        let reachable = self.machines.get(host).is_some_and(|m| m.reachable());
+        // The connection itself: one just back from a sleep still sends what it said.
+        let connected = (self.machines.get(host)).is_some_and(|m| m.reach == Reach::Connected);
         let due: Vec<(String, Ending)> = (self.machines.agents.ending.iter())
             .filter(|(id, e)| {
                 on_host(id)
                     && e.due <= now
-                    && (self.machine_transcript_here(id) || !reachable || e.due + READ_WAIT <= now)
+                    && (self.machine_transcript_here(id) || !connected || e.due + READ_WAIT <= now)
             })
             .map(|(id, e)| (id.clone(), *e))
             .collect();

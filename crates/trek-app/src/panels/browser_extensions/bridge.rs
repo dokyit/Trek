@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use trek_i18n::t;
 
 /// Trek's own name for the channel (`trek-shim.js` sends to it).
 pub const APP: &str = "dev.trek.browser";
@@ -32,6 +33,16 @@ pub const APP: &str = "dev.trek.browser";
 /// What a host's native message may be at most, from it (Chrome's limit) and to it.
 pub const MAX_FROM_HOST: usize = 1024 * 1024;
 pub const MAX_TO_HOST: usize = 64 * 1024 * 1024;
+
+/// Whether `url` (or an origin, or a pattern) is an extension's (`chrome-extension://…`,
+/// `webkit-extension://…`), or just the scheme is.
+pub fn of_an_extension(url: &str) -> bool {
+    let scheme = url.split_once(':').map_or(url, |(scheme, _)| scheme);
+    scheme.trim().to_ascii_lowercase().ends_with("-extension")
+}
+
+/// The most kept of the cookies an extension's background last saw (some forty thousand).
+pub const MAX_COOKIES_SEEN: usize = 8 * 1024 * 1024;
 
 /// A call from the shim: `{method, args}`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -111,7 +122,10 @@ impl Notice {
     /// never only Trek's: an extension with no name is named by its id).
     pub fn headline(&self) -> String {
         let from = match self.from.trim() {
-            "" => format!("Extension {}", self.ext.chars().take(8).collect::<String>()),
+            "" => t!(
+                "browser-extension-unnamed",
+                id = self.ext.chars().take(8).collect::<String>()
+            ),
             f => f.to_string(),
         };
         match self.title.trim() {
@@ -135,6 +149,36 @@ pub fn button_index(id: &str) -> Option<usize> {
     id.strip_prefix("button-")?.parse().ok()
 }
 
+/// `url` as WebKit reads one: without the blanks and control characters it drops.
+fn as_read(url: &str) -> String {
+    url.chars()
+        .filter(|c| !c.is_ascii_control() && !c.is_ascii_whitespace())
+        .collect()
+}
+
+/// `url`'s site: its scheme, host and port, in small letters.
+pub fn site_of(url: &str) -> Option<String> {
+    let url = as_read(url);
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.split(['/', '?', '#', '\\']).next().unwrap_or("");
+    Some(format!("{scheme}://{host}").to_ascii_lowercase())
+}
+
+/// Whether extension `id` may open `url` in a tab, or send a tab there. Not a script (it would
+/// run in whatever page the tab shows), not a file of this computer's (that's the user's to
+/// allow), and of extensions' pages only its own.
+pub fn may_open(url: &str, id: &str) -> bool {
+    let url = as_read(url);
+    let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
+    match scheme.as_str() {
+        "javascript" | "file" => false,
+        s if s == SCHEME || s.ends_with("-extension") => {
+            site_of(&url).is_some_and(|site| site == format!("{SCHEME}://{id}"))
+        }
+        _ => true,
+    }
+}
+
 /// The permission an extension must have asked for itself (its manifest, or granted when it
 /// asked later) before Trek answers `method` for it, as Chrome gates these APIs.
 pub fn required_permission(method: &str) -> Option<&'static str> {
@@ -146,6 +190,7 @@ pub fn required_permission(method: &str) -> Option<&'static str> {
         "sidePanel" => Some("sidePanel"),
         "offscreen" => Some("offscreen"),
         "idle" => Some("idle"),
+        "cookies" => Some("cookies"),
         _ => None,
     }
 }
@@ -242,7 +287,7 @@ pub fn origin_line(url: &str) -> String {
     )
 }
 
-/// Whether `url` is one of extension `base`'s own pages (`webkit-extension://<id>/…`).
+/// Whether `url` is one of extension `base`'s own pages (`chrome-extension://<id>/…`).
 pub fn is_own_page(url: &str, base: &str) -> bool {
     !base.is_empty()
         && base.ends_with('/')
@@ -306,9 +351,15 @@ pub fn valid_host_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
 }
 
-/// The origin Chrome gives extension `id`, which a host's `allowed_origins` names.
+/// The scheme of extensions' own pages: Chrome's, not WebKit's (`webkit-extension`). Extensions
+/// check for it by name: Bitwarden's list of logins under a field only loads its pages from
+/// `chrome-extension:`, `moz-extension:` or `safari-web-extension:`, and stayed empty.
+pub const SCHEME: &str = "chrome-extension";
+
+/// The origin Chrome gives extension `id`: where its own pages are, and what a host's
+/// `allowed_origins` names.
 pub fn origin(id: &str) -> String {
-    format!("chrome-extension://{id}/")
+    format!("{SCHEME}://{id}/")
 }
 
 /// Host `name` from the first of `dirs` that has it, for extension `id`: the reason it can't be
@@ -371,10 +422,10 @@ pub fn ask_line(host: &Host) -> String {
     } else {
         format!("{} ({program})", host.description.trim())
     };
-    format!(
-        "Start {what}, a program on {} outside Trek, and exchange messages with it ({})",
-        crate::words::words().this_computer,
-        host.path.display()
+    t!(
+        "browser-can-start-program",
+        program = what,
+        path = host.path.display().to_string()
     )
 }
 
@@ -530,6 +581,64 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_extension_opens_sites_and_its_own_pages_only() {
+        let (own, other) = ("a".repeat(32), "b".repeat(32));
+        for url in [
+            "https://example.com/".to_string(),
+            "http://127.0.0.1:8080/x".to_string(),
+            "about:blank".to_string(),
+            format!("chrome-extension://{own}/options.html#x"),
+            format!("Chrome-Extension://{own}"),
+        ] {
+            assert!(may_open(&url, &own), "{url}");
+        }
+        for url in [
+            format!("chrome-extension://{other}/options.html"),
+            format!("webkit-extension://{other}/options.html"),
+            format!("chrome-extension://{own}@{other}/"),
+            format!("chrome-extension://{own}.{other}/"),
+            format!("chrome-extension:{other}/options.html"),
+            format!("chrome-\nextension://{other}/"),
+            "javascript:void(0)".to_string(),
+            " Java\tscript:void(0)".to_string(),
+            "file:///etc/hosts".to_string(),
+        ] {
+            assert!(!may_open(&url, &own), "{url}");
+        }
+    }
+
+    /// A password manager's list of logins is a frame of an extension's in a site's page.
+    #[test]
+    fn an_extensions_address_is_known_by_its_scheme() {
+        for url in [
+            "chrome-extension://*/*",
+            "Webkit-Extension://abc",
+            "chrome-extension",
+        ] {
+            assert!(of_an_extension(url), "{url}");
+        }
+        for url in [
+            "https://example.com",
+            "http://chrome-extension",
+            "<all_urls>",
+            "*://*/*",
+            "",
+            "null",
+        ] {
+            assert!(!of_an_extension(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_site_is_its_scheme_host_and_port() {
+        let site = |url: &str| site_of(url).unwrap();
+        assert_eq!(site("https://Example.com/a?b#c"), "https://example.com");
+        assert_eq!(site("http://example.com:81"), "http://example.com:81");
+        assert_ne!(site("http://example.com"), site("https://example.com"));
+        assert_eq!(site_of("about:blank"), None);
+    }
+
+    #[test]
     fn a_notice_reads_chrome_s_options() {
         let n = Notice {
             ext: "abc".into(),
@@ -623,12 +732,12 @@ mod tests {
             origin_line("http://127.0.0.1:8080/a"),
             "http://127.0.0.1:8080"
         );
-        let base = "webkit-extension://abc/";
-        assert!(is_own_page("webkit-extension://abc/panel.html", base));
+        let base = "chrome-extension://abc/";
+        assert!(is_own_page("chrome-extension://abc/panel.html", base));
         assert!(!is_own_page("file:///etc/passwd", base));
         assert!(!is_own_page("https://example.com/", base));
-        assert!(!is_own_page("webkit-extension://abcd/x.html", base));
-        assert!(!is_own_page("webkit-extension://abc/../x", base));
+        assert!(!is_own_page("chrome-extension://abcd/x.html", base));
+        assert!(!is_own_page("chrome-extension://abc/../x", base));
         assert_eq!(quarantine_value(255, "Trek", "u1"), "0083;ff;Trek;u1");
     }
 

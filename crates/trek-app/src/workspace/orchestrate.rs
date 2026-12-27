@@ -684,7 +684,7 @@ impl Workspace {
             .filter(|a| only.as_ref().is_none_or(|o| *a == o))
             .filter_map(|a| {
                 let models = self.models_for(a);
-                let default = crate::composer::default_model(&models).map(|m| m.id.clone());
+                let default = self.default_model_for(a).map(|m| m.id);
                 let (shown, more) =
                     orch::models_shown(&models, default.as_deref(), find, only.is_some());
                 if find.is_some() && shown.is_empty() {
@@ -919,14 +919,17 @@ impl Workspace {
         effort: Option<&str>,
     ) -> Result<(Option<String>, Effort), String> {
         let models = self.models_for(agent);
+        let default = || match self.default_model_for(agent) {
+            Some(m) => Ok(Some(m.id)),
+            // OpenCode with nothing the user chose and no free model Trek starts on: theirs to say.
+            None if *agent == AgentId::OpenCode && !models.is_empty() => Err(orch::ASK_WHICH_MODEL),
+            None => Ok(None),
+        };
         let model = match model {
             // No model picked: the caller's own when the sub-agent is the same agent (a thread on
             // SWE-2 delegates to SWE-2), else the agent's default.
-            None if *agent == parent.agent => parent
-                .model
-                .clone()
-                .or_else(|| crate::composer::default_model(&models).map(|m| m.id.clone())),
-            None => crate::composer::default_model(&models).map(|m| m.id.clone()),
+            None if *agent == parent.agent && parent.model.is_some() => parent.model.clone(),
+            None => default()?,
             Some(m) => Some(
                 models
                     .iter()
@@ -1308,9 +1311,8 @@ impl Workspace {
         let mut changed = false;
         for ix in 0..live.items.len() {
             let cut_off = matches!(&live.items[ix], Item::Tool { id, status: ToolStatus::Running, .. } if orch::task_of_row(id).is_some_and(|c| !self.delegations.contains_key(c)));
-            if let (true, Some(Item::Tool { status, output, .. })) =
-                (cut_off, live.items.get_mut(ix))
-            {
+            // Asked first: `get_mut` alone has the row written again.
+            if cut_off && let Some(Item::Tool { status, output, .. }) = live.items.get_mut(ix) {
                 *status = ToolStatus::Failed;
                 *output = orch::CUT_OFF.into();
                 changed = true;
@@ -1342,7 +1344,7 @@ impl Workspace {
         let id = t
             .model
             .clone()
-            .or_else(|| crate::composer::default_model(&models).map(|m| m.id.clone()));
+            .or_else(|| self.default_model_for(&t.agent).map(|m| m.id));
         id.map(|m| crate::composer::model_name(&models, &m))
             .unwrap_or_else(|| t.agent.display_name())
     }
@@ -1564,6 +1566,11 @@ impl Workspace {
             live.queued.clear();
             live.forget_sent();
             live.permissions.clear();
+            if live.land_steers()
+                && let Some(ipc) = &self.ipc
+            {
+                ipc.user_wrote(child, false);
+            }
             if live.turn_started.take().is_some() {
                 live.close_turn(false);
                 live.streaming = None;
@@ -2332,6 +2339,15 @@ impl Workspace {
             !self.running_children(id).is_empty()
                 || self.live.get(id).is_some_and(|l| l.active_tasks() > 0)
         })
+    }
+
+    /// What else someone is to know who has thread `id` archived or deleted (`verb`).
+    pub fn leave_note(&self, id: &str, verb: &str) -> Option<String> {
+        let away = (self.carry_delete_note(id)).filter(|_| verb == "deleted");
+        let notes: Vec<String> = (self.sub_agents_note(id, verb).into_iter())
+            .chain(away)
+            .collect();
+        (!notes.is_empty()).then(|| notes.join(" "))
     }
 
     /// What archiving or deleting `id` does to its sub-agents, for the confirmation: `None`

@@ -17,8 +17,8 @@
         Exit 0 when every check passed, 1 when one failed. The checks:
           beta       it is the newest beta of its version, and its tag is only the version bump
                      of a commit (the commit a stable release must be built from)
-          published  the beta feed carries it, for Apple silicon and Windows
-          ci         CI passed on that commit (script/ci-gate.py)
+          published  the beta feed carries it, for Apple silicon, Windows and Linux (x86_64 and Arm)
+          ci         CI passed on that commit, on macOS, Windows and Linux (script/ci-gate.py)
           live       the live checks passed on it, on macOS, Windows and Linux
           verify     what verify-trek's `check` proves has been proved: CI's full suite and a Live
                      run passed on it (the two checks above), or `./bin/agent-cli release verify`
@@ -58,7 +58,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIVE_JOBS = ('Live (macOS)', 'Live (Windows)', 'Live (Linux)')
-NEEDED_PLATFORMS = ('darwin-aarch64', 'windows-x86_64')
+NEEDED_PLATFORMS = ('darwin-aarch64', 'windows-x86_64', 'linux-x86_64', 'linux-aarch64')
 VERIFY_CONTEXT = 'verify-trek'
 # The step of odd-texts.yml that tries the texts, and how long it has to have gone on for. A run
 # from a chosen seed has " again" after it: it can fail a release, not pass one.
@@ -164,11 +164,11 @@ class Repo:
         return live_plan.app_code(files, self.cwd, live_plan.Commit(self.cwd, commit))
 
     def ci_passed(self, commit):
-        """Whether CI's macOS and Windows jobs passed on <commit>'s code, as the release workflow requires
-        (a failed Linux preview doesn't hold a release back). judge() returns booleans; its CLI prints yes/no."""
+        """Whether CI passed on <commit>'s code on macOS and Windows and on Linux, as the release workflow
+        requires. judge() returns booleans; its CLI prints yes/no."""
         self.have(commit)
-        others, _linux = ci_gate.judge(commit, self.ci, cwd=self.cwd)
-        return others is True
+        others, linux = ci_gate.judge(commit, self.ci, cwd=self.cwd)
+        return others is True and linux is True
 
     def release_runs_going(self):
         runs = self.api(f'repos/{self.slug}/actions/workflows/release.yml/runs?per_page=20')['workflow_runs']

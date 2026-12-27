@@ -231,7 +231,7 @@ const WINDOWS: Words = Words {
 
     build_name: "Windows",
 
-    video_watcher_note: "Agents can watch a video file or link: they get its frames and a transcript of its audio, and you get a player with the frames they saw. YouTube and X links use yt-dlp; Trek downloads ffmpeg and yt-dlp the first time they are needed if they are not installed. Transcripts use whisper when it's installed, else Trek's own speech model, which the composer's mic downloads the first time it's clicked. Applies to new sessions.",
+    video_watcher_note: "Agents can watch a video file or link: they get its frames and a transcript of its audio, and you get a player with the frames they saw. YouTube and X links use yt-dlp; Trek downloads ffmpeg and yt-dlp the first time they are needed if they are not installed. Transcripts use whisper when it's installed, else Trek's own speech model, which the composer's mic offers to download. Applies to new sessions.",
 
     local_servers: "Ollama, LM Studio, and llama.cpp",
 
@@ -298,7 +298,7 @@ const LINUX: Words = Words {
 
     build_name: "Linux",
 
-    video_watcher_note: "Agents can watch a video file or link: they get its frames and a transcript of its audio, and you get a player with the frames they saw. YouTube and X links use yt-dlp; Trek downloads ffmpeg and yt-dlp the first time they are needed if they are not installed. Transcripts need whisper installed (pipx install openai-whisper): without it agents get the frames alone. Applies to new sessions.",
+    video_watcher_note: "Agents can watch a video file or link: they get its frames and a transcript of its audio, and you get a player with the frames they saw. YouTube and X links use yt-dlp; Trek downloads ffmpeg and yt-dlp the first time they are needed if they are not installed. Transcripts use whisper if it is installed, else Trek's own speech model, which the composer's mic offers to download. Applies to new sessions.",
 
     local_servers: "Ollama, LM Studio and llama.cpp",
 
@@ -771,18 +771,14 @@ mod tests {
                 .video_watcher_note
                 .contains("else the Mac's speech recognition")
         );
-        assert!(
-            for_os(Os::Windows)
-                .video_watcher_note
-                .contains("else Trek's own speech model")
-        );
-        let linux = for_os(Os::Linux).video_watcher_note;
-        assert!(
-            linux.contains("Transcripts need whisper installed")
-                && linux.contains("without it agents get the frames alone"),
-            "{linux}"
-        );
-        assert!(!linux.contains("package manager"), "{linux}");
+        for os in [Os::Windows, Os::Linux] {
+            assert!(
+                for_os(os)
+                    .video_watcher_note
+                    .contains("else Trek's own speech model"),
+                "{os:?}"
+            );
+        }
     }
 
     /// What no visible string may spell out: each has a field in the table, so a hard-coded one is

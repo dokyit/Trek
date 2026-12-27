@@ -1,0 +1,113 @@
+name: Linux packages
+
+# The .deb, the AppImage and the tarball as a release makes them (script/release-linux.sh), each
+# opened on clean systems that have only what the .deb asks apt for (script/linux/open-packages.py).
+# release.yml opens them on its own runner, which has the libraries the build needed; this finds one
+# that a package forgot to ask for. Only when what makes or opens the packages changes (and by hand):
+# it builds Trek in full. It signs nothing, has no secret, and publishes nothing: the packages are
+# this run's artifact for a few days.
+on:
+  pull_request:
+    paths:
+      - script/bundle-linux.sh
+      - script/release-linux.sh
+      - script/linux/**
+      - .github/workflows/linux-packages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # As release.yml has them: the release's cache of built dependencies is kept under them.
+  CARGO_INCREMENTAL: 0
+  RUSTFLAGS: -D warnings
+
+jobs:
+  build:
+    name: Build the packages
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: System packages
+        run: sudo sh script/linux/packages.sh --with-packaging
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, November 2026
+        with:
+          toolchain: '1.99.0'
+
+      # What warm-release.yml keeps for the release's x86_64 build.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-linux-x86_64
+          save-if: false
+
+      # A beta's version, so the packages are named as a beta's are. There is no key here: the
+      # script leaves the AppImage unsigned and says so.
+      - name: Build and package
+        id: build
+        run: |
+          set -euo pipefail
+          version=$(awk '/^\[workspace.package\]/{p=1;next} /^\[/{p=0} p&&/^version *=/{gsub(/"/,"",$3);print $3;exit}' Cargo.toml)
+          version=${version%%-*}-beta.0
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          script/release-linux.sh "$version" --channel beta --build-only --skip-tests
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-packages
+          path: |
+            dist/release/*/linux-x86_64/*.deb
+            dist/release/*/linux-x86_64/*.AppImage
+            dist/release/*/linux-x86_64/Trek-*-linux-x86_64.tar.gz
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  open:
+    name: Open them (${{ matrix.system }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12']
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: linux-packages
+          path: packages
+
+      # Of its own the system gets a screen, a session bus, Mesa's software renderer, Python for the
+      # script and what mounts an AppImage; every library Trek itself needs has to come with the .deb,
+      # which is opened first. FUSE is why the container may mount.
+      - name: The packages open
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          folder=$(dirname "$(find "$PWD/packages" -name '*.deb')")
+          docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined \
+            -e DEBIAN_FRONTEND=noninteractive -e VERSION \
+            -v "$PWD:/src:ro" -v "$folder:/packages:ro" -w /src "${{ matrix.system }}" sh -euc '
+              apt-get update -q
+              apt-get install -yq --no-install-recommends xvfb x11-utils dbus-x11 libgl1-mesa-dri fonts-dejavu-core python3 fuse3 >/dev/null
+              if dpkg -l | grep -E "^ii +lib(gtk-3-0|webkit2gtk)"; then echo "::error::this system is not clean"; exit 1; fi
+              script/linux/headless.sh -- python3 script/linux/open-packages.py "$VERSION" /packages
+            '

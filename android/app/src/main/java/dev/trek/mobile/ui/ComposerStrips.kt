@@ -73,10 +73,58 @@ import dev.trek.mobile.model.QueueRows
 import dev.trek.mobile.proto.BackgroundOutput
 import dev.trek.mobile.proto.BackgroundTask
 import dev.trek.mobile.proto.Queued
+import dev.trek.mobile.proto.Steer
 import dev.trek.mobile.ui.integrations.WhileShown
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
 import kotlinx.coroutines.delay
+
+/** Messages already sent into this turn. Leave room for the prompt even during a long wait. */
+@Composable
+fun SteersStrip(steers: List<Steer>, onReadNow: (Steer) -> Unit) {
+    if (steers.isEmpty()) return
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 156.dp).glass(RoundedCornerShape(22.dp))
+            .testTag("steers-strip").verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
+    ) {
+        steers.forEachIndexed { n, s ->
+            FollowUpRow(n, QueueRows.preview(s.text, s.images), s.says, lines = 2, read = s.read, tag = "steer") {
+                if (s.send_now) {
+                    Box(
+                        Modifier.heightIn(min = 44.dp)
+                            .clickable(role = Role.Button, onClickLabel = "Stop what it's waiting for and have this read") { onReadNow(s) }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Send now", style = TrekType.subheadline, fontWeight = FontWeight.Medium, color = Trek.colors.text)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FollowUpRow(
+    index: Int, preview: String, caption: String, lines: Int, read: Boolean, tag: String,
+    action: @Composable () -> Unit,
+) {
+    val c = Trek.colors
+    if (index > 0) Box(Modifier.padding(start = 40.dp, end = 14.dp).fillMaxWidth().height(0.5.dp).background(c.text.copy(alpha = 0.12f)))
+    Row(
+        Modifier.heightIn(min = 44.dp).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
+            Icon(painterResource(if (read) R.drawable.ic_checkmark else R.drawable.ic_clock), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
+        }
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(preview, style = TrekType.subheadline, color = c.text.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(caption, style = TrekType.caption, color = c.muted, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        }
+        action()
+    }
+}
 
 /**
  * Above the composer: the follow-ups the computer holds for this thread, after the running turn
@@ -92,22 +140,10 @@ fun QueuedStrip(
     onDontSend: (Int, Queued) -> Unit,
 ) {
     if (queued.isEmpty()) return
-    val c = Trek.colors
     var editing by remember { mutableStateOf<Pair<Int, Queued>?>(null) }
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp)).padding(vertical = 4.dp).testTag("queued-strip")) {
         QueueRows.places(queued).forEachIndexed { n, (index, q) ->
-            if (n > 0) Box(Modifier.padding(start = 40.dp, end = 14.dp).fillMaxWidth().height(0.5.dp).background(c.text.copy(alpha = 0.12f)))
-            Row(
-                Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("queued"),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_clock), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
-                }
-                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(QueueRows.preview(q.text, q.images), style = TrekType.subheadline, color = c.text.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(QueueRows.caption(q), style = TrekType.caption, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+            FollowUpRow(n, QueueRows.preview(q.text, q.images), QueueRows.caption(q), lines = 1, read = false, tag = "queued") {
                 QueuedMenu(
                     q, canSendNow,
                     sendNow = { onSendNow(index, q) },

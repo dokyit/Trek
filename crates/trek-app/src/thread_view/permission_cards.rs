@@ -130,7 +130,7 @@ pub(super) fn key_cap(key: crate::keys::Id, _: &App) -> AnyElement {
         .test_support()
         .ml(px(6.))
         .text_size(to_rems(text::META))
-        .opacity(0.72)
+        .opacity(0.85)
         .child(crate::keys::hint(key))
         .into_any_element()
 }
@@ -412,12 +412,10 @@ impl ThreadView {
         v_flex()
             .w_full()
             .max_w(width)
-            .gap(px(10.))
-            .p(px(14.))
+            .gap(px(8.))
+            .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
-            .border_1()
-            .border_color(fluent::stroke(theme.foreground.opacity(0.12), cx))
-            .bg(theme.secondary)
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -425,9 +423,9 @@ impl ThreadView {
                     .child(
                         Icon::new(crate::assets::Lucide::ShieldCheck)
                             .small()
-                            .text_color(theme.muted_foreground),
+                            .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(div().font_semibold().child(format!("{agent} needs a secret"))),
+                    .child(crate::ui::card_heading().child(format!("{agent} needs a secret"))),
             )
             .child(
                 v_flex()

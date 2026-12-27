@@ -300,7 +300,7 @@ impl ThreadView {
                 .flex_row()
                 .items_center()
                 .h(px(HEIGHT))
-                .p(px(3.))
+                .p(px(4.))
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_quote(cx)))
                 .child(action(

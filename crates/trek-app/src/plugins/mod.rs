@@ -1105,7 +1105,7 @@ pub fn permission_line(p: &core::Permission, cx: &App) -> AnyElement {
     use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
     let theme = cx.theme();
     h_flex()
-        .gap(px(7.))
+        .gap(px(6.))
         .text_size(px(crate::scale::text::LABEL))
         .text_color(theme.muted_foreground)
         .child(

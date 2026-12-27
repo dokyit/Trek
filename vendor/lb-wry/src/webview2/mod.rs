@@ -943,6 +943,11 @@ impl InnerWebView {
             take_pwstr(uri)
           };
 
+          // Trek: which frame asked, and whether the user did (`NewWindowOpener`).
+          let frame = Self::asking_frame(&args);
+          let mut user_initiated: BOOL = false.into();
+          let _ = args.IsUserInitiated(&mut user_initiated);
+
           let features = args
             .WindowFeatures()
             .map(|f| {
@@ -976,6 +981,8 @@ impl InnerWebView {
                 opener: NewWindowOpener {
                   webview: webview.clone(),
                   environment: env_.clone(),
+                  frame: frame.clone(),
+                  user_initiated: user_initiated.as_bool(),
                 },
               }
             })
@@ -985,6 +992,8 @@ impl InnerWebView {
               opener: NewWindowOpener {
                 webview: webview.clone(),
                 environment: env_.clone(),
+                frame: frame.clone(),
+                user_initiated: user_initiated.as_bool(),
               },
             });
 
@@ -1565,6 +1574,21 @@ impl InnerWebView {
     let mut pwstr = PWSTR::null();
     unsafe { webview.Source(&mut pwstr)? };
     Ok(take_pwstr(pwstr))
+  }
+
+  /// Trek: the address of the frame inside the page that asked for the window `args` is about;
+  /// `None` when it's the page itself, or the runtime doesn't say.
+  unsafe fn asking_frame(args: &ICoreWebView2NewWindowRequestedEventArgs) -> Option<String> {
+    let args = args.cast::<ICoreWebView2NewWindowRequestedEventArgs3>().ok()?;
+    let frame = args.OriginalSourceFrameInfo().ok()?;
+    let mut kind = COREWEBVIEW2_FRAME_KIND::default();
+    frame.cast::<ICoreWebView2FrameInfo2>().ok()?.FrameKind(&mut kind).ok()?;
+    if kind == COREWEBVIEW2_FRAME_KIND_MAIN_FRAME {
+      return None;
+    }
+    let mut source = PWSTR::null();
+    frame.Source(&mut source).ok()?;
+    Some(take_pwstr(source))
   }
 
   #[inline]

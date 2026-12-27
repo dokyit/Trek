@@ -6,6 +6,7 @@ use crate::activity::{Place, ToolKind, kind_icon, placement, summarize, tool_kin
 use crate::fluent;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
+use crate::setup::FreeHelp;
 use crate::ui::Tip as _;
 use crate::workspace::{ForkAt, ItemRef, Scope, Workspace, WorkspaceEvent};
 use crate::workspace::{LineageRow, TaskState, ThreadState};
@@ -23,7 +24,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -582,6 +583,8 @@ pub struct ThreadView {
     /// time that counts, a sub-agent's steps. None of those in sight, it's drawn only when it
     /// changes (what merely moves, a dot or a shimmer, paints itself: `Window::paint_live`).
     redraw: Rc<Cell<Option<Duration>>>,
+    /// The pull request cards drawn last that GitHub may still have news for (their rows).
+    open_prs: Rc<RefCell<Vec<String>>>,
     /// Drawn since the ticker last asked for it: out of sight, the ticker stops.
     drawn: bool,
     /// The ticker `redraw` keeps, and how often it ticks.
@@ -864,7 +867,12 @@ impl ThreadView {
         cx: &mut Context<Self>,
     ) -> Self {
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
+        let view = cx.entity_id();
         let subscriptions = vec![
+            // Closed (its window was): what it showed isn't in sight there any more.
+            cx.on_release(move |this: &mut Self, cx| {
+                this.workspace.update(cx, |ws, _| ws.pr_checks.closed(view));
+            }),
             cx.observe(&workspace, |this, _, cx| this.sync(false, cx)),
             cx.subscribe(
                 &workspace,
@@ -900,6 +908,10 @@ impl ThreadView {
                 this.active = window.is_window_active() || crate::mascot::force_active();
                 if window.is_window_active() {
                     crate::picture_size::look_again();
+                    if let Some(thread) = this.current.clone() {
+                        this.workspace
+                            .update(cx, |ws, cx| ws.pr_came_back(&thread, cx));
+                    }
                 }
                 if this.flash.is_some() || window.is_window_active() {
                     cx.notify();
@@ -948,6 +960,7 @@ impl ThreadView {
             shown: None,
             confirm: None,
             redraw: Default::default(),
+            open_prs: Default::default(),
             drawn: false,
             _ticker: None,
             activity_lines: HashMap::new(),
@@ -1400,6 +1413,28 @@ impl ThreadView {
         }
         self.reveal(cx);
         cx.notify();
+    }
+
+    /// Which open pull requests are in sight now, for the workspace to keep up with GitHub
+    /// (`Workspace::pr_cards_shown`). Said when that changes, once the frame is done.
+    fn tell_open_prs(&mut self, cx: &mut Context<Self>) {
+        let mut rows = self.open_prs.borrow().clone();
+        rows.sort();
+        rows.dedup();
+        let thread = self.current.clone().unwrap_or_default();
+        let view = cx.entity_id();
+        if self
+            .workspace
+            .read(cx)
+            .pr_checks
+            .shows(view, &thread, &rows)
+        {
+            return;
+        }
+        let workspace = self.workspace.downgrade();
+        cx.defer(move |cx| {
+            let _ = workspace.update(cx, |ws, cx| ws.pr_cards_shown(view, thread, rows, cx));
+        });
     }
 
     /// Draw the transcript again as often as the rows just drawn want (`redraw`), or stop.
@@ -1909,7 +1944,10 @@ impl ThreadView {
                         Item::Tool { id, .. } if crate::paper_card::of_row(id).is_some() => {
                             Row::Paper { ix }
                         }
-                        Item::Tool { title, .. } if trek_core::media::is_watch_call(title) => {
+                        Item::Tool { id, title, .. }
+                            if trek_core::media::is_watch_call(title)
+                                || id.starts_with(crate::workspace::carry::ROW) =>
+                        {
                             Row::Tool {
                                 ix,
                                 key: key.clone().into(),
@@ -1947,11 +1985,11 @@ impl ThreadView {
     /// Everything the agent said between the user's message before `ix` and `ix`.
     fn response_text(items: &[Item], ix: usize) -> String {
         let ix = ix.min(items.len());
-        let start = items[..ix]
-            .iter()
-            .rposition(|i| matches!(i, Item::User { .. }))
-            .map_or(0, |u| u + 1);
-        items[start..ix]
+        // With the turn's end at `ix`: a message the agent hadn't read stands just before it.
+        let start = trek_core::rewind::answer_start(&items[..items.len().min(ix + 1)], |i| {
+            matches!(i, Item::User { .. })
+        });
+        items[start.min(ix)..ix]
             .iter()
             .filter_map(|i| {
                 if let Item::Assistant { text } = i {
@@ -1988,7 +2026,7 @@ impl ThreadView {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         v_flex()
-            .py(px(3.))
+            .py(px(4.))
             .child(
                 h_flex()
                     .id(("tool-group", ix))
@@ -2027,7 +2065,7 @@ impl ThreadView {
             .when(open, |el| {
                 el.child(
                     v_flex()
-                        .ml(px(7.))
+                        .ml(px(7.)) // scale: ok, the rule stands under the mark's middle
                         .pl_4()
                         .border_l_1()
                         .border_color(theme.border)
@@ -2057,6 +2095,7 @@ impl ThreadView {
             lines,
             there,
             elsewhere,
+            note,
             cut,
         } = t;
         let theme = cx.theme();
@@ -2101,7 +2140,7 @@ impl ThreadView {
         let worded = trek_core::paper::label(&title)
             .map(|label| (label, trek_core::paper::about(&title, &detail)))
             .or_else(|| crate::activity::tool_search(&title, &detail));
-        let code = activity.is_none() && worded.is_none();
+        let code = activity.is_none() && worded.is_none() && !note;
         let (label, detail) = match (ours, worded) {
             (Some(l), _) => (l.to_string(), SharedString::default()),
             (None, _) if subagent => (detail.clone(), SharedString::default()),
@@ -2110,8 +2149,9 @@ impl ThreadView {
         };
         let label = SharedString::from(label);
         let detail = activity.unwrap_or(detail);
+        let whole = note.then(|| whole_note(&label, &detail));
         let row = v_flex()
-            .py(px(1.))
+            .py(px(1.)) // scale: ok, rows of one list, close together
             .child(
                 h_flex()
                     .id(("tool", ix))
@@ -2126,6 +2166,7 @@ impl ThreadView {
                             .hover(|s| s.bg(theme.list_hover))
                             .on_click(toggle_row(view.clone(), key.clone(), row_ix))
                     })
+                    .when_some(whole, |el, whole| el.tip(whole))
                     .child(icon.small().text_color(theme.muted_foreground))
                     .child(
                         div()
@@ -2135,22 +2176,17 @@ impl ThreadView {
                             .truncate()
                             .child(label),
                     )
-                    // A file read or changed sits in a chip of its type's colour.
+                    // A file read or changed is in its type's colour, after its badge.
                     .map(|el| match file {
-                        Some(f) => el.child(
-                            div().flex_1().min_w_0().flex().child(
-                                crate::file_icon::chip(
-                                    ("tool-file", ix),
-                                    &f,
-                                    detail.clone(),
-                                    px(11.5),
-                                    cx,
-                                )
-                                // The Mac's corners everywhere, as the rest of the row's are:
-                                // the chip's own share of its text size, not a step of the scale.
-                                .rounded(px(11.5 * crate::file_icon::CHIP_CORNER)), // scale: ok
+                        Some(f) => el.child(div().flex_1().min_w_0().flex().child(
+                            crate::file_icon::chip(
+                                ("tool-file", ix),
+                                &f,
+                                detail.clone(),
+                                px(text::META),
+                                cx,
                             ),
-                        ),
+                        )),
                         None => el.child(
                             div()
                                 .flex_1()
@@ -2434,6 +2470,34 @@ impl ThreadView {
                         .unwrap_or_else(|_| div().into_any_element())
                 })
         };
+        // A free model that didn't answer, on the thread's last row: another one, or another way to
+        // start.
+        let free_help = |ix: usize, turn: bool, why: FreeHelp| -> Option<AnyElement> {
+            if !turn || at.busy || !live.is_some_and(|l| l.items.len() == ix + 1) {
+                return None;
+            }
+            (at.workspace.read(cx).thread(&at.thread)).filter(|t| match why {
+                FreeHelp::NoModel => crate::workspace::on_no_model(t),
+                _ => crate::workspace::on_free_model(t),
+            })?;
+            let end = live?.items.id_at(ix)?.to_string();
+            let view = view.clone();
+            let retry = move |model: String, cx: &mut App| {
+                let end = end.clone();
+                let _ = view.update(cx, |this, cx| {
+                    this.open_confirm(Ask::Retry(Some(model)), end, cx)
+                });
+            };
+            let current = at.model.as_deref();
+            Some(crate::setup::free_help(
+                &at.workspace,
+                ix,
+                current,
+                why,
+                retry,
+                cx,
+            ))
+        };
         // Undo, retry (or with another model) and fork for the turn ending at item `ix` (its
         // footer, its error, or its interruption). The latest turn's are always there; earlier
         // ones show on hover.
@@ -2524,9 +2588,9 @@ impl ThreadView {
                             .label("Retry with");
                         let models = ws.read(cx).models_for(&agent);
                         // The model it ran with: the thread's, else the agent's default (as the composer shows it).
-                        let current = current.clone().or_else(|| {
-                            crate::composer::default_model(&models).map(|m| m.id.clone())
-                        });
+                        let current = current
+                            .clone()
+                            .or_else(|| ws.read(cx).default_model_for(&agent).map(|m| m.id));
                         for m in models
                             .iter()
                             .filter(|m| {
@@ -2957,10 +3021,10 @@ impl ThreadView {
                                                     .when(!whole, |el| el.w_full())
                                                     .px(px(16.))
                                                     .when(first, |el| {
-                                                        el.pt(px(10.)).rounded_t(corner)
+                                                        el.pt(px(12.)).rounded_t(corner)
                                                     })
                                                     .when(last, |el| {
-                                                        el.pb(px(10.)).rounded_b(corner)
+                                                        el.pb(px(12.)).rounded_b(corner)
                                                     })
                                                     .bg(theme.secondary)
                                             }
@@ -3358,7 +3422,7 @@ impl ThreadView {
                         h_flex()
                             .group("turn-end")
                             .pt(px(2.))
-                            .pb(px(10.))
+                            .pb(px(8.))
                             .gap(px(6.))
                             .text_size(to_rems(text::META))
                             .text_color(muted)
@@ -3386,7 +3450,7 @@ impl ThreadView {
                             .when(took_secs >= 1, |el| {
                                 el.child(
                                     div()
-                                        .text_color(muted.opacity(fluent::pick(1., 0.7)))
+                                        .text_color(muted)
                                         .child(format!("· {}", crate::time::took(took_secs))),
                                 )
                             })
@@ -3411,6 +3475,7 @@ impl ThreadView {
                                 at.folder,
                                 text_size,
                                 last && at.streaming == Some(ix),
+                                reply_at(&at.workspace, &at.thread, at.cwd.clone(), ix),
                                 cx,
                             )
                             .motion(crate::md::streaming()),
@@ -3438,6 +3503,7 @@ impl ThreadView {
                                 at.folder,
                                 text_size,
                                 last && at.streaming == Some(ix),
+                                reply_at(&at.workspace, &at.thread, at.cwd.clone(), ix),
                                 cx,
                             )
                             .motion(crate::md::streaming()),
@@ -3560,6 +3626,7 @@ impl ThreadView {
                             Some((there, watch))
                         }),
                         elsewhere: crate::machines::is_remote(&at.thread),
+                        note: tool_id.starts_with(crate::workspace::carry::ROW),
                         cut,
                     },
                     view,
@@ -3568,6 +3635,10 @@ impl ThreadView {
                 );
                 match watched {
                     Some(video) => column(row.child(video)).into_any_element(),
+                    // In line with the linked threads' rows, which it stands among.
+                    None if tool_id.starts_with(crate::workspace::carry::ROW) => {
+                        column(div().child(row.mx(px(-8.)))).into_any_element()
+                    }
                     None => row.into_any_element(),
                 }
             }
@@ -3746,12 +3817,12 @@ impl ThreadView {
                 let preview = (has_result && !open).then(|| orch::plain_preview(&output, 240));
                 column(
                     v_flex()
-                        .py(px(3.))
+                        .py(px(4.))
                         .child(
                             h_flex()
                                 .id(("subagent", ix))
                                 .test_support()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .px(px(8.))
                                 .py(px(6.))
                                 .mx(px(-8.))
@@ -3802,7 +3873,7 @@ impl ThreadView {
                                     .id(("subagent-message-field", ix))
                                     .test_support()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .pb(px(4.))
                                     .child(Input::new(&f).small().when(fluent::WINDOWS, |i| {
                                         i.rounded(px(fluent::CONTROL_RADIUS))
@@ -3815,7 +3886,7 @@ impl ThreadView {
                                     .id(("subagent-activity", ix))
                                     .test_support()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .pb(px(2.))
                                     .child(a),
                             )
@@ -3824,7 +3895,7 @@ impl ThreadView {
                             el.child(
                                 div()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .pb(px(2.))
                                     .text_size(px(text::BODY))
                                     .line_height(relative(1.45))
@@ -3839,7 +3910,7 @@ impl ThreadView {
                                     .id(("subagent-cut", ix))
                                     .test_support()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .text_size(to_rems(text::META))
                                     .text_color(muted)
                                     .child(cut),
@@ -3848,9 +3919,9 @@ impl ThreadView {
                         .when_some(md.filter(|_| open && has_result), |el, md| {
                             el.child(
                                 div()
-                                    .ml(px(10.))
+                                    .ml(px(10.)) // scale: ok, the rule stands under the mark's middle
                                     .mt_1()
-                                    .pl(px(21.))
+                                    .pl(px(21.)) // scale: ok, under the words, past the mark
                                     .border_l_1()
                                     .border_color(theme.foreground.opacity(0.07))
                                     .child(crate::md::view(
@@ -3896,7 +3967,7 @@ impl ThreadView {
                                 .id(("wake-text", ix))
                                 .mt_1()
                                 .ml(px(6.))
-                                .pl(px(15.))
+                                .pl(px(15.)) // scale: ok, under the words, past the mark
                                 .border_l_1()
                                 .border_color(theme.foreground.opacity(0.07))
                                 .max_h(px(320.))
@@ -3963,6 +4034,13 @@ impl ThreadView {
                 let turn =
                     live.is_some_and(|l| trek_core::rewind::turn_start(&l.items, ix).is_some());
                 let copy_text = text.shown().into_owned();
+                let why = match () {
+                    _ if trek_agents::opencode_free::limit_reached(&text) => FreeHelp::Limited,
+                    _ if trek_agents::opencode_free::nothing_to_start_on(&text) => {
+                        FreeHelp::NoModel
+                    }
+                    _ => FreeHelp::Stopped,
+                };
                 // The agent's login is gone: the thread's last word offers its sign-in, in place
                 // of the line that sends the user to Settings for it. Not once it's signed in
                 // again (from Settings, say), nor on an account added beside the normal login,
@@ -3977,6 +4055,7 @@ impl ThreadView {
                     Some(agent) => crate::workspace::without_hint(&text, &agent.display_name()),
                     None => text.shown().into_owned(),
                 };
+                let free_help = free_help(ix, turn, why);
                 let sign_in = sign_in.map(|agent| {
                     let ws = at.workspace.clone();
                     Button::new(("error-sign-in", ix))
@@ -4001,7 +4080,7 @@ impl ThreadView {
                                 .overflow_y_scroll()
                                 .px_3()
                                 .py_2()
-                                .rounded(px(fluent::surface(theme.radius.as_f32())))
+                                .rounded(px(fluent::surface(radius::CARD)))
                                 .border_1()
                                 .border_color(fluent::stroke(palette::red(cx).opacity(0.5), cx))
                                 .bg(if fluent::WINDOWS {
@@ -4012,6 +4091,7 @@ impl ThreadView {
                                 .text_size(to_rems(text::LABEL))
                                 .child(text),
                         )
+                        .children(free_help)
                         .child(
                             h_flex()
                                 .gap(px(2.))
@@ -4079,6 +4159,7 @@ impl ThreadView {
                                 )
                                 .child(div().min_w_0().truncate().text_color(muted).child(when)),
                         )
+                        .children(free_help(ix, turn, FreeHelp::Limited))
                         .when(turn, |el| el.child(turn_actions(ix))),
                 )
                 .into_any_element()
@@ -4103,9 +4184,7 @@ impl ThreadView {
                         let model = model
                             .as_deref()
                             .map(|m| crate::composer::model_name(&models, m))
-                            .or_else(|| {
-                                crate::composer::default_model(&models).map(|m| m.name.clone())
-                            });
+                            .or_else(|| ws.default_model_for(&agent).map(|m| m.name));
                         handoff_name(&agent, model.as_deref())
                     });
                     h_flex()
@@ -4168,6 +4247,9 @@ impl ThreadView {
                     (false, Link::StartedBy) if elsewhere => {
                         "An agent on another computer paired with Trek started this one"
                     }
+                    (false, Link::ContinuedFrom) if elsewhere => {
+                        "Another computer paired with Trek sent this thread here"
+                    }
                     (false, _) => "That thread was archived or deleted",
                     (true, Link::Started) => "A thread this one's agent started: open it",
                     (true, Link::ContinuedIn) => "This work went on in a new thread: open it",
@@ -4202,11 +4284,11 @@ impl ThreadView {
                                     .child(state_dot(dot, theme.background, breathes, at.clock)),
                             );
                         column(
-                            v_flex().py(px(3.)).child(
+                            v_flex().py(px(4.)).child(
                                 h_flex()
                                     .id(("lineage", ix))
                                     .test_support()
-                                    .gap(px(10.))
+                                    .gap(px(8.))
                                     .px(px(8.))
                                     .py(px(6.))
                                     .mx(px(-8.))
@@ -4231,7 +4313,7 @@ impl ThreadView {
                                                         div()
                                                             .flex_none()
                                                             .text_color(muted)
-                                                            .child(link.link.label()),
+                                                            .child(link.label),
                                                     )
                                                     .child(
                                                         div()
@@ -4279,7 +4361,7 @@ impl ThreadView {
                                         .on_click(go)
                                 })
                                 .child(icon.xsmall().text_color(muted))
-                                .child(link.link.label())
+                                .child(link.label)
                                 .child(
                                     div()
                                         .max_w(px(360.))
@@ -4312,6 +4394,21 @@ impl ThreadView {
                 let row = row_id.clone();
                 // On another machine the card's buttons are the ones it offers, pressed there.
                 let elsewhere = crate::machines::is_remote(&thread);
+                // Rows are built past the edges too, to be measured: it's in sight once some of it
+                // is painted inside them.
+                let in_sight = (!elsewhere && crate::pr_card::can_have_news(&card)).then(|| {
+                    let (open_prs, row) = (at.open_prs.clone(), row.clone());
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, _| {
+                            if bounds.intersects(&window.content_mask().bounds) {
+                                open_prs.borrow_mut().push(row);
+                            }
+                        },
+                    )
+                    .absolute()
+                    .inset_0()
+                });
                 let offers = |action| {
                     !elsewhere
                         || at
@@ -4376,8 +4473,10 @@ impl ThreadView {
                 };
                 column(
                     div()
+                        .relative()
                         .w_full()
-                        .child(crate::pr_card::card(ix, &card, actions, at.clock, cx)),
+                        .child(crate::pr_card::card(ix, &card, actions, at.clock, cx))
+                        .children(in_sight),
                 )
                 .into_any_element()
             }
@@ -4623,7 +4722,7 @@ impl ThreadView {
                 )
                 .child(
                     v_flex()
-                        .pl(px(22.))
+                        .pl(px(22.)) // scale: ok, under the words, past the mark
                         .gap(px(2.))
                         .when(!restore, |el| el.opacity(0.5))
                         .children(changes.iter().take(FILES_SHOWN).map(|f| {
@@ -4675,7 +4774,7 @@ impl ThreadView {
             .test_support()
             .w(px(340.))
             .p(px(12.))
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 div()
                     .text_size(px(text::TITLE))
@@ -4686,7 +4785,7 @@ impl ThreadView {
             .child(note(body))
             .child(
                 div()
-                    .pt(px(10.))
+                    .pt(px(12.))
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .child(files),
@@ -4828,9 +4927,6 @@ impl ThreadView {
             .collect::<Vec<_>>()
             .into_iter();
         let theme = cx.theme().clone();
-        // A chosen answer wears the accent (the ink, or a theme's own); ember is kept for the card's
-        // main button.
-        let accent = palette::accent(cx);
         let complete = self.card_answers(&request_id, &questions, cx).is_some();
         let picks = self
             .workspace
@@ -4847,7 +4943,7 @@ impl ThreadView {
             "Or type your own answer below and send it."
         };
         let body = v_flex()
-            .gap(px(14.))
+            .gap(px(12.))
             .children(questions.iter().enumerate().map(|(qi, q)| {
                 let picked = picks
                     .get(&(request_id.clone(), qi))
@@ -4882,48 +4978,17 @@ impl ThreadView {
                             .id(SharedString::from(format!("q-{request_id}-{qi}-{oi}")))
                             .test_support()
                             .relative()
-                            .px(px(10.))
-                            .py(px(7.))
-                            .gap(px(10.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .gap(px(8.))
                             .items_start()
-                            .rounded(px(fluent::control(radius::BUTTON)))
-                            .border_1()
-                            .border_color(if on {
-                                accent.opacity(0.7)
-                            } else {
-                                theme.foreground.opacity(0.1)
-                            })
-                            .when(on, |el| el.bg(accent.opacity(0.08)))
-                            .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.04))))
+                            .rounded(px(fluent::control(radius::CONTROL)))
+                            // A row of a list, as a menu's are: filled when chosen.
+                            .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
+                            .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.05))))
                             .cursor_pointer()
                             .children(fluent::selection_bar(on, cx))
-                            .child(
-                                div()
-                                    .mt(px(3.))
-                                    .size(px(14.))
-                                    .flex_none()
-                                    .when(!multi, |el| el.rounded_full())
-                                    .when(multi, |el| el.rounded(px(radius::TAG)))
-                                    .border_1()
-                                    .border_color(if on {
-                                        accent
-                                    } else {
-                                        theme.foreground.opacity(0.3)
-                                    })
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .when(on, |el| {
-                                        el.child(
-                                            div()
-                                                .size(px(7.))
-                                                .when(!multi, |d| d.rounded_full())
-                                                // scale: ok, the box's mark, a glyph
-                                                .when(multi, |d| d.rounded(px(1.)))
-                                                .bg(accent),
-                                        )
-                                    }),
-                            )
+                            .child(crate::ui::pick_mark(on, multi, cx).mt(px(2.)))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -4934,7 +4999,7 @@ impl ThreadView {
                                             div()
                                                 .text_size(to_rems(text::META))
                                                 .line_height(relative(1.45))
-                                                .text_color(theme.muted_foreground)
+                                                .text_color(crate::ui::muted_in(on, cx))
                                                 .child(desc.clone()),
                                         )
                                     }),
@@ -4991,25 +5056,19 @@ impl ThreadView {
             .max_w(width)
             .max_h(tall)
             .gap(px(12.))
-            .p(px(14.))
+            .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
-            .border_1()
-            .border_color(fluent::stroke(theme.foreground.opacity(0.12), cx))
-            .bg(theme.secondary)
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
                     .text_size(to_rems(text::LABEL))
                     .child(
-                        Icon::new(crate::assets::Lucide::MessageSquare)
+                        Icon::new(crate::assets::Lucide::MessageCircleQuestionMark)
                             .small()
-                            .text_color(theme.muted_foreground),
+                            .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(
-                        div()
-                            .font_semibold()
-                            .child(format!("{agent} has a question")),
-                    ),
+                    .child(crate::ui::card_heading().child(format!("{agent} has a question"))),
             )
             .child(
                 div()
@@ -5094,13 +5153,10 @@ impl ThreadView {
             .w_full()
             .max_w(width)
             .max_h(px(440.))
-            .gap(px(10.))
-            .p(px(14.))
+            .gap(px(8.))
+            .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
-            // The neutral line every card has: the one colour on it is its "Approve and start".
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.secondary)
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -5108,9 +5164,9 @@ impl ThreadView {
                     .child(
                         Icon::new(crate::assets::Lucide::ListChecks)
                             .small()
-                            .text_color(theme.muted_foreground),
+                            .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(div().font_semibold().child(format!("{agent}'s plan"))),
+                    .child(crate::ui::card_heading().child(format!("{agent}'s plan"))),
             )
             .child(
                 div()
@@ -5366,8 +5422,7 @@ impl ThreadView {
                 }
             };
             // An approval needs the user: ember, on every platform and in every theme.
-            let tone = palette::needs_you(cx);
-            let (ink, tint) = (palette::needs_you_text(cx), tone.opacity(0.07));
+            let ink = palette::needs_you_text(cx);
             return Some(
                 h_flex()
                     .w_full()
@@ -5381,9 +5436,7 @@ impl ThreadView {
                             .gap_2()
                             .p_3()
                             .rounded(px(fluent::surface(theme.radius_lg.as_f32())))
-                            .border_1()
-                            .border_color(fluent::stroke(tone.opacity(0.6), cx))
-                            .bg(tint)
+                            .map(|el| crate::ui::needs_you_card(el, cx))
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -5393,7 +5446,7 @@ impl ThreadView {
                                             .small()
                                             .text_color(ink),
                                     )
-                                    .child(div().font_semibold().child(heading))
+                                    .child(crate::ui::card_heading().child(heading))
                                     .when(waiting > 1, |el| {
                                         el.child(
                                             div()
@@ -5665,8 +5718,21 @@ struct ToolRow {
     /// The thread runs on another machine, and what that said a `watch_video` call saw.
     elsewhere: bool,
     there: Option<(crate::there::There, trek_remote::WatchedVideo)>,
+    /// It says in sentences what became of work done on another computer: no code font, and all of
+    /// it under the pointer.
+    note: bool,
     /// `output` is only the end of what it printed: the line that says so.
     cut: Option<String>,
+}
+
+/// A note's title and what it says, as one text: "Worked on Studio in trek/tides", or a sentence each.
+fn whole_note(title: &str, detail: &str) -> SharedString {
+    match detail {
+        "" => title.to_string(),
+        _ if detail.starts_with(char::is_lowercase) => format!("{title} {detail}"),
+        _ => format!("{title}. {detail}"),
+    }
+    .into()
 }
 
 fn toggle_row(
@@ -6105,6 +6171,8 @@ struct RowContext {
     clock: f32,
     /// `ThreadView::redraw`, for the rows of this render to ask (`redraw_every`).
     redraw: Rc<Cell<Option<Duration>>>,
+    /// `ThreadView::open_prs`, for the rows of this render to add to.
+    open_prs: Rc<RefCell<Vec<String>>>,
     /// How to tell a turn ran the project's verification CLI, when it has one.
     verify_probe: Option<trek_core::verification::Probe>,
     /// The answer still streaming in, by item index.
@@ -6149,6 +6217,43 @@ impl SentThere<'_> {
         }
         out
     }
+}
+
+/// All the agent says in the reply the item at `ix` of `thread` is part of: from the message it
+/// answers to the next one, or the end of its turn.
+pub(crate) fn reply_at(
+    workspace: &Entity<Workspace>,
+    thread: &str,
+    cwd: Option<std::path::PathBuf>,
+    ix: usize,
+) -> crate::md::Reply {
+    let (workspace, thread) = (workspace.downgrade(), thread.to_string());
+    crate::md::Reply::new(move |cx| {
+        let Some(ws) = workspace.upgrade() else {
+            return vec![];
+        };
+        let ws = ws.read(cx);
+        let Some(live) = ws.live.get(&thread) else {
+            return vec![];
+        };
+        let remote = crate::machines::is_remote(&thread);
+        trek_core::rewind::reply_around(&live.items, ix)
+            .filter_map(|at| match &live.items[at] {
+                Item::Assistant { text } => Some((at, SharedString::from(text.clone()))),
+                _ => None,
+            })
+            .map(|(at, text)| {
+                let place = match remote {
+                    true => crate::there::Place::There(crate::there::There {
+                        thread: thread.clone(),
+                        item: live.items.id_at(at).unwrap_or_default().to_string(),
+                    }),
+                    false => crate::there::Place::Here(cwd.clone()),
+                };
+                (place, text)
+            })
+            .collect()
+    })
 }
 
 impl RowContext {
@@ -6239,13 +6344,17 @@ impl Render for ThreadView {
         // The rows about to be drawn say how soon they want it again.
         self.drawn = true;
         self.redraw.set(None);
+        self.open_prs.borrow_mut().clear();
         let ticks = {
             let view = cx.entity().downgrade();
             canvas(
                 |_, _, _| {},
                 move |_, _, window, cx| {
                     crate::md::laid_out(window, cx);
-                    let _ = view.update(cx, |this, cx| this.keep_ticking(cx));
+                    let _ = view.update(cx, |this, cx| {
+                        this.keep_ticking(cx);
+                        this.tell_open_prs(cx);
+                    });
                 },
             )
             .absolute()
@@ -6326,6 +6435,7 @@ impl Render for ThreadView {
             animate: self.animate(window, cx),
             pulse: self.animate(window, cx),
             redraw: self.redraw.clone(),
+            open_prs: self.open_prs.clone(),
             clock: (std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis() % 1_000_000)
@@ -6518,7 +6628,7 @@ impl ThreadView {
                         .justify_center()
                         .items_center()
                         .bg(bg)
-                        .pb(px(4. * (1. - shown)))
+                        .pb(px(4. * (1. - shown))) // scale: ok, eased into place
                         .child(button),
                 )
                 .into_any_element(),
@@ -6790,7 +6900,7 @@ impl ThreadView {
                     Some(Item::Tool { id, detail, .. }) => match LineageRow::read(ws, id, detail) {
                         Some(l) => format!(
                             "{indent}lineage: {}: {}{}",
-                            l.link.label(),
+                            l.label,
                             l.title,
                             l.state
                                 .map(|s| format!(" ({})", s.label()))
@@ -6841,11 +6951,19 @@ impl ThreadView {
 mod tests {
     use super::{
         PART_MIN, Row, SPLIT_FROM, Slot, answer_parts, handoff_name, layout, notice_fix, part_of,
-        row_of, split_long_messages,
+        row_of, split_long_messages, whole_note,
     };
 
     /// Codex's notice that its Windows sandbox needs setting up carries the way to do it: run
     /// codex in Trek's terminal, where it asks. Other notices carry nothing.
+    #[test]
+    fn a_note_reads_as_one_text() {
+        let said = |detail| whole_note("Worked on Studio", detail).to_string();
+        assert_eq!(said(""), "Worked on Studio");
+        assert_eq!(said("in trek/tides"), "Worked on Studio in trek/tides");
+        assert_eq!(said("Stayed there: a"), "Worked on Studio. Stayed there: a");
+    }
+
     #[test]
     fn the_sandbox_notice_offers_to_run_codex() {
         assert_eq!(

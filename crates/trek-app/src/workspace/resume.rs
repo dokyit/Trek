@@ -357,6 +357,7 @@ impl Workspace {
         if text.trim_start().starts_with('/') {
             return text;
         }
+        let text = self.carry_prompt(id, text);
         self.cut_off_over(id);
         let Some(offer) = self.interrupted.get_mut(id) else {
             return text;
@@ -432,6 +433,8 @@ impl Workspace {
             .iter_mut()
             .filter(|(id, _)| !crate::machines::is_remote(id))
         {
+            // What the user sent into the turn and wasn't read yet is kept with what was said.
+            live.land_steers();
             if live.turn_started.is_some() && live.turn_started == live.stop_asked {
                 live.turn_started = None;
                 live.forget_sent();

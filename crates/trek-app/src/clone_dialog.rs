@@ -165,12 +165,14 @@ impl Render for CloneForm {
                     .pt_2()
                     .child(
                         Button::new("cancel-clone")
-                            .outline()
+                            .small()
+                            .ghost()
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("do-clone")
+                            .small()
                             .primary()
                             .label("Clone")
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),

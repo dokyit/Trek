@@ -693,6 +693,17 @@ struct AnthropicWireTests {
         #expect(PhoneHost.effort(nil, of: ModelOption(id: "gpt-5.6-sol", label: "Sol", efforts: ["low", "high"])) == "high")
     }
 
+    /// OpenCode's first listed model may cost money: with none named by the computer, the phone picks none.
+    @Test func openCodesModelIsTheOneTheComputerNames() {
+        let listed = [ModelOption(id: "opencode/gpt-5", label: "GPT-5"), ModelOption(id: "opencode/hy4-flash-free", label: "Hy4 flash Free")]
+        func start(_ key: String, _ named: String?) -> String? {
+            ModelNaming.defaultModel(AgentOption(key: key, name: key, defaultModel: named, models: listed))?.id
+        }
+        #expect(start("opencode", nil) == nil)
+        #expect(start("opencode", "opencode/hy4-flash-free") == "opencode/hy4-flash-free")
+        #expect(start("codex", nil) == "opencode/gpt-5")
+    }
+
     @Test func anOverloadedStreamSaysSo() {
         var s = AnthropicStream()
         #expect(throws: PhoneProviderError.self) {

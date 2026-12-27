@@ -7,7 +7,7 @@ use crate::fluent;
 use crate::onboarding::Onboarding;
 use crate::panels::RightPanel;
 use crate::panels::terminal::Job;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::settings_view::{SettingsNav, SettingsView};
 use crate::sidebar::Sidebar;
 use crate::thread_view::{CardKey, ThreadView};
@@ -930,26 +930,19 @@ impl WindowTitle {
 /// The title bar's switch between the two layouts: `[💬 Agents | </> Editor]` (⌥⌘E).
 fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
     use crate::workspace::Mode;
-    use gpui_kit::component::tactile;
+    use gpui_kit::component::face;
     let theme = cx.theme().clone();
     let ring = crate::ui::focus_ring(cx);
-    let lit = theme.shadow;
-    let well = tactile::well(cx).rest;
-    let key = tactile::thumb(theme.foreground, cx);
-    let quiet = tactile::quiet(theme.muted_foreground, theme.foreground, cx);
+    // Places, as the tabs under it and the side bar's rows are: the one shown is filled, with no
+    // track round the two.
+    let quiet = face::quiet(theme.muted_foreground, theme.foreground, cx);
+    let chosen = crate::ui::chosen_place(cx);
     h_flex()
         .id("mode-switch")
         .test_support()
         .flex_none()
-        .h(px(26.))
-        .p(px(2.))
-        .gap(px(2.))
-        .rounded(px(fluent::control(radius::BUTTON)))
-        // A well with the layout on show as a raised key in it, as `ui::segmented` has them.
-        .bg(well.background())
-        .border_1()
-        .border_color(well.border)
-        .when(lit, |el| el.shadow(well.shadows()))
+        .h(px(height::SMALL))
+        .gap(px(space::HAIR))
         .children(
             [
                 (
@@ -973,22 +966,21 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
                     .reachable_with(ring.clone())
                     .test_support()
                     .h_full()
-                    .px(px(9.))
-                    .gap(px(5.))
+                    .px(px(space::M))
+                    .gap(px(space::S))
                     .items_center()
-                    .rounded(px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)))
+                    .rounded(px(fluent::control(radius::CONTROL)))
                     .text_size(px(text::LABEL))
                     .cursor_pointer()
                     .when(on, |el| {
-                        el.bg(key.background())
+                        el.bg(chosen)
                             .text_color(theme.foreground)
                             .font_weight(FontWeight::MEDIUM)
-                            .when(lit, |el| el.shadow(key.ringed()))
                     })
                     .when(!on, |el| {
                         el.text_color(theme.muted_foreground)
-                            .hover(|s| s.text_color(theme.foreground).bg(quiet.hover.background()))
-                            .active(|s| s.bg(quiet.pressed.background()))
+                            .hover(|s| s.text_color(theme.foreground).bg(quiet.hover.fill))
+                            .active(|s| s.bg(quiet.pressed.fill))
                     })
                     .child(icon.size(px(13.)))
                     .child(label)
@@ -1068,8 +1060,8 @@ impl WindowTitle {
                                             .id("command-center")
                                             .test_support()
                                             .w_full()
-                                            .h(px(26.))
-                                            .px(px(10.))
+                                            .h(px(24.))
+                                            .px(px(8.))
                                             .gap(px(8.))
                                             .items_center()
                                             .justify_center()
@@ -1099,7 +1091,7 @@ impl WindowTitle {
                                             )
                                             .child(
                                                 div()
-                                                    .text_color(theme.muted_foreground.opacity(0.7))
+                                                    .text_color(theme.muted_foreground)
                                                     .child(crate::keys::shared("⌘P")),
                                             )
                                             .on_click(|_, window, cx| {
@@ -3300,7 +3292,7 @@ impl TrekWindow {
         // The heavy views are cached: a frame that only moves the working bar reuses them as
         // drawn. Each re-renders when it's notified.
         let fill = || StyleRefinement::default().size_full();
-        let tabs = crate::tabs::strip(&self.workspace, glass.is_some(), cx);
+        let tabs = crate::tabs::strip(&self.workspace, cx);
         // The hub, pinned at the right edge under the tabs while it's shown (its button hides it).
         // Only with room for it beside the transcript: what's left of the window once the sidebar
         // and a docked tools panel have theirs. A narrower window keeps the transcript whole.
@@ -3376,8 +3368,8 @@ impl TrekWindow {
                                     .max_w(column)
                                     .px(px(4.))
                                     .gap(px(16.))
-                                    .when(below, |el| el.pt(px(28.)))
-                                    .when(!below, |el| el.pb(px(28.)))
+                                    .when(below, |el| el.pt(px(32.)))
+                                    .when(!below, |el| el.pb(px(32.)))
                                     .children(items),
                             )
                             .into_any_element()
@@ -3419,8 +3411,7 @@ impl TrekWindow {
                             v_flex()
                                 .w_full()
                                 .max_w(column)
-                                .px(px(4.))
-                                .when(below, |el| el.pt(px(14.)))
+                                .when(below, |el| el.pt(px(12.)))
                                 .when(!below, |el| el.pb(px(16.)))
                                 .child(el),
                         )
@@ -3558,7 +3549,7 @@ impl TrekWindow {
                                             .left_0()
                                             .size_full()
                                             .justify_center()
-                                            .pb(px(40.))
+                                            .pb(px(32.))
                                             // Its card may take the whole height: not its edge.
                                             .when(setting_up, |el| el.pt(px(16.)).pb(px(16.)))
                                             // The new-thread screen: Trek's own (the composer,
@@ -3702,7 +3693,7 @@ impl TrekWindow {
                             div()
                                 .w(px(sidebar_width))
                                 .h_full()
-                                .ml(px(-sidebar_width * (1. - shown)))
+                                .ml(px(-sidebar_width * (1. - shown))) // scale: ok, eased into place
                                 .child(sidebar),
                         )
                         .into_any_element()
@@ -3716,7 +3707,7 @@ impl TrekWindow {
                     .h_full()
                     .pr_2()
                     .pb_2()
-                    .when(shown < 1., |el| el.pl(px(8. * (1. - shown))))
+                    .when(shown < 1., |el| el.pl(px(8. * (1. - shown)))) // scale: ok, eased into place
                     .child(
                         div()
                             .size_full()

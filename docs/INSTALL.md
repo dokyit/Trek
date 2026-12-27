@@ -3,8 +3,9 @@
 Every method here installs the latest stable release from
 [GitHub Releases](https://github.com/dokyit/Trek/releases/latest), checks the download's SHA-256 before
 installing it, and does nothing when that version is installed already. Once installed, Trek updates
-itself from **Settings › Updates** (from a `.deb`, Trek says when a new version is out, and you download
-and install its `.deb`).
+itself from **Settings › Updates** whichever way it came, except from the `.deb` and the Linux
+tarball: those say there, and in the sidebar, when a new version is out, with a button to its
+download page (there's no apt repository, so `apt upgrade` doesn't bring it).
 
 | Platform | Command |
 | --- | --- |
@@ -38,7 +39,7 @@ digest GitHub keeps of each download) and installs it:
   (`~/.local/share/applications/dev.trek.Trek.desktop`) and its icon. Trek needs GTK 3, WebKitGTK 4.1
   and git (`sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 git` on Ubuntu).
 - **Linux with `--deb`**: the `.deb` through `apt-get` (with `sudo` unless run as root), which brings
-  what Trek needs; to update, install the new version's `.deb`. On a Chromebook, turn on Linux first
+  what Trek needs. To update it, run the same command again. On a Chromebook, turn on Linux first
   (**Settings › About ChromeOS › Developers**): its container is Debian, so `--deb` is the one to use,
   run in its terminal.
 

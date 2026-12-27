@@ -55,6 +55,7 @@ settings-blurb-passwords = Dove conservi password e chiavi. Gli agenti possono u
 settings-blurb-mobile = Segui i thread dal telefono, controlla il lavoro degli agenti, rispondi alle richieste e dai nuove istruzioni. Gli agenti continuano a lavorare su { -this-computer }.
 settings-blurb-import = Trek legge i thread salvati dagli altri agenti su { -this-computer } senza modificarli. Puoi consultarli e continuarli qui.
 settings-blurb-updates = Trek cerca aggiornamenti firmati, li prepara in background e li installa quando riavvii o chiudi l’app.
+settings-blurb-updates-by-hand = Trek ti avvisa quando esce una nuova versione. La scarichi e la installi tu.
 settings-blurb-privacy = Cosa condivide Trek con il suo sviluppatore se lo consenti e cosa non condivide mai.
 
 ## General
@@ -66,6 +67,8 @@ settings-general-language-system-is = Come il sistema ({ $language })
 
 settings-general-agent = Agente
 settings-general-agent-note = I nuovi thread partono con questo agente. Dal composer puoi scegliere qualsiasi agente installato.
+settings-general-agent-last = Ultimo selezionato
+settings-general-agent-last-note = I nuovi thread partono con l’agente, l’account, il modello e il livello di ragionamento selezionati per ultimi nel composer.
 settings-general-model = Modello
 settings-general-model-note = Lascia il modello predefinito per seguire le raccomandazioni dell’agente.
 settings-general-model-default = Predefinito dell’agente
@@ -130,8 +133,8 @@ settings-general-usage-up-to-three = Fino a 3 alla volta
 settings-general-usage-up-to-three-full = Fino a 3 alla volta. Prima deselezionane uno
 settings-general-dictation = Dettatura
 settings-general-dictation-downloading-note = { $model } trascrive la voce su { -this-computer }. Download del modello vocale in corso ({ $progress }).
-settings-general-dictation-on-disk-note = { $model } trascrive la voce su { -this-computer }. L’audio resta qui. Il modello vocale occupa { $size }. Se lo rimuovi, Trek lo scaricherà di nuovo al prossimo clic sul microfono.
-settings-general-dictation-not-downloaded-note = { $model } trascrive la voce su { -this-computer }. L’audio resta qui. Trek scarica il modello vocale ({ $size }) al primo clic sul microfono.
+settings-general-dictation-on-disk-note = { $model } trascrive la voce su { -this-computer }. L’audio resta qui. Il modello vocale occupa { $size }. Se lo rimuovi, al prossimo clic sul microfono Trek chiede prima di scaricarlo di nuovo.
+settings-general-dictation-not-downloaded-note = { $model } trascrive la voce su { -this-computer }. L’audio resta qui. Al primo clic sul microfono Trek chiede prima di scaricare il modello vocale ({ $size }).
 settings-general-dictation-downloading = Download in corso
 settings-general-dictation-not-downloaded = Da scaricare
 
@@ -160,7 +163,7 @@ settings-general-open-links-default-option = Browser predefinito
 
 settings-general-system = Sistema
 settings-general-keep-awake = Mantieni attivo { -the-computer } mentre gli agenti lavorano
-settings-general-keep-awake-note = Impedisce la sospensione per inattività finché tutti i turni in corso non sono finiti. Lo schermo può comunque spegnersi.
+settings-general-keep-awake-note = Impedisce la sospensione per inattività finché non sono finiti tutti i turni in corso, e fino a 4 ore per una build o un test lasciati in esecuzione da un agente. Lo schermo può comunque spegnersi.
 settings-general-stay-in-tray = Mantieni Trek nell’area di notifica quando chiudi la finestra
 settings-general-stay-in-tray-note = { -os.kind ->
     [linux] Gli agenti continuano a lavorare e ricevi ancora le notifiche. Per tornare alla finestra, fai clic sull’icona nell’area di notifica o riapri Trek. Se disattivi l’opzione o manca l’area di notifica, chiudendo la finestra esci da Trek appena termina il lavoro in corso.
@@ -184,6 +187,41 @@ predict-why-old = Il modello locale di Apple richiede macOS 26 o versioni succes
 predict-why-unavailable = Il modello locale di Apple non è disponibile.
 predict-why-or-a-server = { $why } Puoi anche usare un server di modelli. Avvia Ollama, LM Studio o llama.cpp e attiva questa opzione.
 predict-why-a-server = Avvia Ollama, LM Studio o llama.cpp e attiva questa opzione.
+
+settings-scan-again = Cerca di nuovo
+settings-shortcuts-refused-ok = OK
+settings-browser-keep-tabs = Conserva le schede tra un avvio e l’altro
+settings-adblock-import = Importa uBlock Origin…
+settings-extensions-open = Estensioni…
+settings-extensions = Estensioni
+settings-keys-removing = Rimozione in corso…
+
+settings-accounts-rename = Rinomina
+settings-local-models-start = Avvia
+
+## Get Set Up
+
+settings-setup-done = Fatto
+
+## Tools: the iOS Simulator, Android and the iPhone
+
+settings-simulator = Simulatore iOS
+settings-simulator-install-axe = Installa AXe
+settings-project-name = Nome
+
+settings-iphone-tools = Tool per iPhone
+settings-iphone-tools-note = { -os.kind ->
+    [windows] Gli agenti usano il tuo iPhone reale collegato via cavo: lo schermo (screenshot, elementi visibili, tocchi, scorrimenti, digitazione, tasti e Home, dopo aver montato l’immagine disco per sviluppatori nel tool iPhone), le app (per aprirne una o installarne una firmata per l’iPhone) e i file, tramite l’Apple Mobile Device Service installato da Dispositivi Apple. Un agente alla volta. L’installazione di app e la modifica dei file seguono il livello di accesso del thread. Vale per le nuove sessioni.
+   *[other] Gli agenti usano il tuo iPhone reale collegato via cavo: lo schermo via USB, i tocchi e la digitazione come tastiera e mouse Bluetooth da abbinare una volta, le app e i file via cavo. Non servono Xcode né la modalità sviluppatore. Un agente alla volta. L’installazione di app e la modifica dei file seguono il livello di accesso del thread. Vale per le nuove sessioni.
+}
+settings-iphone-follow = { -os.kind ->
+    [windows] Mostra il tool iPhone
+   *[other] Mostra l’iPhone dal vivo
+}
+settings-iphone-follow-note = { -os.kind ->
+    [windows] Quando l’agente del thread aperto inizia a usare l’iPhone, il tool iPhone si apre accanto alla chat con ciò che sta facendo e il pulsante «Ferma» per riprendere il telefono.
+   *[other] Quando l’agente del thread aperto inizia a usare l’iPhone, il tool iPhone si apre accanto alla chat con lo schermo dal vivo e il pulsante «Ferma» per riprendere il telefono.
+}
 
 ## Agent updates
 

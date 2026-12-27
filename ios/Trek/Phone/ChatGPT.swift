@@ -103,13 +103,18 @@ nonisolated struct ChatGPTVault: Sendable {
     var activeKey = "chatgpt.active"
 
     private static let prefix = "account:"
+    private static let turn = NSRecursiveLock()
+
+    /// An account is looked at and changed in one go: a sign-in that ends as the user removes the
+    /// account can't put it back.
+    func whole<T>(_ body: () throws -> T) rethrows -> T { try Self.turn.withLock(body) }
 
     func accounts() -> [ChatGPTAccount] { box.all(Self.prefix) }
     func account(_ id: String) -> ChatGPTAccount? { box.read(Self.prefix + id) }
     @discardableResult func save(_ a: ChatGPTAccount) -> Bool { box.write(a, Self.prefix + a.id) }
     /// Off this device. Signed in to again it has another client id, and OpenAI doesn't say whether
     /// it's the same workspace: its threads wait for the user to pick an account in them.
-    @discardableResult func forget(_ id: String) -> Bool { box.remove(Self.prefix + id) }
+    @discardableResult func forget(_ id: String) -> Bool { whole { box.remove(Self.prefix + id) } }
 
     /// The account turns run on: the first signed in to or the one chosen, while it can. When it
     /// can't, none: another account's plan is never spent without the user saying so.
@@ -274,6 +279,8 @@ actor ChatGPTService {
     private let session: URLSession
     private let pause: @Sendable (Duration) async throws -> Void
     private var refreshing: [String: Task<String, Error>] = [:]
+    /// How often each account was signed out of: a sign-in that was ending meanwhile stays out.
+    private var signOuts: [String: Int] = [:]
 
     init(vault: ChatGPTVault = ChatGPTVault(), endpoints: ChatGPTEndpoints = .current, session: URLSession? = nil,
          pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
@@ -289,6 +296,7 @@ actor ChatGPTService {
     /// account saved. An account already here changes only once everything has been checked.
     func finish(_ attempt: ChatGPTSignIn, callback: URL) async throws -> ChatGPTAccount {
         let (code, clientID) = try attempt.read(callback)
+        let outs = signOuts[clientID]
         // Kept before the exchange: if that fails, the next try is the same client.
         if attempt.account == nil { vault.pending = clientID }
         let (data, status) = try await post(endpoints.token, [
@@ -319,7 +327,20 @@ actor ChatGPTService {
         let account = ChatGPTAccount(clientID: clientID, subject: who.subject, email: who.email ?? attempt.account?.email, name: who.name ?? attempt.account?.name,
                                      idToken: idToken, accessToken: tokens.access, refreshToken: tokens.refresh,
                                      expires: tokens.expires, refreshAfter: tokens.refreshAfter, scopes: tokens.scopes ?? [])
-        guard vault.save(account) else { throw PhoneProviderError(message: "The Keychain didn't take the sign-in. Try again.") }
+        let refused: String? = try vault.whole {
+            if attempt.account != nil, vault.account(account.id) == nil { return "That account was removed, so nothing was changed." }
+            if signOuts[clientID] != outs { return "You signed out of that account, so it stays signed out." }
+            guard vault.save(account) else { throw PhoneProviderError(message: "The Keychain didn't take the sign-in. Try again.") }
+            return nil
+        }
+        if let refused {
+            // Removed while its page was open, or signed out of since: it isn't brought back, and
+            // what came is ended.
+            if let refresh = tokens.refresh, await !revoke(refresh, clientID) {
+                throw PhoneProviderError(message: "\(refused) ChatGPT couldn't be told, so also disconnect Trek in ChatGPT's settings.")
+            }
+            throw PhoneProviderError(message: refused)
+        }
         vault.pending = nil
         vault.settle(account.id)
         return account
@@ -417,16 +438,23 @@ actor ChatGPTService {
     // MARK: Sign out
 
     /// Clears the tokens here, so nothing more is asked with them, then ends the session at OpenAI.
-    /// False when OpenAI couldn't be told.
-    func signOut(_ id: String) async -> Bool {
+    /// False when OpenAI couldn't be told. Throws when the Keychain kept the tokens: nothing has
+    /// changed then, so it can be tried again.
+    func signOut(_ id: String) async throws -> Bool {
         let done = await BackgroundWork.begin("ChatGPT sign-out")
         defer { done() }
         _ = try? await refreshing[id]?.value
-        guard let a = vault.account(id) else { return true }
-        var now = a
-        now.clearTokens()
-        vault.save(now)
-        guard let refresh = a.refreshToken else { return true }
+        let was: ChatGPTAccount? = try vault.whole {
+            guard let a = vault.account(id) else { return nil }
+            var now = a
+            now.clearTokens()
+            guard vault.save(now) else {
+                throw PhoneProviderError(message: "This \(ThisDevice.noun) couldn't sign out of ChatGPT. Try again.")
+            }
+            signOuts[id, default: 0] += 1
+            return a
+        }
+        guard let a = was, let refresh = a.refreshToken else { return true }
         return await revoke(refresh, a.clientID)
     }
 

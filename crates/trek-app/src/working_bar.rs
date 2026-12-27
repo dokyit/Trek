@@ -986,7 +986,7 @@ impl WorkingBar {
 /// The hairline the rows hang from.
 fn rows_rail(cx: &App) -> Div {
     v_flex()
-        .ml(px(7.))
+        .ml(px(7.)) // scale: ok, under the middle of the mark above it
         .pl_3()
         .border_l_1()
         .border_color(cx.theme().border)
@@ -1052,33 +1052,20 @@ fn row(
                 .font_family(theme.mono_font_family.clone())
                 .when(r.failed, |el| el.line_through());
             match r.op.file.as_deref() {
-                // A file sits in a chip of its type's colour, its name in that colour's ink.
-                Some(f) => {
-                    let t = crate::file_icon::tint(f, cx);
-                    el.child(
-                        h_flex()
-                            .min_w_0()
-                            .h(px(ROW - 4.))
-                            .px(px(5.))
-                            .gap(px(5.))
-                            .rounded(px(radius::CONTROL))
-                            .border_1()
-                            .border_color(t.edge)
-                            .bg(t.fill)
-                            .child(crate::file_icon::badge(f, px(13.), cx))
-                            .child(label.child(shimmer(
-                                r.op.text.clone().into(),
-                                clock,
-                                still || !r.running,
-                                if r.running {
-                                    t.ink.opacity(fluent::pick(0.85, 0.7))
-                                } else {
-                                    t.ink
-                                },
-                                theme.foreground,
-                            ))),
-                    )
-                }
+                // A file is its type's badge and its name, as in the agent's own words.
+                Some(f) => el.child(
+                    h_flex()
+                        .min_w_0()
+                        .gap(px(crate::scale::space::XS))
+                        .child(crate::file_icon::badge(f, px(13.), cx))
+                        .child(label.child(shimmer(
+                            r.op.text.clone().into(),
+                            clock,
+                            still || !r.running,
+                            if r.running { muted } else { text },
+                            theme.foreground,
+                        ))),
+                ),
                 None => el.child(label.child(shimmer(
                     r.op.text.clone().into(),
                     clock,
@@ -1235,8 +1222,7 @@ impl Render for WorkingBar {
             return div().into_any_element();
         };
         let theme = cx.theme();
-        // Fainter over the Mac's glass; on an opaque window that falls under 4.5:1 on Paper.
-        let muted = theme.muted_foreground.opacity(fluent::pick(1., 0.85));
+        let muted = theme.muted_foreground;
         let elapsed = shown
             .header
             .as_ref()
@@ -1269,7 +1255,7 @@ impl Render for WorkingBar {
                             |(i, a)| {
                                 div()
                                     .when(i > 0, |el| el.ml(px(-4.)))
-                                    .p(px(1.))
+                                    .p(px(2.))
                                     .rounded(px(radius::TAG))
                                     .bg(theme.background)
                                     .child(crate::ui::agent_logo(a, px(13.), cx))
@@ -1338,7 +1324,7 @@ impl Render for WorkingBar {
                             .min_w_0()
                             .px(px(4.))
                             .mx(px(-4.))
-                            .rounded(px(radius::CONTROL))
+                            .rounded(px(fluent::control(radius::CONTROL)))
                             .cursor_pointer()
                             .hover(|el| el.bg(theme.foreground.opacity(0.06)))
                             .child(who)
@@ -1373,7 +1359,7 @@ impl Render for WorkingBar {
                         .w_full()
                         .max_w(shown.width)
                         .px(px(4.))
-                        .gap(px(14.))
+                        .gap(px(12.))
                         .items_end()
                         .child(
                             h_flex()
@@ -1425,8 +1411,8 @@ impl WorkingBar {
                     .test_support()
                     .gap(px(8.))
                     .px(px(8.))
-                    .py(px(5.))
-                    .rounded(px(radius::BUTTON))
+                    .py(px(6.))
+                    .rounded(px(fluent::control(radius::BUTTON)))
                     .text_size(px(text::BODY))
                     .cursor_pointer()
                     .hover(|el| el.bg(theme.foreground.opacity(0.06)))
@@ -1507,8 +1493,8 @@ fn behind_chip(label: &str, showing: bool, workspace: &Entity<Workspace>, cx: &A
                 .test_support()
                 .flex_none()
                 .px(px(6.))
-                .py(px(1.))
-                .rounded(px(radius::CONTROL))
+                .py(px(2.))
+                .rounded(px(fluent::control(radius::CONTROL)))
                 .text_color(theme.foreground.opacity(0.85))
                 .hover(|el| el.bg(theme.foreground.opacity(0.08)))
                 .child(if showing { "Hide" } else { "Show" })

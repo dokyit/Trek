@@ -145,7 +145,7 @@ impl SettingsView {
         v_flex()
             .id("bg-gallery")
             .test_support()
-            .gap(px(22.))
+            .gap(px(24.))
             .px(px(4.))
             .children(groups)
             .into_any_element()
@@ -159,10 +159,10 @@ impl SettingsView {
     ) -> AnyElement {
         let theme = cx.theme();
         v_flex()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 h_flex()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .items_baseline()
                     .child(
                         div()

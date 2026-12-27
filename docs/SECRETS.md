@@ -29,6 +29,9 @@ the user says yes, uses it, and drops it.
 - A reference may appear in the transcript and the audit log. It never goes in a usage event:
   vault and item names can say something.
 
+On Linux the system's secret store is the desktop's keyring (GNOME Keyring, KWallet). It keeps passwords
+and keys safe while it's locked; once it's unlocked, other programs you run can read what's in it.
+
 ## How an agent uses one
 
 Trek's own tools. The first three are offered in every session:
@@ -40,8 +43,9 @@ Trek's own tools. The first three are offered in every session:
   the thread's folder, with each value in that process's environment alone. What the command
   prints comes back with the values taken out, and its exit code.
 - **`use_secret`**: a private file (0600) whose path the agent gets, deleted when the turn ends.
-- **`browser_fill_secret`** (Trek's Browser, on a Mac): Trek fills a field of the page itself.
-  The value goes into the page and nowhere else.
+- **`browser_fill_secret`** (Trek's Browser, on a Mac and Linux): Trek fills a field of the page itself.
+  The value goes into the page and nowhere else. On Linux every fill asks, whatever was granted,
+  and none is made while the keyring is locked: an agent never has the desktop ask for it.
 
 No tool hands a value back to the agent.
 

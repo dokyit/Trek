@@ -8,9 +8,12 @@ merge that landed) and a stand-in for GitHub's API holding the runs, their jobs 
 import importlib.util
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -144,9 +147,26 @@ class Gate(unittest.TestCase):
         self.assertEqual(self.judge(landed), (False, True))
 
     def test_linux_is_judged_apart(self):
+        # The release asks for both answers (ReleaseStep below); apart, it can say which is missing.
         landed = self.landed_on_unmoved_main()
-        self.gh.run(1, landed, 'push', jobs=failed(PASSED, 'Test (Linux)'))
-        self.assertEqual(self.judge(landed), (True, False))
+        for conclusion in ('failure', 'cancelled', 'timed_out', 'skipped', None):
+            self.gh = FakeGh()
+            self.gh.run(1, landed, 'push', jobs=[dict(j, conclusion=conclusion) if j['name'] == 'Test (Linux)' else j
+                                                 for j in PASSED])
+            self.assertEqual(self.judge(landed), (True, False), conclusion)
+
+    def test_one_skipped_linux_job_among_others_that_passed_is_no_pass(self):
+        landed = self.landed_on_unmoved_main()
+        for conclusion, linux in (('success', True), ('skipped', False)):
+            self.gh = FakeGh()
+            self.gh.run(1, landed, 'push', jobs=PASSED + [{'name': 'Packages (Linux)', 'conclusion': conclusion}])
+            self.assertEqual(self.judge(landed), (True, linux))
+
+    def test_a_failed_linux_job_fails_ci_result_and_so_the_others_too(self):
+        # What CI really leaves: its last job, "CI result", fails with any other.
+        landed = self.landed_on_unmoved_main()
+        self.gh.run(1, landed, 'push', jobs=failed(failed(PASSED, 'Test (Linux)'), 'CI result'))
+        self.assertEqual(self.judge(landed), (False, False))
 
     def test_skipped_jobs_pass_beside_one_that_succeeded(self):
         landed = self.landed_on_unmoved_main()
@@ -334,6 +354,72 @@ class Record(unittest.TestCase):
             p = subprocess.run([sys.executable, os.path.join(ROOT, 'script', 'ci-gate.py'), 'record', out],
                                cwd=repo.path, env=env, capture_output=True)
             self.assertNotEqual(p.returncode, 0)
+
+
+class ReleaseStep(unittest.TestCase):
+    """The step of release.yml that asks the gate, "CI's runs of this commit", run as it stands there, with
+    stand-ins for git, the gate's answers and release-finish.sh."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, '.github', 'workflows', 'release.yml'), encoding='utf-8') as f:
+            step = re.search(r"\n      - name: CI's runs of this commit\n.*?\n        run: \|\n(.*?)\n(?=\n? {0,8}\S)", f.read(), re.S)
+        cls.text = textwrap.dedent(step.group(1)) + '\n'
+        assert cls.text.rstrip().splitlines()[-1].startswith('verdict "CI hasn') and '${{' not in cls.text
+
+    def step(self, answers, dry=False, skip=False, bump=False, settled='HEAD'):
+        """(whether the release goes on, what the step says of Linux, its output). answers: commit -> the
+        gate's line, or None for a gate that fails; HEAD is the commit released, PARENT the one before."""
+        with tempfile.TemporaryDirectory() as tmp:
+            def program(path, text):
+                path = os.path.join(tmp, *path.split('/'))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, 'w', newline='\n') as f:
+                    f.write('#!/bin/sh\n' + text)
+                os.chmod(path, 0o755)
+            cases = ''.join(f"  {c}) {'exit 1' if a is None else 'echo ' + a} ;;\n" for c, a in answers.items())
+            program('bin/python3', f'[ "$1 $2" = "script/ci-gate.py judge" ] || exit 9\ncase $3 in\n{cases}  *) echo no no ;;\nesac\n')
+            program('bin/git', 'echo PARENT\n')
+            program('script/lib/release-finish.sh',
+                    f'case $1 in is-bump) echo a bump or not; exit {0 if bump else 1} ;; settled) echo {settled} ;; esac\n')
+            program('step.sh', self.text)
+            out = os.path.join(tmp, 'output')
+            env = dict(os.environ, PATH=os.path.join(tmp, 'bin') + os.pathsep + os.environ['PATH'], GITHUB_SHA='HEAD',
+                       GITHUB_OUTPUT=out.replace(os.sep, '/'), VERSION='0.4.90', DRY_RUN=str(dry).lower(), SKIP=str(skip).lower())
+            p = subprocess.run([shutil.which('bash'), '-e', 'step.sh'], cwd=tmp, env=env, text=True, encoding='utf-8',
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            linux = ''
+            if os.path.exists(out):
+                with open(out) as f:
+                    linux = f.read().strip()
+            return p.returncode == 0, linux, p.stdout
+
+    def test_every_platform_has_to_have_passed(self):
+        self.assertEqual(self.step({'HEAD': 'yes yes'})[:2], (True, 'linux=yes'))
+        for answer in ('yes no', 'no yes', 'no no', 'yes', None):
+            goes, linux, said = self.step({'HEAD': answer})
+            self.assertEqual((goes, linux), (False, ''), answer)
+            self.assertIn('::error::', said)
+
+    def test_it_says_when_only_linux_is_missing(self):
+        self.assertIn("CI's Linux jobs haven't passed on HEAD (macOS and Windows have)", self.step({'HEAD': 'yes no'})[2])
+        self.assertNotIn('Linux jobs', self.step({'HEAD': 'no no'})[2])
+
+    def test_the_commits_that_vouch_for_a_version_bump_are_held_to_the_same(self):
+        for kind in ({'bump': True}, {'settled': 'PARENT'}):
+            self.assertEqual(self.step({'PARENT': 'yes yes'}, **kind)[:2], (True, 'linux=yes'))
+            self.assertEqual(self.step({'HEAD': 'yes no', 'PARENT': 'yes yes'}, **kind)[:2], (True, 'linux=yes'))
+            for answer in ('yes no', 'no yes', None):
+                self.assertEqual(self.step({'PARENT': answer}, **kind)[:2], (False, ''), (kind, answer))
+
+    def test_a_run_that_isnt_enforced_goes_on(self):
+        # Without CI's Linux jobs, the Linux build alone is left out.
+        for how in ({'dry': True}, {'skip': True}):
+            self.assertEqual(self.step({'HEAD': 'yes no'}, **how)[:2], (True, 'linux=no'))
+            self.assertEqual(self.step({'HEAD': 'no no'}, **how)[:2], (True, 'linux=yes'))
+            self.assertEqual(self.step({'PARENT': 'yes no'}, bump=True, **how)[:2], (True, 'linux=no'))
+            self.assertEqual(self.step({'HEAD': 'yes no', 'PARENT': 'yes yes'}, bump=True, **how)[:2], (True, 'linux=no'))
+            self.assertEqual(self.step({'HEAD': None}, **how)[:2], (False, ''))
 
 
 if __name__ == '__main__':

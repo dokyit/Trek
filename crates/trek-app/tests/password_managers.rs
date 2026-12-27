@@ -720,7 +720,7 @@ fn the_rows_say_where_each_stands_and_the_catalog_finds_them() {
 }
 
 /// What a fill came to, once Trek has it.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn fill_answer(
     cx: &mut TestAppContext,
     rx: &async_channel::Receiver<Result<trek_app::workspace::secret_use::FillReady, String>>,
@@ -736,6 +736,46 @@ async fn fill_answer(
             .timer(Duration::from_millis(10))
             .await;
     }
+}
+
+/// On Linux the user says yes to each fill: "for this session" answers one, at Full access too.
+#[cfg(target_os = "linux")]
+#[test]
+fn every_fill_is_asked_about() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        let value = made_up_value();
+        stand_in_op(&value);
+        let trek = open_with(cx, |s| {
+            s.secrets.one_password = true;
+            s.permissions.full_access_unlocked = true;
+        });
+        let id = trek.send(cx, "hello");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.update(cx, |ws, cx| {
+            ws.set_hand_holding(Some(&id), HandHolding::FullAccess, cx)
+        })
+        .unwrap();
+        for _ in 0..2 {
+            let rx = trek.update(cx, |ws, cx| {
+                let into = trek_app::workspace::FillPage {
+                    origin: "https://login.example.com".into(),
+                    field: "password".into(),
+                    ..Default::default()
+                };
+                ws.secret_fill(&id, REFERENCE, into, "sign in to read it", cx)
+            });
+            let (request, ..) = card(&trek, cx, &id).await;
+            trek.read(cx, |ws, _| {
+                assert!(!ws.session_approval_offered(&id, &request))
+            });
+            trek.update(cx, |ws, cx| {
+                ws.respond(&id, &request, Decision::AllowForSession, cx)
+            });
+            let ready = fill_answer(cx, &rx).await.unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(ready.value.as_str(), value);
+        }
+    });
 }
 
 /// `browser_fill_secret`'s way to a value: the Browser gives the page's origin, Trek asks, and

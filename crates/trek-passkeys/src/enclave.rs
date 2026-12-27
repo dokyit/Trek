@@ -20,6 +20,7 @@ use objc2::{class, msg_send};
 use objc2_foundation::{NSData, NSError, NSNumber, NSString};
 use objc2_local_authentication::{LAContext, LAPolicy};
 use std::ffi::c_void;
+use trek_i18n::said;
 
 type Ref = *const c_void;
 
@@ -78,7 +79,7 @@ impl Drop for Owned {
 /// What a Security call reported, and whether it was the user saying no.
 fn key_error(error: Ref, what: &str) -> KeyError {
     if error.is_null() {
-        return KeyError::Failed(format!("{what} failed"));
+        return KeyError::Failed(format!("{what} failed").into());
     }
     let owned = Owned(error);
     // SAFETY: a CFError is an NSError.
@@ -87,10 +88,13 @@ fn key_error(error: Ref, what: &str) -> KeyError {
     if cancelled(&domain, code) {
         return KeyError::Cancelled;
     }
-    KeyError::Failed(format!(
-        "{what} failed: {} ({domain} {code})",
-        error.localizedDescription()
-    ))
+    KeyError::Failed(
+        format!(
+            "{what} failed: {} ({domain} {code})",
+            error.localizedDescription()
+        )
+        .into(),
+    )
 }
 
 /// Whether an error is the user (or the system, for them) calling the prompt off:
@@ -255,10 +259,10 @@ fn verify_user(reason: &str) -> Result<(), KeyError> {
             // SAFETY: LocalAuthentication hands an NSError or nil.
             match unsafe { error.as_ref() } {
                 Some(e) if !cancelled(&e.domain().to_string(), e.code()) => {
-                    Err(KeyError::Failed(format!(
-                        "this Mac couldn't verify you: {} ({})",
-                        e.localizedDescription(),
-                        e.code()
+                    Err(KeyError::Failed(said!(
+                        "browser-passkey-not-verified",
+                        error = e.localizedDescription().to_string(),
+                        code = e.code().to_string()
                     )))
                 }
                 _ => Err(KeyError::Cancelled),

@@ -150,7 +150,7 @@ NAME=""
 is_udid='^([0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9a-f]{40})$'
 if [[ -n "$TREK_MCP" ]]; then
   "$TREK_MCP" phone-device list > "$TMP/mux.txt" 2>/dev/null
-  # "00008140-…  Toby's iPhone  iOS 26.1  iPhone17,1  USB"
+  # "00008140-…  Alex's iPhone  iOS 26.1  iPhone17,1  USB"
   [[ -z "$UDID" ]] && UDID=$(awk -v re="$is_udid" '$1 ~ re {print $1; exit}' "$TMP/mux.txt")
   NAME=$(awk -F '  ' -v u="$UDID" '$1 == u {print $2; exit}' "$TMP/mux.txt")
 fi

@@ -7,9 +7,8 @@ import UIKit
 /// Trek themes and background art on the phone: the built-ins as the Mac ships them, the Mac's
 /// look as the snapshot brings it, the colours a look gives the app, and the scrim over the art.
 struct LookTests {
-    /// The repository's root, from this file's place in it (tests run on the Mac's simulator, which
-    /// reads the Mac's files).
-    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    /// (Tests run on the Mac's simulator, which reads the Mac's files.)
+    private static let root = RepoFiles.root
 
     /// A theme file's top-level keys and tables, as far as Trek's built-ins use TOML.
     private static func toml(_ id: String) throws -> [String: [String: String]] {

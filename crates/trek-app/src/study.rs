@@ -26,7 +26,7 @@ mod map_view;
 mod review;
 
 use crate::composer::Composer;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::scale::{radius, text};
 use crate::ui;
 use crate::ui::Tip as _;
@@ -571,14 +571,11 @@ impl StudyView {
             // `.icon()` and `.label()`: the kit sizes those to the button).
             Button::new("study-add-note")
                 .ghost()
-                .h(px(32.))
-                .px(px(12.))
-                .rounded(px(fluent::control(radius::FULL)))
-                .border_1()
-                .border_color(theme.foreground.opacity(0.08))
+                .h(px(28.))
+                .px(px(8.))
                 .child(
                     h_flex()
-                        .gap(px(8.))
+                        .gap(px(6.))
                         .text_size(px(text::BODY))
                         .text_color(muted)
                         .child(Icon::new(L::NotebookPen).size(px(14.)).text_color(muted))
@@ -783,7 +780,7 @@ impl StudyView {
                 .flex_1()
                 .min_w_0()
                 .p(px(16.))
-                .gap(px(14.))
+                .gap(px(12.))
                 .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.08))
@@ -875,7 +872,7 @@ impl StudyView {
             .flex_1()
             .min_w_0()
             .p(px(16.))
-            .gap(px(14.))
+            .gap(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
             .border_color(theme.foreground.opacity(0.08))
@@ -1351,13 +1348,13 @@ impl StudyView {
                     .id(("study-entry", i))
                     .test_support()
                     .px(px(8.))
-                    .py(px(10.))
-                    .gap(px(3.))
+                    .py(px(8.))
+                    .gap(px(2.))
                     .cursor_pointer()
                     .hover(|st| st.bg(theme.list_hover))
                     .child(
                         h_flex()
-                            .gap(px(10.))
+                            .gap(px(8.))
                             .child(
                                 Icon::new(entry_icon(e.kind))
                                     .size(px(14.))
@@ -1405,7 +1402,7 @@ impl StudyView {
             .id("study-notebook")
             .test_support()
             .w_full()
-            .gap(px(10.))
+            .gap(px(8.))
             .children(chips)
             .child(ui::group(rows, cx))
             .into_any_element()
@@ -1443,7 +1440,7 @@ impl StudyView {
                 .id(("study-book-card", i))
                 .test_support()
                 .min_w_0()
-                .p(px(14.))
+                .p(px(12.))
                 .gap(px(8.))
                 .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
@@ -1639,7 +1636,7 @@ impl StudyView {
             .id("study-plan")
             .test_support()
             .w_full()
-            .gap(px(20.))
+            .gap(px(24.))
             .child(
                 h_flex()
                     .w_full()
@@ -1695,7 +1692,7 @@ impl StudyView {
             .id(("study-task", i))
             .test_support()
             .group(group.clone())
-            .p(px(10.))
+            .p(px(12.))
             .gap(px(4.))
             .rounded(px(fluent::control(radius::BUTTON)))
             .border_1()
@@ -1825,9 +1822,9 @@ impl StudyView {
         let heat = h_flex()
             .id("study-activity")
             .test_support()
-            .gap(px(3.))
+            .gap(px(4.))
             .children(weeks.into_iter().map(|w| {
-                v_flex().gap(px(3.)).children(w.iter().map(|d| {
+                v_flex().gap(px(4.)).children(w.iter().map(|d| {
                     let n = d.total();
                     let a = if n == 0 {
                         0.06
@@ -1888,7 +1885,7 @@ impl StudyView {
             .id("study-progress")
             .test_support()
             .w_full()
-            .gap(px(20.))
+            .gap(px(24.))
             .child(tiles)
             .child(
                 v_flex()
@@ -1926,11 +1923,9 @@ impl StudyView {
             .id("study-how")
             .test_support()
             .w_full()
-            .px(px(16.))
-            .py(px(12.))
-            .gap(px(12.))
-            .rounded(px(fluent::surface(radius::CARD)))
-            .bg(theme.foreground.opacity(0.03))
+            .px(px(8.))
+            .gap(px(8.))
+            .items_start()
             .text_size(px(text::BODY))
             .text_color(theme.muted_foreground)
             .child(
@@ -1972,7 +1967,7 @@ impl StudyView {
             };
             v_flex()
                 .w_full()
-                .gap(px(14.))
+                .gap(px(12.))
                 .child(self.tabs(sessions.len(), cx))
                 .child(body)
                 .into_any_element()
@@ -2056,14 +2051,14 @@ impl StudyView {
                     .min_h_full()
                     .justify_center()
                     .px(px(16.))
-                    .pt(px(40.))
+                    .pt(px(32.))
                     .pb(below)
                     .child(
                         v_flex()
                             .w_full()
                             .max_w(px(COLUMN + 48.))
                             .mx_auto()
-                            .gap(px(36.))
+                            .gap(px(32.))
                             .child(
                                 v_flex()
                                     .id("study-start")
@@ -2212,7 +2207,7 @@ pub fn trail_strip(t: &study::plan::Trail, column: Pixels, cx: &App) -> AnyEleme
                                 .child(where_),
                         ),
                 )
-                .child(h_flex().w_full().gap(px(3.)).children(segments)),
+                .child(h_flex().w_full().gap(px(4.)).children(segments)),
         )
         .into_any_element()
 }
@@ -2410,7 +2405,7 @@ pub fn options_row(
     )
 }
 
-/// An option with several values: a quiet pill naming the current one, a menu of the rest.
+/// An option with several values: a quiet button naming the current one, a menu of the rest.
 fn option_menu<T: Clone + 'static>(
     id: &'static str,
     label: String,
@@ -2423,11 +2418,8 @@ fn option_menu<T: Clone + 'static>(
     let muted = theme.muted_foreground;
     Button::new(id)
         .ghost()
-        .h(px(26.))
-        .px(px(10.))
-        .rounded(px(fluent::control(radius::FULL)))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
+        .small()
+        .px(px(8.))
         .child(
             h_flex()
                 .gap(px(4.))
@@ -2452,7 +2444,7 @@ fn option_menu<T: Clone + 'static>(
         .into_any_element()
 }
 
-/// An option that's on or off: a quiet pill with a tick when on (ink, never ember).
+/// An option that's on or off: words, filled and ticked when on (ink, never ember).
 fn option_toggle(
     id: &'static str,
     label: &'static str,
@@ -2466,17 +2458,17 @@ fn option_toggle(
     h_flex()
         .id(id)
         .test_support()
-        .h(px(26.))
-        .px(px(10.))
-        .gap(px(5.))
-        .rounded_pill()
-        .border_1()
-        .border_color(if on {
-            theme.foreground.opacity(0.45)
-        } else {
-            theme.foreground.opacity(0.1)
+        .h(px(24.))
+        .px(px(8.))
+        .gap(px(6.))
+        .rounded_control()
+        .when(on, |el| el.bg(ui::chosen_place(cx)))
+        .when(!on, |el| {
+            el.hover(|s| {
+                s.bg(theme.foreground.opacity(0.04))
+                    .text_color(theme.foreground)
+            })
         })
-        .when(on, |el| el.bg(theme.foreground.opacity(0.06)))
         .text_size(px(text::LABEL))
         .text_color(if on {
             theme.foreground
@@ -2484,7 +2476,6 @@ fn option_toggle(
             theme.muted_foreground
         })
         .cursor_pointer()
-        .hover(|s| s.text_color(theme.foreground))
         .tip(tip)
         .when(on, |el| el.child(Icon::new(L::Check).size(px(12.))))
         .child(label)
@@ -2560,7 +2551,7 @@ fn empty_note(id: &'static str, words: &'static str, cx: &App) -> AnyElement {
         .test_support()
         .w_full()
         .px(px(16.))
-        .py(px(14.))
+        .py(px(12.))
         .rounded(px(fluent::surface(radius::CARD)))
         .bg(theme.foreground.opacity(0.03))
         .text_size(px(text::BODY))
@@ -2676,18 +2667,16 @@ fn size_label(bytes: u64) -> String {
 /// A chip the page lays out, findable by its id in tests and the shots harness.
 type Chip = gpui_kit::base::ObservedElement<Stateful<Div>>;
 
-/// A quiet pill that adds something to the session: an icon and what it adds.
+/// A quiet button that adds something to the session: an icon and what it adds.
 fn action_chip(id: &'static str, icon: L, label: &'static str, cx: &App) -> Chip {
     let theme = cx.theme();
     h_flex()
         .id(id)
         .test_support()
-        .h(px(32.))
-        .px(px(12.))
-        .gap(px(8.))
-        .rounded_pill()
-        .border_1()
-        .border_color(theme.foreground.opacity(0.08))
+        .h(px(28.))
+        .px(px(8.))
+        .gap(px(6.))
+        .rounded_control()
         .text_size(px(text::BODY))
         .text_color(theme.muted_foreground)
         .cursor_pointer()
@@ -2715,7 +2704,7 @@ fn tick_box(id: SharedString, on: bool, cx: &App) -> AnyElement {
         .border_color(if on {
             accent
         } else {
-            theme.foreground.opacity(0.25)
+            gpui_kit::component::face::mark(cx).rest.edge
         })
         .when(on, |el| el.bg(accent))
         .flex()
@@ -2799,8 +2788,8 @@ pub fn intro_bubble(intro: &Intro, cx: &App) -> AnyElement {
             .h(px(22.))
             .max_w(px(240.))
             .px(px(8.))
-            .gap(px(5.))
-            .rounded_pill()
+            .gap(px(6.))
+            .rounded_control()
             .bg(theme.foreground.opacity(0.06))
             .text_size(px(text::LABEL))
             .text_color(muted)

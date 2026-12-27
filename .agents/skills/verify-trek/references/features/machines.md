@@ -39,6 +39,21 @@ $T screenshot machines-thread
 
 **Add to another machine…** (`machine-add-to` in the chip's menu) opens `clone-sheet`: `clone-source`, `clone-url` (or `clone-no-origin`), `clone-scheme#0` SSH / `clone-scheme#1` HTTPS, `clone-target#<n>`, `clone-folder-input`, `clone-files` with `clone-file#<n>` (click to tick), `clone-progress`, `clone-error`, `clone-cancel`, `clone-submit`. Cloning to the isolated app itself really runs `git clone` into the folder shown (default `<home>/<repo>`, the isolated home): pick a throwaway folder, and it needs an origin the machine can fetch (an SSH origin needs a key; HTTPS works for public repos).
 
+### A computer that Windows pauses while it sleeps
+
+`power standby-battery` makes this app one (`power standby`: plugged in; `mains` and `battery`: one with ordinary sleep), `pair-self sleep` lets it say it's going to sleep and stop answering, `pair-self wake` brings it back:
+
+```sh
+$T control power standby-battery
+$T control pair-self
+$T control wait 3000
+$T control pair-self sleep                     # its row and its threads: "Went to sleep at …  Press a key on it to go on."
+$T control pair-self wake                      # reachable again only once it has held for 8 s and answered
+$T control pair-self leave
+```
+
+**Stay reachable while plugged in** is `mobile-stay-reachable` in Settings › Phone & Machines, shown while "Let your phone connect" is on. The log says `stay reachable: true` as it takes hold and `false` as it lets go.
+
 ### Files and pictures to a thread on B
 
 What's attached here (the + menu, a drop, a paste, a screenshot or photo, and files of this computer typed as `@/path` or `@~/path`) goes to B ahead of the message, in a new thread's first message and in a follow-up alike (B on Trek 0.4.61 or later, feature `machine_files`). Send leaves the draft as it is while they go: each tile or thumbnail fills along its foot (`attachment-sending#<n>`, `attachment-file-sending#<n>`), `machine-upload` under the strip says "Sending 2 files to <B> · 1.2 MB of 2.6 MB", and `machine-upload-cancel` stops them (so do taking a file off and moving to another thread). Once all are in, the message goes: B's copy of each file mentioned in place of this computer's path, each picture attached there as an image. B keeps them in its data folder's `uploads/` as `<this computer's name> <date> at <time> <name>`, at most 2 GB a file. Here the transcript shows this computer's own files again (the file chip, a video that plays, the picture).
@@ -158,9 +173,39 @@ $T send "mock:start-machine-thread-wait mock:long 2s"   # read_thread with wait:
 $T control pair-self leave
 ```
 
+### Continuing a thread on another computer
+
+A thread's menu has "Continue on <B>…" (`thread-to-machine-<host>`) for each paired computer. It opens a sheet, `carry-sheet`: what goes along (`carry-goes`: the conversation, the branch, changed files, and commits no remote has with files in them that hold keys), what stays (`carry-stays`), the access level there (`carry-access`, and why if it's lower), "<Agent> stops here and goes on there." while a turn runs (`carry-stops`), the message it starts with there (`carry-message`: what was queued, else "Carry on where you left off."), and `carry-go`. What's wrong shows as `carry-error`; without the project on B, the button is "Add it to <B>…" (`carry-add-project`). A B with an older Trek gets the conversation alone, with no sheet.
+
+From the click on, the composer gives way to `carry-bar` (`carry-title`, `carry-detail`): "Getting it ready…", "Sending it… 40%" with Cancel (`carry-call-off`, also while it's "Bringing it back…"), then "On <B>" with `carry-open` and `carry-bring-back`. Out of reach, gone there, or a minute after asking <B> to start it, it offers "Go on here without it" (`carry-take-back`, which asks first). On B a thread on its way back says so, with "Keep it here" (`carry-keep`), then "Back on <A>". When A went on without it, B's thread says "<A> goes on without it", with "Go on here too" (`carry-keep`). B's thread has the row "Continued from “…” on <A>"; A's has "Continued on <B>" and, once back, "Worked on <B>" with the conversation there. Brought back, the thread's folder has B's commits and uncommitted files; if that folder changed meanwhile, the thread is in a new worktree and the folder is as it was.
+
+With `pair-self` this app is both computers, so both threads are in one sidebar. Use a project that is a git repository.
+
+```sh
+$T control pair-self
+$T control wait 3000
+$T send "mock:write notes.txt"                 # something uncommitted
+$T control click thread-menu
+$T control click "thread-to-machine-*"         # the sheet
+$T control click carry-go
+$T control wait 4000
+$T control elements                            # carry-bar, carry-open, carry-bring-back
+$T control click carry-bring-back
+```
+
+### A bot's schedule on another computer
+
+In a Trek bot's settings, under **Schedule**, once a computer is paired: **Runs on** (`bot-runs-on`) lists this computer and the paired ones, each that can't with why. A bot that only runs here says why instead (`bot-runs-on-stays`). Picking one asks first what goes along ("Run it on <B>?"). Then `bot-runs-on-note` says how it stands: waiting for a yes there, moving, "Next run … If <B> is off, it waits and runs there later.", a run that waits, coming back, or not there any more. Setup is fixed meanwhile (`bot-fixed`). While B can't be reached, or hasn't answered for a minute, `bot-runs-on-without` runs it here after a warning. Runs on B show in the bot's chat as "On <B>" with a card that opens the thread.
+
+Bringing it back, or removing the bot on either side of the pairing, starts no new run on B and lets the one under way end there; it stays in the chat on A, and what the bot learned on B comes into its **Memory** on A. A pause holds through every step; one made on B is lifted only there ("Paused on <B>. Resume it there.").
+
+B asks its person once for each computer (again for a bot with more access than was agreed to, and after they remove one of its bots there), naming the agent and the access level, in its main window when that's in front and nothing else is open: "Run schedules from <A> here?", **Allow** (`schedules-allow`) or **Not now** (`schedules-not-now`); Enter does nothing, and neither does a click in the first 0.4 s, as it comes up by itself. The isolated app is never in front, so `$T control bots "away ask"` brings it up there. B's bot for it says "From <A>".
+
+Tests: `crates/trek-app/tests/machines/schedules.rs`, `crates/trek-core/src/bots/away/tests.rs`.
+
 ## Code
 
-`crates/trek-app/src/machines.rs` (registry, `machines.json`, the client per machine, mapping B's rows and items to `Thread`/`Item`/`PendingPermission`, the actions), `machines/clone.rs` (origin URL, ignored files, uploads), `machines/files.rs` (what goes with a message, why it can't, the message shaped for B, B's copies shown as the files here), `machines/sheets.rs` (Add a machine…, Add to another machine…), `machines/turns.rs` (rewind, undo, retry, edit, fork, snooze, delete: `turn_action`, `turn_preview`, `thread_action`), `machines/earlier.rs` (the start of a long thread, in pages), `machines/prefs.rs` (B's agents, models and Full access lock for the composer), `machines/sub_agents.rs` (steering B's sub-agents and background commands; the rows are `SubAgentRow::of_machine` in `thread_view.rs`, the list `Workspace::machine_sub_agents` in `workspace/sub_agents.rs`), `composer/machine_chip.rs`, `composer/machine_upload.rs` (the attachments on their way, progress, Cancel), the Machines group in `settings_view/mobile.rs`, the machine groups in `sidebar.rs`, the `machines::is_remote` guards in `workspace.rs`. Client: `crates/trek-remote/src/client.rs` (`Client::upload_file`); host side: `remote.rs`, `remote/machines.rs`, `remote/uploads.rs`. Design: `docs/MULTI-MACHINE.md`; wire: `docs/MOBILE.md` (`uploads`, `machine_files`). Tests: `crates/trek-app/tests/machines.rs` (`cargo test -p trek-app --test machines`), `machines/files.rs`'s own, `crates/trek-remote/tests/client.rs` (`a_file_goes_up_in_pieces_and_comes_out_whole`), `crates/trek-app/tests/remote.rs` (`another_machines_files_…`); B's sub-agents and background work: `tests/machines.rs` (`a_thread_on_another_machine_shows_its_agents_sub_agents_at_work_as_it_does_at_home`, `trek_s_own_sub_agent_on_another_machine_opens_here_with_its_own_and_stops_from_here`, `background_work_of_a_thread_on_another_machine_shows_reads_and_stops_from_here`) and `crates/trek-remote/tests/protocol.rs` (`a_sub_agent_link_carries_its_steps_and_where_it_went_and_older_links_still_read`).
+`crates/trek-app/src/machines.rs` (registry, `machines.json`, the client per machine, mapping B's rows and items to `Thread`/`Item`/`PendingPermission`, the actions), `machines/clone.rs` (origin URL, ignored files, uploads), `machines/files.rs` (what goes with a message, why it can't, the message shaped for B, B's copies shown as the files here), `machines/sheets.rs` (Add a machine…, Add to another machine…), `machines/turns.rs` (rewind, undo, retry, edit, fork, snooze, delete: `turn_action`, `turn_preview`, `thread_action`), `machines/earlier.rs` (the start of a long thread, in pages), `workspace/carry.rs` with `machines/carry_sheet.rs` and `composer/carry_bar.rs` (a thread carried to B and back; `workspace/carry/here.rs` is B's side, `trek-core/src/carry.rs` the git half; tests `tests/machines/carrying.rs`), `machines/prefs.rs` (B's agents, models and Full access lock for the composer), `machines/sub_agents.rs` (steering B's sub-agents and background commands; the rows are `SubAgentRow::of_machine` in `thread_view.rs`, the list `Workspace::machine_sub_agents` in `workspace/sub_agents.rs`), `composer/machine_chip.rs`, `composer/machine_upload.rs` (the attachments on their way, progress, Cancel), the Machines group in `settings_view/mobile.rs`, the machine groups in `sidebar.rs`, the `machines::is_remote` guards in `workspace.rs`. Client: `crates/trek-remote/src/client.rs` (`Client::upload_file`); host side: `remote.rs`, `remote/machines.rs`, `remote/uploads.rs`. Design: `docs/MULTI-MACHINE.md`; wire: `docs/MOBILE.md` (`uploads`, `machine_files`). Tests: `crates/trek-app/tests/machines.rs` (`cargo test -p trek-app --test machines`), `machines/files.rs`'s own, `crates/trek-remote/tests/client.rs` (`a_file_goes_up_in_pieces_and_comes_out_whole`), `crates/trek-app/tests/remote.rs` (`another_machines_files_…`); B's sub-agents and background work: `tests/machines.rs` (`a_thread_on_another_machine_shows_its_agents_sub_agents_at_work_as_it_does_at_home`, `trek_s_own_sub_agent_on_another_machine_opens_here_with_its_own_and_stops_from_here`, `background_work_of_a_thread_on_another_machine_shows_reads_and_stops_from_here`) and `crates/trek-remote/tests/protocol.rs` (`a_sub_agent_link_carries_its_steps_and_where_it_went_and_older_links_still_read`).
 
 ## Verify
 

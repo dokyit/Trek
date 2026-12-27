@@ -1,8 +1,8 @@
-//! Trek's own dictation on Windows, on the PC itself: the microphone recorded through WASAPI
-//! (`capture`) and Whisper turning it into text (`whisper`), its speech model downloaded the
-//! first time it's needed (`model`), with the download's progress in `getting_ready`. It's what
-//! a Trek without package identity dictates with, since Windows' own recognizer never answers
-//! one (`super::winrt` stays for a packaged Trek).
+//! Trek's own dictation, on the computer itself: the microphone recorded (`crate::host::capture`)
+//! and Whisper turning it into text (`whisper`), its speech model downloaded the first time it's
+//! needed (`model`), with the download's progress in `getting_ready`. It's what a Trek on Linux
+//! dictates with, and one on Windows without package identity, since Windows' own recognizer
+//! never answers one (`windows::winrt` stays for a packaged Trek).
 //!
 //! One thread (`trek-dictate-local`) keeps the state, as `winrt`'s does: an ask (`open`) gets
 //! the model ready (downloading it, the first time, while the composer shows how far it's got),
@@ -13,11 +13,12 @@
 //! or the take dropped, stops it at once, and the mic goes with it; so does an ask given up.
 
 use super::audio::{self, Resampler};
-use super::capture::{Capture, Shared};
-use super::logic::Problem;
 use super::model::{self, BASE, Fetch};
+use super::recording::{Capture, Shared};
 use super::transcript::{Language, Speech, Transcript};
-use super::whisper::{self, Model, Pass};
+use super::whisper::{self, Decoded, Model, Pass};
+use crate::host::{say, settle};
+use crate::problem::Problem;
 use crate::{Heard, Progress};
 use async_channel::Sender;
 use std::path::{Path, PathBuf};
@@ -34,8 +35,19 @@ const IDLE: Duration = Duration::from_secs(180);
 const EVERY: Duration = Duration::from_secs(1);
 /// How often the state thread looks at its recordings and the model while any is around.
 const TICK: Duration = Duration::from_millis(250);
+/// The longest a take's last pass is waited for after ✓. On a slow or busy computer it can take
+/// many seconds; the pass always ends by itself, and ✕ stops it before.
+const LONGEST: Duration = Duration::from_secs(120);
 /// How often a take's thread looks at the recording for new speech, ✓ and ✕.
 const LOOK: Duration = Duration::from_millis(100);
+/// How a take's last pass is decoded, and decoded again where that went round and round: how much
+/// silence goes before its sound, and whether with care. A tenth of a second's shift is enough for
+/// Whisper to come out of it, and cuts nothing off; then the quick way, another search altogether.
+const TRIES: [(usize, bool); 3] = [
+    (0, true),
+    (super::audio::RATE as usize / 10, true),
+    (0, false),
+];
 /// Speech before the first pass: a second.
 const FIRST: usize = super::audio::RATE as usize;
 
@@ -53,12 +65,31 @@ pub fn getting_ready() -> Option<Progress> {
     FETCHING.lock().ok().and_then(|f| *f)
 }
 
-/// This PC can run the engine: its processor has what whisper.cpp is built for.
+/// The user said yes to the model's download (`agree`), until that download ends, is given up, or
+/// turns out not to be needed: a yes is to one download, and the next is asked about again.
+static AGREED: AtomicBool = AtomicBool::new(false);
+
+/// The model, while downloading it waits for the user's yes: it isn't on disk, and nobody has said
+/// yes yet.
+pub fn offer() -> Option<crate::Model> {
+    if AGREED.load(Ordering::Relaxed) {
+        return None;
+    }
+    Some(model()).filter(|m| !m.on_disk)
+}
+
+/// The user said yes to downloading the model.
+pub fn agree() {
+    AGREED.store(true, Ordering::Relaxed);
+}
+
+/// This computer can run the engine: its processor has what whisper.cpp is built for.
 pub fn can_run() -> bool {
     whisper::can_run()
 }
 
-/// Where the model is kept: `dictation/` in Trek's local data folder (`%LOCALAPPDATA%`'s).
+/// Where the model is kept: `dictation/` in Trek's local data folder (on Windows,
+/// `%LOCALAPPDATA%`'s).
 fn folder() -> Option<PathBuf> {
     crate::data_dir().map(|d| d.join(model::FOLDER))
 }
@@ -82,6 +113,7 @@ pub fn remove_model() -> Result<(), String> {
     if getting_ready().is_some() {
         return Err("The speech model is downloading. Try again once it's done.".into());
     }
+    AGREED.store(false, Ordering::Relaxed);
     post(Msg::Forget);
     let Some(folder) = folder() else {
         return Ok(());
@@ -127,6 +159,37 @@ struct Gauge {
     level: Arc<AtomicU32>,
     /// The slowest pass so far, in milliseconds.
     slowest: AtomicU64,
+    /// When the pass under way began.
+    running: Mutex<Option<Instant>>,
+    /// Some of the take's words were told already (`Heard::Partial`).
+    told: AtomicBool,
+}
+
+impl Gauge {
+    fn began(&self) {
+        if let Ok(mut running) = self.running.lock() {
+            *running = Some(Instant::now());
+        }
+    }
+
+    /// The pass under way ended, or was stopped part of the way.
+    fn ended(&self) {
+        if let Some(began) = self.running.lock().ok().and_then(|mut r| r.take()) {
+            self.slowest
+                .fetch_max(began.elapsed().as_millis() as u64, Ordering::Relaxed);
+        }
+    }
+
+    /// How long the take's last pass may take (`Take::grace`).
+    fn grace(&self) -> Duration {
+        if !self.told.load(Ordering::Relaxed) {
+            return LONGEST;
+        }
+        let running = self.running.lock().ok().and_then(|r| *r);
+        let slowest = Duration::from_millis(self.slowest.load(Ordering::Relaxed))
+            .max(running.map_or(Duration::ZERO, |began| began.elapsed()));
+        (3 * slowest + Duration::from_millis(1_500)).clamp(Duration::from_secs(3), LONGEST)
+    }
 }
 
 /// One take, as the composer holds it.
@@ -160,10 +223,11 @@ impl Take {
     }
 
     /// After ✓ the take is decoded once more, with more care than as it came: allow three of
-    /// its slowest passes so far and a margin, and never less than 3 s.
+    /// its slowest passes so far (the one under way counts) and a margin, and never less than
+    /// 3 s. With no words told yet there's nothing to put in the last pass's place, so it's
+    /// waited for: giving up would lose what was said.
     pub fn grace(&self) -> Duration {
-        let slowest = self.gauge.slowest.load(Ordering::Relaxed);
-        Duration::from_millis((3 * slowest + 1_500).clamp(3_000, 20_000))
+        self.gauge.grace()
     }
 }
 
@@ -177,10 +241,10 @@ impl Drop for Take {
 static TAKES: AtomicU64 = AtomicU64::new(1);
 
 /// Get the model ready and open the mic; `reply` hears `Ok` once it's recording, or why it
-/// couldn't (and `super::settle` has done what that calls for).
+/// couldn't (and `crate::host::settle` has done what that calls for).
 pub fn open(reply: Sender<Result<(), String>>) {
     if !post(Msg::Open(reply.clone())) {
-        let _ = reply.try_send(Err(Problem::NoAnswer.sentence()));
+        let _ = reply.try_send(Err(say(&Problem::NoAnswer)));
     }
 }
 
@@ -205,10 +269,12 @@ pub fn claim(heard: Sender<Heard>) -> Result<Take, String> {
             live: true,
             open: true,
         })
-        .ok_or_else(|| Problem::NoAnswer.sentence())
+        .ok_or_else(|| say(&Problem::NoAnswer))
 }
 
 pub fn abandon() {
+    // Here, not where the message is read: a yes said after this is a new one.
+    AGREED.store(false, Ordering::Relaxed);
     post(Msg::Abandon);
 }
 
@@ -224,15 +290,18 @@ fn read_wav(file: &Path) -> Result<Vec<f32>, String> {
     Ok(sound)
 }
 
-/// The speech model in `models`, where this PC can run it and it's been downloaded: why not
+/// The speech model in `models`, where this computer can run it and it's been downloaded: why not
 /// otherwise, in words that end a sentence an agent is told (`watch_video`'s "No transcript: …").
 pub fn ready(models: &Path) -> Result<PathBuf, String> {
+    let here = trek_words::words().this_computer;
     if !can_run() {
-        return Err("this PC's processor can't run Trek's speech engine, which needs AVX2".into());
+        return Err(format!(
+            "{here}'s processor can't run Trek's speech engine, which needs AVX2"
+        ));
     }
     model::present(&BASE, models).ok_or_else(|| {
         format!(
-            "Trek's speech model isn't on this PC yet: clicking the mic in Trek's composer once downloads it ({})",
+            "Trek's speech model isn't on {here} yet: the mic in Trek's composer offers to download it ({})",
             model::size(&BASE)
         )
     })
@@ -286,7 +355,7 @@ pub fn transcribe_file(file: PathBuf, heard: Sender<Heard>) -> Result<Take, Stri
             live: false,
             open: false,
         })
-        .ok_or_else(|| Problem::NoAnswer.sentence())
+        .ok_or_else(|| say(&Problem::NoAnswer))
 }
 
 /// Hand `msg` to the state thread, starting it the first time. `false` if it isn't there.
@@ -335,13 +404,13 @@ enum Waiting {
 
 impl Waiting {
     fn fail(self, problem: &Problem) {
-        super::settle(problem);
+        settle(problem);
         match self {
             Waiting::Ask(reply) => {
-                let _ = reply.try_send(Err(problem.sentence()));
+                let _ = reply.try_send(Err(say(problem)));
             }
             Waiting::File { heard, .. } => {
-                let _ = heard.try_send(Heard::Failed(problem.sentence()));
+                let _ = heard.try_send(Heard::Failed(say(problem)));
             }
         }
     }
@@ -532,7 +601,10 @@ impl Worker {
     /// Get the model ready for `waiting`: loaded if it's on disk, else downloaded first.
     fn prepare(&mut self, waiting: Waiting) {
         match self.loaded() {
-            Ok(Some(model)) => self.proceed(model, waiting),
+            Ok(Some(model)) => {
+                AGREED.store(false, Ordering::Relaxed);
+                self.proceed(model, waiting)
+            }
             Ok(None) => self.download(waiting),
             Err(problem) => waiting.fail(&problem),
         }
@@ -543,8 +615,8 @@ impl Worker {
         match waiting {
             Waiting::Ask(reply) => {
                 let answer = self.listen().map_err(|problem| {
-                    super::settle(&problem);
-                    problem.sentence()
+                    settle(&problem);
+                    say(&problem)
                 });
                 let _ = reply.try_send(answer);
             }
@@ -568,11 +640,7 @@ impl Worker {
 
     /// Open the mic: a recording for the take that's about to claim it.
     fn listen(&mut self) -> Result<(), Problem> {
-        // A muted microphone records silence, and the take would end with nothing.
-        if super::winrt::microphone_muted() {
-            return Err(Problem::MicrophoneMuted);
-        }
-        let capture = Capture::start()?;
+        let capture = crate::host::capture::start()?;
         let rec = capture.shared().clone();
         self.sessions.push(Session {
             capture: Some(capture),
@@ -585,6 +653,11 @@ impl Worker {
 
     /// Download the model for `waiting` (or add it to the download under way).
     fn download(&mut self, waiting: Waiting) {
+        // Nothing is downloaded, or carried on with, that the user wasn't asked about, whoever
+        // wanted the take.
+        if offer().is_some() {
+            return waiting.fail(&Problem::NotAgreed);
+        }
         if let Some(fetch) = &mut self.fetch {
             // A download given up but not stopped yet carries on for this one.
             fetch.cancel.store(false, Ordering::Relaxed);
@@ -630,6 +703,10 @@ impl Worker {
         let Some(fetch) = self.fetch.take() else {
             return;
         };
+        // The yes was to this download; a later one asks again.
+        if !matches!(&result, Err(Fetch::Cancelled) if !fetch.waiting.is_empty()) {
+            AGREED.store(false, Ordering::Relaxed);
+        }
         match result {
             Ok(_) => {
                 for waiting in fetch.waiting {
@@ -658,8 +735,8 @@ impl Worker {
     /// Take `take` takes the open recording (or opens one) and starts decoding it.
     fn claim(&mut self, take: u64, heard: Sender<Heard>, gauge: Arc<Gauge>) {
         let fail = |problem: &Problem| {
-            super::settle(problem);
-            let _ = heard.try_send(Heard::Failed(problem.sentence()));
+            settle(problem);
+            let _ = heard.try_send(Heard::Failed(say(problem)));
         };
         if self.sessions.iter().all(|s| s.take.is_some()) {
             // Started without an ask (or after its recording closed): the model must be on disk
@@ -721,7 +798,7 @@ fn start_take(
 fn decode(model: &Model, rec: &Shared, control: &Control, heard: &Sender<Heard>, gauge: &Gauge) {
     let fail = |why: String| {
         rec.stop();
-        let _ = heard.try_send(Heard::Failed(Problem::Transcribe(why).sentence()));
+        let _ = heard.try_send(Heard::Failed(say(&Problem::Transcribe(why))));
     };
     let mut decoder = match model.decoder() {
         Ok(decoder) => decoder,
@@ -770,11 +847,15 @@ fn decode(model: &Model, rec: &Shared, control: &Control, heard: &Sender<Heard>,
                 return;
             }
             let _ = match (last, lost) {
-                (Err(why), _) => heard.try_send(Heard::Failed(Problem::Transcribe(why).sentence())),
+                (Err(why), _) => heard.try_send(Heard::Failed(say(&Problem::Transcribe(why)))),
                 // The words stay, and the composer says why it stopped.
                 (Ok(_), Some(problem)) => {
                     let _ = heard.try_send(Heard::Partial(in_language(text.text(), &language)));
-                    heard.try_send(Heard::Failed(problem.sentence()))
+                    heard.try_send(Heard::Failed(say(&problem)))
+                }
+                // There was speech, and no pass made words of it: not the same as nothing said.
+                (Ok(None), None) if text.text().is_empty() => {
+                    heard.try_send(Heard::Failed(say(&Problem::Unmade)))
                 }
                 (Ok(_), None) => {
                     let known = language.best().and_then(whisper::language);
@@ -793,8 +874,8 @@ fn decode(model: &Model, rec: &Shared, control: &Control, heard: &Sender<Heard>,
             .is_some_and(|h| h.end > decoded && (last_pass.is_some() || h.len() >= FIRST));
         if fresh && last_pass.is_none_or(|at| at.elapsed() >= EVERY) {
             last_pass = Some(Instant::now());
-            let started = Instant::now();
-            match pass(
+            gauge.began();
+            let passed = pass(
                 &mut decoder,
                 rec,
                 &mut text,
@@ -803,15 +884,17 @@ fn decode(model: &Model, rec: &Shared, control: &Control, heard: &Sender<Heard>,
                 fed,
                 false,
                 control,
-            ) {
-                Ok(end) => {
+            );
+            gauge.ended();
+            match passed {
+                // Dropped: tried again a moment later, with more to go on.
+                Ok(None) => {}
+                Ok(Some(end)) => {
                     decoded = end;
-                    gauge
-                        .slowest
-                        .fetch_max(started.elapsed().as_millis() as u64, Ordering::Relaxed);
                     let now = text.text();
                     if now != said {
                         said = now.clone();
+                        gauge.told.store(true, Ordering::Relaxed);
                         let _ = heard.try_send(Heard::Partial(in_language(now, &language)));
                     }
                 }
@@ -837,7 +920,8 @@ fn in_language(text: String, language: &Language) -> crate::Said {
 
 /// One pass: decode what the transcript has open, given where speech was heard, and make it the
 /// take's text. `last`: the take is over, so decode with care, and only ✕ stops it. Where the
-/// pass ended (the recording's end when there was no speech to decode).
+/// pass ended (the recording's end when there was no speech to decode), or `None` where it went
+/// round and round and counts for nothing.
 #[allow(clippy::too_many_arguments)]
 fn pass(
     decoder: &mut whisper::Decoder,
@@ -848,33 +932,31 @@ fn pass(
     recorded: usize,
     last: bool,
     control: &Control,
-) -> Result<usize, String> {
+) -> Result<Option<usize>, String> {
     let heard = speech.heard();
     let Some(window) = text.window(recorded, heard.as_ref()) else {
-        return Ok(recorded);
+        return Ok(Some(recorded));
     };
     let sound = rec.slice(window.clone());
     let mut stop = vec![control.cancel.clone()];
     if !last {
         stop.push(control.finish.clone());
     }
-    let decoded = decoder.decode(Pass {
-        audio: &sound,
-        offset: window.start,
-        language: language.kept(),
-        last,
-        stop,
-    })?;
-    // A pass that went round and round ("Use the chain rule to use the chain rule to …") counts
-    // for nothing: the text stays as it was shown, and a quick pass is tried again a moment
-    // later with more to go on. Taken, it could settle into the take for good.
-    if super::transcript::babbled(window.len(), &decoded.segments) {
-        tracing::warn!(
-            "dictation: a pass over {:.1} s heard more words than anyone says; dropped",
-            window.len() as f32 / audio::RATE as f32
-        );
-        return Ok(if last { window.end } else { window.start });
-    }
+    let tries = if last { &TRIES[..] } else { &[(0, false)] };
+    let Some(decoded) = sensible(sound.len(), tries, |quiet, care| {
+        let mut audio = vec![0.; quiet];
+        audio.extend_from_slice(&sound);
+        decoder.decode(Pass {
+            audio: &audio,
+            offset: window.start.saturating_sub(quiet),
+            language: language.kept(),
+            last: care,
+            stop: stop.clone(),
+        })
+    })?
+    else {
+        return Ok(None);
+    };
     let spoken = heard.map_or(0, |h| {
         h.end
             .min(window.end)
@@ -882,14 +964,129 @@ fn pass(
     });
     language.guessed(decoded.language, spoken);
     text.heard(window.clone(), decoded.segments);
-    Ok(window.end)
+    Ok(Some(window.end))
+}
+
+/// The first of `tries` over `samples` of sound that makes sense. One that went round and round
+/// ("Use the chain rule to use the chain rule to …") counts for nothing: the text stays as it was
+/// shown. Taken, it could settle into the take for good. Nor does a second try without a word, of
+/// speech the first made too many of.
+fn sensible(
+    samples: usize,
+    tries: &[(usize, bool)],
+    mut decode: impl FnMut(usize, bool) -> Result<Decoded, String>,
+) -> Result<Option<Decoded>, String> {
+    let seconds = samples as f32 / audio::RATE as f32;
+    for (again, &(quiet, care)) in tries.iter().enumerate() {
+        let decoded = decode(quiet, care)?;
+        if super::transcript::babbled(samples, &decoded.segments) {
+            tracing::warn!(
+                "dictation: a pass over {seconds:.1} s heard more words than anyone says; dropped"
+            );
+        } else if again > 0 && !super::transcript::worded(&decoded.segments) {
+            tracing::warn!("dictation: another pass over {seconds:.1} s heard no words; dropped");
+        } else {
+            return Ok(Some(decoded));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
-    /// Windows' speech synthesizer reads `words` into a WAV file at `wav` (22 kHz, so the
-    /// resampler is in what reads it too).
-    fn say_into(words: &str, wav: &std::path::Path) {
+    /// On a slow or busy computer the first pass may not be through by ✓: the words are waited
+    /// for, not given up as "Nothing heard." after the 3 s that do where some are on screen.
+    #[test]
+    fn a_slow_last_pass_is_waited_for() {
+        use super::{Gauge, LONGEST};
+        use std::sync::atomic::Ordering::Relaxed;
+        use std::time::{Duration, Instant};
+        let gauge = Gauge::default();
+        assert_eq!(
+            gauge.grace(),
+            LONGEST,
+            "nothing told, so nothing to fall back on"
+        );
+        gauge.began();
+        assert_eq!(gauge.grace(), LONGEST);
+        gauge.ended();
+
+        gauge.told.store(true, Relaxed);
+        gauge.slowest.store(0, Relaxed);
+        assert_eq!(gauge.grace(), Duration::from_secs(3));
+        gauge.slowest.store(4_000, Relaxed);
+        assert_eq!(gauge.grace(), Duration::from_millis(13_500));
+
+        // The pass ✓ came in the middle of counts, while it runs and once it's stopped.
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(10));
+        if long_ago.is_some() {
+            *gauge.running.lock().unwrap() = long_ago;
+            assert!(gauge.grace() >= Duration::from_millis(31_500));
+            gauge.ended();
+            assert!(gauge.running.lock().unwrap().is_none());
+            assert!(gauge.grace() >= Duration::from_millis(31_500));
+        }
+        gauge.slowest.store(500_000, Relaxed);
+        assert_eq!(gauge.grace(), LONGEST);
+    }
+
+    /// Whisper now and then says a sentence it heard right again and again. The take's last pass is
+    /// then decoded another way, and only one that makes sense counts.
+    #[test]
+    fn a_last_pass_that_goes_round_and_round_is_decoded_another_way() {
+        use super::{Decoded, TRIES, sensible, whisper};
+        use crate::local::transcript::Segment;
+        let samples = 12 * super::audio::RATE as usize;
+        let heard = |times: usize| Decoded {
+            segments: vec![Segment {
+                span: 0..samples,
+                text: " Read the notes and fix the test.".repeat(times),
+            }],
+            language: 0,
+        };
+        // Which tries were made, given how often each says the sentence.
+        let made = |says: [usize; 3]| {
+            let mut tried = vec![];
+            let got = sensible(samples, &TRIES, |quiet, care| {
+                tried.push((quiet, care));
+                Ok(heard(says[tried.len() - 1]))
+            });
+            let words = got
+                .unwrap()
+                .map(|d: whisper::Decoded| d.segments[0].text.len());
+            (tried, words.map(|n| n / heard(1).segments[0].text.len()))
+        };
+        assert_eq!(made([2, 0, 0]), (TRIES[..1].to_vec(), Some(2)));
+        assert_eq!(made([40, 2, 0]), (TRIES[..2].to_vec(), Some(2)));
+        assert_eq!(made([40, 40, 1]), (TRIES.to_vec(), Some(1)));
+        assert_eq!(made([40, 40, 40]), (TRIES.to_vec(), None));
+        // No words at first is a take with none; of speech that made too many, it's no answer.
+        assert_eq!(made([0, 0, 0]), (TRIES[..1].to_vec(), Some(0)));
+        assert_eq!(made([40, 0, 2]), (TRIES.to_vec(), Some(2)));
+        assert_eq!(made([40, 0, 0]), (TRIES.to_vec(), None));
+        // Whisper failing, or stopped by ✕, isn't tried again.
+        let mut asked = 0;
+        let failed = sensible(samples, &TRIES, |_, _| {
+            asked += 1;
+            Err("stopped".into())
+        });
+        assert!(failed.is_err() && asked == 1);
+    }
+
+    /// The system's speech synthesizer reads `words` into a WAV file at `wav` (22 kHz, so the
+    /// resampler is in what reads it too): espeak-ng on Linux. False where there's none.
+    #[cfg(target_os = "linux")]
+    fn say_into(words: &str, wav: &std::path::Path) -> bool {
+        std::process::Command::new("espeak-ng")
+            .args(["-v", "en-us", "-s", "150", "-w"])
+            .arg(wav)
+            .arg(words)
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    #[cfg(windows)]
+    fn say_into(words: &str, wav: &std::path::Path) -> bool {
         let say = format!(
             "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('{}'); $s.Speak('{words}'); $s.Dispose()",
             wav.display()
@@ -899,6 +1096,7 @@ mod tests {
             .status()
             .expect("Windows PowerShell");
         assert!(spoke.success(), "the speech synthesizer failed");
+        true
     }
 
     /// `watch_video` is told why there's no transcript rather than getting a download: a folder
@@ -911,7 +1109,10 @@ mod tests {
         if super::can_run() {
             assert_eq!(
                 why,
-                "Trek's speech model isn't on this PC yet: clicking the mic in Trek's composer once downloads it (141 MB)"
+                format!(
+                    "Trek's speech model isn't on {} yet: the mic in Trek's composer offers to download it (141 MB)",
+                    trek_words::words().this_computer
+                )
             );
         } else {
             assert!(why.contains("AVX2"), "{why}");
@@ -928,7 +1129,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&empty);
     }
 
-    /// A video's audio, as `watch_video` hands it over (a WAV file), transcribed on this PC with
+    /// A video's audio, as `watch_video` hands it over (a WAV file), transcribed on this computer with
     /// dictation's model, its phrases timed: where `TREK_DICTATION_DIR` (or `TREK_DATA_DIR`'s
     /// `dictation/`) has the model; otherwise it says so and passes.
     #[test]
@@ -948,10 +1149,22 @@ mod tests {
         };
         let wav =
             std::env::temp_dir().join(format!("trek-dictate-video-{}.wav", std::process::id()));
-        say_into(
-            "The meeting starts at nine. Bring the slides about the Windows build.",
-            &wav,
-        );
+        // espeak-ng's voice ends "build" as "built", so Linux says words it says clearly.
+        let (said, words) = if cfg!(target_os = "linux") {
+            (
+                "The meeting starts at nine. Please read the project notes and fix the broken test.",
+                ["meeting", "project", "notes", "test"],
+            )
+        } else {
+            (
+                "The meeting starts at nine. Bring the slides about the Windows build.",
+                ["meeting", "slides", "windows", "build"],
+            )
+        };
+        if !say_into(said, &wav) {
+            eprintln!("skipped: no speech synthesizer (install espeak-ng)");
+            return;
+        }
         let started = std::time::Instant::now();
         let heard = crate::transcribe_wav(&models, &wav).expect("a transcript");
         let _ = std::fs::remove_file(&wav);
@@ -962,7 +1175,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ")
             .to_lowercase();
-        for word in ["meeting", "slides", "windows", "build"] {
+        for word in words {
             assert!(text.contains(word), "{word:?} in {text:?}");
         }
         // Whisper writes a spoken number as a figure ("at 9").
@@ -987,6 +1200,7 @@ mod tests {
     /// text must hold three, not more (a phrase settled and then heard again past its edge would
     /// repeat), and the sentences whole. Where `TREK_DICTATION_DIR` (or `TREK_DATA_DIR`'s
     /// `dictation/`) has the model; otherwise it says so and passes. About 35 s.
+    #[cfg(windows)] // Its words, and their timing, are Windows' synthesizer's.
     #[test]
     fn a_long_take_says_each_phrase_once() {
         use super::{Control, Gauge, Shared, decode, model, ready, whisper};
@@ -1088,6 +1302,7 @@ mod tests {
     /// its capital and full stop, as the Mac's recognizer writes it: a take as `dictate-file`
     /// runs one, ✓ at once and its last pass over all of it. Where `TREK_DICTATION_DIR` (or
     /// `TREK_DATA_DIR`'s `dictation/`) has the model; otherwise it says so and passes.
+    #[cfg(windows)] // Its words, and their timing, are Windows' synthesizer's.
     #[test]
     fn a_take_comes_back_written_with_capitals_and_stops() {
         use super::{Control, Gauge, Shared, decode, model, ready, whisper};
@@ -1187,10 +1402,11 @@ mod tests {
     /// It needs the speech model, and runs only where there is one (otherwise it says so and
     /// passes): `TREK_DICTATE_MODEL` names the file, or Trek's isolated data folder
     /// (`TREK_DATA_DIR`) has it in `dictation/`, where the isolated app's mic downloads it.
+    #[cfg(windows)] // Its words, and their timing, are Windows' synthesizer's.
     #[test]
     fn a_spoken_sentence_is_heard() {
         use super::super::transcript::{Language, Speech, Transcript};
-        use super::super::{audio, model, whisper};
+        use super::{audio, model, whisper};
         let found = std::env::var_os("TREK_DICTATE_MODEL")
             .map(std::path::PathBuf::from)
             .or_else(|| {

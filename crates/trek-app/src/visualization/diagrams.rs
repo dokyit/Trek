@@ -393,7 +393,7 @@ pub(super) fn timeline(
                         .top_0()
                         .h_full()
                         .left(relative(l))
-                        .ml(px(-7.))
+                        .ml(px(-7.)) // scale: ok, centres the mark on its point
                         .w(px(14.))
                         .flex()
                         .items_center()
@@ -429,9 +429,9 @@ pub(super) fn timeline(
                         .h(px(BAR))
                         .left(relative(l))
                         .w(relative((r - l).max(0.)))
-                        .min_w(px(3.))
+                        .min_w(px(4.))
                         // Bars that touch keep a hairline between them.
-                        .pr(px(1.))
+                        .pr(px(2.))
                         .child(
                             div()
                                 .size_full()
@@ -439,7 +439,7 @@ pub(super) fn timeline(
                                 .bg(look.gap.blend(color.opacity(presence)))
                                 .flex()
                                 .items_center()
-                                .px(px(if place == Words::Inside { 7. } else { 0. }))
+                                .px(px(if place == Words::Inside { 6. } else { 0. }))
                                 .overflow_hidden()
                                 .when(place == Words::Inside, |el| {
                                     el.child(said().font_medium().opacity(grown))
@@ -461,11 +461,11 @@ pub(super) fn timeline(
                         .items_center()
                         .opacity(grown);
                     if place == Words::After {
-                        el.left(relative(frac(end))).right_0().pl(px(point + 5.))
+                        el.left(relative(frac(end))).right_0().pl(px(point + 4.))
                     } else {
                         el.right(relative(1. - l))
                             .max_w(px(need + point))
-                            .pr(px(point + 5.))
+                            .pr(px(point + 4.))
                     }
                     .child(said())
                     .into_any_element()
@@ -622,7 +622,7 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
         + 28.;
     let max_node = need.clamp(112., 240.);
     let inner = if narrow { 7. } else { 12. };
-    let room = max_node.min(slot_px - pad * 2.) - inner * 2.;
+    let room = max_node.min(slot_px - pad * 2.) - (inner + 1.) * 2.;
     // A name too long for that takes two lines rather than losing its end.
     let two = nodes
         .iter()
@@ -923,8 +923,8 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
                     .w_full()
                     .max_w(px(max_node))
                     .h_full()
-                    .px(px(inner - 1.))
-                    .rounded(px(radius::BUTTON))
+                    .px(px(inner))
+                    .rounded(px(fluent::surface(radius::BUTTON)))
                     .border_1()
                     .border_color(if hovered {
                         color.opacity(0.9)
@@ -938,20 +938,13 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
                     } else {
                         look.popover
                     })
-                    .shadow(fluent::card_shadow(vec![BoxShadow {
-                        color: gpui_kit::black().opacity(if look.dark { 0.35 } else { 0.06 }),
-                        offset: point(px(0.), px(1.)),
-                        blur_radius: px(3.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    }]))
                     .overflow_hidden()
                     .on_hover(frame.on_hover(v))
                     .child(
                         v_flex()
                             .min_w_0()
                             .w_full()
-                            .gap(px(1.))
+                            .gap(px(2.))
                             .child(
                                 h_flex()
                                     .w_full()
@@ -1044,7 +1037,7 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
             .opacity(enter)
             .child(
                 div()
-                    .px(px(5.))
+                    .px(px(6.))
                     .h(px(17.))
                     .flex()
                     .items_center()
@@ -1288,10 +1281,10 @@ pub(super) fn layers(layers: &[Layer], frame: &Frame, cx: &App) -> AnyElement {
             .id(frame.id("layer", ix))
             .test_support()
             .relative()
-            .gap(px(5.))
+            .gap(px(4.))
             .px(px(12.))
-            .py(px(9.))
-            .rounded(px(radius::BUTTON))
+            .py(px(8.))
+            .rounded(px(fluent::surface(radius::BUTTON)))
             .border_1()
             .border_color(if hovered {
                 colors[ix].opacity(0.45)
@@ -1388,7 +1381,7 @@ pub(super) fn layers(layers: &[Layer], frame: &Frame, cx: &App) -> AnyElement {
                         .min_w_0()
                         .gap(px(4.))
                         // A slab is taller than a short row: its corners need the room.
-                        .py(px(if narrow { 10. } else { 22. }))
+                        .py(px(if narrow { 8. } else { 24. }))
                         .children(row_els),
                 ),
         )

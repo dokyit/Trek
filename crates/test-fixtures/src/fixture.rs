@@ -202,8 +202,9 @@ fn copied_as(name: &str) -> Option<std::path::PathBuf> {
 /// `run view` `log.txt` (`run.json` asked with `--json`, when there is one), `run list`
 /// `runs.json`, `api rate_limit` `rate.json`, a job's notes
 /// (`api .../annotations`) `notes.txt`, and every call is noted in `calls`
-/// (its arguments joined by spaces). With `offline` there, it fails as `gh` does with no
-/// connection.
+/// (its arguments joined by spaces). `pr merge` puts `merged.json`, when there is one, in the place
+/// of `view.json`; with `refuse` there, it's refused for what that says. With `offline` there, it
+/// fails as `gh` does with no connection.
 fn fake_gh(dir: &std::path::Path, args: &[String]) -> i32 {
     let mut calls = std::fs::OpenOptions::new()
         .create(true)
@@ -214,6 +215,15 @@ fn fake_gh(dir: &std::path::Path, args: &[String]) -> i32 {
     if dir.join("offline").exists() {
         eprintln!("error connecting to api.github.com");
         return 1;
+    }
+    // Merged as GitHub has it from then on, when the test says what that looks like.
+    if args.starts_with(&["pr".to_string(), "merge".to_string()]) {
+        if let Ok(why) = std::fs::read_to_string(dir.join("refuse")) {
+            eprintln!("{why}");
+            return 1;
+        }
+        let _ = std::fs::copy(dir.join("merged.json"), dir.join("view.json"));
+        return 0;
     }
     let json = args.iter().any(|a| a == "--json");
     let file = match (

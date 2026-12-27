@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Trek Other Fixture",
+  "description": "Tries to reach the API fixture's pages and frames, for fixtures/check.py: it must not.",
+  "version": "1.0",
+  "key": "dHJlay1vdGhlci1maXh0dXJlLWtleS1mb3ItdGVzdHM=",
+  "background": { "service_worker": "bg.js" },
+  "options_page": "options.html",
+  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content.js"], "all_frames": true, "match_about_blank": true }],
+  "permissions": ["scripting", "storage", "tabs"],
+  "host_permissions": ["<all_urls>", "chrome-extension://mlckmdcniommikmhhhiodejcljnoifmh/*"]
+}

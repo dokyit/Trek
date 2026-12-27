@@ -22,7 +22,7 @@ use std::rc::Rc;
 use trek_telemetry::{Diagnostics, Feedback, Kind, NotSent};
 
 const WIDTH: f32 = 470.;
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 
 /// What sends a report: `trek_telemetry::send_feedback`, or a stand-in in tests.
 pub type Send = Rc<dyn Fn(Feedback) -> trek_telemetry::Answer>;
@@ -304,10 +304,10 @@ impl FeedbackSheet {
             .test_support()
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(
                 h_flex()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(
                         Icon::new(crate::assets::Lucide::CircleCheck)
                             .size(px(20.))
@@ -324,6 +324,7 @@ impl FeedbackSheet {
             .child(
                 h_flex().justify_end().child(
                     Button::new("feedback-done")
+                        .small()
                         .primary()
                         .label("Done")
                         .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -367,7 +368,7 @@ impl Render for FeedbackSheet {
                     .child(div().text_size(px(text::HEADING)).font_semibold().child("Send feedback"))
                     .child(note("A bug, an idea, or anything else about Trek.", cx)),
             )
-            .child(h_flex().child(look::segmented(
+            .child(h_flex().child(crate::ui::segmented(
                 "feedback-kind",
                 vec![(Kind::Bug, "Bug"), (Kind::Idea, "Idea"), (Kind::Other, "Other")],
                 self.kind,
@@ -419,7 +420,7 @@ impl Render for FeedbackSheet {
             .child(
                 v_flex()
                     .gap(px(6.))
-                    .p(px(10.))
+                    .p(px(12.))
                     .rounded(px(crate::fluent::control(radius::BUTTON)))
                     .bg(look::chip_fill(cx))
                     .child(
@@ -489,6 +490,8 @@ impl Render for FeedbackSheet {
                         Button::new("feedback-github")
                             .ghost()
                             .small()
+                            // Its words start where the sheet's do; its fill hangs outside.
+                            .ml(px(-crate::scale::space::M))
                             .icon(IconName::ExternalLink)
                             .label("Report a bug on GitHub")
                             .on_click(cx.listener(|this, _, _, cx| this.file_on_github(cx))),

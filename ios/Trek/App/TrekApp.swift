@@ -96,6 +96,11 @@ struct TrekApp: App {
                             // Silent since the start: the name a pairing would have kept.
                             if link.host == nil { link.host = (link.backend as? MockHost)?.host }
                             link.connectionDetail = "This Wi-Fi may not let devices see each other. Tailscale didn't answer either: is it on, on this \(ThisDevice.noun) and on the Mac?"
+                            // `-TrekDemoAsleep YES`: it said it was going to sleep, on battery.
+                            if UserDefaults.standard.bool(forKey: "TrekDemoAsleep") {
+                                link.hears(power: HostPower(pauses: true, onBattery: true))
+                                link.saysItSleeps()
+                            }
                             link.connection = .offline("")
                         }
                     }
@@ -728,7 +733,7 @@ struct NewThreadAccessory: View {
         }
     }
 
-    /// "Can't reach Toby's Mac", "Not let in yet" by one that answers, or how many machines can't be
+    /// "Can't reach Alex's Mac", "Not let in yet" by one that answers, or how many machines can't be
     /// reached.
     static func away(_ links: [HostLink]) -> String {
         if links.count == 1, links[0].notLetIn { return "Not let in yet" }

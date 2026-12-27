@@ -4,6 +4,7 @@
 //! Mutate through these methods, not by index juggling: removing items shifts positions, and the
 //! ids are what keeps rows, search hits and views pointing at the right message.
 
+use crate::rewind::ends_turn;
 use crate::store::Item;
 use std::collections::HashSet;
 
@@ -186,6 +187,58 @@ impl Transcript {
         self.items.len() - 1
     }
 
+    /// Put an item at `ix`, ahead of the ones there. A new row is saved behind the stored ones, so
+    /// those it goes ahead of become new rows too.
+    pub fn insert(&mut self, ix: usize, item: Item) {
+        self.insert_as(new_id(), ix, item);
+    }
+
+    /// [`Self::insert`], as the row `id` (`new_id`), which isn't in it yet.
+    pub fn insert_as(&mut self, id: String, ix: usize, item: Item) {
+        self.settle();
+        self.edited(ix);
+        let later = self.ids.split_off(ix);
+        self.unsaved.insert(id.clone());
+        self.ids.push(id);
+        for id in later {
+            let id = match self.unsaved.contains(&id) {
+                true => id,
+                false => {
+                    self.forget(id);
+                    new_id()
+                }
+            };
+            self.unsaved.insert(id.clone());
+            self.ids.push(id);
+        }
+        self.items.insert(ix, item);
+        self.own = own_of(&self.items);
+    }
+
+    /// Where a message goes that its turn ended without reading: ahead of what the turn ended on
+    /// (its footer, a failure, a usage limit, a stop, and what Trek says of it), which stays last,
+    /// and after `after`, the last row as it was sent.
+    pub fn before_end(&self, after: Option<&str>) -> usize {
+        let first = after
+            .and_then(|id| self.position(id))
+            .map_or(0, |ix| ix + 1);
+        let mut ix = self.items.len();
+        let mut passed = false;
+        while ix > first {
+            let item = &self.items[ix - 1];
+            let end = ends_turn(item);
+            // Past one end, a footer is the turn before's: this one had nothing to show.
+            if matches!(item, Item::TurnEnd { .. }) && passed
+                || !(end || matches!(item, Item::Notice { .. }))
+            {
+                break;
+            }
+            passed |= end;
+            ix -= 1;
+        }
+        ix
+    }
+
     fn edited(&mut self, ix: usize) {
         self.edited_from = Some(self.edited_from.map_or(ix, |e| e.min(ix)));
     }
@@ -363,6 +416,67 @@ mod tests {
         let mut back: Vec<_> = t.own_rows().rev().collect();
         back.reverse();
         assert_eq!(back, all);
+    }
+
+    #[test]
+    fn an_item_put_ahead_of_stored_ones_is_saved_ahead_of_them() {
+        let mut t = Transcript::stored(vec![
+            ("a".into(), text("first")),
+            ("b".into(), tool("trek-pr:1")),
+        ]);
+        t.push(text("last"));
+        t.take_edited_from();
+        t.insert(1, text("between"));
+        let between = [text("between"), tool("trek-pr:1"), text("last")];
+        assert_eq!(t.iter().skip(1).cloned().collect::<Vec<_>>(), between);
+        assert_eq!(appended(&t), between);
+        assert_eq!(t.take_edited_from(), Some(1));
+        own_rows_agree(&t);
+        // The row it went ahead of leaves the store: it's a new one now.
+        assert_eq!(t.changes().removed, ["b"]);
+    }
+
+    #[test]
+    fn an_unread_message_goes_ahead_of_what_its_turn_ended_on() {
+        let user = |t: &str| Item::User {
+            text: t.into(),
+            images: vec![],
+            at: None,
+            resume: None,
+            aside: false,
+        };
+        let error = || Item::Error { text: "x".into() };
+        let notice = |t: &str| Item::Notice { text: t.into() };
+        let end = Item::TurnEnd {
+            at: 1,
+            took_secs: 1,
+        };
+        let stop = || Item::Notice {
+            text: crate::store::interrupted(),
+        };
+        for (items, at) in [
+            (vec![], 0),
+            (vec![user("a"), text("b")], 2),
+            (vec![user("a"), text("b"), end.clone()], 2),
+            (
+                vec![user("a"), text("b"), error(), notice("Trying again")],
+                2,
+            ),
+            (vec![user("a"), text("b"), error(), stop()], 2),
+            // The turn had nothing to show: the footer is the one before's.
+            (vec![user("a"), text("b"), end.clone(), stop()], 3),
+        ] {
+            assert_eq!(
+                Transcript::unsaved(items.clone()).before_end(None),
+                at,
+                "{items:?}"
+            );
+        }
+        // And never ahead of what was there as it was sent.
+        let mut t = Transcript::unsaved(vec![user("a"), text("b"), error()]);
+        let last = t.id_at(2).unwrap().to_string();
+        t.push(stop());
+        assert_eq!((t.before_end(Some(&last)), t.before_end(Some("?"))), (3, 2));
     }
 
     #[test]

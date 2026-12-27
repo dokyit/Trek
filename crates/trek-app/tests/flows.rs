@@ -1037,17 +1037,26 @@ fn steered_follow_ups_join_the_running_turn() {
                 .any(|i| matches!(i, Item::Tool { .. }))
         })
         .await;
-        trek.send(cx, "use tabs");
-        // Sent at once, mid-turn.
-        assert!(
-            trek.items(cx, &id)
-                .iter()
-                .any(|i| matches!(i, Item::User { text, .. } if text == "use tabs"))
-        );
+        // Sent with ↩, and looked at before the app hears from the agent again: it reads a message
+        // within a quarter of a second, and its row goes then.
+        trek.type_text(cx, "use tabs");
+        trek.window(cx, |window, cx| {
+            use gpui_kit::test::TestWindowExt as _;
+            window.press("enter", cx)
+        });
+        // Sent at once, mid-turn: with the agent, not in line for the turn's end.
+        assert_eq!(trek.read(cx, |ws, _| ws.steers(&id))[0].text, "use tabs");
+        assert_eq!(trek.read(cx, |ws, _| ws.queued(&id)), 0);
         assert_eq!(trek.run_state(cx, &id), RunState::Working);
         trek.wait_done(cx, &id, RunState::Idle).await;
         assert!(trek.answers(cx, &id).contains("Noted — use tabs"));
-        assert_eq!(turn_ends(&trek.items(cx, &id)), 1);
+        let items = trek.items(cx, &id);
+        assert!(
+            items
+                .iter()
+                .any(|i| matches!(i, Item::User { text, .. } if text == "use tabs"))
+        );
+        assert_eq!(turn_ends(&items), 1);
     });
 }
 

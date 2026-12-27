@@ -134,6 +134,12 @@ pub struct Remote {
 }
 
 impl Remote {
+    /// What to install so a phone finds this computer again by itself, where that's missing.
+    #[cfg(target_os = "linux")]
+    pub fn finds_note(&self) -> Option<&'static str> {
+        self.advert.as_ref()?.needs()
+    }
+
     /// Take the paired devices from the server again.
     pub fn read_devices(&mut self) {
         self.devices = self.handle.devices();
@@ -499,22 +505,53 @@ impl AddressInputs {
     pub(crate) fn read() -> Self {
         Self {
             interfaces: interface_addresses(),
-            default_route: default_route_ipv4(),
+            default_route: default_route_ipv4().unwrap_or_default(),
         }
+    }
+
+    /// [`read`](Self::read), to compare with an earlier one: `None` when it can't be told now (no
+    /// socket can be opened), which is no change of network.
+    pub(crate) fn look() -> Option<Self> {
+        Some(Self {
+            default_route: default_route_ipv4().ok()?,
+            interfaces: interface_addresses(),
+        })
     }
 }
 
-/// The IPv4 address the operating system would use for its default route. UDP `connect` only
-/// asks the routing table for a source address; it sends no packet.
-fn default_route_ipv4() -> Option<Ipv4Addr> {
-    std::net::UdpSocket::bind("0.0.0.0:0")
-        .and_then(|socket| socket.connect("1.1.1.1:9").map(|_| socket))
-        .and_then(|socket| socket.local_addr())
-        .ok()
-        .and_then(|address| match address.ip() {
-            IpAddr::V4(ip) if !ip.is_loopback() => Some(ip),
-            _ => None,
-        })
+/// How many looks in a row a computer that had a default route goes without one before its other
+/// addresses are taken for it.
+const ROUTELESS_LOOKS: u32 = 12;
+
+/// A computer whose network isn't up yet (just woken, say) has no default route, and an adapter
+/// that leads to no other computer (a VM's own network) may be the only one with an address. Phones
+/// keep the address they have through that. Looks are counted, not time: a computer that sleeps
+/// again meanwhile hasn't looked.
+#[derive(Default)]
+struct Routeless(u32);
+
+impl Routeless {
+    /// Whether `now`, which isn't `seen`, is a network still coming up.
+    fn waits(&mut self, seen: &AddressInputs, now: &AddressInputs) -> bool {
+        if seen.default_route.is_none() || now.default_route.is_some() {
+            self.0 = 0;
+            return false;
+        }
+        self.0 += 1;
+        self.0 < ROUTELESS_LOOKS
+    }
+}
+
+/// The IPv4 address the operating system would use for its default route, `None` without one. UDP
+/// `connect` only asks the routing table for a source address; it sends no packet. An error is
+/// having no socket to ask with.
+fn default_route_ipv4() -> std::io::Result<Option<Ipv4Addr>> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
+    let address = (socket.connect("1.1.1.1:9")).and_then(|()| socket.local_addr());
+    Ok(address.ok().and_then(|address| match address.ip() {
+        IpAddr::V4(ip) if !ip.is_loopback() => Some(ip),
+        _ => None,
+    }))
 }
 
 /// This Mac's tailnet address as Tailscale gives it (`tailscale ip -4`), when it's running.
@@ -680,6 +717,8 @@ fn interface_addresses() -> Vec<(String, Ipv4Addr)> {
     if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
+        // One that's down can keep the address it last had.
+        .filter(|i| i.is_oper_up())
         .filter_map(|i| match i.addr {
             if_addrs::IfAddr::V4(a) if !a.ip.is_loopback() => Some((i.name, a.ip)),
             _ => None,
@@ -849,7 +888,7 @@ pub(crate) fn computer_name() -> String {
     }
 }
 
-/// The computer's pretty name where systemd keeps one ("Tobias's Laptop", `hostnamectl
+/// The computer's pretty name where systemd keeps one ("Jordan's Laptop", `hostnamectl
 /// set-hostname --pretty`), else its host name.
 #[cfg(target_os = "linux")]
 pub(crate) fn computer_name() -> String {
@@ -872,7 +911,7 @@ pub(crate) fn computer_name() -> String {
         .unwrap_or_else(|| crate::words::words().computer.to_string())
 }
 
-/// "Tobias's MacBook Pro", as Sharing settings name it.
+/// "Jordan's MacBook Pro", as Sharing settings name it.
 #[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn computer_name() -> String {
     trek_core::procs::command("scutil")
@@ -1016,6 +1055,7 @@ impl Workspace {
                             push_changes(cx.weak_entity(), cx),
                             hear_notices(cx.weak_entity(), handle.notices(), cx),
                             follow_addresses(cx.weak_entity(), address_inputs, cx),
+                            crate::power::follow(cx.weak_entity(), cx),
                         ];
                         // After `hear_notices` subscribed: phones that connected before it did
                         // were announced to no one, and are taken from the server instead.
@@ -1185,6 +1225,23 @@ impl Workspace {
         Ok(())
     }
 
+    /// `pair-self sleep`: this Trek's phone server says its computer is going to sleep, and stops.
+    #[cfg(feature = "shots")]
+    pub fn loopback_sleeps(&mut self, cx: &mut Context<Self>) {
+        self.system_sleeps();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(500))
+                .await;
+            let _ = this.update(cx, |ws, cx| {
+                // Off, as its switch would be: the next change of a setting would start the real one.
+                ws.settings.mobile.enabled = false;
+                ws.stop_remote(cx);
+            });
+        })
+        .detach();
+    }
+
     fn stop_remote(&mut self, cx: &mut Context<Self>) {
         if let Some(remote) = self.remote.take() {
             remote.handle.shutdown();
@@ -1236,6 +1293,7 @@ impl Workspace {
     /// its token's hash goes, and the server turns it away the next time it starts and the device
     /// connects. A server starting just then takes it off too, once it's up.
     pub fn revoke_device(&mut self, device_id: &str, cx: &mut Context<Self>) {
+        self.schedules_device_gone(device_id, cx);
         if let Some(remote) = self.remote.as_mut() {
             remote.handle.revoke(device_id);
             remote.read_devices();
@@ -1326,6 +1384,7 @@ impl Workspace {
                         snapshot.full_access,
                         &snapshot.release,
                         &snapshot.look,
+                        &snapshot.power,
                     )));
                 }
                 let _ = reply.send(Ok(snapshot));
@@ -1378,6 +1437,36 @@ impl Workspace {
             tr::HostRequest::AgentSend { req, reply } => {
                 let _ = reply.send(self.agent_send_from_machine(req, cx));
             }
+            // A thread carried here from another of the user's computers, and back (feature
+            // `carry`, `workspace::carry::here`).
+            tr::HostRequest::CarryAsk { req, reply } => self.remote_carry_ask(req, reply, cx),
+            tr::HostRequest::CarryTake { req, reply } => {
+                match hand_holding(req.access, &self.settings) {
+                    Ok(access) => self.remote_carry_take(req, access, reply, cx),
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            tr::HostRequest::CarryState { req, reply } => {
+                let _ = reply.send(self.remote_carry_state(req));
+            }
+            tr::HostRequest::CarryBack { req, reply } => self.remote_carry_back(req, reply, cx),
+            tr::HostRequest::CarryPiece { req, reply } => self.remote_carry_piece(req, reply, cx),
+            tr::HostRequest::CarryDone { req, reply } => {
+                let _ = reply.send(self.remote_carry_done(req, cx));
+            }
+            tr::HostRequest::CarryStay { req, reply } => {
+                let _ = reply.send(self.remote_carry_stay(req, cx));
+            }
+            tr::HostRequest::CarryApart { req, reply } => {
+                let _ = reply.send(self.remote_carry_apart(req, cx));
+            }
+            // A bot's schedule from another of the user's computers (feature `schedules`,
+            // `workspace::schedules::there`).
+            tr::HostRequest::Schedule { req, reply } => {
+                let _ = reply.send(self.remote_schedule(req, cx));
+            }
             tr::HostRequest::Answer { req, reply } => {
                 let _ = reply.send(self.remote_answer(req, cx));
             }
@@ -1390,7 +1479,14 @@ impl Workspace {
                 let _ = reply.send(Ok(()));
             }
             tr::HostRequest::SetPrefs { req, reply } => {
-                let _ = reply.send(self.remote_set_prefs(req, cx));
+                let named = self.phone_named(&req);
+                let done = self.remote_set_prefs(req, cx);
+                if done.is_ok()
+                    && let Some((agent, model)) = named
+                {
+                    self.chose_model(&agent, &model, cx);
+                }
+                let _ = reply.send(done);
             }
             tr::HostRequest::ThreadAction {
                 req:
@@ -1455,7 +1551,17 @@ impl Workspace {
                 let _ = reply.send(Ok(self.remote_settings()));
             }
             tr::HostRequest::SetSettings { change, reply } => {
-                let _ = reply.send(self.remote_set_settings(change, cx));
+                let model = change.default_model.clone().filter(|m| !m.is_empty());
+                let done = self.remote_set_settings(change, cx);
+                // The user's choice for OpenCode, as in Settings here: kept for when another agent
+                // is the default.
+                if done.is_ok()
+                    && let Some(model) = model
+                {
+                    let agent = AgentId::from_key(&self.settings.general.default_agent);
+                    self.chose_model(&agent, &model, cx);
+                }
+                let _ = reply.send(done);
             }
             // Parity with the Mac (`tr::feature`).
             tr::HostRequest::UseReset { credit_id, reply } => {
@@ -1608,6 +1714,9 @@ impl Workspace {
         let Some(t) = self.thread(&req.thread_id).cloned() else {
             return Err(tr::HostError::not_found("No such thread"));
         };
+        if let Some(why) = self.carry_closed_why(&t.id) {
+            return Err(tr::HostError::conflict(why));
+        }
         // A secret's card is up: what was typed may be the secret, pasted in the wrong place. It
         // goes in the card on this computer, and nowhere from here (not even a queue).
         if self.asks_for_secret(&t.id) {
@@ -1650,12 +1759,33 @@ impl Workspace {
         self.commit_switch_in(&scope, &req.text, cx);
         // Typed on the phone as on the Mac: waiting on an approval or a plan, the words decline
         // it and go now, rather than wait behind the very card they answer.
+        // Another computer has a row for what waits, as this one has; not every phone does.
+        self.from_phone = !req.shows_steers;
         self.send_typed_to(&req.thread_id, text, images, follow, cx);
+        self.from_phone = false;
         Ok(None)
     }
 
+    /// The model of OpenCode's a phone's user picks for a thread with `req`, for `chose_model`.
+    fn phone_named(&self, req: &tr::PrefsRequest) -> Option<(AgentId, String)> {
+        let on = || self.thread(&req.thread_id).map(|t| t.agent.clone());
+        let agent = req.agent.as_deref().map(AgentId::from_key).or_else(on)?;
+        self.phone_picked(&agent, req.model.as_deref())
+    }
+
+    /// `model`, when it's the user's pick for `agent` rather than what the phone fills in: it sends
+    /// the default as a pick too, and an older one the first listed when there's no default.
+    fn phone_picked(&self, agent: &AgentId, model: Option<&str>) -> Option<(AgentId, String)> {
+        let model = model.filter(|_| *agent == AgentId::OpenCode)?;
+        let filled_in = match self.default_model_for(agent) {
+            Some(m) => m.id == model,
+            None => (self.models_for(agent).first()).is_none_or(|m| m.id == model),
+        };
+        (!filled_in).then(|| (agent.clone(), model.to_string()))
+    }
+
     /// A thread's agent, model, effort, access or plan mode, changed as its composer would.
-    fn remote_set_prefs(
+    pub(crate) fn remote_set_prefs(
         &mut self,
         req: tr::PrefsRequest,
         cx: &mut Context<Self>,
@@ -1676,8 +1806,9 @@ impl Workspace {
             }
             if agent != prefs.agent {
                 // Another agent starts on its default model, as its model menu shows first.
-                prefs.model =
-                    crate::composer::default_model(&self.models_for(&agent)).map(|m| m.id.clone());
+                // OpenCode may have none it's safe to start on: the user picks one then, and a
+                // message sent before that isn't answered on another.
+                prefs.model = self.default_model_for(&agent).map(|m| m.id);
                 prefs.agent = agent;
             }
         }
@@ -1716,11 +1847,12 @@ impl Workspace {
         }
         // Held, as the Mac's composer holds a pick of another agent: it moves with the next
         // message (with nothing said yet, it moves now). Unheld, as phones always moved it: now.
+        // Either way it's the user's pick, for one of this computer's threads.
         if req.hold {
-            self.choose_prefs_in(&scope, prefs, cx);
+            self.pick_prefs_in(&scope, prefs, cx);
             self.threads_gen += 1;
         } else {
-            self.set_prefs_in(&scope, prefs, cx);
+            self.pick_prefs_now_in(&scope, prefs, cx);
         }
         Ok(())
     }
@@ -1801,13 +1933,15 @@ impl Workspace {
         // Started the way the Mac's composer starts one, without taking over the Mac's screen.
         // `draft_became` too: the Mac's own draft didn't become this thread, and the terminal dock
         // would give the draft's shells to it.
-        let (route, prefs, tabs, became, split) = (
+        let (route, prefs, picks, tabs, became, split) = (
             self.route.clone(),
             self.draft_prefs.clone(),
+            self.draft_picks.clone(),
             self.tabs.clone(),
             self.draft_became.clone(),
             self.split.clone(),
         );
+        let picked = self.phone_picked(&agent, req.model.as_deref());
         self.route = Route::Draft { project };
         self.draft_prefs.agent = agent;
         // On the agent's normal login: the phone picks no account, and the Mac's draft may be on
@@ -1829,12 +1963,18 @@ impl Workspace {
         };
         self.route = route;
         self.draft_prefs = prefs;
+        self.draft_picks = picks;
         self.tabs = tabs;
         self.draft_became = became;
         // Nor does it take a pane of a split on the Mac.
         if split.is_some() {
             self.split = split;
             self.save_split(cx);
+        }
+        if started.is_some()
+            && let Some((agent, model)) = picked
+        {
+            self.chose_model(&agent, &model, cx);
         }
         cx.notify();
         started.ok_or_else(|| tr::HostError::other("The thread didn't start"))
@@ -2683,6 +2823,7 @@ impl Workspace {
             unlisted,
             release: Some(phone_update::release(&self.updater)),
             look: Some(self.remote_look(cx)),
+            power: self.power.and_then(crate::power::Power::told),
         }
     }
 
@@ -2711,8 +2852,8 @@ impl Workspace {
             .into_iter()
             .map(|agent| {
                 let infos = self.models_for(&agent);
-                // The one the model menu starts on (the newest Opus for Claude Code, else the first).
-                let default_model = crate::composer::default_model(&infos).map(|m| m.id.clone());
+                // The one the model menu starts on (the newest Opus for Claude Code, say).
+                let default_model = self.default_model_for(&agent).map(|m| m.id);
                 let models = infos
                     .into_iter()
                     .map(|m| tr::ModelOption {
@@ -2759,6 +2900,9 @@ impl Workspace {
         let edited = live.items.take_edited_from();
         let (len, revision, streaming) = (live.items.len(), live.revision, live.streaming);
         let moved = revision != w.revision;
+        // Nothing is being written here: rows for other threads are looked at again when that
+        // began, or something else moved.
+        let links = streaming.is_none() && (moved || w.streaming.is_some());
         // Requests come and go with a revision bump, mostly: looked at whenever they differ too.
         let asks = moved
             || live.permissions.len() != w.requests.len()
@@ -2838,12 +2982,16 @@ impl Workspace {
             ));
         }
         // Sub-agents' rows above what was just looked at: where each stands now (its status
-        // line, its steps, its state) when that changed with no change to the item itself.
-        if subs {
+        // line, its steps, its state) when that changed with no change to the item itself. So too
+        // the threads this one started or came from, once a turn or an edit here is done.
+        if subs || links {
             for ix in w.from..floor.max(w.from).min(len) {
-                if !matches!(&live.items[ix], Item::Tool { id, title, .. }
-                    if title == "Subagent" || trek_core::orchestrate::task_of_row(id).is_some())
-                {
+                let look = matches!(&live.items[ix], Item::Tool { id, title, .. }
+                    if links && trek_core::lineage::of_row(id).is_some()
+                        || subs
+                            && (title == "Subagent"
+                                || trek_core::orchestrate::task_of_row(id).is_some()));
+                if !look {
                     continue;
                 }
                 let body = item_body(self, id, live, cwd.as_deref(), probe.as_ref(), ix);
@@ -3152,6 +3300,8 @@ impl Workspace {
         if let Some(remote) = self.remote.as_mut() {
             remote.watched.insert(id.to_string(), w);
         }
+        // Someone looks at its cards there now.
+        self.pr_came_back(id, cx);
         out
     }
 
@@ -3304,7 +3454,8 @@ impl Workspace {
         let choices = self.remote_choices();
         let release = Some(phone_update::release(&self.updater));
         let look = Some(self.remote_look(cx));
-        let choices_key = hash(&(&choices.0, &choices.1, choices.2, &release, &look));
+        let power = self.power.and_then(crate::power::Power::told);
+        let choices_key = hash(&(&choices.0, &choices.1, choices.2, &release, &look, &power));
         let snapshot = (remote.snapshot_key != Some(choices_key)).then(|| {
             let threads: Vec<tr::ThreadSummary> = self
                 .remote_threads()
@@ -3321,6 +3472,7 @@ impl Workspace {
                 unlisted,
                 release,
                 look,
+                power,
             }
         });
         let Some(remote) = self.remote.as_mut() else {
@@ -4244,13 +4396,22 @@ fn follow_addresses(
     cx: &mut Context<Workspace>,
 ) -> Task<()> {
     cx.spawn(async move |_, cx: &mut AsyncApp| {
+        let mut routeless = Routeless::default();
         loop {
             cx.background_executor().timer(ADDRESSES_EVERY).await;
             let now = cx
                 .background_executor()
-                .spawn(async { AddressInputs::read() })
+                .spawn(async { AddressInputs::look() })
                 .await;
+            // Can't be told now: neither a change nor the same.
+            let Some(now) = now else {
+                continue;
+            };
             if now == seen {
+                routeless = Routeless::default();
+                continue;
+            }
+            if routeless.waits(&seen, &now) {
                 continue;
             }
             seen = now;
@@ -4350,6 +4511,32 @@ pub mod tests {
         );
         assert!(!is_trek_command("fix the /permissions page"));
         assert!(!is_trek_command("plain words"));
+    }
+
+    #[test]
+    fn a_network_still_coming_up_is_no_new_address() {
+        use super::{AddressInputs, ROUTELESS_LOOKS, Routeless};
+        let on = |interfaces: &[(&str, &str)], route: Option<&str>| AddressInputs {
+            interfaces: interfaces
+                .iter()
+                .map(|(name, ip)| (name.to_string(), ip.parse().unwrap()))
+                .collect(),
+            default_route: route.map(|ip| ip.parse().unwrap()),
+        };
+        // A VM's own adapter, under a name that doesn't say so.
+        let vm = ("Ethernet 3", "192.168.56.1");
+        let wifi = on(&[vm, ("Wi-Fi", "192.168.1.20")], Some("192.168.1.20"));
+        let woken = on(&[vm], None);
+        let elsewhere = on(&[vm, ("Wi-Fi", "10.0.0.7")], Some("10.0.0.7"));
+        let mut r = Routeless::default();
+        assert!(r.waits(&wifi, &woken));
+        assert!(!r.waits(&wifi, &elsewhere), "another network, at once");
+        for _ in 1..ROUTELESS_LOOKS {
+            assert!(r.waits(&wifi, &woken), "counted from the start again");
+        }
+        assert!(!r.waits(&wifi, &woken), "a network with no way out of it");
+        // Without a route before either, any change is one.
+        assert!(!r.waits(&woken, &on(&[vm, ("Wi-Fi", "10.0.0.7")], None)));
     }
 
     #[test]

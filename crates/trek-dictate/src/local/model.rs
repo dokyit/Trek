@@ -1,11 +1,11 @@
 //! The speech model Trek's on-device engine runs (`local`): which one, where it's kept
 //! (`dictation/` in Trek's local data folder), and getting it there the first time dictation is
-//! used. It downloads over WinHTTP, so the system's proxy settings and certificates apply; an
-//! interrupted download carries on where it stopped (`resume`), and a finished one is checked
-//! against its SHA-256 before it's put in place. Nothing downloads until the mic is clicked.
+//! used. An interrupted download carries on where it stopped (`resume`), and a finished one is
+//! checked against its SHA-256 before it's put in place. Nothing downloads until the mic is
+//! clicked.
 //!
 //! What's decided from what the server says is plain code every platform's tests run; the
-//! download itself is Windows'.
+//! request itself is each platform's (`host::http`: WinHTTP on Windows, reqwest on Linux).
 
 /// A speech model: what it's called, where it comes from, and what it must be.
 #[derive(Clone, Copy, Debug)]
@@ -95,9 +95,8 @@ pub enum Fetch {
 impl Fetch {
     /// What a failed write means: a full disk, or something else.
     pub fn writing(e: &std::io::Error) -> Fetch {
-        // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL.
-        if e.kind() == std::io::ErrorKind::StorageFull || matches!(e.raw_os_error(), Some(112 | 39))
-        {
+        use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+        if matches!(e.kind(), StorageFull | QuotaExceeded) {
             Fetch::NoRoom
         } else {
             Fetch::Disk(e.to_string())
@@ -116,18 +115,16 @@ impl Fetch {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub use self::download::{fetch, present, remove};
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod download {
-    use super::{Fetch, Resume, Spec, range_start, resume};
-    use ::windows::Win32::Networking::WinHttp::*;
-    use ::windows::core::{HSTRING, PCWSTR, w};
+    use super::{Fetch, Spec};
     use sha2::{Digest, Sha256};
-    use std::io::{Read, Seek, Write};
+    use std::io::{Read, Seek};
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
 
     /// The model, if it's in `dir` already (whole: the size it should be).
     pub fn present(spec: &Spec, dir: &Path) -> Option<PathBuf> {
@@ -186,7 +183,7 @@ mod download {
             .map_err(|e| Fetch::writing(&e))?;
         progress(have);
         if have < spec.bytes {
-            get(spec, &mut file, have, cancelled, progress)?;
+            crate::host::http::get(spec, &mut file, have, cancelled, progress)?;
         }
         drop(file);
         // All of it is there: it must be the model, byte for byte.
@@ -214,144 +211,6 @@ mod download {
         }
         let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
         Ok(got == want)
-    }
-
-    /// A WinHTTP handle, closed when it goes.
-    struct Handle(*mut core::ffi::c_void);
-
-    impl Drop for Handle {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                // SAFETY: a handle WinHTTP gave out, closed once.
-                let _ = unsafe { WinHttpCloseHandle(self.0) };
-            }
-        }
-    }
-
-    fn last_error() -> u32 {
-        ::windows::core::Error::from_thread().code().0 as u32 & 0xFFFF
-    }
-
-    /// Request the rest of the file and append it to `file`, which has `have` bytes of it.
-    fn get(
-        spec: &Spec,
-        file: &mut std::fs::File,
-        mut have: u64,
-        cancelled: &AtomicBool,
-        progress: &dyn Fn(u64),
-    ) -> Result<(), Fetch> {
-        let url = spec.url.strip_prefix("https://").ok_or(Fetch::Status(0))?;
-        let (host, path) = url.split_at(url.find('/').ok_or(Fetch::Status(0))?);
-        let agent = HSTRING::from(format!("Trek/{}", env!("CARGO_PKG_VERSION")));
-        // SAFETY: every call below gets handles WinHTTP gave out and are still open (each
-        // `Handle` outlives its children), and buffers that outlive the call.
-        unsafe {
-            let session = Handle(WinHttpOpen(
-                &agent,
-                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                PCWSTR::null(),
-                PCWSTR::null(),
-                0,
-            ));
-            if session.0.is_null() {
-                return Err(Fetch::network(last_error(), false));
-            }
-            // Resolve, connect, send, receive: a stalled connection gives up after 30 s.
-            let _ = WinHttpSetTimeouts(session.0, 15_000, 15_000, 30_000, 30_000);
-            let connection = Handle(WinHttpConnect(
-                session.0,
-                &HSTRING::from(host),
-                INTERNET_DEFAULT_HTTPS_PORT,
-                0,
-            ));
-            if connection.0.is_null() {
-                return Err(Fetch::network(last_error(), false));
-            }
-            let request = Handle(WinHttpOpenRequest(
-                connection.0,
-                w!("GET"),
-                &HSTRING::from(path),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                std::ptr::null(),
-                WINHTTP_FLAG_SECURE,
-            ));
-            if request.0.is_null() {
-                return Err(Fetch::network(last_error(), false));
-            }
-            if have > 0 {
-                let range: Vec<u16> = format!("Range: bytes={have}-").encode_utf16().collect();
-                let _ = WinHttpAddRequestHeaders(request.0, &range, WINHTTP_ADDREQ_FLAG_ADD);
-            }
-            WinHttpSendRequest(request.0, None, None, 0, 0, 0)
-                .and_then(|()| WinHttpReceiveResponse(request.0, std::ptr::null_mut()))
-                .map_err(|e| Fetch::network(e.code().0 as u32 & 0xFFFF, false))?;
-
-            let mut status = 0u32;
-            let mut len = std::mem::size_of::<u32>() as u32;
-            WinHttpQueryHeaders(
-                request.0,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                PCWSTR::null(),
-                Some(&mut status as *mut u32 as *mut _),
-                &mut len,
-                std::ptr::null_mut(),
-            )
-            .map_err(|_| Fetch::Interrupted)?;
-            let mut range = [0u16; 128];
-            let mut len = std::mem::size_of_val(&range) as u32;
-            let range = WinHttpQueryHeaders(
-                request.0,
-                WINHTTP_QUERY_CONTENT_RANGE,
-                PCWSTR::null(),
-                Some(range.as_mut_ptr() as *mut _),
-                &mut len,
-                std::ptr::null_mut(),
-            )
-            .ok()
-            .and_then(|()| range_start(&String::from_utf16_lossy(&range[..len as usize / 2])));
-            match resume(have, status, range) {
-                Resume::Append => {}
-                Resume::Restart => {
-                    file.set_len(0).map_err(|e| Fetch::writing(&e))?;
-                    file.seek(std::io::SeekFrom::Start(0))
-                        .map_err(|e| Fetch::writing(&e))?;
-                    have = 0;
-                    progress(0);
-                }
-                Resume::Complete => return Ok(()),
-                Resume::Failed(status) => return Err(Fetch::Status(status)),
-            }
-
-            let mut buf = vec![0u8; 256 << 10];
-            loop {
-                if cancelled.load(Ordering::Relaxed) {
-                    return Err(Fetch::Cancelled);
-                }
-                let mut read = 0u32;
-                WinHttpReadData(
-                    request.0,
-                    buf.as_mut_ptr() as *mut _,
-                    buf.len() as u32,
-                    &mut read,
-                )
-                .map_err(|e| Fetch::network(e.code().0 as u32 & 0xFFFF, true))?;
-                if read == 0 {
-                    break;
-                }
-                file.write_all(&buf[..read as usize])
-                    .map_err(|e| Fetch::writing(&e))?;
-                have += read as u64;
-                progress(have);
-            }
-        }
-        file.flush().map_err(|e| Fetch::writing(&e))?;
-        if have == spec.bytes {
-            Ok(())
-        } else {
-            // The response ended short (or long) of the file.
-            Err(Fetch::Interrupted)
-        }
     }
 }
 
@@ -437,8 +296,12 @@ mod tests {
             assert_eq!(Fetch::network(code, true), Fetch::Interrupted, "{code}");
         }
         assert_eq!(Fetch::network(12175, false), Fetch::Interrupted, "TLS");
-        let full = std::io::Error::from_raw_os_error(112);
-        assert_eq!(Fetch::writing(&full), Fetch::NoRoom);
+        // ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL, or ENOSPC.
+        let full: &[i32] = if cfg!(windows) { &[112, 39] } else { &[28] };
+        for code in full {
+            let full = std::io::Error::from_raw_os_error(*code);
+            assert_eq!(Fetch::writing(&full), Fetch::NoRoom, "{code}");
+        }
         let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied");
         assert_eq!(Fetch::writing(&denied), Fetch::Disk("denied".into()));
     }
@@ -466,7 +329,7 @@ mod tests {
     /// way (as ✕ stops it), then carried on from there rather than started again, and checked
     /// against its SHA-256 before it's in place. 141 MB over the network, so it runs only when
     /// asked: `cargo test -p trek-dictate -- --ignored a_download`.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     #[ignore = "downloads the 141 MB speech model"]
     fn a_download_stops_carries_on_and_is_checked() {
@@ -510,7 +373,7 @@ mod tests {
 
     /// The real download path, over a folder of the test's own: a model already in place (the
     /// right size) is used as it is, and removing it takes any half-finished download too.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn a_model_in_place_is_used_and_removed() {
         let dir = std::env::temp_dir().join(format!("trek-dictate-model-{}", std::process::id()));

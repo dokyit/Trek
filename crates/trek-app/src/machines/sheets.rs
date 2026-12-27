@@ -13,14 +13,14 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 
 /// A field as the verify driver reaches it: a wrapper with an id, the input inside.
 fn field(
@@ -165,7 +165,7 @@ impl Render for PairSheet {
         };
         let fields = if self.typed {
             v_flex()
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(field("pair-host-input", "Address", &self.host, cx))
                 .child(field("pair-code-input", "Code", &self.code, cx))
                 .child(field(
@@ -176,7 +176,7 @@ impl Render for PairSheet {
                 ))
         } else {
             v_flex()
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(field("pair-link-input", "Pairing link", &self.link, cx))
         };
         v_flex()
@@ -184,7 +184,7 @@ impl Render for PairSheet {
             .test_support()
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(div().text_size(px(text::HEADING)).font_semibold().child("Add a machine"))
             .child(note(
                 format!(
@@ -205,8 +205,8 @@ impl Render for PairSheet {
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .pt(px(12.))
-                    .child(Button::new("pair-cancel").outline().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("pair-submit").primary().label("Pair").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.pair(cx)))),
+                    .child(Button::new("pair-cancel").small().ghost().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("pair-submit").small().primary().label("Pair").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.pair(cx)))),
             )
     }
 }
@@ -447,7 +447,7 @@ impl CloneSheet {
                     .test_support()
                     .max_h(px(150.))
                     .overflow_y_scroll()
-                    .rounded(px(radius::BUTTON))
+                    .rounded(px(fluent::control(radius::BUTTON)))
                     .border_1()
                     .border_color(theme.foreground.opacity(0.08))
                     .children(files.iter().enumerate().map(|(ix, f)| {
@@ -455,23 +455,14 @@ impl CloneSheet {
                         h_flex()
                             .id(("clone-file", ix))
                             .test_support()
-                            .px(px(10.))
-                            .h(px(26.))
+                            .px(px(8.))
+                            .h(px(28.))
                             .gap(px(8.))
                             .cursor_pointer()
                             .text_size(px(text::BODY))
                             .hover(|s| s.bg(theme.list_hover))
                             .child(
-                                div()
-                                    .flex_none()
-                                    .size(px(14.))
-                                    .rounded(px(radius::TAG))
-                                    .border_1()
-                                    .border_color(theme.foreground.opacity(0.3))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .when(ticked, |el| el.bg(theme.foreground).child(Icon::new(IconName::Check).xsmall().text_color(theme.background))),
+                                crate::ui::check_mark(ticked, None, cx),
                             )
                             .child(div().flex_1().min_w_0().truncate().font_family(theme.mono_font_family.clone()).child(f.path.clone()))
                             .child(div().flex_none().text_color(theme.muted_foreground).child(clone::size_label(f.size)))
@@ -534,10 +525,10 @@ impl Render for CloneSheet {
                 .test_support()
                 .w_full()
                 .p(px(PAD))
-                .gap(px(14.))
+                .gap(px(12.))
                 .child(div().text_size(px(text::HEADING)).font_semibold().child("Add to another machine"))
                 .child(note("No machine is paired with Trek here yet. Pair one in Settings › Phone & Machines, then come back.", cx))
-                .child(h_flex().justify_end().child(Button::new("clone-pair-first").primary().label("Open Phone & Machines").on_click(move |_, window, cx| {
+                .child(h_flex().justify_end().child(Button::new("clone-pair-first").small().primary().label("Open Phone & Machines").on_click(move |_, window, cx| {
                     window.close_dialog(cx);
                     ws.update(cx, |ws, cx| ws.navigate(Route::Settings(SettingsPage::Mobile), cx));
                 })))
@@ -635,7 +626,7 @@ impl Render for CloneSheet {
         };
         let row = |name: &str, el: AnyElement| {
             h_flex()
-                .gap(px(10.))
+                .gap(px(8.))
                 .items_center()
                 .child(label(name))
                 .child(div().flex_1().min_w_0().child(el))
@@ -666,9 +657,10 @@ impl Render for CloneSheet {
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .pt(px(12.))
-                    .child(Button::new("clone-cancel").outline().label(if running { "Close" } else { "Cancel" }).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("clone-cancel").small().ghost().label(if running { "Close" } else { "Cancel" }).on_click(|_, window, cx| window.close_dialog(cx)))
                     .child(
                         Button::new("clone-submit")
+                            .small()
                             .primary()
                             .label(format!("Clone to {}", target_name.unwrap_or_else(|| "it".into())))
                             .disabled(!can_clone)
@@ -679,7 +671,7 @@ impl Render for CloneSheet {
     }
 }
 
-fn capitalized(s: &str) -> String {
+pub(crate) fn capitalized(s: &str) -> String {
     let mut out = s.to_string();
     if let Some(first) = out.get_mut(..1) {
         first.make_ascii_uppercase();

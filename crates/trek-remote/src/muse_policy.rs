@@ -288,6 +288,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
                 images,
                 consult,
                 files,
+                shows_steers: _,
             } = req;
             let brings = when(!images.is_empty() || !files.is_empty(), Never);
             // Each of them is a run of its own to pay for.
@@ -639,6 +640,18 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             } = req;
             thread(Never, thread_id)
         }
+        // Which computer works on a thread is the person's to say, and only their other computers
+        // ask for its files.
+        HostRequest::CarryAsk { req: _, reply: _ }
+        | HostRequest::CarryTake { req: _, reply: _ }
+        | HostRequest::CarryState { req: _, reply: _ }
+        | HostRequest::CarryBack { req: _, reply: _ }
+        | HostRequest::CarryPiece { req: _, reply: _ }
+        | HostRequest::CarryDone { req: _, reply: _ }
+        | HostRequest::CarryStay { req: _, reply: _ }
+        | HostRequest::CarryApart { req: _, reply: _ } => trek(Never),
+        // So is where a bot runs.
+        HostRequest::Schedule { req: _, reply: _ } => trek(Never),
         // Whose account the computer's agents run on is the person's to say.
         HostRequest::AgentSignIn { agent: _, reply: _ } => trek(Never),
     }

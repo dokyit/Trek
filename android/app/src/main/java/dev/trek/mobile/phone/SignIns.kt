@@ -143,6 +143,9 @@ class SignIns(
     fun write(r: SignInRecord, name: String): Boolean = box.writeAs(place(name), r)
     fun forget(name: String): Boolean = box.remove(place(name))
 
+    /** Takes the account's key and record away in one write: if that fails both stay, to try again and end it with. */
+    fun remove(name: String): Boolean = keys.remove(name, with = place(name))
+
     /**
      * A record and its key are looked at and changed in one go: a renewal that ends as the user
      * signs in again or out can't write over it.
@@ -179,8 +182,9 @@ class SignIns(
         return try {
             keep(r, attempt.service.id, again)
         } catch (e: PhoneProviderError) {
-            attempt.service.revoke(r, http)
-            throw e
+            // A key of the user's own (OpenRouter's) isn't a sign-in: its refusal says where it stays.
+            if (attempt.service.revoke(r, http) || service(attempt.service.id) == null) throw e
+            throw PhoneProviderError("${e.message} To end the sign-in at ${attempt.service.name} too, remove Trek in your account there.")
         }
     }
 

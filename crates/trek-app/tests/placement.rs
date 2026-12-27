@@ -311,8 +311,8 @@ fn a_window_moved_to_another_scale_lays_out_on_whole_device_pixels() {
                 );
             }
             assert!(
-                (pill.size.height.as_f32() - 26.).abs() <= 1. / scale + 0.01,
-                "at {scale}: still about 26pt tall ({:?})",
+                (pill.size.height.as_f32() - 24.).abs() <= 1. / scale + 0.01,
+                "at {scale}: still about 24pt tall ({:?})",
                 pill.size.height
             );
         }

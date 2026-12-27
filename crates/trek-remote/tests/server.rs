@@ -1028,7 +1028,7 @@ async fn pairing_then_hello() {
     // Lowercase, without the dash.
     let typed = offer.code.replace('-', "").to_lowercase();
     let mut c = connect(&handle).await;
-    send(&mut c, json!({"type": "pair", "id": "1", "protocol": 1, "code": typed, "device_id": "dev-1", "device_name": "Tobias's iPhone"})).await;
+    send(&mut c, json!({"type": "pair", "id": "1", "protocol": 1, "code": typed, "device_id": "dev-1", "device_name": "Jordan's iPhone"})).await;
     let paired = recv(&mut c).await;
     assert_eq!(paired["type"], "paired");
     assert_eq!(paired["re"], "1");
@@ -1048,7 +1048,7 @@ async fn pairing_then_hello() {
         notices.recv().await.unwrap(),
         ServerNotice::Paired {
             device_id: "dev-1".into(),
-            name: "Tobias's iPhone".into()
+            name: "Jordan's iPhone".into()
         }
     );
     assert_eq!(
@@ -1060,7 +1060,7 @@ async fn pairing_then_hello() {
     assert_eq!(handle.connected_devices(), ["dev-1"]);
     let devices = handle.devices();
     assert_eq!(devices.len(), 1);
-    assert_eq!(devices[0].name, "Tobias's iPhone");
+    assert_eq!(devices[0].name, "Jordan's iPhone");
 
     // The paired connection is live.
     send(&mut c, json!({"type": "ping", "id": "p"})).await;
@@ -2328,6 +2328,7 @@ async fn channel_host_round_trip() {
         images: vec![],
         consult: None,
         files: vec![],
+        shows_steers: false,
     })
     .await
     .unwrap();

@@ -135,7 +135,8 @@ its files, one ticked viewed; `t-limit`: Continue on Work; `t-worktree`: the Com
 `-TrekSheet switch-preview` what goes with it; `-TrekOpen t-flaky -TrekSheet always-allow`: an
 approval's Always allow; `-TrekTab settings -TrekSheet rules`: the permission rules), `-TrekDemoRelease newer` (the update card),
 `-TrekDemoPC YES -TrekDemoOffline demo-pc` (debug builds: that machine can't be reached, its banner over the threads;
-with `-TrekDemoSilent YES` it hasn't answered since the app started),
+with `-TrekDemoSilent YES` it hasn't answered since the app started, with `-TrekDemoAsleep YES` it went to
+sleep on battery and Windows pauses Trek there),
 `-TrekDemoConnection identity|refused|connecting|local-network|offline` (debug builds: the demo Mac's own banner),
 `-TrekCanvas 1376x1032` (debug builds: an iPad laid out on its side, scaled to fit; the simulator can't be turned from a script), `-TrekNarrow YES` (debug builds: the window in compact width, as a narrow Split View), `-TrekSidebar hidden` (debug builds: an iPad's sidebar starts hidden),
 `-TrekDemoNoAnswer <thread id>` (debug builds, with `-TrekOpen` of the same thread: the demo Mac doesn't send that

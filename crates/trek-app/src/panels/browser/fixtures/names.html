@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Names check</title>
+<style> body { font: 14px -apple-system, system-ui, sans-serif; margin: 32px; } iframe { position: fixed; left: 0; top: 100px; width: 300px; height: 200px; } </style>
+<h1 id="here">The page on show</h1>
+<div id="frames"></div>
+<script>
+  // What names_check.py asks for in the address (`?do=…`) runs by itself as the page loads: a
+  // check's own `eval` counts as the user's click to WebKit, which some of these must be without.
+  const ask = new URLSearchParams(location.search);
+  const other = location.origin.replace('127.0.0.1', 'localhost');
+  const silent = other + '/silent';
+  window.__check = { tried: {} };
+  addEventListener('message', (e) => { window.__check.tried[e.data.tried] = e.data.opened; });
+  let popup = null;
+  const open = (url, sized) => {
+    popup = sized ? window.open(url, 'p', 'width=500,height=600') : window.open(url);
+    window.__check.popup = !!popup;
+    return popup;
+  };
+  // Into the pop-up's blank page, leaving its load alone (`document.write` would stop that).
+  const write = (script) => {
+    const d = popup.document;
+    d.title = 'Written';
+    d.body.innerHTML = '<h1 id=w>Written by its opener</h1><a id=a target=_blank href="trek-test-app://popup">a</a>';
+    if (script) d.body.append(Object.assign(d.createElement('script'), { textContent: `setTimeout(() => { ${script} }, 800)` }));
+  };
+  const where = (w) => w.navigator.geolocation.getCurrentPosition(
+    () => { window.__check.location = 'granted'; }, (e) => { window.__check.location = 'error ' + e.code; });
+  const camera = (w) => w.navigator.mediaDevices.getUserMedia({ video: true }).then(
+    () => { window.__check.camera = 'granted'; }, (e) => { window.__check.camera = e.name; });
+  const acts = {
+    // A pop-up whose own page doesn't come, so it stays on this one's.
+    'popup': () => { open(silent, true); write(); },
+    'popup-tab': () => { open(silent, false); write(); },
+    'popup-app': () => { open(silent, true); write('location.href = "trek-test-app://popup"'); },
+    'popup-app-blank': () => { open(silent, true); write('document.getElementById("a").click()'); },
+    'popup-location': () => { open(silent, true); write(); setTimeout(() => where(popup), 800); },
+    // An address the page gives itself while a picture still loads, and a page it goes to.
+    'replace': () => { document.body.append(Object.assign(new Image(), { src: '/slow' })); setTimeout(() => history.replaceState(0, '', '/names.html?replaced'), 1000); },
+    'onward': () => { setTimeout(() => { location.href = '/no-frames'; }, 1000); },
+    // Two questions at once.
+    'two': () => { where(window); setTimeout(() => camera(window), 300); },
+    'popup-camera': () => { open(silent, true); write(); setTimeout(() => camera(popup), 800); },
+    // One with no page of its own to come, which this page writes and leaves open.
+    'popup-blank': () => { open('', true); write(); },
+    // An address of no site's.
+    'popup-odd': () => { open('about:blank?://' + other.slice(7) + '/', true); write(); },
+    'popup-there': () => { open(other + '/no-frames', true); },
+    // A frame of another site's, which goes to an app's address by itself (`names_frame.html`).
+    'frame': () => {
+      for (const go of ask.get('go').split(',')) {
+        const f = document.createElement('iframe');
+        f.src = other + '/names_frame.html?go=' + go;
+        document.getElementById('frames').append(f);
+      }
+    },
+    // A link to a new tab that ends at an app's address.
+    'redirect': () => { document.body.append(Object.assign(document.createElement('a'), { id: 'r', target: '_blank', href: '/to-app' })); document.getElementById('r').click(); },
+    // A question, and the page's process ends; loaded again, the page never comes.
+    'crash': () => where(window),
+    // A question, and the page goes on without waiting for the answer.
+    'leave': () => {
+      ({ app: () => { location.href = 'trek-test-app://leaving'; }, location: () => where(window), camera: () => camera(window) })[ask.get('ask')]();
+      setTimeout(() => { location.href = ask.get('to') === 'other' ? other + '/names.html' : '/names.html?again'; }, 3000);
+    },
+  };
+  // Busy as it loads, so it says it has loaded after the user has gone on to another address.
+  if (ask.get('do') === 'busy') for (const end = Date.now() + 5000; Date.now() < end;);
+  const act = acts[ask.get('do')];
+  if (ask.get('do') === 'replace') act();
+  else if (act) addEventListener('load', () => setTimeout(act, 300));
+</script>

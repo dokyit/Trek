@@ -14,6 +14,7 @@ use super::lists::{self, List};
 use adblock::Engine;
 use adblock::content_blocking::{CbRule, CbType};
 use adblock::lists::{FilterFormat, FilterSet, ParseOptions, RuleTypes};
+use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -296,6 +297,41 @@ pub fn generic(
 ) -> Vec<String> {
     let exceptions: std::collections::HashSet<String> = exceptions.iter().cloned().collect();
     engine.hidden_class_id_selectors(classes, ids, &exceptions)
+}
+
+/// What `cosmetic.js` is given for `page` before the page's document exists.
+pub fn page_data(page: &Page) -> Value {
+    json!({
+        "hide": page.hide,
+        "procedural": page.procedural,
+        "exceptions": page.exceptions,
+        "generichide": page.generichide,
+    })
+}
+
+/// The answer to a question `cosmetic.js` asks Trek: the generic selectors for its page's classes
+/// and ids.
+pub fn answer(engine: &Engine, asked: &Value) -> Value {
+    let strings = |k: &str| -> Vec<String> {
+        asked[k]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| s.as_str().map(str::to_string))
+                    .take(5000)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    match asked["kind"].as_str() {
+        Some("generic") => json!(generic(
+            engine,
+            &strings("classes"),
+            &strings("ids"),
+            &strings("exceptions"),
+        )),
+        _ => Value::Null,
+    }
 }
 
 /// The scriptlets' code as it runs in the page: in a function of its own, with the global

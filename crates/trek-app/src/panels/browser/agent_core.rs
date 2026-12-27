@@ -5,6 +5,7 @@
 
 use serde_json::{Value, json};
 use trek_core::HandHolding;
+use trek_i18n::{Said, said};
 
 /// Trek's commands in a page (`agent.js`): one expression, a function of whether the script
 /// world it runs in is Trek's own, that returns the commands.
@@ -726,8 +727,8 @@ pub enum Sensitive {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
     pub kind: Sensitive,
-    pub title: String,
-    pub detail: String,
+    pub title: Said,
+    pub detail: Said,
     /// The site it's on (the page's origin, lower case): "Allow for this session" covers this
     /// kind of action on this site alone.
     pub site: String,
@@ -801,11 +802,14 @@ pub fn in_frame(mut ask: Ask, probe: Option<&Value>) -> Ask {
         return ask;
     };
     let frame = probe.and_then(|p| p["page"].as_str()).unwrap_or_default();
-    ask.detail = format!(
-        "{}\n\nIt's in a frame from {} inside the page at {}.",
-        ask.detail,
-        super::host_of(frame).unwrap_or_else(|| "another site".into()),
-        super::host_of(inside).unwrap_or_else(|| inside.to_string()),
+    let from = super::host_of(frame).map_or_else(|| said!("browser-allow-other-site"), Said::from);
+    ask.detail = ask.detail.and(
+        "\n\n",
+        said!(
+            "browser-allow-framed",
+            frame = from,
+            page = super::host_of(inside).unwrap_or_else(|| inside.to_string())
+        ),
     );
     ask.site = format!("{} in {}", ask.site, site_of(inside));
     ask
@@ -822,26 +826,45 @@ pub fn around(probe: Option<&Value>) -> Option<Value> {
     Some(around)
 }
 
+/// The host `page` is on, as a card names it.
+pub fn site_named(page: &str) -> Said {
+    super::host_of(page).map_or_else(|| said!("browser-allow-page"), Said::from)
+}
+
 /// The card for an action in a tab whose safety probe ran in the page's own world: every action
 /// asks, and the card says the page can't be checked.
 pub fn page_world_ask(tool: &str, probe: Option<&Value>) -> Ask {
     let page = probe.and_then(|p| p["page"].as_str()).unwrap_or_default();
-    let host = super::host_of(page).unwrap_or_else(|| "the page".into());
+    let host = site_named(page);
     let what = probe
         .and_then(|p| p["describe"].as_str())
-        .unwrap_or("the element")
-        .to_string();
-    let verb = match tool {
-        "browser_type" => "type into",
-        "browser_press" => "press a key at",
-        _ => "click",
+        .map_or_else(|| said!("browser-allow-the-element"), Said::from);
+    let (title, detail) = match tool {
+        "browser_type" => (
+            said!("browser-allow-unchecked-type", element = &what, site = host),
+            said!("browser-allow-unchecked-type-note", element = &what),
+        ),
+        "browser_press" => (
+            said!(
+                "browser-allow-unchecked-press",
+                element = &what,
+                site = host
+            ),
+            said!("browser-allow-unchecked-press-note", element = &what),
+        ),
+        _ => (
+            said!(
+                "browser-allow-unchecked-click",
+                element = &what,
+                site = host
+            ),
+            said!("browser-allow-unchecked-click-note", element = &what),
+        ),
     };
     Ask {
         kind: Sensitive::PageWorld,
-        title: format!("{verb} {what} on {host}"),
-        detail: format!(
-            "Trek couldn't check this page in its own script world (the isolated world failed to start), so it can't be trusted to say what {what} does. The agent wants to {verb} it anyway."
-        ),
+        title,
+        detail,
         site: site_of(page),
         hidden: 0,
     }
@@ -850,7 +873,7 @@ pub fn page_world_ask(tool: &str, probe: Option<&Value>) -> Ask {
 /// The card for a passkey a page asked Trek's authenticator for while an agent drives the
 /// Browser: `title` after "<Agent> wants to:", on `site` (the relying party).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn passkey_ask(title: String, detail: String, site: String) -> Ask {
+pub fn passkey_ask(title: Said, detail: Said, site: String) -> Ask {
     Ask {
         kind: Sensitive::Passkey,
         title,
@@ -871,10 +894,11 @@ pub fn outgoing_ask(tool: &str, args: &Value, probe: Option<&Value>) -> Option<A
             if trek_core::desk::page::is_job(&target) {
                 return None;
             }
-            let host = super::host_of(&target).unwrap_or_else(|| "this computer".into());
+            let host = super::host_of(&target)
+                .map_or_else(|| said!("browser-allow-this-computer"), Said::from);
             (
-                format!("Open a page at {host}"),
-                format!("The address is sent to {host}, so check that nothing of yours is in it."),
+                said!("browser-allow-outgoing-open", site = &host),
+                said!("browser-allow-outgoing-open-note", site = &host),
                 site_of(&target),
                 target,
             )
@@ -894,10 +918,10 @@ pub fn outgoing_ask(tool: &str, args: &Value, probe: Option<&Value>) -> Option<A
                 return None;
             }
             let page = probe.and_then(|p| p["page"].as_str()).unwrap_or_default();
-            let host = super::host_of(page).unwrap_or_else(|| "the page".into());
+            let host = site_named(page);
             (
-                format!("Type into a page at {host}"),
-                format!("{host} can read what's typed there, sent or not."),
+                said!("browser-allow-outgoing-type", site = &host),
+                said!("browser-allow-outgoing-type-note", site = &host),
                 site_of(page),
                 text,
             )
@@ -908,7 +932,7 @@ pub fn outgoing_ask(tool: &str, args: &Value, probe: Option<&Value>) -> Option<A
     Some(Ask {
         kind: Sensitive::Outgoing,
         title,
-        detail: format!("{said}\n\n{}", shown(&whole)),
+        detail: said.and("\n\n", shown(&whole)),
         site,
         hidden: length.saturating_sub(SCRIPT_SHOWN),
     })
@@ -916,11 +940,10 @@ pub fn outgoing_ask(tool: &str, args: &Value, probe: Option<&Value>) -> Option<A
 
 pub fn ask_for(tool: &str, args: &Value, probe: Option<&Value>) -> Option<Ask> {
     let page = probe.and_then(|p| p["page"].as_str()).unwrap_or_default();
-    let host = super::host_of(page).unwrap_or_else(|| "the page".into());
+    let host = site_named(page);
     let what = probe
         .and_then(|p| p["describe"].as_str())
-        .unwrap_or("an element")
-        .to_string();
+        .map_or_else(|| said!("browser-allow-element"), Said::from);
     let site = site_of(page);
     if tool == "browser_open" {
         let target = open_target(args["url"].as_str().unwrap_or_default()).ok()?;
@@ -929,8 +952,8 @@ pub fn ask_for(tool: &str, args: &Value, probe: Option<&Value>) -> Option<Ask> {
             .is_some_and(|s| s.eq_ignore_ascii_case("file:"));
         return file.then(|| Ask {
             kind: Sensitive::LocalFile,
-            title: "Open a file from this computer".into(),
-            detail: format!("The agent wants to open {target} in the Browser, and read it."),
+            title: said!("browser-allow-file"),
+            detail: said!("browser-allow-file-note", file = target),
             site: "file:".into(),
             hidden: 0,
         });
@@ -940,8 +963,8 @@ pub fn ask_for(tool: &str, args: &Value, probe: Option<&Value>) -> Option<Ask> {
         let length = js.chars().count();
         return Some(Ask {
             kind: Sensitive::Eval,
-            title: format!("Run a script in {host}"),
-            detail: clip(js, SCRIPT_SHOWN),
+            title: said!("browser-allow-script", site = host),
+            detail: clip(js, SCRIPT_SHOWN).into(),
             site,
             hidden: length.saturating_sub(SCRIPT_SHOWN),
         });
@@ -954,8 +977,8 @@ pub fn ask_for(tool: &str, args: &Value, probe: Option<&Value>) -> Option<Ask> {
     if types && probe["password"].as_bool() == Some(true) {
         return Some(Ask {
             kind: Sensitive::Password,
-            title: format!("Type into a password field on {host}"),
-            detail: format!("The agent wants to type into {what} on {page}."),
+            title: said!("browser-allow-password", site = host),
+            detail: said!("browser-allow-password-note", element = what, page = page),
             site,
             hidden: 0,
         });
@@ -966,8 +989,8 @@ pub fn ask_for(tool: &str, args: &Value, probe: Option<&Value>) -> Option<Ask> {
     {
         return Some(Ask {
             kind: Sensitive::Download,
-            title: format!("Download a file from {host}"),
-            detail: format!("The agent wants to click {what}, which downloads {file}."),
+            title: said!("browser-allow-download", site = host),
+            detail: said!("browser-allow-download-note", element = what, file = file),
             site,
             hidden: 0,
         });
@@ -983,15 +1006,27 @@ pub fn ask_for(tool: &str, args: &Value, probe: Option<&Value>) -> Option<Ask> {
             let to = super::host_of(action).unwrap_or_else(|| action.to_string());
             return Some(Ask {
                 kind: Sensitive::ForeignSubmit,
-                title: format!("Send a form from {host} to {to}"),
-                detail: format!(
-                    "The agent's {} submits a form on {page} to {action} (another site).",
-                    match tool {
-                        "browser_click" => format!("click on {what}"),
-                        "browser_press" if pressed(args) == " " => format!("Space on {what}"),
-                        _ => format!("Enter in {what}"),
-                    }
-                ),
+                title: said!("browser-allow-form", from = host, to = to),
+                detail: match tool {
+                    "browser_click" => said!(
+                        "browser-allow-form-click",
+                        element = what,
+                        page = page,
+                        action = action
+                    ),
+                    "browser_press" if pressed(args) == " " => said!(
+                        "browser-allow-form-space",
+                        element = what,
+                        page = page,
+                        action = action
+                    ),
+                    _ => said!(
+                        "browser-allow-form-enter",
+                        element = what,
+                        page = page,
+                        action = action
+                    ),
+                },
                 site,
                 hidden: 0,
             });
@@ -1206,20 +1241,19 @@ pub fn purchase_ask(tool: &str, args: &Value, probe: Option<&Value>) -> Option<A
         if !sells && !more && till(page) == Till::No {
             return None;
         }
-        let host = super::host_of(page).unwrap_or_else(|| "the page".into());
         return Some(Ask {
             kind: Sensitive::Purchase,
-            title: format!("Run a script in {host}"),
+            title: said!("browser-allow-script", site = site_named(page)),
             detail: if sells || !more {
-                "Something on this page buys or pays, and a script could press it, so Trek asks every time.".into()
+                said!("browser-allow-script-buys")
             } else {
-                "Trek couldn't look through the whole page for something that buys or pays, which a script could press, so it asks.".into()
+                said!("browser-allow-script-may-buy")
             },
             site: site_of(page),
             hidden: 0,
         });
     }
-    let describe = probe["describe"].as_str().unwrap_or("an element");
+    let describe = probe["describe"].as_str().unwrap_or_default();
     let role = describe.split(' ').next().unwrap_or_default();
     let field = matches!(
         role,
@@ -1257,19 +1291,20 @@ pub fn purchase_ask(tool: &str, args: &Value, probe: Option<&Value>) -> Option<A
     if !says && !step {
         return None;
     }
-    let host = super::host_of(page).unwrap_or_else(|| "the page".into());
+    let host = site_named(page);
+    let element = match describe {
+        "" => said!("browser-allow-element"),
+        describe => describe.into(),
+    };
+    let on = super::origin_of(page).map_or_else(|| host.clone(), Said::from);
     Some(Ask {
         kind: Sensitive::Purchase,
-        title: format!("Go on with a purchase on {host}"),
-        detail: format!(
-            "The agent wants to {} on {}. It may place an order or pay, so Trek asks every time.",
-            if tool == "browser_click" {
-                format!("click {describe}")
-            } else {
-                format!("press Enter in {describe}")
-            },
-            super::origin_of(page).unwrap_or(&host),
-        ),
+        title: said!("browser-allow-purchase", site = host),
+        detail: if tool == "browser_click" {
+            said!("browser-allow-purchase-click", element = element, site = on)
+        } else {
+            said!("browser-allow-purchase-enter", element = element, site = on)
+        },
         site: site_of(page),
         hidden: 0,
     })

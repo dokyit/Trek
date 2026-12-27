@@ -3,9 +3,10 @@
 //! under the new-thread composer that can be put away), never a gate.
 //!
 //! - Where no agent is signed in yet, the new-thread screen offers the ways to start in plain
-//!   words (`choices`): free (`FREE`, signed in to in the browser), a Claude plan or a ChatGPT
-//!   plan, each set up in place without a terminal, a numbered step at a time (`Connect`,
-//!   `connect_panel`), and API keys, local models and other agents under "Other ways".
+//!   words (`choices`): free (`FREE`: OpenCode on one of its free models, no account), a Claude
+//!   plan or a ChatGPT plan, each set up in place without a terminal, a numbered step at a time
+//!   (`Connect`, `connect_panel`), and API keys, OpenRouter's free models, local models and other
+//!   agents under "Other ways".
 //! - Each macOS permission is asked for when a feature first needs it, with a line on why
 //!   (`Feature`, `ask_card`): computer use (Accessibility, Screen Recording), dictation
 //!   (Microphone, Speech Recognition), banners for a thread that finished while you were away
@@ -18,8 +19,9 @@ use crate::composer::look;
 use crate::onboarding::Step;
 use crate::permissions::{Grant, Permission, Status};
 use crate::scale::{text, to_rems};
-use crate::workspace::{Route, SettingsPage, SettingsPlace, SettingsSection, Workspace};
+use crate::workspace::{FreeList, Route, SettingsPage, SettingsPlace, SettingsSection, Workspace};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
@@ -28,6 +30,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::Path;
+use trek_agents::opencode_free::FreeModel;
 use trek_core::AgentId;
 use trek_core::catalog::DIRECT_PROVIDERS;
 use trek_core::detect::{Availability, DetectedAgent};
@@ -224,6 +227,10 @@ pub enum Stage {
     ToSignIn,
     /// Waiting for the user to finish in the browser.
     SigningIn,
+    /// Start free: OpenCode is asked which models are free.
+    Choosing,
+    /// Start free: none of the free models is one Trek picks for people, so they choose.
+    Choose(Vec<FreeModel>),
     Failed(String),
 }
 
@@ -351,7 +358,7 @@ pub fn checklist_here(ws: &Workspace) -> Vec<Item> {
     checklist(&Facts::of(ws), cfg!(target_os = "macos"))
 }
 
-/// A card's surface: the composer card's fill, hairline and shadow.
+/// A card's surface: the composer card's fill and hairline, flat on the page.
 fn surface(cx: &App) -> Div {
     v_flex()
         .w_full()
@@ -359,7 +366,6 @@ fn surface(cx: &App) -> Div {
         .bg(look::card_fill(cx))
         .border_1()
         .border_color(look::ring(cx))
-        .shadow(look::card_shadow(cx))
 }
 
 /// The leading mark of a card: an icon on a soft square.
@@ -411,7 +417,7 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
             .w_full()
             .justify_center()
             .px_6()
-            .pb(px(10.))
+            .pb(px(8.))
             .child(
                 surface(cx)
                     .id("permission-ask")
@@ -421,14 +427,14 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                         h_flex()
                             .items_start()
                             .gap(px(12.))
-                            .px(px(14.))
+                            .px(px(12.))
                             .py(px(12.))
                             .child(mark(feature.icon(), cx))
                             .child(
                                 v_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .gap(px(3.))
+                                    .gap(px(2.))
                                     .child(
                                         div()
                                             .text_size(px(text::TITLE))
@@ -471,29 +477,55 @@ fn short_name(p: Permission) -> &'static str {
     }
 }
 
-/// What "Start free" runs on, and all the screen says about it, in one place.
+/// What a free way to start says of itself, in one place.
 pub struct FreeStart {
-    /// The provider it signs in to, as Trek keys it.
-    pub provider: &'static str,
     /// What people know it as.
     pub name: &'static str,
     /// What it takes to start.
     pub needs: &'static str,
-    /// What to expect of it.
+    /// What to expect of it, and what becomes of what's sent: said before anything is pressed.
     pub limits: &'static str,
 }
 
-/// OpenRouter, whose free models cost nothing to use.
+/// "Start free": OpenCode, whose free models answer without an account. The models Trek picks are
+/// ones it has checked, whose providers keep nothing and train on nothing (`opencode_free`);
+/// OpenCode's own terms still let it use what an unpaid user sends
+/// (<https://opencode.ai/legal/terms-of-service>).
 pub const FREE: FreeStart = FreeStart {
-    provider: "openrouter",
+    name: "OpenCode",
+    needs: "No account needed.",
+    limits: "Free models can change or reach a limit, and OpenCode may use what you send to improve its service.",
+};
+
+/// OpenRouter's free models, under "Other ways": a free account, signed in to in the browser.
+pub const FREE_OPENROUTER: FreeStart = FreeStart {
     name: "OpenRouter",
     needs: "Needs a free OpenRouter account, no card.",
     limits: "Free models are slower and have a daily limit.",
 };
 
-/// The agent "Start free" sets up: Trek's own agent on the provider's free models.
+/// OpenRouter's key among Trek's providers.
+pub const OPENROUTER: &str = "openrouter";
+
+/// The agent "Start free" sets up.
 pub fn free_agent() -> AgentId {
-    AgentId::Direct(FREE.provider.into())
+    AgentId::OpenCode
+}
+
+/// Trek's own agent on OpenRouter's models.
+pub fn openrouter_agent() -> AgentId {
+    AgentId::Direct(OPENROUTER.into())
+}
+
+/// What `agent` says of itself when it's one of the free ways to start.
+fn free_way(agent: &AgentId) -> Option<&'static FreeStart> {
+    if *agent == free_agent() {
+        Some(&FREE)
+    } else if *agent == openrouter_agent() {
+        Some(&FREE_OPENROUTER)
+    } else {
+        None
+    }
 }
 
 /// What the new-thread screen calls `agent`: the plan people pay for, and the app that uses it.
@@ -731,6 +763,7 @@ fn choices_card(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
         let button = c.action.map(|label| {
             let (ws, agent) = (ws.clone(), c.agent.clone());
             Button::new(c.go)
+                .small()
                 // One main button: the way that needs nothing.
                 .map(|b| if is_free { b.primary() } else { b.outline() })
                 .label(label)
@@ -774,8 +807,8 @@ fn choices_card(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
             h_flex()
                 .items_stretch()
                 .flex_wrap()
-                .mt(px(-1.))
-                .ml(px(-1.))
+                .mt(px(-1.)) // scale: ok, the first rules lie under the edge
+                .ml(px(-1.)) // scale: ok, the first rules lie under the edge
                 .children(plans),
         )
         .into_any_element();
@@ -796,7 +829,7 @@ fn beside(words: Div, button: Option<impl IntoElement>) -> Div {
         .min_w_0()
         .flex_wrap()
         .gap_x(px(16.))
-        .gap_y(px(10.))
+        .gap_y(px(8.))
         .child(words.flex_1().min_w(rems(WORDS_LEAST)))
         .children(button)
 }
@@ -862,7 +895,7 @@ fn footer(
     h_flex()
         .flex_wrap()
         // The buttons' own padding makes up the rest: their words start where the title does.
-        .px(px(PANEL_PAD - 7.))
+        .px(px(PANEL_PAD - 8.))
         .py(px(8.))
         .gap(px(2.))
         .when(others, |el| el.child(toggle))
@@ -872,6 +905,19 @@ fn footer(
                 "An API key",
                 SettingsSection::ApiKeys.into(),
             ))
+            .child({
+                let ws = ws.clone();
+                Button::new("connect-openrouter")
+                    .ghost()
+                    .small()
+                    .label("OpenRouter's free models")
+                    .on_click(move |_, _, cx| {
+                        ws.update(cx, |ws, cx| {
+                            ws.cancel_connect(cx);
+                            ws.start_openrouter(cx)
+                        })
+                    })
+            })
             .child(link(
                 "connect-local",
                 "A model on this computer",
@@ -914,36 +960,32 @@ impl StepState {
 }
 
 /// The steps from a choice to a first message, as `c` stands: what each says, and where it is.
-/// An agent is installed, signed in to and written to; the free start has nothing to install.
+/// An agent is installed, signed in to and written to. The free start chooses a model where the
+/// others sign in, and OpenRouter has nothing to install.
 pub fn start_steps(c: &Connect) -> Vec<(StepState, String)> {
     let (plan, app) = plan_and_app(&c.agent);
-    let sign_in = match &c.stage {
-        Stage::ToSignIn => StepState::Now,
-        Stage::SigningIn => StepState::Busy,
+    let second = match &c.stage {
+        Stage::ToSignIn | Stage::Choose(_) => StepState::Now,
+        Stage::SigningIn | Stage::Choosing => StepState::Busy,
         Stage::Failed(_) if c.installed => StepState::Failed,
         _ => StepState::Later,
     };
-    let site = if c.agent == free_agent() {
-        FREE.name.to_string()
-    } else {
-        plan
-    };
     let mut steps = vec![];
-    if c.agent != free_agent() {
+    if c.agent != openrouter_agent() {
         steps.push(match &c.stage {
             _ if c.installed => (StepState::Done, format!("{app} is installed")),
             Stage::Failed(_) => (StepState::Failed, format!("Install {app}")),
             _ => (StepState::Busy, format!("Installing {app}…")),
         });
     }
-    steps.push((
-        sign_in,
-        if sign_in == StepState::Busy {
-            format!("Finish signing in to {site} in your browser")
-        } else {
-            format!("Sign in to {site}")
-        },
-    ));
+    let site = free_way(&c.agent).map_or(plan, |way| way.name.to_string());
+    let title = match (c.agent == free_agent(), second) {
+        (true, StepState::Busy) => "Choosing a free model…".to_string(),
+        (true, _) => "Choose a free model".to_string(),
+        (_, StepState::Busy) => format!("Finish signing in to {site} in your browser"),
+        _ => format!("Sign in to {site}"),
+    };
+    steps.push((second, title));
     steps.push((StepState::Later, "Send your first message".into()));
     steps
 }
@@ -951,13 +993,14 @@ pub fn start_steps(c: &Connect) -> Vec<(StepState, String)> {
 /// How setting one agent up is going, a numbered step at a time, with what to press in the step
 /// that waits on the user.
 fn steps_card(ws: &Entity<Workspace>, c: &Connect, cx: &App) -> AnyElement {
-    let free = c.agent == free_agent();
+    let free = free_way(&c.agent);
     let (plan, app) = plan_and_app(&c.agent);
-    let (title, about) = if free {
-        (
-            "Start free".to_string(),
-            format!("{} {}", FREE.needs, FREE.limits),
-        )
+    let (title, about) = if let Some(way) = free {
+        let title = match c.agent == free_agent() {
+            true => "Start free".to_string(),
+            false => format!("Start with {}", way.name),
+        };
+        (title, format!("{} {}", way.needs, way.limits))
     } else if c.installed {
         (
             format!("Set up {plan}"),
@@ -979,8 +1022,10 @@ fn steps_card(ws: &Entity<Workspace>, c: &Connect, cx: &App) -> AnyElement {
         step_row(i + 1, state, title, detail, press, i + 1 == last, cx)
     });
     let failed = matches!(c.stage, Stage::Failed(_));
-    let waits = failed || c.stage == Stage::ToSignIn;
-    let terminal = (failed && !free).then(|| {
+    let waits = failed || matches!(c.stage, Stage::ToSignIn | Stage::Choose(_));
+    // What failed can be typed by hand: an install or a CLI's sign-in, not what Trek does itself.
+    let by_hand = free.is_none() || !c.installed;
+    let terminal = (failed && by_hand).then(|| {
         let (ws, agent) = (ws.clone(), c.agent.clone());
         Button::new("connect-terminal")
             .ghost()
@@ -1024,8 +1069,13 @@ fn step_body(
     plan: &str,
     cx: &App,
 ) -> (Option<AnyElement>, Option<AnyElement>) {
-    let free = c.agent == free_agent();
+    let free = free_way(&c.agent).is_some();
     match (&c.stage, state) {
+        (Stage::Choosing, _) => (
+            (!c.line.is_empty()).then(|| said(c.line.clone(), cx).into_any_element()),
+            None,
+        ),
+        (Stage::Choose(models), _) => (Some(choose_body(ws, models, cx)), None),
         (Stage::Installing, _) => (
             (!c.line.is_empty())
                 .then(|| said(c.line.clone(), cx).truncate().into_any_element()),
@@ -1042,7 +1092,7 @@ fn step_body(
                     .into_any_element(),
                 ),
                 Some(
-                    Button::new("connect-sign-in")
+                    Button::new("connect-sign-in").small()
                         .primary()
                         .label(format!("Sign in to {plan}"))
                         .on_click(move |_, _, cx| {
@@ -1067,7 +1117,7 @@ fn step_body(
                 .into_any_element(),
             ),
             c.url.clone().map(|url| {
-                Button::new("connect-open-page")
+                Button::new("connect-open-page").small()
                     .outline()
                     .label("Open the sign-in page")
                     .on_click(move |_, _, cx| cx.open_url(&url))
@@ -1078,9 +1128,48 @@ fn step_body(
     }
 }
 
+/// The free models there are when none is one Trek picks for people: each a button, with what
+/// becomes of what's sent to it.
+fn choose_body(ws: &Entity<Workspace>, models: &[FreeModel], cx: &App) -> AnyElement {
+    v_flex()
+        .gap(px(6.))
+        .child(said(
+            "The free models Trek picks for you aren't there right now. Choose one yourself, or start another way.",
+            cx,
+        ))
+        .children(models.iter().enumerate().map(|(i, m)| {
+            let (ws, id) = (ws.clone(), m.id.clone());
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(8.))
+                .gap_y(px(2.))
+                .child(
+                    Button::new(("connect-free-model", i))
+                        .outline()
+                        .small()
+                        .label(m.name.clone())
+                        .on_click(move |_, _, cx| {
+                            ws.update(cx, |ws, cx| ws.choose_free_model(&id, cx))
+                        }),
+                )
+                .child(said(capitalized(m.data.words()), cx))
+        }))
+        .into_any_element()
+}
+
+/// `words` as a sentence's start.
+fn capitalized(words: &str) -> String {
+    let mut letters = words.chars();
+    letters
+        .next()
+        .map(|c| c.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
+}
+
 /// A step that failed: what that means, why, and the ways on.
 fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &App) -> AnyElement {
-    let free = c.agent == free_agent();
+    let free = free_way(&c.agent).is_some();
     let means = if free {
         "That didn't work, so no agent is ready yet.".to_string()
     } else if c.installed {
@@ -1091,30 +1180,42 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
     let again = {
         let (ws, agent) = (ws.clone(), c.agent.clone());
         Button::new("connect-retry")
+            .small()
             .primary()
             .label("Try again")
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.connect_agent(agent.clone(), cx)))
     };
-    let instead = {
+    let (instead, needs) = if c.agent == free_agent() {
         let ws = ws.clone();
-        if free {
-            // A key pasted in Settings is the other way to the provider.
-            Button::new("connect-key-instead")
-                .outline()
-                .label("Use a key instead")
-                .on_click(move |_, _, cx| {
-                    crate::privacy::count_setup_step("link:keys");
-                    ws.update(cx, |ws, cx| {
-                        ws.cancel_connect(cx);
-                        ws.open_settings(SettingsSection::ApiKeys, cx)
-                    })
+        let button = Button::new("connect-openrouter-instead")
+            .small()
+            .outline()
+            .label("Use OpenRouter instead")
+            .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.start_openrouter(cx)));
+        (button, Some(FREE_OPENROUTER.needs))
+    } else if free {
+        // A key pasted in Settings is the other way to the provider.
+        let ws = ws.clone();
+        let button = Button::new("connect-key-instead")
+            .small()
+            .outline()
+            .label("Use a key instead")
+            .on_click(move |_, _, cx| {
+                crate::privacy::count_setup_step("link:keys");
+                ws.update(cx, |ws, cx| {
+                    ws.cancel_connect(cx);
+                    ws.open_settings(SettingsSection::ApiKeys, cx)
                 })
-        } else {
-            Button::new("connect-free-instead")
-                .outline()
-                .label("Start free instead")
-                .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.start_free(cx)))
-        }
+            });
+        (button, None)
+    } else {
+        let ws = ws.clone();
+        let button = Button::new("connect-free-instead")
+            .small()
+            .outline()
+            .label("Start free instead")
+            .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.start_free(cx)));
+        (button, Some(FREE.needs))
     };
     v_flex()
         .gap(px(2.))
@@ -1124,11 +1225,11 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
             h_flex()
                 .flex_wrap()
                 .items_center()
-                .pt(px(10.))
+                .pt(px(8.))
                 .gap(px(8.))
                 .child(again)
                 .child(instead)
-                .when(!free, |el| el.child(said(FREE.needs, cx))),
+                .children(needs.map(|needs| said(needs, cx))),
         )
         .into_any_element()
 }
@@ -1216,6 +1317,104 @@ fn step_row(
         .into_any_element()
 }
 
+/// Why a turn on OpenCode didn't run, for what `free_help` offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FreeHelp {
+    /// Its free model didn't answer.
+    Stopped,
+    /// The limit its free models share is reached.
+    Limited,
+    /// Nobody named a model, and there's none to start on (`opencode_free::start_on`).
+    NoModel,
+}
+
+/// Under a failed turn on one of OpenCode's free models (`on_free_model`), or on none
+/// (`on_no_model`), its error said above: what's up, the free models to retry on, and the other
+/// ways to start; those first when the free models' limit is reached, which they share.
+/// `retry` is given the model picked.
+pub fn free_help(
+    ws: &Entity<Workspace>,
+    ix: usize,
+    current: Option<&str>,
+    why: FreeHelp,
+    retry: impl Fn(String, &mut App) + Clone + 'static,
+    cx: &App,
+) -> AnyElement {
+    let limited = why == FreeHelp::Limited;
+    let (current, asks) = (current.map(str::to_string), ws.clone());
+    let another = Button::new(("free-another", ix))
+        .small()
+        .map(|b| if limited { b.outline() } else { b.primary() })
+        .label(match why {
+            FreeHelp::NoModel => "Choose a free model",
+            _ => "Try another free model",
+        })
+        .dropdown_menu(move |mut menu, _, cx| {
+            // Read as it opens: the list may have come since the row was drawn.
+            let listed = asks.read(cx).free_models.clone();
+            let others: Vec<_> = match &listed {
+                FreeList::Listed(free) => (free.iter())
+                    .filter(|m| Some(&m.id) != current.as_ref())
+                    .collect(),
+                FreeList::Unknown | FreeList::Asking => {
+                    asks.update(cx, |ws, cx| ws.list_free_models(cx));
+                    return menu.label("Asking OpenCode what's free. Open this again in a moment.");
+                }
+            };
+            if others.is_empty() {
+                return menu.label(match why {
+                    FreeHelp::NoModel => "OpenCode lists no free model right now",
+                    _ => "OpenCode lists no other free model right now",
+                });
+            }
+            menu = menu.max_h(px(320.)).scrollable(true);
+            for m in others {
+                let (retry, id) = (retry.clone(), m.id.clone());
+                let label = format!("{} · {}", m.name, m.data.words());
+                menu = menu.item(
+                    PopupMenuItem::new(label).on_click(move |_, _, cx| retry(id.clone(), cx)),
+                );
+            }
+            menu
+        });
+    let ways = {
+        let ws = ws.clone();
+        Button::new(("free-other-ways", ix))
+            .small()
+            .map(|b| if limited { b.primary() } else { b.outline() })
+            .label("Other ways to start")
+            .on_click(move |_, _, cx| {
+                ws.update(cx, |ws, cx| ws.open_settings(SettingsPage::Agents, cx))
+            })
+    };
+    let (another, ways) = (another.into_any_element(), ways.into_any_element());
+    let buttons = match limited {
+        true => [ways, another],
+        false => [another, ways],
+    };
+    v_flex()
+        .id(("free-help", ix))
+        .test_support()
+        .gap(px(6.))
+        .py(px(4.))
+        .child(said(
+            match why {
+                FreeHelp::Limited => {
+                    "OpenCode's free models may share this limit, so another one may not answer either."
+                }
+                FreeHelp::Stopped => {
+                    "This model is free, so it can change, reach a limit or go away."
+                }
+                FreeHelp::NoModel => {
+                    "Choose a free one here, or any of OpenCode's models in the model menu below."
+                }
+            },
+            cx,
+        ))
+        .child(h_flex().flex_wrap().gap(px(8.)).children(buttons))
+        .into_any_element()
+}
+
 /// The small card under the new-thread composer while setup has things left: how far it's got,
 /// the checklist, and a way to put it and its page away for good.
 pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
@@ -1239,7 +1438,7 @@ pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
             .test_support()
             .flex_row()
             .items_center()
-            .gap(px(10.))
+            .gap(px(8.))
             .pl(px(12.))
             .pr(px(6.))
             .py(px(6.))
@@ -1284,7 +1483,8 @@ pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
 mod tests {
     use super::{
         Choice, Connect, FREE, Facts, Feature, Stage, StepState, best_agent, checklist, choices,
-        first_url, free_agent, missing, protected_refusal, start_steps, still_needed,
+        first_url, free_agent, missing, openrouter_agent, protected_refusal, start_steps,
+        still_needed,
     };
     use crate::onboarding::Step;
     use crate::permissions::{Permission, Status};
@@ -1410,7 +1610,8 @@ mod tests {
             fresh.iter().map(|c| c.agent.clone()).collect::<Vec<_>>(),
             [free_agent(), AgentId::ClaudeCode, AgentId::Codex]
         );
-        assert_eq!(free_agent(), AgentId::Direct("openrouter".into()));
+        // What becomes of what's sent is said before the button is pressed.
+        assert!(fresh[0].needs.contains("OpenCode may use what you send"));
         for c in &fresh {
             assert_eq!(c.mark, None, "{c:?}");
             // Short, with none of the words people don't know yet.
@@ -1492,11 +1693,30 @@ mod tests {
             [Done, Busy, Later]
         );
         assert_eq!(states(&at(claude(), failed(), true)), [Done, Failed, Later]);
-        // The free start has nothing to install.
-        let free = at(free_agent(), Stage::SigningIn, true);
-        assert_eq!(states(&free), [Busy, Later]);
-        assert_eq!(free[0].1, "Finish signing in to OpenRouter in your browser");
-        assert_eq!(states(&at(free_agent(), failed(), true)), [Failed, Later]);
+        // The free start chooses a model where the others sign in.
+        let free = at(free_agent(), Stage::Installing, false);
+        assert_eq!(states(&free), [Busy, Later, Later]);
+        assert_eq!(free[1].1, "Choose a free model");
+        let choosing = at(free_agent(), Stage::Choosing, true);
+        assert_eq!(states(&choosing), [Done, Busy, Later]);
+        assert_eq!(choosing[0].1, "OpenCode is installed");
+        let choose = at(free_agent(), Stage::Choose(vec![]), true);
+        assert_eq!(states(&choose), [Done, Now, Later]);
+        assert_eq!(
+            states(&at(free_agent(), failed(), true)),
+            [Done, Failed, Later]
+        );
+        // OpenRouter has nothing to install.
+        let router = at(openrouter_agent(), Stage::SigningIn, true);
+        assert_eq!(states(&router), [Busy, Later]);
+        assert_eq!(
+            router[0].1,
+            "Finish signing in to OpenRouter in your browser"
+        );
+        assert_eq!(
+            states(&at(openrouter_agent(), failed(), true)),
+            [Failed, Later]
+        );
     }
 
     #[test]

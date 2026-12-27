@@ -59,8 +59,8 @@ test('a client frame is masked and reads back as it was, at every length form', 
     assert.ok(read.fin);
     assert.deepEqual(read.payload, payload, `${size} bytes`);
   }
-  const text = unmask(textFrame('{"type":"hello","name":"Tobias’s phone"}'));
-  assert.equal(new TextDecoder().decode(text.payload), '{"type":"hello","name":"Tobias’s phone"}');
+  const text = unmask(textFrame('{"type":"hello","name":"Jordan’s phone"}'));
+  assert.equal(new TextDecoder().decode(text.payload), '{"type":"hello","name":"Jordan’s phone"}');
   const close = unmask(closeFrame(1000, 'bye'));
   assert.equal(close.op, OP.CLOSE);
   assert.equal((close.payload[0] << 8) | close.payload[1], 1000);
@@ -118,8 +118,8 @@ const HASH_A = toBase64(new Uint8Array(32).fill(1));
 const HASH_B = toBase64(new Uint8Array(32).fill(2));
 
 test('a pairing link reads as Trek writes it (trek_remote::web::pairing_link)', () => {
-  const read = parsePairing(link({ v: 1, code: 'K7Q2-9XMV', name: 'Toby’s PC', hid: '7f3c', routes: ['192.168.1.20:7420', '[fd7a:115c::1]:7420'], certs: [HASH_A, HASH_B] }));
-  assert.deepEqual(read, { code: 'K7Q2-9XMV', name: 'Toby’s PC', hostId: '7f3c', routes: ['192.168.1.20:7420', '[fd7a:115c::1]:7420'], certs: [{ hash: HASH_A }, { hash: HASH_B }], push: false });
+  const read = parsePairing(link({ v: 1, code: 'K7Q2-9XMV', name: 'Alex’s PC', hid: '7f3c', routes: ['192.168.1.20:7420', '[fd7a:115c::1]:7420'], certs: [HASH_A, HASH_B] }));
+  assert.deepEqual(read, { code: 'K7Q2-9XMV', name: 'Alex’s PC', hostId: '7f3c', routes: ['192.168.1.20:7420', '[fd7a:115c::1]:7420'], certs: [{ hash: HASH_A }, { hash: HASH_B }], push: false });
 });
 
 test('anything else isn’t a pairing link', () => {
@@ -143,7 +143,7 @@ test('addresses become WebTransport URLs, IPv6 in brackets', () => {
 
 test('a pairing only takes a kept computer’s place when it pinned that computer’s certificates', () => {
   const HASH_C = toBase64(new Uint8Array(32).fill(3));
-  const kept = { hostId: '7f3c', name: 'Toby’s PC', token: 't', certs: [{ hash: HASH_A, from: 1, to: 2 }, { hash: HASH_B, from: 2, to: 3 }] };
+  const kept = { hostId: '7f3c', name: 'Alex’s PC', token: 't', certs: [{ hash: HASH_A, from: 1, to: 2 }, { hash: HASH_B, from: 2, to: 3 }] };
   assert.ok(mayReplace(null, [{ hash: HASH_C }]), 'nothing kept under that id');
   assert.ok(mayReplace(kept, [{ hash: HASH_A }, { hash: HASH_B }]), 'the same computer, paired again');
   // A link anyone can write, naming the kept computer's id: its certificates are others'.

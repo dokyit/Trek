@@ -8,8 +8,9 @@
 //! old one goes back.
 //!
 //! A `.deb` install (`packaged-by` beside the binary, written by script/bundle-linux.sh) belongs to
-//! apt, which updates it with the rest of the system: Trek never writes there. The tarball, or
-//! a build cargo left in its target folder, doesn't update itself either; each says so.
+//! the package manager: Trek never writes there. Nothing else updates it either (there's no apt
+//! repository), so it says when a new version is out and opens its download page, as the tarball
+//! does (`Blocker::notify_only`). A build cargo left in its target folder only says what it is.
 
 use super::{
     Blocker, Installed, LOCAL_UPDATES_ENV, PREVIOUS_DIR, RELAUNCH_KEEPS, SKIP_MARKER,
@@ -31,7 +32,7 @@ const RELEASE_MARKER: &str = "../share/trek/release";
 pub enum Install {
     /// The AppImage at this path (its runtime's `APPIMAGE`), which an update replaces whole.
     AppImage(PathBuf),
-    /// A package manager's, which updates it (the `.deb`).
+    /// A package manager's (the `.deb`): updated by installing the next one.
     Packaged,
     /// The folder of anything else: the tarball, or a build cargo left in its target folder.
     Plain(PathBuf),

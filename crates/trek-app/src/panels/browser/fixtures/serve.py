@@ -7,7 +7,8 @@ Pages: /signin.html (a site with a "Sign in with Google"-shaped button), /idp.ht
 provider's popup), /tabs.html (target=_blank, window.open() written into, mailto:, a redirect to a
 download, a page that refuses frames, dialogs). /transform takes the popup's form POST, as
 accounts.google.com/gsi/transform does with response_mode=form_post, and hands the credential to
-window.opener. /ua says whether the request's user agent is Safari's own shape.
+window.opener. /silent takes the connection and never answers (names_check.py). /ua says whether
+the request's user agent is Safari's own shape.
 
 The opener is served on 127.0.0.1 and the popup on localhost: two origins, as a site and Google are.
 """
@@ -16,10 +17,12 @@ import html
 import json
 import os
 import sys
+import time
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ONCE = set()
 
 
 def safari_shaped(ua):
@@ -94,6 +97,26 @@ class Handler(SimpleHTTPRequestHandler):
             with open(os.path.join(HERE, "passkeys.html"), encoding="utf-8") as f:
                 self.send_page(f.read(), headers=[("Content-Security-Policy", "sandbox allow-scripts")])
             return
+        if path == "/once":
+            # names.html the first time, then never again.
+            if self.path in ONCE:
+                time.sleep(300)
+            ONCE.add(self.path)
+            with open(os.path.join(HERE, "names.html"), encoding="utf-8") as f:
+                self.send_page(f.read())
+            return
+        if path == "/silent":
+            time.sleep(300)
+            return
+        if path == "/slow":
+            time.sleep(2.5)
+            self.send_page("ok")
+            return
+        if path == "/hand-over":
+            # A page that says "Opening the app…" and goes there by itself, as it loads.
+            self.send_page("<!doctype html><title>Opening the app</title><p>Opening the app…</p>"
+                           "<script>setTimeout(() => { location.href = 'trek-test-app://signed-in?code=1' }, 500)</script>")
+            return
         if path == "/to-app":
             # A sign-in that ends by sending the browser to an app's scheme.
             self.send_response(302)
@@ -105,6 +128,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == "/to-app":
+            # The same sign-in, sent as a form.
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.do_GET()
+            return
         if path != "/transform":
             self.send_page("not found", 404)
             return
@@ -135,6 +163,7 @@ class Handler(SimpleHTTPRequestHandler):
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 47615
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.daemon_threads = True
     print(f"http://127.0.0.1:{port}/signin.html", flush=True)
     server.serve_forever()
 

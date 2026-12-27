@@ -684,12 +684,9 @@ fn kind_icon(content: &VisualizationContent) -> Lucide {
     }
 }
 
-/// The card every artifact sits in: a hairline edge, raised a step off the column, and the
-/// light a glass pane catches along its top. (Callers add `test_support`, which wraps it.)
+/// The card every artifact sits in: a hairline edge on the page. (Callers add `test_support`, which wraps it.)
 pub fn shell(id: SharedString, look: &Look, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
-    let sheen_top = gpui_kit::white().opacity(if look.dark { 0.07 } else { 0.85 });
-    let sheen = gpui_kit::white().opacity(if look.dark { 0.022 } else { 0.0 });
     v_flex()
         .id(id)
         .relative()
@@ -697,61 +694,13 @@ pub fn shell(id: SharedString, look: &Look, cx: &App) -> Stateful<Div> {
         .rounded(px(fluent::surface(radius::CARD)))
         .border_1()
         .border_color(look.hairline)
-        // Raised off the column: a step lighter at night, the paper itself by day.
+        // A step lighter than the column at night, the paper itself by day.
         .bg(if look.dark {
             theme.foreground.opacity(0.022)
         } else {
             theme.background
         })
-        .when(!look.dark, |el| {
-            el.shadow(fluent::card_shadow(vec![BoxShadow {
-                color: gpui_kit::black().opacity(0.04),
-                offset: point(px(0.), px(1.)),
-                blur_radius: px(2.),
-                spread_radius: px(0.),
-                inset: false,
-            }]))
-        })
         .overflow_hidden()
-        // The light a glass pane catches: a bright rim and a sheen fading down from it. Windows'
-        // panes are opaque, so its card has neither.
-        // Clipping is square: each keeps inside the round corners by itself.
-        .when(!fluent::WINDOWS, |el| {
-            let round = fluent::surface(radius::CARD);
-            let rim = |from: Hsla, to: Hsla| {
-                div().flex_1().h_full().bg(linear_gradient(
-                    90.,
-                    linear_color_stop(from, 0.),
-                    linear_color_stop(to, 1.),
-                ))
-            };
-            let none = sheen_top.opacity(0.);
-            el.child(
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .left(px(round))
-                    .right(px(round))
-                    .h(px(1.))
-                    .child(rim(none, sheen_top))
-                    .child(rim(sheen_top, none)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(64.))
-                    // scale: ok, inside the card's edge
-                    .rounded_t(px(round - 1.))
-                    .bg(linear_gradient(
-                        180.,
-                        linear_color_stop(sheen, 0.),
-                        linear_color_stop(sheen.opacity(0.), 1.),
-                    )),
-            )
-        })
 }
 
 /// The title row: what it is, its name, and what can be done with it; the summary runs the full
@@ -773,7 +722,7 @@ pub fn header(
         .child(
             h_flex()
                 .w_full()
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(
                     div()
                         .flex_none()
@@ -800,17 +749,17 @@ pub fn header(
 fn heading(title: AnyElement, actions: AnyElement, summary: Option<AnyElement>) -> Div {
     v_flex()
         .w_full()
-        .gap(px(3.))
+        .gap(px(2.))
         .pl_4()
         .pr_3()
         .pt(px(12.))
-        .pb(px(18.))
+        .pb(px(16.))
         .child(
             h_flex()
                 .w_full()
                 .items_start()
-                .gap(px(10.))
-                .child(div().flex_1().min_w_0().pt(px(3.)).child(title))
+                .gap(px(8.))
+                .child(div().flex_1().min_w_0().pt(px(4.)).child(title))
                 .child(actions),
         )
         .children(summary.map(|summary| div().max_w(px(640.)).pr_1().child(summary)))
@@ -1039,7 +988,7 @@ fn artifact(
         let markdown = data.as_ref().map(|d| d.markdown());
         h_flex()
             .flex_none()
-            .gap(px(1.))
+            .gap(px(2.))
             // Quiet until the pointer is on the card: the picture comes first.
             .opacity(if showing_data { 1. } else { 0.5 })
             .group_hover(group.clone(), |s| s.opacity(1.))
@@ -1129,7 +1078,7 @@ fn artifact(
                             .id(frame.id("note", 0))
                             .aria_label(notes.clone())
                             .test_support()
-                            .pt(px(10.))
+                            .pt(px(12.))
                             .text_size(px(crate::scale::text::META))
                             .line_height(relative(1.45))
                             .text_color(look.muted)
@@ -1254,7 +1203,7 @@ fn pending(
             .gap(px(12.))
             .children([0.82, 0.58, 0.7, 0.36, 0.5].into_iter().map(|w| {
                 h_flex()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(div().w(px(64.)).flex_none().child(bar(1., 8.)))
                     .child(div().flex_1().child(bar(w, 12.)))
             }))
@@ -1266,7 +1215,7 @@ fn pending(
             .children((0..3).map(|_| {
                 v_flex()
                     .flex_1()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(bar(0.5, 8.))
                     .child(bar(0.7, 16.))
                     .child(bar(0.35, 8.))
@@ -1327,8 +1276,8 @@ fn view_switch(frame: &Frame, showing_data: bool, chart: Lucide) -> AnyElement {
         .test_support()
         .h(px(24.))
         .min_w(px(24.))
-        .px(px(5.))
-        .gap(px(5.))
+        .px(px(6.))
+        .gap(px(6.))
         .justify_center()
         .rounded(px(fluent::control(radius::CONTROL)))
         .cursor_pointer()
@@ -1370,7 +1319,7 @@ fn copy_button(
         .test_support()
         .h(px(24.))
         .min_w(px(24.))
-        .px(px(5.))
+        .px(px(6.))
         .gap(px(4.))
         .justify_center()
         .rounded(px(fluent::control(radius::CONTROL)))
@@ -1396,10 +1345,10 @@ fn copy_button(
 /// A floating readout: the top layer, over the plot.
 pub(super) fn readout(look: &Look, cx: &App) -> Div {
     v_flex()
-        .gap(px(3.))
-        .px(px(10.))
-        .py(px(7.))
-        .rounded(px(radius::BUTTON))
+        .gap(px(2.))
+        .px(px(12.))
+        .py(px(8.))
+        .rounded(px(fluent::surface(radius::BUTTON)))
         .border_1()
         .border_color(look.fg.opacity(if look.dark { 0.14 } else { 0.10 }))
         .bg(look.popover)

@@ -101,7 +101,12 @@ final class ChatGPTAccounts {
         guard leaving.insert(a.id).inserted else { return }
         defer { leaving.remove(a.id) }
         note = nil
-        let confirmed = await service.signOut(a.id)
+        let confirmed: Bool
+        do { confirmed = try await service.signOut(a.id) } catch {
+            reload()
+            note = error.localizedDescription
+            return
+        }
         PhoneModelLists.forget(Self.list(a.id))
         PhoneLimits.clear(PhoneAgents.chatGPT(a.id))
         reload()
@@ -114,7 +119,11 @@ final class ChatGPTAccounts {
     /// A signed-out account off the list. Its client id goes with it.
     func forget(_ a: ChatGPTAccount) {
         guard !a.signedIn else { return }
-        vault.forget(a.id)
+        note = nil
+        guard vault.forget(a.id) else {
+            note = "The Keychain kept \(label(a)). Try again."
+            return
+        }
         AccountLabels.set(nil, for: Self.list(a.id))
         PhoneTally.forget(PhoneAgents.chatGPT(a.id))
         reload()

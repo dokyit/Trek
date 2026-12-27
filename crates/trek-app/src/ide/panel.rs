@@ -3,7 +3,7 @@
 //! and the agents' background tasks.
 
 use super::IdeWorkbench;
-use crate::fluent::PillExt as _;
+use crate::fluent::ControlExt as _;
 use crate::panels::terminal::{Job, TerminalPanel, TitleChanged};
 use crate::scale::{radius, text};
 use gpui_kit::component::button::ButtonVariants as _;
@@ -249,12 +249,11 @@ impl IdeWorkbench {
             .map(|l| l.background.len())
             .sum();
         let tab = self.panel_tab;
-        let accent = crate::palette::accent(cx);
         let tabs = h_flex()
             .h(px(32.))
             .flex_none()
-            .px(px(10.))
-            .gap(px(4.))
+            .px(px(8.))
+            .gap(px(2.))
             .children(PanelTab::ALL.into_iter().map(|t| {
                 let on = t == tab;
                 let count = match t {
@@ -262,43 +261,21 @@ impl IdeWorkbench {
                     PanelTab::Tasks => tasks,
                     _ => 0,
                 };
-                h_flex()
-                    .id(t.id())
+                crate::ui::tab(h_flex().id(t.id()), on, cx)
                     .test_support()
-                    .relative()
-                    .h_full()
+                    .h(px(crate::scale::height::SMALL))
                     .px(px(8.))
-                    .gap(px(5.))
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(text::META))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if on {
-                        theme.foreground
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .when(!on, |el| el.hover(|s| s.text_color(theme.foreground)))
-                    .child(t.label().to_uppercase())
+                    .gap(px(6.))
+                    .text_size(px(text::LABEL))
+                    .child(t.label())
                     .when(count > 0, |el| {
                         el.child(
                             div()
-                                .px(px(5.))
-                                .rounded_pill()
+                                .px(px(6.))
+                                .rounded_control()
                                 .bg(theme.foreground.opacity(0.1))
                                 .text_size(px(text::META))
                                 .child(count.to_string()),
-                        )
-                    })
-                    .when(on, |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .bottom(px(4.))
-                                .left(px(8.))
-                                .right(px(8.))
-                                .h(px(1.5))
-                                .bg(accent),
                         )
                     })
                     .on_click(
@@ -399,7 +376,7 @@ impl IdeWorkbench {
                             h_flex()
                                 .id(("ide-terminal", ix))
                                 .h(px(24.))
-                                .px(px(10.))
+                                .px(px(8.))
                                 .gap(px(6.))
                                 .text_size(px(text::LABEL))
                                 .cursor_pointer()
@@ -421,7 +398,7 @@ impl IdeWorkbench {
         match self.terminals.first() {
             Some(t) => div()
                 .size_full()
-                .pl(px(10.))
+                .pl(px(12.))
                 .child(t.clone().cached(fill))
                 .into_any_element(),
             None => crate::panels::empty("No terminal. + starts one in this folder.", cx)
@@ -496,8 +473,8 @@ impl IdeWorkbench {
                     )
                     .child(
                         div()
-                            .px(px(5.))
-                            .rounded_pill()
+                            .px(px(6.))
+                            .rounded_control()
                             .bg(theme.foreground.opacity(0.08))
                             .text_size(px(text::META))
                             .child(diags.len().to_string()),
@@ -548,7 +525,7 @@ impl IdeWorkbench {
                                     .test_support()
                                     .flex_none()
                                     .h(px(18.))
-                                    .px(px(7.))
+                                    .px(px(8.))
                                     .gap(px(4.))
                                     .items_center()
                                     .rounded(px(radius::TAG))
@@ -729,7 +706,7 @@ impl IdeWorkbench {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px(px(14.))
+                    .px(px(12.))
                     .py(px(4.))
                     .text_size(px(text::LABEL))
                     .child(body),

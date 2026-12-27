@@ -37,6 +37,9 @@ x11rb = { version = "0.13", features = ["xtest"] }
 # GPUI's Linux platform, the desktop portal's crate and the notifications are on, already in the
 # lockfile.
 zbus = "5"
+# `watch_video`'s transcripts without a whisper install: Whisper on the computer, with the speech
+# model dictation downloaded (the folder Trek names in TREK_DICTATION_DIR).
+trek-dictate = { path = "../trek-dictate" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.24", features = ["highsierra", "elcapitan"] }
@@ -63,7 +66,7 @@ trek-core.workspace = true
 [target.'cfg(windows)'.dependencies]
 # `trek-mcp win-update`: Trek's own updater, for the Trek beside it while it's closed.
 trek-core.workspace = true
-# Input (SendInput), the window list (EnumWindows, DWM), screenshots (GDI) and app launch (ShellExecuteW).
+# Input (SendInput), the window list (EnumWindows, DWM), screenshots (GDI) and app launch (ShellExecuteExW).
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

@@ -319,8 +319,12 @@ impl InnerWebView {
     // Webview handlers
     Self::attach_handlers(&webview, web_context, &mut attributes);
 
-    // IPC handler
-    Self::attach_ipc_handler(webview.clone(), &mut attributes);
+    // IPC handler. Trek: a related view has its opener's content manager (`create_webview`), which
+    // has this handler and the scripts below already.
+    let shares_a_manager = pl_attrs.related_view.is_some();
+    if !shares_a_manager {
+      Self::attach_ipc_handler(webview.clone(), &mut attributes);
+    }
 
     // Drag drop handler
     if let Some(drag_drop_handler) = attributes.drag_drop_handler.take() {
@@ -354,11 +358,13 @@ impl InnerWebView {
     };
 
     // Initialize message handler
-    w.init("Object.defineProperty(window, 'ipc', { value: Object.freeze({ postMessage: function(x) { window.webkit.messageHandlers['ipc'].postMessage(x) } }) })", true)?;
+    if !shares_a_manager {
+      w.init("Object.defineProperty(window, 'ipc', { value: Object.freeze({ postMessage: function(x) { window.webkit.messageHandlers['ipc'].postMessage(x) } }) })", true)?;
 
-    // Initialize scripts
-    for init_script in attributes.initialization_scripts {
-      w.init(&init_script.script, init_script.for_main_frame_only)?;
+      // Initialize scripts
+      for init_script in attributes.initialization_scripts {
+        w.init(&init_script.script, init_script.for_main_frame_only)?;
+      }
     }
 
     // Run pending webview.eval() scripts once webview loads.
@@ -403,8 +409,16 @@ impl InnerWebView {
     attributes: &WebViewAttributes,
     pl_attrs: &super::PlatformSpecificWebViewAttributes,
   ) -> WebView {
+    // Trek: from 2.46 on, the page of a view made for another's `create` signal runs on the
+    // opener's content manager, whichever one the view is given. The view is given that one, so what
+    // the view says it has is what its page has, on every version.
+    let manager = pl_attrs
+      .related_view
+      .as_ref()
+      .and_then(|opener| opener.user_content_manager())
+      .unwrap_or_default();
     let mut builder = WebView::builder()
-      .user_content_manager(&UserContentManager::new())
+      .user_content_manager(&manager)
       .is_controlled_by_automation(web_context.allows_automation());
 
     if attributes.autoplay {
@@ -469,8 +483,9 @@ impl InnerWebView {
     web_context: &mut WebContext,
     attributes: &mut WebViewAttributes,
   ) {
-    // window.close()
-    webview.connect_close(move |webview| unsafe { webview.destroy() });
+    // Trek: a page's `window.close()` no longer destroys the view here. It left whoever holds the
+    // `WebView` with a dead one, unheard: destroying it drops every other handler of the signal
+    // too, the Browser's own (which closes the tab) among them.
 
     // Synthetic mouse events
     synthetic_mouse_events::setup(webview);

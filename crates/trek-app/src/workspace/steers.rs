@@ -2,16 +2,24 @@
 //! on: an agent reads a message between its steps, and one step can be a command that runs for
 //! half an hour.
 //!
+//! - Until the agent has read it, the message is a row above the prompt (`composer::queue`), not
+//!   in the transcript: the row says what it waits on. Where the user may be looking at a view
+//!   with no such row (`Workspace::no_row_for`), it's in the transcript at once, and has a row
+//!   only once it has waited past the grace.
 //! - What it waits for through Trek (another thread, a sub-agent, a page, a screen) ends at once,
 //!   and tells the agent how to pick it up again (`IpcServer::user_wrote`). The work goes on.
 //! - After [`STEER_GRACE`] the step it's on makes way (`Command::MakeWay`): the command goes on in
 //!   the background. Trek stops nothing for it, so it's safe whatever the step is (a push, an
 //!   install, a migration). Claude Code has a limit of its own: it stops a command 30 minutes
 //!   after it was moved there.
-//! - What can't be left running keeps the message waiting, and its row above the prompt says on
-//!   what (`composer::queue`). Send now stops that step, and the turn goes on with the message
-//!   (`Command::ReadNow`).
-//! - Once the agent has read it (`AgentEvent::Read`) the row says so, then goes.
+//! - What can't be left running keeps the message waiting, and its row says on what. Send now
+//!   stops that step, and the turn goes on with the message (`Command::ReadNow`).
+//! - Once the agent has read it (`AgentEvent::Read`) it leaves the row for the transcript, where
+//!   the agent took it.
+//! - Its turn over (ended, stopped, failed, at a usage limit, its agent changed, or Trek quitting)
+//!   while it's unread, it goes in the transcript there, ahead of what the turn ended on: the
+//!   agent may have it all the same. Should Trek crash first, the next launch puts it there
+//!   (`trek_core::queue::list_unread`).
 //!
 //! An agent can begin a turn by itself just as the user writes (a sub-agent of its own reports
 //! back), so that Trek sends the message to begin one. The agent says that it waits
@@ -22,7 +30,8 @@
 //! keeps it should Trek close first (`LiveThread::may_be_lost`).
 //!
 //! An agent that never says what it has read (`trek_agents::takes_messages_mid_turn`) may have a
-//! message as it's sent: it's only waited for behind what was running then.
+//! message as it's sent: it's only waited for behind what was running then, and goes in the
+//! transcript once that has ended.
 //!
 //! Only for what the user sends: another thread's agent's message is read at the next step
 //! (`follow_ups`), and so is what Trek itself says.
@@ -35,38 +44,43 @@ use std::time::{Duration, Instant};
 use trek_agents::{Command, STEER_GRACE};
 use trek_core::limit::{Queued, Unheard};
 use trek_core::orchestrate as orch;
-use trek_core::store::{Item, ToolStatus};
+use trek_core::queue::Row;
+use trek_core::store::{Item, ResumePoint, ToolStatus, now_ms};
+use trek_core::transcript::new_id;
 use trek_remote as tr;
 
 /// How often a step that couldn't make way yet is asked again: Claude Code can't move a command
 /// in its first seconds.
 const AGAIN: Duration = Duration::from_secs(1);
-/// How long a message that waited says it's been read.
-const READ_SHOWN: Duration = Duration::from_secs(3);
 /// How long Send now has to work before it can be pressed again.
 const STOPPING: Duration = Duration::from_secs(10);
 /// The most of a step's name a row has room for.
 const STEP_CHARS: usize = 48;
 
-/// A message the user sent into a running turn.
+/// A message the user sent into a running turn that its agent hasn't read yet.
 #[derive(Debug, Clone)]
 pub struct Steer {
     text: String,
-    images: usize,
+    images: Vec<PathBuf>,
     /// The words it went to the agent in, which may have more around the user's.
     sent_as: String,
     sent: Instant,
     /// The turn it was sent into (`LiveThread::turn_started`): it's read there or not at all.
     turn: Option<Instant>,
+    /// The transcript row it gets. A rewind to it takes the session back to the point where it's
+    /// read, in place of the one it held as it was sent.
+    row: Row,
     /// The agent has said that it waits.
     told: bool,
+    /// It's in the transcript already: it was sent to begin a turn, its turn went, or it was
+    /// sent from a view with no row for it.
+    pub(super) listed: bool,
+    /// It has a row: at once when it's nowhere else, else once it has waited past the grace.
+    shown: bool,
     /// The calls it waits behind, for an agent that doesn't say what it has read.
     behind: Option<Vec<String>>,
-    /// It has waited past the grace: it has a row.
-    shown: bool,
     /// Send now was pressed.
     now: Option<Instant>,
-    read: Option<Instant>,
 }
 
 impl Steer {
@@ -74,27 +88,38 @@ impl Steer {
     pub(super) fn new(message: &Queued, sent: &Queued, now: Instant) -> Self {
         Steer {
             text: message.text.trim().to_string(),
-            images: message.images.len(),
+            images: message.images.clone(),
             sent_as: sent.text.trim().to_string(),
             sent: now,
             turn: None,
+            row: Row {
+                id: new_id(),
+                at: now_ms(),
+                after: None,
+                resume: None,
+            },
             told: false,
-            behind: None,
+            listed: false,
             shown: false,
+            behind: None,
             now: None,
-            read: None,
         }
+    }
+
+    /// The row it has yet to get. `None`: it's in the transcript.
+    pub(super) fn row_to_come(&self) -> Option<Box<Row>> {
+        (!self.listed).then(|| Box::new(self.row.clone()))
     }
 }
 
-/// The unread one of `steers` that `text`, an agent's word on a message, is about.
+/// The one of `steers` that `text`, an agent's word on a message, is about.
 fn about(steers: &[Steer], text: &str) -> Option<usize> {
-    let unread = |s: &Steer| s.read.is_none();
     (steers.iter())
-        .position(|s| unread(s) && (s.sent_as == text.trim() || s.text == text.trim()))
+        .position(|s| [&s.sent_as, &s.text].iter().any(|w| *w == text.trim()))
         .or_else(|| {
             // (A message of pictures alone has no words, which every text would hold.)
-            (steers.iter()).position(|s| unread(s) && !s.text.is_empty() && text.contains(&s.text))
+            let holds = |w: &&String| !w.is_empty() && text.contains(w.as_str());
+            (steers.iter()).position(|s| [&s.sent_as, &s.text].iter().any(holds))
         })
 }
 
@@ -128,8 +153,36 @@ impl LiveThread {
         calls
     }
 
-    /// The agent has taken in a message sent mid-turn.
-    pub(super) fn steer_read(&mut self, text: &str, now: Instant) {
+    /// `steer` goes in the transcript, at `ix`: the agent has it, or may have.
+    fn land(&mut self, steer: &Steer, ix: usize) {
+        if steer.listed {
+            return;
+        }
+        let resume = steer.row.resume.clone().map(|p| ResumePoint {
+            after: self.mark.clone().or(p.after),
+            ..p
+        });
+        let message = Item::User {
+            text: steer.text.clone(),
+            images: (steer.images.iter())
+                .map(|p| p.display().to_string())
+                .collect(),
+            at: Some(now_ms()),
+            resume,
+            aside: false,
+        };
+        self.items.insert_as(steer.row.id.clone(), ix, message);
+        self.revision += 1;
+    }
+
+    /// Every message still waiting goes in the transcript. Whether any waited.
+    pub(super) fn land_steers(&mut self) -> bool {
+        self.keep_steers(|_| false)
+    }
+
+    /// The agent has taken in a message sent mid-turn: it goes in the transcript. Whether one
+    /// waited for it.
+    pub(super) fn steer_read(&mut self, text: &str) -> bool {
         // For one that says no more of it than this, that's having it for good.
         if !self.waits_there.iter().any(|m| m.is(text))
             && let Some(ix) = self.sent_into.iter().position(|m| m.is(text))
@@ -137,17 +190,18 @@ impl LiveThread {
             self.sent_into.remove(ix);
         }
         let Some(ix) = about(&self.steers, text) else {
-            return;
+            return false;
         };
-        match self.steers[ix].shown {
-            true => self.steers[ix].read = Some(now),
-            false => drop(self.steers.remove(ix)),
-        }
+        let steer = self.steers.remove(ix);
+        self.land(&steer, self.items.len());
+        true
     }
 
     /// A turn begins with `message`, whose `row` is for should it have to wait.
     pub(super) fn begins_with(&mut self, message: Unheard, row: Option<Steer>) {
-        self.steers_out = row.into_iter().collect();
+        self.steers_out = (row.into_iter())
+            .map(|s| Steer { listed: true, ..s })
+            .collect();
         self.sent_into.clear();
         self.left.clear();
         self.began = Some(message.clone());
@@ -264,35 +318,41 @@ impl LiveThread {
         }
     }
 
-    /// Keeps the messages `keep` says to. Of the rest, those the agent hasn't read are put aside,
-    /// as it may say yet that one waits (`message_waits`). Whether any went.
+    /// Keeps the messages `keep` says to. The rest go in the transcript, and are put aside, as the
+    /// agent may say yet that one waits (`message_waits`). Whether any went.
     fn keep_steers(&mut self, keep: impl Fn(&Steer) -> bool) -> bool {
-        let before = self.steers.len();
         let (kept, gone): (Vec<_>, Vec<_>) =
             (std::mem::take(&mut self.steers).into_iter()).partition(|s| keep(s));
         self.steers = kept;
-        let unread = gone.into_iter().filter(|s| s.read.is_none());
-        (self.steers_out).extend(unread.map(|s| Steer { told: false, ..s }));
-        self.steers.len() != before
+        let any = !gone.is_empty();
+        for steer in gone {
+            // Ahead of what the turn ended on, which is told by being the last (`recover`).
+            let ix = self.items.before_end(steer.row.after.as_deref());
+            self.land(&steer, ix);
+            self.steers_out.push(Steer {
+                told: false,
+                listed: true,
+                ..steer
+            });
+        }
+        any
     }
 
     /// A message of the user's the agent hasn't read yet.
     fn steer_unread(&self) -> bool {
-        self.steers.iter().any(|s| s.read.is_none())
+        !self.steers.is_empty()
     }
 
-    /// A turn begins: what was sent into the one before isn't waited for in this one. Whether
-    /// any of it was unread, which Trek's waits were told and now aren't to go by.
+    /// A turn begins: what was sent into the one before goes in the transcript, ahead of it.
+    /// Whether any of it was unread, which Trek's waits were told and now aren't to go by.
     pub(super) fn steers_turn_begins(&mut self) -> bool {
         self._steers = None;
-        let unread = self.steer_unread();
-        self.keep_steers(|_| false);
-        unread
+        self.land_steers()
     }
 
-    /// Forgets the messages sent into a turn that isn't the one running: theirs went some other
-    /// way than by ending (the agent was changed under it, the thread archived), and another may
-    /// have begun since. Nothing reads them now, and nothing waits on them. Whether any went.
+    /// The messages sent into a turn that isn't the one running go in the transcript: theirs
+    /// went some other way than by beginning another (it ended, the agent was changed under it,
+    /// the thread archived). Nothing reads them now, and nothing waits on them. Whether any went.
     fn steers_of_this_turn(&mut self) -> bool {
         let turn = self.turn_started.filter(|_| self.commands.is_some());
         self.keep_steers(|s| turn.is_some() && s.turn == turn)
@@ -336,41 +396,82 @@ fn clip(text: &str) -> String {
 }
 
 impl Workspace {
-    /// The user's message `text` has gone into `id`'s running turn, as `sent`.
-    pub(super) fn steer_sent(
-        &mut self,
+    /// Whether what the user sends into `id`'s turn may be out of their sight until it's read, if
+    /// it's only a row above the prompt: the editor's chat, side chats and the bots' page draw
+    /// none, nor does every phone (`from_phone`).
+    fn no_row_for(&self, id: &str, from_phone: bool) -> bool {
+        from_phone
+            || self
+                .thread(id)
+                .is_some_and(|t| t.editor_chat || t.side_of.is_some())
+            || self.bot_of_thread(id).is_some()
+    }
+
+    /// The row of the user's message `text`, on its way into `id`'s running turn, to be taken back
+    /// to `resume` by a rewind to it. `None`: it's in the agent's hands as it goes, and the
+    /// transcript has it now.
+    pub(super) fn steer(
+        &self,
         id: &str,
         text: &str,
-        sent: &Queued,
-        cx: &mut Context<Self>,
-    ) {
+        images: &[PathBuf],
+        resume: Option<ResumePoint>,
+        from_phone: bool,
+        cx: &Context<Self>,
+    ) -> Option<Steer> {
         // A command of the agent's own runs as a turn of its own, after this one.
         if orch::is_wake(text) || text.starts_with('/') {
-            return;
+            return None;
         }
-        let says = self
-            .thread(id)
-            .is_some_and(|t| trek_agents::takes_messages_mid_turn(&t.agent));
-        let Some(live) = self.live.get_mut(id) else {
-            return;
-        };
+        let says = trek_agents::takes_messages_mid_turn(&self.thread(id)?.agent);
+        let live = self.live.get(id)?;
         let behind = (!says).then(|| {
             (live.running_calls().iter())
                 .map(|(call, ..)| call.to_string())
                 .collect::<Vec<_>>()
         });
         if behind.as_ref().is_some_and(Vec::is_empty) {
-            return;
+            return None;
         }
-        live.steers_of_this_turn();
-        let message = Queued::new(text, sent.images.clone());
-        live.steers.push(Steer {
+        let message = Queued::new(text, images.to_vec());
+        let listed = self.no_row_for(id, from_phone);
+        // (A failure said already may be all its turn ends with: that stays last.)
+        let failed = |i: &Item| matches!(i, Item::Error { .. } | Item::Limit { .. });
+        let last = live.items.iter().rposition(|i| !failed(i));
+        let steer = Steer::new(&message, &message, cx.background_executor().now());
+        Some(Steer {
             turn: live.turn_started,
+            row: Row {
+                after: last.and_then(|ix| live.items.id_at(ix)).map(str::to_string),
+                resume,
+                ..steer.row
+            },
+            listed,
+            shown: !listed,
             behind,
-            ..Steer::new(&message, sent, cx.background_executor().now())
+            ..steer
+        })
+    }
+
+    /// The message of `steer` has gone into `id`'s running turn, as `sent`.
+    pub(super) fn steer_sent(
+        &mut self,
+        id: &str,
+        steer: Steer,
+        sent: &Queued,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(live) = self.live.get_mut(id) else {
+            return;
+        };
+        live.steers_of_this_turn();
+        live.steers.push(Steer {
+            sent_as: sent.text.trim().to_string(),
+            ..steer
         });
         live.untold = true;
         self.watch_steers(id, cx);
+        self.queue_changed(id, cx);
     }
 
     /// A prompt has left for `id`'s agent: Trek's own waits end now for a message the user sent
@@ -406,20 +507,13 @@ impl Workspace {
     fn steers_wait(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Duration> {
         let now = cx.background_executor().now();
         let live = self.live.get_mut(id)?;
-        let mut changed = live.steers_of_this_turn();
-        if changed
+        let landed = live.steers_of_this_turn();
+        let mut changed = landed;
+        if landed
             && !live.steer_unread()
             && let Some(ipc) = &self.ipc
         {
             ipc.user_wrote(id, false);
-        }
-        let before = live.steers.len();
-        live.steers
-            .retain(|s| s.read.is_none_or(|at| now.duration_since(at) < READ_SHOWN));
-        changed |= live.steers.len() != before;
-        for s in live.steers.iter_mut().filter(|s| !s.shown) {
-            s.shown = now.duration_since(s.sent) >= STEER_GRACE;
-            changed |= s.shown;
         }
         for s in &mut live.steers {
             if (s.now).is_some_and(|at| now.duration_since(at) >= STOPPING) {
@@ -430,11 +524,15 @@ impl Workspace {
         if live.steers.is_empty() {
             live._steers = None;
         }
-        let waits = live.steers.iter().any(|s| s.shown && s.read.is_none());
+        let graced = |s: &Steer| now.duration_since(s.sent) >= STEER_GRACE;
+        for s in live.steers.iter_mut().filter(|s| !s.shown) {
+            s.shown = graced(s);
+            changed |= s.shown;
+        }
         // Still held back itself, behind git work: there's nothing to make way for yet.
         // Nor while the user is asked something: a call that hasn't had their yes must not be
         // moved on without it.
-        if waits
+        if live.steers.iter().any(graced)
             && live.held.is_empty()
             && live.permissions.is_empty()
             && let Some(tx) = &live.commands
@@ -442,27 +540,31 @@ impl Workspace {
             let _ = tx.try_send(Command::MakeWay);
         }
         let next = (live.steers.iter())
-            .filter(|s| !s.shown)
+            .filter(|s| !graced(s))
             .map(|s| STEER_GRACE.saturating_sub(now.duration_since(s.sent)))
-            .chain((live.steers.iter().any(|s| s.shown)).then_some(AGAIN))
+            .chain((live.steers.iter().any(graced)).then_some(AGAIN))
             .min();
+        if landed {
+            self.persist_items(id, cx);
+        }
         if changed {
             self.queue_changed(id, cx);
         }
         next
     }
 
-    /// `id`'s agent has read something, or a step or its turn has ended.
+    /// `id`'s agent has read something, or a step or its turn has ended: what no longer waits
+    /// goes in the transcript.
     pub(super) fn steers_moved(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(live) = self.live.get_mut(id) else {
             return;
         };
-        live.steers_of_this_turn();
+        let mut landed = live.steers_of_this_turn();
         if !live.steers.is_empty() {
             let running: Vec<String> = (live.running_calls().iter())
                 .map(|(call, ..)| call.to_string())
                 .collect();
-            live.steers.retain(|s| {
+            landed |= live.keep_steers(|s| {
                 (s.behind.as_ref()).is_none_or(|b| b.iter().any(|call| running.contains(call)))
             });
         }
@@ -471,11 +573,14 @@ impl Workspace {
         {
             ipc.user_wrote(id, false);
         }
+        if landed {
+            self.persist_items(id, cx);
+        }
         self.queue_changed(id, cx);
     }
 
-    /// The messages the user sent into `id`'s running turn that have waited there, each with what
-    /// it waits on.
+    /// The messages the user sent into `id`'s running turn that its agent hasn't read, each with
+    /// what it waits on.
     pub fn steers(&self, id: &str) -> Vec<tr::Steer> {
         let Some(live) = self.live.get(id) else {
             return vec![];
@@ -483,7 +588,8 @@ impl Workspace {
         if crate::machines::is_remote(id) {
             return live.machine_steers.clone();
         }
-        // One of a turn that's gone is forgotten at the next look, and not shown until then.
+        // One of a turn that's gone goes in the transcript at the next look, and not shown until
+        // then.
         let shown = |s: &&Steer| s.shown && s.turn == live.turn_started;
         if !live.steers.iter().any(|s| shown(&s)) {
             return vec![];
@@ -501,10 +607,8 @@ impl Workspace {
         (live.steers.iter())
             .filter(shown)
             .map(|s| {
-                let read = s.read.is_some();
                 let says = match &step {
-                    _ if read => "Read".to_string(),
-                    _ if asks => "Read once you've answered".into(),
+                    _ if asks => "Read once you've answered".to_string(),
                     Some(step) if s.now.is_some() => format!("Stopping {step}"),
                     None if s.now.is_some() => "Sending it now".into(),
                     Some(step) => format!("Waiting for {step} to finish"),
@@ -512,10 +616,9 @@ impl Workspace {
                 };
                 tr::Steer {
                     text: s.text.clone(),
-                    images: s.images as u32,
+                    images: s.images.len() as u32,
                     says,
-                    read,
-                    send_now: !read && !asks && !stopping && s.now.is_none(),
+                    send_now: !asks && !stopping && s.now.is_none(),
                 }
             })
             .collect()
@@ -544,18 +647,14 @@ impl Workspace {
         if live.stop_asked.is_some() && live.stop_asked == live.turn_started {
             return Err("It's stopping.".into());
         }
-        if !live
-            .steers
-            .iter()
-            .any(|s| s.read.is_none() && s.now.is_none())
-        {
+        if !live.steers.iter().any(|s| s.now.is_none()) {
             return Ok(());
         }
         let sent = (live.commands.as_ref()).is_some_and(|tx| tx.try_send(Command::ReadNow).is_ok());
         if !sent {
             return Err("The agent isn't there to be told. Send it again.".into());
         }
-        for s in live.steers.iter_mut().filter(|s| s.read.is_none()) {
+        for s in &mut live.steers {
             s.now = Some(now);
         }
         self.queue_changed(id, cx);
@@ -567,20 +666,54 @@ impl Workspace {
 mod tests {
     use super::*;
 
+    fn steer(text: &str, images: usize, turn: Option<Instant>) -> Steer {
+        let message = Queued::new(text, vec![PathBuf::from("shot.png"); images]);
+        Steer {
+            turn,
+            ..Steer::new(&message, &message, Instant::now())
+        }
+    }
+
+    fn said(live: &LiveThread) -> Vec<String> {
+        (live.items.iter())
+            .filter_map(|i| match i {
+                Item::User { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// A picture sent alone has no words, which are in every message: another's being read
     /// says nothing of it.
     #[test]
     fn a_picture_alone_isnt_read_because_another_message_was() {
         let mut live = LiveThread::default();
-        let picture = Queued::new("", vec!["/tmp/a.png".into()]);
-        live.steers.push(Steer {
-            shown: true,
-            ..Steer::new(&picture, &picture, Instant::now())
-        });
-        live.steer_read("/tmp/report.txt is the file", Instant::now());
-        assert!(live.steer_unread());
-        live.steer_read("", Instant::now());
+        live.steers.push(steer("", 1, None));
+        assert!(!live.steer_read("/tmp/report.txt is the file"));
+        assert!(live.steer_unread() && said(&live).is_empty());
+        assert!(live.steer_read(""));
         assert!(!live.steer_unread());
+        assert_eq!(said(&live), [""]);
+    }
+
+    /// Read, a message goes in the transcript at the session's point where it was read: a rewind
+    /// to it takes back what the agent did before it as well.
+    #[test]
+    fn a_message_read_goes_in_the_transcript_at_the_point_it_was_read() {
+        let mut live = LiveThread::default();
+        let mut waiting = steer("use the staging key", 0, None);
+        waiting.row.resume = Some(ResumePoint {
+            session: "s".into(),
+            after: Some("sent".into()),
+        });
+        live.steers.push(waiting);
+        live.mark = Some("read".into());
+        assert!(live.steer_read("use the staging key"));
+        let resume = (live.items.iter()).find_map(|i| match i {
+            Item::User { resume, .. } => resume.clone(),
+            _ => None,
+        });
+        assert_eq!(resume.and_then(|r| r.after).as_deref(), Some("read"));
     }
 
     fn sent(text: &str, sent_as: &str) -> (Unheard, Steer) {
@@ -613,8 +746,11 @@ mod tests {
         assert!(!live.message_waits(&words), "once");
 
         // Read, it's off the row. It goes again until the agent has it for good.
-        live.steer_read(&words, Instant::now());
-        assert!(live.steers.is_empty());
+        live.steer_read(&words);
+        assert!(
+            live.steers.is_empty() && said(&live).is_empty(),
+            "it was listed"
+        );
         live.message_kept("continue");
         assert_eq!(live.waits_there, [what]);
         live.message_kept(&words);
@@ -646,7 +782,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(left(&live), ["one", "two"]);
-        live.steer_read("continue", Instant::now());
+        live.steer_read("continue");
         assert_eq!(live.steers.len(), 1);
 
         // The turn fails, and the agent has the first and then the second for good.
@@ -679,7 +815,7 @@ mod tests {
         live.begins_with(first, None);
         live.sent_into = rest.to_vec();
         assert_eq!(lost(&live, false), texts);
-        live.steer_read("one", Instant::now());
+        live.steer_read("one");
         assert_eq!(lost(&live, false), [texts[0], "two", "three"]);
 
         for text in [texts[0], "three"] {
@@ -723,40 +859,35 @@ mod tests {
     }
 
     /// A message belongs to the turn it was sent into. When that one has gone and another has
-    /// begun before Trek looked again, it isn't kept for the new one.
+    /// begun before Trek looked again, it goes in the transcript rather than wait in the new one.
     #[test]
     fn a_message_of_a_turn_that_went_isnt_kept_for_the_next() {
         let began = Instant::now();
-        let steer = |text: &str, turn| {
-            let message = Queued::new(text, vec![]);
-            Steer {
-                turn,
-                shown: true,
-                ..Steer::new(&message, &message, began)
-            }
-        };
         let (tx, _commands) = async_channel::unbounded();
         let mut live = LiveThread {
             commands: Some(tx),
             turn_started: Some(began),
             ..Default::default()
         };
-        live.steers.push(steer("one", live.turn_started));
+        live.steers.push(steer("one", 0, live.turn_started));
         assert!(!live.steers_of_this_turn());
 
         live.turn_started = Some(began + Duration::from_millis(1));
-        live.steers.push(steer("two", live.turn_started));
+        live.steers.push(steer("two", 0, live.turn_started));
         assert!(live.steers_of_this_turn());
         let left: Vec<_> = live.steers.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(left, ["two"]);
+        assert_eq!(said(&live), ["one"]);
 
         // And with no session, or no turn, none is.
         live.commands = None;
         assert!(live.steers_of_this_turn() && live.steers.is_empty());
+        assert_eq!(said(&live), ["one", "two"]);
 
         // A turn that begins takes none along, and says whether Trek's waits had been told.
         assert!(!live.steers_turn_begins());
-        live.steers.push(steer("three", live.turn_started));
+        live.steers.push(steer("three", 0, live.turn_started));
         assert!(live.steers_turn_begins() && live.steers.is_empty());
+        assert_eq!(said(&live), ["one", "two", "three"]);
     }
 }

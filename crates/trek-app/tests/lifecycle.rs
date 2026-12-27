@@ -1565,6 +1565,84 @@ fn no_session_warms_up_before_the_history_it_recaps_is_in() {
     });
 }
 
+/// Typing starts the thread's agent ahead of the message. When it can't start, every key once
+/// started it again: a process and its servers' connections each time, and one more error in the
+/// thread.
+#[test]
+fn typing_where_the_agent_cant_start_tries_once_and_says_nothing_until_a_message_goes() {
+    run(async |cx| {
+        let trek = open(cx);
+        // An agent no test starts: it says why, and ends.
+        let id = stored_thread(&trek, cx, trek_core::AgentId::ClaudeCode);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+        trek.wait(cx, "the history", |ws| ws.live[&id].loaded).await;
+        let errors = |cx: &TestAppContext| {
+            (trek.items(cx, &id).iter())
+                .filter(|i| matches!(i, Item::Error { .. }))
+                .count()
+        };
+        // Whether a key pressed now starts it.
+        let starts = |cx: &mut TestAppContext| {
+            trek.update(cx, |ws, cx| {
+                ws.warm_up(cx);
+                ws.live[&id].commands.is_some()
+            })
+        };
+        assert!(starts(cx));
+        trek.wait(cx, "it to end", |ws| ws.live[&id].commands.is_none())
+            .await;
+        for _ in 0..5 {
+            assert!(!starts(cx), "the next key started it again");
+        }
+        assert_eq!(errors(cx), 0, "nothing the user did failed");
+        assert_eq!(trek.run_state(cx, &id), RunState::Idle);
+
+        // A message tries at once, and says why it failed, once.
+        trek.update(cx, |ws, cx| ws.send_to(&id, "second".into(), vec![], cx));
+        trek.wait_done(cx, &id, RunState::Failed).await;
+        assert_eq!(errors(cx), 1);
+
+        // Later, typing tries again.
+        cx.executor().advance_clock(Duration::from_secs(31));
+        assert!(starts(cx));
+    });
+}
+
+/// What goes wrong in a session started by typing is shown once it's up, or once it's asked
+/// something: only its own start is nobody's news yet.
+#[test]
+fn a_session_started_by_typing_says_what_goes_wrong_once_its_up() {
+    use trek_agents::AgentEvent;
+    run(async |cx| {
+        let trek = open(cx);
+        let id = stored_thread(&trek, cx, trek_core::AgentId::ClaudeCode);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+        trek.wait(cx, "the history", |ws| ws.live[&id].loaded).await;
+        let says = |text: &str| vec![AgentEvent::Error(text.to_string().into())];
+        // In one step, so nothing comes from the agent itself, which no test starts.
+        let shown = trek.update(cx, |ws, cx| {
+            let errors = |ws: &trek_app::workspace::Workspace| {
+                (ws.live[&id].items.iter())
+                    .filter(|i| matches!(i, Item::Error { .. }))
+                    .count()
+            };
+            ws.warm_up(cx);
+            assert!(ws.live[&id].commands.is_some());
+            ws.apply_events(&id, says("while it starts"), cx);
+            let starting = errors(ws);
+            let up = AgentEvent::Started {
+                native_id: String::new(),
+                model: None,
+            };
+            ws.apply_events(&id, vec![up], cx);
+            let up = errors(ws);
+            ws.apply_events(&id, says("that model was turned down"), cx);
+            (starting, up, errors(ws))
+        });
+        assert_eq!(shown, (0, 1, 2));
+    });
+}
+
 #[test]
 fn switching_agent_mid_turn_drops_the_message_held_for_its_checkpoint() {
     use trek_agents::{AgentEvent, Command};

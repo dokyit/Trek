@@ -7,7 +7,7 @@
 //! row Trek has nothing to go on for is left out rather than made up.
 
 use crate::composer::Composer;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui::Tip as _;
@@ -281,7 +281,7 @@ pub fn dial(used: u64, window: u64, cx: &App) -> impl IntoElement {
     let frac = fraction(used, window);
     let muted = cx.theme().muted_foreground;
     h_flex()
-        .gap(px(5.))
+        .gap(px(6.))
         .items_center()
         // Near the limit the share is spelled out; before that it's on hover.
         .when(frac >= NEAR, |el| {
@@ -299,7 +299,7 @@ pub fn dial(used: u64, window: u64, cx: &App) -> impl IntoElement {
         .child(ring(used, window, cx))
 }
 
-/// The ring as the card's trigger: a 30 px circle that greys on hover and while the card is
+/// The ring as the card's trigger: a control of the composer's row that fills on hover and while the card is
 /// open. Its tooltip says what the card's header says, so it shows only while the card is
 /// closed, centred above the ring.
 #[derive(IntoElement)]
@@ -355,14 +355,14 @@ impl RenderOnce for RingTrigger {
                 Positioner::side(anchor)
                     .placement(Placement::Top)
                     .align(Align::Center)
-                    .offset(px(8.5))
+                    .offset(px(8.))
                     .margin(px(4.))
                     .child(
                         small(h_flex())
                             .id("context-ring-tip")
                             .h(px(28.))
-                            .px(px(10.5))
-                            .gap(px(7.5))
+                            .px(px(12.))
+                            .gap(px(8.))
                             .items_center()
                             .rounded(px(fluent::control(radius::BUTTON)))
                             .bg(ink.surface)
@@ -409,12 +409,12 @@ impl RenderOnce for RingTrigger {
             .id("context-ring")
             .test_support()
             .relative()
-            .size(px(30.))
+            .size(px(crate::scale::height::REGULAR))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded_pill()
+            .rounded_control()
             .cursor_pointer()
             .when(self.open, |el| el.bg(ink.well))
             .hover(move |s| s.bg(ink.well))
@@ -854,7 +854,7 @@ impl Card {
         let header = small(h_flex())
             .w_full()
             .items_center()
-            .gap(px(7.5))
+            .gap(px(8.))
             .child(div().text_color(ink.muted).child("Context"))
             .child(
                 div()
@@ -1007,7 +1007,7 @@ impl Card {
         let legend = div()
             .grid()
             .grid_cols(2)
-            .gap_x(px(12.5))
+            .gap_x(px(12.))
             .children(self.parts.iter().map(|p| {
                 legend_row(
                     p,
@@ -1020,7 +1020,7 @@ impl Card {
                     cx,
                 )
             }));
-        // The flyout 9 px to the card's right (flipped left when there's no room), its first
+        // The flyout 8 px to the card's right (flipped left when there's no room), its first
         // line on the hovered row's.
         let card = bounds.read(cx).get();
         let flyout = hovered
@@ -1040,7 +1040,7 @@ impl Card {
                     Positioner::side(anchor)
                         .placement(Placement::Right)
                         .align(Align::Start)
-                        .offset(px(9.))
+                        .offset(px(8.))
                         .margin(px(8.))
                         .occlude()
                         .child(flyout(p, cx)),
@@ -1051,11 +1051,11 @@ impl Card {
         let rule = || div().h(px(1.)).w_full().flex_none().bg(ink.rule);
         let context = v_flex()
             .px(px(PAD))
-            .pt(px(11.5))
-            .pb(px(13.5))
+            .pt(px(12.))
+            .pb(px(12.))
             .child(header)
-            .child(div().mt(px(10. + breathing)).child(bar))
-            .child(div().mt(px(7. + breathing)).child(legend));
+            .child(div().mt(px(8. + breathing)).child(bar))
+            .child(div().mt(px(8. + breathing)).child(legend));
         div()
             .relative()
             .child(
@@ -1189,11 +1189,10 @@ impl Card {
             .test_support()
             .flex_none()
             .h(px(28.))
-            // Windows' stroke comes out of the padding, so the button stays the same width.
-            .pl(px(fluent::pick(11.5, 12.5)))
-            .pr(px(fluent::pick(10., 11.)))
+            .pl(px(12.))
+            .pr(px(12.))
             .items_center()
-            .rounded_pill()
+            .rounded_control()
             .when(fluent::WINDOWS, |el| el.border_1().border_color(ink.edge))
             .font_medium()
             .whitespace_nowrap()
@@ -1217,9 +1216,9 @@ impl Card {
             .items_center()
             .gap(px(8.))
             .pl(px(PAD))
-            .pr(px(10.5))
-            .pt(px(10.))
-            .pb(px(10.5))
+            .pr(px(12.))
+            .pt(px(8.))
+            .pb(px(8.))
             .child(div().flex_1().min_w_0().child(status))
             .child(button)
             .into_any_element()
@@ -1227,11 +1226,11 @@ impl Card {
 }
 
 /// The card's left and right padding.
-const PAD: f32 = 14.5;
+const PAD: f32 = crate::scale::space::L;
 /// The segmented bar's width: the card's, less its strokes and padding.
 const BAR_WIDTH: f32 = 280. - 2. - 2. * PAD;
 /// The flyout's first line, from its top: its 12 px cap top less the line's leading.
-const FLY_TOP: f32 = 8.3;
+const FLY_TOP: f32 = crate::scale::space::M;
 /// The message chunks' relative widths while summarizing: uneven, as messages are.
 const CHUNKS: [f32; 15] = [
     2.6, 4.7, 14.4, 3.2, 4.7, 12.3, 3.2, 5.9, 15.2, 3.6, 6.1, 2.6, 4.3, 6.3, 9.7,
@@ -1469,9 +1468,9 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
         .min_w(px(192.))
         .max_w(px(264.))
         .pt(px(FLY_TOP))
-        .pb(px(8.4))
-        .pl(px(10.))
-        .pr(px(11.))
+        .pb(px(8.))
+        .pl(px(12.))
+        .pr(px(12.))
         .gap(px(4.))
         .rounded(px(fluent::surface(radius::CARD)))
         .bg(ink.surface)
@@ -1481,7 +1480,7 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
         .child(
             h_flex()
                 .items_center()
-                .gap(px(7.))
+                .gap(px(6.))
                 .child(dash(color))
                 .child(div().text_color(ink.text).child(part.kind.label()))
                 .child(div().flex_1().min_w(px(12.)))
@@ -1493,7 +1492,6 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
                 )
                 .child(
                     div()
-                        .ml(px(0.5))
                         .font_features(figures())
                         .text_color(ink.muted)
                         .child(share),
@@ -1606,9 +1604,9 @@ impl Limits {
             v_flex()
                 .w_full()
                 .px(px(PAD))
-                .pt(px(13.5))
-                .pb(px(15.))
-                .gap(px(14.5))
+                .pt(px(12.))
+                .pb(px(16.))
+                .gap(px(12.))
                 .when_some(
                     self.provider
                         .clone()
@@ -1731,15 +1729,15 @@ fn limit_row(
                 h_flex()
                     .items_center()
                     .child(dash(split_tone(i, color, &ink)))
-                    .child(div().ml(px(6.5)).text_color(ink.muted).child(name.clone()))
-                    .child(percent(*share).ml(px(7.5)))
+                    .child(div().ml(px(6.)).text_color(ink.muted).child(name.clone()))
+                    .child(percent(*share).ml(px(8.)))
             }))
             .into_any_element()
     } else {
         small(h_flex())
             .w_full()
             .items_center()
-            .gap(px(7.5))
+            .gap(px(8.))
             .child(
                 div()
                     .opacity(label_fade)
@@ -1803,7 +1801,7 @@ fn limit_row(
         .id(row.id)
         .test_support()
         .w_full()
-        .gap(px(8.5))
+        .gap(px(8.))
         .opacity(opacity)
         .when(!row.split.is_empty(), |el| {
             el.on_hover(move |on: &bool, _window: &mut Window, cx: &mut App| {

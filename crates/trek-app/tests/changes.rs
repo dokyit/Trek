@@ -10,6 +10,7 @@ use common::{Trek, launch, mock, new_project, open, open_with, run, settings};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{SharedString, TestAppContext};
 use std::process::Command;
+use trek_agents::AgentEvent;
 use trek_core::changes::Counted;
 use trek_core::store::{Item, Store, ToolStatus};
 use trek_core::{Effort, HandHolding, RunState};
@@ -115,6 +116,42 @@ fn changes_made_outside_the_agents_edit_tools_count_too() {
                 "  README.md deleted +0 −1",
                 "  src/gen.rs new +2 −0"
             ]
+        );
+    });
+}
+
+/// A message the turn never read is in the chat ahead of its end: what the turn changed is still
+/// counted up to there, and shown.
+#[test]
+fn a_turn_that_left_a_message_unread_shows_what_it_changed() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        let id = trek.send(cx, "mock:wait 600s stuck");
+        trek.wait(cx, "a call to run", |ws| {
+            (ws.live.get(&id))
+                .is_some_and(|l| l.items.iter().any(|i| matches!(i, Item::Tool { .. })))
+        })
+        .await;
+        std::fs::write(trek.project.join("NOTES.md"), "one\n").unwrap();
+        trek.send(cx, "use the staging key instead");
+        trek.update(cx, |ws, cx| {
+            let done = AgentEvent::TextDone("Done.".into());
+            ws.apply_events(
+                &id,
+                vec![done, AgentEvent::TurnComplete { error: None }],
+                cx,
+            )
+        });
+        settled(&trek, cx, &id).await;
+        let items = trek.items(cx, &id);
+        assert!(
+            matches!(items.last(), Some(Item::TurnEnd { .. })),
+            "{items:?}"
+        );
+        assert_eq!(
+            change_rows(&trek, cx),
+            ["changes (1): +1 −0", "  NOTES.md new +1 −0"]
         );
     });
 }

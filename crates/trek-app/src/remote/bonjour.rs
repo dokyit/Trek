@@ -7,10 +7,17 @@
 //!
 //! A Mac registers it with its mDNS responder (dns_sd's DNSServiceRegister); Windows with its own
 //! (windns's DnsServiceRegister, Windows 10 1809 and later), which answers for the PC's name on
-//! `.local` too. Elsewhere nothing is announced.
+//! `.local` too; Linux through Avahi, where it runs (`avahi`).
 
-// Elsewhere the record is built only for the tests; Windows gives the system its entries.
+// Only a Mac takes the record's bytes; Windows and Avahi are given its entries.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
+#[cfg(target_os = "linux")]
+pub mod avahi;
+
+/// Said in the phone's settings while Avahi doesn't answer.
+#[cfg(target_os = "linux")]
+const AVAHI_NOTE: &str = "When this computer's address changes, a paired phone can't find it again by itself: Avahi, which announces it on your network, isn't running. To have it, install Avahi (Ubuntu or Debian: sudo apt install avahi-daemon; Fedora: sudo dnf install avahi; Arch: sudo pacman -S avahi) and start it with sudo systemctl enable --now avahi-daemon. Until then the phone keeps the addresses it was paired with.";
 
 /// The service type phones browse for.
 pub const SERVICE: &str = "_trek._tcp";
@@ -43,6 +50,9 @@ pub struct Advert {
     sd_ref: ffi::DNSServiceRef,
     #[cfg(windows)]
     registration: Option<win::Registration>,
+    /// Withdrawn as it's dropped.
+    #[cfg(target_os = "linux")]
+    registration: avahi::Registration,
 }
 
 // The handle is only deallocated, on whichever thread drops it.
@@ -94,7 +104,22 @@ impl Advert {
         })
     }
 
-    #[cfg(not(any(target_os = "macos", windows)))]
+    /// Announce the server on `port` under this computer's name, through Avahi, now or once it
+    /// runs.
+    #[cfg(target_os = "linux")]
+    pub fn new(name: &str, host_id: &str, port: u16) -> Option<Self> {
+        Some(Self {
+            registration: avahi::Registration::new(name, host_id, port)?,
+        })
+    }
+
+    /// What to install for the announcement, where the system has nothing to announce with.
+    #[cfg(target_os = "linux")]
+    pub fn needs(&self) -> Option<&'static str> {
+        self.registration.unheard().then_some(AVAHI_NOTE)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     pub fn new(_name: &str, _host_id: &str, _port: u16) -> Option<Self> {
         None
     }

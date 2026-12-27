@@ -74,8 +74,8 @@ impl BotsView {
                     .id("bot-access-changed")
                     .test_support()
                     .gap(px(8.))
-                    .p(px(10.))
-                    .rounded(px(radius::CARD))
+                    .p(px(12.))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .bg(theme.foreground.opacity(0.04))
                     .child(div().text_size(px(text::LABEL)).child(note))
                     .child(
@@ -93,29 +93,26 @@ impl BotsView {
             );
         }
         // Its level.
-        let mut levels = h_flex().id("bot-level").test_support().gap(px(6.));
-        for (i, level) in access::LEVELS.into_iter().enumerate() {
-            let bid = bot.id.clone();
-            levels = levels.child(
-                Button::new(("bot-level", i))
-                    .small()
-                    .map(|b| {
-                        if level_now == level {
-                            b.primary()
-                        } else {
-                            b.outline()
-                        }
-                    })
-                    .label(level.label())
-                    .disabled(held && level != level_now)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+        let bid = bot.id.clone();
+        let me = cx.entity().downgrade();
+        let levels = h_flex()
+            .id("bot-level")
+            .test_support()
+            .child(crate::ui::segmented_held(
+                "bot-level",
+                access::LEVELS.map(|l| (l, l.label())).to_vec(),
+                level_now,
+                held,
+                move |level, _, cx| {
+                    let _ = me.update(cx, |this, cx| {
                         this.change_access(&bid, cx, |a| a.level = level);
-                    })),
-            );
-        }
+                    });
+                },
+                cx,
+            ));
         out.push(
             v_flex()
-                .gap(px(5.))
+                .gap(px(4.))
                 .child(levels)
                 .child(caption(
                     match held {
@@ -292,9 +289,9 @@ impl BotsView {
                     .id(row_id)
                     .test_support()
                     .gap(px(12.))
-                    .px(px(10.))
-                    .py(px(7.))
-                    .when(spec.indent, |el| el.pl(px(26.)))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .when(spec.indent, |el| el.pl(px(24.)))
                     .when(i > 0, |el| {
                         el.border_t_1().border_color(theme.foreground.opacity(0.06))
                     })
@@ -329,7 +326,7 @@ impl BotsView {
         }
         out.push(
             v_flex()
-                .gap(px(5.))
+                .gap(px(4.))
                 .child(
                     div()
                         .text_size(px(text::LABEL))
@@ -341,7 +338,7 @@ impl BotsView {
                     v_flex()
                         .id("bot-connections")
                         .test_support()
-                        .rounded(px(radius::CARD))
+                        .rounded(px(crate::fluent::surface(radius::CARD)))
                         .border_1()
                         .border_color(theme.foreground.opacity(0.08))
                         .children(rows),
@@ -363,7 +360,7 @@ impl BotsView {
                     .id(("bot-rule", i))
                     .test_support()
                     .gap(px(8.))
-                    .px(px(10.))
+                    .px(px(12.))
                     .py(px(6.))
                     .when(i > 0, |el| {
                         el.border_t_1().border_color(theme.foreground.opacity(0.06))
@@ -435,7 +432,7 @@ impl BotsView {
         }
         out.push(
             v_flex()
-                .gap(px(5.))
+                .gap(px(4.))
                 .child(
                     div()
                         .text_size(px(text::LABEL))
@@ -448,7 +445,7 @@ impl BotsView {
                         v_flex()
                             .id("bot-rules")
                             .test_support()
-                            .rounded(px(radius::CARD))
+                            .rounded(px(crate::fluent::surface(radius::CARD)))
                             .border_1()
                             .border_color(theme.foreground.opacity(0.08))
                             .children(rule_rows),
@@ -483,7 +480,7 @@ impl BotsView {
                     .id(("bot-secret", i))
                     .test_support()
                     .gap(px(8.))
-                    .px(px(10.))
+                    .px(px(12.))
                     .py(px(6.))
                     .when(i > 0, |el| {
                         el.border_t_1().border_color(theme.foreground.opacity(0.06))
@@ -510,7 +507,7 @@ impl BotsView {
         }
         Some(
             v_flex()
-                .gap(px(5.))
+                .gap(px(4.))
                 .child(
                     div()
                         .text_size(px(text::LABEL))
@@ -522,7 +519,7 @@ impl BotsView {
                     v_flex()
                         .id("bot-secrets")
                         .test_support()
-                        .rounded(px(radius::CARD))
+                        .rounded(px(crate::fluent::surface(radius::CARD)))
                         .border_1()
                         .border_color(theme.foreground.opacity(0.08))
                         .children(rows),

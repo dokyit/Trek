@@ -517,6 +517,7 @@ impl SettingsView {
                 .gap_2()
                 .child(
                     Button::new("link-sheet-docs")
+                        .small()
                         .ghost()
                         .label("Link's docs")
                         .on_click(|_, _, cx| {
@@ -526,6 +527,7 @@ impl SettingsView {
             if signed_in {
                 footer = footer.child(
                     Button::new("link-disconnect")
+                        .small()
                         .ghost()
                         .label("Disconnect")
                         .on_click(move |_, window, cx| {
@@ -542,6 +544,7 @@ impl SettingsView {
                 .footer(
                     footer.child(
                         Button::new("link-sheet-done")
+                            .small()
                             .primary()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),

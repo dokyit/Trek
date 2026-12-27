@@ -1,8 +1,8 @@
 //! Whisper (whisper.cpp, through whisper-rs) as the on-device engine runs it: the model loaded
 //! (`Model`), and a pass over part of a take decoded into phrases and where they fall in it
-//! (`Decoder::decode`). x86-64 only: whisper.cpp is built there for the AVX2 baseline (see
+//! (`Decoder::decode`). On x86-64 whisper.cpp is built for the AVX2 baseline (see
 //! `vendor/whisper-rs-sys/build.rs`), and `can_run` checks the processor has it before anything
-//! loads.
+//! loads; on Arm (Linux alone) for the baseline every 64-bit Arm processor has.
 
 use super::transcript::Segment;
 use std::path::Path;
@@ -24,11 +24,17 @@ pub struct Pass<'a> {
 
 /// Whisper's short name for language `id` ("en"), if it's one.
 pub fn language(id: i32) -> Option<&'static str> {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_os = "linux", target_arch = "aarch64")
+    ))]
     {
         whisper_rs::get_lang_str(id)
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        all(target_os = "linux", target_arch = "aarch64")
+    )))]
     {
         let _ = id;
         None
@@ -43,7 +49,7 @@ pub struct Decoded {
 }
 
 /// This processor runs the whisper.cpp Trek is built with: x86-64 with AVX2, FMA, F16C and
-/// BMI2 (any Intel since Haswell, any AMD since Excavator).
+/// BMI2 (any Intel since Haswell, any AMD since Excavator), or 64-bit Arm on Linux.
 pub fn can_run() -> bool {
     #[cfg(target_arch = "x86_64")]
     {
@@ -53,7 +59,9 @@ pub fn can_run() -> bool {
             && std::arch::is_x86_feature_detected!("bmi2")
     }
     #[cfg(not(target_arch = "x86_64"))]
-    false
+    {
+        cfg!(all(target_os = "linux", target_arch = "aarch64"))
+    }
 }
 
 /// Threads a pass decodes on: about the performance cores, as whisper.cpp gains little past
@@ -63,10 +71,16 @@ pub fn threads() -> i32 {
     (n / 2).clamp(2, 8) as i32
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_os = "linux", target_arch = "aarch64")
+))]
 pub use self::engine::{Decoder, Model};
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_os = "linux", target_arch = "aarch64")
+))]
 mod engine {
     use super::super::transcript::{WRITTEN, plain_english};
     use super::{Decoded, Pass, Segment, threads};
@@ -205,10 +219,16 @@ mod engine {
 }
 
 /// Elsewhere there's no whisper.cpp: `can_run` is false, so nothing reaches these.
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(
+    target_arch = "x86_64",
+    all(target_os = "linux", target_arch = "aarch64")
+)))]
 pub use self::none::{Decoder, Model};
 
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(
+    target_arch = "x86_64",
+    all(target_os = "linux", target_arch = "aarch64")
+)))]
 mod none {
     use super::{Decoded, Pass};
     use std::path::Path;

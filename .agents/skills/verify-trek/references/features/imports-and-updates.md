@@ -21,7 +21,7 @@ Open **Settings → Import Threads** to enable providers and review skipped sess
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot updates
 # An update ready with a chat running (a dev build can't get one any other way):
 ./.agents/skills/verify-trek/scripts/trek-dev send "mock:long 600s"
-./.agents/skills/verify-trek/scripts/trek-dev control update-demo ready   # or wait, later, clear
+./.agents/skills/verify-trek/scripts/trek-dev control update-demo ready   # or wait, later, deb, tarball (Linux's installs updated by hand), clear
 # What Conductor and T3 Code leave on disk, made up in the disposable data folder (real git worktrees,
 # a database with Conductor's tables, Claude Code sessions). Then look at the offer and bring it over.
 ./.agents/skills/verify-trek/scripts/trek-dev control import-demo

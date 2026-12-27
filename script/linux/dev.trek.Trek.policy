@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- How Trek asks that it's the user (crates/trek-passkeys/src/polkit.rs). It gives Trek nothing:
+     polkit's answer is all Trek uses of it. -->
+<policyconfig>
+  <vendor>Trek</vendor>
+  <vendor_url>https://trekdesktop.com</vendor_url>
+  <icon_name>dev.trek.Trek</icon_name>
+  <action id="dev.trek.Trek.confirm">
+    <description>Confirm that it's you</description>
+    <message>Trek asks that it's you before it uses something only you may</message>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>auth_self</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

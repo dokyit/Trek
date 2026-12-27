@@ -7,6 +7,7 @@
 //! developer's), and, from the Chrome Web Store, one is the store's own publisher key.
 
 use sha2::Digest as _;
+use trek_i18n::t;
 
 /// The SHA-256 of the Chrome Web Store's publisher key (Chromium's `kPublisherKeyHash`), which
 /// signs every package the store serves.
@@ -32,14 +33,16 @@ struct Proof<'a> {
 fn varint(buf: &[u8], at: &mut usize) -> Result<u64, String> {
     let mut value = 0u64;
     for shift in (0..64).step_by(7) {
-        let b = *buf.get(*at).ok_or("The package's header is cut short.")?;
+        let b = *buf
+            .get(*at)
+            .ok_or_else(|| t!("browser-package-header-cut"))?;
         *at += 1;
         value |= u64::from(b & 0x7f) << shift;
         if b < 0x80 {
             return Ok(value);
         }
     }
-    Err("The package's header is damaged.".into())
+    Err(t!("browser-package-header-damaged"))
 }
 
 /// A protocol buffer's fields: (number, bytes) for length-delimited ones (others are skipped).
@@ -57,15 +60,15 @@ fn fields(buf: &[u8]) -> Result<Vec<(u64, &[u8])>, String> {
             2 => {
                 let len = varint(buf, &mut at)? as usize;
                 let end = at.checked_add(len).filter(|e| *e <= buf.len());
-                let end = end.ok_or("The package's header is damaged.")?;
+                let end = end.ok_or_else(|| t!("browser-package-header-damaged"))?;
                 out.push((key >> 3, &buf[at..end]));
                 at = end;
             }
-            _ => return Err("The package's header is damaged.".into()),
+            _ => return Err(t!("browser-package-header-damaged")),
         }
     }
     if at > buf.len() {
-        return Err("The package's header is cut short.".into());
+        return Err(t!("browser-package-header-cut"));
     }
     Ok(out)
 }
@@ -118,11 +121,13 @@ fn spki_key(spki: &[u8]) -> Option<&[u8]> {
     Some(&spki[bits_start + 1..bits_end])
 }
 
-fn verify(proof: &Proof, message: &[u8]) -> bool {
+/// Whether `proof` signs `message`; with `old_keys`, a 1024-bit RSA key may have.
+fn verify(proof: &Proof, message: &[u8], old_keys: bool) -> bool {
     let Some(key) = spki_key(proof.key) else {
         return false;
     };
     let algorithm: &dyn ring::signature::VerificationAlgorithm = match proof.kind {
+        Kind::Rsa if old_keys => &ring::signature::RSA_PKCS1_1024_8192_SHA256_FOR_LEGACY_USE_ONLY,
         Kind::Rsa => &ring::signature::RSA_PKCS1_2048_8192_SHA256,
         Kind::Ecdsa => &ring::signature::ECDSA_P256_SHA256_ASN1,
     };
@@ -135,21 +140,21 @@ fn verify(proof: &Proof, message: &[u8]) -> bool {
 /// `from_store`, the Chrome Web Store's publisher key signed it too); why not, when they don't.
 pub fn verified<'a>(bytes: &'a [u8], id: &str, from_store: bool) -> Result<&'a [u8], String> {
     if bytes.get(..4) != Some(b"Cr24".as_slice()) {
-        return Err("It isn't an extension package.".into());
+        return Err(t!("browser-package-not-one"));
     }
     let word = |at: usize| -> Result<usize, String> {
         bytes
             .get(at..at + 4)
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
-            .ok_or_else(|| "The package is cut short.".to_string())
+            .ok_or_else(|| t!("browser-package-cut"))
     };
     if word(4)? != 3 {
-        return Err("Only CRX3 packages are taken.".into());
+        return Err(t!("browser-package-not-crx3"));
     }
     let header_len = word(8)?;
     let header = bytes
         .get(12..12 + header_len)
-        .ok_or("The package is cut short.")?;
+        .ok_or_else(|| t!("browser-package-cut"))?;
     let archive = &bytes[12 + header_len..];
     let mut proofs = vec![];
     let mut signed_data: Option<&[u8]> = None;
@@ -166,7 +171,7 @@ pub fn verified<'a>(bytes: &'a [u8], id: &str, from_store: bool) -> Result<&'a [
         let parts = fields(value)?;
         let get = |n: u64| parts.iter().find(|(f, _)| *f == n).map(|(_, v)| *v);
         let (Some(key), Some(signature)) = (get(1), get(2)) else {
-            return Err("A key proof is incomplete.".into());
+            return Err(t!("browser-package-proof"));
         };
         proofs.push(Proof {
             kind,
@@ -174,21 +179,19 @@ pub fn verified<'a>(bytes: &'a [u8], id: &str, from_store: bool) -> Result<&'a [
             signature,
         });
     }
-    let signed_data = signed_data.ok_or("The package says no id.")?;
+    let signed_data = signed_data.ok_or_else(|| t!("browser-package-no-id"))?;
     let crx_id = fields(signed_data)?
         .into_iter()
         .find(|(f, _)| *f == 1)
         .map(|(_, v)| v)
         .filter(|v| v.len() == 16)
-        .ok_or("The package says no id.")?;
+        .ok_or_else(|| t!("browser-package-no-id"))?;
     let signed_id = id_of_bytes(crx_id);
     if signed_id != id {
-        return Err(format!(
-            "The package is for another extension ({signed_id})."
-        ));
+        return Err(t!("browser-package-other", id = signed_id));
     }
     if proofs.is_empty() {
-        return Err("The package isn't signed.".into());
+        return Err(t!("browser-package-unsigned"));
     }
     let mut message =
         Vec::with_capacity(SIGNED_PREFIX.len() + 4 + signed_data.len() + archive.len());
@@ -196,24 +199,26 @@ pub fn verified<'a>(bytes: &'a [u8], id: &str, from_store: bool) -> Result<&'a [
     message.extend_from_slice(&(signed_data.len() as u32).to_le_bytes());
     message.extend_from_slice(signed_data);
     message.extend_from_slice(archive);
-    if !proofs.iter().all(|p| verify(p, &message)) {
-        return Err("A signature on the package doesn't check out.".into());
+    // Extensions of the store's first years have a 1024-bit key of their own (Grammarly's), which
+    // Chrome takes. Here too from the store, whose own 2048-bit key must have signed as well.
+    if !proofs.iter().all(|p| verify(p, &message, from_store)) {
+        return Err(t!("browser-package-signature"));
     }
     if !proofs
         .iter()
         .any(|p| sha2::Sha256::digest(p.key)[..16] == *crx_id)
     {
-        return Err("The package isn't signed with the extension's own key.".into());
+        return Err(t!("browser-package-own-key"));
     }
     if from_store
         && !proofs
             .iter()
             .any(|p| sha2::Sha256::digest(p.key)[..] == STORE_PUBLISHER_KEY_HASH)
     {
-        return Err("The package isn't signed by the Chrome Web Store.".into());
+        return Err(t!("browser-package-store-key"));
     }
     if !archive.starts_with(b"PK\x03\x04") {
-        return Err("The package's archive is damaged.".into());
+        return Err(t!("browser-package-archive"));
     }
     Ok(archive)
 }
@@ -316,6 +321,33 @@ mod tests {
             bad[last] ^= 1;
             assert!(verified(&bad, id, store == "1").is_err(), "{file}");
         }
+    }
+
+    /// Grammarly's own key is one of 1024 bits: its package was refused. (A key made up for this,
+    /// thrown away once it had signed.)
+    #[test]
+    fn a_1024_bit_key_counts_only_beside_the_store_s() {
+        let key = hex(
+            "30819f300d06092a864886f70d010101050003818d0030818902818100a037cb8454859cc38db00a\
+             5c1056545eebfc814000c00483d7e96af6d74b52b9f2f1d6f2c04933125194a59094a83022961c18\
+             225658731134ab0dc150e03416a5900126e0aaee95ba3326a1ffa1393516bee5e7df484088862182\
+             0f3b1928fd0ac244fe362b128f824c2c70760e54397275a41dd616ce1f9019dbe9571f17d9020301\
+             0001",
+        );
+        let signature = hex(
+            "6a57713294574135549e3f13e030a56bf9673861ff6ae87e080fd9d78b2721ffcef82f47b1b53f0b\
+             9c6902552a9f1b11ad6deab144eb97c3eea6c70fd53835fd1e73e1e1eb965f5baf4b21e318be2073\
+             7d70adc1f1dcd28193e7f24f93017d31ae1f92c058c2b81cfe765061cb351f8942ccd16e3021f10e\
+             cbe43d51672dc771",
+        );
+        let proof = Proof {
+            kind: Kind::Rsa,
+            key: &key,
+            signature: &signature,
+        };
+        assert!(verify(&proof, b"a package", true));
+        assert!(!verify(&proof, b"a package", false));
+        assert!(!verify(&proof, b"b package", true));
     }
 
     #[test]

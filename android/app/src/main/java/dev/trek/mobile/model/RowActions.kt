@@ -100,11 +100,11 @@ object TurnRows {
         return parts.reversed().joinToString("\n\n")
     }
 
-    /** The models a turn can be retried with: the thread's agent's others. */
-    fun retryModels(models: List<ModelOption>, current: String?, default: String? = null): List<ModelOption> {
+    /** The models a turn can be retried with: the thread's agent's others. All of OpenCode's when nobody named one. */
+    fun retryModels(models: List<ModelOption>, current: String?, default: String? = null, agent: String? = null): List<ModelOption> {
         val now = if (current != null) models.firstOrNull { same(current, it.id) }?.id ?: current
             else ModelNaming.PREFERRED.firstNotNullOfOrNull { p -> models.firstOrNull { it.id == p } }?.id
-                ?: models.firstOrNull { it.id == default }?.id ?: models.firstOrNull()?.id
+                ?: models.firstOrNull { it.id == default }?.id ?: models.firstOrNull()?.id?.takeIf { agent != "opencode" }
         return models.filter { m -> now == null || !same(now, m.id) }
     }
 

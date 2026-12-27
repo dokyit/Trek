@@ -608,7 +608,7 @@ impl Render for PageHost {
                     .size_full()
                     .items_center()
                     .justify_center()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .px(px(32.))
                     .text_size(px(crate::scale::text::BODY))
                     .text_color(theme.muted_foreground)

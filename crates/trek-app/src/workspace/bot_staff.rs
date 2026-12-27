@@ -274,12 +274,7 @@ impl Workspace {
         let Some(t) = &bot.trek else {
             return Some("The lead is one of Trek's own bots.".into());
         };
-        let agent = t
-            .agent
-            .as_deref()
-            .map(AgentId::from_key)
-            .filter(|a| self.ready_agents().contains(a))
-            .unwrap_or_else(|| self.draft_prefs.agent.clone());
+        let agent = self.bot_agent(t);
         let held = match &agent {
             AgentId::ClaudeCode | AgentId::Codex => true,
             AgentId::Direct(p) => trek_core::catalog::is_mock(p),
@@ -1461,11 +1456,9 @@ impl Workspace {
             .filter(|t| self.thread(t).is_some())
             .cloned();
         if let Some(thread) = thread {
-            self.bot_apply_prefs(&b, &thread, cx);
-            if let Some(why) = self
-                .thread(&thread)
-                .and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()))
-            {
+            if let Some(why) = self.bot_apply_prefs(&b, &thread, cx).or_else(|| {
+                (self.thread(&thread)).and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()))
+            }) {
                 return Err(why);
             }
             self.staff_hold_to_access(&thread, cx);

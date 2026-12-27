@@ -9,7 +9,7 @@
 
 use super::IdeWorkbench;
 use super::diff_view::DiffSource;
-use crate::fluent::PillExt as _;
+use crate::fluent::ControlExt as _;
 use crate::palette;
 use crate::scale::{text, to_rems};
 use crate::workspace::Workspace;
@@ -621,7 +621,7 @@ impl ScmView {
             .test_support()
             .group(group.clone())
             .h(px(22.))
-            .pl(px(18.))
+            .pl(px(16.))
             .pr(px(8.))
             .gap(px(6.))
             .text_size(px(text::BODY))
@@ -662,7 +662,7 @@ impl ScmView {
             .child(
                 h_flex()
                     .flex_none()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .invisible()
                     .group_hover(group, |s| s.visible())
                     .child(
@@ -816,14 +816,14 @@ impl ScmView {
             .h(px(24.))
             .px(px(8.))
             .gap(px(4.))
-            .text_size(px(text::META))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(px(text::LABEL))
+            .font_weight(FontWeight::MEDIUM)
             .text_color(theme.muted_foreground)
             .child(Icon::new(IconName::ChevronDown).size(px(11.)))
-            .child(div().flex_1().child(title.to_uppercase()))
+            .child(div().flex_1().child(title.to_string()))
             .child(
                 h_flex()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .invisible()
                     .group_hover(SharedString::from(format!("scm-section-{id}")), |s| {
                         s.visible()
@@ -873,8 +873,8 @@ impl ScmView {
             )
             .child(
                 div()
-                    .px(px(5.))
-                    .rounded_pill()
+                    .px(px(6.))
+                    .rounded_control()
                     .bg(theme.foreground.opacity(0.1))
                     .text_size(px(text::META))
                     .child(files.len().to_string()),
@@ -943,7 +943,7 @@ impl Render for ScmView {
         } else {
             self.state.branch.clone()
         };
-        let commit_label = if staged { "Commit" } else { "Commit All" };
+        let commit_label = if staged { "Commit" } else { "Commit all" };
         let head = h_flex()
             .h(px(28.))
             .px(px(12.))
@@ -971,7 +971,7 @@ impl Render for ScmView {
                     .on_click(cx.listener(|this, _, window, cx| this.git_moved(window, cx))),
             );
         let commit = v_flex()
-            .px(px(10.))
+            .px(px(12.))
             .pb(px(8.))
             .gap(px(6.))
             .child(
@@ -1029,7 +1029,7 @@ impl Render for ScmView {
                     .when(nothing && !self.loading, |el| {
                         el.child(
                             div()
-                                .px(px(18.))
+                                .px(px(16.))
                                 .py(px(6.))
                                 .text_size(px(text::LABEL))
                                 .text_color(muted)

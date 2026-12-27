@@ -3,7 +3,7 @@
 # (script/cargo-locked), the pre-push hook's quick checks, its use of the lock when asked for in
 # full and its early return for a push that only deletes, Claude Code's Stop hook (script/hooks/claude-stop.py), and the check's reading of every
 # failed test file (trek-dev). A stand-in cargo answers, so nothing compiles and it takes seconds,
-# on the Mac's bash 3.2, on Linux, and in Git Bash on Windows (where there is no lock to take):
+# on the Mac's bash 3.2, on Linux, and in Git Bash on Windows (whose lock is script/lib/cargo-lock.ps1's):
 #
 #   bash script/tests/hooks.sh
 set -u
@@ -34,13 +34,18 @@ EOF
 chmod +x "$WORK/bin/cargo"
 export CALLS="$WORK/calls" TREK_CARGO_LOCK="$WORK/build.lock"
 export PATH="$WORK/bin:$PATH"
-unset CI CARGO_BUILD_JOBS CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG TREK_CARGO_MIN_FREE_GB TREK_CARGO_LOCK_WAIT CARGO_TARGET_DIR TREK_PRE_PUSH_FULL
+unset TREK_CARGO_LOCK_HOLDER
+unset CI CARGO_BUILD_JOBS CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG TREK_CARGO_LOCK_WAIT CARGO_TARGET_DIR TREK_PRE_PUSH_FULL
+export TREK_CARGO_MIN_FREE_GB=0   # however full this disk is; the refusal's own tests say otherwise
 export TREK_SHARED_TARGET="$WORK/shared-target"   # never this Mac's own
 locked="$ROOT/script/cargo-locked"
 # A checkout of its own to stand in: own-sources.py notes, and touches, the files of the one it is in.
 mkdir -p "$WORK/plain" && git -C "$WORK/plain" init -q
-if command -v lockf >/dev/null 2>&1 || command -v flock >/dev/null 2>&1; then locks=yes; else locks=no; fi
+windows=no
+[ "${OS:-}" != Windows_NT ] || windows=yes
+if [ "$windows" = yes ] || command -v lockf >/dev/null 2>&1 || command -v flock >/dev/null 2>&1; then locks=yes; else locks=no; fi
 echo "      (a lock to take here: $locks)"
+native() { if [ "$windows" = yes ]; then cygpath -m "$1"; else echo "$1"; fi; } # a path as cargo gets it
 building() { # a build named $1 takes the lock and keeps it until `built`
   rm -f "$WORK/built"
   FAKE_CARGO_UNTIL="$WORK/built" "$locked" build -p "$1" >/dev/null &
@@ -64,7 +69,7 @@ debug=0 target=$into"
   same "and a flag's own value isn't taken for the command" "$(says --config a.toml --color never test; says --config=a.toml -Z x check)" "debug=0 target=$into
 debug=0 target=$into"
   same "a build keeps its line tables" "$(says build)" "debug=unset target=$into"
-  same "a folder and a level already named are kept" "$(CARGO_TARGET_DIR="$WORK/mine" CARGO_PROFILE_DEV_DEBUG=1 says test)" "debug=1 target=$WORK/mine"
+  same "a folder and a level already named are kept" "$(CARGO_TARGET_DIR="$WORK/mine" CARGO_PROFILE_DEV_DEBUG=1 says test)" "debug=1 target=$(native "$WORK/mine")"
   same "and CI's builds are as they were" "$(CI=true says test)" "debug=unset target=unset"
   same "a release build keeps its symbols in target" "$(TREK_RELEASE_BUILD=1 "$ROOT/script/lib/target-dir.sh")" target
   has "a full disk is refused, and says how to make room" "$(TREK_CARGO_MIN_FREE_GB=1000000 "$locked" build 2>&1)" "trim first (./bin/agent-cli disk)"
@@ -95,7 +100,13 @@ if [ "$locks" = yes ]; then
 
   # A command that already holds the lock (the old habit, `lockf -k <lock> <command>`, or this
   # script's own cargo starting it again) must not wait for itself.
-  if command -v lockf >/dev/null 2>&1; then
+  if [ "$windows" = yes ]; then
+    # Through a script, as the lock's own command line is a Windows one.
+    outer() {
+      powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$ROOT/script/lib/cargo-lock.ps1")" \
+        "$(cygpath -w "$(command -v sh)")" -c 'exec "$@"' sh "$@"
+    }
+  elif command -v lockf >/dev/null 2>&1; then
     outer() { lockf -k "$TREK_CARGO_LOCK" "$@"; }
   else
     outer() { flock "$TREK_CARGO_LOCK" "$@"; }
@@ -107,9 +118,36 @@ if [ "$locks" = yes ]; then
   same "a shell that only names the lock holds nothing" "$(building other; TREK_CARGO_LOCK_WAIT=1 sh -c ": lockf $TREK_CARGO_LOCK ; \"\$0\" build -p outside" "$locked" >/dev/null 2>&1; echo $?; built)" 75
 fi
 
+if [ "$windows" = yes ]; then
+  # The arguments reach cargo as they were given, past a Windows command line.
+  same "arguments with quotes, spaces and a trailing backslash" \
+    "$("$locked" build --config 'a="b c"' "it's" 'C:\x y\' '*' -- -D warnings)" \
+    "cargo build --config a=\"b c\" it's C:\\x y\\ * -- -D warnings jobs=6 incremental=0"
+
+  # The holder killed: its build ends with it, and the next has the lock at once.
+  : > "$CALLS"
+  building doomed
+  pid=$(sed 's/:.*//' "$WORK/build.lock")
+  MSYS2_ARG_CONV_EXCL='*' taskkill.exe /F /PID "$pid" >/dev/null 2>&1
+  same "the holder is a process that can be killed" "$?" 0
+  same "and then the lock is free" "$(TREK_CARGO_LOCK_WAIT=2 "$locked" build -p next 2>&1)" "cargo build -p next jobs=6 incremental=0"
+  wait "$build"
+  stand_ins() { ps -ef | grep -c "[b]in/cargo build -p doomed"; }
+  same "and the build it had started is gone" "$(stand_ins)" 0
+  # From PowerShell, as trek-dev.ps1 and script/capture.ps1 start cargo: the same lock.
+  building bash
+  ps1=$(cygpath -w "$ROOT/script/lib/cargo-lock.ps1")
+  said=$(TREK_CARGO_LOCK_WAIT=1 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1" cmd.exe /c exit 3 2>&1)
+  same "a PowerShell script waits for the same lock" "$?" 75
+  has "and says who has it" "$said" "cargo build -p bash); run this again"
+  built
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1" cmd.exe //c exit 3
+  same "and its command's exit is its own" "$?" 3
+fi
+
 # --- script/lib/own-sources.py: checkouts that share a target folder. The stand-in cargo does what
 # matters of the real one: it builds a crate again only when a source is newer than what it built.
-if [ "$locks" = yes ] && command -v python3 >/dev/null 2>&1; then
+if [ "$locks" = yes ] && [ "$windows" = no ] && command -v python3 >/dev/null 2>&1; then
   mkdir -p "$WORK/fresh" "$WORK/shared"
   cat > "$WORK/fresh/cargo" <<'EOF'
 #!/bin/sh

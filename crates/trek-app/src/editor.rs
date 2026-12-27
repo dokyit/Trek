@@ -1446,9 +1446,9 @@ impl EditorView {
             h_flex()
                 .id(id)
                 .test_support()
-                .h(px(22.))
+                .h(px(24.))
                 .px(px(8.))
-                .gap(px(5.))
+                .gap(px(6.))
                 .items_center()
                 .rounded(px(fluent::control(radius::CONTROL)))
                 .cursor_pointer()
@@ -1462,7 +1462,7 @@ impl EditorView {
                 .absolute()
                 .top(px(top))
                 .right(px(22.))
-                .p(px(3.))
+                .p(px(4.))
                 .gap(px(2.))
                 .items_center()
                 .rounded(px(fluent::surface(radius::BUTTON)))
@@ -1476,7 +1476,7 @@ impl EditorView {
                 .text_color(theme.muted_foreground)
                 .child(
                     h_flex()
-                        .gap(px(1.))
+                        .gap(px(2.))
                         .child(
                             crate::ui::icon_button(
                                 "editor-hunk-prev",
@@ -1526,10 +1526,7 @@ impl EditorView {
                                 .text_color(theme.foreground)
                         })
                         .child("Undo")
-                        .child(kbd(
-                            keys::hint(Id::UndoHunk),
-                            theme.muted_foreground.opacity(0.7),
-                        ))
+                        .child(kbd(keys::hint(Id::UndoHunk), theme.muted_foreground))
                         .on_click(cx.listener(|this, _, _, cx| this.act_on_hunk(false, cx))),
                 )
                 .child(
@@ -1567,7 +1564,7 @@ impl EditorView {
             h_flex()
                 .id(id)
                 .test_support()
-                .h(px(22.))
+                .h(px(24.))
                 .px(px(6.))
                 .gap(px(4.))
                 .items_center()
@@ -1590,7 +1587,7 @@ impl EditorView {
                         .id("editor-file-bar")
                         .test_support()
                         .px(px(6.))
-                        .py(px(3.))
+                        .py(px(4.))
                         .gap(px(4.))
                         .items_center()
                         .rounded(px(fluent::surface(radius::BUTTON)))

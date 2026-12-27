@@ -5,7 +5,7 @@
 //! every platform's tests run; `local` runs Whisper over what these choose.
 
 use super::audio::RATE;
-use super::logic::unspaced;
+use crate::segments::unspaced;
 use std::ops::Range;
 
 /// A frame of loudness: 20 ms.
@@ -279,6 +279,11 @@ pub fn babbled(samples: usize, segments: &[Segment]) -> bool {
         .map(|s| clean(&s.text).split_whitespace().count())
         .sum();
     words as f32 > WORDS_A_SECOND * samples as f32 / RATE as f32 + 4.
+}
+
+/// Any of `segments` has a word in it ([`clean`]).
+pub fn worded(segments: &[Segment]) -> bool {
+    segments.iter().any(|s| !clean(&s.text).is_empty())
 }
 
 /// What Whisper reads before decoding a pass again, for the style it writes in. Left to itself

@@ -26,6 +26,9 @@ use ::windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, COINIT_MULTITHREADED,
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
+use ::windows::Win32::UI::Shell::{
+    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
 use ::windows::core::{HSTRING, PCWSTR, Ref, w};
 use async_channel::Sender;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -585,17 +588,18 @@ pub fn open_settings(page: &'static str) {
             let joined =
                 unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
             let page = HSTRING::from(page);
+            let mut info = SHELLEXECUTEINFOW {
+                cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+                // NOASYNC: this thread ends right after, and an opening the shell does in its own
+                // time would end with it.
+                fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+                lpVerb: w!("open"),
+                lpFile: PCWSTR(page.as_ptr()),
+                nShow: ::windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
             // SAFETY: both strings are NUL-terminated and outlive the call; no window owns it.
-            unsafe {
-                ::windows::Win32::UI::Shell::ShellExecuteW(
-                    None,
-                    w!("open"),
-                    &page,
-                    PCWSTR::null(),
-                    PCWSTR::null(),
-                    ::windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
-                );
-            }
+            let _ = unsafe { ShellExecuteExW(&mut info) };
             if joined.is_ok() {
                 // SAFETY: pairs the successful CoInitializeEx above, on the same thread.
                 unsafe { CoUninitialize() };

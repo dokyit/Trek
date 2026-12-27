@@ -264,7 +264,7 @@ pub static GOOGLE_SEARCH: ClientSetup = ClientSetup {
     steps: &[
         "In a Google Cloud project of yours, make an OAuth client of type Desktop app (the one you made for Google Workspace or Google Cloud will do).",
         "Turn on the Search Console API in that project: console.cloud.google.com/apis/library/searchconsole.googleapis.com.",
-        "Copy the client's ID and secret into the fields below, then sign in with the Google account that has your site in Search Console.",
+        "Copy the client's ID and secret into the fields below, then sign in with the Google account that has your site in Search Console. On Google's page, tick \u{201c}View Search Console data\u{201d}: it starts unticked.",
     ],
     otherwise: "While the project's consent screen is in testing, add your account as a test user; Google then ends the sign-in after 7 days. Published, it lasts. In a Workspace organisation, choose Internal.",
     trek: None,

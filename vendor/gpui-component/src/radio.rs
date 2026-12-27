@@ -214,7 +214,7 @@ impl RenderOnce for Radio {
             .line_height(relative(1.))
             .rounded(cx.theme().radius * 0.5)
             .when(is_focused && self.focus_ring_enabled, |this| {
-                this.focus_ring_style(window, cx)
+                this.control_ring_style(window, cx)
             })
             .map(|this| match self.size {
                 Size::XSmall => this.text_xs(),

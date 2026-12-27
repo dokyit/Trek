@@ -630,6 +630,7 @@ final class AppModel {
             link.connection = state
             if was == .connected, state != .connected { link.failPending() }
             if state == .connected {
+                link.backFromSleep()
                 // Resubscribe after a reconnect, from where we were.
                 for s in self.stores.values where s.subscribed && link.owns(s.id) { self.resubscribe(s, on: link) }
                 // What this host lets this phone do (allowing for a whole session, Full access).
@@ -747,6 +748,7 @@ final class AppModel {
             link.fullAccessAllowed = s.fullAccess ?? false
             link.release = s.release
             link.look = s.look
+            link.hears(power: s.power)
             if !link.lookHeard { link.lookHeard = true }
             // Rows the host no longer lists (a sub-agent deleted while this phone was away) go,
             // unless a thread is open on one. Other hosts' unlisted rows are theirs alone.
@@ -828,6 +830,9 @@ final class AppModel {
             setUnlisted(qualify(t, on: link))
         case .phoneUpdate(let update):
             heard(update)
+        case .goingToSleep(let power):
+            link.hears(power: power)
+            link.saysItSleeps()
         case .error(let re, let code, let text):
             // One of the phone's own (an answer it couldn't read) with no one waiting: nothing to say.
             if let re, link.hasReply(re) { link.reply(re, message) } else if code != .unauthorized, !code.isLocal { show(text, error: true) }
@@ -1810,6 +1815,8 @@ struct PairedMac: Codable {
     /// What it said it runs on (`machine_info`: "macos", "windows"), kept so its threads are
     /// marked before it's reached.
     var platform: String?
+    /// What its sleep does to Trek there, as it last said: asleep, it can't.
+    var power: HostPower?
 
     init(address: String, token: String, hostName: String, hostId: String, transport: Transport, routes: [String] = [],
          known: [String] = []) {
@@ -1822,7 +1829,7 @@ struct PairedMac: Codable {
         self.known = known
     }
 
-    private enum CodingKeys: String, CodingKey { case address, token, hostName, hostId, transport, routes, known, platform }
+    private enum CodingKeys: String, CodingKey { case address, token, hostName, hostId, transport, routes, known, platform, power }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1836,6 +1843,7 @@ struct PairedMac: Codable {
         routes = try c.decodeIfPresent([String].self, forKey: .routes) ?? []
         known = try c.decodeIfPresent([String].self, forKey: .known) ?? []
         platform = try c.decodeIfPresent(String.self, forKey: .platform)
+        power = try c.decodeIfPresent(HostPower.self, forKey: .power)
     }
 
     /// The demo's stand-in pairing (never saved): the demo host answers to "demo".

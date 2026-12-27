@@ -77,14 +77,13 @@ pub fn card(
         .id(("changes-head", ix))
         .test_support()
         .gap(px(8.))
-        .pl(px(14.))
+        .pl(px(12.))
         .pr(px(8.))
         .py(px(8.))
         .text_size(px(text::BODY))
         .child(
-            div()
-                .font_semibold()
-                .text_color(theme.foreground.opacity(0.92))
+            crate::ui::card_heading()
+                .text_color(theme.foreground)
                 .child(format!(
                     "Edited {n} {}",
                     if n == 1 { "file" } else { "files" }
@@ -161,7 +160,7 @@ pub fn card(
     }
     let note = (changes.counted == Counted::EditTools).then(|| {
         div()
-            .px(px(14.))
+            .px(px(12.))
             .py(px(6.))
             .border_t_1()
             .border_color(line)

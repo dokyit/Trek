@@ -8,14 +8,9 @@ import Testing
 /// the Mac's does.
 @MainActor
 struct IntegrationsTests {
-    /// The lines of the fixture the Mac's own test writes. A bundle built on another computer
-    /// finds it under the source root it's told (`TREK_SRC_ROOT`).
+    /// The lines of the fixture the Mac's own test writes.
     static func fixture() throws -> [ServerMessage] {
-        let name = "Fixtures/integrations-wire.jsonl"
-        var url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: name)
-        if !FileManager.default.fileExists(atPath: url.path), let root = ProcessInfo.processInfo.environment["TREK_SRC_ROOT"] {
-            url = URL(filePath: root).appending(path: "ios/TrekTests/" + name)
-        }
+        let url = RepoFiles.ios.appending(path: "TrekTests/Fixtures/integrations-wire.jsonl")
         return try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map { try ServerMessage.decode(Data($0.utf8)) }
     }
 

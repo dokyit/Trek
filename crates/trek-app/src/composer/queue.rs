@@ -410,8 +410,8 @@ impl Composer {
             .into_any_element()
     }
 
-    /// The row of a message sent into the running turn that its agent hasn't read yet, or has just
-    /// read. Its button shows without the pointer: it's what the row is there for.
+    /// The row of a message sent into the running turn that its agent hasn't read yet. Its button
+    /// shows without the pointer: it's what the row is there for.
     fn steer_row(
         &self,
         id: &str,
@@ -422,10 +422,7 @@ impl Composer {
         let muted = cx.theme().muted_foreground;
         let foreground = cx.theme().foreground;
         let (ws, id) = (self.workspace.clone(), id.to_string());
-        let icon = match steer.read {
-            true => Icon::new(IconName::Check),
-            false => Icon::new(crate::assets::Lucide::Clock),
-        };
+        let icon = Icon::new(crate::assets::Lucide::Clock);
         h_flex()
             .id(("steer-row", ix))
             .test_support()

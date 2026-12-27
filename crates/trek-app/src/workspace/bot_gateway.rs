@@ -971,14 +971,16 @@ impl Workspace {
             text.push_str(&format!("\n\nAttached file: {}", path.display()));
         }
         let text = text.trim().to_string();
-        self.bot_clear_error(&answers.id, cx);
+        // Not what a run of its still waits for.
+        if !self.bot_run_is_waiting(&answers.id) {
+            self.bot_clear_error(&answers.id, cx);
+        }
         let thread = match self.bot_chat_thread(&bot, &said.chat) {
             Some(thread) => {
-                self.bot_apply_prefs(&answers, &thread, cx);
-                if let Some(why) = self
-                    .thread(&thread)
-                    .and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()))
-                {
+                if let Some(why) = self.bot_apply_prefs(&answers, &thread, cx).or_else(|| {
+                    (self.thread(&thread))
+                        .and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()))
+                }) {
                     return self.gateway_say(
                         id,
                         &said.chat,
@@ -1827,7 +1829,7 @@ impl Workspace {
             link.pair(gateway::Person {
                 user: DEMO_PERSON.0.to_string(),
                 name: DEMO_PERSON.1.to_string(),
-                handle: Some("toby".into()),
+                handle: Some("alex".into()),
                 at: now_ms(),
             });
             b.link = Some(link);
@@ -1841,7 +1843,7 @@ impl Workspace {
 
 /// The person the isolated app's driver writes as: their id on the stand-in Telegram, and name.
 #[cfg(feature = "shots")]
-pub const DEMO_PERSON: (i64, &str) = (4242, "Toby");
+pub const DEMO_PERSON: (i64, &str) = (4242, "Alex");
 
 /// A question, with a button for each of its choices.
 fn question_say(name: &str, question: &str, options: &[String], mark: &str) -> Say {
@@ -1931,7 +1933,7 @@ mod tests {
 
     #[test]
     fn what_to_remember_isnt_sent_to_the_person() {
-        let answer = "Done.\nRemember: Toby likes short answers\n```\nRemember: in code\n```";
+        let answer = "Done.\nRemember: Alex likes short answers\n```\nRemember: in code\n```";
         assert_eq!(without_memory(answer), "Done.\n```\nRemember: in code\n```");
     }
 

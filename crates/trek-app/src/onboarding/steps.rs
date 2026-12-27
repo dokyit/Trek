@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::composer::look;
-use crate::fluent::PillExt as _;
+use crate::fluent::ControlExt as _;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
@@ -80,7 +80,7 @@ fn header(title: &str, body: impl Into<SharedString>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Rows on a card: the composer card's fill, hairline and shadow, a hairline between rows.
+/// Rows on a card: the composer card's fill and hairline, a hairline between rows.
 fn card(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
     let line = look::hairline(cx);
     v_flex()
@@ -89,7 +89,6 @@ fn card(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
         .bg(look::card_fill(cx))
         .border_1()
         .border_color(look::ring(cx))
-        .shadow(look::card_shadow(cx))
         .overflow_hidden()
         .children(rows.into_iter().enumerate().map(move |(i, r)| {
             div()
@@ -112,7 +111,7 @@ fn row(
         .w_full()
         .min_h(px(56.))
         .px(px(16.))
-        .py(px(11.))
+        .py(px(12.))
         .gap(px(12.))
         .children(lead.map(|lead| {
             div()
@@ -144,8 +143,8 @@ fn row(
 /// A muted heading over a card.
 fn section(text: &str, cx: &App) -> AnyElement {
     div()
-        .pt(px(26.))
-        .pb(px(10.))
+        .pt(px(24.))
+        .pb(px(12.))
         .text_size(px(text::BODY))
         .font_semibold()
         .text_color(cx.theme().foreground)
@@ -168,7 +167,7 @@ fn state_label(id: impl Into<ElementId>, text: &str, color: Hsla, check: bool) -
     h_flex()
         .id(id)
         .test_support()
-        .gap(px(5.))
+        .gap(px(6.))
         .text_size(px(text::BODY))
         .text_color(color)
         .when(check, |el| {
@@ -178,13 +177,13 @@ fn state_label(id: impl Into<ElementId>, text: &str, color: Hsla, check: bool) -
         .into_any_element()
 }
 
-/// A small pill (an agent's plan, a model).
+/// A small tag (an agent's plan, a model).
 fn pill(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .flex_none()
-        .px(px(7.))
-        .py(px(1.))
-        .rounded_pill()
+        .px(px(8.))
+        .py(px(2.))
+        .rounded_control()
         .bg(look::chip_fill(cx))
         .text_size(px(text::LABEL))
         .text_color(cx.theme().muted_foreground)
@@ -199,7 +198,7 @@ fn command_chip(id: &str, command: &str, cx: &App) -> AnyElement {
     h_flex()
         .mt(px(4.))
         .min_w_0()
-        .h(px(26.))
+        .h(px(28.))
         .pl(px(8.))
         .pr(px(2.))
         .gap(px(4.))
@@ -317,7 +316,7 @@ pub(crate) fn node_setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyEle
         div()
             .id("node-setup")
             .test_support()
-            .pb(px(14.))
+            .pb(px(12.))
             .child(card(
                 [content
                     .when(!installing, |el| el.items_start())
@@ -382,7 +381,7 @@ impl Onboarding {
         let eased = walk * walk * (3. - 2. * walk);
         let hiker = crate::mascot::crossing(0.65 + 0.35 * eased, walk > 0. && walk < 1., cx);
         let words = span(t, 0.45, 0.8);
-        let rise = |el: Div, k: f32| el.opacity(k).mt(px(8. * (1. - k)));
+        let rise = |el: Div, k: f32| el.opacity(k).mt(px(8. * (1. - k))); // scale: ok, eased into place
         // Beside the words, a small Trek at work, where the window has room for both.
         let shows = shows_picture(window.viewport_size(), window.rem_size());
         let trail = h_flex()
@@ -402,7 +401,7 @@ impl Onboarding {
         };
         let said = rise(v_flex(), words)
             .max_w_full()
-            .pt(px(28.))
+            .pt(px(32.))
             .gap(px(12.))
             .map(|el| {
                 if shows {
@@ -443,11 +442,11 @@ impl Onboarding {
             .on_click(cx.listener(|this, _, _, cx| this.advance(cx)));
         let ways = rise(div(), span(t, 0.7, 1.))
             .flex()
-            .pt(px(28.))
+            .pt(px(32.))
             .items_center()
             .map(|el| {
                 if shows {
-                    el.gap(px(10.))
+                    el.gap(px(8.))
                 } else {
                     el.flex_col().gap(px(6.))
                 }
@@ -510,7 +509,7 @@ impl Onboarding {
             .id("ob-frost")
             .test_support()
             .w(px(240.))
-            .gap(px(10.))
+            .gap(px(8.))
             .when(!glass, |el| el.opacity(0.45))
             .child(
                 div()
@@ -528,9 +527,9 @@ impl Onboarding {
                     .child(t!("settings-glass-frosted")),
             );
         let sample = div()
-            .mt(px(10.))
-            .px(px(14.))
-            .py(px(10.))
+            .mt(px(8.))
+            .px(px(12.))
+            .py(px(8.))
             .rounded(px(crate::fluent::surface(radius::CARD)))
             .bg(look::chip_fill(cx))
             .text_size(px(s.appearance.transcript_font_size()))
@@ -581,7 +580,7 @@ impl Onboarding {
             .child(card(
                 [v_flex()
                     .px(px(16.))
-                    .py(px(14.))
+                    .py(px(12.))
                     .child(
                         h_flex()
                             .child(div().flex_1().text_size(px(text::TITLE)).font_medium().child("Conversation text"))
@@ -708,7 +707,7 @@ impl Onboarding {
                 .w_full()
                 .min_h(px(56.))
                 .px(px(16.))
-                .py(px(11.))
+                .py(px(12.))
                 .gap(px(12.))
                 .items_start()
                 .child(
@@ -851,7 +850,7 @@ impl Onboarding {
                     .w_full()
                     .min_h(px(56.))
                     .px(px(16.))
-                    .py(px(11.))
+                    .py(px(12.))
                     .gap(px(12.))
                     .when(login_cmd.is_some(), |el| el.items_start())
                     .child(
@@ -906,7 +905,7 @@ impl Onboarding {
                     .test_support()
                     .w_full()
                     .px(px(16.))
-                    .py(px(11.))
+                    .py(px(12.))
                     .gap(px(12.))
                     .items_start()
                     .child(
@@ -953,8 +952,8 @@ impl Onboarding {
             .when(detecting, |el| {
                 el.child(
                     h_flex()
-                        .gap(px(10.))
-                        .pb(px(14.))
+                        .gap(px(8.))
+                        .pb(px(12.))
                         .text_size(px(text::BODY))
                         .text_color(theme.muted_foreground)
                         .child(Spinner::new().small())
@@ -968,7 +967,7 @@ impl Onboarding {
             })
             .child(
                 h_flex()
-                    .pt(px(14.))
+                    .pt(px(12.))
                     .gap(px(8.))
                     .when(more > 0 && !self.all_missing, |el| {
                         el.child(
@@ -1285,7 +1284,7 @@ impl Onboarding {
                     .test_support()
                     .w_full()
                     .px(px(16.))
-                    .py(px(11.))
+                    .py(px(12.))
                     .gap(px(12.))
                     .items_start()
                     .child(
@@ -1344,7 +1343,7 @@ impl Onboarding {
             ))
             .child(card(rows, cx))
             .child(
-                h_flex().pt(px(14.)).child(
+                h_flex().pt(px(12.)).child(
                     Button::new("ob-local-rescan")
                         .small()
                         .outline()
@@ -1364,27 +1363,12 @@ impl Onboarding {
     pub(super) fn approvals_step(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let current = self.workspace.read(cx).settings.general.hand_holding;
-        let accent = palette::accent(cx);
         let rows: Vec<AnyElement> = HandHolding::ALL
             .into_iter()
             .map(|h| {
                 let locked = h == HandHolding::FullAccess;
                 let selected = h == current;
-                let radio = div()
-                    .size(px(16.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if selected {
-                        accent
-                    } else {
-                        theme.foreground.opacity(0.25)
-                    })
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(selected, |el| {
-                        el.child(div().size(px(8.)).rounded_full().bg(accent))
-                    });
+                let radio = crate::ui::radio_mark(selected, None, cx);
                 let detail = if locked {
                     "No prompts and no sandbox. Unlock it later in Settings › Permissions."
                 } else {
@@ -1446,7 +1430,7 @@ impl Onboarding {
                 let browser = self.pair_in_browser && offer.web_url.is_some();
                 let chooser = offer.web_url.is_some().then(|| {
                     let view = cx.entity().downgrade();
-                    h_flex().px(px(16.)).pt(px(14.)).child(ui::segmented(
+                    h_flex().px(px(16.)).pt(px(12.)).child(ui::segmented(
                         "ob-pair-for",
                         vec![(false, "Trek on iPhone"), (true, "A phone's browser")],
                         browser,
@@ -1488,8 +1472,8 @@ impl Onboarding {
                         .child(
                             h_flex()
                                 .px(px(16.))
-                                .py(px(14.))
-                                .gap(px(20.))
+                                .py(px(12.))
+                                .gap(px(16.))
                                 .items_start()
                                 .child(qr)
                                 .child(
@@ -1764,7 +1748,7 @@ impl Onboarding {
             })
             .collect();
         v_flex()
-            .child(div().pb(px(20.)).child(crate::brand::signpost_draw(
+            .child(div().pb(px(24.)).child(crate::brand::signpost_draw(
                 SharedString::from(format!("ob-ready-mark-{}", self.run)),
                 px(56.),
                 reduce,

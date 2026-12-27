@@ -4,11 +4,11 @@
 //! a `Pickers` and implements `PickerHost`; the functions here draw and drive them for it.
 
 use super::model_names;
-use super::{default_model, fast_tier, hand_icon, look, model_name, same_model};
+use super::{fast_tier, hand_icon, look, model_name, same_model};
 use crate::fluent;
 use crate::mentions::{self, PickIcon, PickItem, PickKind, Trigger};
 use crate::palette;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::ui::Tip as _;
 use crate::ui::{self, Pill};
 use crate::workspace::{
@@ -247,9 +247,9 @@ pub fn update_prefs<H: PickerHost>(host: &H, cx: &mut App, f: impl FnOnce(&mut P
     let holds = host.holds_switches();
     host.workspace().update(cx, |ws, cx| {
         if holds {
-            ws.choose_prefs_in(&scope, p, cx);
+            ws.pick_prefs_in(&scope, p, cx);
         } else {
-            ws.set_prefs_in(&scope, p, cx);
+            ws.pick_prefs_now_in(&scope, p, cx);
         }
     });
 }
@@ -276,10 +276,10 @@ pub fn context_ring(used: u64, window: u64, cx: &App) -> AnyElement {
     h_flex()
         .id("context-ring")
         .test_support()
-        .h(px(30.))
-        .min_w(px(30.))
-        .px(px(7.))
-        .gap(px(5.))
+        .h(px(height::REGULAR))
+        .min_w(px(height::REGULAR))
+        .px(px(8.))
+        .gap(px(6.))
         .flex_none()
         .items_center()
         .justify_center()
@@ -300,6 +300,7 @@ pub fn model_pill<H: PickerHost>(
     compact: bool,
     account_room: bool,
     small: bool,
+    tip: SharedString,
     window: &Window,
     cx: &mut Context<H>,
 ) -> AnyElement {
@@ -310,7 +311,10 @@ pub fn model_pill<H: PickerHost>(
         .model
         .as_deref()
         .map(|m| model_name(&models, m))
-        .or_else(|| default_model(&models).map(|m| m.name.clone()))
+        .or_else(|| {
+            ws.default_model_in(host.scope(), &prefs.agent)
+                .map(|m| m.name)
+        })
         // As the model list has it: "Gemini 3.1 Pro", not "Google/Gemini 3.1 Pro".
         .map(|n| model_names::row_name(&n).to_string())
         .unwrap_or_else(|| prefs.agent.display_name());
@@ -319,9 +323,9 @@ pub fn model_pill<H: PickerHost>(
         let shown = prefs
             .model
             .as_deref()
-            .and_then(|m| models.iter().find(|i| same_model(m, &i.id)))
-            .or_else(|| default_model(&models));
-        trek_core::catalog::takes_effort(&prefs.agent, shown)
+            .and_then(|m| models.iter().find(|i| same_model(m, &i.id)).cloned())
+            .or_else(|| ws.default_model_in(host.scope(), &prefs.agent));
+        trek_core::catalog::takes_effort(&prefs.agent, shown.as_ref())
     };
     let fast = prefs.fast && fast_tier(&models, prefs.model.as_deref()).is_some();
     // Which account it runs on, once the agent has more than one and there's room for it beside
@@ -357,10 +361,10 @@ pub fn model_pill<H: PickerHost>(
             // The agent's glyph and the model, then the effort as a five-bar signal and its
             // name (blue at Max), as the design's effort chip draws it.
             Pill::new("model-pill")
-                .chip()
+                .tooltip(tip)
                 .flexible()
                 .small(small)
-                .selected(open)
+                .open(open)
                 // Where the pill is, for the menu's side and room (`menu_fit`).
                 .child(
                     canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {})
@@ -403,11 +407,12 @@ pub fn model_pill<H: PickerHost>(
                     el.child(
                         h_flex()
                             .flex_none()
-                            .gap(px(5.))
-                            .pl(px(1.))
+                            .gap(px(6.))
+                            .pl(px(2.))
                             .child(look::effort_bars(prefs.effort, cx))
                             .child(
                                 div()
+                                    .text_color(theme.muted_foreground)
                                     .when(max, |el| {
                                         el.text_color(palette::accent(cx)).font_medium()
                                     })
@@ -468,10 +473,10 @@ fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) ->
     let prefs = shown_prefs(host, cx);
     let ws = host.workspace().read(cx);
     let models = ws.models_for_in(host.scope(), &prefs.agent);
-    let current = prefs
-        .model
-        .clone()
-        .or_else(|| default_model(&models).map(|m| m.id.clone()));
+    let current = prefs.model.clone().or_else(|| {
+        ws.default_model_in(host.scope(), &prefs.agent)
+            .map(|m| m.id)
+    });
     let current_info = current
         .as_ref()
         .and_then(|c| models.iter().find(|m| same_model(c, &m.id)))
@@ -806,6 +811,13 @@ fn show_model_panel<H: PickerHost>(host: &mut H, window: &mut Window, cx: &mut C
 
 /// Choose `agent`'s `model` and close the menu.
 fn pick_model<H: PickerHost>(host: &mut H, agent: AgentId, model: String, cx: &mut Context<H>) {
+    let here = host.scope().clone();
+    host.workspace().update(cx, |ws, cx| {
+        // Another machine's models are its own user's choice.
+        if ws.machine_in(&here).is_none() {
+            ws.chose_model(&agent, &model, cx);
+        }
+    });
     update_prefs(host, cx, |p| {
         p.agent = agent;
         p.model = Some(model);
@@ -1081,7 +1093,7 @@ fn model_panel<H: PickerHost>(
         .zip(&selected_at)
         .map(|(name, selected)| {
             let tick = if *selected { MODEL_ROW_TICK } else { 0. };
-            let windows = look::PICKED_ROW_START - 9.;
+            let windows = look::PICKED_ROW_START - space::M;
             (
                 model_names::row_name(name),
                 MODEL_PANEL_W - MODEL_ROW_CHROME - tick - windows,
@@ -1104,8 +1116,8 @@ fn model_panel<H: PickerHost>(
                     .test_support()
                     // In the scrolling list, or the list shrinks it away.
                     .flex_none()
-                    .px(px(9.))
-                    .pt(px(if i == 0 { 6. } else { 14. }))
+                    .px(px(8.))
+                    .pt(px(if i == 0 { 6. } else { 12. }))
                     .pb(px(2.))
                     .text_size(px(text::LABEL))
                     .text_color(theme.muted_foreground)
@@ -1128,7 +1140,7 @@ fn model_panel<H: PickerHost>(
         // it's simply the row's own text, on the row's own fill; past the row, a box.
         let fits_row = !is_fav && measure(&whole) <= shown_w[i] + MODEL_ROW_STAR;
         let key_tip = (keyed && i == cursor && cut.is_some()).then(|| {
-            let windows = look::PICKED_ROW_START - 9.;
+            let windows = look::PICKED_ROW_START - space::M;
             let full = h_flex()
                 .id("model-full-name")
                 .test_support()
@@ -1139,10 +1151,10 @@ fn model_panel<H: PickerHost>(
                 .child(whole.clone());
             let full = if fits_row {
                 full.h(px(28.))
-                    .px(px(9.))
+                    .px(px(8.))
                     .bg(look::card_fill(cx).blend(look::chip_fill(cx)))
             } else {
-                full.h(px(26.))
+                full.h(px(28.))
                     .px(px(8.))
                     .bg(theme.popover)
                     .text_color(theme.popover_foreground)
@@ -1277,7 +1289,7 @@ fn model_panel<H: PickerHost>(
                     .min_w_0()
                     .child(
                         v_flex()
-                            .px(px(9.))
+                            .px(px(8.))
                             .pt(px(8.))
                             .pb(px(if unready_panel { 8. } else { 4. }))
                             .gap(px(4.))
@@ -1403,12 +1415,21 @@ pub fn access_pill<H: PickerHost>(
         }))
         .trigger(
             Pill::new("access-pill")
-                .chip()
                 .small(small)
-                .selected(open)
+                .open(open)
                 .when(compact, |p| p.tooltip(hh.label()))
                 .child(hand_icon(hh).size(px(look::ICON)).text_color(tint))
-                .when(!compact, |p| p.child(hh.label())),
+                // What it may touch stays easy to read: the ink of the model's name, and the full
+                // ink for full access.
+                .when(!compact, |p| {
+                    let full = hh == HandHolding::FullAccess;
+                    p.child(
+                        div()
+                            .text_color(theme.foreground.opacity(if full { 1. } else { 0.82 }))
+                            .when(full, |el| el.font_medium())
+                            .child(hh.label()),
+                    )
+                }),
         )
         .content(move |_, _, cx| me.update(cx, |h, cx| access_menu(h, cx)))
         .into_any_element()
@@ -1443,14 +1464,21 @@ fn access_menu<H: PickerHost>(host: &mut H, cx: &mut Context<H>) -> AnyElement {
             .child(
                 div()
                     .pt(px(2.))
+                    .when(locked, |el| el.opacity(0.55))
                     .child(hand_icon(level).size(px(look::ICON)).text_color(tint)),
             )
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(3.))
-                    .child(div().font_medium().child(level.label()))
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .font_medium()
+                            // The line under it says how to turn it on, so that stays readable.
+                            .when(locked, |el| el.opacity(0.55))
+                            .child(level.label()),
+                    )
                     .child(
                         div()
                             .text_size(px(text::LABEL))
@@ -1468,7 +1496,6 @@ fn access_menu<H: PickerHost>(host: &mut H, cx: &mut Context<H>) -> AnyElement {
                             }),
                     ),
             )
-            .when(locked, |el| el.opacity(0.55))
             .on_click(cx.listener(move |this: &mut H, _, _, cx| {
                 // Another machine's lock isn't in this computer's settings.
                 if locked && on_machine {
@@ -2016,8 +2043,8 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
             .when(items.is_empty(), |el| {
                 el.child(
                     div()
-                        .px(px(11.))
-                        .py(px(10.))
+                        .px(px(12.))
+                        .py(px(8.))
                         .text_size(px(text::BODY))
                         .text_color(theme.muted_foreground)
                         .child(empty),
@@ -2027,7 +2054,7 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
                 v_flex()
                     .id("picker-list")
                     .test_support()
-                    .gap(px(if files { 2. } else { 10. }))
+                    .gap(px(if files { 2. } else { 8. }))
                     .max_h(px(if files { 300. } else { 290. }))
                     .overflow_y_scroll()
                     .track_scroll(&p.picker_scroll)
@@ -2043,10 +2070,10 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
                         h_flex()
                             .id(("pick", i))
                             .test_support()
-                            .px(px(11.))
+                            .px(px(12.))
                             .py(px(6.))
                             .min_h(px(if files { 30. } else { 47. }))
-                            .gap(px(9.))
+                            .gap(px(8.))
                             .relative()
                             .rounded(px(fluent::control(radius::CARD)))
                             .cursor_pointer()

@@ -73,7 +73,7 @@ impl DialogButtonProps {
         self
     }
 
-    /// Sets the variant of the Cancel button. Default is `ButtonVariant::default()`.
+    /// Sets the variant of the Cancel button. Default is `ButtonVariant::Ghost`.
     pub fn cancel_variant(mut self, cancel_variant: ButtonVariant) -> Self {
         self.cancel_variant = Some(cancel_variant);
         self
@@ -154,6 +154,7 @@ impl DialogButtonProps {
         DialogButton {
             anchor_key: "dialog-ok-anchor",
             button: Button::new("ok")
+                .small()
                 .label(ok_text)
                 .with_variant(self.ok_variant.unwrap_or(ButtonVariant::Primary)),
             action: Rc::new(Confirm { secondary: false }),
@@ -170,8 +171,10 @@ impl DialogButtonProps {
         DialogButton {
             anchor_key: "dialog-cancel-anchor",
             button: Button::new("cancel")
+                .small()
                 .label(cancel_text)
-                .with_variant(self.cancel_variant.unwrap_or_default()),
+                // Quiet beside the main button (Trek: docs/CONTROLS.md).
+                .with_variant(self.cancel_variant.unwrap_or(ButtonVariant::Ghost)),
             action: Rc::new(Cancel),
         }
         .into_any_element()

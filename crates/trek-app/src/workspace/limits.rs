@@ -1166,8 +1166,7 @@ impl Workspace {
         // with its account's when the agent has more than one.
         let side = |agent: &AgentId, model: Option<String>, account: Option<&str>| {
             let models = self.models_for(agent);
-            let model =
-                model.or_else(|| crate::composer::default_model(&models).map(|m| m.id.clone()));
+            let model = model.or_else(|| self.default_model_for(agent).map(|m| m.id));
             let name = crate::thread_view::handoff_name(
                 agent,
                 model

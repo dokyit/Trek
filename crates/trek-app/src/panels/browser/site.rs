@@ -14,6 +14,7 @@
 //! navigation policy). Anything else it goes to, a sign-in most of all, stays, under a bar that
 //! says where it is and goes back.
 
+use super::asks::Above;
 use super::{BrowserPanel, START_URL, Tab, for_log, host_of, tool_button};
 use crate::assets::Lucide;
 use crate::scale::{text, to_rems};
@@ -26,6 +27,7 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use trek_core::bots::muse;
+use trek_i18n::t;
 
 /// The site a panel is, and the profile its pages keep their sign-in in.
 #[derive(Clone)]
@@ -172,7 +174,7 @@ impl BrowserPanel {
                 .test_support()
                 .flex_none()
                 .h(px(36.))
-                .pl(px(20.))
+                .pl(px(12.))
                 .pr(px(12.))
                 .gap(px(8.))
                 .text_size(to_rems(text::META))
@@ -183,23 +185,32 @@ impl BrowserPanel {
                         .xsmall()
                         .text_color(theme.muted_foreground),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(host))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        // The end of a host says whose site it is.
+                        .text_ellipsis_start()
+                        .child(host),
+                )
                 .children(keys.into_iter().flatten())
                 .when(web, |el| {
                     el.child(
                         tool_button(
                             "site-open-outside",
                             Lucide::SquareArrowOutUpRight,
-                            "Open in your browser",
+                            t!("browser-site-outside"),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| this.open_outside(&url, cx))),
                     )
                 })
                 .child(
                     Button::new("site-back")
-                        .xsmall()
+                        .small()
                         .outline()
-                        .label(format!("Back to {}", site.name))
+                        .label(t!("browser-site-back", site = site.name))
                         .on_click(cx.listener(|this, _, window, cx| this.site_back(window, cx))),
                 )
                 .into_any_element(),
@@ -214,6 +225,8 @@ impl BrowserPanel {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let bar = self.site_bar(cx);
+        let strips = bar.iter().map(|_| Above::Strip("site")).collect();
+        self.questions_drawn(strips, cx);
         let ask_bar = self.ask_bar(window, cx);
         #[cfg(target_os = "macos")]
         let key_bar = self.passkey_bar(cx).or_else(|| self.password_bar(cx));

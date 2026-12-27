@@ -4,8 +4,9 @@
 //! `freeze-<time>.txt` beside the logs; when the main thread comes back it logs how long it was
 //! gone. Windows takes the main thread's stack itself (`windows`: suspended for a moment, walked
 //! by its unwind tables, ten times over two seconds) into the same file, as `module+offset`
-//! frames its PDB names. Linux gets the WARN lines and the length, with what the kernel says the
-//! main thread waits in; its stacks aren't taken. Nothing leaves the machine.
+//! frames its PDB names. Linux does too, with a signal that has the main thread walk its own stack
+//! (`linux`), and its WARN lines say what the kernel has the main thread waiting in. Nothing leaves
+//! the machine.
 //!
 //! How the watcher knows the main thread is working:
 //!
@@ -24,6 +25,11 @@
 //! counted; with a debugger attached nothing is told at all; tests never start the watcher; and
 //! a quit, which may wait on the agents, stops it first (`stop`).
 
+#[cfg(target_os = "linux")]
+pub(crate) mod linux;
+#[cfg(any(windows, target_os = "linux", test))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+mod stacks;
 #[cfg(windows)]
 pub(crate) mod windows;
 
@@ -53,7 +59,7 @@ const ASK_EVERY: Duration = Duration::from_secs(2);
 const MAX_SAMPLES_PER_RUN: usize = 3;
 #[cfg(target_os = "macos")]
 const SAMPLE_SECS: u32 = 2;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 const KEEP_FREEZE_FILES: usize = 10;
 
 /// The main thread's last sign of life (nanoseconds since `base`), and whether it was working
@@ -93,13 +99,15 @@ pub fn watch_run_loop() {
 }
 
 /// Watch by asking: `ask` has the main thread call `answer` when it gets to it, and must not block.
-/// Call on the main thread: on Windows that's the thread whose stack a freeze takes.
+/// Call on the main thread: on Windows and Linux that's the thread whose stack a freeze takes.
 pub fn watch_asking(ask: impl Fn() + Send + 'static) {
     if !wanted() || STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
     #[cfg(windows)]
     windows::remember_main();
+    #[cfg(target_os = "linux")]
+    linux::remember_main();
     base();
     spawn_watcher(Some(Box::new(ask)));
 }
@@ -353,9 +361,14 @@ fn main_thread_state() -> String {
 }
 
 /// Stacks for a moment, into a new file beside the logs, on a thread of its own so the watcher
-/// keeps time: every thread's on a Mac (`sample`), the main thread's on Windows (`windows`).
-#[cfg(any(target_os = "macos", windows))]
+/// keeps time: every thread's on a Mac (`sample`), the main thread's on Windows (`windows`) and
+/// Linux (`linux`).
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn take_stacks() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if !linux::can_sample() {
+        return None;
+    }
     let dir = crate::log_dir();
     std::fs::create_dir_all(&dir).ok()?;
     prune_freeze_files(&dir, KEEP_FREEZE_FILES.saturating_sub(1));
@@ -368,13 +381,15 @@ fn take_stacks() -> Option<PathBuf> {
             sample_into(&out);
             #[cfg(windows)]
             windows::sample_into(&out);
+            #[cfg(target_os = "linux")]
+            linux::sample_into(&out);
         })
         .ok()
         .map(|_| path)
 }
 
-/// Linux: no stacks (see the module's note).
-#[cfg(not(any(target_os = "macos", windows)))]
+/// Elsewhere: no stacks.
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn take_stacks() -> Option<PathBuf> {
     None
 }
@@ -445,7 +460,7 @@ fn sample_into(path: &Path) {
 }
 
 /// `freeze-<date>-<time>.txt` in `dir`, one that isn't there yet.
-#[cfg(any(target_os = "macos", windows, test))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux", test))]
 fn new_freeze_file(dir: &Path, at: chrono::NaiveDateTime) -> PathBuf {
     let stem = format!("freeze-{}", at.format("%Y-%m-%d-%H%M%S"));
     let mut path = dir.join(format!("{stem}.txt"));
@@ -476,7 +491,7 @@ fn freeze_files(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Keep the newest `keep` freeze files in `dir`.
-#[cfg(any(target_os = "macos", windows, test))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux", test))]
 fn prune_freeze_files(dir: &Path, keep: usize) {
     let mut files = freeze_files(dir);
     while files.len() > keep {

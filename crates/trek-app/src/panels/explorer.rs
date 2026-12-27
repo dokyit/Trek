@@ -615,14 +615,13 @@ impl ExplorerPanel {
     /// A note's line in the tree, indented to its folder's entries.
     fn note_row(&self, text: String, depth: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let step = if self.ide { 12. } else { 14. };
         div()
             .id(SharedString::from(format!("explorer-note-{depth}-{text}")))
             .test_support()
             .when(!self.ide, |el| el.mx_1().text_size(to_rems(text::LABEL)))
             .when(self.ide, |el| el.text_size(px(text::BODY)))
             .py(px(4.))
-            .pl(px(8. + depth as f32 * step + 18.))
+            .pl(px(8. + depth as f32 * 12. + 18.)) // scale: ok, under the names, past the arrow
             .pr_2()
             .text_color(theme.muted_foreground)
             .child(text)
@@ -882,7 +881,7 @@ impl ExplorerPanel {
                 .id("explorer-edit")
                 .test_support()
                 .h(px(24.))
-                .pl(px(8. + depth as f32 * 12. + 18.))
+                .pl(px(8. + depth as f32 * 12. + 18.)) // scale: ok, under the names, past the arrow
                 .pr_2()
                 .gap(px(6.))
                 .child(icon)
@@ -1157,7 +1156,7 @@ impl ExplorerPanel {
                         .text_size(to_rems(text::LABEL))
                 })
                 .when(ide, |el| el.h(px(22.)).text_size(px(text::BODY)))
-                .pl(px(8. + depth as f32 * if ide { 12. } else { 14. }))
+                .pl(px(8. + depth as f32 * 12.))
                 .pr_2()
                 .gap(px(6.))
                 .cursor_pointer()

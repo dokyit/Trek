@@ -18,6 +18,7 @@ use ring::signature::{
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use trek_i18n::Said;
 
 /// Why a key couldn't be made or used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub enum KeyError {
     /// The user said no at the verification prompt (or it timed out).
     Cancelled,
     /// The key is gone or isn't this computer's, or the computer can't verify anyone.
-    Failed(String),
+    Failed(Said),
 }
 
 /// A key just made: how to name it later, and its public half (`04 || x || y`).
@@ -69,7 +70,7 @@ pub fn set_stand_in(allows: bool) {
 }
 
 /// The authenticator this process uses, or `None` where Trek has none of its own (Windows, where
-/// WebView2 has Windows Hello; Linux).
+/// WebView2 has Windows Hello). Linux's confirms that it's the user and makes no keys (`polkit`).
 pub fn platform() -> Option<Arc<dyn Authenticator>> {
     if trek_core::paths::isolated() {
         return Some(Arc::new(StandIn));
@@ -78,7 +79,11 @@ pub fn platform() -> Option<Arc<dyn Authenticator>> {
     {
         Some(Arc::new(crate::enclave::Mac))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        Some(Arc::new(crate::polkit::Polkit))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         None
     }
@@ -217,10 +222,11 @@ pub(crate) mod keychain {
     pub fn create() -> Result<NewKey, KeyError> {
         let key = SoftKey::new()?;
         let mut name = [0u8; 12];
-        getrandom::fill(&mut name).map_err(|e| KeyError::Failed(e.to_string()))?;
+        getrandom::fill(&mut name).map_err(|e| KeyError::Failed(e.to_string().into()))?;
         let account = format!("passkey {}", b64(&name));
-        keychain::write(&account, &key.kept)
-            .map_err(|e| KeyError::Failed(format!("the Keychain didn't take the key: {e:#}")))?;
+        keychain::write(&account, &key.kept).map_err(|e| {
+            KeyError::Failed(format!("the Keychain didn't take the key: {e:#}").into())
+        })?;
         key.new_key(PREFIX, &account)
     }
 

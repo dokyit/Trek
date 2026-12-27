@@ -8,7 +8,7 @@ import UserNotifications
 /// and grouped, and that the phone's names for the container, zone, types and subscription are
 /// the Mac's (crates/trek-app/src/icloud.rs).
 struct CloudNotesTests {
-    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let root = RepoFiles.root
 
     /// A push as CloudKit sends one for the subscription (`ck.qry`, the asked-for fields in `af`).
     private func push(rid: String = "m1-abc", sid: String = "trek-notes", fields: [String: Any] = ["thread": "t1", "host": "m1", "kind": "needs"]) -> [AnyHashable: Any] {

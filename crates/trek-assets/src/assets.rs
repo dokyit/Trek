@@ -155,9 +155,9 @@ mod tests {
     #[test]
     fn trek_json_keeps_the_macs_radii_and_only_windows_gets_its_own() {
         for theme in themes(&shipped_theme()) {
-            assert_eq!((theme.radius, theme.radius_lg), (Some(8), Some(12)));
+            assert_eq!((theme.radius, theme.radius_lg), (Some(6), Some(10)));
         }
-        let want = if cfg!(windows) { (4, 8) } else { (8, 12) };
+        let want = if cfg!(windows) { (4, 8) } else { (6, 10) };
         for theme in themes(&theme_json()) {
             assert_eq!(
                 (theme.radius, theme.radius_lg),

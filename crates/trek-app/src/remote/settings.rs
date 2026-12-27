@@ -104,6 +104,12 @@ impl Workspace {
             s.general.default_effort = trek_core::Effort::parse(effort)
                 .ok_or_else(|| tr::HostError::bad_request(format!("No effort called {effort}")))?;
         }
+        if change.default_agent.is_some()
+            || change.default_model.is_some()
+            || change.default_effort.is_some()
+        {
+            s.general.fix_default();
+        }
         if let Some(access) = change.default_access {
             s.general.hand_holding = hand_holding(access, &self.settings)?;
         }

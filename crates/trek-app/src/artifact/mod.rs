@@ -541,7 +541,7 @@ fn folded(
                 .test_support()
                 .w_full()
                 .flex_wrap()
-                .gap_x(px(10.))
+                .gap_x(px(8.))
                 .gap_y(px(2.))
                 .text_size(px(text::LABEL))
                 .line_height(relative(1.45))
@@ -596,7 +596,7 @@ fn quiet_button(
         .test_support()
         .aria_label(label)
         .flex_none()
-        .h(px(22.))
+        .h(px(24.))
         .px(px(6.))
         .rounded(px(crate::fluent::control(radius::CONTROL)))
         .cursor_pointer()
@@ -924,7 +924,7 @@ fn ask_button(
         .aria_label(label)
         .flex_none()
         .h(px(24.))
-        .px(px(9.))
+        .px(px(8.))
         .justify_center()
         .rounded(px(crate::fluent::control(radius::CONTROL)))
         .border_1()
@@ -967,7 +967,7 @@ fn ask_strip(doc: &Doc, key: usize, look: &Look, cx: &App) -> Option<AnyElement>
             .test_support()
             .w_full()
             .flex_wrap()
-            .gap_x(px(10.))
+            .gap_x(px(8.))
             .gap_y(px(6.))
             .px_4()
             .py(px(8.))
@@ -1052,7 +1052,7 @@ fn link_ask_strip(doc: &Doc, key: usize, look: &Look, cx: &App) -> Option<AnyEle
             .test_support()
             .w_full()
             .flex_wrap()
-            .gap_x(px(10.))
+            .gap_x(px(8.))
             .gap_y(px(6.))
             .px_4()
             .py(px(8.))
@@ -1435,7 +1435,7 @@ fn action(
         .aria_label(tip)
         .h(px(24.))
         .min_w(px(24.))
-        .px(px(5.))
+        .px(px(6.))
         .justify_center()
         .rounded(px(crate::fluent::control(radius::CONTROL)))
         .cursor_pointer()
@@ -1520,7 +1520,7 @@ fn expand_artifact(doc: &Arc<Doc>, window: &mut Window, cx: &mut App) {
                     .relative()
                     .w_full()
                     .h(h)
-                    .rounded(px(radius::BUTTON))
+                    .rounded(px(crate::fluent::control(radius::BUTTON)))
                     .overflow_hidden()
                     .child(status_layer(status, &look))
                     .child(SurfaceElement {
@@ -2266,8 +2266,9 @@ impl ArtifactState {
                 Phase::Asking | Phase::Preparing => core::dictation_event("asking", "", None),
                 Phase::Listening => core::dictation_event("listening", &self.voice.interim, None),
                 Phase::Finishing => core::dictation_event("finishing", &self.voice.interim, None),
-                // A page has no message to send.
-                Phase::Idle | Phase::Sending => String::new(),
+                // A page has no message to send, and never asks about a download: its ask fails
+                // with where to do that (`dictate::offer`).
+                Phase::Idle | Phase::Offering | Phase::Sending => String::new(),
             }
         };
         if !script.is_empty() {
@@ -3438,6 +3439,12 @@ pub fn wants(window: &mut Window, url: &str, engine: Option<bool>, cx: &mut App)
 #[cfg(feature = "shots")]
 pub fn click_web_view(web: &wry::WebView, x: f64, y: f64) -> Result<(), String> {
     native::click_web_view(web, x, y)
+}
+
+/// `keys` pressed in web view `web` as the user's own (the capture build's `browser press`).
+#[cfg(all(feature = "shots", target_os = "linux"))]
+pub fn press_in_web_view(web: &wry::WebView, keys: &str) -> Result<(), String> {
+    native::press_in_web_view(web, keys)
 }
 
 /// The capture build's `artifacts click-page x y`: a click of the user's own, as the system

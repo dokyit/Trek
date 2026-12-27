@@ -22,7 +22,7 @@
 use crate::store::{Item, ToolStatus};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::io::Write as _;
+use std::io::{Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 
 /// What every header line starts with.
@@ -71,6 +71,15 @@ pub fn retrieval(path: &Path, lines: u64, thread: Option<&str>) -> String {
 pub struct Logs {
     dir: PathBuf,
     open: HashMap<String, Log>,
+    /// What a record that failed was told and didn't write, by thread: the next one takes it.
+    owed: HashMap<String, Owed>,
+}
+
+/// Items changed and taken back that a thread's log doesn't say yet.
+#[derive(Debug, Default)]
+struct Owed {
+    changed: HashSet<String>,
+    removed: HashSet<String>,
 }
 
 /// What a thread's log holds so far.
@@ -100,6 +109,7 @@ impl Logs {
         Logs {
             dir,
             open: HashMap::new(),
+            owed: HashMap::new(),
         }
     }
 
@@ -119,6 +129,7 @@ impl Logs {
     /// The thread is gone: so is its log.
     pub fn forget(&mut self, thread: &str) {
         self.open.remove(thread);
+        self.owed.remove(thread);
         let _ = std::fs::remove_file(self.path(thread));
         let _ = std::fs::remove_file(self.index_path(thread));
     }
@@ -132,11 +143,23 @@ impl Logs {
     }
 
     /// The state of a log on disk: the sidecar's ids and the log's line count. A log without its
-    /// sidecar (or the other way round) starts over, so nothing in it is unaccounted for.
+    /// sidecar (or the other way round) starts over, so nothing in it is unaccounted for. One
+    /// that's there and can't be read now (no file can be opened, say) is an error, and stays.
     fn read_state(&self, thread: &str) -> std::io::Result<Log> {
         let (log, index) = (self.path(thread), self.index_path(thread));
         let mut state = Log::default();
-        match (std::fs::read(&log), std::fs::read_to_string(&index)) {
+        let (bytes, idx) = (std::fs::read(&log), std::fs::read_to_string(&index));
+        for e in [bytes.as_ref().err(), idx.as_ref().err()]
+            .into_iter()
+            .flatten()
+        {
+            // Not there, or a sidecar that isn't text: those start over, below.
+            use std::io::ErrorKind::{InvalidData, NotFound};
+            if !matches!(e.kind(), NotFound | InvalidData) {
+                return Err(std::io::Error::new(e.kind(), e.to_string()));
+            }
+        }
+        match (bytes, idx) {
             (Ok(bytes), Ok(idx)) => {
                 state.lines = bytes.iter().filter(|b| **b == b'\n').count() as u64;
                 for line in idx.lines() {
@@ -170,7 +193,28 @@ impl Logs {
     /// item not written yet is appended, in transcript order. `flush`: nothing is in progress,
     /// so the last message and running tools count as settled too (else they wait until they're
     /// done). Returns the log's path.
+    ///
+    /// All or nothing: when it fails, the log is as it was and the next record writes what this
+    /// one couldn't.
     pub fn record(
+        &mut self,
+        thread: &str,
+        rows: &[Row<'_>],
+        delta: Delta<'_>,
+        flush: bool,
+    ) -> std::io::Result<PathBuf> {
+        let recorded = self.try_record(thread, rows, delta, flush);
+        if recorded.is_ok() {
+            self.owed.remove(thread);
+        } else {
+            let owed = self.owed.entry(thread.to_string()).or_default();
+            (owed.changed).extend(delta.changed.iter().map(|id| id.to_string()));
+            owed.removed.extend(delta.removed.iter().cloned());
+        }
+        recorded
+    }
+
+    fn try_record(
         &mut self,
         thread: &str,
         rows: &[Row<'_>],
@@ -180,7 +224,14 @@ impl Logs {
         let path = self.path(thread);
         let index = self.index_path(thread);
         let first_look = !self.open.contains_key(thread);
-        let log = self.load(thread)?;
+        self.load(thread)?;
+        let owed = self.owed.get(thread);
+        let log = self.open.get_mut(thread).expect("just loaded");
+        let mut undo = Undo {
+            entries: log.entries,
+            lines: log.lines,
+            ..Default::default()
+        };
         let now = crate::store::now_ms();
         for id in delta.appended {
             log.fresh.entry(id.to_string()).or_insert(now);
@@ -215,10 +266,10 @@ impl Logs {
                 .cloned()
                 .collect()
         } else {
-            delta
-                .removed
-                .iter()
-                .filter(|id| log.written.contains_key(id.as_str()))
+            let owed = owed.iter().flat_map(|o| &o.removed);
+            let mut seen = HashSet::new();
+            (delta.removed.iter().chain(owed))
+                .filter(|id| log.written.contains_key(id.as_str()) && seen.insert(id.as_str()))
                 .cloned()
                 .collect()
         };
@@ -228,7 +279,11 @@ impl Logs {
         if !gone.is_empty() {
             let mut numbers: Vec<u32> = gone
                 .iter()
-                .filter_map(|id| log.written.remove(id).map(|(n, _)| n))
+                .filter_map(|id| {
+                    let was = log.written.remove(id)?;
+                    undo.written.push((id.clone(), Some(was)));
+                    Some(was.0)
+                })
                 .collect();
             numbers.sort_unstable();
             for id in &gone {
@@ -252,7 +307,9 @@ impl Logs {
         }
 
         // Written before and changed since: written again.
-        let changed: HashSet<&str> = delta.changed.iter().copied().collect();
+        let changed: HashSet<&str> = (delta.changed.iter().copied())
+            .chain(owed.iter().flat_map(|o| &o.changed).map(String::as_str))
+            .collect();
         for (i, (id, item)) in rows.iter().enumerate() {
             if !changed.contains(id) || !settled(rows, i, flush) {
                 continue;
@@ -278,7 +335,8 @@ impl Logs {
             );
             log.lines += newlines(&entry);
             text.push_str(&entry);
-            log.written.insert(id.to_string(), (log.entries, hash));
+            let was = log.written.insert(id.to_string(), (log.entries, hash));
+            undo.written.push((id.to_string(), was));
             let _ = writeln!(idx, "{} {hash:016x} {id}", log.entries);
         }
 
@@ -292,7 +350,9 @@ impl Logs {
                 log.fresh.remove(*id);
                 continue;
             };
-            let at = log.fresh.remove(*id).or(match item {
+            let fresh = log.fresh.remove(*id);
+            undo.fresh.extend(fresh.map(|at| (id.to_string(), at)));
+            let at = fresh.or(match item {
                 Item::User { at, .. } => *at,
                 Item::TurnEnd { at, .. } => Some(*at),
                 _ => placed[i].1,
@@ -303,25 +363,90 @@ impl Logs {
             text.push_str(&entry);
             let hash = hash_item(item);
             log.written.insert(id.to_string(), (log.entries, hash));
+            undo.written.push((id.to_string(), None));
             let _ = writeln!(idx, "{} {hash:016x} {id}", log.entries);
         }
 
         if text.is_empty() && idx.is_empty() {
             return Ok(path);
         }
-        std::fs::create_dir_all(&self.dir)?;
-        let append = |p: &Path, s: &str| -> std::io::Result<()> {
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(p)?;
-            f.write_all(s.as_bytes())
-        };
-        // The log first: an id in the sidecar is always in the log too.
-        append(&path, &text)?;
-        append(&index, &idx)?;
+        if let Err((e, as_it_was)) = append_both(&self.dir, (&path, &text), (&index, &idx)) {
+            if as_it_was {
+                undo.apply(log);
+                // A first look found these gone by itself: the next one isn't one.
+                self.owed
+                    .entry(thread.to_string())
+                    .or_default()
+                    .removed
+                    .extend(gone);
+            } else {
+                // What's in the files now isn't known: they're read again.
+                self.open.remove(thread);
+            }
+            return Err(e);
+        }
         Ok(path)
     }
+}
+
+/// What a record changed in a [`Log`] before it's in the files, to put back if it doesn't get
+/// there.
+#[derive(Debug, Default)]
+struct Undo {
+    /// Each item's entry as it was, in the order they changed.
+    written: Vec<(String, Option<(u32, u64)>)>,
+    fresh: Vec<(String, i64)>,
+    entries: u32,
+    lines: u64,
+}
+
+impl Undo {
+    fn apply(self, log: &mut Log) {
+        for (id, was) in self.written.into_iter().rev() {
+            match was {
+                Some(was) => log.written.insert(id, was),
+                None => log.written.remove(&id),
+            };
+        }
+        log.fresh.extend(self.fresh);
+        (log.entries, log.lines) = (self.entries, self.lines);
+    }
+}
+
+/// Append to the log and its sidecar, or to neither: both are open before anything is written,
+/// and what a failed write left is cut off again. An error says whether the files are as they
+/// were.
+fn append_both(
+    dir: &Path,
+    (log, text): (&Path, &str),
+    (index, idx): (&Path, &str),
+) -> Result<(), (std::io::Error, bool)> {
+    let open = |p: &Path| -> std::io::Result<(std::fs::File, u64)> {
+        // Not `append`: Windows lets nobody cut a file opened so.
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(p)?;
+        let len = f.seek(std::io::SeekFrom::End(0))?;
+        Ok((f, len))
+    };
+    let opened = std::fs::create_dir_all(dir).and_then(|()| open(log));
+    let (mut log_file, log_len) = opened.map_err(|e| (e, true))?;
+    let (mut index_file, index_len) = open(index).map_err(|e| {
+        // A log just made for this, with no sidecar, would be taken for a damaged one.
+        if log_len == 0 {
+            let _ = std::fs::remove_file(log);
+        }
+        (e, true)
+    })?;
+    // The log first: an id in the sidecar is always in the log too.
+    let wrote =
+        (log_file.write_all(text.as_bytes())).and_then(|()| index_file.write_all(idx.as_bytes()));
+    wrote.map_err(|e| {
+        let cut = log_file.set_len(log_len).is_ok() & index_file.set_len(index_len).is_ok();
+        (e, cut)
+    })
 }
 
 /// A file name for a thread id (they're uuids; anything else is kept to safe characters).
@@ -1020,6 +1145,85 @@ mod tests {
         again.forget("th");
         assert!(!again.path("th").exists());
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A log that can't be written for a while (no file can be opened, say) misses nothing once
+    /// it can: what changed, came and was taken back meanwhile is all in it, once, with the
+    /// numbers and lines it says.
+    #[cfg(unix)]
+    #[test]
+    fn what_couldnt_be_written_is_written_later() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let allow = |p: &Path, mode: u32| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let item = |id: &str, i: Item| (id.to_string(), i);
+        // Which file refuses, and whether the thread's log was already open this run.
+        for (shut, known) in [("log", true), ("idx", true), ("log", false), ("idx", false)] {
+            let d = dir(&format!("later-{shut}-{known}"));
+            let mut logs = Logs::new(d.clone());
+            let mut items = vec![
+                item("u1", user("one")),
+                item("a1", said("first answer")),
+                item("a2", said("to be taken back")),
+                item("u2", user("two")),
+            ];
+            logs.record("th", &rows(&items), Delta::default(), true)
+                .unwrap();
+            let before = log_text(&logs, "th");
+            if !known {
+                logs = Logs::new(d.clone());
+            }
+            let file = d.join(format!("th.{shut}"));
+            allow(&file, 0o000);
+            if std::fs::File::open(&file).is_ok() {
+                return; // Run as root: nothing refuses it.
+            }
+            // One changed and one came, then one was taken back: each its own failed save.
+            items[1].1 = said("first answer, revised");
+            items.push(item("a3", said("came meanwhile")));
+            let delta = Delta {
+                appended: &["a3"],
+                changed: &["a1"],
+                ..Default::default()
+            };
+            assert!(logs.record("th", &rows(&items), delta, true).is_err());
+            items.remove(2);
+            let removed = ["a2".to_string()];
+            let delta = Delta {
+                removed: &removed,
+                ..Default::default()
+            };
+            assert!(logs.record("th", &rows(&items), delta, true).is_err());
+            allow(&file, 0o600);
+            assert_eq!(log_text(&logs, "th"), before, "left as it was");
+
+            logs.record("th", &rows(&items), Delta::default(), true)
+                .unwrap();
+            let text = log_text(&logs, "th");
+            assert!(text.starts_with(&before));
+            let new = &text[before.len()..];
+            for once in ["first answer, revised", "came meanwhile", "were taken back"] {
+                assert_eq!(
+                    new.matches(once).count(),
+                    1,
+                    "{shut} {known}: {once}\n{new}"
+                );
+            }
+            for (n, line) in text.lines().enumerate() {
+                if let Some(header) = line.strip_prefix(HEADER) {
+                    let at = format!(" L{} ", n + 1);
+                    assert!(header.contains(&at), "{line} is on line {}", n + 1);
+                }
+            }
+            // And a relaunch finds nothing to add.
+            let mut again = Logs::new(d.clone());
+            again
+                .record("th", &rows(&items), Delta::default(), true)
+                .unwrap();
+            assert_eq!(log_text(&again, "th"), text);
+            let _ = std::fs::remove_dir_all(&d);
+        }
     }
 
     #[test]

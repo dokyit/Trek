@@ -5,8 +5,7 @@ import WebKit
 @testable import Trek
 
 private nonisolated func fixture(_ name: String) throws -> JSONValue {
-    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return try JSONReader.parse(String(contentsOf: root.appending(path: "crates/trek-core/fixtures/\(name).json"), encoding: .utf8))
+    try JSONReader.parse(String(contentsOf: RepoFiles.root.appending(path: "crates/trek-core/fixtures/\(name).json"), encoding: .utf8))
 }
 
 private extension JSONValue {

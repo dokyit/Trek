@@ -98,6 +98,10 @@ data class HostUi(
     val lookHeard: Boolean = false,
     /** The newest Trek it knows of, once its snapshot has come. */
     val release: TrekRelease? = null,
+    /** What its sleep does to Trek there, as it last said. */
+    val power: HostPower? = null,
+    /** When it said it was going to sleep, until it's known to be awake again. */
+    val sleptAt: Long? = null,
 ) {
     val kind: MachineKind get() = MachineKind.of(platform)
     val connected: Boolean get() = state is ConnectionState.Connected
@@ -1096,6 +1100,8 @@ class AppModel(
     fun queueSend(key: String, index: Int, q: dev.trek.mobile.proto.Queued) =
         fire(key) { ClientMessage.QueueAction(it, index, false, q.text, "send") }
 
+    fun readNow(key: String, message: dev.trek.mobile.proto.Steer) = fire(key, message::readNow)
+
     /** Stop a background task its agent can stop. */
     fun stopBackground(key: String, taskId: String) = fire(key) { ClientMessage.StopBackground(it, taskId) }
 
@@ -1302,7 +1308,9 @@ class AppModel(
             name = { _ui.value.hosts.firstOrNull { it.hostId == hostId }?.name ?: p.name },
             listener = object : TrekConnection.Listener {
                 override fun onState(state: ConnectionState) {
-                    if (current()) setHost(hostId) { it.copy(state = state) }
+                    if (!current()) return
+                    setHost(hostId) { it.copy(state = state) }
+                    askWhetherAwake(hostId, Asleep.settledMs)
                 }
                 override fun onWelcome(host: HostInfo, address: String, routes: List<String>, features: List<String>) {
                     if (!current()) return
@@ -1390,11 +1398,38 @@ class AppModel(
         _ui.update { s -> s.copy(hosts = s.hosts.map { if (it.hostId == hostId) change(it) else it }) }
     }
 
+    /** Kept with the pairing: asleep, the computer can't say it. A failed write only loses that. */
+    private fun keepPower(hostId: String, power: HostPower?) {
+        runCatching { if (store.all().any { it.hostId == hostId && it.power != power }) store.update(hostId) { it.copy(power = power) } }
+    }
+
+    /**
+     * Whether a computer that said it was going to sleep is awake: it is once its connection has
+     * held for [wait] and it then still answers. A drop or another return in between ends this.
+     */
+    private fun askWhetherAwake(hostId: String, wait: Long) {
+        fun host() = _ui.value.hosts.firstOrNull { it.hostId == hostId }
+        val state = host()?.takeIf { it.sleptAt != null && it.connected }?.state ?: return
+        scope.launch {
+            delay(wait)
+            if (host()?.state !== state) return@launch
+            connections[hostId]?.wake()
+            delay(Asleep.answersMs)
+            if (host()?.state === state) setHost(hostId) { it.copy(sleptAt = null) }
+        }
+    }
+
     private fun received(hostId: String, m: ServerMessage) {
+        if (m is ServerMessage.Snapshot) keepPower(hostId, m.power)
         when (m) {
+            is ServerMessage.GoingToSleep -> {
+                keepPower(hostId, m.power)
+                setHost(hostId) { it.hears(m.power).saysItSleeps(System.currentTimeMillis()) }
+                askWhetherAwake(hostId, Asleep.stillHereMs)
+            }
             is ServerMessage.Snapshot -> _ui.update { s ->
                 s.copy(
-                    hosts = s.hosts.map { if (it.hostId == hostId) it.copy(look = m.look, lookHeard = true, release = m.release) else it },
+                    hosts = s.hosts.map { if (it.hostId == hostId) it.copy(look = m.look, lookHeard = true, release = m.release).hears(m.power) else it },
                     threads = s.threads.filter { it.hostId != hostId } + rows(hostId, m.threads),
                     projects = s.projects + (hostId to m.projects),
                     agents = s.agents + (hostId to m.agents),
@@ -1614,7 +1649,7 @@ class AppModel(
         }
     }
 
-    private fun Pairing.toUi(state: ConnectionState) = HostUi(hostId, name, state, transport, address, platform = platform)
+    private fun Pairing.toUi(state: ConnectionState) = HostUi(hostId, name, state, transport, address, platform = platform, power = power)
 
     companion object {
         private const val PICKED_HOST = "selectedHost"

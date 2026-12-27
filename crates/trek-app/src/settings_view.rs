@@ -19,7 +19,7 @@ pub(crate) mod mcp_groups;
 pub(crate) mod mcp_servers;
 pub(crate) mod mobile;
 mod pages;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod passwords;
 mod plugins;
 pub mod privacy;
@@ -58,7 +58,7 @@ pub mod shown {
     }
 }
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::icons::Mark;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
@@ -318,9 +318,9 @@ impl Render for SettingsNav {
                 .sidebar_width(window.viewport_size().width.as_f32())))
             .h_full()
             .flex_none()
-            .px(px(10.))
+            .px(px(12.))
             .pt(px(4.))
-            .gap(px(1.))
+            .gap(px(2.))
             .when(!self.workspace.read(cx).see_through(), |el| {
                 el.bg(theme.sidebar)
             })
@@ -328,9 +328,9 @@ impl Render for SettingsNav {
                 h_flex()
                     .id("settings-back")
                     .keyboard_reachable(cx)
-                    .px(px(10.))
-                    .h(px(30.))
-                    .gap(px(10.))
+                    .px(px(ui::NAV_INSET))
+                    .h(px(28.))
+                    .gap(px(ui::NAV_INSET))
                     .rounded(px(fluent::control(radius::BUTTON)))
                     .cursor_pointer()
                     .text_size(px(text::BODY))
@@ -358,15 +358,15 @@ impl Render for SettingsNav {
                     .overflow_y_scroll()
                     .children(groups.into_iter().map(|(group, pages)| {
                         v_flex()
-                            .pt(px(20.))
-                            .gap(px(1.))
+                            .pt(px(24.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .px(px(10.))
+                                    .px(px(ui::NAV_INSET))
                                     .pb(px(6.))
                                     .text_size(px(text::LABEL))
                                     .font_medium()
-                                    .text_color(theme.muted_foreground.opacity(0.8))
+                                    .text_color(theme.muted_foreground)
                                     .child(group_title(group)),
                             )
                             .children(pages.into_iter().map(|p| {
@@ -387,7 +387,7 @@ impl Render for SettingsNav {
                                                 .id("agents-update-count")
                                                 .test_support()
                                                 .px(px(6.))
-                                                .rounded_pill()
+                                                .rounded_control()
                                                 .bg(theme.foreground.opacity(0.08))
                                                 .text_size(px(text::META))
                                                 .text_color(theme.muted_foreground)
@@ -486,7 +486,7 @@ pub struct SettingsView {
     skills: Probe<Vec<trek_core::skills::Skill>>,
     skill_filter: Entity<InputState>,
     /// Settings › Passwords & Keys: what the Browser signs in with.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     passwords: passwords::Page,
     skill_name: Entity<InputState>,
     skill_desc: Entity<InputState>,
@@ -569,6 +569,25 @@ pub struct SettingsView {
 /// then it can be tried again. (Sign-ins are the workspace's, as a phone opens them too:
 /// `Workspace::login_opened`.)
 type Started = std::rc::Rc<std::cell::RefCell<HashMap<String, std::time::Instant>>>;
+
+/// Put `text`, a secret, on the clipboard, and clear it after a minute if it's still there. (A Mac's
+/// is kept from clipboard history too: `passwords::copy_concealed`.)
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn copy_for_a_minute(text: &str, cx: &mut App) {
+    let text = zeroize::Zeroizing::new(text.to_string());
+    cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_secs(60))
+            .await;
+        let read = cx.update(|cx| cx.read_from_clipboard_async());
+        let now = read.await.ok().flatten().and_then(|c| c.text());
+        if now.as_deref() == Some(text.as_str()) {
+            cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(String::new())));
+        }
+    })
+    .detach();
+}
 
 /// Tools › Browser › Keep tabs between launches: what it keeps on this platform
 /// (`trek_core::browser_tabs`).
@@ -770,9 +789,9 @@ impl SettingsView {
         let skill_desc =
             cx.new(|cx| InputState::new(window, cx).placeholder("When should an agent use it?"));
         subs.push(cx.observe(&skill_filter, |_, _, cx| cx.notify()));
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let passwords = passwords::Page::new(window, cx);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         subs.push(cx.observe(passwords.search(), |_, _, cx| cx.notify()));
         // The Browser's ad blocker: an import or a compile under way, done, or failed.
         let adblock = crate::panels::browser_adblock::AdBlocker::get(cx);
@@ -838,7 +857,7 @@ impl SettingsView {
                 this.icon_file.invalidate();
             }
             // Leaving the page hides a shown password and drops an edit under way.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             if route != Route::Settings(SettingsPage::Passwords) {
                 this.passwords.leave();
             }
@@ -1033,7 +1052,7 @@ impl SettingsView {
             action_command,
             skills: Probe::default(),
             skill_filter,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             passwords,
             skill_name,
             skill_desc,
@@ -1290,14 +1309,14 @@ impl SettingsView {
             // A control that would leave its words less than a few to a line goes below them.
             .flex_wrap()
             .gap_x(px(32.))
-            .gap_y(px(10.))
-            .py(px(13.))
+            .gap_y(px(8.))
+            .py(px(12.))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w(px(140.))
-                    .gap(px(3.))
-                    .child(div().text_size(px(text::TITLE)).font_medium().child(title))
+                    .gap(px(2.))
+                    .child(div().text_size(px(text::BODY)).font_medium().child(title))
                     .when(!description.is_empty(), |el| {
                         el.child(
                             div()
@@ -1327,16 +1346,11 @@ impl SettingsView {
     fn adblock_rows(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         use crate::panels::browser_adblock::{self, AdBlocker};
         use gpui_kit::component::Disableable as _;
-        // Linux's WebKitGTK takes neither the content rules macOS compiles uBlock Origin's lists
-        // into nor WebView2's extensions: nothing to import them into.
-        if crate::words::is_linux() {
-            return vec![];
-        }
         let blocker = AdBlocker::get(cx);
         let blocker = blocker.read(cx);
         let (imported, busy, error) = (
             blocker.imported.clone(),
-            blocker.busy,
+            blocker.busy.clone(),
             blocker.error.clone(),
         );
         let theme = cx.theme().clone();
@@ -1355,11 +1369,13 @@ impl SettingsView {
         let what = if crate::words::is_windows() {
             "Block ads with your own copy of uBlock Origin: pick its folder. It works until Edge \
              drops Manifest V2 extensions, planned for 2027."
+        } else if crate::words::is_linux() {
+            "Block ads with your own copy of uBlock Origin: pick its folder."
         } else {
             "Block ads with your own copy of uBlock Origin: pick its folder, or a .zip or .crx of it."
         };
-        let extra = match (busy, &error) {
-            (Some(busy), _) => Some(status(busy.to_string(), false)),
+        let extra = match (&busy, &error) {
+            (Some(busy), _) => Some(status(busy.clone(), false)),
             (None, Some(e)) => Some(status(e.clone(), true)),
             (None, None) => None,
         };
@@ -1481,7 +1497,7 @@ impl SettingsView {
                         .id("passkeys-error")
                         .text_size(px(text::BODY))
                         .text_color(cx.theme().red)
-                        .child(why)
+                        .child(why.shown().into_owned())
                         .into_any_element(),
                 ];
             }
@@ -1538,9 +1554,9 @@ impl SettingsView {
         #[cfg(any(test, feature = "test-support"))]
         shown::text(text);
         div()
-            .pt(px(36.))
-            .pb(px(10.))
-            .text_size(px(text::BODY))
+            .pt(px(32.))
+            .pb(px(12.))
+            .text_size(px(text::TITLE))
             .font_semibold()
             .text_color(cx.theme().foreground)
             .child(text.to_string())
@@ -1552,8 +1568,8 @@ impl SettingsView {
         #[cfg(any(test, feature = "test-support"))]
         shown::text(text);
         div()
-            .pb(px(10.))
-            .text_size(px(text::BODY))
+            .pb(px(12.))
+            .text_size(px(text::TITLE))
             .font_semibold()
             .text_color(cx.theme().foreground)
             .child(text.to_string())
@@ -1569,7 +1585,7 @@ impl SettingsView {
         about: &str,
         cx: &App,
     ) -> AnyElement {
-        self.section_below(px(36.), place, title, about, cx)
+        self.section_below(px(32.), place, title, about, cx)
     }
 
     /// A page's first section: no room above it for a section before.
@@ -1601,10 +1617,11 @@ impl SettingsView {
         div()
             .relative()
             .pt(above)
-            .pb(px(if about.is_empty() { 10. } else { 14. }))
+            .pb(px(12.))
             .text_size(px(text::BODY))
             .child(
                 div()
+                    .text_size(px(text::TITLE))
                     .font_semibold()
                     .text_color(theme.foreground)
                     .child(title.to_string()),
@@ -1612,7 +1629,7 @@ impl SettingsView {
             .when(!about.is_empty(), |el| {
                 el.child(
                     div()
-                        .pt(px(3.))
+                        .pt(px(4.))
                         .max_w(px(560.))
                         .line_height(relative(1.5))
                         .text_color(theme.muted_foreground)
@@ -1663,7 +1680,7 @@ impl SettingsView {
 
     fn status_dot(color: Hsla, label: &'static str) -> AnyElement {
         h_flex()
-            .gap(px(7.))
+            .gap(px(6.))
             .text_size(px(text::BODY))
             .child(div().size(px(6.)).rounded_full().bg(color))
             .child(label)
@@ -1692,7 +1709,7 @@ impl SettingsView {
         h_flex()
             .w_full()
             .min_w_0()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(div().flex_none().child(ui::agent_logo(agent, px(22.), cx)))
             .child(
                 v_flex()
@@ -1700,7 +1717,7 @@ impl SettingsView {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(text::TITLE))
+                            .text_size(px(text::BODY))
                             .font_medium()
                             .child(name.into()),
                     )
@@ -2240,7 +2257,7 @@ impl SettingsView {
             last = last
         );
         let controls = h_flex()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 Button::new("check-agent-updates")
                     .small()
@@ -2261,12 +2278,7 @@ impl SettingsView {
         )];
         rows.extend(crate::agent_updates::rows(&self.workspace, cx));
         let heading = if first {
-            div()
-                .pb(px(10.))
-                .text_size(px(text::BODY))
-                .font_semibold()
-                .child("Agent updates")
-                .into_any_element()
+            Self::first_heading("Agent updates", cx)
         } else {
             Self::heading("Agent updates", cx)
         };
@@ -2904,33 +2916,20 @@ impl SettingsView {
         ));
         #[cfg(any(target_os = "macos", windows))]
         {
-            // On Windows the words are the PC's (`trek_phone::pc`): the same tools, reached through
-            // CoreDevice's services and Apple Mobile Device Service, not Bluetooth or Trek Driver.
-            let pc = crate::words::is_windows();
+            // On Windows the words are the PC's: the same tools, reached through CoreDevice's
+            // services and Apple Mobile Device Service, not Bluetooth or Trek Driver.
             out.push(Self::heading("iPhone", cx));
             out.push(ui::group(
                 vec![
                     Self::row(
-                        "iPhone tools",
-                        if pc {
-                            trek_phone::pc::SETTINGS_TOOLS
-                        } else {
-                            "Agents use your real iPhone on the cable: its screen over USB, taps and typing as a Bluetooth keyboard and mouse you pair once, and apps and files over the cable. No Xcode, no Developer Mode. One agent at a time; installing and changing files follow the thread's access level. Applies to new sessions."
-                        },
+                        t!("settings-iphone-tools"),
+                        t!("settings-iphone-tools-note"),
                         self.switch("phone-tools", s.tools.phone, |s, v| s.tools.phone = v),
                         cx,
                     ),
                     Self::row(
-                        if pc {
-                            trek_phone::pc::SETTINGS_FOLLOW_LABEL
-                        } else {
-                            "Show the iPhone live"
-                        },
-                        if pc {
-                            trek_phone::pc::SETTINGS_FOLLOW
-                        } else {
-                            "When the agent of the thread you're on starts using the iPhone, the iPhone tool opens beside the chat with its screen live and a Stop button to take the phone back."
-                        },
+                        t!("settings-iphone-follow"),
+                        t!("settings-iphone-follow-note"),
                         self.switch("phone-follow", s.tools.phone_follow, |s, v| {
                             s.tools.phone_follow = v
                         }),
@@ -3026,11 +3025,11 @@ impl SettingsView {
                     vec![
                         Self::row(
                             h_flex()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .child(ui::agent_logo(&AgentId::ClaudeCode, px(18.), cx))
                                 .child(
                                     div()
-                                        .text_size(px(text::TITLE))
+                                        .text_size(px(text::BODY))
                                         .font_medium()
                                         .child("Claude Code"),
                                 ),
@@ -3042,13 +3041,10 @@ impl SettingsView {
                         ),
                         Self::row(
                             h_flex()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .child(ui::agent_logo(&AgentId::Codex, px(18.), cx))
                                 .child(
-                                    div()
-                                        .text_size(px(text::TITLE))
-                                        .font_medium()
-                                        .child("Codex"),
+                                    div().text_size(px(text::BODY)).font_medium().child("Codex"),
                                 ),
                             "~/.codex",
                             self.switch("imp-codex", s.import.codex, |s, v| s.import.codex = v),
@@ -3056,11 +3052,11 @@ impl SettingsView {
                         ),
                         Self::row(
                             h_flex()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .child(ui::agent_logo(&AgentId::OpenCode, px(18.), cx))
                                 .child(
                                     div()
-                                        .text_size(px(text::TITLE))
+                                        .text_size(px(text::BODY))
                                         .font_medium()
                                         .child("OpenCode"),
                                 ),
@@ -3162,12 +3158,17 @@ fn confirm_remove(
             .footer(
                 DialogFooter::new()
                     .child(
-                        DialogClose::new()
-                            .child(Button::new("remove-agent-cancel").outline().label("Cancel")),
+                        DialogClose::new().child(
+                            Button::new("remove-agent-cancel")
+                                .small()
+                                .ghost()
+                                .label("Cancel"),
+                        ),
                     )
                     .child(
                         DialogAction::new().child(
                             Button::new("remove-agent-ok")
+                                .small()
                                 .with_variant(gpui_kit::component::button::ButtonVariant::Danger)
                                 .label("Remove")
                                 .on_click(move |_, _, cx| {
@@ -3206,11 +3207,11 @@ fn confirm_delete_passkey(
                 DialogFooter::new()
                     .child(
                         DialogClose::new()
-                            .child(Button::new("passkey-delete-cancel").outline().label("Cancel")),
+                            .child(Button::new("passkey-delete-cancel").small().ghost().label("Cancel")),
                     )
                     .child(
                         DialogAction::new().child(
-                            Button::new("passkey-delete-ok")
+                            Button::new("passkey-delete-ok").small()
                                 .with_variant(gpui_kit::component::button::ButtonVariant::Danger)
                                 .label("Delete")
                                 .on_click(move |_, _, cx| {
@@ -3293,7 +3294,7 @@ impl SettingsView {
             let toggle = h_flex()
                 .id(SharedString::from(format!("left-out-{}", rule.key())))
                 .gap(px(6.))
-                .h(px(26.))
+                .h(px(28.))
                 .px(px(8.))
                 .rounded(px(fluent::control(radius::CONTROL)))
                 .cursor_pointer()
@@ -3418,6 +3419,11 @@ impl Render for SettingsView {
         {
             self.landing.set(Some(asked));
         }
+        let blurb = if page == SettingsPage::Updates && self.workspace.read(cx).updates_by_hand() {
+            t!("settings-blurb-updates-by-hand")
+        } else {
+            page_blurb(page).into_owned()
+        };
         div()
             .id("settings-content")
             .test_support()
@@ -3429,16 +3435,16 @@ impl Render for SettingsView {
                     v_flex()
                         .w_full()
                         .max_w(px(720.))
-                        .px(px(48.))
-                        .pt(px(44.))
-                        .pb(px(80.))
+                        .px(px(48.)) // scale: ok, the page's own margins
+                        .pt(px(44.)) // scale: ok, the page's own margins
+                        .pb(px(80.)) // scale: ok, the page's own margins
                         .child(
                             div()
                                 .text_size(px(text::DISPLAY_S))
                                 .font_semibold()
                                 .child(page.title()),
                         )
-                        .when(!page_blurb(page).is_empty(), |el| {
+                        .when(!blurb.is_empty(), |el| {
                             el.child(
                                 div()
                                     .pt(px(6.))
@@ -3446,7 +3452,7 @@ impl Render for SettingsView {
                                     .text_size(px(text::BODY))
                                     .line_height(relative(1.5))
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(page_blurb(page).into_owned()),
+                                    .child(blurb),
                             )
                         })
                         .child(div().h(px(28.)))

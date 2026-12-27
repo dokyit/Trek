@@ -776,7 +776,7 @@ fn row(
             .test_support()
             .h(px(24.))
             .px(px(8.))
-            .gap(px(5.))
+            .gap(px(6.))
             .rounded(px(fluent::control(radius::CONTROL)))
             .bg(theme.foreground.opacity(0.05))
             .text_size(px(text::BODY))
@@ -793,7 +793,7 @@ fn row(
             .test_support()
             .h(px(24.))
             .px(px(4.))
-            .gap(px(5.))
+            .gap(px(6.))
             .text_size(px(text::BODY))
             .child(
                 Icon::new(IconName::Check)
@@ -829,7 +829,7 @@ fn row(
         .id(SharedString::from(format!("agent-update-row-{key}")))
         .test_support()
         .w_full()
-        .py(px(10.))
+        .py(px(8.))
         .gap(px(4.))
         .child(
             h_flex()
@@ -885,7 +885,7 @@ fn row(
         .child(
             h_flex()
                 .pl(px(32.))
-                .gap(px(10.))
+                .gap(px(8.))
                 .text_size(px(text::LABEL))
                 // Wraps: a failure's reason and the command running are read in full.
                 .items_start()
@@ -954,8 +954,8 @@ pub fn card(ws: &Entity<Workspace>, window: Pixels, cx: &App) -> AnyElement {
         .child(
             h_flex()
                 .px(px(16.))
-                .pt(px(14.))
-                .pb(px(10.))
+                .pt(px(12.))
+                .pb(px(8.))
                 .gap(px(8.))
                 .child(
                     div()

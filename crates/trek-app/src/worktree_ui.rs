@@ -144,7 +144,7 @@ fn action(button: Button, f: impl Fn(&mut App) + 'static) -> DialogAction {
 }
 
 fn cancel() -> DialogClose {
-    DialogClose::new().child(Button::new("wt-cancel").outline().label("Cancel"))
+    DialogClose::new().child(Button::new("wt-cancel").small().ghost().label("Cancel"))
 }
 
 /// How a thread in a worktree leaves the sidebar.
@@ -181,7 +181,7 @@ pub fn confirm_leave(
         };
         let sub_agents = ws
             .read(cx)
-            .sub_agents_note(&id, verb_past)
+            .leave_note(&id, verb_past)
             .map(|n| format!(" {n}"))
             .unwrap_or_default();
         match leave {
@@ -192,7 +192,7 @@ pub fn confirm_leave(
                 alert
                     .title(format!("Archive “{title}”?"))
                     .description(format!("Its worktree stays: {other} works in it too.{sub_agents}"))
-                    .footer(DialogFooter::new().child(cancel()).child(action(Button::new("wt-leave").with_variant(ButtonVariant::Primary).label("Archive"), move |cx| {
+                    .footer(DialogFooter::new().child(cancel()).child(action(Button::new("wt-leave").small().with_variant(ButtonVariant::Primary).label("Archive"), move |cx| {
                         ws.update(cx, |ws, cx| ws.archive(&id, cx))
                     })))
             }),
@@ -201,7 +201,7 @@ pub fn confirm_leave(
                 alert
                     .title(format!("Delete “{title}”?"))
                     .description(format!("The thread and its transcript are deleted from Trek. This can't be undone. Its worktree stays: {other} works in it too.{sub_agents}"))
-                    .footer(DialogFooter::new().child(cancel()).child(action(Button::new("wt-leave").with_variant(ButtonVariant::Danger).label("Delete"), move |cx| {
+                    .footer(DialogFooter::new().child(cancel()).child(action(Button::new("wt-leave").small().with_variant(ButtonVariant::Danger).label("Delete"), move |cx| {
                         ws.update(cx, |ws, cx| ws.delete_thread(&id, cx))
                     })))
             }),
@@ -219,7 +219,7 @@ pub fn confirm_leave(
                 };
                 let mut lines = vec![(intro.to_string(), false)];
                 let verb_past = if leave == Leave::Archive { "archived" } else { "deleted" };
-                if let Some(note) = ws.read(cx).sub_agents_note(&id, verb_past) {
+                if let Some(note) = ws.read(cx).leave_note(&id, verb_past) {
                     lines.push((note, false));
                 }
                 lines.extend(losses(&wt, &r, None));
@@ -237,14 +237,14 @@ pub fn confirm_leave(
                     };
                     let footer = DialogFooter::new().child(cancel());
                     let footer = if r.missing || leave == Leave::Delete {
-                        footer.child(action(Button::new("wt-leave").with_variant(remove_variant).label(verb), remove))
+                        footer.child(action(Button::new("wt-leave").small().with_variant(remove_variant).label(verb), remove))
                     } else {
                         footer
-                            .child(action(Button::new("wt-keep").outline().label("Archive, keep worktree"), move |cx| {
+                            .child(action(Button::new("wt-keep").small().outline().label("Archive, keep worktree"), move |cx| {
                                 let id = keep_id.clone();
                                 keep_ws.update(cx, |ws, cx| ws.archive(&id, cx))
                             }))
-                            .child(action(Button::new("wt-remove").with_variant(remove_variant).label("Archive and remove it"), remove))
+                            .child(action(Button::new("wt-remove").small().with_variant(remove_variant).label("Archive and remove it"), remove))
                     };
                     alert.title(format!("{verb} “{title}”?")).description(body(lines.clone(), cx)).footer(footer)
                 });
@@ -295,6 +295,7 @@ pub fn confirm_remove(ws: Entity<Workspace>, id: String, window: &mut Window, cx
                         footer
                             .child(action(
                                 Button::new("wt-remove-keep")
+                                    .small()
                                     .outline()
                                     .label("Remove, keep branch"),
                                 move |cx| {
@@ -306,6 +307,7 @@ pub fn confirm_remove(ws: Entity<Workspace>, id: String, window: &mut Window, cx
                             ))
                             .child(action(
                                 Button::new("wt-remove-all")
+                                    .small()
                                     .with_variant(ButtonVariant::Danger)
                                     .label("Remove with branch"),
                                 move |cx| {
@@ -318,6 +320,7 @@ pub fn confirm_remove(ws: Entity<Workspace>, id: String, window: &mut Window, cx
                     } else {
                         footer.child(action(
                             Button::new("wt-remove")
+                                .small()
                                 .with_variant(danger)
                                 .label("Remove worktree"),
                             move |cx| {

@@ -122,7 +122,11 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
         ),
         (
             FILL_SECRET,
-            "Have Trek fill a sign-in's field with a secret you name and never see: a login saved in the user's Browser (vault://github.com, or vault://github.com/alice when there are several) or a password manager's reference (list_secrets). In another site's frame, name a login saved for that frame's site. May ask the user.",
+            if cfg!(target_os = "linux") {
+                "Have Trek fill a sign-in's field with a secret you name and never see: a login saved in the user's Browser (vault://github.com, or vault://github.com/alice when there are several) or a password manager's reference (list_secrets). Asks the user each time. A field in a frame can't be filled."
+            } else {
+                "Have Trek fill a sign-in's field with a secret you name and never see: a login saved in the user's Browser (vault://github.com, or vault://github.com/alice when there are several) or a password manager's reference (list_secrets). In another site's frame, name a login saved for that frame's site. May ask the user."
+            },
             json!({
                 "type": "object",
                 "properties": by_ref(json!({
@@ -254,9 +258,9 @@ const TEXT: &str = if FRAMES {
 
 /// Have Trek fill a sign-in's field (`browser_fill_secret`).
 pub const FILL_SECRET: &str = "browser_fill_secret";
-/// Whether the Browser here can fill: only macOS's has a script world a page can't reach (the
-/// parity ledger's `browser-passwords`), so the tool is offered there alone.
-pub const FILLS: bool = cfg!(target_os = "macos");
+/// Whether the Browser here can fill, from a script world a page can't reach (the parity ledger's
+/// `browser-passwords`): macOS's and Linux's can, and the tool is offered there alone.
+pub const FILLS: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 
 /// Every browser tool's name, in the order `tools` gives them (which leaves [`FILL_SECRET`] out
 /// where the Browser can't fill).
@@ -338,7 +342,7 @@ mod tests {
         let names: Vec<&str> = tools.iter().map(|t| t.0).collect();
         let offered: Vec<&str> = TOOL_NAMES.into_iter().filter(|n| is_method(n)).collect();
         assert_eq!(names, offered);
-        assert_eq!(names.contains(&FILL_SECRET), cfg!(target_os = "macos"));
+        assert_eq!(names.contains(&FILL_SECRET), FILLS);
         for (name, description, schema) in &tools {
             assert!(name.starts_with("browser_"), "{name}");
             assert!(!description.is_empty(), "{name}");

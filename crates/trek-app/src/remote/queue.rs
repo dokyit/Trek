@@ -63,7 +63,7 @@ impl Workspace {
             return Err(tr::HostError::not_found("No such thread"));
         }
         if req.action == tr::QueueAction::ReadNow {
-            let waits = (self.steers(id).iter()).any(|s| !s.read && shown(&s.text) == req.text);
+            let waits = (self.steers(id).iter()).any(|s| shown(&s.text) == req.text);
             return match waits {
                 true => self.steer_now(id, cx).map(|()| None),
                 false => Err("It's been read already.".into()),
@@ -85,10 +85,10 @@ impl Workspace {
                 ));
             }
             tr::QueueAction::Send => {
-                return self
-                    .queue_send_now(id, ix, cx)
-                    .map(|()| None)
-                    .map_err(tr::HostError::conflict);
+                self.from_phone = true;
+                let sent = self.queue_send_now(id, ix, cx);
+                self.from_phone = false;
+                return sent.map(|()| None).map_err(tr::HostError::conflict);
             }
             tr::QueueAction::Remove | tr::QueueAction::ReadNow => None,
             tr::QueueAction::Edit { .. } if queued.from_agent() => {

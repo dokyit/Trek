@@ -180,7 +180,7 @@ impl Stroke {
         parts
     }
 
-    /// One key cap per modifier and one for the key, as the Keyboard Shortcuts page draws them.
+    /// One part per modifier and one for the key, as the Keyboard Shortcuts page draws them.
     fn chips(&self, mac: bool) -> Vec<String> {
         if mac {
             let mut chips: Vec<String> = self.mac_modifiers().chars().map(String::from).collect();
@@ -1578,7 +1578,7 @@ fn on_platform(stroke: &Stroke, mac: bool) -> Shown {
 
 // ───────────────────────────── the Keyboard Shortcuts page ─────────────────────────────
 
-/// What the page draws for one shortcut: a key cap or a word between key caps.
+/// What the page draws for one shortcut: a key or a word between keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Chip {
     Key(String),
@@ -1597,7 +1597,7 @@ enum Show {
     Bound(Id),
     /// Keys that aren't Trek's to bind (the clipboard's, the input's Enter), written as a keystroke.
     Keys(&'static str),
-    /// One key cap with this text on both.
+    /// One key with this text on both.
     Cap(&'static str),
 }
 
@@ -1839,7 +1839,7 @@ impl Command {
     }
 }
 
-/// `keystroke` as the page's key caps.
+/// `keystroke` as the page's keys.
 pub fn chips_for(keystroke: &str, mac: bool) -> Vec<Chip> {
     Stroke::parse(keystroke, mac)
         .map(|s| Chip::keys(s.chips(mac)))

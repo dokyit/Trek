@@ -930,7 +930,7 @@ mod tests {
     fn conductors_folders_alone_show_what_comes_across() {
         let home = Home::new("folders");
         let repo = home.repo("acme");
-        let wt = home.worktree(&repo, "conductor/workspaces/acme/kyoto", "tobias/kyoto");
+        let wt = home.worktree(&repo, "conductor/workspaces/acme/kyoto", "jordan/kyoto");
         home.claude_session("11111111-1111-1111-1111-111111111111", &wt, "Fix the login");
         let store = Store::in_memory().unwrap();
 
@@ -943,7 +943,7 @@ mod tests {
         assert_eq!(plan.repos[0].name, "acme");
         let w = &plan.repos[0].worktrees[0];
         assert_eq!(w.path, wt);
-        assert_eq!(w.branch, "tobias/kyoto");
+        assert_eq!(w.branch, "jordan/kyoto");
         assert_eq!(w.base, "main");
         assert_eq!(w.name, "kyoto");
         assert_eq!(w.sessions[0].title, "Fix the login");

@@ -23,8 +23,9 @@ thread_local! {
     /// The strip is drawn afresh each frame and there's one (in the main window): where it's
     /// scrolled to lives here.
     static SCROLL: ScrollHandle = ScrollHandle::new();
-    /// The tab last brought into view, so a new front tab is scrolled to once, not every frame.
-    static SHOWN_FRONT: RefCell<Option<(String, usize)>> = const { RefCell::new(None) };
+    /// The tab last brought into view, with its title (a thread is named after its first message,
+    /// which makes its tab wider), so the front tab is scrolled to once, not every frame.
+    static SHOWN_FRONT: RefCell<Option<(String, SharedString, usize, bool, i32)>> = const { RefCell::new(None) };
     /// What the strip was last drawn with: whether it overflowed, and was scrolled off its start
     /// or its end. Measured after layout; a change draws it again (`watch_overflow`).
     static DRAWN: Cell<(bool, bool, bool)> = const { Cell::new((false, false, false)) };
@@ -49,7 +50,7 @@ impl Render for DraggedTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         div()
-            .px(px(10.))
+            .px(px(8.))
             .h(px(28.))
             .flex()
             .items_center()
@@ -170,10 +171,9 @@ fn glyph(
 
 /// The strip for the main window, or `None` where there's none (off threads and drafts, or a
 /// draft with no tabs open in its project).
-pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<AnyElement> {
+pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
     let ws = workspace.read(cx);
-    // On Windows' glass the strip sits on a solid pane, so it's drawn as it is without glass.
-    let glass = glass && !crate::ui::solid_panes(ws.glass());
+    let chosen = crate::ui::chosen_place(cx);
     let tabs = ws.tabs_here();
     let draft = matches!(ws.route, Route::Draft { .. });
     if tabs.is_empty() {
@@ -214,19 +214,22 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
         .collect();
     let count = items.len();
     let scroll = SCROLL.with(|s| s.clone());
-    // A tab newly in front (or the draft's) is scrolled into view, once.
+    let (over, cut_start, cut_end) = overflow(&scroll);
+    // A tab newly in front (or the draft's) is scrolled into view, once, and again when the strip
+    // gets wider or narrower or the menu of them all comes or goes.
     let front_ix = match &front {
         Some(id) => items.iter().position(|t| &t.0 == id),
         None => draft.then_some(count),
     };
     if let Some(ix) = front_ix {
-        let key = (front.clone().unwrap_or_default(), count);
+        let title = items.get(ix).map(|t| t.1.clone()).unwrap_or_default();
+        let wide = scroll.bounds().size.width.as_f32().round() as i32;
+        let key = (front.clone().unwrap_or_default(), title, count, over, wide);
         if SHOWN_FRONT.with(|s| s.borrow().as_ref() != Some(&key)) {
             SHOWN_FRONT.with(|s| *s.borrow_mut() = Some(key));
             scroll.scroll_to_item(ix);
         }
     }
-    let (over, cut_start, cut_end) = overflow(&scroll);
     DRAWN.with(|d| d.set((over, cut_start, cut_end)));
     // Every tab, for the overflow menu.
     let all: Vec<(String, SharedString, bool)> = items
@@ -262,35 +265,16 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
             id: id.clone(),
             title: title.clone(),
         };
-        let tab = h_flex()
-            .id(SharedString::from(format!("tab-{id}")))
+        let tab = h_flex().id(SharedString::from(format!("tab-{id}")));
+        let tab = crate::ui::tab(tab, active, cx)
             .test_support()
             .group(SharedString::from(format!("tab-{id}")))
-            .flex_none()
             .max_w(px(220.))
             .min_w(px(TAB_MIN_WIDTH))
-            .h(px(28.))
-            .pl(px(9.))
+            .pl(px(8.))
             .pr(px(4.))
-            .gap(px(7.))
-            .rounded(px(fluent::control(radius::BUTTON)))
-            .text_size(px(text::BODY))
-            .cursor_pointer()
-            .when(active, |el| {
-                el.bg(if glass {
-                    theme.foreground.opacity(0.1)
-                } else {
-                    theme.foreground.opacity(0.075)
-                })
-                .text_color(theme.foreground)
-                .font_weight(FontWeight::MEDIUM)
-            })
-            .when(!active, |el| {
-                el.text_color(theme.muted_foreground).hover(|s| {
-                    s.bg(theme.foreground.opacity(0.04))
-                        .text_color(theme.foreground)
-                })
-            })
+            .gap(px(6.))
+            .when(active, |el| el.font_weight(FontWeight::MEDIUM))
             .child(
                 div()
                     .id(SharedString::from(format!("tab-glyph-{id}")))
@@ -386,12 +370,12 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
                 .test_support()
                 .flex_none()
                 .h(px(28.))
-                .px(px(10.))
-                .gap(px(7.))
+                .px(px(8.))
+                .gap(px(6.))
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .text_size(px(text::BODY))
                 .font_weight(FontWeight::MEDIUM)
-                .bg(theme.foreground.opacity(if glass { 0.1 } else { 0.075 }))
+                .bg(chosen)
                 .text_color(theme.foreground)
                 .child(
                     Icon::new(crate::icons::Mark::NewThread)

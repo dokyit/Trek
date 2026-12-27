@@ -105,6 +105,60 @@ fn a_new_thread_can_run_in_a_worktree_of_its_own() {
     });
 }
 
+/// What's picked for a new thread stays with it until it's sent: a look at Settings, or at another
+/// thread, put the project's defaults back, and two agents could end up in one folder.
+#[test]
+fn what_was_picked_for_an_unsent_thread_is_there_on_coming_back() {
+    use trek_app::workspace::SettingsPage;
+    use trek_core::{Effort, HandHolding};
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        let draft = Route::Draft {
+            project: Some(trek.project.clone()),
+        };
+        let go = |cx: &mut TestAppContext, route: &Route| {
+            trek.update(cx, |ws, cx| ws.navigate(route.clone(), cx));
+            trek.render(cx);
+        };
+        let prefs = |cx: &TestAppContext| trek.read(cx, |ws, _| ws.prefs_in(&Scope::Main));
+        go(cx, &draft);
+        let before = prefs(cx);
+        assert!(!before.worktree);
+        // Settings and back: nothing was picked, so a default changed there holds.
+        go(cx, &Route::Settings(SettingsPage::General));
+        trek.update(cx, |ws, cx| {
+            ws.settings.general.default_effort = Effort::Low;
+            ws.save_settings(cx);
+        });
+        trek.update(cx, |ws, cx| ws.leave_settings(cx));
+        assert_eq!(prefs(cx).effort, Effort::Low);
+
+        trek.update(cx, |ws, cx| {
+            let mut p = ws.prefs_in(&Scope::Main);
+            p.worktree = true;
+            p.hand_holding = HandHolding::Supervised;
+            p.effort = Effort::High;
+            ws.set_prefs_in(&Scope::Main, p, cx);
+        });
+        let picked = prefs(cx);
+        go(cx, &Route::Settings(SettingsPage::General));
+        trek.update(cx, |ws, cx| ws.leave_settings(cx));
+        assert_eq!(trek.read(cx, |ws, _| ws.route.clone()), draft);
+        assert_eq!(prefs(cx), picked);
+        go(cx, &Route::Basecamp);
+        go(cx, &draft);
+        assert_eq!(prefs(cx), picked);
+        // Sent, it runs where it was told to; the next one starts from the defaults.
+        let id = trek.send(cx, "hello");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        assert!(trek.read(cx, |ws, _| ws.thread(&id).unwrap().worktree.is_some()));
+        go(cx, &draft);
+        assert!(!prefs(cx).worktree);
+        assert_eq!(prefs(cx).effort, Effort::Low);
+    });
+}
+
 #[test]
 fn the_git_tool_reviews_commits_and_merges_a_worktree_thread() {
     run(async |cx| {
@@ -663,6 +717,21 @@ fn threads_editing_one_folder_are_warned_and_offered_a_worktree() {
         assert!(trek.read(cx, |ws, _| ws.sharing_folder(&first)
             && ws.sharing_folder(&second)));
         assert!(trek.visible(cx, "next-in-worktree"));
+        // In a narrow window the warning is cut short before what ends the line.
+        let wide = trek.window(cx, |window, _| window.viewport_size());
+        cx.simulate_window_resize(trek.window, gpui_kit::size(gpui_kit::px(700.), wide.height));
+        // The composer hears of its width as it's drawn, and draws again.
+        trek.render(cx);
+        trek.render(cx);
+        let note = trek.bounds(cx, "folder-shared").expect("the warning");
+        let link = trek.bounds(cx, "next-in-worktree").expect("its link");
+        let terminal = trek.bounds(cx, "open-terminal").expect("Terminal");
+        assert!(
+            link.right() <= note.right() && note.right() <= terminal.left(),
+            "{link:?} in {note:?}, before {terminal:?}"
+        );
+        cx.simulate_window_resize(trek.window, wide);
+        trek.render(cx);
         // The link opens a new thread for the project, in a worktree.
         trek.click(cx, "next-in-worktree");
         assert_eq!(

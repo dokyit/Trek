@@ -112,7 +112,7 @@ impl SettingsView {
                         .id(SharedString::from(format!("plugin-problem-{}", pr.id)))
                         .test_support()
                         .items_start()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .py(px(12.))
                         .child(
                             div().pt(px(2.)).child(
@@ -215,8 +215,8 @@ impl SettingsView {
         let open_dir = dir.clone();
         let ws = self.workspace.clone();
         out.push(
-            div()
-                .pt(px(20.))
+            h_flex()
+                .pt(px(24.))
                 .child(
                     Button::new("plugin-install-folder")
                         .small()
@@ -274,14 +274,14 @@ impl SettingsView {
             .test_support()
             .mt(px(8.))
             .p(px(16.))
-            .gap(px(10.))
-            .rounded(px(crate::scale::radius::CARD))
+            .gap(px(8.))
+            .rounded(px(crate::fluent::surface(crate::scale::radius::CARD)))
             .border_1()
             .border_color(theme.border)
             .bg(theme.secondary)
             .child(
                 div()
-                    .text_size(px(text::TITLE))
+                    .text_size(px(text::BODY))
                     .font_medium()
                     .child(format!("{} asks to be turned on", m.name)),
             )
@@ -339,7 +339,7 @@ impl SettingsView {
             .gap(px(8.))
             .child(
                 div()
-                    .text_size(px(text::TITLE))
+                    .text_size(px(text::BODY))
                     .font_medium()
                     .when(!running, |el| el.text_color(theme.muted_foreground))
                     .child(m.name.clone()),
@@ -355,7 +355,7 @@ impl SettingsView {
         }
         let what = m.summary();
         let mut lines = v_flex()
-            .gap(px(3.))
+            .gap(px(2.))
             .max_w(px(500.))
             .text_size(px(text::BODY));
         if !m.description.is_empty() {
@@ -383,7 +383,7 @@ impl SettingsView {
             lines = lines.child(
                 div()
                     .text_size(px(text::LABEL))
-                    .text_color(theme.muted_foreground.opacity(0.85))
+                    .text_color(theme.muted_foreground)
                     .child(bits.join(" · ")),
             );
         }
@@ -398,7 +398,7 @@ impl SettingsView {
                     .id(SharedString::from(format!("plugin-added-{}", m.id)))
                     .test_support()
                     .text_size(px(text::LABEL))
-                    .text_color(theme.muted_foreground.opacity(0.85))
+                    .text_color(theme.muted_foreground)
                     .child(added),
             );
         }
@@ -478,7 +478,7 @@ impl SettingsView {
                     .test_support()
                     .mt(px(6.))
                     .p(px(8.))
-                    .rounded(px(crate::scale::radius::CONTROL))
+                    .rounded(px(crate::fluent::control(crate::scale::radius::CONTROL)))
                     .bg(theme.secondary)
                     .text_size(px(text::META))
                     .font_family(theme.mono_font_family.clone())
@@ -568,7 +568,7 @@ impl SettingsView {
             .w_full()
             .items_start()
             .gap(px(32.))
-            .py(px(14.))
+            .py(px(12.))
             .child(
                 v_flex()
                     .flex_1()
@@ -674,7 +674,7 @@ impl SettingsView {
             .w_full()
             .items_start()
             .gap(px(32.))
-            .py(px(14.))
+            .py(px(12.))
             .child(
                 v_flex()
                     .flex_1()
@@ -685,7 +685,7 @@ impl SettingsView {
                             .gap(px(8.))
                             .child(
                                 div()
-                                    .text_size(px(text::TITLE))
+                                    .text_size(px(text::BODY))
                                     .font_medium()
                                     .when(!in_use, |el| el.text_color(theme.muted_foreground))
                                     .child(look.name.clone()),
@@ -694,7 +694,7 @@ impl SettingsView {
                     )
                     .child(
                         v_flex()
-                            .gap(px(3.))
+                            .gap(px(2.))
                             .max_w(px(500.))
                             .text_size(px(text::BODY))
                             .when(!look.description.is_empty(), |el| {
@@ -708,7 +708,7 @@ impl SettingsView {
                             .child(
                                 div()
                                     .text_size(px(text::LABEL))
-                                    .text_color(theme.muted_foreground.opacity(0.85))
+                                    .text_color(theme.muted_foreground)
                                     .child(format!(
                                         "A look · {}",
                                         if in_use { "in use" } else { "not in use" }
@@ -720,7 +720,7 @@ impl SettingsView {
                                         .id(SharedString::from(format!("look-added-{id}")))
                                         .test_support()
                                         .text_size(px(text::LABEL))
-                                        .text_color(theme.muted_foreground.opacity(0.85))
+                                        .text_color(theme.muted_foreground)
                                         .child(added.clone()),
                                 )
                             }),
@@ -746,10 +746,10 @@ impl SettingsView {
                 .id(SharedString::from(format!("plugin-ask-{i}")))
                 .test_support()
                 .w_full()
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(7.))
-                .rounded(px(crate::scale::radius::CONTROL))
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(crate::fluent::control(crate::scale::radius::CONTROL)))
                 .cursor_pointer()
                 .hover(|el| el.bg(theme.foreground.opacity(0.05)))
                 .child(
@@ -780,7 +780,7 @@ impl SettingsView {
             .pb(px(8.))
             .child(
                 div()
-                    .text_size(px(text::TITLE))
+                    .text_size(px(text::BODY))
                     .font_medium()
                     .child("Make Trek yours: ask an agent"),
             )
@@ -826,15 +826,15 @@ impl SettingsView {
         h_flex()
             .w_full()
             .gap(px(32.))
-            .py(px(13.))
+            .py(px(12.))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(3.))
+                    .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(text::TITLE))
+                            .text_size(px(text::BODY))
                             .font_medium()
                             .child(field("name")),
                     )
@@ -853,7 +853,7 @@ impl SettingsView {
                             .text_size(px(text::LABEL))
                             .line_height(relative(1.45))
                             .italic()
-                            .text_color(theme.muted_foreground.opacity(0.85))
+                            .text_color(theme.muted_foreground)
                             .child(format!("Made from “{sentence}”"))
                     })),
             )
@@ -868,7 +868,7 @@ fn badge(text: &'static str, cx: &App) -> AnyElement {
     let theme = cx.theme();
     div()
         .px(px(6.))
-        .py(px(1.))
+        .py(px(2.))
         .rounded(px(crate::scale::radius::TAG))
         .border_1()
         .border_color(theme.border)
