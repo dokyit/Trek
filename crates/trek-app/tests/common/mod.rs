@@ -38,6 +38,12 @@ fn add_fonts() {
 /// tests run on worker threads, so it's made before `main`.
 static TEXT: OnceLock<Arc<dyn PlatformTextSystem>> = OnceLock::new();
 
+/// This system's text, for a test that makes an app context of its own.
+#[allow(dead_code)]
+pub fn text_system() -> Arc<dyn PlatformTextSystem> {
+    TEXT.get().cloned().expect("text system")
+}
+
 #[cfg(target_os = "macos")]
 #[ctor::ctor(unsafe)]
 fn load_text_system() {

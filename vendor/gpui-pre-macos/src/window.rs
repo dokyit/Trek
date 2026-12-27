@@ -2182,6 +2182,16 @@ impl PlatformWindow for MacWindow {
         this.renderer.draw(scene);
     }
 
+    fn draws_patches(&self) -> bool {
+        true
+    }
+
+    fn draw_patched(&self, still: &gpui::Scene, id: u64, patches: &gpui::ScenePatches) {
+        let mut this = self.0.lock();
+        this.frames_wanted_at = Instant::now();
+        this.renderer.draw_patched(still, id, patches);
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.0.lock().renderer.sprite_atlas().clone()
     }
