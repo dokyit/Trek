@@ -802,7 +802,6 @@ jobs:
       - name: The plan knows what the tests read
         run: python3 script/tests/ci-plan.py Plan.test_every_file_the_iphone_tests_read_is_accounted_for
 
-      # Starts while the app builds, so the tests don't wait for it.
       - name: Xcode and the simulator
         run: |
           xcodebuild -version | tee /dev/stderr | grep -qx "Xcode $XCODE"
@@ -813,7 +812,6 @@ jobs:
           found = [d["udid"] for d in devices if d["name"] == os.environ["SIMULATOR"]]
           print(found[0] if found else sys.exit(f"no {os.environ["SIMULATOR"]} with {runtime} on this image"))')
           echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid"
 
       # The Swift packages' sources and what compiling made of them (MLX's C++ is most of a build).
       # Named by the packages' versions and the Xcode: a new one is saved when those change.
@@ -837,10 +835,12 @@ jobs:
             target/ios/CompilationCache.noindex
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+      # Not while the app builds: a simulator's first start takes all of the runner for minutes.
+      - name: Start the simulator
+        run: xcrun simctl bootstatus "$UDID" -b
+
       - name: Test
-        run: |
-          xcrun simctl bootstatus "$UDID"
-          ios/scripts/ci-test.sh test "$UDID" "$DERIVED_DATA"
+        run: ios/scripts/ci-test.sh test "$UDID" "$DERIVED_DATA"
 
   # The one check that sums up the run: it fails when any job failed or was cancelled, and passes
   # when every job passed or was skipped for this change. Branch protection (and an agent about to
