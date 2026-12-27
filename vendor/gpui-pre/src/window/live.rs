@@ -252,6 +252,9 @@ impl Window {
                 &self.rendered_frame.scene,
                 live.iter().map(|l| l.operations.clone()),
             );
+            if self.platform_window.draws_patches() {
+                still.keep_runs(&self.rendered_frame.scene);
+            }
             self.live.still_id += 1;
             still
         });

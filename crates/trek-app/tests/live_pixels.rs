@@ -11,6 +11,7 @@ use gpui_kit::{
     Window, canvas, div, fill, linear_color_stop, linear_gradient, point, px, radians, rgb, rgba,
     size, svg,
 };
+use image::RgbaImage;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -225,6 +226,85 @@ impl Render for Rings {
     }
 }
 
+/// Two see-through rings over one another in one layer, standing still, partly under what moves.
+struct Around {
+    at: Rc<Cell<f32>>,
+    /// A square moves, with two more rings over it: what's left when it's taken out are paths with
+    /// nothing between them. Otherwise a ring moves, drawn in one go with the two under it.
+    square: bool,
+}
+
+fn still_rings(x: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |b: Bounds<Pixels>, _, window, _| {
+            window.paint_layer(b, |window| {
+                arc(window, b.center(), 20., 0., rgba(0xffffff80).into());
+                arc(window, b.center(), 20., 1., rgba(0xffffff80).into());
+            })
+        },
+    )
+    .absolute()
+    .left(px(x))
+    .top(px(x))
+    .size(px(48.))
+}
+
+impl Render for Around {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let window = div().size_full().bg(rgb(0x204060)).child(still_rings(20.));
+        if !self.square {
+            return window.child(spinner(self.at.clone(), 56., 56.));
+        }
+        let at = self.at.clone();
+        let square = canvas(
+            |_, _, _| {},
+            move |b: Bounds<Pixels>, _, window, cx| {
+                let at = at.clone();
+                window.paint_live(b, EVERY, cx, move |b, window, _| {
+                    let by = point(px(at.get() % 10.), px(0.));
+                    let square = Bounds::new(b.origin + by, size(px(8.), px(8.)));
+                    window.paint_quad(fill(square, rgb(0xd07030)));
+                });
+            },
+        );
+        window
+            .child(square.absolute().left(px(56.)).top(px(56.)).size(px(20.)))
+            .child(still_rings(64.))
+    }
+}
+
+/// Narrow bands from top to bottom, each moving by itself: next to nothing of the window, but
+/// more than a texture's length one under the other.
+struct Bands(Rc<Cell<f32>>);
+
+impl Render for Bands {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let band = |i: usize| {
+            let at = self.0.clone();
+            canvas(
+                |_, _, _| {},
+                move |b: Bounds<Pixels>, _, window, cx| {
+                    let at = at.clone();
+                    window.paint_live(b, EVERY, cx, move |b, window, _| {
+                        let color = gpui_kit::hsla(at.get() / 40., 0.6, 0.5, 1.);
+                        window.paint_quad(fill(b, color));
+                    });
+                },
+            )
+            .absolute()
+            .left(px(3. * i as f32))
+            .top(px(0.))
+            .w(px(1.))
+            .h(px(200.))
+        };
+        div()
+            .size_full()
+            .bg(rgb(0x204060))
+            .children((0..90).map(band))
+    }
+}
+
 fn show<V: Render>(
     view: impl FnOnce(Rc<Cell<f32>>) -> V,
 ) -> (
@@ -286,21 +366,24 @@ fn differs(cx: &mut HeadlessAppContext, window: AnyWindowHandle) -> (usize, bool
     cx.update_window(window, |_, window, _| {
         let (presented, patched) = window.render_presented_to_image().expect("presented");
         let whole = window.render_to_image().expect("whole");
-        assert_eq!(presented.dimensions(), whole.dimensions());
-        let off = presented
-            .enumerate_pixels()
-            .zip(whole.pixels())
-            .filter(|((x, y, a), b)| {
-                let off = a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 1);
-                if off {
-                    eprintln!("at {x},{y}: {:?} from pieces, {:?} whole", a.0, b.0);
-                }
-                off
-            })
-            .count();
-        (off, patched)
+        (pixels_off(&presented, &whole), patched)
     })
     .expect("window")
+}
+
+fn pixels_off(presented: &RgbaImage, whole: &RgbaImage) -> usize {
+    assert_eq!(presented.dimensions(), whole.dimensions());
+    presented
+        .enumerate_pixels()
+        .zip(whole.pixels())
+        .filter(|((x, y, a), b)| {
+            let off = a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 1);
+            if off {
+                eprintln!("at {x},{y}: {:?} from pieces, {:?} whole", a.0, b.0);
+            }
+            off
+        })
+        .count()
 }
 
 #[test]
@@ -360,5 +443,42 @@ fn rings_blend_in_a_piece_as_they_do_in_the_window() {
             let step = format!("words {words}, step {step}");
             assert!(same(&mut cx, window, &step), "{step} is drawn whole");
         }
+    }
+}
+
+/// What stands still beside something that moves looks as it does in a frame a view draws, though
+/// the picture kept of it hasn't what moves in it.
+#[test]
+fn still_rings_look_the_same_when_what_moves_is_taken_out() {
+    for square in [true, false] {
+        let (mut cx, window, view, at) = show(|at| Around { at, square });
+        for step in 1..5 {
+            at.set(step as f32 * 3.1);
+            assert!(live_frame(&mut cx, window));
+            let step = format!("square {square}, step {step}");
+            assert!(same(&mut cx, window, &step), "{step} is drawn whole");
+            let presented = |cx: &mut HeadlessAppContext| {
+                cx.update_window(window, |_, window, _| window.render_presented_to_image())
+                    .expect("window")
+                    .expect("presented")
+            };
+            let (moved, _) = presented(&mut cx);
+            view.update(&mut cx, |_, cx| cx.notify());
+            cx.run_until_parked();
+            let (drawn, patched) = presented(&mut cx);
+            assert!(!patched, "a frame a view drew is drawn whole");
+            let off = pixels_off(&moved, &drawn);
+            assert!(off <= TIES, "{step}: {off} pixels differ from a view's");
+        }
+    }
+}
+
+#[test]
+fn pieces_longer_than_a_texture_have_the_window_drawn_whole() {
+    let (mut cx, window, _, at) = show(Bands);
+    for step in 1..3 {
+        at.set(step as f32 * 7.);
+        assert!(live_frame(&mut cx, window));
+        assert!(!same(&mut cx, window, "bands"), "drawn from pieces");
     }
 }

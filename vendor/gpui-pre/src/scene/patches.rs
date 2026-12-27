@@ -32,6 +32,9 @@ pub struct ScenePatch {
 /// Room between two pieces, so that neither's edges are smoothed with the other's.
 const GAP: i32 = 2;
 
+/// The longest side the pieces' picture may have: what a texture may on every Mac.
+const LONGEST: i32 = 16384;
+
 impl ScenePatches {
     /// Cut `areas` out of `drawn`, a finished scene of a window of `viewport`. False, with nothing
     /// cut, when drawing them would save little or can't be done: then draw the window.
@@ -53,7 +56,9 @@ impl ScenePatches {
         }
         self.lay_out();
         let pixels = |size: Size<DevicePixels>| size.width.0 as i64 * size.height.0 as i64;
-        if pixels(self.size) * 2 > pixels(viewport) {
+        // Many narrow ones can make a tall picture without making a large one.
+        let longest = self.size.width.max(self.size.height).0;
+        if longest > LONGEST || pixels(self.size) * 2 > pixels(viewport) {
             self.places.clear();
             return false;
         }
@@ -189,27 +194,57 @@ impl Scene {
             if self.paths.len() == start {
                 continue;
             }
-            let (lowest, highest) = (run[0].order, run[run.len() - 1].order);
-            if start > 0 {
-                // Something came between it and the last run: here, a quad with no size.
-                self.quads.push(Quad {
-                    order: lowest,
-                    ..Default::default()
-                });
+            self.end_run(start, run);
+        }
+        true
+    }
+
+    /// Have the paths left of `drawn` (`set_still`) drawn in the runs they were in there, whatever
+    /// was taken out from between or beside them: `copy_paths` says why.
+    pub(crate) fn keep_runs(&mut self, drawn: &Scene) {
+        if self.paths.is_empty() {
+            return;
+        }
+        let mut left = std::mem::take(&mut self.paths).into_iter().peekable();
+        for batch in drawn.batches() {
+            let PrimitiveBatch::Paths(run) = batch else {
+                continue;
+            };
+            let run = &drawn.paths[run];
+            let start = self.paths.len();
+            let highest = run[run.len() - 1].order;
+            while let Some(path) = left.next_if(|path| path.order <= highest) {
+                self.paths.push(path);
             }
-            if lowest != highest {
-                // A run of several orders stays one: a path with nothing in it for those left out.
-                for order in [lowest, highest] {
-                    if !self.paths[start..].iter().any(|path| path.order == order) {
-                        let mut empty = self.paths[start].clone();
-                        empty.order = order;
-                        empty.vertices.clear();
-                        self.paths.push(empty);
-                    }
+            if self.paths.len() > start {
+                self.end_run(start, run);
+            }
+        }
+        self.finish();
+    }
+
+    /// The paths from `start` on are what's here of `run`, a run of another scene's: see to it that
+    /// they're one here, and of several orders if it is.
+    fn end_run(&mut self, start: usize, run: &[Path<ScaledPixels>]) {
+        let (lowest, highest) = (run[0].order, run[run.len() - 1].order);
+        if start > 0 {
+            // Something came between it and the last run: here, a quad with no size.
+            self.quads.push(Quad {
+                order: lowest,
+                ..Default::default()
+            });
+        }
+        if lowest != highest {
+            // A run of several orders stays one: a path with nothing in it for those left out.
+            for order in [lowest, highest] {
+                if !self.paths[start..].iter().any(|path| path.order == order) {
+                    let mut empty = self.paths[start].clone();
+                    empty.order = order;
+                    empty.vertices.clear();
+                    self.paths.push(empty);
                 }
             }
         }
-        true
     }
 
     /// Add what else of `drawn` shows `within`, clipped to it and moved `by`, each at its order.
