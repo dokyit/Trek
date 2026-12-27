@@ -82,6 +82,7 @@ use crate::settings::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// Trek's own look, the default: Night and Paper as designed.
 pub const DEFAULT: &str = "trek";
@@ -479,12 +480,12 @@ struct MarksFile {
 }
 
 /// A mark (a prompt, the user's): 1 to 3 characters, no line breaks.
-fn mark(key: &str, v: Option<String>) -> Result<Option<String>, String> {
+fn mark(key: &str, v: Option<String>) -> Result<Option<String>, Said> {
     match v {
         None => Ok(None),
         Some(m) if m.is_empty() => Ok(None),
         Some(m) if m.chars().count() <= 3 && !m.chars().any(char::is_control) => Ok(Some(m)),
-        Some(m) => Err(format!("{key} = \"{m}\": a mark is 1 to 3 characters")),
+        Some(m) => Err(said!("theme-mark-too-long", setting = key, mark = m)),
     }
 }
 
@@ -576,11 +577,12 @@ struct PaletteFile {
 fn kit(
     table: &str,
     keys: &std::collections::BTreeMap<String, String>,
-) -> Result<std::collections::BTreeMap<String, Colour>, String> {
+) -> Result<std::collections::BTreeMap<String, Colour>, Said> {
     keys.iter()
         .map(|(k, v)| {
             Colour::parse(v).map(|c| (k.clone(), c)).ok_or_else(|| {
-                format!("[{table}.kit] \"{k}\" = \"{v}\" isn't a colour; write \"#RRGGBB\" or \"#RRGGBBAA\"")
+                let setting = format!("[{table}.kit] \"{k}\"");
+                said!("theme-not-a-colour", setting = setting, value = v)
             })
         })
         .collect()
@@ -603,22 +605,30 @@ pub fn contrast(a: u32, b: u32) -> f64 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-fn in_range(what: &str, v: f32, lo: f32, hi: f32) -> Result<f32, String> {
+fn in_range(what: &str, v: f32, lo: f32, hi: f32) -> Result<f32, Said> {
     if v.is_finite() && (lo..=hi).contains(&v) {
         Ok(v)
     } else {
-        Err(format!("{what} is {v}; it must be from {lo} to {hi}"))
+        Err(said!(
+            "theme-out-of-range",
+            setting = what,
+            value = v.to_string(),
+            low = lo.to_string(),
+            high = hi.to_string()
+        ))
     }
 }
 
-fn palette(table: &str, file: &PaletteFile, base: Base) -> Result<Palette, String> {
-    let colour = |key: &str, v: &Option<String>| -> Result<Option<Colour>, String> {
-        v.as_ref().map(|text| {
-            Colour::parse(&text).ok_or_else(|| {
-                format!("[{table}] {key} = \"{text}\" isn't a colour; write \"#RRGGBB\" or \"#RRGGBBAA\"")
+fn palette(table: &str, file: &PaletteFile, base: Base) -> Result<Palette, Said> {
+    let colour = |key: &str, v: &Option<String>| -> Result<Option<Colour>, Said> {
+        v.as_ref()
+            .map(|text| {
+                Colour::parse(&text).ok_or_else(|| {
+                    let setting = format!("[{table}] {key}");
+                    said!("theme-not-a-colour", setting = setting, value = text)
+                })
             })
-        })
-        .transpose()
+            .transpose()
     };
     let p = Palette {
         accent: colour("accent", &file.accent)?,
@@ -644,18 +654,25 @@ fn palette(table: &str, file: &PaletteFile, base: Base) -> Result<Palette, Strin
     {
         let c = contrast(colour, window);
         if c < least {
-            return Err(format!(
-                "[{table}] {key} #{colour:06X} on window #{window:06X} is {c:.1}:1; it needs at least {least}:1 to be read"
+            return Err(said!(
+                "theme-hard-to-read",
+                setting = format!("[{table}] {key}"),
+                colour = format!("{colour:06X}"),
+                window = format!("{window:06X}"),
+                contrast = format!("{c:.1}"),
+                least = least.to_string()
             ));
         }
     }
     if let (Some(on), Some(accent)) = (p.on_accent, p.accent) {
         let c = contrast(on.rgb(), accent.rgb());
         if c < 3. {
-            return Err(format!(
-                "[{table}] on_accent #{:06X} on accent #{:06X} is {c:.1}:1; it needs at least 3:1",
-                on.rgb(),
-                accent.rgb()
+            return Err(said!(
+                "theme-hard-to-read-on-accent",
+                setting = format!("[{table}] on_accent"),
+                colour = format!("{:06X}", on.rgb()),
+                accent = format!("{:06X}", accent.rgb()),
+                contrast = format!("{c:.1}")
             ));
         }
     }
@@ -677,7 +694,7 @@ pub fn slug(name: &str) -> String {
 
 /// Read theme `id` from `text`: the theme, or what's wrong with it in a sentence (with the line,
 /// when the TOML itself is at fault). `dir` is the folder a relative art path is read from.
-pub fn parse(id: &str, text: &str, origin: Origin) -> Result<Theme, String> {
+pub fn parse(id: &str, text: &str, origin: Origin) -> Result<Theme, Said> {
     let file: File = toml::from_str(text).map_err(|e| {
         // What's wrong, after the line it's on: one line, read in a toast as well as in a file.
         let message = e.message().trim().replace('\n', " ");
@@ -685,24 +702,25 @@ pub fn parse(id: &str, text: &str, origin: Origin) -> Result<Theme, String> {
             Some(span) => {
                 let before = text.get(..span.start).unwrap_or(text);
                 let line = before.matches('\n').count() + 1;
-                format!("line {line}: {message}")
+                said!("theme-line", line = line, what = message)
             }
-            None => message,
+            None => message.into(),
         }
     })?;
     if file.format != FORMAT {
-        return Err(format!(
-            "format = {} isn't one this Trek reads (it reads format = {FORMAT})",
-            file.format
+        return Err(said!(
+            "theme-other-format",
+            format = file.format,
+            known = FORMAT
         ));
     }
     let name = file.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 32 {
-        return Err("name has to be 1 to 32 characters".into());
+        return Err(said!("theme-name-length"));
     }
     let description = file.description.trim().to_string();
     if description.chars().count() > 120 {
-        return Err("description has to be 120 characters or fewer".into());
+        return Err(said!("theme-description-length"));
     }
     let density = file.shape.density.unwrap_or(Density::Regular);
     let (ui, conversation) = density.sizes();
@@ -738,9 +756,7 @@ pub fn parse(id: &str, text: &str, origin: Origin) -> Result<Theme, String> {
                     None => part(name),
                 };
                 if !named {
-                    return Err(format!(
-                        "[background] art = \"{builtin}\": built-in art is \"builtin:<name>\" or \"builtin:<collection>/<name>\", in lower case letters, digits and dashes"
-                    ));
+                    return Err(said!("theme-art-name", art = builtin));
                 }
                 Some(builtin.to_string())
             }
@@ -752,13 +768,13 @@ pub fn parse(id: &str, text: &str, origin: Origin) -> Result<Theme, String> {
                         file.parent().unwrap_or(Path::new("")).join(path)
                     }
                     (Origin::BuiltIn, false) => {
-                        return Err("[background] art: a built-in theme names built-in art".into());
+                        return Err(said!("theme-art-not-built-in"));
                     }
                 };
                 if !path.is_file() {
-                    return Err(format!(
-                        "[background] art: there's no image at {}",
-                        path.display()
+                    return Err(said!(
+                        "theme-art-missing",
+                        path = path.display().to_string()
                     ));
                 }
                 Some(path.display().to_string())
@@ -786,7 +802,7 @@ pub fn parse(id: &str, text: &str, origin: Origin) -> Result<Theme, String> {
             .map(|p| {
                 Colour::parse(&p)
                     .map(Colour::rgb)
-                    .ok_or_else(|| format!("[hiker] pack = \"{p}\" isn't a colour"))
+                    .ok_or_else(|| said!("theme-pack-not-a-colour", value = p))
             })
             .transpose()?,
         marks: file.marks.agents.unwrap_or_default(),
@@ -837,7 +853,7 @@ pub fn dir() -> PathBuf {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub file: PathBuf,
-    pub message: String,
+    pub message: Said,
 }
 
 /// What a read of the themes folder found.
@@ -874,31 +890,29 @@ pub fn scan(dir: &Path) -> Scan {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
         let id = slug(&stem);
-        let problem = |message: String| Problem {
+        let problem = |message: Said| Problem {
             file: file.clone(),
             message,
         };
         if id.is_empty() {
-            out.problems
-                .push(problem("its name needs a letter or a digit".into()));
+            out.problems.push(problem(said!("theme-file-unnamed")));
             continue;
         }
         if taken.contains(&id) {
-            out.problems.push(problem(format!(
-                "\"{id}\" is a built-in theme's name; give the file another name"
-            )));
+            out.problems
+                .push(problem(said!("theme-name-built-in", id = id)));
             continue;
         }
         if out.themes.iter().any(|t| t.id == id) {
-            out.problems.push(problem(format!(
-                "another file is already the theme \"{id}\""
-            )));
+            out.problems
+                .push(problem(said!("theme-name-taken", id = id)));
             continue;
         }
         let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,
             Err(e) => {
-                out.problems.push(problem(format!("couldn't be read: {e}")));
+                out.problems
+                    .push(problem(said!("theme-unreadable", error = e.to_string())));
                 continue;
             }
         };

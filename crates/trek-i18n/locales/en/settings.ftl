@@ -300,3 +300,10 @@ settings-glass-frost = Frost
 settings-glass-frost-note = Clear lets more of your desktop through; frosted keeps more of the theme's colour.
 settings-glass-clear = Clear
 settings-glass-frosted = Frosted
+
+## Tools: video and sub-agents
+
+settings-video = Video
+settings-color-green = Green
+settings-color-teal = Teal
+settings-color-blue = Blue

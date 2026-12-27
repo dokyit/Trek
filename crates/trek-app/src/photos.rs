@@ -11,6 +11,7 @@
 
 use anyhow::{Context as _, Result, bail};
 use std::path::{Path, PathBuf};
+use trek_i18n::t;
 
 #[cfg(target_os = "macos")]
 pub mod picker;
@@ -159,8 +160,12 @@ pub fn file_name(suggested: Option<&str>, photo: bool, ext: &str, stamp: &str) -
 /// `dir` as `name`, or `name-2`… when that's taken (two picks of the same name at once): a move
 /// where it can (same volume), else a copy.
 pub fn keep(from: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
-    std::fs::create_dir_all(dir)
-        .with_context(|| format!("{} couldn't be created", dir.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| {
+        t!(
+            "attachment-folder-not-made",
+            folder = dir.display().to_string()
+        )
+    })?;
     let (stem, ext) = match name.rsplit_once('.') {
         Some((stem, ext)) => (stem, format!(".{ext}")),
         None => (name, String::new()),
@@ -180,7 +185,9 @@ pub fn keep(from: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => {
-                return Err(e).with_context(|| format!("{} couldn't be written", to.display()));
+                return Err(e).with_context(|| {
+                    t!("attachment-not-written", path = to.display().to_string())
+                });
             }
         }
         if std::fs::rename(from, &to).is_ok() {
@@ -190,11 +197,14 @@ pub fn keep(from: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
             Ok(_) => Ok(to),
             Err(e) => {
                 let _ = std::fs::remove_file(&to);
-                Err(e).context("it couldn't be copied out of Photos")
+                Err(e).context(t!("photos-not-copied"))
             }
         };
     }
-    bail!("{} has no free name for it", dir.display())
+    bail!(t!(
+        "photos-no-free-name",
+        folder = dir.display().to_string()
+    ))
 }
 
 /// A kept pick as it's attached: a photo agents can't read (HEIC, TIFF, RAW) becomes a PNG beside

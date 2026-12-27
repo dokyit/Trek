@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use trek_core::media::{self, Watch};
+use trek_i18n::t;
 
 const PLUGIN: &str = "trek-answer-video";
 /// The most frames of a call on another machine shown (one asks for far fewer).
@@ -232,7 +233,7 @@ fn title_of(source: &str) -> String {
         .filter(|l| !l.is_empty() && !l.contains("://"))
         .unwrap_or(trimmed);
     if last.is_empty() {
-        "Video".to_string()
+        t!("settings-video")
     } else {
         last.to_string()
     }
@@ -266,7 +267,7 @@ impl RenderOnce for WatchedVideo {
                     .pb_2()
                     .text_size(to_rems(text::META))
                     .text_color(cx.theme().muted_foreground)
-                    .child("The video and its frames were cleared from the cache.")
+                    .child(t!("video-cleared"))
                     .into_any_element()
             } else {
                 div().into_any_element()
@@ -371,7 +372,7 @@ fn strip(
             v_flex()
                 .id(("watched-frame", ix * 1000 + i))
                 .test_support()
-                .aria_label(format!("Frame at {}", media::clock(t)))
+                .aria_label(t!("video-frame-at", time = media::clock(t)))
                 .flex_none()
                 .gap(px(2.))
                 .cursor_pointer()
@@ -430,10 +431,7 @@ fn strip(
             div()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child(match count {
-                    1 => "The frame the agent saw".to_string(),
-                    n => format!("The {n} frames the agent saw"),
-                }),
+                .child(t!("video-frames-seen", count = count)),
         )
         .child(
             h_flex()
@@ -450,7 +448,7 @@ fn strip(
                 div()
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
-                    .child("(no frames: the video had no picture, or they were cleared)"),
+                    .child(t!("video-no-frames")),
             )
         })
         .into_any_element()

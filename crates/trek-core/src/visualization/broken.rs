@@ -339,7 +339,7 @@ fn read_blocks_from_a_file() {
             check(&drawn, block);
             json!({
                 "viz": plainly(&serde_json::to_value(&drawn.visualization).unwrap()),
-                "notes": drawn.notes,
+                "notes": drawn.notes.iter().map(|note| note.as_str()).collect::<Vec<_>>(),
                 "whole": drawn.whole,
                 "asked": parse(block).is_ok(),
             })

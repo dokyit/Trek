@@ -25,8 +25,10 @@ use std::hash::{Hash as _, Hasher as _};
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use trek_core::visualization::{
-    Drawn, MockNode, SemanticTone, TableCell, TimePoint, Visualization, VisualizationContent, read,
+    Drawn, MockDevice, MockNode, SemanticTone, TableCell, TimePoint, Visualization,
+    VisualizationContent, read,
 };
+use trek_i18n::t;
 
 use crate::assets::Lucide;
 use crate::fluent;
@@ -180,14 +182,10 @@ impl MarkdownPlugin for VisualizationPlugin {
             let partial = trek_core::visualization::parse_partial(&code.value);
             let text = match &partial.drawable {
                 Some(visualization) => accessible_description(&Drawn::plainly(visualization)),
-                None => format!(
-                    "Visualization{}, being drawn",
-                    partial
-                        .title
-                        .as_deref()
-                        .map(|t| format!(": {t}"))
-                        .unwrap_or_default()
-                ),
+                None => match &partial.title {
+                    Some(title) => t!("viz-arriving-titled", title = title),
+                    None => t!("viz-arriving"),
+                },
             };
             let drawable = partial.drawable.map(|visualization| Picture {
                 ident: ident(&visualization),
@@ -809,7 +807,7 @@ fn drawing_label(key: usize, phase: f32, look: &Look) -> AnyElement {
         .text_size(px(text::META))
         .text_color(look.muted)
         .opacity(breath)
-        .child("Drawing…")
+        .child(t!("viz-drawing"))
         .into_any_element()
 }
 
@@ -1001,9 +999,9 @@ fn artifact(
                 el.child(copy_button(
                     frame.id("copy", 0),
                     Lucide::Copy,
-                    "Copy as Markdown table",
+                    t!("viz-copy-table-tip"),
                     markdown,
-                    "Table copied",
+                    t!("viz-table-copied"),
                     None,
                     &look,
                 ))
@@ -1011,9 +1009,9 @@ fn artifact(
             .child(copy_button(
                 frame.id("json", 0),
                 Lucide::Braces,
-                "Copy data as JSON",
+                t!("viz-copy-json-tip"),
                 json,
-                "Visualization data copied",
+                t!("viz-json-copied"),
                 None,
                 &look,
             ))
@@ -1041,7 +1039,13 @@ fn artifact(
         let text = summary_text(viz.summary.clone(), &look);
         whole_on_hover(&frame, "summary", &viz.summary, text)
     });
-    let notes = picture.drawn.notes.join(" · ");
+    let notes = picture
+        .drawn
+        .notes
+        .iter()
+        .map(|note| note.shown())
+        .collect::<Vec<_>>()
+        .join(" · ");
 
     shell(SharedString::from(format!("trek-viz-{key}")), &look, cx)
         .test_support()
@@ -1064,9 +1068,9 @@ fn artifact(
                         el.child(h_flex().pt_2().justify_end().child(copy_button(
                             frame.id("csv", 0),
                             Lucide::Copy,
-                            "Copy as CSV",
+                            t!("viz-copy-csv-tip"),
                             csv,
-                            "CSV copied",
+                            t!("viz-csv-copied"),
                             Some("CSV"),
                             &look,
                         )))
@@ -1102,20 +1106,20 @@ fn whole_on_hover(frame: &Frame, part: &str, text: &str, el: AnyElement) -> AnyE
 }
 
 /// A kind's plain name: what a card without a title is called.
-fn kind_name(kind: &str) -> &'static str {
+fn kind_name(kind: &str) -> String {
     match kind {
-        "bar" => "Bar chart",
-        "line" => "Line chart",
-        "donut" => "Donut chart",
-        "stats" => "Figures",
-        "table" => "Table",
-        "heatmap" => "Heatmap",
-        "treemap" => "Treemap",
-        "timeline" => "Timeline",
-        "flow" => "Flow",
-        "layers" => "Layers",
-        "mockup" => "Mockup",
-        _ => "Text",
+        "bar" => t!("viz-kind-bar"),
+        "line" => t!("viz-kind-line"),
+        "donut" => t!("viz-kind-donut"),
+        "stats" => t!("viz-kind-stats"),
+        "table" => t!("viz-kind-table"),
+        "heatmap" => t!("viz-kind-heatmap"),
+        "treemap" => t!("viz-kind-treemap"),
+        "timeline" => t!("viz-kind-timeline"),
+        "flow" => t!("viz-kind-flow"),
+        "layers" => t!("viz-kind-layers"),
+        "mockup" => t!("viz-kind-mockup"),
+        _ => t!("viz-kind-text"),
     }
 }
 
@@ -1176,8 +1180,8 @@ fn pending(
     let stub = look.fg.opacity(if look.dark { 0.07 } else { 0.06 });
     let bar = |w: f32, h: f32| div().w(relative(w)).h(px(h)).rounded_full().bg(stub);
     let label = match title {
-        Some(t) => format!("Visualization being drawn: {t}"),
-        None => "Visualization being drawn".into(),
+        Some(t) => t!("viz-pending-titled", title = t),
+        None => t!("viz-pending").into(),
     };
     let title = match title {
         Some(t) => title_text(t.to_string(), &look),
@@ -1267,9 +1271,9 @@ fn view_switch(frame: &Frame, showing_data: bool, chart: Lucide) -> AnyElement {
     let (muted, hover) = (look.muted, look.fg.opacity(0.06));
     let state = frame.state();
     let (part, icon, tip) = if showing_data {
-        ("chart", chart, "Show the chart")
+        ("chart", chart, t!("viz-show-chart-tip"))
     } else {
-        ("data", Lucide::Table2, "Show the values as a table")
+        ("data", Lucide::Table2, t!("viz-show-data-tip"))
     };
     h_flex()
         .id(frame.id(part, 0))
@@ -1288,7 +1292,7 @@ fn view_switch(frame: &Frame, showing_data: bool, chart: Lucide) -> AnyElement {
                 div()
                     .text_size(px(text::META))
                     .text_color(muted)
-                    .child("Chart"),
+                    .child(t!("viz-view-chart")),
             )
         })
         .tip(tip)
@@ -1306,9 +1310,9 @@ fn view_switch(frame: &Frame, showing_data: bool, chart: Lucide) -> AnyElement {
 fn copy_button(
     id: SharedString,
     icon: Lucide,
-    tip: &'static str,
+    tip: String,
     text: String,
-    done: &'static str,
+    done: String,
     label: Option<&'static str>,
     look: &Look,
 ) -> AnyElement {
@@ -1329,7 +1333,7 @@ fn copy_button(
         .tip(tip)
         .on_click(move |_, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-            crate::toast::push(window, done, cx);
+            crate::toast::push(window, done.clone(), cx);
         })
         .when_some(label, |el, label| {
             el.child(
@@ -1504,10 +1508,10 @@ pub(super) fn data_table(viz: &Visualization) -> Option<DataTable> {
             match (y_label, x_label) {
                 (Some(label), Some(value)) => vec![label.clone(), value.clone()],
                 (one, other) => vec![
-                    "Label".into(),
+                    t!("viz-column-label"),
                     one.clone()
                         .or_else(|| other.clone())
-                        .unwrap_or_else(|| "Value".into()),
+                        .unwrap_or_else(|| t!("viz-column-value")),
                 ],
             },
             bars.iter()
@@ -1536,7 +1540,11 @@ pub(super) fn data_table(viz: &Visualization) -> Option<DataTable> {
         V::Donut { parts, .. } => {
             let total: f64 = parts.iter().map(|p| p.value).sum();
             (
-                vec!["Part".into(), "Value".into(), "Share".into()],
+                vec![
+                    t!("viz-column-part"),
+                    t!("viz-column-value"),
+                    t!("viz-column-share"),
+                ],
                 parts
                     .iter()
                     .map(|p| {
@@ -1550,7 +1558,11 @@ pub(super) fn data_table(viz: &Visualization) -> Option<DataTable> {
             )
         }
         V::Stats { tiles } => (
-            vec!["Figure".into(), "Value".into(), "Change".into()],
+            vec![
+                t!("viz-column-figure"),
+                t!("viz-column-value"),
+                t!("viz-column-change"),
+            ],
             tiles
                 .iter()
                 .map(|t| {
@@ -1588,7 +1600,11 @@ pub(super) fn data_table(viz: &Visualization) -> Option<DataTable> {
         V::Treemap { items, .. } => {
             let total: f64 = items.iter().map(|i| i.weight).sum();
             (
-                vec!["Item".into(), "Weight".into(), "Share".into()],
+                vec![
+                    t!("viz-column-item"),
+                    t!("viz-column-weight"),
+                    t!("viz-column-share"),
+                ],
                 items
                     .iter()
                     .map(|i| {
@@ -1603,11 +1619,11 @@ pub(super) fn data_table(viz: &Visualization) -> Option<DataTable> {
         }
         V::Timeline { events, .. } => {
             let lanes = events.iter().any(|e| e.lane.is_some());
-            let mut columns = vec!["Event".to_string()];
+            let mut columns = vec![t!("viz-column-event")];
             if lanes {
-                columns.push("Lane".into());
+                columns.push(t!("viz-column-lane"));
             }
-            columns.extend(["Start".into(), "End".into()]);
+            columns.extend([t!("viz-column-start"), t!("viz-column-end")]);
             (
                 columns,
                 events
@@ -1633,11 +1649,11 @@ pub(super) fn data_table(viz: &Visualization) -> Option<DataTable> {
                     .unwrap_or_default()
             };
             let grouped = nodes.iter().any(|n| n.group.is_some());
-            let mut columns = vec!["Step".to_string()];
+            let mut columns = vec![t!("viz-column-step")];
             if grouped {
-                columns.push("Group".into());
+                columns.push(t!("viz-column-group"));
             }
-            columns.extend(["Leads to".into(), "Detail".into()]);
+            columns.extend([t!("viz-column-leads-to"), t!("viz-column-detail")]);
             (
                 columns,
                 nodes
@@ -1664,7 +1680,11 @@ pub(super) fn data_table(viz: &Visualization) -> Option<DataTable> {
             )
         }
         V::Layers { layers } => (
-            vec!["Layer".into(), "Detail".into(), "Contains".into()],
+            vec![
+                t!("viz-column-layer"),
+                t!("viz-column-detail"),
+                t!("viz-column-contains"),
+            ],
             layers
                 .iter()
                 .map(|l| {
@@ -1691,8 +1711,8 @@ fn accessible_description(drawn: &Drawn) -> String {
     }
     said.retain(|text| !text.is_empty());
     let mut out = match said.as_slice() {
-        [] => format!("Visualization: {}", kind_name(viz.content.kind())),
-        said => format!("Visualization: {}", said.join(". ")),
+        [] => t!("viz-described", what = kind_name(viz.content.kind())),
+        said => t!("viz-described", what = said.join(". ")),
     };
     let mut push = |text: String| {
         if out.chars().count() < 4_096 {
@@ -1701,7 +1721,7 @@ fn accessible_description(drawn: &Drawn) -> String {
         }
     };
     for note in &drawn.notes {
-        push(note.clone());
+        push(note.shown().into_owned());
     }
     match &viz.content {
         VisualizationContent::Plain { text } => push(text.clone()),
@@ -1709,7 +1729,12 @@ fn accessible_description(drawn: &Drawn) -> String {
             fn visit(nodes: &[MockNode], out: &mut Vec<String>) {
                 for node in nodes {
                     if let Some(device) = node.device {
-                        out.push(format!("{device:?} frame").to_lowercase());
+                        out.push(match device {
+                            MockDevice::Phone => t!("viz-device-phone"),
+                            MockDevice::Browser => t!("viz-device-browser"),
+                            MockDevice::Window => t!("viz-device-window"),
+                            MockDevice::Tablet => t!("viz-device-tablet"),
+                        });
                     }
                     if let Some(text) = &node.text {
                         out.push(text.clone());
@@ -1744,8 +1769,13 @@ fn accessible_description(drawn: &Drawn) -> String {
             }
             for edge in edges {
                 push(match &edge.label {
-                    Some(l) => format!("{} to {} ({l})", label(&edge.from), label(&edge.to)),
-                    None => format!("{} to {}", label(&edge.from), label(&edge.to)),
+                    Some(l) => t!(
+                        "viz-arrow-labelled",
+                        from = label(&edge.from),
+                        to = label(&edge.to),
+                        label = l
+                    ),
+                    None => t!("viz-arrow", from = label(&edge.from), to = label(&edge.to)),
                 });
             }
         }

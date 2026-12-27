@@ -207,7 +207,7 @@ pub fn paper(item: &str, shown: &tr::PaperShown) -> Option<(String, String)> {
             .collect(),
         nodes: vec![],
         loading: shown.loading,
-        problem: shown.problem.clone(),
+        problem: shown.problem.clone().map(Into::into),
         created_ms: shown.created_ms,
     };
     Some((
