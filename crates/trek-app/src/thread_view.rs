@@ -513,6 +513,9 @@ pub struct ThreadView {
     /// front of it since (the earlier part of a long thread on another machine, read in pages)
     /// are added to the scroller at the front, so what's on screen stays where it is.
     first_item: Option<String>,
+    /// The thread's transcript was let go while it was out of sight (`idle_transcripts`) and is
+    /// being read again: what it was left with here waits for it.
+    coming_back: bool,
     /// `LiveThread::replaced` as last seen: when it moves (a thread on another machine was
     /// rewritten there), what's kept by item id is let go of.
     replaced: u64,
@@ -930,6 +933,7 @@ impl ThreadView {
             revision: 0,
             count: 0,
             first_item: None,
+            coming_back: false,
             replaced: 0,
             md: Documents::new(MD_BUDGET, MD_CAP),
             draws: 0,
@@ -1106,8 +1110,18 @@ impl ThreadView {
         }
         let switched = switched && !restored;
         let ws = self.workspace.read(cx);
+        // The rows of a transcript that was let go went with it; they're built again with it.
+        for (id, parked) in &mut self.stashed {
+            if ws.live.get(id).is_none_or(|l| !l.loaded) {
+                parked.rows_cache = None;
+            }
+        }
         let live = id.as_ref().and_then(|id| ws.live.get(id));
         let revision = live.map_or(0, |l| l.revision);
+        let coming_back = !switched
+            && self.count > 0
+            && live.is_some_and(|l| l.loading && !l.loaded)
+            && !id.as_deref().is_some_and(crate::machines::is_remote);
         let replaced = live.map_or(0, |l| l.replaced);
         let opened = live.and_then(|l| l.opened.clone());
         // A sub-agent's row asked for (from the working bar's list, the hub): where it is.
@@ -1253,6 +1267,14 @@ impl ThreadView {
             self.current = id;
             self.confirm = None;
             self.flash = None;
+        }
+        // Its place, what's open in it and its documents stay as they are until its rows are back:
+        // counted against none, they'd all go.
+        self.coming_back = coming_back;
+        if coming_back {
+            self.shown = Some(shown);
+            cx.notify();
+            return;
         }
         // A thread on another machine was rewritten there (a rewind, an edit) since this last
         // looked: its item ids are positions, so the ones kept here may name other items now.
@@ -6373,7 +6395,8 @@ impl Render for ThreadView {
                 .absolute()
                 .inset_0()
         };
-        let (Some(thread), false) = (self.current.clone(), rows.rows.is_empty()) else {
+        let nothing = rows.rows.is_empty() || self.coming_back;
+        let (Some(thread), false) = (self.current.clone(), nothing) else {
             return v_flex()
                 .size_full()
                 .relative()

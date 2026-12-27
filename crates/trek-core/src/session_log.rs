@@ -134,6 +134,14 @@ impl Logs {
         let _ = std::fs::remove_file(self.index_path(thread));
     }
 
+    /// Drop what's kept in memory of `thread`'s log: it's read back when it's next written or
+    /// asked for. One that couldn't be written stays, with what it's owed.
+    pub fn close(&mut self, thread: &str) {
+        if !self.owed.contains_key(thread) {
+            self.open.remove(thread);
+        }
+    }
+
     fn load(&mut self, thread: &str) -> std::io::Result<&mut Log> {
         if !self.open.contains_key(thread) {
             let log = self.read_state(thread)?;

@@ -50,6 +50,7 @@ mod transcript_log;
 #[cfg(any(test, feature = "test-support"))]
 pub use tabs::MAX_TABS;
 mod ide;
+pub mod idle_transcripts;
 #[cfg(test)]
 mod prompt_budget;
 pub mod purchase;
@@ -472,6 +473,11 @@ pub struct LiveThread {
     /// saves (`persist_items`) write just the rows that changed.
     pub items: Transcript,
     pub loaded: bool,
+    /// Since when nothing has needed the transcript (`idle_transcripts`).
+    rested: Option<Instant>,
+    /// While the transcript is let go: the few rows of it that are asked for all the same
+    /// (`LiveThread::known`). Empty otherwise.
+    rest: Vec<Item>,
     pub loading: bool,
     /// Its worktree is being made (or made again): messages wait for it, as while `loading`.
     pub preparing: bool,
@@ -695,6 +701,8 @@ pub struct LiveThread {
     given_up: Option<Unheard>,
     /// A save of the transcript on its way (`persist_soon`).
     _save_soon: Option<Task<()>>,
+    /// How many times in a row its stored history couldn't be read (`read_again`).
+    reads_failed: u32,
     _events: Option<Task<()>>,
     /// The key its session's orchestration tools use to reach Trek (`ipc`).
     ipc_session: Option<String>,
@@ -948,6 +956,10 @@ impl NoCheckpoint {
 pub fn worktree_missing(t: &Thread) -> bool {
     t.worktree.as_ref().is_some_and(|w| w.is_missing())
 }
+
+/// How long after its history couldn't be read a thread is read again; twice as long each time that
+/// fails too, up to 32 times this.
+pub const READ_AGAIN: Duration = Duration::from_secs(1);
 
 /// How often a failing save is told of, at most.
 pub const SAVE_WARNING_EVERY: Duration = Duration::from_secs(120);
@@ -4837,6 +4849,10 @@ impl Workspace {
                     break;
                 }
             }
+            // Indexing read through every page that holds text, on a store that may be a gigabyte.
+            cx.background_executor()
+                .spawn(async move { store.shrink_memory() })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.indexing = false;
                 if this.index_again {
@@ -5231,6 +5247,11 @@ impl Workspace {
         if self.live.get(id).is_some_and(|l| l.loaded || l.loading) || self.thread(id).is_none() {
             return self.ensure_loaded(id, cx);
         }
+        self.read_stored(id, cx);
+    }
+
+    /// Read thread `id`'s stored history off the main thread.
+    fn read_stored(&mut self, id: &str, cx: &mut Context<Self>) {
         let need_spend = self.live.get(id).is_none_or(|l| l.spend.is_none());
         self.live.entry(id.to_string()).or_default().loading = true;
         let (store, tid) = (self.store.clone(), id.to_string());
@@ -5259,7 +5280,7 @@ impl Workspace {
                         tid.clone(),
                         checkpointed,
                         store.tool_lines(&tid).unwrap_or_default(),
-                        store.items_with_ids(&tid).unwrap_or_default(),
+                        store.items_with_ids(&tid),
                         spend_data,
                         store.sub_logs(&tid).unwrap_or_default(),
                         store.context(&tid).unwrap_or_default(),
@@ -5299,6 +5320,10 @@ impl Workspace {
                 if this.thread(&id).is_none() {
                     return;
                 }
+                let rows = match rows {
+                    Ok(rows) => rows,
+                    Err(e) => return this.read_again(&id, &e, cx),
+                };
                 // Nothing stored yet (an imported thread's history is still in the agent's files,
                 // or a thread with no messages): the usual path takes it from here.
                 if rows.is_empty() {
@@ -5321,15 +5346,17 @@ impl Workspace {
                     });
                 }
                 let n = live.items.len();
-                for item in arrived.iter().cloned() {
-                    live.items.push(item);
-                }
-                live.streaming = live.streaming.map(|i| i + n);
-                live.reasoning = live.reasoning.map(|i| i + n);
+                // Those saved already came with the history: what's streaming is after them.
+                let read = live.items.follow(arrived);
+                let more = live.items.len() > n;
+                live.rest = vec![];
+                live.reads_failed = 0;
+                live.streaming = live.streaming.map(|i| i + n - read.min(i));
+                live.reasoning = live.reasoning.map(|i| i + n - read.min(i));
                 live.loaded = true;
                 live.revision += 1;
                 live.relink_runs();
-                if live.end_orphaned_calls() || !arrived.is_empty() {
+                if live.end_orphaned_calls() || more {
                     this.persist_items(&id, cx);
                 }
                 this.settle_cut_off_rows(&id, cx);
@@ -5342,6 +5369,34 @@ impl Workspace {
             });
         });
         self.keep(task);
+    }
+
+    /// Thread `id`'s stored history couldn't be read (a disk that fails, a file that's locked).
+    /// That isn't an empty thread: it counts as still being read, so messages wait and what's said
+    /// meanwhile is saved after the history, and it's read again in a moment.
+    fn read_again(&mut self, id: &str, e: &anyhow::Error, cx: &mut Context<Self>) {
+        let live = self.live.entry(id.to_string()).or_default();
+        live.loading = true;
+        let wait = READ_AGAIN * (1 << live.reads_failed.min(5));
+        live.reads_failed = live.reads_failed.saturating_add(1);
+        tracing::warn!("read transcript {id}, again in {wait:?}: {e:#}");
+        let id = id.to_string();
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                // Deleted or archived meanwhile: `loaded` stays false, as in `ensure_loaded`.
+                let gone = this.thread(&id).is_none();
+                let Some(live) = this.live.get_mut(&id) else {
+                    return;
+                };
+                live.loading = false;
+                if !gone {
+                    this.read_stored(&id, cx);
+                }
+            });
+        });
+        self.keep(task);
+        cx.notify();
     }
 
     pub fn ensure_loaded(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -5370,11 +5425,19 @@ impl Workspace {
             live.context = self.store.context(id).unwrap_or_default();
         }
         live.items.mark_edited(0);
-        let rows = self.store.items_with_ids(id).unwrap_or_default();
+        let rows = self.store.items_with_ids(id);
         self.tell_unread(cx);
+        let rows = match rows {
+            Ok(rows) => rows,
+            Err(e) if thread.is_some() => return self.read_again(id, &e, cx),
+            Err(_) => return,
+        };
         let live = self.live.entry(id.to_string()).or_default();
+        live.rest = vec![];
+        live.reads_failed = 0;
         if !rows.is_empty() {
-            live.items = Transcript::stored(rows);
+            // What was said in it before it was read (a notice, say) goes after the history.
+            let arrived = std::mem::replace(&mut live.items, Transcript::stored(rows));
             // Turns saved before Trek marked their ends have none: the last one gets its end
             // (and with it the footer that copies, undoes, retries and forks it).
             if matches!(live.items.last(), Some(Item::Assistant { .. })) {
@@ -5383,10 +5446,13 @@ impl Workspace {
                     took_secs: 0,
                 });
             }
+            let n = live.items.len();
+            live.items.follow(arrived);
+            let more = live.items.len() > n;
             live.loaded = true;
             live.revision += 1;
             live.relink_runs();
-            if live.end_orphaned_calls() {
+            if live.end_orphaned_calls() || more {
                 self.persist_items(id, cx);
             }
             self.settle_cut_off_rows(id, cx);
@@ -5697,6 +5763,9 @@ impl Workspace {
                     // back any more. Within one agent, only another model gets past a limit on a
                     // model.
                     let past_limit = if agent != prefs.agent || account != prefs.account {
+                        if self.live.get(&id).is_some_and(|l| l.is_let_go()) {
+                            self.ensure_loaded(&id, cx);
+                        }
                         if self.note_handoff(
                             &id,
                             (&agent, model, account.as_deref()),
@@ -9926,12 +9995,30 @@ impl Workspace {
 
     /// Save every open transcript's unsaved changes (Trek is quitting).
     fn persist_all(&mut self) {
+        // Said in a thread whose stored history isn't in memory (it was let go, or couldn't be
+        // read): that goes after the stored rows, and nothing else of the thread is touched.
+        let behind: HashSet<String> = (self.live.iter())
+            .filter(|(id, l)| {
+                l.is_let_go()
+                    || l.reads_failed > 0
+                        && (self.thread(id)).is_some_and(|t| t.source == ThreadSource::Trek)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
         // Another machine's threads are that machine's to keep.
         for (id, live) in self
             .live
             .iter_mut()
-            .filter(|(id, l)| !l.loading && !crate::machines::is_remote(id))
+            .filter(|(id, l)| !l.loading || behind.contains(*id))
+            .filter(|(id, _)| !crate::machines::is_remote(id))
         {
+            if behind.contains(id) {
+                if let Err(e) = self.store.append_arrived(id, &mut live.items) {
+                    tracing::warn!("save transcript {id}: {e}");
+                }
+                live.save_sub_logs(&self.store, id);
+                continue;
+            }
             if let Err(e) = self.store.save_transcript(id, &mut live.items) {
                 tracing::warn!("save transcript {id}: {e}");
             }
@@ -9952,6 +10039,10 @@ impl Workspace {
     fn persist_items(&mut self, id: &str, cx: &mut Context<Self>) {
         if crate::machines::is_remote(id) {
             return;
+        }
+        // Said in a thread whose transcript was let go: that's read back, and saves this after it.
+        if (self.live.get(id)).is_some_and(|l| l.is_let_go() && !l.loading && !l.items.is_empty()) {
+            return self.ensure_loaded(id, cx);
         }
         let Some(live) = self.live.get_mut(id).filter(|l| !l.loading) else {
             return;
@@ -12071,7 +12162,9 @@ impl Workspace {
                     continue;
                 }
                 let alive = this.update(cx, |this, cx| {
-                    this.reap_idle_sessions(cx.background_executor().now())
+                    let now = cx.background_executor().now();
+                    this.reap_idle_sessions(now);
+                    this.let_idle_transcripts_go(now, cx);
                 });
                 if alive.is_err() {
                     break;

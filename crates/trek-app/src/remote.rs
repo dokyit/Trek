@@ -2673,7 +2673,7 @@ impl Workspace {
             interrupted: t.run_state != RunState::Working
                 && (self.left_cut_off(&t.id)
                     || live.is_some_and(|l| {
-                        matches!(l.items.last(), Some(Item::Notice { text }) if text == "Interrupted")
+                        matches!(l.known().next_back(), Some(Item::Notice { text }) if text == "Interrupted")
                     })),
             cut_left: t.run_state != RunState::Working && self.left_cut_off(&t.id),
             // The bars over the Mac's composer (`bars.rs`).

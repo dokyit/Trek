@@ -337,6 +337,23 @@ first, with a most for any one entry (`crates/trek-app/src/budget.rs`):
   turns) until it kept what it was showing for five minutes; with that it's as it was, and a
   thread left for longer pays those milliseconds once.
 
+**Transcripts at rest.** The run above holds 27 MB of transcripts, which didn't pay for unloading
+any. Very long threads do: one of 38,000 rows (37 MB of text) adds 67 MB when it's opened, in small
+blocks that show as "Malloc Small", and every thread opened, sent to or resumed used to keep its own
+until Trek quit. Now one that nothing has needed for ten minutes goes, the one left longest ago
+first, while those at rest hold more than 20,000 rows between them
+(`crates/trek-app/src/workspace/idle_transcripts.rs`): off screen in every window and tab, with no
+session, turn, question, queue, sub-agent, git job, followed card or phone on it, and with every row
+saved. Its `LiveThread` stays with `loaded` false, so what reads transcripts treats it as a thread
+not opened yet; opened again it's read from the store, at the place it was left and with the same
+rows open. Threads under 1,000 rows always stay, so a usual day unloads nothing.
+
+SQLite keeps pages too, up to 64 MB for each of the store's two connections, filled by indexing at
+launch, by Basecamp's first read of everything ten seconds later and by reading long threads. It
+gives them back after each of those, and with the transcripts. (A Trek built together with the perf
+examples has `test-support` on and skips that first read: for a large store's numbers, build
+`-p trek-app --bin trek --features shots` alone.)
+
 **The ad blocker's builds.** Trek's own blocker is built when it's turned on, at launch and when its
 lists are fetched again. A build parses every filter twice (Trek's engine, and WebKit's rules as
 JSON): hundreds of megabytes for a few seconds. All of it was freed, and `footprint` went up anyway:
@@ -347,16 +364,6 @@ made by a helper process, Trek's own executable started again
 files that Trek maps; and nothing is made while the lists, the user's filters and the engine are the
 same as last time, a restart included. `tests/blocker_memory.rs` counts the bytes; `perf memory
 --mem-cases plain,blocker --mem-builds 4` shows it in the app.
-
-**Left alone: transcripts.** Unloading a thread's transcript means every reader of
-`Workspace.live` has to tell "not in memory" from "empty": the phone's watchers, search results
-being revealed, sub-agents reading their parent, queued follow-ups, background work, the
-sidebar's previews (467 uses in 56 files). At 2.4 bytes kept for each byte of transcript it's
-27 MB after eight very long threads and single megabytes after a usual day, which doesn't pay for
-that yet. If it's done: unload only a thread that is off screen in every window, has no session,
-turn, permission, queue, sub-agent, git job or phone watching it, and whose rows are all saved;
-keep its `LiveThread` with `loaded` false so `ensure_loaded` brings it back as it does a thread
-never opened.
 
 ## Dictation
 

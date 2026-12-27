@@ -215,8 +215,7 @@ impl Workspace {
             .filter(|t| t.resumed_by.is_none() && !t.closed_with_turn)
             .filter_map(|t| t.done);
         let trek = live
-            .items
-            .iter()
+            .known()
             .rev()
             .take_while(|i| !matches!(i, Item::User { .. }))
             .filter_map(|i| match i {

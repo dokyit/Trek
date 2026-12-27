@@ -903,6 +903,35 @@ impl Store {
         Ok(f(&conn)?)
     }
 
+    /// Give back the memory both connections keep pages in (up to 64 MB each, filled by reading
+    /// long transcripts and by indexing): what's wanted again is read again.
+    pub fn shrink_memory(&self) {
+        let shrink = |c: &Connection| c.execute_batch("PRAGMA shrink_memory;");
+        if let Err(e) = self.with(shrink).and_then(|()| self.reading(shrink)) {
+            tracing::warn!("give back the store's memory: {e:#}");
+        }
+    }
+
+    /// The memory both connections keep pages in.
+    #[cfg(test)]
+    pub(crate) fn cached_bytes(&self) -> usize {
+        let used = |c: &Connection| {
+            let (mut now, mut most) = (0, 0);
+            // SAFETY: the connection is open and held, and both counts are this function's own.
+            unsafe {
+                rusqlite::ffi::sqlite3_db_status(
+                    c.handle(),
+                    rusqlite::ffi::SQLITE_DBSTATUS_CACHE_USED,
+                    &mut now,
+                    &mut most,
+                    0,
+                )
+            };
+            Ok(usize::try_from(now).unwrap_or_default())
+        };
+        self.with(used).unwrap() + self.reading(used).unwrap()
+    }
+
     // ---- projects ----
 
     pub fn ensure_project(&self, path: &Path) -> Result<Project> {
@@ -1862,6 +1891,21 @@ impl Store {
         Ok(())
     }
 
+    /// Save the new rows of `arrived`, what was said in a thread whose stored history isn't in
+    /// memory, after that history. Its log gets them when the whole transcript is next recorded:
+    /// from these rows alone it would take the rest for taken back.
+    pub fn append_arrived(&self, thread_id: &str, arrived: &mut Transcript) -> Result<()> {
+        let changes = arrived.changes();
+        for (id, item) in &changes.changed {
+            self.update_item(id, item)?;
+        }
+        if !changes.appended.is_empty() {
+            self.append_items(thread_id, changes.appended)?;
+        }
+        arrived.mark_saved();
+        Ok(())
+    }
+
     /// Rewrite one item. False if there's no row with that id.
     pub fn update_item(&self, id: &str, item: &Item) -> Result<bool> {
         self.with(|c| Ok(update_row(c, id, item)? > 0))
@@ -1935,6 +1979,13 @@ impl Store {
     }
 
     // ---- transcript logs (`session_log`) ----
+
+    /// Drop what's kept in memory of a thread's log (`session_log::Logs::close`).
+    pub fn close_transcript_log(&self, thread_id: &str) {
+        if let Some(logs) = &self.logs {
+            lock(logs).close(thread_id);
+        }
+    }
 
     /// Where `thread_id`'s transcript log is, and how many lines it has. `None` in memory.
     pub fn transcript_log(&self, thread_id: &str) -> Option<(PathBuf, u64)> {
@@ -2712,6 +2763,36 @@ mod tests {
 
     /// Closed, a store and its clones let go of the file (so it can be deleted, on Windows too)
     /// and go on working in memory.
+    #[test]
+    fn basecamps_first_read_of_everything_leaves_no_pages_in_memory() {
+        let dir = crate::import::Scratch::new();
+        let s = Store::open(&dir.0.join("trek.sqlite")).unwrap();
+        // Every page through the cache, as past the part of a large store that's mapped.
+        let unmapped = |c: &Connection| c.execute_batch("PRAGMA mmap_size = 0;");
+        s.with(unmapped).and_then(|()| s.reading(unmapped)).unwrap();
+        let t = s
+            .create_thread(
+                None,
+                AgentId::ClaudeCode,
+                None,
+                Effort::High,
+                HandHolding::Auto,
+            )
+            .unwrap();
+        let rows = (0..2_000).map(|n| Item::Notice {
+            text: format!("{n} {}", "word ".repeat(400)).into(),
+        });
+        let mut rows = crate::transcript::Transcript::unsaved(rows.collect());
+        s.save_transcript(&t.id, &mut rows).unwrap();
+        s.shrink_memory();
+        let least = s.cached_bytes();
+        assert_eq!(s.items(&t.id).unwrap().len(), 2_000);
+        assert!(s.cached_bytes() > least + 1_000_000, "reading fills it");
+        let cache = crate::basecamp::Cache::default();
+        cache.with(&s, |_| ()).unwrap();
+        assert!(s.cached_bytes() < least + 200_000, "{}", s.cached_bytes());
+    }
+
     #[test]
     fn a_closed_store_lets_go_of_its_file_for_every_clone() {
         let dir = std::env::temp_dir().join(format!("trek-close-{}", uuid::Uuid::new_v4()));
