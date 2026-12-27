@@ -12,14 +12,20 @@ use trek_core::Effort;
 
 /// A toolbar control's height (chips, `+`, mic, send).
 pub const CONTROL: f32 = height::REGULAR;
-/// The card's padding, all round.
-pub const PAD: f32 = space::L;
+/// The room beside the words, in the card and in the user's bubble over it.
+pub const PAD: f32 = space::XL;
+/// The room over the words, in the card and in the bubble, and under them in the bubble.
+pub const PAD_Y: f32 = space::L;
 /// The card's corner radius.
 pub const RADIUS: f32 = fluent::surface(radius::CARD);
 /// Between toolbar controls: their own sides keep their words apart.
 pub const GAP: f32 = space::HAIR;
 /// Where a row of controls starts, so its first icon stands under the text's first letter.
-pub const ROW_START: f32 = PAD - (CONTROL - ICON) / 2.;
+pub const ROW_START: f32 = row_start(PAD);
+
+const fn row_start(pad: f32) -> f32 {
+    pad - (CONTROL - ICON) / 2.
+}
 /// A chip's label, in px.
 pub const LABEL: f32 = text::LABEL;
 /// A chip's icon, in px.
@@ -29,6 +35,8 @@ pub const CONTROL_GLYPH: f32 = 16.;
 /// The kit's multi-line input pads its text by this much on each side; the composer takes it
 /// off its own padding, so the text lines up with the `+` under it.
 pub const INPUT_INSET: f32 = 10.;
+/// The room over the textarea with nothing above it in the card: the input has 4 px of its own.
+pub const ABOVE_TEXT: f32 = PAD_Y - 4.;
 /// Room a Trek theme's prompt mark takes before the text (`[composer] prompt`).
 pub const PROMPT: f32 = 16.;
 
@@ -230,11 +238,14 @@ pub fn gives_way(control: impl IntoElement) -> AnyElement {
     div().min_w_0().child(control).into_any_element()
 }
 
+/// The room beside the words of a message to a bot, as its bubble has.
+const BOT_PAD: f32 = space::L;
+
 /// The box a message to a bot is written in: the composer's own fill, line and shadow.
 pub fn message_box(cx: &App) -> Div {
     v_flex()
         .w_full()
-        .p(px(ROW_START))
+        .p(px(row_start(BOT_PAD)))
         .gap(px(space::XS))
         .rounded(px(RADIUS))
         .border_1()
@@ -246,7 +257,7 @@ pub fn message_box(cx: &App) -> Div {
 /// The field in a [`message_box`]: its text starts over the first icon under it.
 pub fn message_field() -> Div {
     div()
-        .mx(px(PAD - INPUT_INSET - ROW_START))
+        .mx(px(BOT_PAD - INPUT_INSET - row_start(BOT_PAD)))
         .text_size(px(text::BODY))
 }
 

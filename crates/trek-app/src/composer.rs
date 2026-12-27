@@ -1447,7 +1447,7 @@ impl Composer {
             h_flex()
                 .id("edit-banner")
                 .test_support()
-                .px(px(12.))
+                .px(px(look::PAD))
                 .pt(px(8.))
                 .gap(px(8.))
                 .text_size(px(text::BODY))
@@ -3615,7 +3615,7 @@ impl Composer {
         h_flex()
             .flex_wrap()
             .gap(px(6.))
-            .px(px(12.))
+            .px(px(look::PAD))
             .pt(px(8.))
             .children(self.quotes.iter().enumerate().map(|(i, quote)| {
                 let remove = crate::quotes::remove_button(i, cx).on_click(cx.listener(
@@ -3671,8 +3671,8 @@ impl Composer {
         });
         Some(
             div()
-                .px(px(12.))
-                .pt(px(12.))
+                .px(px(look::PAD))
+                .pt(px(look::PAD_Y))
                 .child(attachments::strip_sending(
                     &self.outbox.paths,
                     &self.outbox.files,
@@ -3704,7 +3704,7 @@ impl Composer {
         let options = crate::study::options_row(&ws, kind, refocus, cx);
         v_flex()
             .px(px(look::PAD))
-            .pt(px(look::PAD))
+            .pt(px(look::PAD_Y))
             .gap(px(8.))
             .child(
                 h_flex()
@@ -5180,7 +5180,7 @@ impl Composer {
         h_flex()
             .id("worktree-missing")
             .test_support()
-            .px(px(12.))
+            .px(px(look::PAD))
             .py(px(8.))
             .gap(px(8.))
             .border_b_1()
@@ -6258,7 +6258,7 @@ impl Render for Composer {
                 .test_support()
                 .px(px(look::PAD))
                 .pt(px(4.))
-                .pb(px(look::PAD))
+                .pb(px(look::PAD_Y))
                 .min_w_0()
                 .child(strip)
                 .child(div().w(px(16.)).flex_none())
@@ -6443,7 +6443,7 @@ impl Render for Composer {
                 el.child(
                     v_flex()
                         .px(px(look::PAD))
-                        .pt(px(look::PAD - 4.))
+                        .pt(px(look::PAD_Y - 4.))
                         .gap(px(6.))
                         .children(plugin_banners),
                 )
@@ -6469,7 +6469,7 @@ impl Render for Composer {
                     } else {
                         look::PAD - look::INPUT_INSET
                     }))
-                    .pt(px(if text_first { look::PAD - 7. } else { 2. })) // scale: ok, the field has room of its own over its words
+                    .pt(px(if text_first { look::ABOVE_TEXT } else { 2. }))
                     .text_size(rems(look::TEXT))
                     .when(self.voice.active(), |el| el.pb(px(6.)))
                     .when(self.voice.phase == voice::Phase::Sending, |el| {
@@ -6483,7 +6483,7 @@ impl Render for Composer {
                                 .when_some(crate::themes::look(cx).prompt.clone(), |el, mark| {
                                     el.pl(px(look::PROMPT)).child(look::prompt_mark(
                                         mark,
-                                        if text_first { look::PAD - 7. } else { 2. },
+                                        if text_first { look::ABOVE_TEXT } else { 2. },
                                         cx,
                                     ))
                                 })
@@ -7270,12 +7270,12 @@ mod tests {
         let all = FooterFit::ALL;
         assert_eq!(footer_fit(700., ask), all);
         // 70 + 201 + 66 + 62 and four gaps of 12 between the five (the spacer is one), in a
-        // strip padded 13 each side: 473.
-        assert_eq!(footer_fit(473., ask), all);
-        let fit = footer_fit(472., ask);
+        // strip padded 17 each side: 481.
+        assert_eq!(footer_fit(481., ask), all);
+        let fit = footer_fit(480., ask);
         assert!(fit.cost && !fit.cache, "{fit:?}");
-        // The cost alone needs 395.
-        assert!(footer_fit(395., ask).cost);
+        // The cost alone needs 403.
+        assert!(footer_fit(403., ask).cost);
         let fit = footer_fit(PANE_CARD, ask);
         assert!(!fit.cost && !fit.cache, "{fit:?}");
         // A short cost fits a pane where a long one doesn't.
@@ -7283,7 +7283,7 @@ mod tests {
             cost: Some(25.),
             ..ask
         };
-        assert_eq!(footer_fit(PANE_CARD, short), all);
+        assert!(footer_fit(PANE_CARD, short).cost);
     }
 
     #[test]
@@ -7335,8 +7335,8 @@ mod tests {
         let fit = footer_fit(760., long);
         assert!(fit.words && fit.most > 52. && fit.most < 900., "{fit:?}");
         // At the narrowest the two share what room there is.
-        assert!(footer_fit(PANE_CARD, long).most >= 48.);
-        assert_eq!(footer_fit(392., long).changes, Changes::Short);
+        assert!(footer_fit(PANE_CARD, long).most >= 44.);
+        assert_eq!(footer_fit(400., long).changes, Changes::Short);
     }
 
     #[test]
