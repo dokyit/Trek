@@ -15,6 +15,7 @@ use trek_agents::mcp_remote;
 use trek_core::mcp_accounts::{self, Account, Family, Group, Left, Row, SignedIn};
 use trek_core::mcp_catalog::{self, Access, Entry};
 use trek_core::settings::{McpServerConfig, SignInClient, secrets};
+use trek_i18n::{Said, said};
 
 /// How long after asking whose the sign-ins are Trek may ask again.
 const ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
@@ -53,7 +54,7 @@ enum Step {
         sure: bool,
         given: Vec<&'static Entry>,
     },
-    Failed(String),
+    Failed(Said),
 }
 
 impl Workspace {
@@ -262,7 +263,7 @@ impl Workspace {
         };
         let both = [true, false].map(|own| tools.client_of(setup, own));
         let Some(client) = named.or_else(|| tools.sign_in_client(setup)) else {
-            let why = format!("Add your {} client first.", setup.name);
+            let why = said!("mcp-account-client-first", vendor = setup.name);
             self.mcp_sign_ins
                 .insert(key.to_string(), McpSignIn::Failed(why));
             cx.notify();
@@ -745,7 +746,7 @@ async fn sign_in(
     ask: &AccountAsk,
     taken: &[u16],
     tell: &async_channel::Sender<Step>,
-) -> Result<Step, String> {
+) -> Result<Step, Said> {
     let (id, secret) = match client {
         SignInClient::Trek(trek) => (trek.id.to_string(), Some(trek.secret.to_string())),
         // The user's own client keeps its secret in the Keychain.
@@ -766,11 +767,11 @@ async fn sign_in(
     // Any of its servers says where the sign-in is.
     let first = (ask.asked.iter())
         .find(|e| matches!(e.access, Access::OwnClient { .. }))
-        .ok_or("Pick at least one app.")?;
+        .ok_or_else(|| said!("mcp-pick-app"))?;
     let begun = mcp_oauth::begin_avoiding(first.url, None, Some(&own), taken).await?;
     let mut sign_in = match begun {
         Begun::Browser(sign_in) => sign_in,
-        Begun::Open => return Err("It didn't ask for a sign-in.".into()),
+        Begun::Open => return Err(said!("mcp-asked-no-sign-in")),
     };
     let page = SignInPage::of(&mut sign_in);
     let _ = tell.send(Step::Browser(page)).await;
@@ -783,30 +784,24 @@ async fn sign_in(
     };
     let name = ask.family.name();
     if given.is_empty() {
-        return Err(format!(
-            "No app was ticked on {name}'s page, so there's nothing to connect. Try again and tick the ones you want."
-        ));
+        return Err(said!("mcp-none-ticked", family = name));
     }
     let who = saved.who.clone().unwrap_or_default();
     let who = who.trim();
     // Another account than the one it was for: that one keeps the sign-in it has.
     if !ask.address.is_empty() && !who.is_empty() && !who.eq_ignore_ascii_case(&ask.address) {
-        return Err(format!(
-            "You picked {who} in the browser, and this is {}. Try again and pick that one, or use Add account for {who}.",
-            ask.address
+        return Err(said!(
+            "mcp-other-account",
+            picked = who,
+            account = &ask.address
         ));
     }
     let key = mcp_accounts::new_sign_in_key(ask.family);
     let (under, text) = (key.clone(), saved.text());
     tokio::task::spawn_blocking(move || secrets::set_mcp_sign_in(&under, &text))
         .await
-        .map_err(|_| "Signed in, but it couldn't be kept.".to_string())?
-        .map_err(|e| {
-            format!(
-                "Signed in, but it couldn't be kept in {}: {e}.",
-                crate::words::words().your_credential_store
-            )
-        })?;
+        .map_err(|_| said!("mcp-sign-in-not-kept"))?
+        .map_err(|e| said!("mcp-sign-in-not-kept-in", error = e.to_string()))?;
     // Google says who it is with the sign-in; asked again should it ever not.
     let said = match who.is_empty() {
         false => Some(who.to_string()),

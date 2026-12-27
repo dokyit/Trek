@@ -142,7 +142,6 @@ download-lacks = Il download non contiene { $file }
 archive-outside = L’archivio contiene un file fuori dalla sua cartella ({ $name }), quindi non è stato installato
 archive-other-kind = Trek apre i download .tar.gz, .tgz, .tar e .zip, e questo è compresso in un altro modo
 archive-not-unpacked = Impossibile estrarre il download: { $error }
-
 ## Background art
 
 background-classic = Classico
@@ -159,3 +158,76 @@ background-dense = Denso
 background-streaks = Scie
 background-window = Finestra
 background-switchbacks = Tornanti
+
+## The focus timer, a walk round the composer
+
+focus-walk-done = Di nuovo all’inizio del sentiero, dopo { $minutes ->
+    [one] 1 minuto
+   *[other] { $minutes } minuti
+} di concentrazione. Fai una pausa?
+focus-break-done = Pausa finita: tutto pronto per la prossima camminata
+focus-minutes = { $minutes ->
+    [one] 1 minuto
+   *[other] { $minutes } minuti
+}
+focus-done = Finita
+focus-break = Pausa
+focus-focus = Concentrazione
+focus-change-length = Cambia la durata
+focus-start = Inizia la camminata
+focus-stop = Ferma e azzera
+focus-resume = Riprendi
+focus-take-break = Fai una pausa
+focus-again = Un’altra camminata
+## A plugin's page that isn't showing
+
+plugin-page-not-running = Il plugin di questa pagina non è in esecuzione.
+plugin-page-not-loaded = Impossibile caricare il plugin di questa pagina: { $why }
+plugin-page-gone = Il plugin di questa pagina non è più installato.
+plugin-page-stopped = { $name } è stato fermato: { $why }
+plugin-page-waiting = { $name } attende che tu consenta ciò che chiede.
+plugin-page-off = { $name } è disattivato.
+plugin-page-no-webview = Le pagine usano Microsoft Edge WebView2, che non è stato possibile avviare su questo PC.
+plugin-page-not-shown = Impossibile mostrare questa pagina.
+plugin-page-open-settings = Apri Impostazioni › Plugin
+## Plugins that come, wait or stop
+
+plugin-not-loaded = Plugin { $id } non caricato: { $why }
+plugin-asks = { $name } chiede dei permessi: consentili in Impostazioni › Plugin
+plugin-added-date = { $day } { $month } { $year }
+plugin-added = Aggiunto: { $date }
+plugin-added-by = Aggiunto da { $agent }
+plugin-added-both = Aggiunto da { $agent }: { $date }
+plugin-added-thread = Aggiunto da { $agent } («{ $title }»): { $date }
+plugin-new-asks = { $known ->
+    [yes] { $agent } ha aggiunto { $name }, che chiede dei permessi.
+   *[no] È stato aggiunto { $name }, che chiede dei permessi.
+} Consentili in Impostazioni › Plugin.
+plugin-new-on = { $known ->
+    [yes] { $agent } ha aggiunto { $name }, che è attivo.
+   *[no] È stato aggiunto { $name }, che è attivo.
+} Gestiscilo in Impostazioni › Plugin.
+plugin-new-off = { $known ->
+    [yes] { $agent } ha aggiunto { $name }, che è disattivato.
+   *[no] È stato aggiunto { $name }, che è disattivato.
+} Attivalo in Impostazioni › Plugin.
+plugin-new-several = { $known ->
+    [yes] { $agent } ha aggiunto { $count } plugin:
+   *[no] Sono stati aggiunti { $count } plugin:
+} { $names }. Gestiscili in Impostazioni › Plugin.
+plugin-too-many-files = Impossibile consentire { $name }: ha più di { $count } file, o uno che Trek non riesce a leggere
+plugin-no-key = Impossibile consentire { $name }: Trek non è riuscito a leggere la sua chiave { -credential-store(case: "in") }
+plugin-turn-on-title = Attivare «{ $name }»?
+plugin-stopped = { $name } si è fermato: { $why }. Resta disattivato finché non lo attivi in Impostazioni › Plugin.
+## A project's year of commits, drawn as a climb
+
+trail-commits = { $count ->
+    [one] { $number } commit
+   *[other] { $number } commit
+}
+trail-own-commits = { $count ->
+    [one] { $number } tuo commit
+   *[other] { $number } tuoi commit
+}
+trail-year = nell’ultimo anno
+trail-busiest = settimana più intensa { $day } · { $count }

@@ -819,7 +819,7 @@ fn the_owner_reads_that_theres_more_than_whats_named() {
     let said = facts::bot_changes(&mine, &without);
     assert_eq!(
         said,
-        [format!("No longer: A rule of its own: {}", deny.shown())]
+        [format!("No longer: A rule of its own: {}", deny.named())]
     );
 }
 

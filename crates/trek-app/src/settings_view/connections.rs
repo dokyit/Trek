@@ -27,6 +27,7 @@ use gpui_kit::*;
 use trek_core::AgentId;
 use trek_core::paper::Paper;
 use trek_core::settings::{FIGMA_DESKTOP_SERVER, FIGMA_DESKTOP_URL};
+use trek_i18n::t;
 
 /// An app Trek connects itself, with a sheet of its own, beside the listed MCP servers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,15 +64,11 @@ impl OwnApp {
     }
 
     /// What agents do with it, for its tile's tip and its sheet.
-    pub(super) fn about(self) -> &'static str {
+    pub(super) fn about(self) -> String {
         match self {
-            OwnApp::Figma => "Agents read your designs: frames, variables and components.",
-            OwnApp::Paper => {
-                "Agents design on Paper's canvas: they read what's open, draw frames, and edit text and styles."
-            }
-            OwnApp::AppStoreConnect => {
-                "Agents check builds, TestFlight and review status, and draft versions and metadata."
-            }
+            OwnApp::Figma => t!("connect-figma-about"),
+            OwnApp::Paper => t!("connect-paper-about"),
+            OwnApp::AppStoreConnect => t!("asc-app-about"),
         }
     }
 
@@ -101,26 +98,26 @@ fn figma_status(
 ) -> (Tone, String, Option<String>) {
     let through = match agents {
         [] => None,
-        [one] => Some(format!("In {one}")),
-        [one, two, ..] => Some(format!("In {one} and {two}")),
+        [one] => Some(t!("connect-figma-in", one = *one)),
+        [one, two, ..] => Some(t!("connect-figma-in-both", one = *one, two = *two)),
     };
     match (on, running, through) {
         (true, Some(true), through) => (
             Tone::Good,
-            "Connected".into(),
+            t!("connections-connected"),
             Some(match through {
-                Some(through) => format!("Its desktop app · {through}"),
-                None => "Its desktop app".into(),
+                Some(through) => t!("connect-figma-app-and", through = through),
+                None => t!("connect-figma-app"),
             }),
         ),
         (_, _, Some(through)) => (Tone::Good, through, None),
         (true, Some(false), None) => (
             Tone::Quiet,
-            "Not open".into(),
-            Some("Open a design file in Figma to connect".into()),
+            t!("connections-not-open"),
+            Some(t!("connect-figma-open-file")),
         ),
-        (_, None, None) => (Tone::Quiet, "Checking…".into(), None),
-        (false, _, None) => (Tone::Quiet, "Off".into(), None),
+        (_, None, None) => (Tone::Quiet, t!("connections-checking"), None),
+        (false, _, None) => (Tone::Quiet, t!("settings-off"), None),
     }
 }
 
@@ -152,38 +149,38 @@ pub(super) fn paper_status(
     replaced: bool,
 ) -> (Tone, String, Option<String>) {
     let Some(status) = status else {
-        return (Tone::Quiet, "Checking…".into(), None);
+        return (Tone::Quiet, t!("connections-checking"), None);
     };
     if replaced && on {
         return (
             Tone::Quiet,
-            "Replaced by your own server".into(),
-            Some("A server of yours is named paper, so sessions get that one".into()),
+            t!("connect-paper-replaced"),
+            Some(t!("connect-paper-replaced-note")),
         );
     }
     match status.found {
-        Paper::NotInstalled => (Tone::Quiet, "Not installed".into(), None),
+        Paper::NotInstalled => (Tone::Quiet, t!("connections-not-installed"), None),
         Paper::Closed => (
             Tone::Quiet,
-            "Not open".into(),
-            Some("Open a file in Paper to connect".into()),
+            t!("connections-not-open"),
+            Some(t!("connect-paper-open-file")),
         ),
         Paper::Foreign => (
             Tone::Bad,
-            "Another program is using Paper's port".into(),
-            Some(format!(
-                "{} answers, and it isn't Paper",
-                trek_core::paper::URL
-            )),
+            t!("connect-paper-port-taken"),
+            Some(t!("connect-paper-foreign", url = trek_core::paper::URL)),
         ),
-        Paper::Running if !on => (Tone::Quiet, "Off".into(), Some("Paper is open".into())),
+        Paper::Running if !on => (
+            Tone::Quiet,
+            t!("settings-off"),
+            Some(t!("connect-paper-is-open")),
+        ),
         Paper::Running => {
             let mut known: Vec<String> = vec![];
             known.extend(status.file.clone());
             match status.tools.len() {
                 0 => {}
-                1 => known.push("1 tool".into()),
-                n => known.push(format!("{n} tools")),
+                n => known.push(t!("mcp-tools", count = n)),
             }
             known.extend(status.version.as_ref().map(|v| format!("Paper {v}")));
             // Its server answered, but not all the way: say so rather than a bare "Connected".
@@ -192,7 +189,7 @@ pub(super) fn paper_status(
             }
             (
                 Tone::Good,
-                "Connected".into(),
+                t!("connections-connected"),
                 (!known.is_empty()).then(|| known.join(" · ")),
             )
         }
@@ -470,6 +467,7 @@ impl SettingsView {
 
     /// A row with a mark that isn't about a connection's state: its name and one line.
     pub(super) fn plain_row(
+        id: impl Into<ElementId>,
         mark: AnyElement,
         name: impl Into<SharedString>,
         about: impl Into<SharedString>,
@@ -480,7 +478,7 @@ impl SettingsView {
         #[cfg(any(test, feature = "test-support"))]
         super::shown::title_and(&name, &about);
         h_flex()
-            .id(SharedString::from(format!("setting-row-{name}")))
+            .id(id.into())
             .test_support()
             .role(Role::Group)
             .aria_label(name.clone())
@@ -588,7 +586,7 @@ impl SettingsView {
         if let Err(e) = trek_core::paper::open() {
             self.workspace.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: format!("Couldn't open Paper: {e}"),
+                    message: t!("connect-paper-not-opened", error = e.shown()),
                     undo: None,
                 })
             });
@@ -614,13 +612,13 @@ impl SettingsView {
             Paper::NotInstalled => Some(
                 kind(Button::new(id).small())
                     .icon(crate::assets::Lucide::Download)
-                    .label("Get Paper")
+                    .label(t!("connect-paper-get"))
                     .on_click(|_, _, cx| cx.open_url(trek_core::paper::DOWNLOAD)),
             ),
             Paper::Closed => Some({
                 let view = view.clone();
                 kind(Button::new(id).small())
-                    .label("Open Paper")
+                    .label(t!("connect-paper-open"))
                     .on_click(move |_, _, cx| view.update(cx, |this, cx| this.open_paper(cx)))
             }),
             Paper::Foreign | Paper::Running => None,
@@ -644,7 +642,7 @@ impl SettingsView {
                 Button::new("paper-setup")
                     .small()
                     .ghost()
-                    .label("Details")
+                    .label(t!("connections-details"))
                     .on_click(cx.listener(|this, _, window, cx| this.open_paper_sheet(window, cx))),
             )
             // Nothing to switch before Paper is on this computer.
@@ -678,7 +676,7 @@ impl SettingsView {
             let found = view.read(cx).paper.value.as_ref().map(|s| s.found);
             let step_left = matches!(found, Some(Paper::NotInstalled | Paper::Closed));
             dialog
-                .title("Connect Paper")
+                .title(t!("managers-connect-title", name = "Paper"))
                 .w(px(560.))
                 .on_close({
                     let view = view.clone();
@@ -692,14 +690,14 @@ impl SettingsView {
                             Button::new("paper-learn")
                                 .small()
                                 .ghost()
-                                .label("Learn more")
+                                .label(t!("connections-learn-more"))
                                 .on_click(|_, _, cx| cx.open_url(trek_core::paper::DOCS)),
                         )
                         .child(
                             Button::new("paper-done")
                                 .small()
                                 .map(|b| if step_left { b.outline() } else { b.primary() })
-                                .label("Done")
+                                .label(t!("usage-picked"))
                                 .on_click(move |_, window, cx| {
                                     done.update(cx, |this, _| this.paper_sheet = false);
                                     window.close_dialog(cx);
@@ -714,17 +712,17 @@ impl SettingsView {
     pub(super) fn step(
         n: usize,
         done: bool,
-        title: &'static str,
+        title: impl Into<SharedString>,
         detail: impl Into<SharedString>,
         action: Option<AnyElement>,
         cx: &App,
     ) -> AnyElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let detail: SharedString = detail.into();
+        let (title, detail): (SharedString, SharedString) = (title.into(), detail.into());
         #[cfg(any(test, feature = "test-support"))]
         {
-            super::shown::text(title);
+            super::shown::text(&title);
             super::shown::text(&detail);
         }
         let badge = div()
@@ -831,7 +829,7 @@ impl SettingsView {
                     ui::icon_button(
                         SharedString::from(format!("paper-prompt-copy-{n}")),
                         IconName::Copy,
-                        "Copy",
+                        t!("connections-copy"),
                     )
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(prompt.to_string()))
@@ -841,8 +839,8 @@ impl SettingsView {
                     Button::new(SharedString::from(format!("paper-prompt-{n}")))
                         .small()
                         .outline()
-                        .label("Try it")
-                        .tooltip("Starts a new thread with this prompt, ready to send")
+                        .label(t!("connect-paper-try"))
+                        .tooltip(t!("connect-paper-try-tip"))
                         .on_click(move |_, window, cx| {
                             view.update(cx, |this, _| this.paper_sheet = false);
                             window.close_dialog(cx);
@@ -855,7 +853,7 @@ impl SettingsView {
         });
         let tools = status.as_ref().and_then(paper_tools);
         let count = status.as_ref().map_or(0, |s| s.tools.len());
-        let listed = |label: &'static str, names: String| {
+        let listed = |label: String, names: String| {
             v_flex()
                 .gap(px(2.))
                 .child(div().text_size(px(text::LABEL)).child(label))
@@ -883,9 +881,15 @@ impl SettingsView {
                                 div()
                                     .text_size(px(text::BODY))
                                     .text_color(muted)
-                                    .child("Paper's own MCP server, from its desktop app. No account or key: it runs on this computer."),
+                                    .child(t!("connect-paper-server")),
                             )
-                            .child(Self::status_line("paper-sheet-status", tone, words, detail, cx)),
+                            .child(Self::status_line(
+                                "paper-sheet-status",
+                                tone,
+                                words,
+                                detail,
+                                cx,
+                            )),
                     ),
             )
             .child(
@@ -894,41 +898,51 @@ impl SettingsView {
                     .child(Self::step(
                         1,
                         installed,
-                        "Install Paper Desktop",
+                        t!("connect-paper-step-install"),
                         if installed {
-                            "It's on this computer."
+                            t!("connect-paper-step-installed")
                         } else {
-                            "Free to download from paper.design."
+                            t!("connect-paper-step-download")
                         },
-                        Self::paper_step(view, "paper-sheet-get", found.filter(|f| *f == Paper::NotInstalled), true)
-                            .map(IntoElement::into_any_element),
+                        Self::paper_step(
+                            view,
+                            "paper-sheet-get",
+                            found.filter(|f| *f == Paper::NotInstalled),
+                            true,
+                        )
+                        .map(IntoElement::into_any_element),
                         cx,
                     ))
                     .child(Self::step(
                         2,
                         open,
-                        "Open a file in Paper",
+                        t!("connect-paper-step-file"),
                         match (&file, open) {
-                            (Some(file), true) => format!("{file} is open."),
-                            (None, true) => "Paper is open.".to_string(),
-                            _ => "Its server starts with the app; agents work in the file in front.".to_string(),
+                            (Some(file), true) => t!("connect-paper-file-open", file = file),
+                            (None, true) => t!("connect-paper-step-open"),
+                            _ => t!("connect-paper-step-start"),
                         },
-                        Self::paper_step(view, "paper-sheet-open", found.filter(|f| *f == Paper::Closed), true)
-                            .map(IntoElement::into_any_element),
+                        Self::paper_step(
+                            view,
+                            "paper-sheet-open",
+                            found.filter(|f| *f == Paper::Closed),
+                            true,
+                        )
+                        .map(IntoElement::into_any_element),
                         cx,
                     ))
                     .child(Self::step(
                         3,
                         on && !replaced,
-                        "Give it to your agents",
-                        "Every new session gets it, whichever agent runs: Claude Code, Codex, and any other agent or model in Trek.",
+                        t!("connect-paper-step-give"),
+                        t!("connect-paper-step-give-note"),
                         Some(switch.into_any_element()),
                         cx,
                     ))
                     .child(Self::step(
                         4,
                         false,
-                        "Try a prompt",
+                        t!("connect-paper-step-try"),
                         "",
                         None,
                         cx,
@@ -948,11 +962,13 @@ impl SettingsView {
                             div()
                                 .text_size(px(text::BODY))
                                 .font_medium()
-                                .child(format!("What agents can do: {count} tools")),
+                                .child(t!("connect-paper-can-do", count = count)),
                         )
-                        .when(!reads.is_empty(), |el| el.child(listed("Read", reads)))
+                        .when(!reads.is_empty(), |el| {
+                            el.child(listed(t!("connect-paper-reads"), reads))
+                        })
                         .when(!changes.is_empty(), |el| {
-                            el.child(listed("Draw and change", changes))
+                            el.child(listed(t!("connect-paper-changes"), changes))
                         }),
                 )
             })
@@ -962,26 +978,28 @@ impl SettingsView {
                     .pt(px(12.))
                     .border_t_1()
                     .border_color(hair)
-                    .child(h_flex().child(
-                        Button::new("paper-by-hand")
-                            .small()
-                            .ghost()
-                            .icon(if by_hand {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .label("Or, set it up by hand")
-                            .on_click({
-                                let view = view.clone();
-                                move |_, _, cx| {
-                                    view.update(cx, |this, cx| {
-                                        this.paper_by_hand = !this.paper_by_hand;
-                                        cx.notify();
-                                    })
-                                }
-                            }),
-                    ))
+                    .child(
+                        h_flex().child(
+                            Button::new("paper-by-hand")
+                                .small()
+                                .ghost()
+                                .icon(if by_hand {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .label(t!("connect-paper-by-hand"))
+                                .on_click({
+                                    let view = view.clone();
+                                    move |_, _, cx| {
+                                        view.update(cx, |this, cx| {
+                                            this.paper_by_hand = !this.paper_by_hand;
+                                            cx.notify();
+                                        })
+                                    }
+                                }),
+                        ),
+                    )
                     .when(by_hand, |el| {
                         el.child(
                             v_flex()
@@ -994,7 +1012,7 @@ impl SettingsView {
                                         .text_size(px(text::LABEL))
                                         .line_height(relative(1.5))
                                         .text_color(muted)
-                                        .child("For an agent outside Trek, add an HTTP MCP server named paper at this address. In Trek there's nothing to add: the switch above does it."),
+                                        .child(t!("connect-paper-by-hand-note")),
                                 )
                                 .child(
                                     h_flex()
@@ -1003,19 +1021,29 @@ impl SettingsView {
                                             div()
                                                 .px(px(8.))
                                                 .py(px(4.))
-                                                .rounded(px(crate::fluent::control(radius::CONTROL)))
+                                                .rounded(px(crate::fluent::control(
+                                                    radius::CONTROL,
+                                                )))
                                                 .bg(theme.foreground.opacity(0.05))
                                                 .font_family(theme.mono_font_family.clone())
                                                 .text_size(px(text::LABEL))
                                                 .child(trek_core::paper::URL),
                                         )
                                         .child(
-                                            ui::icon_button("paper-url-copy", IconName::Copy, "Copy")
-                                                .on_click(|_, _, cx| {
-                                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                                        trek_core::paper::URL.to_string(),
-                                                    ))
-                                                }),
+                                            ui::icon_button(
+                                                "paper-url-copy",
+                                                IconName::Copy,
+                                                t!("connections-copy"),
+                                            )
+                                            .on_click(
+                                                |_, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(
+                                                            trek_core::paper::URL.to_string(),
+                                                        ),
+                                                    )
+                                                },
+                                            ),
                                         ),
                                 ),
                         )
@@ -1055,7 +1083,7 @@ impl SettingsView {
                 Button::new("figma-setup")
                     .small()
                     .ghost()
-                    .label("Details")
+                    .label(t!("connections-details"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_own_app(OwnApp::Figma, window, cx)
                     })),
@@ -1083,41 +1111,46 @@ impl SettingsView {
         let on = self.workspace.read(cx).settings.tools.figma_desktop;
         let running = self.figma_desktop.value;
         let checking = self.figma_desktop.loading();
-        let (tone, words, detail): (Tone, &str, Option<String>) = match running {
-            None => (Tone::Quiet, "Checking…", None),
+        let (tone, words, detail): (Tone, String, Option<String>) = match running {
+            None => (Tone::Quiet, t!("connections-checking"), None),
             Some(true) if on => (
                 Tone::Good,
-                "Connected",
-                Some(format!("Sessions get it as {FIGMA_DESKTOP_SERVER}")),
+                t!("connections-connected"),
+                Some(t!("connect-figma-server", server = FIGMA_DESKTOP_SERVER)),
             ),
-            Some(true) => (Tone::Quiet, "Off", Some("Figma's server is running".into())),
+            Some(true) => (
+                Tone::Quiet,
+                t!("settings-off"),
+                Some(t!("connect-figma-running")),
+            ),
             Some(false) => (
                 Tone::Quiet,
-                "Not open",
-                Some(
-                    "In Figma, open a design file, press Shift-D, and turn on Enable desktop MCP server"
-                        .into(),
-                ),
+                t!("connections-not-open"),
+                Some(t!("connect-figma-turn-on")),
             ),
         };
         let controls = h_flex()
             .gap_2()
             .when(running == Some(false), |el| {
                 el.child(
-                    ui::icon_button("figma-desktop-check", IconName::RefreshCw, "Check again")
-                        .loading(checking)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.figma_desktop.invalidate();
-                            this.probe_figma_desktop(cx);
-                            cx.notify();
-                        })),
+                    ui::icon_button(
+                        "figma-desktop-check",
+                        IconName::RefreshCw,
+                        t!("connections-check-again"),
+                    )
+                    .loading(checking)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.figma_desktop.invalidate();
+                        this.probe_figma_desktop(cx);
+                        cx.notify();
+                    })),
                 )
             })
             .child(self.switch("figma-desktop", on, |s, v| s.tools.figma_desktop = v));
         let desktop = Self::integration(
             Self::logo_mark("figma", false, cx),
-            "Figma's desktop app",
-            "Every agent reads the design you have open. Needs a Dev or Full seat.",
+            t!("connect-figma-desktop"),
+            t!("connect-figma-desktop-note"),
             Self::status_line("figma-desktop-status", tone, words, detail, cx),
             controls,
             cx,
@@ -1133,23 +1166,30 @@ impl SettingsView {
                 let claude = agent == AgentId::ClaudeCode;
                 let name = if claude { "Claude Code" } else { "Codex" };
                 let about = if claude {
-                    "After connecting, type /mcp in Claude Code, choose figma, and Authenticate."
+                    t!("connect-figma-claude-note")
                 } else {
-                    "Connecting opens Figma's sign-in in your browser."
+                    t!("connect-figma-codex-note")
                 };
                 let (tone, words): (Tone, String) = match link {
-                    None => (Tone::Quiet, "Checking…".into()),
+                    None => (Tone::Quiet, t!("connections-checking")),
                     // Its server is in the agent's setup; whether it's signed in there is the
                     // agent's to say.
-                    Some(FigmaLink::Connected) => (Tone::Good, format!("Set up in {name}")),
-                    Some(FigmaLink::NotConnected) => (Tone::Quiet, "Not connected".into()),
+                    Some(FigmaLink::Connected) => {
+                        (Tone::Good, t!("connect-figma-set-up", name = name))
+                    }
+                    Some(FigmaLink::NotConnected) => {
+                        (Tone::Quiet, t!("connect-figma-not-connected"))
+                    }
                     Some(FigmaLink::NotInstalled) => {
-                        (Tone::Quiet, format!("{name} isn't installed"))
+                        (Tone::Quiet, t!("connect-figma-no-agent", name = name))
                     }
                 };
                 let key = agent.key();
                 // Each runs in the terminal, which this sheet would cover.
-                let run = |this: &mut Self, command: String, window: &mut Window, cx: &mut Context<Self>| {
+                let run = |this: &mut Self,
+                           command: String,
+                           window: &mut Window,
+                           cx: &mut Context<Self>| {
                     window.close_dialog(cx);
                     this.workspace.update(cx, |_, cx| {
                         cx.emit(WorkspaceEvent::RunInTerminal { command, cwd: None })
@@ -1157,8 +1197,7 @@ impl SettingsView {
                     // It's set up once the command has run: the page reads it again when shown.
                     this.tools.invalidate();
                 };
-                const THEN: &str =
-                    "Then, in Claude Code, type /mcp, choose figma, and Authenticate.";
+
                 let controls: AnyElement = match link {
                     Some(FigmaLink::NotConnected) => h_flex()
                         .gap_2()
@@ -1167,11 +1206,11 @@ impl SettingsView {
                                 Button::new("figma-claude-plugin")
                                     .small()
                                     .ghost()
-                                    .label("Use the plugin")
-                                    .tooltip("Figma's plugin for Claude Code: the same server plus Figma's skills")
+                                    .label(t!("connect-figma-plugin"))
+                                    .tooltip(t!("connect-figma-plugin-tip"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         run(this, CLAUDE_PLUGIN.into(), window, cx);
-                                        crate::toast::push(window, THEN, cx);
+                                        crate::toast::push(window, t!("connect-figma-then"), cx);
                                     })),
                             )
                         })
@@ -1179,14 +1218,14 @@ impl SettingsView {
                             Button::new(SharedString::from(format!("figma-connect-{key}")))
                                 .small()
                                 .outline()
-                                .label("Connect")
+                                .label(t!("connections-connect"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let Some(command) = connect_command(&agent) else {
                                         return;
                                     };
                                     run(this, command, window, cx);
                                     if claude {
-                                        crate::toast::push(window, THEN, cx);
+                                        crate::toast::push(window, t!("connect-figma-then"), cx);
                                     }
                                 })),
                         )
@@ -1225,7 +1264,7 @@ impl SettingsView {
         window.open_dialog(cx, move |dialog, _, cx| {
             let (desktop, agents) = view.update(cx, |this, cx| this.figma_ways(cx));
             let muted = cx.theme().muted_foreground;
-            let title = |words: &'static str| {
+            let title = |words: String| {
                 div()
                     .pt(px(16.))
                     .pb(px(4.))
@@ -1234,7 +1273,7 @@ impl SettingsView {
                     .child(words)
             };
             dialog
-                .title("Connect Figma")
+                .title(t!("managers-connect-title", name = "Figma"))
                 .w(px(560.))
                 .child(
                     v_flex()
@@ -1247,9 +1286,9 @@ impl SettingsView {
                                 .text_color(muted)
                                 .child(OwnApp::Figma.about()),
                         )
-                        .child(title("From its desktop app"))
+                        .child(title(t!("connect-figma-from-app")))
                         .child(desktop)
-                        .child(title("Or with your Figma account, in each agent"))
+                        .child(title(t!("connect-figma-from-account")))
                         .children(agents)
                         .child(
                             div()
@@ -1257,7 +1296,7 @@ impl SettingsView {
                                 .text_size(px(text::LABEL))
                                 .line_height(relative(1.5))
                                 .text_color(muted)
-                                .child("On a View or Collab seat, Figma allows 20 calls a month."),
+                                .child(t!("connect-figma-seat")),
                         ),
                 )
                 .footer(
@@ -1265,7 +1304,7 @@ impl SettingsView {
                         Button::new("figma-done")
                             .small()
                             .primary()
-                            .label("Done")
+                            .label(t!("usage-picked"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
                 )
@@ -1361,7 +1400,7 @@ impl SettingsView {
         let add = ui::icon_button(
             SharedString::from(format!("{}-tile-add", app.key())),
             IconName::Plus,
-            format!("Connect {}", app.name()),
+            t!("managers-connect-title", name = app.name()),
         )
         .on_click({
             let on_open = on_open.clone();
@@ -1405,7 +1444,7 @@ impl SettingsView {
         let mut out = vec![];
         let none = rows.is_empty();
         if !none {
-            out.push(Self::first_heading("Connected", cx));
+            out.push(Self::first_heading(&t!("connections-connected"), cx));
             let servers = self.workspace.read(cx).settings.tools.mcp_servers.clone();
             let mut locked: Vec<String> = servers
                 .iter()

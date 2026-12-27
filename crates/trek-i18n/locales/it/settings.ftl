@@ -324,7 +324,6 @@ settings-video = Video
 settings-color-green = Verde
 settings-color-teal = Verde acqua
 settings-color-blue = Blu
-
 ## Words several pages use
 
 settings-not-signed-in = Accesso non effettuato

@@ -434,7 +434,7 @@ pub fn bot_may(b: &Bot) -> Vec<String> {
             });
         }
         let rules = access.rules.iter();
-        out.extend(rules.map(|r| format!("A rule of its own: {}", r.shown())));
+        out.extend(rules.map(|r| format!("A rule of its own: {}", r.named())));
         if let Some(agent) = &t.agent {
             out.push(format!("It runs on {agent}"));
         }
@@ -724,11 +724,11 @@ impl Permissions {
             .filter(|r| !than.rules.contains(r))
             .collect();
         added.sort_by_key(|r| r.action != RuleAction::Allow);
-        out.extend(added.into_iter().map(|r| r.shown()));
+        out.extend(added.into_iter().map(|r| r.named().into()));
         out.extend(
             (than.rules.iter())
                 .filter(|r| !self.rules.contains(r))
-                .map(|r| format!("{}: removed", r.shown())),
+                .map(|r| format!("{}: removed", r.named())),
         );
         if out.is_empty() && self != than {
             out.push("The order of your permission rules".into());

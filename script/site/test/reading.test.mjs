@@ -41,7 +41,7 @@ test('every guide appears in Docs or Compare at its original address', () => {
   const results = docs.match(/<nav aria-label="Search results".*?<\/nav>/s)[0];
   const rankings = read('compare/index.html').match(/<section class="vs" id="rankings".*?<\/section>/s)[0];
   const paths = [...read('sitemap.xml').matchAll(/<loc>https:\/\/trekdesktop\.com(\/guides\/[^<]+)<\/loc>/g)];
-  assert.equal(paths.length, 12);
+  assert.equal(paths.length, 16);
   for (const [, path] of paths) {
     const page = read(path + 'index.html');
     const comparison = /\/(best-apps-to-run-coding-agents|t3-code-alternatives|conductor-alternatives)\//.test(path);

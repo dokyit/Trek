@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use trek_core::plugins::data::{CommitYear, WEEKS};
+use trek_i18n::t;
 
 /// How long a year read stands before it's read again.
 const FRESH: Duration = Duration::from_secs(600);
@@ -71,18 +72,9 @@ fn year(project: &Path, mine: bool, cx: &App) -> Option<Option<CommitYear>> {
     kept.map(|(y, _)| y.clone())
 }
 
-fn month(week_start: i64) -> &'static str {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
+fn month(week_start: i64) -> String {
     chrono::DateTime::from_timestamp(week_start, 0)
-        .map(|d| MONTHS[chrono::Datelike::month0(&d) as usize])
-        .unwrap_or("")
-}
-
-fn day(week_start: i64) -> String {
-    chrono::DateTime::from_timestamp(week_start, 0)
-        .map(|d| d.format("%b %-d").to_string())
+        .map(|d| t!("time-month", month = chrono::Datelike::month(&d)))
         .unwrap_or_default()
 }
 
@@ -108,13 +100,11 @@ pub fn element(project: &Path, mine: bool, dots_only: bool, cx: &App) -> AnyElem
     let Some(Some(year)) = year(project, mine, cx) else {
         return div().into_any_element();
     };
-    let count = trek_core::plugins::ui::Template::parse("{n|plural:commit}")
-        .map(|t| t.render(&|_| Some(serde_json::json!(year.total))))
-        .unwrap_or_default();
+    let number = crate::panels::browser_adblock::thousands(year.total as usize);
     let said = if year.mine {
-        count.replacen(' ', " of your ", 1)
+        t!("trail-own-commits", count = year.total, number = number)
     } else {
-        count
+        t!("trail-commits", count = year.total, number = number)
     };
     let busiest = year
         .weeks
@@ -136,12 +126,15 @@ pub fn element(project: &Path, mine: bool, dots_only: bool, cx: &App) -> AnyElem
                         .font_weight(FontWeight::MEDIUM)
                         .child(said),
                 )
-                .child(div().text_color(muted).child("in the last year")),
+                .child(div().text_color(muted).child(t!("trail-year"))),
         )
         .when_some(busiest, |el, (i, n)| {
-            el.child(div().text_color(muted).child(format!(
-                "highest week {} · {n}",
-                day(year.start + i as i64 * 7 * 86_400)
+            let start = (year.start + i as i64 * 7 * 86_400) * 1000;
+            let day = crate::time::short_date(start, &chrono::Utc);
+            el.child(div().text_color(muted).child(t!(
+                "trail-busiest",
+                day = day.shown(),
+                count = n
             )))
         });
     // A project younger than the year: the trail starts a week before its first commit rather
@@ -167,14 +160,14 @@ pub fn element(project: &Path, mine: bool, dots_only: bool, cx: &App) -> AnyElem
     // A month's name under the first week that starts in it, every other month when there's
     // little room for them.
     let mut months = Vec::new();
-    let mut last = "";
+    let mut last = String::new();
     for w in from..WEEKS {
         let m = month(year.start + w as i64 * 7 * 86_400);
         if m != last {
             // Not the first week (a month already under way), nor so near the end that its name
             // would run past the edge.
             if w > from && w < WEEKS - 2 {
-                months.push((w, m));
+                months.push((w, m.clone()));
             }
             last = m;
         }

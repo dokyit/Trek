@@ -1,0 +1,55 @@
+{"slug": "codex-review-claude-code", "order": 3.5, "date": "2026-12-26", "title": "Can Codex review Claude Code’s work? How to set it up", "h1": "Have Codex review Claude Code’s work", "link": "Have Codex review Claude Code’s work", "description": "Click Consult in Trek, or run codex review --uncommitted on what Claude Code changed. Have Codex read the plan first. What a real review found.", "lede": "Yes, Codex can review what Claude Code wrote. In Trek, click <strong>Consult</strong> in the Claude Code thread, choose a Codex model and ask for a review. In a terminal, run <code>codex review --uncommitted</code> in the project folder. Either way Codex reads the changes and lists the problems it finds. It can also check Claude’s plan before any code.", "question": "Can Codex review Claude Code’s work?", "keywords": ["can Codex review Claude Code", "Codex review Claude Code plan", "use Codex in Claude Code", "Claude Code for development and Codex for review", "codex review --uncommitted"], "faq": [["Does Codex change my files during a review?", "Not in our test: <code>codex review</code> ran in a read-only sandbox. <code>codex exec</code> is also read-only unless you pass <code>--sandbox workspace-write</code>."], ["Can Claude Code review Codex’s work?", "Yes. Pipe the changes to it: <code>git diff | claude -p \"Review this diff from another agent. List bugs and missing tests.\"</code> To include new files, run <code>git add -A</code> first and pipe <code>git diff --staged</code> instead."], ["Which plan do I need for Codex?", "A ChatGPT plan, Free included, or an OpenAI API key. Reviews count toward your Codex limits."]], "sources": [["Code review, Codex", "https://learn.chatgpt.com/docs/code-review"], ["Command line reference, Codex", "https://learn.chatgpt.com/docs/developer-commands"], ["Non-interactive mode, Codex", "https://learn.chatgpt.com/docs/non-interactive-mode"], ["Codex plugin for Claude Code", "https://github.com/openai/codex-plugin-cc"]], "related": ["/features/delegation/", "/guides/claude-code-and-codex-side-by-side/", "/guides/undo-claude-code-changes/", "/guides/run-multiple-claude-code-sessions/"], "modified": "2026-12-27", "howto": {"id": "trek-step", "name": "Have Codex review Claude Code’s work", "tools": ["Trek", "Claude Code", "Codex"], "steps": [["Open Consult", "In the Claude Code thread, click <strong>Consult</strong> in the message box and choose a Codex model. In a narrow pane it can be hidden, so make the pane wider if you don’t see it."], ["Ask for a report", "Keep <strong>Advise</strong> and choose <strong>Just report</strong>, so nothing changes yet.<!--pic:g-consult|Codex as the adviser for a Claude Code thread.-->"], ["Send the request", "Write “Review the uncommitted changes. List bugs and missing tests.” and send it. Claude passes that on, Codex only reads, and its answer comes back into the thread.<!--pic:g-advice|Codex’s answer, in the Claude Code thread.-->"], ["Have the real ones fixed", "Ask Claude to check each finding first, and to fix only the ones it can show are real."]]}}
+<p>Two ways to do it: <a href="#with-trek">in Trek</a>, in one thread, or <a href="#in-a-terminal">in a terminal</a>, with commands.</p>
+
+<h2 id="with-trek">In Trek</h2>
+<p>Trek ADE is a free desktop app, made by us, that runs both agents with your own sign-ins.</p>
+<!--howto-->
+<p>To have the plan checked before any code, choose <strong>Then implement</strong> instead and send the task itself. Claude asks Codex for advice before it edits, then does the work.</p>
+<p>Codex sees the brief Claude writes for it, not your whole conversation. The review uses your Codex limits, as it does in a terminal. <a href="/features/delegation/">How agents ask each other in Trek</a> has the other modes and their limits. To give both agents the same task and compare, <a href="/guides/claude-code-and-codex-side-by-side/">run Claude Code and Codex side by side</a>.</p>
+
+<h2 id="in-a-terminal">In a terminal</h2>
+<h3 id="review-changes">Review the changes with one command</h3>
+<p>You need the Codex CLI, signed in. <code>codex login status</code> tells you. Let Claude Code finish, then run this in the same folder.</p>
+<pre><code>codex review --uncommitted</code></pre>
+<p>Codex reads everything you haven’t committed: staged, unstaged and new files. If Claude has already committed to a branch, compare it with the branch you’ll merge into.</p>
+<pre><code>codex review --base main</code></pre>
+
+<h3 id="review-plan">Review the plan before any code</h3>
+<p>A wrong plan is cheaper to fix than wrong code. Ask Claude Code to write its plan to a file, then hand the file to Codex.</p>
+<pre><code>codex exec "Review PLAN.md, a plan from another agent. List risks and missing steps."</code></pre>
+<p>We gave Codex the three-line plan behind the function above. It could read the code too. In 22 seconds it named both bugs and listed four cases to test that the plan had left out.</p>
+
+<h3 id="inside-claude-code">Ask for the review inside Claude Code</h3>
+<p>OpenAI makes a <a href="https://github.com/openai/codex-plugin-cc">Codex plugin for Claude Code</a>. It needs Node.js 18.18 or later. Type these at Claude Code’s prompt.</p>
+<pre><code>/plugin marketplace add openai/codex-plugin-cc
+/plugin install codex@openai-codex
+/reload-plugins
+/codex:setup</code></pre>
+<p>Then <code>/codex:review</code> reviews your uncommitted changes, and <code>/codex:adversarial-review</code> questions the approach as well. The plugin can also run a review each time Claude stops. Its README warns that this can use up your limits quickly, so leave it off until you want it.</p>
+
+<h3 id="use-the-findings">Give the findings back to Claude</h3>
+<p>Paste the review into Claude Code and ask it to check each point before it changes anything.</p>
+<pre><code>Another agent reviewed your change. For each finding, first show me whether it is
+real, with a test or a line of code. Fix only the real ones.</code></pre>
+<p>A reviewer can be wrong, and Claude may agree too easily. Asking for proof first keeps it from “fixing” code that was right.</p>
+
+<h2 id="what-it-found">What a real review found</h2>
+<p>We planted two bugs in a small Python function that adds up what each customer owes, and ran the first command on 26 December 2026 with Codex 0.180.0.</p>
+<pre><code>def total_due(invoices, refunds, seen=[]):
+    """What each customer still owes, in cents. An invoice sent twice counts once."""
+    due = {}
+    for inv in invoices:
+        if inv["id"] in seen:
+            continue
+        seen.append(inv["id"])
+        due[inv["customer"]] = due.get(inv["customer"], 0) + inv["amount"]
+        for r in refunds:
+            if r["customer"] == inv["customer"]:
+                due[inv["customer"]] -= r["amount"]
+    return due</code></pre>
+<p>Codex found both in 46 seconds, ran the function to prove them and changed no files.</p>
+<ul>
+<li>The <code>seen</code> list lives on between calls. “Calling the function twice with the same 100-cent invoice” returned <code>{'A': 100}</code> and then <code>{}</code>.</li>
+<li>Each refund is taken off once per invoice. “Two 100-cent invoices and a single 30-cent refund produce a balance of 140 cents instead of 170.”</li>
+</ul>
+<p>Codex had help. The line under the function’s name says what it should do, and the changes showed the earlier code, which handled refunds correctly. That is one small test with bugs we chose. A review of a large change takes longer and can miss things, so keep running your tests.</p>
