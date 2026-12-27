@@ -670,6 +670,11 @@ impl RenderOnce for Input {
         let accessibility_value = ((window.is_a11y_active() || cfg!(feature = "test-support"))
             && exposes_accessibility_value(presentation.is_masked(), content_type))
         .then(|| state.text(cx).to_string());
+        // Trek: and with it where the caret is, so a screen reader can say what the arrow keys
+        // pass and what Backspace takes.
+        let accessibility_text = (accessibility_value.as_ref())
+            .filter(|text| text.len() <= gpui_base::input::SPOKEN_TEXT_MAX)
+            .map(|text| (text.clone(), state.spoken_caret(cx)));
         let input_focused =
             presentation.focus_handle().is_focused(window) && !presentation.is_disabled();
         if input_focused {
@@ -761,6 +766,11 @@ impl RenderOnce for Input {
                 this.aria_placeholder(placeholder)
             })
             .when_some(accessibility_value, |this, value| this.aria_value(value))
+            .when_some(accessibility_text, |this, (text, caret)| {
+                this.a11y_synthetic_children(move |builder| {
+                    gpui_base::input::speak_text(builder, &text, &caret)
+                })
+            })
             .on_a11y_action(AccessibleAction::Focus, {
                 let state = state.clone();
                 move |_, window, cx| Self::handle_accessibility_focus(&state, window, cx)

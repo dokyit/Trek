@@ -3993,6 +3993,7 @@ impl Window {
         self.a11y.sync_active_flag();
         if self.a11y.is_active() {
             self.a11y.begin_frame();
+            self.a11y.set_window_size(self.viewport_size, self.scale_factor);
         }
 
         let _inspector_width: Pixels = rems(30.0).to_pixels(self.rem_size());
@@ -4098,6 +4099,9 @@ impl Window {
                     "Sending a11y tree update: {} nodes",
                     tree_update.nodes.len()
                 );
+                // Trek: nothing else said where the window is. Without it Orca has no window to
+                // look for things in, and its review of the screen is empty.
+                self.platform_window.a11y_update_window_bounds();
                 self.platform_window.a11y_tree_update(tree_update);
             }
         }

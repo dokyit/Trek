@@ -87,7 +87,8 @@ debug = false
 # text copies in the order it's drawn in, among documents too, can go on in the next run without a
 # line break, and says where a byte of it was laid out. See "Trek:" in selectable_text.rs. And bold
 # and italic words beside an image, a chip or inline code wrap by their own font's width. See
-# `push_text_wrap_fragments` in text/inline_flow.rs.
+# `push_text_wrap_fragments` in text/inline_flow.rs. And a text field's lines and caret are there for
+# screen readers to walk (input/base/spoken_text.rs), which gpui-component's Input gives them.
 [patch.crates-io]
 gpui-base = { path = "vendor/gpui-base" }
 # And to gpui-component: a Button's tooltip names it for a screen reader when it has no label
@@ -132,7 +133,9 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # `elements/{div,text}.rs`, `view.rs`): an element with a click handler is a button and one with
 # words for assistive technology a group, text is readable without an id (a node placed by where
 # it sits), a tooltip names what has no words of its own (`aria_tooltip`), a live region announces
-# its changes (`aria_live`), a cached view draws afresh while a screen reader reads, and tests can
+# its changes (`aria_live`) by its name as well as its value, a text field has the focus while the
+# editor in it has the keyboard, the window says where it is and how large, which Orca looks for
+# things by, a cached view draws afresh while a screen reader reads, and tests can
 # turn the tree on and read it (`Window::activate_a11y`, `last_a11y_tree`,
 # `dispatch_a11y_action`). Nothing is built until assistive technology asks. And an app can make
 # every clickable element a Tab stop that Enter and Space press, which a click doesn't focus
@@ -176,6 +179,11 @@ lb-wry = { path = "vendor/lb-wry" }
 # building it. See "Trek:" in vendor/whisper-rs-sys/build.rs. whisper.cpp's GPU backends are left
 # out of the copy: Trek builds its CPU backend only.
 whisper-rs-sys = { path = "vendor/whisper-rs-sys" }
+# And to accesskit_atspi_common, what Orca reads Trek through on Linux: a part of the window that went and
+# came back is told as there again. Upstream left it told as gone, and Orca kept silent about it: the
+# message box once another view had been open, and "is working" in every thread but the first. See
+# "Trek:" in vendor/accesskit_atspi_common/src/adapter.rs.
+accesskit_atspi_common = { path = "vendor/accesskit_atspi_common" }
 # And to the four crates that bring an input method's text (Chinese, Korean, Japanese, accents typed
 # with a dead key) to a window on Linux under X11. Text they couldn't decode ended the app
 # (TREK-DESKTOP-D), and nothing an input method sends can now. To xim-ctext: a decoder of the whole of

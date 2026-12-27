@@ -149,6 +149,9 @@ pub struct Composer {
     placeholder: std::borrow::Cow<'static, str>,
     /// The prediction after the caret (`predict`).
     prediction: predict::Prediction,
+    /// Whether Plan mode was on when last shown, for the thread or draft of this key, and what a
+    /// screen reader was told of it since (`plan_announcer`).
+    plan_heard: (String, bool, Option<&'static str>),
     /// What was typed for the threads and drafts not on screen, by `draft_key`. A split's two
     /// composers share theirs: a thread's message is there for whichever pane it next opens in.
     drafts: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Draft>>>,
@@ -561,6 +564,7 @@ impl Composer {
             removed_quotes: vec![],
             placeholder: placeholder(None, Prompt::Plain),
             prediction: Default::default(),
+            plan_heard: Default::default(),
             drafts: Default::default(),
             machine_upload: None,
             _subscriptions: subscriptions,
@@ -3575,6 +3579,31 @@ impl Composer {
         pickers::picker_action(self, key, window, cx);
     }
 
+    /// What a screen reader is told as Plan mode is switched, by whichever way: a live region with
+    /// nothing on screen. The pill shows it, but the keyboard stays in the prompt, where nothing
+    /// said so. Going to a thread where it's the other way round isn't a switch.
+    fn plan_announcer(&mut self, cx: &App) -> impl IntoElement + use<> {
+        let key = self.target(cx);
+        let plan = self.workspace.read(cx).prefs_in(&self.scope).plan;
+        if self.plan_heard.0 != key {
+            self.plan_heard = (key, plan, None);
+        } else if self.plan_heard.1 != plan {
+            self.plan_heard.1 = plan;
+            self.plan_heard.2 = Some(match plan {
+                true => "Plan mode on",
+                false => "Plan mode off",
+            });
+        }
+        div()
+            .id("plan-announcer")
+            .absolute()
+            .size_0()
+            .overflow_hidden()
+            .role(gpui_kit::Role::Status)
+            .aria_live(gpui_kit::accesskit::Live::Polite)
+            .when_some(self.plan_heard.2, |el, words| el.aria_value(words))
+    }
+
     /// Enter reaches us before the textarea: it picks a row while a picker is open, and sends on
     /// ⌘↩ in "send with ⌘↩" mode (the textarea would otherwise insert a newline first).
     fn on_enter(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) {
@@ -6480,6 +6509,7 @@ impl Render for Composer {
                     .when(self.voice.phase == voice::Phase::Sending, |el| {
                         el.pb(px(2.))
                     })
+                    .child(self.plan_announcer(cx))
                     .map(|el| {
                         if self.voice.active() {
                             el.child(self.voice_preview(window, cx))
