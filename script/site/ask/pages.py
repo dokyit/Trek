@@ -39,8 +39,30 @@ PICS = {
     "worktree": (253, 134, "crop-menu", "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own."),
     "pr": (611, 246, "crop-pr", "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button."),
     "w-a-split": (1360, 850, "crop-win", b.ALT["split"]),
+    "detail-consult": (428, 194, "crop-detail", "Trek's message box in a Claude Code thread. It says Ask Codex to check the invoice query before editing, with Codex chosen as the model to consult."),
+    "detail-advice": (359, 310, "crop-detail", "A Claude Code thread in Trek with Codex's advice in it: sum refunds by invoice before the join, otherwise two refunds can count the same invoice twice."),
     "terminal": (611, 240, "crop-term", "The terminal under a Trek thread after cargo test: 14 passed, 0 failed."),
+    # The In Trek steps of the guides, taken from the app on its calmer look.
+    "g-place": (640, 236, "crop-ui", "Trek's message box for a new thread in billing-api. Below it, Local is open: New thread runs in Local, the project folder, or New worktree, a branch of its own."),
+    "g-split": (1360, 850, "crop-win", "A Trek window with two threads side by side. On the left Claude Code adds a CSV export, on the right Codex fixes a sign-up form, each in its own worktree. In the sidebar's Inbox a third thread waits for an answer."),
+    "g-git": (1360, 850, "crop-win", "Trek's Git tool beside a thread. It draws the thread's branch against main and lists three changed files, one with its diff open. Below are a commit message, Commit all, Create pull request, Merge into main and Remove worktree."),
+    "g-browser": (1360, 850, "crop-win", "A Claude Code thread in Trek with the Browser beside it, open on a sign-in page at localhost. The thread says the passkey button was under the fold, that it moved it, and that it checked the page again."),
+    "g-inbox": (1000, 560, "crop-win", "Trek's Inbox with two threads that wait. The open one shows Claude Code's approval card for cargo run --bin migrate, with Deny, Allow for session, Always allow and Allow."),
+    "g-account-add": (600, 216, "crop-ui", "Claude Code in Trek's settings with its default login, an account called Work, and a new row with the name Client in its field, not signed in yet, with a Sign in button."),
+    "g-account-pick": (640, 206, "crop-ui", "The model menu in Trek's message box, open at Account. The choices are Default, Work and Client, which isn't signed in."),
+    "g-conn": (600, 212, "crop-ui", "Connections in Trek's settings. The box to add one holds npx @playwright/mcp@latest, with the name playwright below it and an Add button."),
+    "g-notify": (600, 274, "crop-ui", "Notifications in Trek's settings. Alerts is set to Banner and sound; the other choices are Banner, Sound and Off. Only when Trek is in the background is on."),
+    "g-project": (600, 232, "crop-ui", "A project's settings in Trek. Runs in is set to New worktree, and Copy into new worktrees holds .env and .env.local."),
+    "g-consult": (640, 392, "crop-ui", "Trek's Consult menu in a Claude Code thread. A Codex model is chosen, with Advise and Just report selected."),
+    "g-advice": (640, 396, "crop-ui", "A Claude Code thread in Trek after a review. Codex read the changes and reports one bug and one missing test. Nothing was changed."),
+    "g-undo-button": (640, 232, "crop-ui", "The end of an agent's turn in Trek, with three edited files. The pointer is on the arrow below them, Undo this turn."),
+    "g-undo": (640, 292, "crop-ui", "Trek's question, Undo this turn? Also restore files is on, over three files: legacy-login.ts, bring back; login.test.ts, delete; login.ts, revert. Below are Cancel and Undo turn."),
+    "g-discard": (820, 296, "crop-mid", "Source Control in Trek's Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list."),
 }
+
+# Captures too small to read on a phone: there, a close crop of the part the step is about (NAME-narrow).
+NARROW = {"g-git": (440, 816), "g-browser": (440, 590), "g-consult": (356, 384), "g-undo": (356, 286), "g-undo-button": (360, 232),
+          "g-place": (380, 144), "g-discard": (260, 250), "g-account-pick": (536, 176)}
 
 # The iPhone captures (docs/assets/screenshots/iphone, copied by build.py), which the home page shows too.
 PHONES = {
@@ -56,7 +78,14 @@ def figure(name, caption=""):
         return (f'<figure class="crop fig crop-phone"><picture><source media="(prefers-color-scheme: dark)" srcset="{src}-dark.png" width="576" height="1210">'
                 f'<img src="{src}-light.png" width="576" height="1210" alt="{html.escape(PHONES[name])}" loading="lazy" decoding="async"></picture>{cap}</figure>')
     w, h, cls, alt = PICS[name]
-    return f'<figure class="crop fig {cls}">{b.pic(name, w, h, alt)}{cap}</figure>'
+    pic = b.pic(name, w, h, alt)
+    if name in NARROW:
+        nw, nh = NARROW[name]
+        src = f"/assets/img/ask/{name}-narrow"
+        near = "".join(f'<source media="(max-width: 720px){dark}" srcset="{src}-{theme}@1x.webp 1x, {src}-{theme}.webp 2x" width="{nw}" height="{nh}">'
+                       for dark, theme in ((" and (prefers-color-scheme: dark)", "night"), ("", "paper")))
+        pic = pic.replace("<picture>", f"<picture>{near}", 1)
+    return f'<figure class="crop fig {cls}">{pic}{cap}</figure>'
 
 
 def label_cells(body):
@@ -103,7 +132,11 @@ GUIDE_LABELS = {
     "parallel-coding-agents-git-worktrees": "Parallel worktrees",
     "claude-code-and-codex-side-by-side": "Claude Code and Codex",
     "approve-coding-agent-from-phone": "Phone approvals",
-    "claude-code-phone-notifications": "Claude Code alerts",
+    "claude-code-phone-notifications": "Notifications",
+    "run-multiple-claude-code-sessions": "Multiple sessions",
+    "codex-review-claude-code": "Codex reviews Claude",
+    "undo-claude-code-changes": "Undo an agent’s changes",
+    "two-claude-code-accounts": "Two accounts",
     "coding-agent-waiting-for-approval": "Waiting for approval",
     "agent-checks-its-change-in-a-browser": "Browser checks",
     "claude-code-desktop-app-linux": "Claude Code on Linux",
@@ -217,11 +250,12 @@ def article(m, reg):
 def features_hub(reg):
     name, path, items = "Features", "/features/", FEATURES
     h1 = "What Trek does"
-    lede = "Follow a thread from the inbox to the browser, another computer or your phone."
+    lede = ("Trek ADE runs Claude Code, Codex and other coding agents side by side in one desktop window. Threads that need you rise into one "
+            "Inbox. Each can work in its own git worktree, use a browser beside the chat or ask another agent for a review.")
     desc = ("Trek runs Claude Code, Codex and other agents side by side, with one inbox, a worktree for any thread, a browser and computer "
             "use for agents, and delegation.")
     ld = [b.crumbs(name, path),
-          {"@context": "https://schema.org", "@type": "CollectionPage", "name": f"Trek {name.lower()}", "url": b.ORIGIN + path,
+          {"@context": "https://schema.org", "@type": "CollectionPage", "name": h1, "url": b.ORIGIN + path,
            "description": desc, "publisher": {"@id": b.ORG_ID}, "dateModified": max(m.get("modified", m["date"]) for m in items),
            "hasPart": [{"@type": "WebPage", "name": m["h1"], "url": b.ORIGIN + m["path"]} for m in items]}]
     listing = f'<nav class="vs read-list" aria-label="{name}"><ul class="vs-list">{vs_items([m["path"] for m in items], reg)}</ul></nav>'
@@ -284,13 +318,14 @@ def compare_hub(reg):
     desc = ("Trek beside Claude Code’s apps, the Codex app, Conductor, Paradev, Nimbalyst, T3 Code, Orca, cmux and tmux, and Vibe Kanban. "
             f"{when}.")
     ld = [b.crumbs("Compare", "/compare/"),
-          {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Trek compared", "url": b.ORIGIN + "/compare/",
+          {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Trek compared with other apps for coding agents", "url": b.ORIGIN + "/compare/",
            "description": desc, "dateModified": checked, "publisher": {"@id": b.ORG_ID},
            "mainEntity": {"@type": "ItemList", "itemListElement": [
                {"@type": "ListItem", "position": i + 1, "url": b.ORIGIN + path, "name": label} for i, (path, label) in enumerate(comparisons)]}}]
     return b.read(path="/compare/", title="Trek compared with other apps for coding agents", desc=desc, og_desc=desc, ld=ld,
                   og_type="website", h1="Trek compared with other apps for coding agents",
-                  lede="Compare the agents each app runs, where they work and how they handle a thread that needs your attention.",
+                  lede="Trek ADE is a free, open-source desktop app that runs Claude Code, Codex and other coding agents with one inbox. "
+                       "See it beside ten other apps: the agents each one runs, where it works and how it shows a thread that needs you.",
                   after=f'<div class="read-after read-wide">{roundups}{table}</div>{listing}', date=checked,
                   parts=[("#rankings", "Rankings and alternatives"), ("#table", "Feature comparison"), ("#numbers", "Measurements"),
                          ("#details", "Agents, platforms and licences"), ("#each-h", "Individual comparisons")]

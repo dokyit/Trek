@@ -142,7 +142,6 @@ download-lacks = The download has no { $file }
 archive-outside = The archive has a file outside its folder ({ $name }), so it wasn't installed
 archive-other-kind = Trek opens .tar.gz, .tgz, .tar and .zip downloads, and this one is compressed another way
 archive-not-unpacked = Couldn't unpack the download: { $error }
-
 ## Background art
 
 background-classic = Classic
@@ -159,3 +158,76 @@ background-dense = Dense
 background-streaks = Streaks
 background-window = Window
 background-switchbacks = Switchbacks
+
+## The focus timer, a walk round the composer
+
+focus-walk-done = Back at the trailhead: { $minutes ->
+    [one] 1 minute
+   *[other] { $minutes } minutes
+} focused. Take a break?
+focus-break-done = Break's over: ready for the next walk
+focus-minutes = { $minutes ->
+    [one] 1 minute
+   *[other] { $minutes } minutes
+}
+focus-done = Done
+focus-break = Break
+focus-focus = Focus
+focus-change-length = Change the length
+focus-start = Start the walk
+focus-stop = Stop and reset
+focus-resume = Carry on
+focus-take-break = Take a break
+focus-again = Walk again
+## A plugin's page that isn't showing
+
+plugin-page-not-running = This page's plugin isn't running.
+plugin-page-not-loaded = This page's plugin couldn't be loaded: { $why }
+plugin-page-gone = This page's plugin isn't installed any more.
+plugin-page-stopped = { $name } was stopped: { $why }
+plugin-page-waiting = { $name } is waiting for you to allow what it asks for.
+plugin-page-off = { $name } is off.
+plugin-page-no-webview = Pages show in Microsoft Edge WebView2, which couldn't be started on this PC.
+plugin-page-not-shown = This page couldn't be shown.
+plugin-page-open-settings = Open Settings › Plugins
+## Plugins that come, wait or stop
+
+plugin-not-loaded = Plugin { $id } wasn't loaded: { $why }
+plugin-asks = { $name } asks for permissions: allow it in Settings › Plugins
+plugin-added-date = { $day } { $month } { $year }
+plugin-added = Added { $date }
+plugin-added-by = Added by { $agent }
+plugin-added-both = Added { $date } by { $agent }
+plugin-added-thread = Added { $date } by { $agent } (“{ $title }”)
+plugin-new-asks = { $known ->
+    [yes] { $name } was added by { $agent }
+   *[no] { $name } was added
+} and asks for permissions. Allow it in Settings › Plugins.
+plugin-new-on = { $known ->
+    [yes] { $name } was added by { $agent }
+   *[no] { $name } was added
+} and is on. Manage it in Settings › Plugins.
+plugin-new-off = { $known ->
+    [yes] { $name } was added by { $agent };
+   *[no] { $name } was added;
+} it's off. Turn it on in Settings › Plugins.
+plugin-new-several = { $known ->
+    [yes] { $count } plugins were added by { $agent }:
+   *[no] { $count } plugins were added:
+} { $names }. Manage them in Settings › Plugins.
+plugin-too-many-files = { $name } can't be allowed: it has more than { $count } files, or one Trek can't read
+plugin-no-key = { $name } can't be allowed: Trek couldn't read its key in { -credential-store }
+plugin-turn-on-title = Turn on “{ $name }”?
+plugin-stopped = { $name } stopped: { $why }. It's off until you turn it on in Settings › Plugins.
+## A project's year of commits, drawn as a climb
+
+trail-commits = { $count ->
+    [one] { $number } commit
+   *[other] { $number } commits
+}
+trail-own-commits = { $count ->
+    [one] { $number } of your commits
+   *[other] { $number } of your commits
+}
+trail-year = in the last year
+trail-busiest = highest week { $day } · { $count }

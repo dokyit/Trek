@@ -81,7 +81,6 @@ attachment-bytes = { $count } byte
 attachment-folder-not-made = non è stato possibile creare { $folder }
 attachment-not-written = non è stato possibile scrivere { $path }
 attachment-pasted-image = l’immagine incollata
-
 composer-snapshot-impossible = Trek non può catturare screenshot in questa sessione: nessun portale per gli screenshot risponde sul bus di sessione (xdg-desktop-portal, quello di GNOME e KDE) e non c’è un server X di cui leggere lo schermo.
 
 ## Where a new thread runs
@@ -92,3 +91,8 @@ composer-snapshot = Cattura uno screenshot
 composer-mention-file = Menziona un file
 composer-use-skill = Usa una skill
 composer-source-control = Controllo del codice sorgente
+
+composer-ask-again = Chiedi di nuovo
+## Which computer a thread is on
+
+composer-on-this-computer = Su { -this-computer }

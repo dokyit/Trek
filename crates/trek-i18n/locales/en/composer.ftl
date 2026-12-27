@@ -80,7 +80,6 @@ attachment-bytes = { $count } bytes
 attachment-folder-not-made = { $folder } couldn't be created
 attachment-not-written = { $path } couldn't be written
 attachment-pasted-image = the pasted image
-
 composer-snapshot-impossible = Trek can't take a snapshot in this session: no screenshot portal answers on the session bus (xdg-desktop-portal, as GNOME and KDE have), and there is no X server whose screen it could read.
 
 ## Where a new thread runs
@@ -91,3 +90,8 @@ composer-snapshot = Take a snapshot
 composer-mention-file = Mention a file
 composer-use-skill = Use a skill
 composer-source-control = Source control
+
+composer-ask-again = Ask again
+## Which computer a thread is on
+
+composer-on-this-computer = On { -this-computer }

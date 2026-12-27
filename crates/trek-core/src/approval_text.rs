@@ -5,6 +5,15 @@
 //! [`shown`] makes each of those visible: the card shows what runs, never something else. What
 //! runs is the agent's text as it came; only what's drawn changes.
 
+use trek_i18n::Said;
+
+/// `lines` one under the other: a card's detail, as Trek writes it.
+pub fn lines(lines: impl IntoIterator<Item = Said>) -> Said {
+    (lines.into_iter())
+        .reduce(|text, line| text.and("\n", line))
+        .unwrap_or_default()
+}
+
 /// Blank lines in a row the card shows as they are; more are told as one line.
 const BLANK_RUN: usize = 2;
 /// Spaces or tabs in a row inside a line the card shows as they are; more are told.

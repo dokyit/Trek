@@ -110,3 +110,8 @@ platform-computer-use-note = { -os.kind ->
 
 platform-window-shadow-note = Mantieni l’ombra di macOS intorno agli screenshot delle finestre.
 platform-snipping-tool-note = Strumento di cattura decide se lo screenshot riprende una finestra, un’area o lo schermo intero e Trek lo salva come PNG. Windows non chiede permessi per catturare lo schermo.
+
+platform-firewall-note = { -os.kind ->
+    [windows] Alla prima attivazione Windows Firewall chiede se Trek può comunicare sulle reti private. Consentilo, altrimenti l’iPhone non può raggiungere questo PC.
+   *[other] Se su questo computer è attivo un firewall (ufw, firewalld), apri la porta di Trek sulla rete privata, altrimenti l’iPhone non può raggiungere questo computer.
+}

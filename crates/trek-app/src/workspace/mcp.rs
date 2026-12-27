@@ -16,6 +16,7 @@ use trek_core::ground::elsewhere::{self, Look, Now};
 use trek_core::mcp_accounts::{self, Family};
 use trek_core::settings::{McpServerConfig, SignInClient};
 use trek_core::staff;
+use trek_i18n::{Said, said, t};
 
 /// What a check found of a server that signs in but hasn't.
 const NOT_SIGNED_IN: &str = "Not signed in yet.";
@@ -30,7 +31,7 @@ pub enum McpCheck {
     /// It wants a sign-in (or a token) Trek doesn't have: the words say which.
     NeedsSignIn(String),
     /// Why it didn't, in words for Settings.
-    Failed(String),
+    Failed(Said),
 }
 
 /// A server being added or changed, while its tokens go to the Keychain. Nothing else takes its
@@ -80,7 +81,7 @@ pub enum McpSignIn {
     /// A server that runs here gave a code to enter at `url` (opened in the browser).
     Code { id: u64, url: String, code: String },
     /// Why it didn't go through.
-    Failed(String),
+    Failed(Said),
 }
 
 impl McpSignIn {
@@ -113,7 +114,7 @@ enum Step {
     Done(Option<String>),
     /// The server answers without a sign-in.
     Open,
-    Failed(String),
+    Failed(Said),
 }
 
 /// Open a server's sign-in page in the user's browser. A capture run opens nothing on the
@@ -598,7 +599,8 @@ fn ask_server(
                 return fail("The server couldn't be read from Trek's settings.".into());
             };
             let answer = if listing {
-                mcp_remote::tools(&target).await.map(|all| {
+                let listed = mcp_remote::tools(&target).await.map_err(String::from);
+                listed.map(|all| {
                     let offered = |n: &str| {
                         guard.as_deref().is_none_or(|server| {
                             trek_core::staff::classify_of(server, kind, n, &json!({})).offered()
@@ -636,7 +638,9 @@ fn ask_server(
                             return person.clone().finish(Err(words)).await;
                         }
                     },
-                    None => mcp_remote::call(&target, &tool, arguments).await,
+                    None => {
+                        (mcp_remote::call(&target, &tool, arguments).await).map_err(String::from)
+                    }
                 };
                 match guard.filter(|g| staff::others_words(g, kind, &tool)) {
                     Some(g) => match said {
@@ -746,12 +750,16 @@ impl Workspace {
                         this.after_listed_added(entry, entry.id, cx)
                     })),
                     Err(e) => {
-                        let why = format!("{} wasn't added: {e}.", entry.name);
+                        let why = said!(
+                            "settings-mcp-not-added",
+                            name = entry.name,
+                            error = Said::of(&*e)
+                        );
                         cx.emit(super::WorkspaceEvent::Toast {
-                            message: why.clone(),
+                            message: why.shown().into_owned(),
                             undo: None,
                         });
-                        Err(why)
+                        Err(why.into())
                     }
                 };
                 then(this, began, cx)
@@ -807,7 +815,7 @@ impl Workspace {
                 false => stash(),
                 true => trek_core::runtime()
                     .block_on(mcp_oauth::in_turn(&name, stash))
-                    .unwrap_or_else(|| Err(anyhow::anyhow!("its sign-in couldn't be moved"))),
+                    .unwrap_or_else(|| Err(said!("mcp-sign-in-not-moved").into())),
             }
         });
         (id, stashed)
@@ -833,16 +841,14 @@ impl Workspace {
             .iter()
             .any(|s| s.name == *name)
         {
-            return Task::ready(Err(anyhow::anyhow!(
-                "there's already a server named {name}"
-            )));
+            return Task::ready(Err(said!("mcp-name-taken", server = name).into()));
         }
         let (id, stashed) = self.stash_mcp_secrets(server, None, cx);
         cx.spawn(async move |this, cx| {
             let stashed = stashed.await;
             this.update(cx, |this, cx| {
                 let Some(save) = this.mcp_saved(id, cx) else {
-                    anyhow::bail!("it was removed meanwhile");
+                    return Err(said!("mcp-removed-meanwhile").into());
                 };
                 let servers = &mut this.settings.tools.mcp_servers;
                 // An account signed in to meanwhile may have taken the name.
@@ -851,7 +857,7 @@ impl Workspace {
                     Ok(_) if taken => {
                         let name = save.server.name.clone();
                         this.keychain.push(move || save.server.forget_secrets(None));
-                        Err(anyhow::anyhow!("there's already a server named {name}"))
+                        Err(said!("mcp-name-taken", server = name).into())
                     }
                     Ok(server) => {
                         put_in_order(servers, &mut this.mcp_saving, save, server);
@@ -861,10 +867,7 @@ impl Workspace {
                     Err(e) => {
                         // Those that did get there go again.
                         this.keychain.push(move || save.server.forget_secrets(None));
-                        Err(anyhow::anyhow!(
-                            "its tokens couldn't be saved to {} ({e})",
-                            crate::words::words().your_credential_store
-                        ))
+                        Err(said!("mcp-tokens-not-saved", error = Said::of(&*e)).into())
                     }
                 }
             })?
@@ -881,8 +884,8 @@ impl Workspace {
         mut server: McpServerConfig,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<()>> {
-        let gone = format!("{was} was removed meanwhile");
-        let refused = |why: String| Task::ready(Err(anyhow::anyhow!(why)));
+        let gone = said!("mcp-gone-meanwhile", server = was);
+        let refused = |why: Said| Task::ready(Err(why.into()));
         let there = |ws: &Self, name: &str| {
             let servers = &ws.settings.tools.mcp_servers;
             servers.iter().position(|s| s.name == name)
@@ -891,12 +894,12 @@ impl Workspace {
             return refused(gone);
         };
         if self.mcp_server_saving(was) {
-            return refused(format!("{was} is still being saved, so try again"));
+            return refused(said!("mcp-still-saving", server = was));
         }
         let renamed = server.name != was;
         let taken = self.mcp_servers_and_saving();
         if renamed && taken.iter().any(|s| s.name == server.name) {
-            return refused(format!("there's already a server named {}", server.name));
+            return refused(said!("mcp-name-taken", server = &server.name));
         }
         keep_standing(&mut server, &self.settings.tools.mcp_servers[at]);
         let was = was.to_string();
@@ -906,7 +909,7 @@ impl Workspace {
             this.update(cx, |this, cx| {
                 // Removed while this was saved: `remove_mcp_server` has seen to the tokens.
                 let (Some(saving), Some(at)) = (this.mcp_saved(id, cx), there(this, &was)) else {
-                    anyhow::bail!(gone);
+                    return Err(gone.into());
                 };
                 let saved = match stashed {
                     Ok(saved) => saved,
@@ -1058,9 +1061,10 @@ impl Workspace {
                     None => {
                         self.mcp_sign_ins.insert(
                             name.to_string(),
-                            McpSignIn::Failed(format!(
-                                "Add your {} OAuth client first: Connections › Browse › {name}.",
-                                setup.name
+                            McpSignIn::Failed(said!(
+                                "mcp-client-first",
+                                vendor = setup.name,
+                                server = name
                             )),
                         );
                         cx.notify();
@@ -1166,11 +1170,11 @@ impl Workspace {
                             .await;
                             match kept {
                                 Some(Ok(())) => Step::Done(who),
-                                Some(Err(e)) => Step::Failed(format!(
-                                    "Signed in, but it couldn't be kept in {}: {e}.",
-                                    crate::words::words().your_credential_store
+                                Some(Err(e)) => Step::Failed(said!(
+                                    "mcp-sign-in-not-kept-in",
+                                    error = e.to_string()
                                 )),
-                                None => Step::Failed("Signed in, but it couldn't be kept.".into()),
+                                None => Step::Failed(said!("mcp-sign-in-not-kept")),
                             }
                         }
                     }
@@ -1211,7 +1215,7 @@ impl Workspace {
                             if is_for_muse(&name) {
                                 cx.emit(super::WorkspaceEvent::OpenInBrowser(url.clone()));
                                 cx.emit(super::WorkspaceEvent::Toast {
-                                    message: format!("Enter {code} to sign in"),
+                                    message: t!("mcp-enter-code", code = &code),
                                     undo: None,
                                 });
                             } else if !from_phone(&name, None) {
@@ -1474,7 +1478,7 @@ impl Workspace {
             // Google's servers list their tools to anyone and refuse only a call: one that isn't
             // signed in isn't working, whatever a list says. The others say so themselves.
             if matches!(listed, Some(Access::OwnClient { .. })) && config.needs_sign_in() {
-                let _ = tx.send((Err(NOT_SIGNED_IN.to_string()), None)).await;
+                let _ = tx.send((Err(NOT_SIGNED_IN.into()), None)).await;
                 return;
             }
             // The Keychain is read here, off the main thread, quietly: a token an earlier copy of
@@ -1498,21 +1502,17 @@ impl Workspace {
                 false => None,
             };
             let mut who_there: Option<String> = None;
-            let found = match server {
-                Ok((_, locked)) if locked == ["sign-in"] => Err(
-                    "Its sign-in is locked: an earlier copy of Trek saved it. Allow access above, or sign in again."
-                        .to_string(),
-                ),
-                Ok((_, locked)) if !locked.is_empty() => Err(format!(
-                    "Its saved {} is locked: an earlier copy of Trek saved it. Allow access above, or edit the server and paste it again.",
-                    locked.join(", ")
-                )),
+            let found: Result<Vec<String>, Said> = match server {
+                Ok((_, locked)) if locked == ["sign-in"] => Err(said!("mcp-sign-in-locked")),
+                Ok((_, locked)) if !locked.is_empty() => {
+                    Err(said!("mcp-saved-locked", names = locked.join(", ")))
+                }
                 // Signed in from Trek: asked as Trek asks it for an agent, token and all.
                 Ok(_) if signed_in => match target {
                     Some(target) => mcp_remote::tools(&target)
                         .await
                         .map(|all| mcp_remote::names(&all)),
-                    None => Err("It has no address.".to_string()),
+                    None => Err(said!("mcp-no-address")),
                 },
                 // One that keeps its own sign-in is asked whether it has one first: its tools
                 // list without it, but every call would fail.
@@ -1524,7 +1524,7 @@ impl Workspace {
                         McpTransport::Http { .. } => Ok(Some(String::new())),
                     };
                     match signed_in {
-                        Ok(None) => Err(NOT_SIGNED_IN.to_string()),
+                        Ok(None) => Err(NOT_SIGNED_IN.into()),
                         // Signed in, or it couldn't say: the list says how it is. Who it is
                         // names the account in Settings and in bots' access.
                         Ok(Some(who)) => {
@@ -1534,10 +1534,8 @@ impl Workspace {
                         Err(_) => trek_agents::mcp_check::list_tools(&server).await,
                     }
                 }
-                Ok((server, _)) => {
-                    trek_agents::mcp_check::list_tools_within(&server, limit).await
-                }
-                Err(e) => Err(e.to_string()),
+                Ok((server, _)) => trek_agents::mcp_check::list_tools_within(&server, limit).await,
+                Err(e) => Err(e.to_string().into()),
             };
             let _ = tx.send((found, who_there)).await;
         });
@@ -1567,7 +1565,7 @@ impl Workspace {
                         Err(why) if why == NOT_SIGNED_IN => {
                             McpCheck::NeedsSignIn("Not signed in yet.".into())
                         }
-                        Err(why) if why == trek_agents::mcp_check::NEEDS_SIGN_IN => {
+                        Err(why) if why == trek_agents::mcp_check::needs_sign_in() => {
                             McpCheck::NeedsSignIn("Needs a sign-in or a token.".into())
                         }
                         // The sign-in it had is over (its token can't be renewed).

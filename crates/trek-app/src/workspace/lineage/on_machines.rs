@@ -668,6 +668,8 @@ impl Workspace {
             },
             agent: agent_ref,
             model: model.clone(),
+            effort: Some(effort.as_str().to_string()),
+            access: Some(machines::access_of(access)),
             run_state: tr::RunState::Working,
             section: tr::Section::Working,
             updated_at: now_ms(),

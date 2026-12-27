@@ -17,6 +17,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// The name sessions get the server by (`mcp__trek-app-store-connect__…`): one of Trek's own, so
 /// a server of the user's can never take it.
@@ -669,48 +670,49 @@ pub enum Risk {
 
 impl Risk {
     /// The card's title.
-    pub fn title(self) -> &'static str {
-        match self {
-            Risk::SubmitForReview => "Submit to App Review",
-            Risk::Release => "Release on the App Store",
-            Risk::PhasedRelease => "Change the phased release",
-            Risk::Prices => "Change prices or offers",
-            Risk::Availability => "Change where it's on sale",
-            Risk::FamilySharing => "Turn on Family Sharing",
-            Risk::Delete => "Delete in App Store Connect",
-            Risk::ExpireBuild => "Expire a build",
-            Risk::Cancel => "Cancel in App Store Connect",
-            Risk::PublicReply => "Reply publicly to a review",
-            Risk::MailPeople => "Email people from App Store Connect",
-            Risk::TeamAccess => "Change your team's access",
-            Risk::StoreTest => "Change a product page test",
-            Risk::ApplyAssets => "Apply a store asset change",
-            Risk::Distribute => "Give a build to testers",
-            Risk::PublicLink => "Open a public TestFlight link",
-            Risk::Other => "Change App Store Connect",
-        }
+    pub fn title(self) -> Said {
+        let what = match self {
+            Risk::SubmitForReview => said!("asc-submit"),
+            Risk::Release => said!("asc-release"),
+            Risk::PhasedRelease => said!("asc-phased"),
+            Risk::Prices => said!("asc-prices"),
+            Risk::Availability => said!("asc-availability"),
+            Risk::FamilySharing => said!("asc-family"),
+            Risk::Delete => said!("asc-delete"),
+            Risk::ExpireBuild => said!("asc-expire"),
+            Risk::Cancel => said!("asc-cancel"),
+            Risk::PublicReply => said!("asc-reply"),
+            Risk::MailPeople => said!("asc-mail"),
+            Risk::TeamAccess => said!("asc-team"),
+            Risk::StoreTest => said!("asc-test"),
+            Risk::ApplyAssets => said!("asc-assets"),
+            Risk::Distribute => said!("asc-distribute"),
+            Risk::PublicLink => said!("asc-link"),
+            Risk::Other => said!("asc-other"),
+        };
+        said!("asc-card", what = what)
     }
 
     /// Why it's asked, in a line for the card.
-    pub fn why(self) -> &'static str {
+    pub fn why(self) -> Said {
         match self {
-            Risk::SubmitForReview => "Apple reviews it, and once approved it can go live.",
-            Risk::Release => "Customers get this version.",
-            Risk::PhasedRelease => "This changes who gets the update, and when.",
-            Risk::Prices => "Customers pay the new price, or can redeem the offer.",
-            Risk::Availability => "This can take it off sale in some or all countries.",
-            Risk::FamilySharing => "Once on, Apple doesn't let Family Sharing be turned off.",
-            Risk::Delete => "This can't be undone.",
-            Risk::ExpireBuild => "Testers lose the build, and it can't be brought back.",
-            Risk::Cancel => "This withdraws it; it goes back to the end of the queue.",
-            Risk::PublicReply => "Everyone who reads the review sees the reply.",
-            Risk::MailPeople => "Apple emails these people; it can't be unsent.",
-            Risk::TeamAccess => "This changes who can do what in your team's account.",
-            Risk::StoreTest => "Customers can see the product page test.",
-            Risk::ApplyAssets => "This can upload, place, archive or delete store assets.",
-            Risk::Distribute => "Testers get the build, and TestFlight tells them.",
-            Risk::PublicLink => "Anyone with the link can join and install the build.",
-            Risk::Other => "This changes App Store Connect in a way that's hard to undo.",
+            Risk::SubmitForReview => said!("asc-submit-why"),
+            Risk::Release => said!("asc-release-why"),
+            Risk::PhasedRelease => said!("asc-phased-why"),
+            Risk::Prices => said!("asc-prices-why"),
+            Risk::Availability => said!("asc-availability-why"),
+            Risk::FamilySharing => said!("asc-family-why"),
+            Risk::Delete => said!("asc-delete-why"),
+            Risk::ExpireBuild => said!("asc-expire-why"),
+            Risk::Cancel => said!("asc-cancel-why"),
+            Risk::PublicReply => said!("asc-reply-why"),
+            Risk::MailPeople => said!("asc-mail-why"),
+            Risk::TeamAccess => said!("asc-team-why"),
+            Risk::StoreTest => said!("asc-test-why"),
+            Risk::ApplyAssets => said!("asc-assets-why"),
+            Risk::Distribute => said!("asc-distribute-why"),
+            Risk::PublicLink => said!("asc-link-why"),
+            Risk::Other => said!("asc-other-why"),
         }
     }
 }
@@ -876,12 +878,8 @@ fn any_key(v: &Value, f: &dyn Fn(&str, &Value) -> bool) -> bool {
 
 /// The card's detail for a call that asks: why, the tool, and what it was given, each argument on
 /// a line (long values cut).
-pub fn card_detail(tool: &str, args: &Value, risk: Risk) -> String {
-    let mut lines = vec![
-        risk.why().to_string(),
-        String::new(),
-        format!("Tool: {tool}"),
-    ];
+pub fn card_detail(tool: &str, args: &Value, risk: Risk) -> Said {
+    let mut lines = vec![risk.why(), Said::default(), said!("asc-tool", tool = tool)];
     if let Some(map) = args.as_object() {
         for (k, v) in map {
             let shown = match v {
@@ -893,10 +891,10 @@ pub fn card_detail(tool: &str, args: &Value, risk: Risk) -> String {
             } else {
                 shown
             };
-            lines.push(format!("{k}: {shown}"));
+            lines.push(format!("{k}: {shown}").into());
         }
     }
-    lines.join("\n")
+    crate::approval_text::lines(lines)
 }
 
 /// The note a tool that asks carries in its description, for the agent to know a card comes.

@@ -4,6 +4,7 @@ old-copy-not-trek = { $folder } non è più una cartella di Trek, quindi Trek no
 agent-update-lost = Trek ha perso traccia di questo aggiornamento.
 agent-updated = { $agent } aggiornato alla versione { $version }.
 agent-update-failed = Impossibile aggiornare { $agent }: { $why }
+
 ## Trek's own updates: the updater's line and its buttons, in the sidebar and in Settings › Updates
 
 updater-restart-update = Riavvia per aggiornare
@@ -45,6 +46,7 @@ updater-ready-restart = Trek { $version } è pronto. Riavvia ora, oppure si inst
 updater-restarts-when-done = Trek si riavvia con la versione { $version } quando gli agenti finiscono i loro turni. «{ updater-restart-now }» li interrompe.
 updater-check-failed = Impossibile cercare aggiornamenti: { $error }
 updater-update-failed = Impossibile aggiornare a Trek { $version }: { $error }
+
 ## An update that waits for running work. { $work } is one of the updater-work messages; { $many } says whether it's plural
 
 updater-work-threads = { $count ->
@@ -87,6 +89,7 @@ updater-once-typed = Si installa appena smetti di scrivere
 updater-version-once-typed = Trek { $version } si installa appena smetti di scrivere.
 updater-in-a-moment = Si installa tra un attimo
 updater-version-in-a-moment = Trek { $version } si installa tra un attimo.
+
 ## Why this copy of Trek can't update itself, and what to do
 
 blocker-dev = Questa è una build di sviluppo.
@@ -109,6 +112,7 @@ blocker-package-out = È uscito Trek { $version }. Questa copia viene da un .deb
 blocker-tarball = Questa copia di Trek non si aggiorna da sola.
 blocker-tarball-do = Quando esce una nuova versione lo dice qui, e sta a te scaricarla. L’AppImage invece si aggiorna da sola.
 blocker-tarball-out = È uscito Trek { $version }. Questa copia non si aggiorna da sola: scarica la nuova versione, oppure usa l’AppImage, che lo fa.
+
 ## Windows' own folders, as File Explorer names them
 
 folder-documents = Documenti
@@ -117,6 +121,7 @@ folder-pictures = Immagini
 folder-videos = Video
 folder-music = Musica
 folder-favorites = Preferiti
+
 ## Why a check, a download or an install failed: after "Couldn't …:"
 
 update-error-server = il server degli aggiornamenti
@@ -138,6 +143,7 @@ update-failed-last = { $version ->
 update-error-still-running = dopo un minuto Trek era ancora in esecuzione, e non è cambiato nulla
 update-error-guarded = la protezione ransomware di Windows (Accesso alle cartelle controllato) non ha permesso a Trek di mettere l’aggiornamento accanto a { $install }. Sposta la cartella di Trek fuori da { $guarded } e aggiorna di nuovo. Non è cambiato nulla
 update-error-maybe-guarded = non è stato possibile mettere l’aggiornamento accanto a { $place }. Se la protezione ransomware di Windows (Accesso alle cartelle controllato) sorveglia quella cartella, sposta la cartella di Trek in un posto a parte e aggiorna di nuovo. Non è cambiato nulla
+
 ## Trek's move to its own folder: what it says before and after, and why it failed
 
 move-will = Trek si sposterà in { $folder } e si avvierà da lì.
@@ -180,6 +186,7 @@ old-copy-gone = La vecchia copia in { $folder } non c’è già più.
 old-copy-refused = Windows non ha permesso a Trek di rimuoverla. Elimina { $folder } quando ti è comodo.
 old-copy-unknown-here = Trek non sa da quale cartella è in esecuzione, quindi non ha toccato la vecchia copia.
 move-guarded = Trek è in { $guarded }, una cartella che la protezione ransomware di Windows sorveglia, quindi lì non può aggiornarsi. Può spostarsi in { $folder } e avviarsi da lì.
+
 ## Agents and tools Trek installs
 
 install-downloading = Download in corso: { $percent }%
@@ -236,3 +243,94 @@ worktree-merged-settled = { $branch } unito a { $base } e thread segnato come co
 worktree-removed-branch = Worktree e branch { $branch } rimossi
 worktree-removed-only = Worktree rimosso, branch { $branch } mantenuto
 worktree-remove-failed = Impossibile rimuovere il worktree: { $error }
+
+## The card for a change in App Store Connect: what it does, and why it's asked
+
+asc-card = App Store Connect: { $what }
+asc-tool = Tool: { $tool }
+asc-submit = Inviare ad App Review
+asc-submit-why = Apple lo esamina e, una volta approvato, può andare online.
+asc-release = Pubblicare sull’App Store
+asc-release-why = I clienti ricevono questa versione.
+asc-phased = Modificare il rilascio graduale
+asc-phased-why = Cambia chi riceve l’aggiornamento e quando.
+asc-prices = Modificare prezzi o offerte
+asc-prices-why = I clienti pagano il nuovo prezzo o possono usare l’offerta.
+asc-availability = Modificare dove è in vendita
+asc-availability-why = Può essere ritirata dalla vendita in alcuni paesi o in tutti.
+asc-family = Attivare «In famiglia»
+asc-family-why = Una volta attivata, Apple non permette di disattivare «In famiglia».
+asc-delete = Eliminare in App Store Connect
+asc-delete-why = Non si può annullare.
+asc-expire = Far scadere una build
+asc-expire-why = I tester perdono la build, che non si può recuperare.
+asc-cancel = Annullare in App Store Connect
+asc-cancel-why = Viene ritirata e torna in fondo alla coda.
+asc-reply = Rispondere pubblicamente a una recensione
+asc-reply-why = Chiunque legga la recensione vede la risposta.
+asc-mail = Inviare email alle persone da App Store Connect
+asc-mail-why = Apple invia un’email a queste persone e non si può annullare.
+asc-team = Modificare gli accessi del tuo team
+asc-team-why = Cambia chi può fare cosa nell’account del tuo team.
+asc-test = Modificare un test della pagina prodotto
+asc-test-why = I clienti possono vedere il test della pagina prodotto.
+asc-assets = Applicare una modifica agli elementi dello store
+asc-assets-why = Può caricare, posizionare, archiviare o eliminare elementi dello store.
+asc-distribute = Distribuire una build ai tester
+asc-distribute-why = I tester ricevono la build e TestFlight li avvisa.
+asc-link = Aprire un link pubblico di TestFlight
+asc-link-why = Chiunque abbia il link può partecipare e installare la build.
+asc-other = Modificare App Store Connect
+asc-other-why = Modifica App Store Connect in un modo difficile da annullare.
+
+## Connections: adding and changing a server. The ones without a capital end a sentence
+
+mcp-sign-in-not-moved = impossibile spostare il suo accesso
+mcp-name-taken = c’è già un server di nome { $server }
+mcp-removed-meanwhile = nel frattempo è stato rimosso
+mcp-gone-meanwhile = { $server } nel frattempo è stato rimosso
+mcp-still-saving = il salvataggio di { $server } è ancora in corso, quindi riprova
+mcp-tokens-not-saved = impossibile salvare i suoi token { -credential-store(case: "in") } ({ $error })
+
+## Connections: signing in, and what a check found
+
+mcp-client-first = Prima aggiungi il tuo client OAuth di { $vendor }: { settings-page-connections } › Sfoglia › { $server }.
+mcp-account-client-first = Prima aggiungi il tuo client di { $vendor }.
+mcp-enter-code = Inserisci { $code } per accedere
+mcp-sign-in-not-kept = Accesso effettuato, ma impossibile conservarlo.
+mcp-sign-in-not-kept-in = Accesso effettuato, ma impossibile conservarlo { -credential-store(case: "in") }: { $error }.
+mcp-sign-in-locked = Il suo accesso è bloccato: lo ha salvato una copia precedente di Trek. Consenti l’accesso qui sopra o accedi di nuovo.
+mcp-saved-locked = Dati salvati bloccati ({ $names }): li ha salvati una copia precedente di Trek. Consenti l’accesso qui sopra, oppure modifica il server e incollali di nuovo.
+mcp-no-address = Non ha un indirizzo.
+mcp-pick-app = Scegli almeno un’app.
+mcp-asked-no-sign-in = Non ha chiesto di accedere.
+mcp-none-ticked = Non hai selezionato nessuna app nella pagina di { $family }, quindi non c’è nulla da connettere. Riprova e seleziona quelle che vuoi.
+mcp-other-account = Nel browser hai scelto { $picked }, ma questo è { $account }. Riprova e scegli quello, oppure usa { mcp-add-account } per { $picked }.
+mcp-page-closed = La sua pagina è stata chiusa prima che accedessi.
+## Why Trek can't read some of a command line: a secret's card, and Settings › Permissions' tester
+
+shell-unread-bracket = Una parentesi non si chiude.
+shell-unread-quote = Le virgolette aperte non si chiudono.
+shell-unread-backtick = Un backtick non si chiude.
+shell-unread-backslash = Dopo un backslash non c’è nulla.
+shell-unread-heredoc = Un here-document non finisce.
+shell-unread-heredoc-inside = Un here-document in una sostituzione o in un’espressione aritmetica non finisce al suo interno.
+shell-unread-heredoc-past = Il testo di un here-document prosegue oltre le parentesi che lo contengono.
+shell-unread-heredoc-shift = Apre un here-document in un’espressione aritmetica, che bash e zsh possono leggere come uno scorrimento di bit.
+shell-unread-heredocs = Apre troppi here-document insieme perché Trek possa seguirli.
+shell-unread-depth = Annida troppi comandi perché Trek possa seguirli.
+shell-unread-readings = bash e zsh lo leggono in troppi modi diversi perché Trek possa seguirli.
+shell-unread-arithmetic = Contiene più espressioni aritmetiche di quante Trek possa seguirne.
+shell-unread-preprocessors = Indica più preprocessori di quanti Trek ne segua.
+shell-unread-redirect = Un reindirizzamento non ha una destinazione.
+shell-unread-glob = Esegue codice in un qualificatore glob di zsh.
+shell-unread-hash = Ha un `#` in un test, che zsh legge come pattern e bash come commento.
+shell-unread-quote-inside = Contiene virgolette in un `$[…]`, di cui Trek non riesce a trovare la fine.
+shell-unread-brace = bash e zsh farebbero finire uno dei suoi `${ "{" }…{ "}" }` in punti diversi.
+shell-unread-pattern = Può espandere un pattern contenuto in una variabile, e zsh ne esegue il codice.
+shell-unread-value = Valuta un valore che contiene un `$` o un backtick tra virgolette, di cui Trek non può conoscere il codice.
+shell-unread-at-run = Esegue testo che si conosce solo durante l’esecuzione.
+shell-unread-encoded = Il suo comando è codificato.
+shell-unread-source = Legge i comandi da dove Trek non può vedere.
+shell-unread-renamed = Fa sì che un nome esegua un altro programma, e Trek non può seguirlo.
+shell-unread-history = Esegue un comando dalla cronologia della shell, che Trek non può vedere.
