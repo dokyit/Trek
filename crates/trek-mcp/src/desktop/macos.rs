@@ -16,8 +16,7 @@ use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::{CGPoint, CGRect};
 use core_graphics::window::{
     copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
-    kCGWindowListOptionIncludingWindow, kCGWindowListOptionOnScreenAboveWindow,
-    kCGWindowListOptionOnScreenOnly,
+    kCGWindowListOptionIncludingWindow, kCGWindowListOptionOnScreenOnly,
 };
 
 use super::{
@@ -403,11 +402,10 @@ impl Desktop for Mac {
         Ok(super::spaces::off_screen(w))
     }
 
-    /// The window server's own copy of the window (`spaces::picture`): what covers it doesn't
-    /// show, and it's there on another Space too. Where that can't be had, or a window of its
-    /// own app lies over it, `screencapture -l`: it draws the window with the sheet that's open on
-    /// it, which is a window of its own, but has nothing to give off screen. A zoom is cut from
-    /// the full-resolution capture.
+    /// `screencapture -l`, which draws the window from its own buffer: what covers it doesn't
+    /// show, and a sheet open on it does. Off screen (on another Space) it has nothing to give, so
+    /// the window server's own copy of the window is asked first (`spaces::capture`). A zoom is cut
+    /// from the full-resolution capture, and either is scaled here, not by a program of its own.
     fn capture_window(
         &self,
         w: &WindowInfo,
@@ -415,93 +413,58 @@ impl Desktop for Mac {
         max_side: u32,
     ) -> Result<Capture, String> {
         let on_screen = self.window(w.id).ok().flatten().is_some();
-        // Without the permission the picture could be had with its contents left out.
-        if !(on_screen && under_its_own(w))
-            && unsafe { CGPreflightScreenCaptureAccess() }
-            && let Ok((png, width, height)) = super::spaces::picture(w, region, max_side)
-        {
-            return Ok(Capture {
-                png_base64: util::base64(&png),
-                width,
-                height,
-                note: "",
-            });
-        }
-        let tmp = TempFile::new("png");
-        let out = util::run(
-            "/usr/sbin/screencapture",
-            &[
-                "-x",
-                "-o",
-                "-t",
-                "png",
-                &format!("-l{}", w.id),
-                tmp.path_str(),
-            ],
-            None,
-            Duration::from_secs(20),
-        )?;
-        let size = std::fs::metadata(&tmp.0).map(|m| m.len()).unwrap_or(0);
-        if !out.success() || size == 0 {
-            if !unsafe { CGPreflightScreenCaptureAccess() } {
-                return Err(format!(
-                    "{SCREEN_RECORDING_ERROR}{}",
-                    self.permissions_note()
-                ));
+        let drawn = (!on_screen)
+            .then(|| super::spaces::capture(w.id).ok())
+            .flatten();
+        let image = match drawn {
+            Some(image) => image,
+            None => {
+                let tmp = TempFile::new("png");
+                let out = util::run(
+                    "/usr/sbin/screencapture",
+                    &[
+                        "-x",
+                        "-o",
+                        "-t",
+                        "png",
+                        &format!("-l{}", w.id),
+                        tmp.path_str(),
+                    ],
+                    None,
+                    Duration::from_secs(20),
+                )?;
+                let size = std::fs::metadata(&tmp.0).map(|m| m.len()).unwrap_or(0);
+                if !out.success() || size == 0 {
+                    if !unsafe { CGPreflightScreenCaptureAccess() } {
+                        return Err(format!(
+                            "{SCREEN_RECORDING_ERROR}{}",
+                            self.permissions_note()
+                        ));
+                    }
+                    let detail = if out.success() {
+                        "empty capture".to_string()
+                    } else {
+                        out.reason()
+                    };
+                    return Err(format!(
+                        "Couldn't capture {}'s window ({detail}). It may have closed or been minimised: list_windows shows what's open.",
+                        w.owner
+                    ));
+                }
+                let image = super::spaces::read(tmp.path_str())
+                    .ok_or("Couldn't read the window's picture.")?;
+                // Off screen, `screencapture` can hand back a picture with nothing in it.
+                if !on_screen && !super::spaces::visible(&image) {
+                    return Err(
+                        "the system has no picture of the window while it isn't showing".into(),
+                    );
+                }
+                image
             }
-            let detail = if out.success() {
-                "empty capture".to_string()
-            } else {
-                out.reason()
-            };
-            return Err(format!(
-                "Couldn't capture {}'s window ({detail}). It may have closed or been minimised: list_windows shows what's open.",
-                w.owner
-            ));
-        }
-        // Off screen, `screencapture` can hand back a picture with nothing in it.
-        if !on_screen && !super::spaces::has_content(tmp.path_str()) {
-            return Err("the system has no picture of the window while it isn't showing".into());
-        }
-        let (_, w0, h0) = util::load_png(&tmp.0)?;
-        if let Some((x, y, rw, rh)) = region {
-            // Pixels per point in this capture (2 on a Retina display).
-            let scale = w0 as f64 / w.w.max(1.0);
-            // At least a pixel in: sips takes an offset of 0 as none, and cuts from the centre.
-            let (cx, cy) = ((x * scale).round().max(1.0), (y * scale).round().max(1.0));
-            let cw = (rw * scale).round().clamp(1.0, w0 as f64 - cx);
-            let ch = (rh * scale).round().clamp(1.0, h0 as f64 - cy);
-            let (cw, ch, cx, cy) = (
-                cw.to_string(),
-                ch.to_string(),
-                cx.to_string(),
-                cy.to_string(),
-            );
-            util::run_ok(
-                "/usr/bin/sips",
-                &[
-                    "-c",
-                    &ch,
-                    &cw,
-                    "--cropOffset",
-                    &cy,
-                    &cx,
-                    tmp.path_str(),
-                    "--out",
-                    tmp.path_str(),
-                ],
-                None,
-                Duration::from_secs(30),
-            )
-            .map_err(|e| format!("sips failed to cut the zoom out: {e}"))?;
-        }
-        let (_, w1, h1) = util::load_png(&tmp.0)?;
-        if w1.max(h1) > max_side {
-            util::sips_fit(tmp.path_str(), max_side)?;
-        }
-        let (png_base64, width, height) = util::load_png(&tmp.0)?;
+        };
+        let (png, width, height) = super::spaces::fitted(image, w, region, max_side)?;
         Ok(Capture {
-            png_base64,
+            png_base64: util::base64(&png),
             width,
             height,
             note: "",
@@ -955,25 +918,6 @@ fn on_screen_windows() -> Result<Vec<WindowInfo>, String> {
         .collect())
 }
 
-/// Whether another window of `w`'s own app, at any layer, lies over part of it: a sheet or a
-/// popover that's open on it, perhaps, which its own picture doesn't have.
-fn under_its_own(w: &WindowInfo) -> bool {
-    let Some(above) = u32::try_from(w.id)
-        .ok()
-        .and_then(|id| copy_window_info(kCGWindowListOptionOnScreenAboveWindow, id))
-    else {
-        return true;
-    };
-    above
-        .iter()
-        .filter_map(|item| any_window(*item as CFDictionaryRef, false))
-        .any(|(_, o)| o.pid == w.pid && o.id != w.id && overlap(&o, w))
-}
-
-fn overlap(a: &WindowInfo, b: &WindowInfo) -> bool {
-    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
-}
-
 /// Whether a window of a screen saver is on screen, at any layer.
 fn screen_saver_on() -> bool {
     let Some(arr) = copy_window_info(kCGWindowListOptionOnScreenOnly, kCGNullWindowID) else {
@@ -996,13 +940,6 @@ fn is_screen_saver(owner: &str) -> bool {
 /// An app's window (layer 0, at least 2x2) from its window-list entry. `on_screen`: only one
 /// that's on screen now (not minimised, not on another Space).
 fn window_info(item: CFDictionaryRef, on_screen: bool) -> Option<WindowInfo> {
-    any_window(item, on_screen)
-        .filter(|(layer, _)| *layer == 0)
-        .map(|(_, w)| w)
-}
-
-/// `window_info` of a window at any layer, with its layer.
-fn any_window(item: CFDictionaryRef, on_screen: bool) -> Option<(i64, WindowInfo)> {
     let key = CFString::from_static_string;
     let dict: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(item) };
     let get_str = |k: &'static str| {
@@ -1017,6 +954,9 @@ fn any_window(item: CFDictionaryRef, on_screen: bool) -> Option<(i64, WindowInfo
             .and_then(|n| n.to_i64())
             .unwrap_or(-1)
     };
+    if get_num("kCGWindowLayer") != 0 {
+        return None;
+    }
     if on_screen
         && !dict
             .find(key("kCGWindowIsOnscreen"))
@@ -1032,7 +972,7 @@ fn any_window(item: CFDictionaryRef, on_screen: bool) -> Option<(i64, WindowInfo
     if bounds.size.width < 2.0 || bounds.size.height < 2.0 {
         return None;
     }
-    let w = WindowInfo {
+    Some(WindowInfo {
         owner: get_str("kCGWindowOwnerName"),
         title: get_str("kCGWindowName"),
         pid: get_num("kCGWindowOwnerPID"),
@@ -1041,31 +981,12 @@ fn any_window(item: CFDictionaryRef, on_screen: bool) -> Option<(i64, WindowInfo
         y: bounds.origin.y,
         w: bounds.size.width,
         h: bounds.size.height,
-    };
-    Some((get_num("kCGWindowLayer"), w))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_window_beside_another_doesnt_lie_over_it() {
-        let at = |x: f64, y: f64, w: f64, h: f64| WindowInfo {
-            owner: "Notes".into(),
-            title: String::new(),
-            pid: 1,
-            id: 1,
-            x,
-            y,
-            w,
-            h,
-        };
-        let window = at(200.0, 575.0, 420.0, 332.0);
-        assert!(overlap(&at(205.0, 618.0, 410.0, 246.0), &window), "a sheet");
-        assert!(!overlap(&at(620.0, 575.0, 300.0, 332.0), &window));
-        assert!(!overlap(&at(200.0, 100.0, 420.0, 475.0), &window));
-    }
 
     #[test]
     fn the_running_apps_are_read_from_lsappinfo() {
