@@ -155,6 +155,7 @@ unclaimed = [
 "crates/trek-app/tests/interactions.rs" = 2
 "crates/trek-app/tests/iphone.rs" = 1
 "crates/trek-app/tests/link_payments.rs" = 1
+"crates/trek-app/tests/live_pixels.rs" = 1
 "crates/trek-app/tests/muse_control/hostile.rs" = 1
 "crates/trek-app/tests/notes.rs" = 5
 "crates/trek-app/tests/password_managers.rs" = 13

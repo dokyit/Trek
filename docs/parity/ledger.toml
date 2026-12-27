@@ -468,6 +468,18 @@ macos = "Only the Windows window keeps its input callback in InputCallbackSlot: 
 linux = "Only the Windows window keeps its input callback in InputCallbackSlot: WebKitGTK is created without a nested event loop, so no input reaches a Linux window while its input callback runs"
 
 [[feature]]
+id = "moving-parts-drawn-alone"
+area = "App"
+what = "While an agent works, the spinner, the shimmer and the hiker move without the rest of the window being laid out again"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live_skip = "A cost, not something on screen: `./bin/agent-cli perf working` measures it (processor and graphics chip), docs/PERFORMANCE.md, \"The graphics chip\"."
+how = { macos = "The graphics chip draws only the pieces that moved, over a kept picture of the window, and draws the whole window when the pieces are too big or too many.", windows = "The graphics chip draws the whole window again for each step of the motion. It looks the same and costs the chip more.", linux = "As on Windows." }
+code = ["vendor/gpui-pre/src/window/live.rs", "vendor/gpui-pre/src/scene/patches.rs", "vendor/gpui-pre-apple/src/kept.rs", "vendor/gpui-pre-apple/src/metal_renderer.rs"]
+tests = ["crates/trek-app/tests/live_paint.rs", "crates/trek-app/tests/live_pixels.rs"]
+
+[[feature]]
 id = "custom-shortcuts"
 area = "App"
 what = "Every keyboard shortcut can be changed or taken away in Settings › Keyboard Shortcuts (searchable), with conflicts shown and keys the system or text fields need refused; the menus, tooltips, the palette and plugins' commands show the user's keys, and only changes are saved"

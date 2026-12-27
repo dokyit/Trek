@@ -535,6 +535,40 @@ impl PlatformWindow for TestWindow {
         }
     }
 
+    fn draws_patches(&self) -> bool {
+        let state = self.0.lock();
+        state.renderer.as_ref().is_some_and(|r| r.draws_patches())
+    }
+
+    fn draw_patched(&self, still: &Scene, id: u64, patches: &crate::ScenePatches) {
+        let scale_factor = self.scale_factor();
+        let mut state = self.0.lock();
+        state.frame_callback_pending = true;
+        state.frame_scheduled = true;
+        let size = state.bounds.size.to_device_pixels(scale_factor);
+        if let Some(renderer) = &mut state.renderer {
+            renderer
+                .render_patched_scene(still, id, patches, size)
+                .warn_on_err();
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn render_patched_to_image(
+        &self,
+        still: &Scene,
+        id: u64,
+        patches: &crate::ScenePatches,
+    ) -> anyhow::Result<RgbaImage> {
+        let scale_factor = self.scale_factor();
+        let mut state = self.0.lock();
+        let size = state.bounds.size.to_device_pixels(scale_factor);
+        let Some(renderer) = &mut state.renderer else {
+            anyhow::bail!("no HeadlessRenderer configured")
+        };
+        renderer.render_patched_to_image(still, id, patches, size)
+    }
+
     fn sprite_atlas(&self) -> sync::Arc<dyn crate::PlatformAtlas> {
         self.0.lock().sprite_atlas.clone()
     }

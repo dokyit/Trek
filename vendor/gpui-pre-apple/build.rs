@@ -60,6 +60,8 @@ mod macos_build {
             "MonochromeSprite".into(),
             "PolychromeSprite".into(),
             "PathSprite".into(),
+            "PieceSprite".into(),
+            "PieceInputIndex".into(),
             "SurfaceInputIndex".into(),
             "SurfaceBounds".into(),
             "TransformationMatrix".into(),

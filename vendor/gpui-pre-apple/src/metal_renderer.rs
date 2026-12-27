@@ -1,4 +1,5 @@
 use crate::drawables::{Drawables, IdleCheck, schedule_idle_check};
+use crate::kept::{self, Kept, Pieces, new_target, room_after, texture_size};
 use crate::metal_atlas::MetalAtlas;
 use anyhow::{Context as _, Result};
 use block2::RcBlock;
@@ -9,7 +10,7 @@ use cocoa::{
 };
 use gpui::{
     AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, PaintSurface, Path, Point,
-    PrimitiveBatch, ScaledPixels, Scene, Size, point, size,
+    PrimitiveBatch, ScaledPixels, Scene, ScenePatches, Size, point, size,
 };
 #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
 use image::RgbaImage;
@@ -139,6 +140,8 @@ pub struct MetalRenderer {
     monochrome_sprites_pipeline_state: metal::RenderPipelineState,
     polychrome_sprites_pipeline_state: metal::RenderPipelineState,
     surfaces_pipeline_state: metal::RenderPipelineState,
+    /// Trek: copies a kept picture and its pieces (`draw_patched`).
+    pieces_pipeline_state: metal::RenderPipelineState,
     unit_vertices: metal::Buffer,
     #[allow(clippy::arc_with_non_send_sync)]
     instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
@@ -337,6 +340,9 @@ impl MetalRenderer {
             MTLPixelFormat::BGRA8Unorm,
         );
 
+        let pieces_pipeline_state =
+            build_copy_pipeline_state(&device, &library, MTLPixelFormat::BGRA8Unorm);
+
         let command_queue = device.new_command_queue();
         let sprite_atlas = Arc::new(MetalAtlas::new(device.clone(), is_apple_gpu));
         let core_video_texture_cache =
@@ -363,6 +369,7 @@ impl MetalRenderer {
             monochrome_sprites_pipeline_state,
             polychrome_sprites_pipeline_state,
             surfaces_pipeline_state,
+            pieces_pipeline_state,
             unit_vertices,
             instance_buffer_pool,
             sprite_atlas,
@@ -410,6 +417,8 @@ impl MetalRenderer {
                 ];
             }
         }
+        // Trek: the window's picture at its old size.
+        self.drawables.kept.borrow_mut().take();
         self.update_path_intermediate_textures(size);
     }
 
@@ -422,7 +431,16 @@ impl MetalRenderer {
             self.path_intermediate_msaa_texture = None;
             return;
         }
+        let (texture, msaa_texture) = self.new_path_textures(size);
+        self.path_intermediate_texture = Some(texture);
+        self.path_intermediate_msaa_texture = msaa_texture;
+    }
 
+    /// Trek: what paths are drawn through on their way to a target of `size`.
+    fn new_path_textures(
+        &self,
+        size: Size<DevicePixels>,
+    ) -> (metal::Texture, Option<metal::Texture>) {
         let texture_descriptor = metal::TextureDescriptor::new();
         texture_descriptor.set_width(size.width.0 as u64);
         texture_descriptor.set_height(size.height.0 as u64);
@@ -430,7 +448,7 @@ impl MetalRenderer {
         texture_descriptor.set_storage_mode(metal::MTLStorageMode::Private);
         texture_descriptor
             .set_usage(metal::MTLTextureUsage::RenderTarget | metal::MTLTextureUsage::ShaderRead);
-        self.path_intermediate_texture = Some(self.device.new_texture(&texture_descriptor));
+        let texture = self.device.new_texture(&texture_descriptor);
 
         if self.path_sample_count > 1 {
             // https://developer.apple.com/documentation/metal/choosing-a-resource-storage-mode-for-apple-gpus
@@ -445,9 +463,9 @@ impl MetalRenderer {
             msaa_descriptor.set_texture_type(metal::MTLTextureType::D2Multisample);
             msaa_descriptor.set_storage_mode(storage_mode);
             msaa_descriptor.set_sample_count(self.path_sample_count as _);
-            self.path_intermediate_msaa_texture = Some(self.device.new_texture(&msaa_descriptor));
+            (texture, Some(self.device.new_texture(&msaa_descriptor)))
         } else {
-            self.path_intermediate_msaa_texture = None;
+            (texture, None)
         }
     }
 
@@ -463,13 +481,163 @@ impl MetalRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
+        // Trek: this frame isn't drawn from the picture kept, and soon none will be.
+        {
+            let mut kept = self.drawables.kept.borrow_mut();
+            if kept
+                .as_ref()
+                .is_some_and(|kept| kept.used.elapsed() > kept::UNUSED)
+            {
+                *kept = None;
+            }
+        }
+        let Some((drawable, viewport_size)) = self.next_drawable(false) else {
+            return;
+        };
+        let command_buffer = match self.render_frame(scene, drawable.texture(), viewport_size) {
+            Ok(command_buffer) => command_buffer,
+            Err(error) => {
+                log::error!("failed to render: {error:#}");
+                return;
+            }
+        };
+        self.present(&command_buffer, &drawable);
+    }
+
+    /// Trek: show `still`, a whole window's picture, with `patches` over it. `still` is drawn only
+    /// when it's another picture than last time (`id`): a frame that only moves a spinner costs
+    /// the pixels around the spinner and a copy of the rest.
+    pub fn draw_patched(&mut self, still: &Scene, id: u64, patches: &ScenePatches) {
+        let Some((drawable, viewport_size)) = self.next_drawable(true) else {
+            return;
+        };
+        match self.render_patched(still, id, patches, drawable.texture(), viewport_size) {
+            Ok(command_buffer) => self.present(&command_buffer, &drawable),
+            Err(error) => log::error!("failed to render: {error:#}"),
+        }
+    }
+
+    fn render_patched(
+        &mut self,
+        still: &Scene,
+        id: u64,
+        patches: &ScenePatches,
+        target: &metal::TextureRef,
+        viewport_size: Size<DevicePixels>,
+    ) -> Result<metal::CommandBuffer> {
+        let kept = self.drawables.kept.borrow_mut().take();
+        let mut kept = kept
+            .filter(|kept| texture_size(&kept.picture) == viewport_size)
+            .unwrap_or_else(|| Kept {
+                picture: new_target(&self.device, viewport_size),
+                id: None,
+                opaque: self.opaque,
+                pieces: None,
+                used: std::time::Instant::now(),
+            });
+        kept.used = std::time::Instant::now();
+        if kept.id != Some(id) || kept.opaque != self.opaque {
+            self.render_frame(still, &kept.picture, viewport_size)?
+                .commit();
+            kept.id = Some(id);
+            kept.opaque = self.opaque;
+        }
+
+        let command_buffer = if patches.places.is_empty() {
+            self.command_queue.new_command_buffer().to_owned()
+        } else {
+            if !kept
+                .pieces
+                .as_mut()
+                .is_some_and(|pieces| pieces.suits(patches.size))
+            {
+                let room = room_after(kept.pieces.as_ref(), patches.size);
+                let (paths, paths_msaa) = self.new_path_textures(room);
+                kept.pieces = Some(Pieces {
+                    texture: new_target(&self.device, room),
+                    paths: Some(paths),
+                    paths_msaa,
+                    filled: std::time::Instant::now(),
+                });
+            }
+            let pieces = kept.pieces.as_mut().context("just made")?;
+            let texture = pieces.texture.clone();
+            // Paths go through textures of the target's size: the pieces' own, not the window's.
+            mem::swap(&mut self.path_intermediate_texture, &mut pieces.paths);
+            mem::swap(
+                &mut self.path_intermediate_msaa_texture,
+                &mut pieces.paths_msaa,
+            );
+            let rendered = self.render_frame(&patches.scene, &texture, texture_size(&texture));
+            mem::swap(&mut self.path_intermediate_texture, &mut pieces.paths);
+            mem::swap(
+                &mut self.path_intermediate_msaa_texture,
+                &mut pieces.paths_msaa,
+            );
+            rendered?
+        };
+
+        let scaled = |p: DevicePixels| ScaledPixels(p.0 as f32);
+        let whole = [PieceSprite {
+            bounds: Bounds::new(Point::default(), viewport_size.map(scaled)),
+            from: Point::default(),
+        }];
+        let places: Vec<PieceSprite> = patches
+            .places
+            .iter()
+            .map(|place| PieceSprite {
+                bounds: place.to.map(scaled),
+                from: place.from.map(scaled),
+            })
+            .collect();
+        let encoder = new_copy_encoder(&command_buffer, target);
+        encoder.set_render_pipeline_state(&self.pieces_pipeline_state);
+        encoder.set_vertex_buffer(
+            PieceInputIndex::Vertices as u64,
+            Some(&self.unit_vertices),
+            0,
+        );
+        encoder.set_vertex_bytes(
+            PieceInputIndex::ViewportSize as u64,
+            mem::size_of_val(&viewport_size) as u64,
+            &viewport_size as *const Size<DevicePixels> as *const _,
+        );
+        let mut copy = |from: &metal::TextureRef, pieces: &[PieceSprite]| {
+            encoder.set_vertex_bytes(
+                PieceInputIndex::Pieces as u64,
+                mem::size_of_val(pieces) as u64,
+                pieces.as_ptr() as *const _,
+            );
+            encoder.set_fragment_texture(PieceInputIndex::Picture as u64, Some(from));
+            encoder.draw_primitives_instanced(
+                metal::MTLPrimitiveType::Triangle,
+                0,
+                6,
+                pieces.len() as u64,
+            );
+        };
+        copy(&kept.picture, &whole);
+        if let Some(pieces) = &kept.pieces {
+            // Bytes set in place are 4 KB at most.
+            for places in places.chunks(4096 / mem::size_of::<PieceSprite>()) {
+                copy(&pieces.texture, places);
+            }
+        }
+        encoder.end_encoding();
+        *self.drawables.kept.borrow_mut() = Some(kept);
+        Ok(command_buffer)
+    }
+
+    /// Trek: the texture the next frame goes in, and its size. `keeps`: it's drawn from a picture
+    /// kept.
+    fn next_drawable(&mut self, keeps: bool) -> Option<(metal::MetalDrawable, Size<DevicePixels>)> {
         let layer = match &self.layer {
             Some(l) => l.clone(),
             None => {
                 log::error!(
                     "draw() called on headless renderer - use render_scene_to_image() instead"
                 );
-                return;
+                return None;
             }
         };
         let viewport_size = layer.drawable_size();
@@ -491,8 +659,10 @@ impl MetalRenderer {
             layer.set_maximum_drawable_count(drawables);
             shared.count.set(drawables);
         }
-        // Drawing with three: when the frames stop, go back to two.
-        if drawables == 3 && !shared.pending.get() {
+        // Drawing with three, or from a picture kept: when the frames stop, go back to two, and
+        // to none.
+        let trims = drawables == 3 || keeps || shared.kept.borrow().is_some();
+        if trims && !shared.pending.get() {
             shared.pending.set(true);
             let layer_ptr = layer.as_ptr() as *mut objc::runtime::Object;
             unsafe {
@@ -504,24 +674,21 @@ impl MetalRenderer {
                 frame: shared.frames.get(),
             });
         }
-        let drawable = if let Some(drawable) = layer.next_drawable() {
-            drawable
-        } else {
+        let Some(drawable) = layer.next_drawable() else {
             log::error!(
                 "failed to retrieve next drawable, drawable size: {:?}",
                 viewport_size
             );
-            return;
+            return None;
         };
+        Some((drawable.to_owned(), viewport_size))
+    }
 
-        let command_buffer = match self.render_frame(scene, drawable.texture(), viewport_size) {
-            Ok(command_buffer) => command_buffer,
-            Err(error) => {
-                log::error!("failed to render: {error:#}");
-                return;
-            }
-        };
-
+    fn present(
+        &self,
+        command_buffer: &metal::CommandBufferRef,
+        drawable: &metal::MetalDrawableRef,
+    ) {
         if self.presents_with_transaction {
             command_buffer.commit();
             command_buffer.wait_until_scheduled();
@@ -658,6 +825,38 @@ impl MetalRenderer {
         })
     }
 
+    /// Trek: what `draw_patched` shows, as an image of `size`. The picture it draws from is kept
+    /// from call to call, as a window's is.
+    #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
+    pub fn render_patched_to_image(
+        &mut self,
+        still: &Scene,
+        id: u64,
+        patches: &ScenePatches,
+        size: Size<DevicePixels>,
+    ) -> Result<RgbaImage> {
+        anyhow::ensure!(size.width.0 > 0 && size.height.0 > 0, "no size: {size:?}");
+        objc2::rc::autoreleasepool(|_| {
+            self.update_path_intermediate_textures(size);
+            let descriptor = metal::TextureDescriptor::new();
+            descriptor.set_width(size.width.0 as u64);
+            descriptor.set_height(size.height.0 as u64);
+            descriptor.set_pixel_format(MTLPixelFormat::BGRA8Unorm);
+            descriptor.set_usage(metal::MTLTextureUsage::RenderTarget);
+            descriptor.set_storage_mode(metal::MTLStorageMode::Managed);
+            let target = self.device.new_texture(&descriptor);
+            let command_buffer = self.render_patched(still, id, patches, &target, size)?;
+            if !self.is_unified_memory {
+                let blit = command_buffer.new_blit_command_encoder();
+                blit.synchronize_resource(&target);
+                blit.end_encoding();
+            }
+            command_buffer.commit();
+            command_buffer.wait_until_completed();
+            read_texture_to_image(&target)
+        })
+    }
+
     /// Renders a scene to a reused offscreen texture without reading pixels
     /// back or blocking on GPU completion.
     ///
@@ -672,27 +871,7 @@ impl MetalRenderer {
         }
 
         objc2::rc::autoreleasepool(|_| {
-            self.update_path_intermediate_textures(size);
-
-            let needs_new_target = self.headless_render_target.as_ref().is_none_or(|texture| {
-                texture.width() != size.width.0 as u64 || texture.height() != size.height.0 as u64
-            });
-            if needs_new_target {
-                let texture_descriptor = metal::TextureDescriptor::new();
-                texture_descriptor.set_width(size.width.0 as u64);
-                texture_descriptor.set_height(size.height.0 as u64);
-                texture_descriptor.set_pixel_format(MTLPixelFormat::BGRA8Unorm);
-                texture_descriptor.set_usage(
-                    metal::MTLTextureUsage::RenderTarget | metal::MTLTextureUsage::ShaderRead,
-                );
-                texture_descriptor.set_storage_mode(metal::MTLStorageMode::Private);
-                self.headless_render_target = Some(self.device.new_texture(&texture_descriptor));
-            }
-            let target_texture = self
-                .headless_render_target
-                .clone()
-                .expect("just ensured the render target exists");
-
+            let target_texture = self.headless_target(size);
             let command_buffer = self.render_frame(scene, &target_texture, size)?;
 
             // Commit without waiting, mirroring presentation to a real window where
@@ -700,6 +879,47 @@ impl MetalRenderer {
             command_buffer.commit();
             Ok(())
         })
+    }
+
+    /// Trek: `render_scene`, of a window drawn from its picture and the pieces that moved.
+    #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
+    pub fn render_patched_scene(
+        &mut self,
+        still: &Scene,
+        id: u64,
+        patches: &ScenePatches,
+        size: Size<DevicePixels>,
+    ) -> Result<()> {
+        anyhow::ensure!(size.width.0 > 0 && size.height.0 > 0, "no size: {size:?}");
+        objc2::rc::autoreleasepool(|_| {
+            let target = self.headless_target(size);
+            self.render_patched(still, id, patches, &target, size)?
+                .commit();
+            Ok(())
+        })
+    }
+
+    #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
+    fn headless_target(&mut self, size: Size<DevicePixels>) -> metal::Texture {
+        self.update_path_intermediate_textures(size);
+
+        let needs_new_target = self.headless_render_target.as_ref().is_none_or(|texture| {
+            texture.width() != size.width.0 as u64 || texture.height() != size.height.0 as u64
+        });
+        if needs_new_target {
+            let texture_descriptor = metal::TextureDescriptor::new();
+            texture_descriptor.set_width(size.width.0 as u64);
+            texture_descriptor.set_height(size.height.0 as u64);
+            texture_descriptor.set_pixel_format(MTLPixelFormat::BGRA8Unorm);
+            texture_descriptor.set_usage(
+                metal::MTLTextureUsage::RenderTarget | metal::MTLTextureUsage::ShaderRead,
+            );
+            texture_descriptor.set_storage_mode(metal::MTLStorageMode::Private);
+            self.headless_render_target = Some(self.device.new_texture(&texture_descriptor));
+        }
+        self.headless_render_target
+            .clone()
+            .expect("just ensured the render target exists")
     }
 
     fn draw_primitives_to_texture(
@@ -1294,6 +1514,19 @@ fn new_command_encoder_for_texture<'a>(
     command_encoder
 }
 
+/// Trek: draws all over `target`, whatever it held.
+fn new_copy_encoder<'a>(
+    command_buffer: &'a metal::CommandBufferRef,
+    target: &'a metal::TextureRef,
+) -> &'a metal::RenderCommandEncoderRef {
+    let descriptor = metal::RenderPassDescriptor::new();
+    let color_attachment = descriptor.color_attachments().object_at(0).unwrap();
+    color_attachment.set_texture(Some(target));
+    color_attachment.set_load_action(metal::MTLLoadAction::DontCare);
+    color_attachment.set_store_action(metal::MTLStoreAction::Store);
+    command_buffer.new_render_command_encoder(descriptor)
+}
+
 #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
 fn read_texture_to_image(texture: &metal::TextureRef) -> Result<RgbaImage> {
     let width = texture.width() as u32;
@@ -1353,6 +1586,29 @@ fn build_pipeline_state(
     color_attachment.set_destination_rgb_blend_factor(metal::MTLBlendFactor::OneMinusSourceAlpha);
     color_attachment.set_destination_alpha_blend_factor(metal::MTLBlendFactor::One);
 
+    device
+        .new_render_pipeline_state(&descriptor)
+        .expect("could not create render pipeline state")
+}
+
+/// Trek: what it draws takes the place of what's there, its alpha too.
+fn build_copy_pipeline_state(
+    device: &metal::DeviceRef,
+    library: &metal::LibraryRef,
+    pixel_format: metal::MTLPixelFormat,
+) -> metal::RenderPipelineState {
+    let function = |name| {
+        library
+            .get_function(name, None)
+            .expect("error locating a piece's function")
+    };
+    let descriptor = metal::RenderPipelineDescriptor::new();
+    descriptor.set_label("pieces");
+    descriptor.set_vertex_function(Some(function("piece_vertex").as_ref()));
+    descriptor.set_fragment_function(Some(function("piece_fragment").as_ref()));
+    let color_attachment = descriptor.color_attachments().object_at(0).unwrap();
+    color_attachment.set_pixel_format(pixel_format);
+    color_attachment.set_blending_enabled(false);
     device
         .new_render_pipeline_state(&descriptor)
         .expect("could not create render pipeline state")
@@ -1643,6 +1899,22 @@ pub struct PathSprite {
     pub bounds: Bounds<ScaledPixels>,
 }
 
+/// Trek: where a piece of a picture goes, and where it is in the picture (`draw_patched`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[repr(C)]
+pub struct PieceSprite {
+    pub bounds: Bounds<ScaledPixels>,
+    pub from: Point<ScaledPixels>,
+}
+
+#[repr(C)]
+enum PieceInputIndex {
+    Vertices = 0,
+    Pieces = 1,
+    ViewportSize = 2,
+    Picture = 3,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[repr(C)]
 pub struct SurfaceBounds {
@@ -1676,6 +1948,31 @@ impl gpui::PlatformHeadlessRenderer for MetalHeadlessRenderer {
 
     fn render_scene(&mut self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<()> {
         self.renderer.render_scene(scene, size)
+    }
+
+    fn draws_patches(&self) -> bool {
+        true
+    }
+
+    fn render_patched_scene(
+        &mut self,
+        still: &Scene,
+        id: u64,
+        patches: &ScenePatches,
+        size: Size<DevicePixels>,
+    ) -> anyhow::Result<()> {
+        self.renderer.render_patched_scene(still, id, patches, size)
+    }
+
+    fn render_patched_to_image(
+        &mut self,
+        still: &Scene,
+        id: u64,
+        patches: &ScenePatches,
+        size: Size<DevicePixels>,
+    ) -> anyhow::Result<image::RgbaImage> {
+        self.renderer
+            .render_patched_to_image(still, id, patches, size)
     }
 
     fn sprite_atlas(&self) -> Arc<dyn gpui::PlatformAtlas> {

@@ -10,6 +10,7 @@ story of what was slow there: [PERF.md](PERF.md).
 ./bin/agent-cli perf                                 # everything (builds Trek first): about 25 minutes
 ./bin/agent-cli perf launch idle                     # some of it: launch idle working stream long checkpoint memory
 ./bin/agent-cli perf working long --long-items 25000 --long-cards 553 --long-sub-agents 30   # a thread that directs others
+./bin/agent-cli perf working --working-size 1710x1073   # in a large window, which the graphics chip's share goes by
 ./bin/agent-cli perf memory --mem-idle-secs 540      # a session's memory, phase by phase, then left alone
 ./bin/agent-cli perf memory --mem-cases plain,blocker,long   # or one part at a time: what each adds, and what comes back
 ./bin/agent-cli perf idle --front                    # idle on screen too: a small window above yours for 20 s
@@ -192,6 +193,44 @@ thread reading a project's `.git/config` for the project list, from a folder who
 disk: macOS downloads the file before the read returns. The list now says what it can without reading such a file
 (`trek_core::repo_facts`), and the rest is read on a background thread. The 53 projects there, three of them only in
 iCloud, take 8 ms, and the three stay where they are.
+
+### The graphics chip
+
+The numbers above are the processor's. The GPU drew the whole window again for each of those small frames, so what a
+working agent cost it went by the window's size and by how often the briskest thing on screen moves: the hiker 16 times a
+second, the ring in a chip that waits for checks 30, the kit's spinner 60. And each run of vector paths (that ring is one)
+has a render pass of its own the size of the window, 4x multisampled, and the window's own pass stored and loaded again
+around it.
+
+Now the renderer keeps the picture of what stands still, as a texture of the window's size. A frame that only moves
+something is given the pieces of the window it moved in (`ScenePatches`, `vendor/gpui-pre/src/scene/patches.rs`), draws
+those, paths and all, in a small texture, and copies the picture and then the pieces to the screen in one pass
+(`MetalRenderer::draw_patched`). The picture is drawn again when a view changes, and let go of a second after the last
+frame. It's a texture of our own because Metal doesn't say what a layer's drawable holds when it comes round again.
+The window is still drawn whole when the pieces come to more than half of it, and when a path filled with a gradient
+is only partly in one. Windows and Linux draw the whole window, as before.
+
+Taken on 2026-12-26 on the same MacBook Air, one build after the other, two samples of 3 s each, at a load of 11 to 33 and
+with a game drawing beside them (a fifth to a third of the GPU's time):
+
+| Trek's share of the GPU's time | Before | Now |
+|---|---|---|
+| One thread working, 1280 x 820 | 3.9, 3.8 % | 1.8, 1.7 % |
+| One thread working, 1710 x 1073 | 6.6, 6.1 % | 3.5, 2.2 % |
+| Five working | 5.3, 5.3 % | 3.9, 2.8 % |
+| …and a pull request waiting for checks (30 frames a second) | 12.5, 12.9 % | 5.6, 5.5 % |
+| …at 1280 x 820 | 9.3, 10.3 % | 4.5, 3.5 % |
+| Nothing working | 0 % | 0 % |
+
+What's left is mostly the copy of the window, which still goes by its size, and the two frames a second the clocks have
+drawn whole. The processor's share is the same (3.2 and 3.3 % before, 3.2 and 3.2 % now). The kept picture is memory while
+something moves: Trek's footprint was about 20 MB larger at 1280 x 820 and up to 35 MB at 1710 x 1073.
+
+`perf working` says the GPU's share beside the processor's. It's the time the GPU worked for Trek, from the driver's own
+count, at whatever clock it ran: compare two builds under the same load and at the same window size (`--working-size`).
+It keeps App Nap off the Trek it measures. An app that isn't in front has its timers held back some 90 ms, so what
+moves by itself moved 7 times a second there and 16 or 30 in the window someone works in, and the GPU's share was
+that much too small.
 
 ## Memory over a session
 

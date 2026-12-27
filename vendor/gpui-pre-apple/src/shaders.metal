@@ -847,6 +847,34 @@ fragment float4 path_sprite_fragment(
   return intermediate_texture.sample(intermediate_texture_sampler, input.texture_coords);
 }
 
+// Trek: a piece of one texture copied to the target as it is, pixel for pixel
+// (`MetalRenderer::draw_patched`).
+struct PieceVertexOutput {
+  float4 position [[position]];
+  float2 offset [[flat]];
+};
+
+vertex PieceVertexOutput piece_vertex(
+  uint unit_vertex_id [[vertex_id]],
+  uint piece_id [[instance_id]],
+  constant float2 *unit_vertices [[buffer(PieceInputIndex_Vertices)]],
+  constant PieceSprite *pieces [[buffer(PieceInputIndex_Pieces)]],
+  constant Size_DevicePixels *viewport_size [[buffer(PieceInputIndex_ViewportSize)]]
+) {
+  PieceSprite piece = pieces[piece_id];
+  return PieceVertexOutput{
+    to_device_position(unit_vertices[unit_vertex_id], piece.bounds, viewport_size),
+    float2(piece.from.x - piece.bounds.origin.x, piece.from.y - piece.bounds.origin.y)
+  };
+}
+
+fragment float4 piece_fragment(
+  PieceVertexOutput input [[stage_in]],
+  texture2d<float> picture [[texture(PieceInputIndex_Picture)]]
+) {
+  return picture.read(uint2(input.position.xy + input.offset));
+}
+
 struct SurfaceVertexOutput {
   float4 position [[position]];
   float2 texture_position;
@@ -1234,7 +1262,10 @@ float4 fill_color(Background background,
       // ±2/255 for RGB (enough for dark-on-dark compositing),
       // ±3/255 for alpha (needs more because alpha × dark color = tiny steps).
       {
-        float2 seed = position * 0.6180339887; // golden ratio spread
+        // Trek: from the shape's corner, so it's the same noise wherever a piece of the window is
+        // drawn (`MetalRenderer::draw_patched`).
+        float2 corner = float2(bounds.origin.x, bounds.origin.y);
+        float2 seed = (position - corner) * 0.6180339887; // golden ratio spread
         float r1 = fract(sin(dot(seed, float2(12.9898, 78.233))) * 43758.5453);
         float r2 = fract(sin(dot(seed, float2(39.3460, 11.135))) * 24634.6345);
         float tri = r1 + r2 - 1.0; // triangular PDF, range [-1, +1]
