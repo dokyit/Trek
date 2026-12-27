@@ -8,6 +8,7 @@
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use std::path::{Component, Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// Where a thread's checkout lives and what it's built on. Stored on the thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,15 +293,15 @@ fn fields(s: &str) -> impl Iterator<Item = &str> {
 pub const UNTRACKED_READ: u64 = 4 << 20;
 
 /// An untracked file's text, or why it isn't shown (the words a diff pane puts in its place).
-pub fn read_untracked(path: &Path) -> std::result::Result<String, &'static str> {
+pub fn read_untracked(path: &Path) -> std::result::Result<String, Said> {
     let size = std::fs::metadata(path)
-        .map_err(|_| "Unreadable file")?
+        .map_err(|_| said!("git-file-unreadable"))?
         .len();
     if size > UNTRACKED_READ {
-        return Err("Too large to show");
+        return Err(said!("git-file-too-large"));
     }
-    let bytes = std::fs::read(path).map_err(|_| "Unreadable file")?;
-    String::from_utf8(bytes).map_err(|_| "Binary file")
+    let bytes = std::fs::read(path).map_err(|_| said!("git-file-unreadable"))?;
+    String::from_utf8(bytes).map_err(|_| said!("git-file-binary"))
 }
 
 fn line_count(path: &Path) -> i64 {
@@ -313,12 +314,7 @@ fn line_count(path: &Path) -> i64 {
 pub fn review(wt: &Worktree) -> Result<Review> {
     let dir = &wt.path;
     let merge_base = git(dir, &["merge-base", &wt.base, "HEAD"])
-        .map_err(|_| {
-            anyhow!(
-                "The base branch {} is gone, so there's nothing to compare with.",
-                wt.base
-            )
-        })?
+        .map_err(|_| anyhow!(said!("git-base-gone", base = &wt.base)))?
         .trim()
         .to_string();
     let mut stats = std::collections::HashMap::new();
@@ -380,16 +376,18 @@ pub fn review(wt: &Worktree) -> Result<Review> {
     })
 }
 
-/// The diff of one changed file against the merge base (an untracked file, all added).
-pub fn file_diff(wt: &Worktree, merge_base: &str, change: &Change) -> String {
+/// The diff of one changed file against the merge base (an untracked file, all added), or a word on
+/// why there's none to show.
+pub fn file_diff(wt: &Worktree, merge_base: &str, change: &Change) -> Said {
     if change.status == 'U' {
         return match read_untracked(&wt.path.join(&change.path)) {
             Ok(s) => s
                 .lines()
                 .map(|l| format!("+{l}"))
                 .collect::<Vec<_>>()
-                .join("\n"),
-            Err(why) => why.into(),
+                .join("\n")
+                .into(),
+            Err(why) => why,
         };
     }
     let diff = git(
@@ -399,9 +397,9 @@ pub fn file_diff(wt: &Worktree, merge_base: &str, change: &Change) -> String {
     .unwrap_or_default();
     // A tracked binary is git's one line about it: said as the other paths say it.
     if diff.lines().any(|l| l.starts_with("Binary files ")) {
-        return "Binary file".into();
+        return said!("git-file-binary");
     }
-    diff
+    diff.into()
 }
 
 /// Put one file back as it was at the merge base: changes and commits to it are undone in the
@@ -438,7 +436,7 @@ pub fn revert_file(wt: &Worktree, merge_base: &str, change: &Change) -> Result<(
 /// Commit everything in the worktree.
 pub fn commit(dir: &Path, message: &str) -> Result<()> {
     if message.trim().is_empty() {
-        bail!("Write a commit message first.");
+        bail!(said!("git-message-needed"));
     }
     git(dir, &["add", "-A"])?;
     git(dir, &["commit", "-m", message.trim()])?;
@@ -474,7 +472,7 @@ pub fn push(wt: &Worktree) -> Result<()> {
         .lines()
         .all(|r| r.trim() != "origin")
     {
-        bail!("This repository has no origin remote to push to.");
+        bail!(said!("git-no-origin"));
     }
     git(&wt.path, &["push", "-u", "origin", &wt.branch]).map(|_| ())
 }
@@ -511,15 +509,11 @@ pub enum PrBlock {
 
 impl PrBlock {
     /// What to tell the user, in a sentence that says what to do about it.
-    pub fn explain(self) -> &'static str {
+    pub fn explain(self) -> Said {
         match self {
-            PrBlock::NoGh => {
-                "Pull requests need the GitHub CLI (cli.github.com). Install it, then try again."
-            }
-            PrBlock::NotGithub => "Pull requests need a GitHub remote named origin.",
-            PrBlock::SignedOut => {
-                "The GitHub CLI isn't signed in. Run gh auth login in a terminal, then try again."
-            }
+            PrBlock::NoGh => said!("git-pr-needs-gh"),
+            PrBlock::NotGithub => said!("git-pr-needs-origin"),
+            PrBlock::SignedOut => said!("git-gh-signed-out"),
         }
     }
 }
@@ -625,29 +619,17 @@ pub enum MergeBlock {
 }
 
 impl MergeBlock {
-    pub fn explain(&self, base: &str) -> String {
+    pub fn explain(&self, base: &str) -> Said {
         match self {
-            MergeBlock::NotOnBase { current: Some(b) } => format!(
-                "The project folder is on {b}, not {base}. Switch it to {base} to merge here."
-            ),
-            MergeBlock::NotOnBase { current: None } => {
-                format!("The project folder isn't on a branch. Switch it to {base} to merge here.")
-            }
-            MergeBlock::BaseDirty => format!(
-                "The project folder has uncommitted changes on {base}. Commit or stash them first."
-            ),
-            MergeBlock::Uncommitted(1) => {
-                "1 file isn't committed yet. Commit or revert it first.".into()
-            }
-            MergeBlock::Uncommitted(n) => {
-                format!("{n} files aren't committed yet. Commit or revert them first.")
-            }
-            MergeBlock::NothingToMerge => format!("{base} already has everything on this branch."),
+            MergeBlock::NotOnBase {
+                current: Some(current),
+            } => said!("git-merge-elsewhere", current = current, base = base),
+            MergeBlock::NotOnBase { current: None } => said!("git-merge-no-branch", base = base),
+            MergeBlock::BaseDirty => said!("git-merge-base-dirty", base = base),
+            MergeBlock::Uncommitted(n) => said!("git-merge-uncommitted", count = *n),
+            MergeBlock::NothingToMerge => said!("git-merge-nothing", base = base),
             MergeBlock::Conflicts(files) => {
-                format!(
-                    "Merging conflicts with {base} in {}. Nothing was changed; merge by hand or ask the agent to rebase onto {base}.",
-                    files.join(", ")
-                )
+                said!("git-merge-conflicts", base = base, files = files.join(", "))
             }
         }
     }
@@ -846,7 +828,7 @@ mod tests {
     #[test]
     fn no_git_is_not_a_repository_without_commits() {
         let missing = no_head(anyhow::Error::new(crate::git::GitMissing));
-        assert_eq!(missing.to_string(), crate::git::GitMissing::MESSAGE);
+        assert_eq!(missing.to_string(), crate::git::GitMissing.to_string());
         let empty = no_head(anyhow!("fatal: needed a single revision"));
         assert!(
             empty

@@ -4,6 +4,7 @@
 use super::{Scope, Workspace, WorkspaceEvent};
 use crate::diff_review::{Draft, LineAnchor, Notes};
 use gpui_kit::Context;
+use trek_i18n::t;
 
 impl Workspace {
     /// A diff's comments go to `scope`'s chat as one message (a new chat's first, if it's on a
@@ -19,19 +20,15 @@ impl Workspace {
     ) -> bool {
         if let Some(id) = self.thread_id_in(scope).map(str::to_string) {
             let why = if self.asks_for_secret(&id) {
-                Some(
-                    "The agent is waiting for a secret. Give it in its card or decline it, then send the comments.",
-                )
+                Some(t!("comments-wait-secret"))
             } else if self.waits_on_question(&id) {
-                Some(
-                    "The agent is waiting on its question. Answer it first, then send the comments.",
-                )
+                Some(t!("comments-wait-question"))
             } else {
                 None
             };
-            if let Some(why) = why {
+            if let Some(message) = why {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: why.into(),
+                    message,
                     undo: None,
                 });
                 return false;

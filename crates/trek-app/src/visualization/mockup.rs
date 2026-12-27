@@ -10,6 +10,7 @@ use std::cell::Cell;
 use trek_core::visualization::{
     MockDevice, MockNode, MockNodeKind, SemanticTone, progress_fraction,
 };
+use trek_i18n::t;
 
 use crate::assets::Lucide;
 use crate::fluent::{self, ControlExt as _};
@@ -926,7 +927,11 @@ impl Mock<'_> {
                                             .truncate()
                                             .text_size(px(text::META))
                                             .text_color(look.muted)
-                                            .child(title.clone().unwrap_or_else(|| "app".into())),
+                                            .child(
+                                                title
+                                                    .clone()
+                                                    .unwrap_or_else(|| t!("viz-mockup-app")),
+                                            ),
                                     ),
                             ),
                         )

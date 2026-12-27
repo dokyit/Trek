@@ -347,7 +347,8 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
         .and_then(|c| ws.git_info.get(c))
         .filter(|g| g.is_repo)
         .cloned();
-    let switch_blocked = git_cwd.as_deref().and_then(|c| ws.switch_blocked(c));
+    let switch_blocked =
+        (git_cwd.as_deref().and_then(|c| ws.switch_blocked(c))).map(|why| why.shown().into_owned());
     let live = thread.as_ref().and_then(|t| ws.live.get(&t.id));
     let pr = live
         .and_then(crate::pr_card::latest_pull_request)

@@ -8,7 +8,7 @@
 //! "Open as text" opens the file itself.
 
 use super::constellation::{self, Mark};
-use super::{plural, tick_box};
+use super::tick_box;
 use crate::fluent;
 use crate::scale::{radius, text};
 use crate::ui::Tip as _;
@@ -25,6 +25,7 @@ use trek_core::store::now_ms;
 use trek_core::study::graph::{self, Map, Outcome};
 use trek_core::study::review::{self, Memory};
 use trek_core::study::{self, Kind};
+use trek_i18n::t;
 
 use crate::assets::Lucide as L;
 
@@ -166,15 +167,15 @@ impl MapPage {
                     .filter(|c| self.mark(&c.id) == Mark::Due)
                     .count();
                 let mut facts = vec![
-                    plural(m.claims.len(), "idea", "ideas"),
-                    plural(m.links.len(), "link", "links"),
-                    plural(m.cards.len(), "card", "cards"),
+                    t!("study-count-ideas", count = m.claims.len()),
+                    t!("study-count-links", count = m.links.len()),
+                    t!("study-count-cards", count = m.cards.len()),
                 ];
                 if !m.practice.is_empty() {
-                    facts.push(format!("{} practised", m.practice.len()));
+                    facts.push(t!("study-count-practised", count = m.practice.len()));
                 }
                 if due > 0 {
-                    facts.push(format!("{due} due"));
+                    facts.push(t!("study-count-due", count = due));
                 }
                 (m.title.clone(), facts.join(" · "))
             }
@@ -206,7 +207,7 @@ impl MapPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::ArrowLeft))
-                    .tooltip("Back to Study (Esc)")
+                    .tooltip(t!("study-back-tip"))
                     .on_click(move |_, _, cx| {
                         ws.update(cx, |ws, cx| ws.navigate(Route::Study, cx))
                     }),
@@ -237,7 +238,7 @@ impl MapPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::BookOpen))
-                    .label("Learn more")
+                    .label(t!("study-learn-more"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let (t, p) = (learn_title.clone(), learn_path.clone());
                         this.workspace
@@ -250,11 +251,11 @@ impl MapPage {
                     .small()
                     .icon(Icon::new(L::Repeat))
                     .label(if picked > 0 {
-                        format!("Practise {picked}")
+                        t!("study-map-practise-count", count = picked)
                     } else {
-                        "Practise".to_string()
+                        t!("study-map-practise")
                     })
-                    .tooltip("Problems on this map, or on the ideas you tick")
+                    .tooltip(t!("study-map-practise-tip"))
                     .on_click(cx.listener(|this, _, _, cx| this.practise_picked(cx))),
             )
             .child(
@@ -262,7 +263,7 @@ impl MapPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::Layers))
-                    .label("Review")
+                    .label(t!("study-review-start"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         super::review::open(&this.workspace, Some(deck.clone()), cx)
                     })),
@@ -272,7 +273,7 @@ impl MapPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::FileText))
-                    .tooltip("Open the map's file")
+                    .tooltip(t!("study-map-open-file"))
                     .on_click(open_text),
             )
             .into_any_element()
@@ -431,7 +432,7 @@ impl MapPage {
                         .id(("study-pick-claim", v))
                         .test_support()
                         .flex_none()
-                        .tip("Practise this one")
+                        .tip(t!("study-map-pick-idea"))
                         .child(tick_box(
                             SharedString::from(format!("study-pick-claim-{v}")),
                             picked,
@@ -506,20 +507,20 @@ impl MapPage {
         let mark = self.mark(&c.id);
         let memory = match self.memory.get(&format!("{}#{}", self.slug(), c.id)) {
             Some(Memory::Solid(r)) => {
-                format!("Solid · {:.0}% likely to come to mind now", r * 100.)
+                t!("study-memory-solid", percent = format!("{:.0}", r * 100.))
             }
-            Some(Memory::Due) => "Due for review".to_string(),
-            Some(Memory::Learning) => "Learning: back in minutes".to_string(),
-            Some(Memory::New) => "Has cards, not reviewed yet".to_string(),
-            None => "No recall cards yet".to_string(),
+            Some(Memory::Due) => t!("study-memory-due"),
+            Some(Memory::Learning) => t!("study-memory-learning"),
+            Some(Memory::New) => t!("study-memory-new"),
+            None => t!("study-memory-none"),
         };
-        let label = |t: &str| {
+        let label = |words: String| {
             div()
                 .pt(px(8.))
                 .text_size(px(text::LABEL))
                 .font_medium()
                 .text_color(muted)
-                .child(t.to_string())
+                .child(words)
         };
         let id_of = |s: &str| map.claims.iter().position(|c| c.id == s);
         let rests: Vec<AnyElement> = map
@@ -567,7 +568,7 @@ impl MapPage {
                     .gap(px(2.))
                     .child(crate::md::keyed(
                         SharedString::from(format!("study-map-cq-{v}-{i}")),
-                        format!("**Q** {}", card.question),
+                        format!("**{}** {}", t!("study-card-question"), card.question),
                         None,
                         None,
                         px(text::LABEL),
@@ -578,7 +579,7 @@ impl MapPage {
                     ))
                     .child(div().text_color(muted).child(crate::md::keyed(
                         SharedString::from(format!("study-map-ca-{v}-{i}")),
-                        format!("**A** {}", card.answer),
+                        format!("**{}** {}", t!("study-card-answer"), card.answer),
                         None,
                         None,
                         px(text::LABEL),
@@ -595,16 +596,16 @@ impl MapPage {
             .into_iter()
             .map(|a| {
                 let outcome = match a.outcome {
-                    Outcome::Solved => "solved",
-                    Outcome::SolvedWithHints => "solved with hints",
-                    Outcome::MovedOn => "moved on",
-                    Outcome::GaveUp => "gave up",
-                    Outcome::NotYet => "not yet",
-                    Outcome::Other => "",
+                    Outcome::Solved => t!("study-outcome-solved"),
+                    Outcome::SolvedWithHints => t!("study-outcome-hints"),
+                    Outcome::MovedOn => t!("study-outcome-moved-on"),
+                    Outcome::GaveUp => t!("study-outcome-gave-up"),
+                    Outcome::NotYet => t!("study-outcome-not-yet"),
+                    Outcome::Other => String::new(),
                 };
-                let mut line = vec![a.date.clone(), outcome.to_string()];
+                let mut line = vec![a.date.clone(), outcome];
                 if let Some(r) = a.rung {
-                    line.push(format!("hint R{r}"));
+                    line.push(t!("study-attempt-hint", rung = u32::from(r)));
                 }
                 if let Some(m) = &a.miss {
                     line.push(m.clone());
@@ -690,19 +691,21 @@ impl MapPage {
                 cx,
             ))
             .when(!rests.is_empty(), |el| {
-                el.child(label("Rests on")).children(rests)
+                el.child(label(t!("study-idea-rests-on"))).children(rests)
             })
             .when(!leads.is_empty(), |el| {
-                el.child(label("Leads to")).children(leads)
+                el.child(label(t!("study-idea-leads-to"))).children(leads)
             })
             .when(!cards.is_empty(), |el| {
-                el.child(label("Recall cards")).children(cards)
+                el.child(label(t!("study-idea-cards"))).children(cards)
             })
             .when(!attempts.is_empty(), |el| {
-                el.child(label("Practice")).children(attempts)
+                el.child(label(t!("study-idea-practice")))
+                    .children(attempts)
             })
             .when(!sessions.is_empty(), |el| {
-                el.child(label("Taught in")).children(sessions)
+                el.child(label(t!("study-idea-taught-in")))
+                    .children(sessions)
             })
             .child(
                 h_flex().pt(px(12.)).child(
@@ -710,7 +713,7 @@ impl MapPage {
                         .outline()
                         .small()
                         .icon(Icon::new(L::Repeat))
-                        .label("Practise this")
+                        .label(t!("study-idea-practise"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.picked = vec![v];
                             this.practise_picked(cx)
@@ -723,7 +726,7 @@ impl MapPage {
     /// With nothing selected: what the dots mean.
     fn legend(&self, cx: &App) -> AnyElement {
         let theme = cx.theme();
-        let item = |mark: Mark, what: &'static str| {
+        let item = |mark: Mark| {
             let (fill, ring) = constellation::dot_colors(mark, cx);
             h_flex()
                 .gap(px(6.))
@@ -735,7 +738,7 @@ impl MapPage {
                         .border_1()
                         .border_color(ring),
                 )
-                .child(what)
+                .child(mark.label())
         };
         h_flex()
             .id("study-map-legend")
@@ -746,13 +749,13 @@ impl MapPage {
             .flex_wrap()
             .text_size(px(text::LABEL))
             .text_color(theme.muted_foreground)
-            .child(item(Mark::Solid(1.), "Solid"))
-            .child(item(Mark::Learning, "Learning"))
-            .child(item(Mark::New, "New"))
-            .child(item(Mark::Due, "Due"))
-            .child(item(Mark::Bare, "No cards"))
+            .child(item(Mark::Solid(1.)))
+            .child(item(Mark::Learning))
+            .child(item(Mark::New))
+            .child(item(Mark::Due))
+            .child(item(Mark::Bare))
             .child(div().flex_1())
-            .child("Click an idea for what it rests on; tick ideas to practise them")
+            .child(t!("study-map-legend-how"))
             .into_any_element()
     }
 
@@ -786,7 +789,7 @@ impl MapPage {
                 .flex_1()
                 .p(px(PAD))
                 .text_color(cx.theme().muted_foreground)
-                .child("This map has no ideas in it yet. A Learn session adds them as it teaches.")
+                .child(t!("study-map-empty"))
                 .into_any_element(),
         };
         v_flex()

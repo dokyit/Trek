@@ -16,6 +16,7 @@ use std::rc::Rc;
 use trek_core::visualization::{
     BarMark, DonutPart, LineSeries, SemanticTone, StatTile, TableCell, TreemapItem,
 };
+use trek_i18n::t;
 
 use crate::assets::Lucide;
 use crate::fluent;
@@ -796,7 +797,7 @@ fn ring_parts(parts: &[DonutPart]) -> (Vec<DonutPart>, usize) {
         .collect();
     let rest = parts.len() - shown.len();
     shown.push(DonutPart {
-        label: format!("{rest} others"),
+        label: t!("viz-others", count = rest),
         value: order[MOST_PARTS - 1..]
             .iter()
             .map(|i| parts[*i].value)
@@ -898,7 +899,7 @@ pub(super) fn donut(
         ),
         None => (
             with_unit(format_number(shown.iter().sum()), unit),
-            "Total".to_string(),
+            t!("viz-total"),
             None,
         ),
     };
@@ -1597,7 +1598,7 @@ pub(super) fn heatmap(
                     if v.is_some() {
                         read(*v)
                     } else {
-                        "no value".into()
+                        t!("viz-no-value").into()
                     }
                 );
                 let alpha = (0.07 + strength.clamp(0., 1.) * 0.85) * arrive;
@@ -1844,7 +1845,7 @@ pub(super) fn treemap(
                             )
                             .child(div().flex_none().child(value(&items[*ix])))
                     }))
-                    .when(more > 0, |el| el.child(format!("and {more} more"))),
+                    .when(more > 0, |el| el.child(t!("viz-and-more", count = more))),
             )
         })
         .into_any_element()

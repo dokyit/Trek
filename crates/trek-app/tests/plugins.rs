@@ -972,6 +972,57 @@ fn a_folder_an_agent_writes_is_picked_up_listed_announced_and_switches_live() {
     });
 }
 
+/// Pip turned on in the state file, as `trek plugin enable` does, the moment `ready` finds Trek's
+/// own write there: between that write and whatever Trek does next.
+fn enable_right_after(ready: fn(&core::State) -> bool) -> std::thread::JoinHandle<()> {
+    let dir = core::dir();
+    std::thread::spawn(move || {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !ready(&core::State::read(&dir)) {
+            assert!(std::time::Instant::now() < until, "Trek never wrote it");
+        }
+        core::State::update(&dir, |s| {
+            s.plugins.entry("pip".into()).or_default().on = true
+        })
+        .unwrap();
+    })
+}
+
+#[test]
+fn a_plugin_turned_on_as_trek_writes_its_own_choices_is_on_at_the_next_look() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    run(async |cx| {
+        let trek = start(cx);
+        // A folder that takes a while to look over, so that what lands meanwhile does so each time.
+        for folder in 0..8 {
+            let big = core::dir().join(format!("big-{folder}"));
+            std::fs::create_dir_all(&big).unwrap();
+            for i in 0..core::MAX_FILES {
+                std::fs::write(big.join(format!("{i}.txt")), "x").unwrap();
+            }
+        }
+        write_pip("[]");
+        // Trek finds the plugin and notes when it came; the agent turns it on right then.
+        let agent = enable_right_after(|s| s.choice("pip").added.is_some());
+        watch_tick(&trek, cx);
+        agent.join().unwrap();
+        watch_tick(&trek, cx);
+        assert!(
+            cx.update(|cx| trek_app::plugins::running("pip", cx)),
+            "turned on as Trek noted it"
+        );
+        // The same as the user turns it off in Settings.
+        let agent = enable_right_after(|s| !s.choice("pip").on);
+        cx.update(|cx| trek_app::plugins::set_on("pip", false, &trek.ws, cx));
+        agent.join().unwrap();
+        watch_tick(&trek, cx);
+        assert!(
+            cx.update(|cx| trek_app::plugins::running("pip", cx)),
+            "turned on as Settings turned it off"
+        );
+    });
+}
+
 #[test]
 fn the_plugins_page_lists_what_an_agent_made_with_its_switch_and_who_made_it() {
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());

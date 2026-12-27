@@ -16,7 +16,7 @@
 //! removed again and the old one stays. Nothing is ever replaced by an older version.
 
 use crate::types::AgentId;
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -178,8 +178,7 @@ pub fn parse(text: &str) -> Result<Registry> {
         version: String,
         agents: Vec<serde_json::Value>,
     }
-    let envelope: Envelope = serde_json::from_str(text)
-        .context("The ACP Registry sent something that isn't its index")?;
+    let envelope: Envelope = serde_json::from_str(text).context(said!("registry-not-index"))?;
     let mut skipped = 0;
     let agents: Vec<RegistryAgent> = envelope
         .agents
@@ -492,7 +491,7 @@ fn check_command(command: &str, windows: bool) -> Result<()> {
     {
         return Ok(());
     }
-    bail!("Give the program's full path, or just its name if it's on your PATH.");
+    bail!(said!("agent-add-bad-program"));
 }
 
 /// Check what the user typed for an agent of their own and make it one. `id` is optional (made
@@ -507,7 +506,7 @@ pub fn custom(
 ) -> Result<AddedAgent> {
     let name = name.trim();
     if name.is_empty() {
-        bail!("Give the agent a name.");
+        bail!(said!("agent-add-needs-name"));
     }
     let id = if id.trim().is_empty() {
         id_from_name(name)
@@ -515,19 +514,17 @@ pub fn custom(
         id.trim().to_string()
     };
     if !valid_id(&id) {
-        bail!(
-            "The id may use lowercase letters, digits, dots, dashes and underscores, starting with a letter or digit."
-        );
+        bail!(said!("agent-add-bad-id"));
     }
     if reserved(&id) {
-        bail!("{id} is the id of an agent Trek has built in. Choose another.");
+        bail!(said!("agent-add-built-in-id", id = id));
     }
     if taken.contains(&id) {
-        bail!("You already have an agent with the id {id}.");
+        bail!(said!("agent-add-taken-id", id = id));
     }
     let command = command.trim();
     if command.is_empty() {
-        bail!("Say which program starts the agent: its name on your PATH, or its full path.");
+        bail!(said!("agent-add-needs-program"));
     }
     check_command(command, cfg!(windows))?;
     let mut seen = std::collections::HashSet::new();
@@ -539,10 +536,13 @@ pub fn custom(
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '_');
         if !ok {
-            bail!("{:?} isn't a valid environment variable name.", v.name);
+            bail!(said!(
+                "agent-add-bad-variable",
+                name = format!("{:?}", v.name)
+            ));
         }
         if !seen.insert(v.name.clone()) {
-            bail!("{} is set twice.", v.name);
+            bail!(said!("agent-add-variable-twice", name = &v.name));
         }
     }
     let command = match home_relative(command, cfg!(windows)) {
@@ -794,6 +794,19 @@ async fn get_capped(client: &reqwest::Client, url: &str, cap: usize) -> Result<V
     Ok(body)
 }
 
+/// What an error says: its message, then its cause's words.
+pub fn why(e: &anyhow::Error) -> Said {
+    let first = e.to_string();
+    // `downcast_ref` finds a message further down the chain too.
+    let first = (e.downcast_ref::<Said>().filter(|said| **said == first))
+        .cloned()
+        .unwrap_or_else(|| first.into());
+    match e.source() {
+        Some(cause) => first.and(": ", Said::of(cause)),
+        None => first,
+    }
+}
+
 /// Fetch the index (and the icons not cached yet), keep it, and return it. A test process never
 /// reaches the network: it reads `TREK_ACP_REGISTRY` or nothing.
 pub async fn fetch() -> Result<Registry> {
@@ -807,8 +820,8 @@ pub async fn fetch() -> Result<Registry> {
         None => {
             let body = get_capped(&client(REGISTRY_TIMEOUT)?, REGISTRY_URL, MAX_REGISTRY_BYTES)
                 .await
-                .context("Couldn't reach the ACP Registry")?;
-            String::from_utf8(body).context("The ACP Registry sent something that isn't text")?
+                .context(said!("registry-unreachable"))?;
+            String::from_utf8(body).context(said!("registry-not-text"))?
         }
     };
     let mut registry = parse(&text)?;
@@ -905,12 +918,12 @@ async fn install_from(
     archives: Option<&Path>,
 ) -> Result<AddedAgent> {
     let plan = plan(agent, current_target()).ok_or_else(|| {
-        anyhow!(
-            "{} has no build for {}.",
-            agent.name,
-            if cfg!(windows) { "this PC" } else { "this Mac" }
+        said!(
+            "registry-no-build",
+            agent = &agent.name,
+            pc = if cfg!(windows) { "yes" } else { "no" }
         )
-    })?; // the app's `words` table, which core can't reach
+    })?;
     // Downloads and package managers stay out of tests and design reviews; a fixture registry's
     // binaries (from its own folder) are the one exception.
     anyhow::ensure!(
@@ -942,12 +955,8 @@ async fn install_from(
     };
     match plan {
         Plan::Binary(t) => {
-            let segments = command_segments(&t.cmd).ok_or_else(|| {
-                anyhow!(
-                    "The registry's command for {} points outside its folder.",
-                    agent.name
-                )
-            })?;
+            let segments = command_segments(&t.cmd)
+                .ok_or_else(|| said!("registry-command-outside", agent = &agent.name))?;
             let root = home.join(&agent.version);
             let exe = segments.iter().fold(root.clone(), |p, s| p.join(s));
             if !exe.is_file() {
@@ -959,12 +968,8 @@ async fn install_from(
             added.env = env(&t.env);
         }
         Plan::Npx(p) => {
-            let npx = crate::detect::which("npx").ok_or_else(|| {
-                anyhow!(
-                    "{} runs with npx, which isn't on your PATH. Install Node.js, then try again.",
-                    agent.name
-                )
-            })?;
+            let npx = crate::detect::which("npx")
+                .ok_or_else(|| said!("registry-needs-npx", agent = &agent.name))?;
             progress(Progress::Fetching);
             warm_npx(&npx, &p.package).await?;
             added.command = "npx".into();
@@ -975,12 +980,8 @@ async fn install_from(
             added.env = env(&p.env);
         }
         Plan::Uvx(p) => {
-            crate::detect::which("uvx").ok_or_else(|| {
-                anyhow!(
-                    "{} runs with uvx, which isn't on your PATH. Install uv, then try again.",
-                    agent.name
-                )
-            })?;
+            crate::detect::which("uvx")
+                .ok_or_else(|| said!("registry-needs-uvx", agent = &agent.name))?;
             added.command = "uvx".into();
             added.args = std::iter::once(p.package).chain(p.args).collect();
             added.env = env(&p.env);
@@ -1069,11 +1070,10 @@ const PACKAGE_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(180);
 /// says one. Ended as soon as it has answered.
 pub async fn handshake(agent: &AddedAgent) -> Result<Option<String>> {
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
-    let program = agent
-        .resolve()
-        .ok_or_else(|| anyhow!("{} can't start: {}", agent.name, agent.missing()))?;
+    let cant_start = |why: Said| said!("error-cant-start", agent = &agent.name, why = why);
+    let program = agent.resolve().ok_or_else(|| cant_start(agent.missing()))?;
     if let Some(problem) = crate::detect::batch_args_problem(&program, &agent.args) {
-        bail!("{} can't start: {problem}", agent.name);
+        bail!(cant_start(problem));
     }
     // A folder of its own to start in: the agent's working folder is nobody's project.
     let cwd = crate::paths::data_dir().join("tmp").join(format!(
@@ -1098,7 +1098,7 @@ pub async fn handshake(agent: &AddedAgent) -> Result<Option<String>> {
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true)
             .spawn()
-            .with_context(|| format!("{} didn't start", agent.name))?;
+            .with_context(|| said!("registry-not-started", agent = &agent.name))?;
         let mut stdin = child.stdin.take().context("no stdin")?;
         let stdout = child.stdout.take().context("no stdout")?;
         let hello = serde_json::json!({
@@ -1116,7 +1116,7 @@ pub async fn handshake(agent: &AddedAgent) -> Result<Option<String>> {
         let mut lines = tokio::io::BufReader::new(stdout).lines();
         let answer = loop {
             let Some(line) = lines.next_line().await? else {
-                bail!("{} stopped before it answered", agent.name);
+                bail!(said!("registry-stopped-early", agent = &agent.name));
             };
             let Ok(m) = serde_json::from_str::<serde_json::Value>(&line) else {
                 continue; // a log line on stdout
@@ -1128,11 +1128,13 @@ pub async fn handshake(agent: &AddedAgent) -> Result<Option<String>> {
         let _ = child.start_kill();
         let _ = child.wait().await;
         if let Some(e) = answer.get("error").filter(|e| !e.is_null()) {
-            bail!(
-                "{} refused to start: {}",
-                agent.name,
-                e["message"].as_str().unwrap_or("no reason given")
-            );
+            bail!(said!(
+                "registry-refused-start",
+                agent = &agent.name,
+                why = e["message"]
+                    .as_str()
+                    .map_or_else(|| said!("registry-no-reason"), Said::from)
+            ));
         }
         Ok(answer["result"]["agentInfo"]["version"]
             .as_str()
@@ -1140,7 +1142,13 @@ pub async fn handshake(agent: &AddedAgent) -> Result<Option<String>> {
     };
     let done = tokio::time::timeout(wait, run).await;
     let _ = std::fs::remove_dir_all(&cwd);
-    done.map_err(|_| anyhow!("{} didn't answer in {}s", agent.name, wait.as_secs()))?
+    done.map_err(|_| {
+        said!(
+            "registry-no-answer",
+            agent = &agent.name,
+            seconds = wait.as_secs()
+        )
+    })?
 }
 
 /// Install `listed`, the registry's newer version of `current`, and check it starts; the added
@@ -1170,9 +1178,12 @@ async fn update_from(
     let from = current.version.clone().unwrap_or_default();
     anyhow::ensure!(
         newer_listed(&listed.version, &from),
-        "The ACP Registry lists {} {}, which isn't newer than the {from} installed, so Trek left it as it is.",
-        listed.name,
-        listed.version
+        said!(
+            "registry-not-newer",
+            agent = &listed.name,
+            version = &listed.version,
+            installed = &from
+        )
     );
     let mut said = vec![format!(
         "{} {} from the ACP Registry, for {}",
@@ -1217,7 +1228,7 @@ async fn update_from(
                 let _ =
                     std::fs::remove_dir_all(agents_dir().join(&listed.id).join(&listed.version));
             }
-            bail!("{e:#}, so Trek kept {from}.");
+            bail!(said!("registry-kept", why = why(&e), version = from));
         }
     }
     write_receipt(&added)?;
@@ -1254,7 +1265,11 @@ async fn warm_npx(npx: &Path, package: &str) -> Result<()> {
     // On Windows `npx` is `npx.cmd`, which cmd.exe starts (see `detect::which`).
     let args = ["-y", "--package", package, "--", "node", "-e", ""];
     if let Some(problem) = crate::detect::batch_args_problem(npx, args) {
-        bail!("npx can't fetch {package}: {problem}");
+        bail!(said!(
+            "registry-npx-cant-fetch",
+            package = package,
+            why = problem
+        ));
     }
     let run = crate::procs::async_command(npx)
         .args(args)
@@ -1265,15 +1280,20 @@ async fn warm_npx(npx: &Path, package: &str) -> Result<()> {
         .output();
     let out = tokio::time::timeout(PACKAGE_TIMEOUT, run)
         .await
-        .map_err(|_| anyhow!("npx was still fetching {package} after 10 minutes"))??;
+        .map_err(|_| said!("registry-npx-too-long", package = package))??;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        let line = err
+        let why = err
             .lines()
             .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("npx failed");
-        bail!("npx couldn't fetch {package}: {}", line.trim());
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map_or_else(|| said!("registry-npx-failed"), Said::from);
+        bail!(said!(
+            "registry-npx-not-fetched",
+            package = package,
+            why = why
+        ));
     }
     Ok(())
 }
@@ -1337,7 +1357,7 @@ async fn download_and_unpack(
             if let Some(expected) = &t.sha256
                 && !sha256_hex(&bytes).eq_ignore_ascii_case(expected)
             {
-                bail!("The download doesn't match the registry's checksum, so it wasn't installed");
+                bail!(said!("download-bad-checksum"));
             }
             std::fs::write(&download, &bytes)?;
             progress(Progress::Unpacking);
@@ -1350,20 +1370,20 @@ async fn download_and_unpack(
             .get(&t.archive)
             .send()
             .await
-            .context("Couldn't start the download")?
+            .context(said!("download-not-started"))?
             .error_for_status()?;
         let total = resp.content_length();
         if total.is_some_and(|n| n > MAX_ARCHIVE_BYTES) {
-            bail!("The download is larger than 1 GB");
+            bail!(said!("download-too-large"));
         }
         let mut file = tokio::fs::File::create(&download).await?;
         let mut hasher = sha2::Sha256::new();
         let (mut done, mut shown) = (0u64, 0u64);
         progress(Progress::Downloading { done: 0, total });
-        while let Some(chunk) = resp.chunk().await.context("The download was cut off")? {
+        while let Some(chunk) = resp.chunk().await.context(said!("android-download-cut"))? {
             done += chunk.len() as u64;
             if done > MAX_ARCHIVE_BYTES {
-                bail!("The download is larger than 1 GB");
+                bail!(said!("download-too-large"));
             }
             hasher.update(&chunk);
             file.write_all(&chunk).await?;
@@ -1378,7 +1398,7 @@ async fn download_and_unpack(
         if let Some(expected) = &t.sha256 {
             let actual = hex::encode(hasher.finalize());
             if !actual.eq_ignore_ascii_case(expected) {
-                bail!("The download doesn't match the registry's checksum, so it wasn't installed");
+                bail!(said!("download-bad-checksum"));
             }
         }
         progress(Progress::Unpacking);
@@ -1427,7 +1447,7 @@ async fn unpack(archive: &Path, kind: ArchiveKind, into: &Path, segments: &[Stri
         }
     }
     if !exe.is_file() {
-        bail!("The download has no {}", segments.join("/"));
+        bail!(said!("download-lacks", file = segments.join("/")));
     }
     #[cfg(unix)]
     {
@@ -1440,7 +1460,7 @@ async fn unpack(archive: &Path, kind: ArchiveKind, into: &Path, segments: &[Stri
 }
 
 fn outside(name: impl std::fmt::Display) -> anyhow::Error {
-    anyhow!("The archive has a file outside its folder ({name}), so it wasn't installed")
+    said!("archive-outside", name = name.to_string()).into()
 }
 
 /// Unpack a `.tar.gz`, `.tgz` or `.tar` into `into`. An entry that is absolute, climbs out with
@@ -1449,16 +1469,16 @@ fn outside(name: impl std::fmt::Display) -> anyhow::Error {
 /// (making one needs a privilege), and a file's mode is what the archive says elsewhere.
 pub(crate) fn unpack_tar(archive: &Path, into: &Path) -> Result<()> {
     use std::io::Read as _;
-    let not_an_archive = |_| anyhow!("The download isn't an archive Trek can open");
+    let not_an_archive = |_| said!("android-download-no-archive");
     let mut file = std::fs::File::open(archive)?;
     let mut magic = [0u8; 6];
     let n = file.read(&mut magic)?;
     std::io::Seek::rewind(&mut file)?;
     let reader: Box<dyn std::io::Read> = match &magic[..n] {
         [0x1f, 0x8b, ..] => Box::new(flate2::read::GzDecoder::new(file)),
-        [b'B', b'Z', b'h', ..] | [0xfd, b'7', b'z', b'X', b'Z', 0] => bail!(
-            "Trek opens .tar.gz, .tgz, .tar and .zip downloads, and this one is compressed another way"
-        ),
+        [b'B', b'Z', b'h', ..] | [0xfd, b'7', b'z', b'X', b'Z', 0] => {
+            bail!(said!("archive-other-kind"))
+        }
         _ => Box::new(file),
     };
     let mut tar = tar::Archive::new(reader);
@@ -1520,11 +1540,11 @@ fn link_stays_inside(dir: &[String], target: &Path) -> bool {
 /// the permission bits its entry has.
 pub fn unpack_zip(archive: &Path, into: &Path) -> Result<()> {
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(archive)?))
-        .map_err(|_| anyhow!("The download isn't an archive Trek can open"))?;
+        .map_err(|_| said!("android-download-no-archive"))?;
     for i in 0..zip.len() {
         let mut entry = zip
             .by_index(i)
-            .map_err(|e| anyhow!("Couldn't unpack the download: {e}"))?;
+            .map_err(|e| said!("archive-not-unpacked", error = e.to_string()))?;
         // The name as written is held to the same rule as a tar's, as well as `enclosed_name`.
         let Ok(name) = entry.name().map(|n| n.into_owned()) else {
             return Err(outside("a name that isn't text"));

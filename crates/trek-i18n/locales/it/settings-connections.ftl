@@ -42,6 +42,7 @@ managers-key-place-keyring = Conservata nel portachiavi del computer
 connections-installing = Installazione in corso…
 connections-install = Installa
 managers-or = { $first } o { $last }
+
 ## Shared by these pages: installing
 
 connections-downloading = Download in corso…
@@ -49,6 +50,7 @@ connections-try-again = Riprova
 asc-choose = Scegli
 rules-allow = Consenti
 plugins-reload = Ricarica
+
 ## Passwords & Keys: the passkey list on disk
 
 passkeys-unreadable = Impossibile leggere l’elenco delle passkey di Trek: { $error }
@@ -57,8 +59,18 @@ passkeys-unsaved = Impossibile salvare l’elenco delle passkey di Trek: { $erro
 connections-starting = Avvio in corso…
 connections-show = Mostra
 connections-delete = Elimina
+
 ## Shared by these pages: where a connection stands
 
 connections-checking = Controllo in corso…
 asc-building = Compilazione in corso…
 plugins-delete-more = Elimina…
+connections-copy = Copia
+connections-edit = Modifica
+
+connections-add = Aggiungi
+
+## Connections: Paper, why it can't be used
+
+paper-no-file = Paper non ha nessun file aperto.
+paper-not-installed = Paper non è installato

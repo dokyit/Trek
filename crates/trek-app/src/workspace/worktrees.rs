@@ -10,7 +10,7 @@ use trek_agents::Command;
 use trek_core::RunState;
 use trek_core::store::{Item, Thread, now_ms};
 use trek_core::worktree::{self, MergeBlock, Removal, Worktree};
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 
 impl Workspace {
     /// The project folder `t` belongs to: for a thread in a worktree, the main checkout.
@@ -234,16 +234,15 @@ impl Workspace {
                             t.last_seen_at = t.updated_at.max(t.last_seen_at);
                         }
                     });
-                    let message = format!(
-                        "Merged {} into {}{}",
-                        wt.branch,
-                        wt.base,
-                        if settle {
-                            " and settled the thread"
-                        } else {
-                            ""
-                        }
-                    );
+                    let message = if settle {
+                        t!(
+                            "worktree-merged-settled",
+                            branch = wt.branch,
+                            base = wt.base
+                        )
+                    } else {
+                        t!("worktree-merged", branch = wt.branch, base = wt.base)
+                    };
                     cx.emit(WorkspaceEvent::Toast {
                         message,
                         undo: settle.then(|| super::UndoAction::Unsettle(id.clone())),
@@ -365,9 +364,9 @@ impl Workspace {
                             this.leave_worktree(t, said!("notice-worktree-removed"), cx);
                         }
                         let message = if *branch_deleted {
-                            format!("Removed the worktree and {}", wt.branch)
+                            t!("worktree-removed-branch", branch = wt.branch)
                         } else {
-                            format!("Removed the worktree; {} is kept", wt.branch)
+                            t!("worktree-removed-only", branch = wt.branch)
                         };
                         cx.emit(WorkspaceEvent::Toast {
                             message,
@@ -375,7 +374,7 @@ impl Workspace {
                         });
                     }
                     Err(e) => cx.emit(WorkspaceEvent::Failure {
-                        message: format!("Couldn't remove the worktree: {e}"),
+                        message: t!("worktree-remove-failed", error = e.to_string()),
                     }),
                 }
                 // What waited goes out: in the project folder, or the worktree that stayed.

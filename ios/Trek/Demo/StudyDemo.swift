@@ -95,12 +95,13 @@ const LABEL = {question: "Question", predict: "Predict", check: "Check", problem
 const problem = DATA.kind === "problem";
 const TYPE = problem ? "problem" : ["choice", "truefalse", "fill", "short", "code", "written"].indexOf(DATA.type) >= 0 ? DATA.type : (DATA.options || []).length ? "choice" : "written";
 const tf = TYPE === "truefalse", OPTS = tf ? ["True", "False"] : TYPE === "choice" ? DATA.options || [] : [];
+const SHOWN = tf ? ["True", "False"] : OPTS;
 const choice = OPTS.length > 0, typed = ["fill", "short", "code"].indexOf(TYPE) >= 0;
 const KEY = String(DATA.answer || "").trim(), lower = KEY.toLowerCase();
 const keyAt = tf ? (lower === "true" ? 0 : lower === "false" ? 1 : -1)
 : TYPE === "choice" && /^[A-Z]$/.test(KEY) && KEY.charCodeAt(0) - 65 < OPTS.length ? KEY.charCodeAt(0) - 65 : -1;
 const graded = keyAt >= 0, keyed = graded || (!problem && KEY !== "");
-const SURE = [["Guessing", 20], ["Unsure", 45], ["Fairly sure", 70], ["Sure", 95]];
+const SURE = [["Guessing", 20, "Guessing"], ["Unsure", 45, "Unsure"], ["Fairly sure", 70, "Fairly sure"], ["Sure", 95, "Sure"]];
 const DIFF = DATA.difficulty ? DATA.difficulty.charAt(0).toUpperCase() + DATA.difficulty.slice(1) : "";
 const HEAD = [LABEL, DATA.step, DATA.kind === "quiz" ? DIFF : ""].filter(Boolean).join(" · ") + (DATA.targets.length ? " [" + DATA.targets.join(", ") + "]" : "");
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -113,7 +114,7 @@ if (DATA.step || DIFF) {
 const w = el("div", "where"), m = (DATA.step || "").match(/(\d+)\s*of\s*(\d+)/i);
 if (DATA.step) w.append(el("span", null, DATA.step));
 if (!inThread && m && +m[2] > 0) { const b = el("span", "bar"), i = el("i"); i.style.width = Math.min(100, 100 * m[1] / m[2]) + "%"; b.append(i); w.append(b); }
-if (DIFF) w.append(el("span", "tag", DIFF));
+if (DIFF) w.append(el("span", "tag", {easy: "Easy", medium: "Medium", hard: "Hard"}[DATA.difficulty] || DIFF));
 card.append(w);
 }
 const SPAN = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^$\n]+?\$/g;
@@ -163,7 +164,7 @@ card.append(md(DATA.prompt, "q"));
 const rows = [];
 if (choice) {
 const box = el("div", "opts");
-OPTS.forEach((o, i) => {
+SHOWN.forEach((o, i) => {
 const r = el("button", "opt");
 r.type = "button";
 r.mark = el("span", "mark");
@@ -199,8 +200,7 @@ const field = el("div"), label = el("div", "label"), wrap = el("div", "box"), wo
 const written = TYPE === "written" && DATA.kind === "quiz";
 label.append(el("b", null, problem ? "Your working" : DATA.kind === "predict" ? "Your prediction" : written ? "Your answer" : "Your thinking"),
 el("span", null, problem ? "send it in pieces as you go" : choice || typed ? "optional · messy is fine" : "messy is fine"));
-work.placeholder = problem ? "What you notice, what you try, where you're stuck…"
-: DATA.kind === "predict" ? "What do you expect the next move is, and why?"
+work.placeholder = problem ? "What you notice, what you try, where you're stuck…" : DATA.kind === "predict" ? "What do you expect the next move is, and why?"
 : choice || typed ? "Why this answer? What made you unsure?" : written ? "Write your answer, and how you got there." : "Think out loud: what comes to mind, what you're unsure of.";
 wrap.append(work); field.append(label, wrap); card.append(field);
 let mic = null, before = null, taking = false;
@@ -236,7 +236,7 @@ const sureRow = el("div", "sure");
 if (!problem) {
 const f = el("div"), l = el("div", "label");
 l.append(el("b", null, "How sure are you?"));
-SURE.forEach(([name], i) => {
+SURE.forEach(([,, name], i) => {
 const b = el("button", null, name); b.type = "button";
 b.onclick = () => { if (!closed) setSure(i); };
 sureRow.append(b);
@@ -268,7 +268,10 @@ d.append(el("summary", null, "Model solution"), kept(DATA.solution));
 solved.append(d); solved.hidden = false; typeset(d);
 }
 }
-const said = l => { const v = l.replace(/^[^:]+: /, ""); return /^\s*\n?`{3}/.test(v) ? "your code" : v.split("\n").filter(Boolean)[0] || v; };
+const OWN = new Map([["I don't know", "I don't know"], ["(in my thinking)", "(in my thinking)"], ["not given", "not given"],
+["I think I've solved it", "I think I've solved it"], ["gave up", "gave up"], ...(tf ? OPTS.map((o, i) => [o, SHOWN[i]]) : []),
+...SURE.map(([name, n, shown]) => [name + " (" + n + "%)", shown + " (" + n + "%)"])]);
+const said = l => { const v = l.replace(/^[^:]+: /, ""); return /^\s*\n?`{3}/.test(v) ? "your code" : OWN.get(v) || v.split("\n").filter(Boolean)[0] || v; };
 function close(lines, here) {
 closed = true; card.classList.add("done"); work.readOnly = true;
 if (typeof T.keep === "function") T.keep(here ? JSON.stringify({pick, sure, work: work.value, ans: ans ? ans.value : "", sent: lines}) : "");
@@ -280,9 +283,10 @@ card.querySelectorAll("button").forEach(b => b.disabled = true);
 reveal(lines);
 const s = el("div", "sent");
 s.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>';
-s.append(el("span", null, (here ? inThread ? "Answered here, not sent · " : "Answered · " : "Sent · ") + lines.filter(l => !/^Result: /.test(l)).map(said).join(" · ")));
+s.append(el("span", null, (here ? inThread ? "Answered here, not sent" : "Answered" : "Sent") + " · " + lines.filter(l => !/^Result: /.test(l)).map(said).join(" · ")));
 foot.replaceWith(s); typeset(s);
 }
+const goOn = () => { note.textContent = sends === 1 ? "Sent · keep going" : "Sent {n} times · keep going".replace("{n}", sends); };
 function send(lines, done) {
 const text = [HEAD, ...lines, "Working: " + (work.value.trim() || "(none)")].join("\n");
 if (!inThread || !T.send(text)) {
@@ -292,7 +296,7 @@ return;
 }
 if (done) { close(lines, false); return; }
 sends++; work.value = ""; before = taking ? "" : null; keepSoon();
-note.textContent = sends === 1 ? "Sent · keep going" : "Sent " + sends + " times · keep going"; sync();
+goOn(); sync();
 }
 const sureLine = () => "Confidence: " + (sure === null ? "not given" : SURE[sure][0] + " (" + SURE[sure][1] + "%)");
 const result = i => "Result: " + (i === keyAt ? "right" : (i === null ? "don't know" : "wrong") + " (key: " + keyName() + ")");
@@ -324,7 +328,7 @@ const sent = (Array.isArray(T.replies) ? T.replies : []).filter(r => typeof r ==
 const last = sent.find(r => /\nStatus: (I think I've solved it|gave up)\n/.test(r) || /\nAnswer: /.test(r)) || null;
 let d = null;
 if (!last) {
-if (sent.length) { sends = sent.length; note.textContent = "Sent " + (sends === 1 ? "" : sends + " times ") + "· keep going"; }
+if (sent.length) { sends = sent.length; goOn(); }
 try { d = typeof T.kept === "string" && T.kept ? JSON.parse(T.kept) : null; } catch (_) {}
 if (!d || typeof d !== "object") return;
 if (choice && Number.isInteger(d.pick)) choose(d.pick);
@@ -356,7 +360,7 @@ if (closed) return;
 if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { if (!main.disabled) { e.preventDefault(); main.click(); } return; }
 if (!choice || e.target === work || (ans && e.target === ans) || e.metaKey || e.ctrlKey || e.altKey) return;
 const k = e.key.toUpperCase();
-const i = tf ? (k === "T" || k === "1" ? 0 : k === "F" || k === "2" ? 1 : -1) : /^[1-9]$/.test(k) ? +k - 1 : k.length === 1 ? k.charCodeAt(0) - 65 : -1;
+const i = tf ? (k === SHOWN[0].charAt(0) || k === "1" ? 0 : k === SHOWN[1].charAt(0) || k === "2" ? 1 : -1) : /^[1-9]$/.test(k) ? +k - 1 : k.length === 1 ? k.charCodeAt(0) - 65 : -1;
 if (i >= 0 && i < rows.length) { e.preventDefault(); choose(i); rows[i].focus(); }
 });
 window.addEventListener("load", () => typeset(card));
@@ -460,12 +464,13 @@ const LABEL = {question: "Question", predict: "Predict", check: "Check", problem
 const problem = DATA.kind === "problem";
 const TYPE = problem ? "problem" : ["choice", "truefalse", "fill", "short", "code", "written"].indexOf(DATA.type) >= 0 ? DATA.type : (DATA.options || []).length ? "choice" : "written";
 const tf = TYPE === "truefalse", OPTS = tf ? ["True", "False"] : TYPE === "choice" ? DATA.options || [] : [];
+const SHOWN = tf ? ["True", "False"] : OPTS;
 const choice = OPTS.length > 0, typed = ["fill", "short", "code"].indexOf(TYPE) >= 0;
 const KEY = String(DATA.answer || "").trim(), lower = KEY.toLowerCase();
 const keyAt = tf ? (lower === "true" ? 0 : lower === "false" ? 1 : -1)
 : TYPE === "choice" && /^[A-Z]$/.test(KEY) && KEY.charCodeAt(0) - 65 < OPTS.length ? KEY.charCodeAt(0) - 65 : -1;
 const graded = keyAt >= 0, keyed = graded || (!problem && KEY !== "");
-const SURE = [["Guessing", 20], ["Unsure", 45], ["Fairly sure", 70], ["Sure", 95]];
+const SURE = [["Guessing", 20, "Guessing"], ["Unsure", 45, "Unsure"], ["Fairly sure", 70, "Fairly sure"], ["Sure", 95, "Sure"]];
 const DIFF = DATA.difficulty ? DATA.difficulty.charAt(0).toUpperCase() + DATA.difficulty.slice(1) : "";
 const HEAD = [LABEL, DATA.step, DATA.kind === "quiz" ? DIFF : ""].filter(Boolean).join(" · ") + (DATA.targets.length ? " [" + DATA.targets.join(", ") + "]" : "");
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -478,7 +483,7 @@ if (DATA.step || DIFF) {
 const w = el("div", "where"), m = (DATA.step || "").match(/(\d+)\s*of\s*(\d+)/i);
 if (DATA.step) w.append(el("span", null, DATA.step));
 if (!inThread && m && +m[2] > 0) { const b = el("span", "bar"), i = el("i"); i.style.width = Math.min(100, 100 * m[1] / m[2]) + "%"; b.append(i); w.append(b); }
-if (DIFF) w.append(el("span", "tag", DIFF));
+if (DIFF) w.append(el("span", "tag", {easy: "Easy", medium: "Medium", hard: "Hard"}[DATA.difficulty] || DIFF));
 card.append(w);
 }
 const SPAN = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^$\n]+?\$/g;
@@ -528,7 +533,7 @@ card.append(md(DATA.prompt, "q"));
 const rows = [];
 if (choice) {
 const box = el("div", "opts");
-OPTS.forEach((o, i) => {
+SHOWN.forEach((o, i) => {
 const r = el("button", "opt");
 r.type = "button";
 r.mark = el("span", "mark");
@@ -564,8 +569,7 @@ const field = el("div"), label = el("div", "label"), wrap = el("div", "box"), wo
 const written = TYPE === "written" && DATA.kind === "quiz";
 label.append(el("b", null, problem ? "Your working" : DATA.kind === "predict" ? "Your prediction" : written ? "Your answer" : "Your thinking"),
 el("span", null, problem ? "send it in pieces as you go" : choice || typed ? "optional · messy is fine" : "messy is fine"));
-work.placeholder = problem ? "What you notice, what you try, where you're stuck…"
-: DATA.kind === "predict" ? "What do you expect the next move is, and why?"
+work.placeholder = problem ? "What you notice, what you try, where you're stuck…" : DATA.kind === "predict" ? "What do you expect the next move is, and why?"
 : choice || typed ? "Why this answer? What made you unsure?" : written ? "Write your answer, and how you got there." : "Think out loud: what comes to mind, what you're unsure of.";
 wrap.append(work); field.append(label, wrap); card.append(field);
 let mic = null, before = null, taking = false;
@@ -601,7 +605,7 @@ const sureRow = el("div", "sure");
 if (!problem) {
 const f = el("div"), l = el("div", "label");
 l.append(el("b", null, "How sure are you?"));
-SURE.forEach(([name], i) => {
+SURE.forEach(([,, name], i) => {
 const b = el("button", null, name); b.type = "button";
 b.onclick = () => { if (!closed) setSure(i); };
 sureRow.append(b);
@@ -633,7 +637,10 @@ d.append(el("summary", null, "Model solution"), kept(DATA.solution));
 solved.append(d); solved.hidden = false; typeset(d);
 }
 }
-const said = l => { const v = l.replace(/^[^:]+: /, ""); return /^\s*\n?`{3}/.test(v) ? "your code" : v.split("\n").filter(Boolean)[0] || v; };
+const OWN = new Map([["I don't know", "I don't know"], ["(in my thinking)", "(in my thinking)"], ["not given", "not given"],
+["I think I've solved it", "I think I've solved it"], ["gave up", "gave up"], ...(tf ? OPTS.map((o, i) => [o, SHOWN[i]]) : []),
+...SURE.map(([name, n, shown]) => [name + " (" + n + "%)", shown + " (" + n + "%)"])]);
+const said = l => { const v = l.replace(/^[^:]+: /, ""); return /^\s*\n?`{3}/.test(v) ? "your code" : OWN.get(v) || v.split("\n").filter(Boolean)[0] || v; };
 function close(lines, here) {
 closed = true; card.classList.add("done"); work.readOnly = true;
 if (typeof T.keep === "function") T.keep(here ? JSON.stringify({pick, sure, work: work.value, ans: ans ? ans.value : "", sent: lines}) : "");
@@ -645,9 +652,10 @@ card.querySelectorAll("button").forEach(b => b.disabled = true);
 reveal(lines);
 const s = el("div", "sent");
 s.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>';
-s.append(el("span", null, (here ? inThread ? "Answered here, not sent · " : "Answered · " : "Sent · ") + lines.filter(l => !/^Result: /.test(l)).map(said).join(" · ")));
+s.append(el("span", null, (here ? inThread ? "Answered here, not sent" : "Answered" : "Sent") + " · " + lines.filter(l => !/^Result: /.test(l)).map(said).join(" · ")));
 foot.replaceWith(s); typeset(s);
 }
+const goOn = () => { note.textContent = sends === 1 ? "Sent · keep going" : "Sent {n} times · keep going".replace("{n}", sends); };
 function send(lines, done) {
 const text = [HEAD, ...lines, "Working: " + (work.value.trim() || "(none)")].join("\n");
 if (!inThread || !T.send(text)) {
@@ -657,7 +665,7 @@ return;
 }
 if (done) { close(lines, false); return; }
 sends++; work.value = ""; before = taking ? "" : null; keepSoon();
-note.textContent = sends === 1 ? "Sent · keep going" : "Sent " + sends + " times · keep going"; sync();
+goOn(); sync();
 }
 const sureLine = () => "Confidence: " + (sure === null ? "not given" : SURE[sure][0] + " (" + SURE[sure][1] + "%)");
 const result = i => "Result: " + (i === keyAt ? "right" : (i === null ? "don't know" : "wrong") + " (key: " + keyName() + ")");
@@ -689,7 +697,7 @@ const sent = (Array.isArray(T.replies) ? T.replies : []).filter(r => typeof r ==
 const last = sent.find(r => /\nStatus: (I think I've solved it|gave up)\n/.test(r) || /\nAnswer: /.test(r)) || null;
 let d = null;
 if (!last) {
-if (sent.length) { sends = sent.length; note.textContent = "Sent " + (sends === 1 ? "" : sends + " times ") + "· keep going"; }
+if (sent.length) { sends = sent.length; goOn(); }
 try { d = typeof T.kept === "string" && T.kept ? JSON.parse(T.kept) : null; } catch (_) {}
 if (!d || typeof d !== "object") return;
 if (choice && Number.isInteger(d.pick)) choose(d.pick);
@@ -721,7 +729,7 @@ if (closed) return;
 if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { if (!main.disabled) { e.preventDefault(); main.click(); } return; }
 if (!choice || e.target === work || (ans && e.target === ans) || e.metaKey || e.ctrlKey || e.altKey) return;
 const k = e.key.toUpperCase();
-const i = tf ? (k === "T" || k === "1" ? 0 : k === "F" || k === "2" ? 1 : -1) : /^[1-9]$/.test(k) ? +k - 1 : k.length === 1 ? k.charCodeAt(0) - 65 : -1;
+const i = tf ? (k === SHOWN[0].charAt(0) || k === "1" ? 0 : k === SHOWN[1].charAt(0) || k === "2" ? 1 : -1) : /^[1-9]$/.test(k) ? +k - 1 : k.length === 1 ? k.charCodeAt(0) - 65 : -1;
 if (i >= 0 && i < rows.length) { e.preventDefault(); choose(i); rows[i].focus(); }
 });
 window.addEventListener("load", () => typeset(card));

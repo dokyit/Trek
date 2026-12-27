@@ -51,7 +51,7 @@ fn a_deb_install_says_a_new_version_is_out_and_opens_its_release_page() {
             let idle = trek.read(cx, |ws, app| ws.update_view(app));
             assert_eq!(
                 (idle.line, idle.action),
-                (blocker.message(), Some(UpdateAction::Check))
+                (blocker.message().to_string(), Some(UpdateAction::Check))
             );
 
             // It does check (a dev build or a read-only place wouldn't): still asking, or already
@@ -94,7 +94,7 @@ fn a_deb_install_says_a_new_version_is_out_and_opens_its_release_page() {
                 "{blocker:?}: nothing downloads"
             );
             let view = trek.read(cx, |ws, app| ws.update_view(app));
-            assert_eq!(view.line, blocker.out_message("99.0.0"));
+            assert_eq!(view.line, blocker.out_message("99.0.0").as_str());
             assert_eq!(view.action, Some(UpdateAction::OpenDownloadPage));
 
             trek.click(cx, "update-action");

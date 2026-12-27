@@ -4,24 +4,21 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use trek_i18n::{Said, said};
 
 /// There is no git to run. Its text is what the user is told, so it says how to get one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GitMissing;
 
 impl GitMissing {
-    #[cfg(windows)]
-    pub const MESSAGE: &'static str = "Trek needs Git. Install Git for Windows (https://git-scm.com/download/win) or `winget install Git.Git`, then restart Trek.";
-    #[cfg(target_os = "macos")]
-    pub const MESSAGE: &'static str = "Trek needs Git. Install the Xcode command line tools (`xcode-select --install`) or `brew install git`, then restart Trek.";
-    #[cfg(not(any(windows, target_os = "macos")))]
-    pub const MESSAGE: &'static str =
-        "Trek needs Git. Install it with your package manager, then restart Trek.";
+    pub fn said() -> Said {
+        said!("git-missing")
+    }
 }
 
 impl std::fmt::Display for GitMissing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(Self::MESSAGE)
+        f.write_str(&Self::said())
     }
 }
 
@@ -238,7 +235,11 @@ pub fn branch_state(cwd: &Path, branch: &str) -> BranchState {
 /// people meet most: no remote, a login that was turned down, a push the remote has moved past, a
 /// pull that would need a merge, a hook, conflicts, no identity. `None` for anything else (the
 /// caller then shows git's own `fatal:` line). The full text stays reachable from the toast.
-pub fn explain_failure(stderr: &str) -> Option<&'static str> {
+pub fn explain_failure(stderr: &str) -> Option<Said> {
+    let missing = GitMissing::said();
+    if stderr.trim() == missing.as_str() {
+        return Some(missing);
+    }
     let s = stderr.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| s.contains(w));
     // Hooks first: a hook's own output can say anything, but git names the hook it ran.
@@ -250,13 +251,13 @@ pub fn explain_failure(stderr: &str) -> Option<&'static str> {
         "hook failed",
     ]) || s.contains("husky")
     {
-        Some("A hook turned it down.")
+        Some(said!("git-hook-refused"))
     } else if has(&[
         "gh auth login",
         "not logged in to any github hosts",
         "authentication required",
     ]) {
-        Some("The GitHub CLI isn't signed in. Run gh auth login in a terminal, then try again.")
+        Some(said!("git-gh-signed-out"))
     } else if has(&[
         "could not read username",
         "could not read password",
@@ -267,55 +268,51 @@ pub fn explain_failure(stderr: &str) -> Option<&'static str> {
         "repository not found",
         "access denied",
     ]) {
-        Some(
-            "The remote turned your login down. Sign in with a credential helper or an SSH key, then try again.",
-        )
+        Some(said!("git-login-refused"))
     } else if has(&[
         "does not appear to be a git repository",
         "no configured push destination",
         "no such remote",
         "no remote repository specified",
     ]) {
-        Some("This project has no remote to push to. Add one with git remote add origin <url>.")
+        Some(said!("git-no-remote"))
     } else if has(&[
         "non-fast-forward",
         "fetch first",
         "tip of your current branch is behind",
     ]) {
-        Some("The remote has commits you don't have. Pull first, then push again.")
+        Some(said!("git-remote-ahead"))
     } else if has(&[
         "not possible to fast-forward",
         "diverging branches",
         "need to specify how to reconcile",
     ]) {
-        Some(
-            "Your branch and its upstream have both moved, so pulling needs a merge. Ask the agent to merge, or do it in a terminal.",
-        )
+        Some(said!("git-diverged"))
     } else if has(&[
         "no tracking information",
         "has no upstream branch",
         "no upstream configured",
     ]) {
-        Some("This branch isn't tracking a remote branch yet. Push it first.")
+        Some(said!("git-not-tracking"))
     } else if has(&[
         "automatic merge failed",
         "unmerged files",
         "fix conflicts",
         "conflict (",
     ]) {
-        Some("There are merge conflicts. Resolve them first.")
+        Some(said!("git-conflicts-first"))
     } else if has(&[
         "author identity unknown",
         "please tell me who you are",
         "empty ident name",
     ]) {
-        Some("Git doesn't know who you are. Set user.name and user.email, then commit again.")
+        Some(said!("git-no-identity"))
     } else if s.contains("not currently on a branch") {
-        Some("The folder isn't on a branch (detached HEAD). Switch to a branch first.")
+        Some(said!("git-detached"))
     } else if has(&["index.lock", "another git process"]) {
-        Some("Another git command is running in this folder. Try again in a moment.")
+        Some(said!("git-locked"))
     } else if has(&["nothing to commit", "no changes added to commit"]) {
-        Some("There's nothing to commit.")
+        Some(said!("git-nothing-to-commit"))
     } else {
         None
     }
@@ -385,7 +382,7 @@ mod tests {
     fn no_git_is_one_clear_message() {
         let gone = || std::io::Error::from(std::io::ErrorKind::NotFound);
         let said = explain(gone(), false);
-        assert_eq!(said.to_string(), GitMissing::MESSAGE);
+        assert_eq!(said.to_string(), GitMissing.to_string());
         assert!(
             said.downcast_ref::<GitMissing>().is_some(),
             "callers can tell it apart"
@@ -397,7 +394,7 @@ mod tests {
                 false
             )
             .to_string(),
-            GitMissing::MESSAGE
+            GitMissing.to_string()
         );
         // With git found, a failure to start it is its own.
         let other = explain(

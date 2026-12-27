@@ -1,12 +1,13 @@
 //! The updater's state: what it's doing, what it found, when it checks next, and which results
 //! still count. `Workspace` runs the checks and downloads (trek_core::update) and reports back.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use trek_core::changelog::{self, Release};
 use trek_core::settings::Channel;
 use trek_core::update::{AvailableUpdate, Blocker, Found};
+use trek_i18n::{Said, said, t};
 
 pub mod wait;
 
@@ -55,7 +56,7 @@ pub enum UpdateStatus {
         staged: PathBuf,
     },
     /// A full sentence for the user ("Couldn't download Trek 0.2.1: …").
-    Failed(String),
+    Failed(Said),
 }
 
 /// The one thing the updater offers to do next.
@@ -85,19 +86,19 @@ pub enum UpdateAction {
 }
 
 impl UpdateAction {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            UpdateAction::Check => "Check now",
-            UpdateAction::Download => "Download",
-            UpdateAction::Restart => "Restart to update",
-            UpdateAction::RestartNow => "Restart now",
-            UpdateAction::InstallNow => "Install now",
-            UpdateAction::Later => "Later",
-            UpdateAction::Move => "Move Trek to its own folder",
-            UpdateAction::MoveNow => "Move now",
-            UpdateAction::RemoveOldCopy => "Remove old copy",
-            UpdateAction::DismissOldCopy => "Dismiss",
-            UpdateAction::OpenDownloadPage => "Open the download page",
+            UpdateAction::Check => t!("settings-check-now"),
+            UpdateAction::Download => t!("updater-download"),
+            UpdateAction::Restart => t!("updater-restart-update"),
+            UpdateAction::RestartNow => t!("updater-restart-now"),
+            UpdateAction::InstallNow => t!("updater-install-now"),
+            UpdateAction::Later => t!("updater-later"),
+            UpdateAction::Move => t!("updater-move"),
+            UpdateAction::MoveNow => t!("updater-move-now"),
+            UpdateAction::RemoveOldCopy => t!("toast-remove-old-copy"),
+            UpdateAction::DismissOldCopy => t!("composer-dismiss"),
+            UpdateAction::OpenDownloadPage => t!("updater-open-page"),
         }
     }
 
@@ -137,29 +138,46 @@ pub struct OldCopy {
     pub refused: bool,
 }
 
-/// What Trek says about a move: where it runs now, and what became of the user's shortcuts.
-/// (`said` has no full stop; this adds it.)
-pub fn with_shortcuts(said: &str, shortcuts: &trek_shortcuts::Report) -> String {
-    let mut out = said.to_string();
-    if let Some(changed) = shortcuts.changed_clause() {
-        out = format!("{out}, and {changed}");
-    }
-    out.push('.');
-    if let Some(left) = shortcuts.left_sentence() {
-        out = format!("{out} {left}");
-    }
-    out
+/// What Trek says about a move: where it runs now, the copy it left in `unneeded` if there is one
+/// to remove, and what became of the user's shortcuts.
+pub fn runs_from(
+    here: &Path,
+    unneeded: Option<&Path>,
+    shortcuts: &trek_shortcuts::Report,
+) -> String {
+    let changed = shortcuts.changed.len();
+    // The shortcuts belong to the last of the two sentences.
+    let (mine, old) = match unneeded {
+        Some(old) => (
+            0,
+            Some(t!(
+                "move-old-unneeded",
+                folder = old.display().to_string(),
+                shortcuts = changed
+            )),
+        ),
+        None => (changed, None),
+    };
+    let runs = t!(
+        "move-runs-from",
+        folder = here.display().to_string(),
+        shortcuts = mine
+    );
+    std::iter::once(runs)
+        .chain(old)
+        .chain(shortcuts.left_sentence())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The Updates page's offer to remove the old copy: its own line and steps, beside the page's usual.
 pub fn describe_old_copy(old: &OldCopy) -> UpdateView {
-    let runs = format!("Trek now runs from {}", old.to.display());
     if old.refused {
         // The one thing left to the user, and only when Windows refuses.
         let line = format!(
-            "{} Windows wouldn't let Trek remove the copy in {}; delete it yourself when convenient.",
-            with_shortcuts(&runs, &old.shortcuts),
-            old.from.display()
+            "{} {}",
+            runs_from(&old.to, None, &old.shortcuts),
+            t!("move-old-refused", folder = old.from.display().to_string())
         );
         return UpdateView {
             line,
@@ -170,15 +188,8 @@ pub fn describe_old_copy(old: &OldCopy) -> UpdateView {
             choices: None,
         };
     }
-    let line = with_shortcuts(
-        &format!(
-            "{runs}. The copy in {} isn't needed any more",
-            old.from.display()
-        ),
-        &old.shortcuts,
-    );
     UpdateView {
-        line,
+        line: runs_from(&old.to, Some(&old.from), &old.shortcuts),
         action: Some(UpdateAction::RemoveOldCopy),
         secondary: Some(UpdateAction::DismissOldCopy),
         busy: false,
@@ -251,7 +262,7 @@ impl Updater {
     pub fn finish_check(
         &mut self,
         ticket: Ticket,
-        result: Result<Found, String>,
+        result: Result<Found, Said>,
         user_initiated: bool,
         auto_download: bool,
         now: i64,
@@ -289,7 +300,7 @@ impl Updater {
                 self.next_check = Some(now + RETRY_AFTER_MS);
                 self.status = match &self.offer {
                     _ if user_initiated => {
-                        UpdateStatus::Failed(format!("Couldn't check for updates: {e}"))
+                        UpdateStatus::Failed(said!("updater-check-failed", error = e))
                     }
                     // What an earlier check found is still on offer.
                     Some(o) => UpdateStatus::Available {
@@ -308,7 +319,7 @@ impl Updater {
     /// was asked for (`RestartPending`) changes nothing.
     fn finish_recheck(
         &mut self,
-        result: Result<Found, String>,
+        result: Result<Found, Said>,
         auto_download: bool,
         now: i64,
     ) -> bool {
@@ -421,7 +432,7 @@ impl Updater {
         &mut self,
         ticket: Ticket,
         version: String,
-        result: Result<PathBuf, (String, bool)>,
+        result: Result<PathBuf, (Said, bool)>,
         now: i64,
     ) -> Option<PathBuf> {
         if ticket.0 != self.generation {
@@ -442,8 +453,11 @@ impl Updater {
                         BAD_RELEASE_WAIT_MS
                     },
                 );
-                self.status =
-                    UpdateStatus::Failed(format!("Couldn't update to Trek {version}: {e}"));
+                self.status = UpdateStatus::Failed(said!(
+                    "updater-update-failed",
+                    version = version,
+                    error = e
+                ));
             }
         }
         None
@@ -563,8 +577,8 @@ fn from_steadier_channel(version: &str, channel: Channel) -> Option<String> {
     let from = changelog::channel_of(&semver::Version::parse(version).ok()?);
     let kind = match from {
         _ if from == channel => return None,
-        Channel::Stable => "a stable release",
-        Channel::Beta => "a beta",
+        Channel::Stable => "stable",
+        Channel::Beta => "beta",
         Channel::Nightly => return None,
     };
     let own = match channel {
@@ -572,12 +586,12 @@ fn from_steadier_channel(version: &str, channel: Channel) -> Option<String> {
         Channel::Beta => "beta",
         Channel::Nightly => "nightly",
     };
-    Some(format!(" It's {kind}: there's no newer {own}."))
+    Some(t!("updater-steadier", kind = kind, channel = own))
 }
 
 /// What an up-to-date build from a less settled channel than `channel` (a nightly on Stable)
 /// says: where its next update comes from, which isn't its own channel.
-fn other_channels_build(build: &semver::Version, channel: Channel) -> String {
+fn other_channels_build(build: &semver::Version, channel: Channel) -> Option<String> {
     let rank = |c: Channel| match c {
         Channel::Stable => 0,
         Channel::Beta => 1,
@@ -585,31 +599,35 @@ fn other_channels_build(build: &semver::Version, channel: Channel) -> String {
     };
     let from = changelog::channel_of(build);
     if rank(from) <= rank(channel) {
-        return String::new();
+        return None;
     }
-    let (kind, picked, next) = (
+    let (kind, picked) = (
         match from {
-            Channel::Nightly => "a nightly",
-            _ => "a beta",
+            Channel::Nightly => "nightly",
+            _ => "beta",
         },
         match channel {
-            Channel::Stable => "Stable",
-            _ => "Beta",
-        },
-        match channel {
-            Channel::Stable => "stable release",
-            _ => "beta or stable release",
+            Channel::Stable => "stable",
+            _ => "beta",
         },
     );
-    format!(" It's {kind} build: on {picked}, its next update is the next {next}.")
+    Some(t!("updater-other-channel", kind = kind, channel = picked))
 }
 
 /// What "up to date" covers on `channel`: the channels it gets releases from.
-fn up_to_date_on(channel: Channel) -> &'static str {
+fn up_to_date_on(channel: Channel) -> Option<String> {
     match channel {
-        Channel::Stable => "",
-        Channel::Beta => " There's no newer beta or stable release.",
-        Channel::Nightly => " There's no newer nightly, beta or stable release.",
+        Channel::Stable => None,
+        Channel::Beta => Some(t!("updater-current-beta")),
+        Channel::Nightly => Some(t!("updater-current-nightly")),
+    }
+}
+
+/// `line`, then another sentence if there is one.
+fn with(line: String, more: Option<String>) -> String {
+    match more {
+        Some(more) => format!("{line} {more}"),
+        None => line,
     }
 }
 
@@ -634,14 +652,17 @@ pub fn describe_update(
     if let Some(blocker) = blocker.filter(|b| b.notify_only()) {
         return match status {
             UpdateStatus::Available { version } => view(
-                blocker.out_message(version),
+                blocker.out_message(version).shown().into_owned(),
                 Some(UpdateAction::OpenDownloadPage),
             ),
             UpdateStatus::Checking
             | UpdateStatus::UpToDate
             | UpdateStatus::Coming { .. }
             | UpdateStatus::Failed(_) => describe_update(status, auto_check, None, channel),
-            _ => view(blocker.message(), Some(UpdateAction::Check)),
+            _ => view(
+                blocker.message().shown().into_owned(),
+                Some(UpdateAction::Check),
+            ),
         };
     }
     if let Some(blocker) = blocker {
@@ -652,8 +673,8 @@ pub fn describe_update(
             // let Trek be) can be asked again beside the move (`blocker_now`).
             let line = format!(
                 "{} {}",
-                blocker.cause(),
-                trek_core::update::relocate::moves_line()
+                blocker.cause().shown(),
+                trek_core::update::relocate::moves_line().shown()
             );
             return UpdateView {
                 secondary: blocker.may_pass().then_some(UpdateAction::Check),
@@ -662,43 +683,35 @@ pub fn describe_update(
         }
         // One Windows may lift (it refused a write) can be asked again; where Trek is can't.
         return view(
-            blocker.message(),
+            blocker.message().shown().into_owned(),
             blocker.may_pass().then_some(UpdateAction::Check),
         );
     }
     match status {
-        UpdateStatus::Idle if auto_check => view(
-            "Trek checks for updates every 15 minutes.".into(),
-            Some(UpdateAction::Check),
-        ),
-        UpdateStatus::Idle => view(
-            "Automatic checks are off.".into(),
-            Some(UpdateAction::Check),
-        ),
+        UpdateStatus::Idle if auto_check => view(t!("updater-every-15"), Some(UpdateAction::Check)),
+        UpdateStatus::Idle => view(t!("updater-checks-off"), Some(UpdateAction::Check)),
         UpdateStatus::Checking => UpdateView {
             busy: true,
-            ..view("Checking for updates…".into(), Some(UpdateAction::Check))
+            ..view(t!("updater-checking"), Some(UpdateAction::Check))
         },
         UpdateStatus::UpToDate => view(
-            format!(
-                "Trek {} is up to date.{}{}",
-                trek_core::VERSION,
-                up_to_date_on(channel),
-                other_channels_build(&trek_core::update::current_version(), channel)
+            with(
+                with(
+                    t!("updater-current", version = trek_core::VERSION),
+                    up_to_date_on(channel),
+                ),
+                other_channels_build(&trek_core::update::current_version(), channel),
             ),
             Some(UpdateAction::Check),
         ),
         UpdateStatus::Coming { version } => view(
-            format!(
-                "Trek {version} is out; the {} build is on its way. Check again in a while.",
-                trek_words::words().build_name
-            ),
+            t!("updater-coming", version = version),
             Some(UpdateAction::Check),
         ),
         UpdateStatus::Available { version } => view(
-            format!(
-                "Trek {version} is available.{}",
-                from_steadier_channel(version, channel).unwrap_or_default()
+            with(
+                t!("updater-version-available", version = version),
+                from_steadier_channel(version, channel),
             ),
             Some(UpdateAction::Download),
         ),
@@ -706,21 +719,23 @@ pub fn describe_update(
             busy: true,
             progress: Some(*progress),
             ..view(
-                format!("Downloading Trek {version} · {:.0}%", progress * 100.),
+                t!(
+                    "updater-downloading-percent",
+                    version = version,
+                    percent = format!("{:.0}", progress * 100.)
+                ),
                 None,
             )
         },
         UpdateStatus::Ready { version, .. } => view(
-            format!("Trek {version} is ready. Restart now, or it installs when you quit."),
+            t!("updater-ready-restart", version = version),
             Some(UpdateAction::Restart),
         ),
         UpdateStatus::RestartPending { version, .. } => view(
-            format!(
-                "Trek restarts into {version} when your agents finish their turns. Restart now stops them."
-            ),
+            t!("updater-restarts-when-done", version = version),
             Some(UpdateAction::RestartNow),
         ),
-        UpdateStatus::Failed(e) => view(e.clone(), Some(UpdateAction::Check)),
+        UpdateStatus::Failed(e) => view(e.shown().into_owned(), Some(UpdateAction::Check)),
     }
 }
 
@@ -731,16 +746,18 @@ mod tests {
         let v = |s: &str| semver::Version::parse(s).unwrap();
         let nightly = v("0.4.82-nightly.20261220");
         assert_eq!(
-            super::other_channels_build(&nightly, Channel::Stable),
-            " It's a nightly build: on Stable, its next update is the next stable release."
+            super::other_channels_build(&nightly, Channel::Stable).as_deref(),
+            Some("It's a nightly build: on Stable, its next update is the next stable release.")
         );
         assert_eq!(
-            super::other_channels_build(&nightly, Channel::Beta),
-            " It's a nightly build: on Beta, its next update is the next beta or stable release."
+            super::other_channels_build(&nightly, Channel::Beta).as_deref(),
+            Some(
+                "It's a nightly build: on Beta, its next update is the next beta or stable release."
+            )
         );
         assert_eq!(
-            super::other_channels_build(&v("0.4.82-beta.5"), Channel::Stable),
-            " It's a beta build: on Stable, its next update is the next stable release."
+            super::other_channels_build(&v("0.4.82-beta.5"), Channel::Stable).as_deref(),
+            Some("It's a beta build: on Stable, its next update is the next stable release.")
         );
         for (build, channel) in [
             ("0.4.82-nightly.20261220", Channel::Nightly),
@@ -750,7 +767,7 @@ mod tests {
         ] {
             assert_eq!(
                 super::other_channels_build(&v(build), channel),
-                "",
+                None,
                 "{build} on {channel:?}"
             );
         }
@@ -801,7 +818,7 @@ mod tests {
             let out = of(UpdateStatus::Available {
                 version: "0.4.64".into(),
             });
-            assert_eq!(out.line, blocker.out_message("0.4.64"));
+            assert_eq!(out.line, blocker.out_message("0.4.64").as_str());
             assert_eq!(out.action, Some(UpdateAction::OpenDownloadPage));
             assert!(!out.action.unwrap().is_primary());
             for s in [
@@ -821,7 +838,7 @@ mod tests {
             let idle = of(UpdateStatus::Idle);
             assert_eq!(
                 (idle.line, idle.action),
-                (blocker.message(), Some(UpdateAction::Check))
+                (blocker.message().into(), Some(UpdateAction::Check))
             );
         }
         // The others still say only why they can't.
@@ -833,7 +850,7 @@ mod tests {
             Some(Blocker::DevBuild),
             Channel::Stable,
         );
-        assert_eq!(dev.line, Blocker::DevBuild.message());
+        assert_eq!(dev.line, Blocker::DevBuild.message().as_str());
         assert_eq!(dev.action, None);
     }
 
@@ -909,7 +926,10 @@ mod tests {
             Some(Blocker::DevBuild),
             Channel::Stable,
         );
-        assert_eq!((dev.action, dev.line), (None, Blocker::DevBuild.message()));
+        assert_eq!(
+            (dev.action, dev.line),
+            (None, Blocker::DevBuild.message().into())
+        );
         assert_eq!(
             describe_update(
                 &UpdateStatus::UpToDate,
@@ -946,7 +966,7 @@ mod tests {
         );
         assert_eq!(
             (v.line, v.action),
-            (guarded.message(), Some(UpdateAction::Check))
+            (guarded.message().into(), Some(UpdateAction::Check))
         );
         assert!(v.action.is_some_and(|a| a.label() == "Check now"));
         assert_eq!(
@@ -1056,7 +1076,11 @@ mod tests {
             Blocker::Translocated,
         ] {
             let v = describe_update(&UpdateStatus::Idle, true, Some(blocker), Channel::Stable);
-            assert_eq!((v.action, v.line), (None, blocker.message()), "{blocker:?}");
+            assert_eq!(
+                (v.action, v.line),
+                (None, blocker.message().into()),
+                "{blocker:?}"
+            );
         }
         // And not on a Mac, whatever the blocker: its own words and actions are unchanged.
         drop(_platform);
@@ -1072,7 +1096,7 @@ mod tests {
             (
                 Some(UpdateAction::Check),
                 None,
-                Blocker::ReadOnlyLocation.message()
+                Blocker::ReadOnlyLocation.message().into()
             )
         );
         assert_eq!(
@@ -1132,7 +1156,7 @@ mod tests {
                 UpdateAction::RemoveOldCopy.label(),
                 UpdateAction::DismissOldCopy.label()
             ),
-            ("Remove old copy", "Dismiss")
+            ("Remove old copy".into(), "Dismiss".into())
         );
         assert!(
             !UpdateAction::RemoveOldCopy.is_primary() && !UpdateAction::DismissOldCopy.is_primary(),
@@ -1181,7 +1205,7 @@ mod tests {
     fn shortcuts_that_couldnt_be_changed_are_said_after_the_move() {
         let left = trek_shortcuts::Left {
             lnk: PathBuf::from("Trek.lnk"),
-            place: "on your Desktop",
+            place: trek_core::update::relocate::ShortcutPlace::Desktop,
             refused: true,
             why: "Access is denied.".into(),
         };
@@ -1190,11 +1214,11 @@ mod tests {
             left: vec![left],
         };
         assert_eq!(
-            with_shortcuts("Trek now runs from here", &report),
+            runs_from(Path::new("here"), None, &report),
             "Trek now runs from here, and 1 shortcut now points at the new copy. Windows wouldn't let Trek change the shortcut \"Trek\" on your Desktop, so it still starts the old copy."
         );
         assert_eq!(
-            with_shortcuts("Trek now runs from here", &Report::default()),
+            runs_from(Path::new("here"), None, &Report::default()),
             "Trek now runs from here."
         );
     }
@@ -1432,7 +1456,7 @@ mod tests {
             (Ok(Found::Nothing), false, EVERY),
             (Ok(Found::Update(release("0.2.1"))), false, EVERY),
             (Ok(Found::Coming("0.2.2".parse().unwrap())), false, QUARTER),
-            (Err("offline".to_string()), true, HOUR),
+            (Err("offline".into()), true, HOUR),
         ] {
             let t = u.begin_check(Channel::Stable, HOUR).unwrap();
             assert_eq!(u.status, ready, "no spinner over Restart to update");

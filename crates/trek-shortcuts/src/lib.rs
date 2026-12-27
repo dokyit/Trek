@@ -10,7 +10,8 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
-use trek_core::update::relocate::ShortcutFolder;
+use trek_core::update::relocate::{ShortcutFolder, ShortcutPlace};
+use trek_i18n::t;
 
 /// What a shortcut starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +34,7 @@ pub trait Links {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Left {
     pub lnk: PathBuf,
-    pub place: &'static str,
+    pub place: ShortcutPlace,
     /// Windows turned the change away (the Desktop is a folder ransomware protection guards).
     pub refused: bool,
     pub why: String,
@@ -47,45 +48,29 @@ pub struct Report {
 }
 
 impl Report {
-    /// "2 shortcuts now point at the new copy", when any do.
-    pub fn changed_clause(&self) -> Option<String> {
-        match self.changed.len() {
-            0 => None,
-            1 => Some("1 shortcut now points at the new copy".into()),
-            n => Some(format!("{n} shortcuts now point at the new copy")),
-        }
-    }
-
     /// What couldn't be changed, in words, when anything couldn't: the user's to fix by hand.
     pub fn left_sentence(&self) -> Option<String> {
-        let named: Vec<String> = self
-            .left
-            .iter()
-            .map(|l| {
-                format!(
-                    "\"{}\" {}",
-                    l.lnk.file_stem().unwrap_or_default().to_string_lossy(),
-                    l.place
-                )
-            })
-            .collect();
-        let list = match named.as_slice() {
+        let named = |l: &Left| {
+            let name = l.lnk.file_stem().unwrap_or_default().to_string_lossy();
+            l.place.holding(&name).shown().into_owned()
+        };
+        let list = match self.left.as_slice() {
             [] => return None,
-            [one] => one.clone(),
-            [a, b] => format!("{a} and {b}"),
-            [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
+            [one] => named(one),
+            [a, b] => t!("notice-and", first = named(a), last = named(b)),
+            [a, b, rest @ ..] => t!(
+                "attachment-names",
+                first = named(a),
+                second = named(b),
+                count = rest.len()
+            ),
         };
-        let many = named.len() > 1;
-        let who = if self.left.iter().all(|l| l.refused) {
-            "Windows wouldn't let Trek change"
-        } else {
-            "Trek couldn't change"
-        };
-        Some(format!(
-            "{who} the shortcut{} {list}, so {} still start{} the old copy.",
-            if many { "s" } else { "" },
-            if many { "they" } else { "it" },
-            if many { "" } else { "s" }
+        let refused = self.left.iter().all(|l| l.refused);
+        Some(t!(
+            "shortcuts-left",
+            refused = if refused { "yes" } else { "no" },
+            count = self.left.len(),
+            shortcuts = list
         ))
     }
 }
@@ -383,7 +368,7 @@ mod tests {
 
     fn folder(dir: &Path, depth: u32) -> ShortcutFolder {
         ShortcutFolder {
-            place: "on your Desktop",
+            place: ShortcutPlace::Desktop,
             dir: dir.to_path_buf(),
             depth,
         }
@@ -482,10 +467,6 @@ mod tests {
         assert_eq!(
             fake.links.borrow()[&desktop.join("Trek.lnk")].dir,
             new.parent().unwrap()
-        );
-        assert_eq!(
-            report.changed_clause().as_deref(),
-            Some("2 shortcuts now point at the new copy")
         );
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -640,7 +621,7 @@ mod tests {
             &[
                 folder(&desktop, 1),
                 ShortcutFolder {
-                    place: "in your Start menu",
+                    place: ShortcutPlace::StartMenu,
                     dir: start.clone(),
                     depth: 0,
                 },
@@ -652,7 +633,7 @@ mod tests {
         assert_eq!(report.changed, [start.join("Trek.lnk")]);
         assert_eq!(report.left.len(), 1);
         assert!(
-            report.left[0].refused && report.left[0].place == "on your Desktop",
+            report.left[0].refused && report.left[0].place == ShortcutPlace::Desktop,
             "{:?}",
             report.left
         );
@@ -663,28 +644,23 @@ mod tests {
                 "Windows wouldn't let Trek change the shortcut \"Trek\" on your Desktop, so it still starts the old copy."
             )
         );
-        assert_eq!(
-            report.changed_clause().as_deref(),
-            Some("1 shortcut now points at the new copy")
-        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn what_could_not_be_changed_is_listed_in_a_sentence() {
-        let left = |name: &str, place: &'static str, refused: bool| Left {
+        let left = |name: &str, place: ShortcutPlace, refused: bool| Left {
             lnk: PathBuf::from(name),
             place,
             refused,
             why: String::new(),
         };
         assert_eq!(Report::default().left_sentence(), None);
-        assert_eq!(Report::default().changed_clause(), None);
         let two = Report {
             changed: vec![],
             left: vec![
-                left("Trek.lnk", "on your Desktop", true),
-                left("Trek beta.lnk", "pinned to your taskbar", true),
+                left("Trek.lnk", ShortcutPlace::Desktop, true),
+                left("Trek beta.lnk", ShortcutPlace::Taskbar, true),
             ],
         };
         assert_eq!(
@@ -696,7 +672,7 @@ mod tests {
         let four = Report {
             changed: vec![],
             left: (0..4)
-                .map(|i| left(&format!("T{i}.lnk"), "on your Desktop", i != 2))
+                .map(|i| left(&format!("T{i}.lnk"), ShortcutPlace::Desktop, i != 2))
                 .collect(),
         };
         assert_eq!(
@@ -798,7 +774,7 @@ mod tests {
             std::fs::create_dir_all(other.parent().unwrap()).unwrap();
             std::fs::write(&other, "tool").unwrap();
             let folders = [ShortcutFolder {
-                place: "in your Start menu",
+                place: ShortcutPlace::StartMenu,
                 dir: start.clone(),
                 depth: 2,
             }];
@@ -856,7 +832,7 @@ mod tests {
             let desktop = dir.join("Desktop");
             std::fs::create_dir_all(&desktop).unwrap();
             let folders = [ShortcutFolder {
-                place: "on your Desktop",
+                place: ShortcutPlace::Desktop,
                 dir: desktop.clone(),
                 depth: 1,
             }];
@@ -912,7 +888,7 @@ mod tests {
             let desktop = dir.join("Desktop");
             std::fs::create_dir_all(&desktop).unwrap();
             let folders = [ShortcutFolder {
-                place: "on your Desktop",
+                place: ShortcutPlace::Desktop,
                 dir: desktop.clone(),
                 depth: 0,
             }];
@@ -942,7 +918,7 @@ mod tests {
             std::fs::create_dir_all(&desktop).unwrap();
             std::fs::write(desktop.join("Broken.lnk"), "this is not a shortcut").unwrap();
             let folders = [ShortcutFolder {
-                place: "on your Desktop",
+                place: ShortcutPlace::Desktop,
                 dir: desktop.clone(),
                 depth: 0,
             }];

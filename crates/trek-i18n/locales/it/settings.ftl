@@ -295,3 +295,31 @@ settings-glass-frost = Satinatura
 settings-glass-frost-note = «{ settings-glass-clear }» lascia vedere di più il desktop, «{ settings-glass-frosted }» mantiene di più il colore del tema.
 settings-glass-clear = Trasparente
 settings-glass-frosted = Satinato
+settings-agent-updates-check = Cerca aggiornamenti degli agenti
+## Updates
+
+settings-updates-old-copy = La vecchia copia di Trek
+settings-updates-channel = Canale
+settings-updates-channel-note = Stabile riceve le versioni finite. Beta e Nightly ricevono prima le novità, con qualche imperfezione, e anche tutte le versioni stabili.
+settings-updates-stable = Stabile
+settings-updates-beta = Beta
+settings-updates-nightly = Nightly
+settings-updates-check = Cerca aggiornamenti in automatico
+settings-updates-check-note = Ogni 15 minuti, in background.
+settings-updates-download = Scarica in automatico
+settings-updates-download-note = Prepara l’aggiornamento in background. Si installa quando riavvii o chiudi Trek, mai mentre un agente lavora.
+settings-updates-closed = Aggiorna anche quando Trek è chiuso
+settings-updates-closed-note = Ogni mezz’ora, mentre hai effettuato l’accesso a Windows, Trek si aggiorna da chiuso all’ultima versione del suo canale (un’attività nell’Utilità di pianificazione, sotto Trek).
+settings-updates-history = Cronologia delle versioni
+settings-updates-all = Tutte le versioni
+
+settings-signed-in = Accesso effettuato
+settings-skills-read-only = Sola lettura
+settings-project-action-run = Esegui
+
+## Tools: video and sub-agents
+
+settings-video = Video
+settings-color-green = Verde
+settings-color-teal = Verde acqua
+settings-color-blue = Blu

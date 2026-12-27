@@ -12,6 +12,7 @@
 //! with `git diff`. They're read again when the review moves or files change.
 
 use super::IdeWorkbench;
+use super::scm::ScmOp;
 use crate::diff_review::{self, Card, DiffReview, Draft, Nav, ReviewHost};
 use crate::fluent;
 use crate::palette;
@@ -26,6 +27,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use trek_core::hunks::{FileDiff, Hunk};
+use trek_i18n::t;
 
 /// Every row is this tall: the list is uniform, so a long diff only lays out what's in view.
 const ROW: f32 = 22.;
@@ -181,7 +183,7 @@ fn hunk_rows(file: usize, ix: usize, hunk: &Hunk, split: bool, out: &mut Vec<Row
             }
             "\\" => {
                 flush(&mut dels, &mut adds, out);
-                out.push(Row::Note("No newline at end of file".into()));
+                out.push(Row::Note(t!("ide-diff-no-newline").into()));
             }
             _ => {
                 flush(&mut dels, &mut adds, out);
@@ -240,12 +242,7 @@ fn build_rows(
     for (f, file) in files.iter().enumerate() {
         if out.len() >= MAX_ROWS {
             out.push(Row::Note(
-                format!(
-                    "{} more file{} not shown",
-                    files.len() - f,
-                    if files.len() - f == 1 { "" } else { "s" }
-                )
-                .into(),
+                t!("ide-diff-more-files", count = files.len() - f).into(),
             ));
             break;
         }
@@ -261,7 +258,7 @@ fn build_rows(
             continue;
         }
         if file.diff.hunks.is_empty() {
-            out.push(Row::Note("No changes in its lines".into()));
+            out.push(Row::Note(t!("ide-diff-no-lines").into()));
             continue;
         }
         // The next line of each side not drawn yet (1-based).
@@ -444,17 +441,17 @@ fn apply_to_index(top: &Path, patch: &str, reverse: bool) -> Result<(), String> 
 }
 
 /// The text of a file on the new side, as lines: `None` when it's binary or too large.
-fn read_lines(bytes: Option<Vec<u8>>) -> Result<Vec<String>, &'static str> {
+fn read_lines(bytes: Option<Vec<u8>>) -> Result<Vec<String>, String> {
     let Some(bytes) = bytes else {
         return Ok(vec![]);
     };
     if bytes.len() as u64 > READ_LIMIT {
-        return Err("Too large to show");
+        return Err(t!("git-file-too-large"));
     }
     if bytes.iter().take(8192).any(|b| *b == 0) {
-        return Err("Binary file");
+        return Err(t!("git-file-binary"));
     }
-    let text = String::from_utf8(bytes).map_err(|_| "Binary file")?;
+    let text = String::from_utf8(bytes).map_err(|_| t!("git-file-binary"))?;
     Ok(text.lines().map(str::to_string).collect())
 }
 
@@ -483,10 +480,10 @@ fn file(rel: &str, diff: FileDiff, new_side: Option<Vec<u8>>) -> DiffFile {
     let binary = diff.hunks.is_empty() && diff.header.contains("Binary files");
     let (lines, mut note) = match read_lines(new_side) {
         Ok(lines) => (lines, None),
-        Err(why) => (vec![], Some(why.to_string())),
+        Err(why) => (vec![], Some(why)),
     };
     if binary {
-        note = Some("Binary file".into());
+        note = Some(t!("git-file-binary"));
     }
     let (added, removed) = diff
         .hunks
@@ -546,7 +543,7 @@ fn untracked(rel: &str, bytes: Option<Vec<u8>>) -> DiffFile {
                 hunks: vec![],
             },
             new_lines: Arc::new(vec![]),
-            note: Some(why.into()),
+            note: Some(why),
             added: 0,
             removed: 0,
         },
@@ -556,7 +553,7 @@ fn untracked(rel: &str, bytes: Option<Vec<u8>>) -> DiffFile {
 /// A Review's pending files against its baseline, cut into hunks as Keep and Undo take them.
 fn load_review(top: &Path, base: &str, files: &[String]) -> Result<Vec<DiffFile>, String> {
     let repo = trek_core::checkpoint::Repo::find(top)
-        .ok_or_else(|| format!("{} isn't a git repository any more", top.display()))?;
+        .ok_or_else(|| t!("ide-diff-gone", path = top.display().to_string()))?;
     files
         .iter()
         .filter_map(|rel| match repo.file_diff(base, rel) {
@@ -695,17 +692,18 @@ impl DiffView {
                     title
                 };
                 if title.is_empty() {
-                    "Review".into()
+                    t!("ide-review")
                 } else {
-                    format!("Review · {title}")
+                    t!("ide-review-of", title = title)
                 }
             }
             DiffSource::Git { rel, staged, .. } => {
                 let name = rel.rsplit('/').next().unwrap_or(rel);
-                format!(
-                    "{name} ({})",
-                    if *staged { "Index" } else { "Working Tree" }
-                )
+                if *staged {
+                    t!("ide-diff-index", name = name)
+                } else {
+                    t!("ide-diff-working-tree", name = name)
+                }
             }
         }
     }
@@ -1011,10 +1009,14 @@ impl DiffView {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Err(e) = result {
-                    let verb = if reverse { "Unstage" } else { "Stage" };
+                    let op = if reverse {
+                        ScmOp::Unstage
+                    } else {
+                        ScmOp::Stage
+                    };
                     crate::toast::push(
                         window,
-                        crate::panels::git::failure_toast(&e, &format!("{verb} failed.")),
+                        crate::panels::git::failure_toast(&e, &op.failed()),
                         cx,
                     );
                     return;
@@ -1148,9 +1150,9 @@ impl DiffView {
         if !self.dirty_editor(rel, cx) {
             return false;
         }
-        let message = format!(
-            "Save or drop your edits to {} first: the undo works on the file as saved.",
-            rel.rsplit('/').next().unwrap_or(rel)
+        let message = t!(
+            "ide-undo-unsaved",
+            file = rel.rsplit('/').next().unwrap_or(rel)
         );
         self.workspace.update(cx, |_, cx| {
             cx.emit(WorkspaceEvent::Toast {
@@ -1245,7 +1247,7 @@ impl DiffView {
                 )
             })
             .collect();
-        let title = format!("{} · Patch", self.title(cx));
+        let title = t!("ide-patch-title", title = self.title(cx));
         if let Some(wb) = self.workbench.upgrade() {
             window.defer(cx, move |window, cx| {
                 wb.update(cx, |wb, cx| wb.open_diff(title, text, window, cx))
@@ -1296,7 +1298,7 @@ impl DiffView {
             .child(
                 div()
                     .text_color(theme.foreground.opacity(0.85))
-                    .child(format!("{n} file{}", if n == 1 { "" } else { "s" })),
+                    .child(t!("composer-changes", count = n)),
             )
             .when(added > 0 || removed > 0, |el| {
                 el.child(crate::line_breakdown::hover(
@@ -1339,11 +1341,11 @@ impl DiffView {
             })
             .child(div().flex_1())
             .child(
-                crate::ui::icon_button("diff-prev", IconName::ArrowUp, "Previous change")
+                crate::ui::icon_button("diff-prev", IconName::ArrowUp, t!("keys-previous-change"))
                     .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
             )
             .child(
-                crate::ui::icon_button("diff-next", IconName::ArrowDown, "Next change")
+                crate::ui::icon_button("diff-next", IconName::ArrowDown, t!("keys-next-change"))
                     .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
             )
             .child(
@@ -1354,12 +1356,16 @@ impl DiffView {
                     } else {
                         crate::assets::Lucide::Columns2
                     },
-                    if split { "Inline" } else { "Side by side" },
+                    if split {
+                        t!("ide-diff-inline")
+                    } else {
+                        t!("ide-diff-side-by-side")
+                    },
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.set_split(!split, cx))),
             )
             .child(
-                crate::ui::icon_button("diff-patch", IconName::FileText, "Open as patch")
+                crate::ui::icon_button("diff-patch", IconName::FileText, t!("ide-diff-as-patch"))
                     .on_click(cx.listener(|this, _, window, cx| this.open_patch(window, cx))),
             )
             .when_some(review.filter(|_| n > 0), |el, (thread, busy)| {
@@ -1377,7 +1383,7 @@ impl DiffView {
                                     .text_color(theme.foreground)
                             })
                             .when(busy, |el| el.opacity(0.45).cursor_default())
-                            .child("Undo all")
+                            .child(t!("ide-undo-all"))
                             .on_click(move |_, _, cx| {
                                 ws1.update(cx, |ws, cx| ws.undo_files(&t1, None, cx))
                             }),
@@ -1387,7 +1393,7 @@ impl DiffView {
                             .bg(ember)
                             .text_color(palette::on_ember(cx))
                             .hover(move |s| s.bg(hover))
-                            .child("Keep all")
+                            .child(t!("ide-keep-all"))
                             .on_click(move |_, _, cx| {
                                 ws2.update(cx, |ws, cx| ws.keep_files(&t2, None, cx))
                             }),
@@ -1433,7 +1439,7 @@ impl DiffView {
             Kind::Del => Some(red),
             Kind::Ctx => None,
         };
-        let small = |id: ElementId, label: &'static str| {
+        let small = |id: ElementId, label: String| {
             h_flex()
                 .id(id)
                 .test_support()
@@ -1577,7 +1583,11 @@ impl DiffView {
                             .child(
                                 small(
                                     ("diff-viewed-file", f).into(),
-                                    if viewed { "Viewed" } else { "Mark viewed" },
+                                    if viewed {
+                                        t!("git-viewed")
+                                    } else {
+                                        t!("ide-mark-viewed")
+                                    },
                                 )
                                 .when(viewed, |el| el.ml(px(-4.)))
                                 .on_click(cx.listener(
@@ -1588,16 +1598,18 @@ impl DiffView {
                                 )),
                             )
                             .when(file.status != 'D', |el| {
-                                el.child(small(("diff-open-file", f).into(), "Open File").on_click(
-                                    cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.open_file(f, cx);
-                                    }),
-                                ))
+                                el.child(
+                                    small(("diff-open-file", f).into(), t!("open-file")).on_click(
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.open_file(f, cx);
+                                        }),
+                                    ),
+                                )
                             })
                             .when(pending, |el| {
                                 el.child(
-                                    small(("diff-undo-file", f).into(), "Undo file")
+                                    small(("diff-undo-file", f).into(), t!("ide-undo-file"))
                                         .when(busy, |el| el.opacity(0.45))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
@@ -1605,7 +1617,7 @@ impl DiffView {
                                         })),
                                 )
                                 .child(
-                                    small(("diff-keep-file", f).into(), "Keep file")
+                                    small(("diff-keep-file", f).into(), t!("ide-keep-file"))
                                         .text_color(ember)
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
@@ -1642,7 +1654,11 @@ impl DiffView {
                                 el.child(div().w(px(10.))).child(
                                     small(
                                         ("diff-stage-hunk", key).into(),
-                                        if staged { "Unstage" } else { "Stage" },
+                                        if staged {
+                                            t!("ide-unstage")
+                                        } else {
+                                            t!("ide-stage")
+                                        },
                                     )
                                     .on_click(cx.listener(
                                         move |this, _, window, cx| {
@@ -1655,14 +1671,14 @@ impl DiffView {
                             .when(pending, |el| {
                                 el.child(div().w(px(10.)))
                                     .child(
-                                        small(("diff-undo-hunk", key).into(), "Undo")
+                                        small(("diff-undo-hunk", key).into(), t!("toast-undo"))
                                             .when(busy, |el| el.opacity(0.45))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.act_on_hunk(file, hunk, false, cx)
                                             })),
                                     )
                                     .child(
-                                        small(("diff-keep-hunk", key).into(), "Keep")
+                                        small(("diff-keep-hunk", key).into(), t!("ide-keep"))
                                             .text_color(ember)
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.act_on_hunk(file, hunk, true, cx)
@@ -1773,10 +1789,7 @@ impl DiffView {
                                 .bg(theme.foreground.opacity(0.05))
                         })
                         .child(Icon::new(crate::assets::Lucide::ChevronsUpDown).size(px(12.)))
-                        .child(format!(
-                            "{lines} unchanged line{}",
-                            if lines == 1 { "" } else { "s" }
-                        ))
+                        .child(t!("ide-diff-fold", count = lines))
                         .on_click(cx.listener(move |this, _, _, cx| this.open_fold(file, at, cx)))
                         .into_any_element(),
                 }
@@ -1955,13 +1968,13 @@ impl Render for DiffView {
             }
         }
         let body: AnyElement = if let Some(e) = &self.error {
-            crate::panels::empty(format!("Couldn't read the changes: {e}"), cx).into_any_element()
+            crate::panels::empty(t!("ide-diff-failed", error = e), cx).into_any_element()
         } else if self.files.is_empty() && !self.loading {
             let text = match &self.source {
                 DiffSource::Review { .. } => {
-                    "Nothing left to review: every change was kept or undone."
+                    t!("ide-review-done")
                 }
-                DiffSource::Git { .. } => "No changes.",
+                DiffSource::Git { .. } => t!("ide-diff-none"),
             };
             crate::panels::empty(text, cx).into_any_element()
         } else {

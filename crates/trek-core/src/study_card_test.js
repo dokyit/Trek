@@ -1,5 +1,5 @@
-// Runs the question card's script (`study_card.html`, its path the first argument) in node with a
-// tiny stand-in DOM and checks what the learner sees: an answer sent before is shown as it was
+// Runs the question card's script (`study_card.html` with its words in, `card_page`: its path the
+// first argument) in node with a tiny stand-in DOM and checks what the learner sees: an answer sent before is shown as it was
 // sent, read-only; dictation fills the thinking box as it's heard; answering keeps it all.
 // `study::tests::the_card_keeps_its_answer_and_takes_dictation` runs it.
 const fs = require('fs');

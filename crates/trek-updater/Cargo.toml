@@ -13,6 +13,7 @@ test-support = []
 semver.workspace = true
 tracing.workspace = true
 trek-core.workspace = true
+trek-i18n = { path = "../trek-i18n" }
 trek-shortcuts = { path = "../trek-shortcuts" }
 trek-words = { path = "../trek-words" }
 

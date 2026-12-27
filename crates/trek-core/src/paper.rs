@@ -6,6 +6,7 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 
 /// Where Paper Desktop's MCP server listens: local, no login, up while a file is open in Paper.
 pub const URL: &str = "http://127.0.0.1:29979/mcp";
@@ -262,7 +263,7 @@ fn is_paper(place: &Path) -> bool {
 
 /// Start Paper Desktop (or bring it forward). The system's own launcher, so the app opens as
 /// it does from the Dock or Start.
-pub fn open() -> std::io::Result<()> {
+pub fn open() -> Result<(), Said> {
     look_again();
     let mut command = if cfg!(target_os = "macos") {
         let mut c = crate::procs::command("/usr/bin/open");
@@ -270,10 +271,7 @@ pub fn open() -> std::io::Result<()> {
         c
     } else {
         let Some(app) = app() else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "Paper isn't installed",
-            ));
+            return Err(said!("paper-not-installed"));
         };
         crate::procs::command(app)
     };
@@ -283,6 +281,7 @@ pub fn open() -> std::io::Result<()> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map(|_| ())
+        .map_err(|e| e.to_string().into())
 }
 
 /// The link that opens `file` (at `page`) in Paper Desktop.
