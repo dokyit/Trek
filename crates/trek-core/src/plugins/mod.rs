@@ -1096,6 +1096,15 @@ pub fn fingerprint(dir: &Path) -> Fingerprint {
     out
 }
 
+/// Take file `name` of `dir` into `seen` as it is now: it isn't news to the next look.
+fn mark_seen(dir: &Path, name: &str, seen: &mut Fingerprint) {
+    seen.retain(|(n, ..)| n != name);
+    if let Ok(meta) = std::fs::symlink_metadata(dir.join(name)) {
+        seen.push((name.to_string(), meta.len(), meta.modified().ok()));
+        seen.sort();
+    }
+}
+
 /// Keep `problems.txt` saying what's wrong (gone when nothing is); written only on a change.
 pub fn write_problems(dir: &Path, problems: &[Problem]) {
     let path = dir.join(PROBLEMS_FILE);
@@ -1189,6 +1198,17 @@ impl State {
     /// can't undo each other: Trek noting a plugin it just found used to write its older copy over
     /// the `trek plugin enable` an agent ran a moment after writing that plugin, and it stayed off.
     pub fn update<R>(dir: &Path, f: impl FnOnce(&mut State) -> R) -> std::io::Result<(State, R)> {
+        State::update_seen(dir, &mut Fingerprint::new(), f)
+    }
+
+    /// The same, for who watches the folder: `seen`, what they last found there, takes in this
+    /// write and nothing else, while the lock is still held. A `fingerprint` taken after would
+    /// take in what another writer did in between too, and nobody would read it.
+    pub fn update_seen<R>(
+        dir: &Path,
+        seen: &mut Fingerprint,
+        f: impl FnOnce(&mut State) -> R,
+    ) -> std::io::Result<(State, R)> {
         std::fs::create_dir_all(dir)?;
         let lock = std::fs::OpenOptions::new()
             .create(true)
@@ -1196,6 +1216,7 @@ impl State {
             .write(true)
             .open(dir.join(LOCK_FILE))?;
         lock.lock()?;
+        mark_seen(dir, LOCK_FILE, seen);
         let path = dir.join(STATE_FILE);
         if let Some(bytes) = crate::unread_file::open(&path, YOURS)
             && toml::from_slice::<State>(&bytes).is_err()
@@ -1205,6 +1226,7 @@ impl State {
         let mut state = State::read(dir);
         let out = f(&mut state);
         state.write(dir)?;
+        mark_seen(dir, STATE_FILE, seen);
         drop(lock);
         Ok((state, out))
     }
@@ -1494,6 +1516,26 @@ mod tests {
             w.join().unwrap();
         }
         assert_eq!(State::read(&root).plugins.len(), 8 * 25);
+    }
+
+    /// Whoever writes a choice has seen that write, and none of what others changed before or after.
+    #[test]
+    fn a_writer_has_seen_its_own_write_and_nothing_else() {
+        let root = scratch("seen");
+        let choose = |s: &mut State, id: &str| {
+            s.plugins.insert(id.into(), Choice::default());
+        };
+        let mut seen = fingerprint(&root);
+        State::update_seen(&root, &mut seen, |s| choose(s, "a")).unwrap();
+        assert_eq!(seen, fingerprint(&root), "its own write isn't news");
+        plugin(&root, "hello", "name = \"Hello\"\n");
+        State::update_seen(&root, &mut seen, |s| choose(s, "b")).unwrap();
+        assert_ne!(seen, fingerprint(&root), "a new folder is");
+        let mut seen = fingerprint(&root);
+        State::update_seen(&root, &mut seen, |s| choose(s, "c")).unwrap();
+        State::update(&root, |s| choose(s, "someone-else")).unwrap();
+        assert_ne!(seen, fingerprint(&root), "another's write is");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     pub(crate) fn scratch(name: &str) -> PathBuf {

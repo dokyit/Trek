@@ -311,16 +311,17 @@ fn check(state: &mut State, plugins: &[Plugin], key: Option<&core::grant::Key>) 
     }
 }
 
-/// Change the choices in `dir`'s file with `f` (`State::update`), less every grant that isn't
-/// sealed. When the key couldn't be read, no grant counts here, and the file keeps them for when
-/// it can be.
+/// Change the choices in `dir`'s file with `f` (`State::update_seen`, `seen` as there), less every
+/// grant that isn't sealed. When the key couldn't be read, no grant counts here, and the file keeps
+/// them for when it can be.
 fn update_checked<R>(
     dir: &std::path::Path,
     plugins: &[Plugin],
+    seen: &mut core::Fingerprint,
     f: impl FnOnce(&mut State) -> R,
 ) -> std::io::Result<(State, R)> {
     let key = grant_key_at_hand();
-    let (mut now, out) = State::update(dir, |file| {
+    let (mut now, out) = State::update_seen(dir, seen, |file| {
         if key.is_some() {
             check(file, plugins, key.as_ref());
         }
@@ -463,18 +464,17 @@ fn apply_scan(
     } else {
         at_work(ws, cx)
     };
-    // Noted over the file as it is now (`State::update`, under the lock `trek plugin` takes too),
+    // Noted over the file as it is now (`State::update_seen`, under the lock `trek plugin` takes),
     // not over the copy the scan read off this thread: an agent turns the plugin it just wrote on
     // at once (`trek plugin enable`), which could land between that read and this write. Writing
-    // the older copy back turned the plugin off again, and the fingerprint taken after the write
-    // hid that anything had changed, so it stayed off.
+    // the older copy back turned the plugin off again. It could land right after this write too:
+    // only what was written here is seen (`print`), so the next look reads the rest.
     if fresh
         .iter()
         .any(|pl| state.choice(&pl.manifest.id).added.is_none())
     {
         let at = trek_core::store::now_ms();
-        let noted = update_checked(&dir, &scan.plugins, |file| {
-            let mut noted = false;
+        let noted = update_checked(&dir, &scan.plugins, &mut print, |file| {
             for pl in &fresh {
                 let added = core::Added {
                     at,
@@ -482,18 +482,11 @@ fn apply_scan(
                     thread: by.as_ref().map(|w| w.thread.clone()),
                     title: by.as_ref().map(|w| w.title.clone()),
                 };
-                noted |= file.note_added(&pl.manifest.id, added);
+                file.note_added(&pl.manifest.id, added);
             }
-            noted
         });
         match noted {
-            Ok((now, noted)) => {
-                state = now;
-                if noted {
-                    // Kept with the user's choices; what was just written isn't news to the next look.
-                    print = core::fingerprint(&dir);
-                }
-            }
+            Ok((now, ())) => state = now,
             Err(e) => tracing::warn!("plugins: couldn't note what was added: {e}"),
         }
     }
@@ -901,7 +894,8 @@ pub fn update_state(ws: &Entity<Workspace>, cx: &mut App, f: impl FnOnce(&mut St
     // Over the file as it is now, under the lock `trek plugin` takes too: a choice an agent made
     // from its shell since Trek last read the folder stays made.
     let mut f = Some(f);
-    match update_checked(&p.dir, &p.plugins, |file| {
+    // The state file is part of the folder's fingerprint: what's written here isn't news.
+    match update_checked(&p.dir, &p.plugins, &mut p.fingerprint, |file| {
         if let Some(f) = f.take() {
             f(file);
         }
@@ -915,8 +909,6 @@ pub fn update_state(ws: &Entity<Workspace>, cx: &mut App, f: impl FnOnce(&mut St
             tracing::warn!("plugins: the choices couldn't be kept: {e}");
         }
     }
-    // The state file is part of the folder's fingerprint: what was just written isn't news.
-    p.fingerprint = core::fingerprint(&p.dir);
     p.index();
     contributions_changed(ws, cx);
 }
