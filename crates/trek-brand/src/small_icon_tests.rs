@@ -118,11 +118,13 @@ fn the_marks_svgs_are_the_mark_the_app_draws() {
 
 #[test]
 fn the_full_icons_hold_the_signpost_the_app_draws() {
-    // On the Mac the 96-unit square is the tile's box (824 of 1024, from 100); on iOS it's the
-    // whole canvas.
+    // On the Mac the 96-unit square is the tile's box (824 of 1024, from 100); on Windows, Linux
+    // and iOS it's the whole canvas.
     for (name, k, o) in [
         ("trek-icon-night.svg", 824. / 96., 100.),
         ("trek-icon-paper.svg", 824. / 96., 100.),
+        ("trek-icon-night-full.svg", 1024. / 96., 0.),
+        ("trek-icon-paper-full.svg", 1024. / 96., 0.),
         ("trek-icon-night-ios.svg", 1024. / 96., 0.),
         ("trek-icon-paper-ios.svg", 1024. / 96., 0.),
         ("trek-icon-dark-ios.svg", 1024. / 96., 0.),
@@ -184,6 +186,22 @@ fn the_small_icons_are_on_whole_pixels_inside_their_tile() {
                     "{icon} {px}: {p:?}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn the_tile_of_windows_and_linuxs_icons_fills_the_box() {
+    // They show an icon edge to edge: a margin like the Mac's makes it smaller than its neighbours.
+    for icon in ICONS {
+        for (art, px) in [("full", 1024.), ("16", 16.), ("32", 32.)] {
+            let name = format!("trek-icon-{icon}-{art}.svg");
+            let svg = read(&name);
+            let tile = numbers(attr(paths(&svg)[0], "d").unwrap());
+            let (min, max) = tile
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            assert_eq!((min, max), (0., px), "{name}");
         }
     }
 }
