@@ -152,6 +152,7 @@ pub enum Whereabouts {
 pub struct Reading {
     /// Also a list's rows that don't show, where one's words contain this (macOS: a table or an
     /// outline is read as the rows that show, whatever it holds).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub find: Option<String>,
     /// The app's menu bar as well (its menus and their items), as a second root. On Windows,
     /// a classic app's (its Win32 menu), read without opening anything; the menu bar titles that
