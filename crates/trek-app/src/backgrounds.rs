@@ -8,6 +8,7 @@
 
 use gpui_kit::{Hsla, ImageSource, SharedString};
 use trek_core::settings::{Appearance, BackgroundPlacement};
+use trek_i18n::t;
 
 /// A labelled group of pieces in the gallery.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,24 +31,24 @@ impl Collection {
         Collection::Light,
     ];
 
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            Collection::Classic => "Classic",
-            Collection::Paintings => "Paintings",
-            Collection::Ascii => "ASCII",
-            Collection::Light => "Light",
+            Collection::Classic => t!("background-classic"),
+            Collection::Paintings => t!("background-paintings"),
+            Collection::Ascii => "ASCII".to_string(),
+            Collection::Light => t!("background-light"),
         }
     }
 
     /// What the gallery says under the title.
-    pub fn note(self) -> &'static str {
+    pub fn note(self) -> String {
         match self {
-            Collection::Classic => "Dithered ridges, wherever you put them.",
+            Collection::Classic => t!("background-classic-note"),
             Collection::Paintings => {
-                "Public-domain landscapes in Trek's colours, across the whole chat."
+                t!("background-paintings-note")
             }
-            Collection::Ascii => "Mountains drawn in text. Sidebar only: the chat stays plain.",
-            Collection::Light => "Long-exposure light made of glyphs, across the whole chat.",
+            Collection::Ascii => t!("background-ascii-note"),
+            Collection::Light => t!("background-light-note"),
         }
     }
 
@@ -109,6 +110,7 @@ impl Collection {
 pub struct Piece {
     /// Its file's name in its collection's folder (and the setting's `builtin:` id).
     pub id: &'static str,
+    /// In English; [`Piece::label`] is what the gallery shows.
     pub name: &'static str,
     pub collection: Collection,
     /// Who made it, for a painting: artist, title, year, where it hangs.
@@ -190,6 +192,20 @@ pub const PIECES: &[Piece] = &[
 ];
 
 impl Piece {
+    /// Its name in the gallery. Paintings, Trek's themes and proper names keep their own.
+    pub fn label(&self) -> String {
+        match (self.collection, self.id) {
+            (Collection::Classic, "dawn") => t!("background-dawn"),
+            (Collection::Ascii, "ramp") => t!("background-ramp"),
+            (Collection::Ascii, "halftone") => t!("background-halftone"),
+            (Collection::Ascii, "dense") => t!("background-dense"),
+            (Collection::Light, "streaks") => t!("background-streaks"),
+            (Collection::Light, "window") => t!("background-window"),
+            (Collection::Light, "switchbacks") => t!("background-switchbacks"),
+            _ => self.name.to_string(),
+        }
+    }
+
     /// The setting that names it: `builtin:dawn` for Classic (as it always was),
     /// `builtin:<collection>/<id>` for the rest.
     pub fn spec(&self) -> String {

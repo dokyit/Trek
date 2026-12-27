@@ -24,6 +24,7 @@ use gpui_kit::*;
 use trek_core::settings::{
     FONT_SIZE_RANGE, Settings, TRANSCRIPT_PRESETS, ZOOM_MAX, ZOOM_MIN, ZOOM_PRESETS, zoom_percent,
 };
+use trek_i18n::t;
 
 /// The Keyboard Shortcuts page's state: its search, the command listening for keys, and what
 /// was pressed when it needs an answer (a conflict) or was refused.
@@ -41,7 +42,7 @@ pub(super) struct KeysPage {
 struct Offer {
     name: String,
     keys: String,
-    refused: Option<&'static str>,
+    refused: Option<String>,
     /// The commands that have the keys there now: their names and titles.
     taken_from: Vec<(String, String)>,
 }
@@ -63,7 +64,8 @@ pub(super) struct Sizes {
 
 impl KeysPage {
     pub(super) fn new(window: &mut Window, cx: &mut Context<SettingsView>) -> (Self, Subscription) {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search shortcuts"));
+        let filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings-shortcuts-search")));
         let sub = cx.observe(&filter, |_, _, cx| cx.notify());
         (
             Self {
@@ -266,16 +268,16 @@ impl SettingsView {
             });
         };
         let mut rows = vec![Self::row(
-            "Interface",
+            t!("settings-size-interface"),
             zoom_note(),
             ui::segmented(
                 "zoom-size",
                 vec![
-                    (0u8, "Small"),
-                    (1, "Default"),
-                    (2, "Large"),
-                    (3, "Larger"),
-                    (CUSTOM, "Custom…"),
+                    (0u8, t!("settings-size-small")),
+                    (1, t!("settings-size-default")),
+                    (2, t!("settings-size-large")),
+                    (3, t!("settings-size-larger")),
+                    (CUSTOM, t!("settings-size-custom")),
                 ],
                 zoom_pick,
                 zoom_choice,
@@ -287,16 +289,16 @@ impl SettingsView {
             rows.push(self.custom_zoom_row(zoom, cx));
         }
         rows.push(Self::row(
-            "Conversation text",
-            "Messages from you and your agents.",
+            t!("settings-size-text"),
+            t!("settings-size-text-note"),
             ui::segmented(
                 "text-size",
                 vec![
-                    (0u8, "Small"),
-                    (1, "Default"),
-                    (2, "Large"),
-                    (3, "Larger"),
-                    (CUSTOM, "Custom…"),
+                    (0u8, t!("settings-size-small")),
+                    (1, t!("settings-size-default")),
+                    (2, t!("settings-size-large")),
+                    (3, t!("settings-size-larger")),
+                    (CUSTOM, t!("settings-size-custom")),
                 ],
                 text_pick,
                 text_choice,
@@ -307,7 +309,7 @@ impl SettingsView {
         if text_pick == CUSTOM {
             rows.push(self.custom_text_row(size, cx));
         }
-        vec![Self::heading("Text size", cx), ui::group(rows, cx)]
+        vec![Self::heading(&t!("settings-size"), cx), ui::group(rows, cx)]
     }
 
     /// Scrolls Settings' page so the element it's drawn in is in view, once, after Custom… was
@@ -355,11 +357,11 @@ impl SettingsView {
                 })
         };
         Self::row(
-            "Custom interface size",
-            format!(
-                "Any size from {} to {}.",
-                zoom_percent(ZOOM_MIN),
-                zoom_percent(ZOOM_MAX)
+            t!("settings-size-custom-interface"),
+            t!(
+                "settings-size-custom-interface-note",
+                from = zoom_percent(ZOOM_MIN),
+                to = zoom_percent(ZOOM_MAX)
             ),
             h_flex()
                 .id("zoom-custom")
@@ -413,8 +415,8 @@ impl SettingsView {
                 })
         };
         Self::row(
-            "Custom conversation text",
-            format!("Any size from {lo} to {hi} points."),
+            t!("settings-size-custom-text"),
+            t!("settings-size-custom-text-note", lo = lo, hi = hi),
             h_flex()
                 .id("text-custom")
                 .test_support()
@@ -503,7 +505,7 @@ impl SettingsView {
             self.keys.offer = Some(Offer {
                 name,
                 keys,
-                refused: Some(why),
+                refused: Some(why.to_string()),
                 taken_from: vec![],
             });
             cx.notify();
@@ -584,12 +586,7 @@ impl SettingsView {
             .for_platform(mac)
             .is_empty();
         let mut out = vec![
-            Self::note(
-                &keys::localize(
-                    "Click a shortcut, then press the keys you want it on. Esc stops listening. Only what you change is kept, so Trek's other shortcuts stay its own, new ones included.",
-                ),
-                cx,
-            ),
+            Self::note(&keys::localize(&t!("settings-shortcuts-note")), cx),
             h_flex()
                 .gap(px(8.))
                 .pb(px(6.))
@@ -603,7 +600,7 @@ impl SettingsView {
                         Button::new("shortcuts-reset-all")
                             .small()
                             .outline()
-                            .label("Reset all")
+                            .label(t!("settings-shortcuts-reset-all"))
                             .on_click(cx.listener(|this, _, _, cx| this.reset_keys(None, cx))),
                     )
                 })
@@ -693,13 +690,13 @@ impl SettingsView {
                 div()
                     .text_size(px(text::LABEL))
                     .text_color(theme.foreground)
-                    .child("Press keys…")
+                    .child(t!("settings-shortcuts-press"))
                     .into_any_element()
             } else if c.keys.is_none() {
                 div()
                     .text_size(px(text::LABEL))
                     .text_color(theme.muted_foreground)
-                    .child("None")
+                    .child(t!("settings-shortcuts-none"))
                     .into_any_element()
             } else {
                 chips_row(c.chips(mac), cx)
@@ -728,21 +725,26 @@ impl SettingsView {
             .child(
                 v_flex()
                     .flex_1()
-                    .child(div().text_size(px(text::BODY)).font_weight(FontWeight::MEDIUM).child(c.title.clone()))
+                    .child(
+                        div()
+                            .text_size(px(text::BODY))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(c.title.clone()),
+                    )
                     .when(c.changed() || taken_by_trek, |el| {
                         let default = c
                             .default
                             .as_deref()
                             .map(|d| keys::label_for(d, mac))
-                            .unwrap_or_else(|| "none".into());
+                            .unwrap_or_else(|| t!("settings-shortcuts-default-none"));
                         el.child(
                             div()
                                 .text_size(px(text::META))
                                 .text_color(theme.muted_foreground)
                                 .child(if taken_by_trek {
-                                    "One of Trek's shortcuts has these keys: it's in the palette without them.".to_string()
+                                    t!("settings-shortcuts-taken-by-trek")
                                 } else {
-                                    format!("Changed from {default}")
+                                    t!("settings-shortcuts-changed", default = default)
                                 }),
                         )
                     }),
@@ -752,7 +754,7 @@ impl SettingsView {
                     Button::new("shortcut-clear")
                         .small()
                         .ghost()
-                        .label("No shortcut")
+                        .label(t!("settings-shortcuts-clear"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(name) = this.keys.recording.clone() {
                                 this.stop_recording(cx);
@@ -766,11 +768,9 @@ impl SettingsView {
                     ui::icon_button(
                         SharedString::from(format!("shortcut-reset-{}", c.name)),
                         IconName::Undo2,
-                        "Back to the default",
+                        t!("settings-shortcuts-reset"),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.reset_keys(Some(&name), cx)
-                    })),
+                    .on_click(cx.listener(move |this, _, _, cx| this.reset_keys(Some(&name), cx))),
                 )
             })
             .child(keys_button);
@@ -778,16 +778,22 @@ impl SettingsView {
             return line.into_any_element();
         };
         let label = keys::label_for(&offer.keys, mac);
-        let note = match (offer.refused, offer.taken_from.as_slice()) {
-            (Some(why), _) => format!("{label} can't be a shortcut. {why}"),
-            (None, [(_, title)]) => format!("{label} is already {title}'s."),
-            (None, many) => format!(
-                "{label} is already {}'s.",
-                many.iter()
-                    .map(|(_, t)| t.as_str())
-                    .collect::<Vec<_>>()
-                    .join("'s and ")
-            ),
+        let note = match (&offer.refused, offer.taken_from.as_slice()) {
+            (Some(why), _) => t!("settings-shortcuts-refused", label = label, why = why),
+            (None, taken) => {
+                let titles = taken
+                    .iter()
+                    .map(|(_, title)| title.clone())
+                    .reduce(|titles, title| {
+                        t!(
+                            "settings-shortcuts-taken-and",
+                            titles = titles,
+                            title = title
+                        )
+                    })
+                    .unwrap_or_default();
+                t!("settings-shortcuts-taken", label = label, title = titles)
+            }
         };
         let refused = offer.refused.is_some();
         v_flex()
@@ -814,7 +820,7 @@ impl SettingsView {
                             Button::new("shortcut-take")
                                 .small()
                                 .primary()
-                                .label("Use it here")
+                                .label(t!("settings-shortcuts-take"))
                                 .on_click(cx.listener(|this, _, _, cx| this.take_offered(cx))),
                         )
                     })
@@ -822,7 +828,11 @@ impl SettingsView {
                         Button::new("shortcut-cancel")
                             .small()
                             .ghost()
-                            .label(if refused { "OK" } else { "Cancel" })
+                            .label(if refused {
+                                t!("settings-shortcuts-refused-ok")
+                            } else {
+                                t!("connections-cancel")
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.keys.offer = None;
                                 cx.notify();
@@ -838,16 +848,16 @@ fn zoom_note() -> String {
     let hint = |id| {
         let h = keys::hint(id);
         if h.is_empty() {
-            "no keys".to_string()
+            t!("settings-size-no-keys")
         } else {
             h
         }
     };
-    format!(
-        "Everything in Trek's windows: text, controls and the room between them. {} and {} step through the sizes and on past them; {} is the default again.",
-        hint(keys::Id::ZoomIn),
-        hint(keys::Id::ZoomOut),
-        hint(keys::Id::ResetZoom)
+    t!(
+        "settings-size-interface-note",
+        larger = hint(keys::Id::ZoomIn),
+        smaller = hint(keys::Id::ZoomOut),
+        reset = hint(keys::Id::ResetZoom)
     )
 }
 

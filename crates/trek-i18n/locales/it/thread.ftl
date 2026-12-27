@@ -44,3 +44,6 @@ diff-viewed = · { $viewed } di { $of } visti
 
 answer-image-missing = Immagine non trovata
 answer-image-unreadable = Impossibile mostrare qui questa immagine
+
+server-yes = Sì
+server-no = No

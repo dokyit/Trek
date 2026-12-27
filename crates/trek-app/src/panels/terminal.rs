@@ -2891,7 +2891,7 @@ mod tests {
                     .block_on(trek_core::node::install_into(
                         &trek_core::node::root(),
                         trek_core::node::DIST,
-                        &|p| eprintln!("{}", p.label()),
+                        &|p| eprintln!("{}", p.said().shown()),
                     ))
                     .unwrap();
                 eprintln!("find_npm after: {:?}", trek_core::node::find_npm());

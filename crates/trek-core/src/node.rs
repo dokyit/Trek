@@ -14,6 +14,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// Where Node.js's releases are published.
 pub const DIST: &str = "https://nodejs.org/dist";
@@ -339,22 +340,26 @@ pub enum Progress {
 
 impl Progress {
     /// As a line under "Trek is installing it": "Downloading Node.js v24.11.1 · 42%".
-    pub fn label(&self) -> String {
+    pub fn said(&self) -> Said {
         match self {
-            Progress::Finding => "Finding the current Node.js LTS release…".into(),
+            Progress::Finding => said!("onboarding-node-finding"),
             Progress::Downloading {
                 version,
                 done,
                 total: Some(total),
-            } if *total > 0 => format!(
-                "Downloading Node.js {version} from nodejs.org · {}%",
-                (done * 100 / total).min(100)
+            } if *total > 0 => said!(
+                "onboarding-node-downloading",
+                version = version,
+                percent = (done * 100 / total).min(100)
             ),
-            Progress::Downloading { version, done, .. } => format!(
-                "Downloading Node.js {version} from nodejs.org · {:.1} MB",
-                *done as f64 / 1e6
+            Progress::Downloading { version, done, .. } => said!(
+                "onboarding-node-downloading-size",
+                version = version,
+                size = format!("{:.1}", *done as f64 / 1e6)
             ),
-            Progress::Unpacking { version } => format!("Unpacking Node.js {version}…"),
+            Progress::Unpacking { version } => {
+                said!("onboarding-node-unpacking", version = version)
+            }
         }
     }
 }

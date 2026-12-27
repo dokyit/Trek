@@ -218,7 +218,7 @@ impl BotsView {
             let how_far = match &self.workspace.read(cx).node_setup {
                 Some(NodeSetup::Installing {
                     progress: Some(p), ..
-                }) => p.label(),
+                }) => p.said().shown().into_owned(),
                 _ => "Installing Node.js first…".into(),
             };
             out.push(

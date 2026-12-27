@@ -25,9 +25,11 @@ agent-update-hide-output = Hide output
 agent-update-show-output = Show output
 agent-updates-all = Update all
 agent-updates-available = Agent updates available
+
 ## Why the ACP Registry couldn't be read, or an agent installed from it
 
 registry-unreachable = Couldn't reach the ACP Registry
+
 ## Why an agent's newest version isn't known: after "Couldn't check Codex:", its first letter made small
 
 agent-feed-limited = The release feed is rate-limited, so Trek asks again later
@@ -41,6 +43,7 @@ agent-feed-no-build = The ACP Registry's { $version } has no build for { $pc ->
     [yes] this PC
    *[no] this Mac
 }
+
 ## How an agent's update failed. { $command } is a command line, or one of the first two
 
 agent-update-devin-steps = { $agent }'s installer steps, without its setup wizard
@@ -66,6 +69,7 @@ agent-update-not-treks = Trek didn't run the update of { $agent }: its command i
 agent-update-files-open = npm couldn't replace { $agent }'s files because something has them open: { $agent } running in a terminal or an editor, or an antivirus scan. Close it and try again.
 agent-update-still-at = { $agent } is still at { $version } after the update.
 agent-update-no-version = { $agent } didn't say its version after the update.
+
 ## What WinGet's exit codes mean
 
 winget-not-yet = WinGet's package list doesn't have this version of { $agent } yet. Trek tries again on its next check.
@@ -83,6 +87,7 @@ winget-pinned = { $agent } is pinned to its version in WinGet, so WinGet won't u
 winget-other-installer = WinGet can't upgrade { $agent } in place: its new version installs a different way from the one installed.
 winget-not-its = WinGet doesn't find { $agent } among the packages it installed.
 winget-too-old = This WinGet is older than the options Trek runs it with. Updating App Installer from the Microsoft Store brings a newer one.
+
 ## Why Trek couldn't install Devin's release
 
 devin-other-folder = { $path } isn't in Devin's install folder.
@@ -137,3 +142,20 @@ download-lacks = The download has no { $file }
 archive-outside = The archive has a file outside its folder ({ $name }), so it wasn't installed
 archive-other-kind = Trek opens .tar.gz, .tgz, .tar and .zip downloads, and this one is compressed another way
 archive-not-unpacked = Couldn't unpack the download: { $error }
+
+## Background art
+
+background-classic = Classic
+background-paintings = Paintings
+background-light = Light
+background-classic-note = Dithered ridges, wherever you put them.
+background-paintings-note = Public-domain landscapes in Trek's colours, across the whole chat.
+background-ascii-note = Mountains drawn in text. Sidebar only: the chat stays plain.
+background-light-note = Long-exposure light made of glyphs, across the whole chat.
+background-dawn = Dawn
+background-ramp = Ramp
+background-halftone = Halftone
+background-dense = Dense
+background-streaks = Streaks
+background-window = Window
+background-switchbacks = Switchbacks

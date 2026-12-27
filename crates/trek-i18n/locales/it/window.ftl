@@ -32,3 +32,5 @@ window-save-note = Se non le salvi, le modifiche andranno perse.
 ## The editor beside the thread
 
 window-format-nothing = Apri un file per formattarlo
+
+window-quit = Esci

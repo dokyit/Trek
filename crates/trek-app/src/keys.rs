@@ -21,6 +21,7 @@
 use gpui_kit::KeyBinding;
 use std::borrow::Cow;
 use std::sync::LazyLock;
+use trek_i18n::t;
 
 /// Whether this build is shown the Mac way. Tests can say otherwise for one closure
 /// (`with_mac`), so both spellings are checked on whichever machine runs them.
@@ -1602,195 +1603,166 @@ enum Show {
 }
 
 use Show::{Bound, Cap};
-/// Every binding Trek has, in the page's sections, and the keys that aren't its to change.
+/// Every binding Trek has, in the page's sections, and the keys that aren't its to change. Each is
+/// named by its message in the catalog.
 const PAGE: &[(&str, &[(&str, Show)])] = &[
     (
-        "Threads",
+        "palette-threads",
         &[
-            ("Search threads and commands", Bound(Id::OpenPalette)),
-            (
-                "Search threads and commands, anywhere",
-                Bound(Id::OpenPaletteAnywhere),
-            ),
-            ("New thread", Bound(Id::NewThread)),
-            ("Open a folder", Bound(Id::OpenFolder)),
-            (
-                "Open the thread in a new window",
-                Bound(Id::OpenInNewWindow),
-            ),
-            (
-                "Open a thread beside this one, or move across a split",
-                Bound(Id::OpenBeside),
-            ),
-            ("Copy a link to the thread", Bound(Id::CopyThreadLink)),
-            ("Copy the thread as Markdown", Bound(Id::CopyThreadMarkdown)),
-            (
-                "Copy the thread's working directory",
-                Bound(Id::CopyThreadFolder),
-            ),
-            ("Next thread that needs you", Bound(Id::NextNeedsYou)),
-            (
-                "Back to where you last sent a prompt",
-                Bound(Id::BackToLastPrompt),
-            ),
-            ("Settle the current thread", Bound(Id::SettleThread)),
-            ("Stop the agent", Bound(Id::Interrupt)),
+            ("keys-search", Bound(Id::OpenPalette)),
+            ("keys-search-anywhere", Bound(Id::OpenPaletteAnywhere)),
+            ("palette-new-thread", Bound(Id::NewThread)),
+            ("keys-open-folder", Bound(Id::OpenFolder)),
+            ("keys-new-window", Bound(Id::OpenInNewWindow)),
+            ("keys-beside", Bound(Id::OpenBeside)),
+            ("keys-copy-link", Bound(Id::CopyThreadLink)),
+            ("keys-copy-markdown", Bound(Id::CopyThreadMarkdown)),
+            ("keys-copy-folder", Bound(Id::CopyThreadFolder)),
+            ("palette-next", Bound(Id::NextNeedsYou)),
+            ("palette-previous", Bound(Id::BackToLastPrompt)),
+            ("keys-settle", Bound(Id::SettleThread)),
+            ("keys-stop", Bound(Id::Interrupt)),
         ],
     ),
     (
-        "Composer",
+        "settings-general-composer",
         &[
-            // "Send" and "New line" swap their keys with the setting (`page`).
-            ("Send", Show::Keys("enter")),
-            ("New line", Show::Keys("shift-enter")),
+            // These two swap their keys with the setting (`page`).
+            ("keys-send", Show::Keys("enter")),
+            ("keys-new-line", Show::Keys("shift-enter")),
+            ("keys-send-other-way", Show::Keys("alt-enter")),
+            ("palette-plan", Bound(Id::TogglePlan)),
+            ("keys-cycle-autonomy", Bound(Id::CycleHandHolding)),
+            ("palette-commands", Cap("/")),
+            ("composer-mention-file", Cap("@")),
+            ("composer-use-skill", Cap("$")),
+            ("keys-attach-copied", Show::Keys("secondary-v")),
+            ("composer-snapshot", Bound(Id::TakeSnapshot)),
+        ],
+    ),
+    (
+        "keys-approvals",
+        &[
+            ("rules-allow", Bound(Id::AllowRequest)),
+            ("keys-allow-session", Bound(Id::AllowRequestForSession)),
+            ("keys-allow-always", Bound(Id::AlwaysAllowRequest)),
+            ("rules-deny", Bound(Id::DenyRequest)),
+        ],
+    ),
+    (
+        "window-editor",
+        &[
+            ("keys-go-to-file", Bound(Id::QuickOpen)),
+            ("keys-edit-lines", Bound(Id::InlineEdit)),
+            ("keys-save", Bound(Id::SaveFile)),
+            ("keys-format", Bound(Id::FormatDocument)),
+            ("keys-keep-change", Bound(Id::KeepHunk)),
+            ("keys-undo-change", Bound(Id::UndoHunk)),
+            ("keys-next-change", Bound(Id::NextHunk)),
+            ("keys-previous-change", Bound(Id::PreviousHunk)),
+            ("keys-keep-all", Show::Keys("secondary-enter")),
+            ("keys-undo-all", Bound(Id::UndoAllOrStop)),
+            ("palette-explorer", Bound(Id::ToggleIde)),
+            ("keys-search-files", Bound(Id::ToggleIdeSearch)),
+            ("composer-source-control", Bound(Id::FocusScm)),
+            ("palette-terminal", Bound(Id::ToggleTerminal)),
+            ("keys-ai-bar", Bound(Id::ToggleAiBar)),
+            ("keys-add-selection", Bound(Id::AddSelectionToChat)),
+            ("keys-add-selection-new", Bound(Id::AddSelectionToNewChat)),
+        ],
+    ),
+    (
+        "menu-window",
+        &[
+            ("menu-switch-agents-editor", Bound(Id::SwitchMode)),
+            ("menu-basecamp", Bound(Id::OpenBasecamp)),
+            ("keys-leave-basecamp", Bound(Id::LeaveBasecamp)),
+            ("palette-notes", Bound(Id::OpenNotes)),
+            ("palette-study", Bound(Id::OpenStudy)),
+            ("keys-sidebar", Bound(Id::ToggleSidebar)),
+            ("keys-tools", Bound(Id::ToggleRightPanel)),
+            ("settings-title", Bound(Id::OpenSettings)),
+            ("keys-next-tab", Bound(Id::NextTab)),
+            ("keys-previous-tab", Bound(Id::PreviousTab)),
+            ("keys-close-tab", Bound(Id::CloseTab)),
+            ("keys-close-tab-again", Bound(Id::CloseTabCtrlF4)),
+            ("keys-close-window", Bound(Id::CloseWindow)),
+            ("menu-hide", Bound(Id::HideApp)),
+            ("menu-minimize", Bound(Id::Minimize)),
+            ("window-quit", Bound(Id::Quit)),
+        ],
+    ),
+    (
+        "keys-zoom",
+        &[
+            ("palette-zoom-in", Bound(Id::ZoomIn)),
+            ("keys-zoom-in-shift", Bound(Id::ZoomInShift)),
+            ("palette-zoom-out", Bound(Id::ZoomOut)),
+            ("palette-zoom-reset", Bound(Id::ResetZoom)),
+        ],
+    ),
+    (
+        "palette-terminal",
+        &[
+            ("keys-terminal-bigger", Bound(Id::TerminalBigger)),
+            ("keys-terminal-bigger-shift", Bound(Id::TerminalBiggerShift)),
+            ("keys-terminal-smaller", Bound(Id::TerminalSmaller)),
+            ("keys-terminal-usual", Bound(Id::TerminalActualSize)),
+        ],
+    ),
+    (
+        "keys-preview",
+        &[
+            ("keys-preview-actual", Bound(Id::PreviewActualPixels)),
             (
-                "Send the other way mid-turn (steer or queue)",
-                Show::Keys("alt-enter"),
-            ),
-            ("Plan mode", Bound(Id::TogglePlan)),
-            ("Cycle hand-holding", Bound(Id::CycleHandHolding)),
-            ("Commands", Cap("/")),
-            ("Mention a file", Cap("@")),
-            ("Use a skill", Cap("$")),
-            ("Attach a copied image", Show::Keys("secondary-v")),
-            ("Take a snapshot", Bound(Id::TakeSnapshot)),
-        ],
-    ),
-    (
-        "Approval cards",
-        &[
-            ("Allow", Bound(Id::AllowRequest)),
-            ("Allow for session", Bound(Id::AllowRequestForSession)),
-            ("Always allow…", Bound(Id::AlwaysAllowRequest)),
-            ("Deny", Bound(Id::DenyRequest)),
-        ],
-    ),
-    (
-        "Editor",
-        &[
-            ("Go to file", Bound(Id::QuickOpen)),
-            ("Edit the picked lines", Bound(Id::InlineEdit)),
-            ("Save the file", Bound(Id::SaveFile)),
-            ("Format the document", Bound(Id::FormatDocument)),
-            ("Keep a change", Bound(Id::KeepHunk)),
-            ("Undo a change", Bound(Id::UndoHunk)),
-            ("Next change", Bound(Id::NextHunk)),
-            ("Previous change", Bound(Id::PreviousHunk)),
-            ("Keep all changes", Show::Keys("secondary-enter")),
-            ("Undo all changes (press twice)", Bound(Id::UndoAllOrStop)),
-            ("Explorer", Bound(Id::ToggleIde)),
-            ("Search in files", Bound(Id::ToggleIdeSearch)),
-            ("Source control", Bound(Id::FocusScm)),
-            ("Terminal", Bound(Id::ToggleTerminal)),
-            ("AI side bar", Bound(Id::ToggleAiBar)),
-            (
-                "Add the selection to the chat",
-                Bound(Id::AddSelectionToChat),
-            ),
-            (
-                "Add the selection to a new chat",
-                Bound(Id::AddSelectionToNewChat),
-            ),
-        ],
-    ),
-    (
-        "Window",
-        &[
-            ("Switch Agents / Editor", Bound(Id::SwitchMode)),
-            ("Basecamp", Bound(Id::OpenBasecamp)),
-            ("Leave Basecamp", Bound(Id::LeaveBasecamp)),
-            ("Notes", Bound(Id::OpenNotes)),
-            ("Study", Bound(Id::OpenStudy)),
-            ("Toggle the sidebar", Bound(Id::ToggleSidebar)),
-            ("Toggle the tools panel", Bound(Id::ToggleRightPanel)),
-            ("Settings", Bound(Id::OpenSettings)),
-            ("Next tab", Bound(Id::NextTab)),
-            ("Previous tab", Bound(Id::PreviousTab)),
-            ("Close the file or thread tab in front", Bound(Id::CloseTab)),
-            (
-                "Close the file or thread tab in front, again",
-                Bound(Id::CloseTabCtrlF4),
-            ),
-            ("Close a thread window", Bound(Id::CloseWindow)),
-            ("Hide Trek", Bound(Id::HideApp)),
-            ("Minimize", Bound(Id::Minimize)),
-            ("Quit", Bound(Id::Quit)),
-        ],
-    ),
-    (
-        "Zoom",
-        &[
-            ("Zoom in", Bound(Id::ZoomIn)),
-            ("Zoom in, with Shift", Bound(Id::ZoomInShift)),
-            ("Zoom out", Bound(Id::ZoomOut)),
-            ("Actual size", Bound(Id::ResetZoom)),
-        ],
-    ),
-    (
-        "Terminal",
-        &[
-            ("Bigger text", Bound(Id::TerminalBigger)),
-            ("Bigger text, with Shift", Bound(Id::TerminalBiggerShift)),
-            ("Smaller text", Bound(Id::TerminalSmaller)),
-            ("Text at its usual size", Bound(Id::TerminalActualSize)),
-        ],
-    ),
-    (
-        "Image preview",
-        &[
-            ("Actual pixels", Bound(Id::PreviewActualPixels)),
-            (
-                "Actual pixels, with Shift",
+                "keys-preview-actual-shift",
                 Bound(Id::PreviewActualPixelsShift),
             ),
-            ("Fit to the window", Bound(Id::PreviewFit)),
-            ("Fit to the window, with minus", Bound(Id::PreviewFitMinus)),
+            ("keys-preview-fit", Bound(Id::PreviewFit)),
+            ("keys-preview-fit-minus", Bound(Id::PreviewFitMinus)),
         ],
     ),
     (
-        "Notes",
+        "palette-notes",
         &[
-            ("New note", Bound(Id::NewNote)),
-            ("Bold", Bound(Id::NoteBold)),
-            ("Italic", Bound(Id::NoteItalic)),
-            ("Underline", Bound(Id::NoteUnderline)),
-            ("Strikethrough", Bound(Id::NoteStrike)),
-            ("Bulleted list", Bound(Id::NoteBullets)),
-            ("Numbered list", Bound(Id::NoteNumbers)),
-            ("Checklist", Bound(Id::NoteChecklist)),
-            ("Heading", Bound(Id::NoteHeading1)),
-            ("Subheading", Bound(Id::NoteHeading2)),
-            ("Quote", Bound(Id::NoteQuote)),
-            ("Code", Bound(Id::NoteCode)),
-            ("Check or uncheck", Bound(Id::NoteToggleCheck)),
+            ("keys-note-new", Bound(Id::NewNote)),
+            ("keys-note-bold", Bound(Id::NoteBold)),
+            ("keys-note-italic", Bound(Id::NoteItalic)),
+            ("keys-note-underline", Bound(Id::NoteUnderline)),
+            ("keys-note-strike", Bound(Id::NoteStrike)),
+            ("keys-note-bullets", Bound(Id::NoteBullets)),
+            ("keys-note-numbers", Bound(Id::NoteNumbers)),
+            ("keys-note-checklist", Bound(Id::NoteChecklist)),
+            ("keys-note-heading", Bound(Id::NoteHeading1)),
+            ("keys-note-subheading", Bound(Id::NoteHeading2)),
+            ("keys-note-quote", Bound(Id::NoteQuote)),
+            ("keys-note-code", Bound(Id::NoteCode)),
+            ("keys-note-check", Bound(Id::NoteToggleCheck)),
         ],
     ),
     (
-        "Diff review",
+        "keys-diff",
         &[
-            ("Next line", Bound(Id::DiffNextLine)),
-            ("Next line, with the arrow", Bound(Id::DiffDown)),
-            ("Previous line", Bound(Id::DiffPreviousLine)),
-            ("Previous line, with the arrow", Bound(Id::DiffUp)),
-            ("Select lines down", Bound(Id::DiffExtendDown)),
+            ("keys-diff-next-line", Bound(Id::DiffNextLine)),
+            ("keys-diff-next-line-arrow", Bound(Id::DiffDown)),
+            ("keys-diff-previous-line", Bound(Id::DiffPreviousLine)),
+            ("keys-diff-previous-line-arrow", Bound(Id::DiffUp)),
+            ("keys-diff-select-down", Bound(Id::DiffExtendDown)),
             (
-                "Select lines down, with the arrow",
+                "keys-diff-select-down-arrow",
                 Bound(Id::DiffExtendArrowDown),
             ),
-            ("Select lines up", Bound(Id::DiffExtendUp)),
-            (
-                "Select lines up, with the arrow",
-                Bound(Id::DiffExtendArrowUp),
-            ),
-            ("Next hunk", Bound(Id::DiffNextHunk)),
-            ("Previous hunk", Bound(Id::DiffPreviousHunk)),
-            ("Next file", Bound(Id::DiffNextFile)),
-            ("Previous file", Bound(Id::DiffPreviousFile)),
-            ("Comment on the line", Bound(Id::DiffComment)),
-            ("Send comments to the agent", Bound(Id::DiffSend)),
-            ("Mark the file viewed", Bound(Id::DiffViewed)),
-            ("Stage or unstage the hunk", Bound(Id::DiffStage)),
-            ("Clear the selection", Bound(Id::DiffClear)),
+            ("keys-diff-select-up", Bound(Id::DiffExtendUp)),
+            ("keys-diff-select-up-arrow", Bound(Id::DiffExtendArrowUp)),
+            ("keys-diff-next-hunk", Bound(Id::DiffNextHunk)),
+            ("keys-diff-previous-hunk", Bound(Id::DiffPreviousHunk)),
+            ("keys-diff-next-file", Bound(Id::DiffNextFile)),
+            ("keys-diff-previous-file", Bound(Id::DiffPreviousFile)),
+            ("keys-diff-comment", Bound(Id::DiffComment)),
+            ("keys-diff-send", Bound(Id::DiffSend)),
+            ("keys-diff-viewed", Bound(Id::DiffViewed)),
+            ("keys-diff-stage", Bound(Id::DiffStage)),
+            ("keys-diff-clear", Bound(Id::DiffClear)),
         ],
     ),
 ];
@@ -1863,11 +1835,27 @@ impl Row {
     }
 }
 
+/// The text of message `key` in the user's language, held for good once for each language it's
+/// asked for in: the names of the page's fixed rows, which are few.
+fn kept(key: &str) -> &'static str {
+    static KEPT: LazyLock<std::sync::Mutex<std::collections::HashSet<&'static str>>> =
+        LazyLock::new(Default::default);
+    let text = trek_i18n::text(key);
+    let mut all = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(text) = all.get(text.as_str()) {
+        return text;
+    }
+    let text: &'static str = Box::leak(text.into_boxed_str());
+    all.insert(text);
+    text
+}
+
 /// Whether a row has keys on a platform by default (Hide isn't on Windows, Ctrl+F4 not on a Mac).
 fn exists(b: &Binding, mac: bool) -> bool {
     stroke_of(b, mac).is_some()
 }
 
+/// `title` is its message.
 fn command_of(title: &str, section: &str, b: &Binding, mac: bool) -> Command {
     let keys = current_stroke(b, mac).map(|s| match (mac, change_for(&b.id.name(), mac)) {
         (true, None) => b.mac.unwrap_or_default().to_string(),
@@ -1883,7 +1871,7 @@ fn command_of(title: &str, section: &str, b: &Binding, mac: bool) -> Command {
     let plain_ok = stroke_of(b, mac).is_some_and(|s| !s.ctrl && !s.alt && !s.cmd);
     Command {
         name: b.id.name(),
-        title: title.to_string(),
+        title: trek_i18n::text(title),
         section: section.to_string(),
         keys,
         default,
@@ -1905,12 +1893,13 @@ pub fn page(
     let mut out: Vec<(String, Vec<Row>)> = PAGE
         .iter()
         .map(|(section, rows)| {
+            let section = trek_i18n::text(section);
             let rows = rows
                 .iter()
                 .filter_map(|(name, show)| {
                     Some(match (*name, show) {
-                        ("Send", _) => Row::Fixed(
-                            name,
+                        ("keys-send", _) => Row::Fixed(
+                            kept(name),
                             chips_for(
                                 if send_with_secondary_enter {
                                     "secondary-enter"
@@ -1920,8 +1909,8 @@ pub fn page(
                                 mac,
                             ),
                         ),
-                        ("New line", _) => Row::Fixed(
-                            name,
+                        ("keys-new-line", _) => Row::Fixed(
+                            kept(name),
                             chips_for(
                                 if send_with_secondary_enter {
                                     "enter"
@@ -1936,14 +1925,18 @@ pub fn page(
                             if !exists(b, mac) {
                                 return None;
                             }
-                            Row::Command(command_of(name, section, b, mac))
+                            Row::Command(command_of(name, &section, b, mac))
                         }
-                        (_, Show::Keys(keystroke)) => Row::Fixed(name, chips_for(keystroke, mac)),
-                        (_, Show::Cap(text)) => Row::Fixed(name, vec![Chip::Key((*text).into())]),
+                        (_, Show::Keys(keystroke)) => {
+                            Row::Fixed(kept(name), chips_for(keystroke, mac))
+                        }
+                        (_, Show::Cap(text)) => {
+                            Row::Fixed(kept(name), vec![Chip::Key((*text).into())])
+                        }
                     })
                 })
                 .collect();
-            (section.to_string(), rows)
+            (section, rows)
         })
         .collect();
     if !plugins.is_empty() {
@@ -1963,7 +1956,7 @@ pub fn page(
                 })
             })
             .collect();
-        out.push(("Plugins".to_string(), rows));
+        out.push((t!("settings-page-plugins"), rows));
     }
     out
 }
@@ -2015,9 +2008,9 @@ pub fn conflicts<'a>(
 /// Why `keystroke` can't be a shortcut on a platform, if it can't: the system keeps it, it's what
 /// text fields and the terminal need, or it's a key on its own where typing needs it (`plain_ok`
 /// lets a command that already has one keep one: a diff's letters).
-pub fn refusal(keystroke: &str, mac: bool, plain_ok: bool) -> Option<&'static str> {
+pub fn refusal(keystroke: &str, mac: bool, plain_ok: bool) -> Option<String> {
     let Some(s) = Stroke::parse(keystroke, mac) else {
-        return Some("That isn't a key Trek can use.");
+        return Some(t!("keys-refused-unknown"));
     };
     let only = |ctrl: bool, alt: bool, shift: bool, cmd: bool, key: &str| {
         s.ctrl == ctrl && s.alt == alt && s.shift == shift && s.cmd == cmd && s.key == key
@@ -2047,14 +2040,14 @@ pub fn refusal(keystroke: &str, mac: bool, plain_ok: bool) -> Option<&'static st
             .iter()
             .any(|(c, a, sh, m, k)| only(*c, *a, *sh, *m, k))
         {
-            return Some("macOS keeps those keys for itself.");
+            return Some(t!("keys-refused-mac"));
         }
     } else {
         if s.cmd {
-            return Some("Windows keeps the Windows key for itself.");
+            return Some(t!("keys-refused-windows-key"));
         }
         if s.ctrl && s.alt {
-            return Some("Ctrl+Alt is AltGr, which types characters on many keyboards.");
+            return Some(t!("keys-refused-alt-gr"));
         }
         let system = [
             (false, true, false, false, "tab"),
@@ -2069,13 +2062,13 @@ pub fn refusal(keystroke: &str, mac: bool, plain_ok: bool) -> Option<&'static st
             .iter()
             .any(|(c, a, sh, m, k)| only(*c, *a, *sh, *m, k))
         {
-            return Some("Windows keeps those keys for itself.");
+            return Some(t!("keys-refused-windows"));
         }
         // The terminal's copy and paste.
         if (s.ctrl && s.shift && !s.alt && matches!(s.key.as_str(), "c" | "v"))
             || only(false, false, true, false, "insert")
         {
-            return Some("The terminal copies and pastes with those keys.");
+            return Some(t!("keys-refused-terminal"));
         }
     }
     // The clipboard's, select all, undo and redo: every text field needs them.
@@ -2088,13 +2081,13 @@ pub fn refusal(keystroke: &str, mac: bool, plain_ok: bool) -> Option<&'static st
         || secondary && !s.alt && s.shift && s.key == "z"
         || (!mac && only(true, false, false, false, "y"))
     {
-        return Some("Text fields need those keys: copy, paste, cut, select all, undo and redo.");
+        return Some(t!("keys-refused-text"));
     }
     if !(s.ctrl || s.alt || s.cmd) && !plain_ok && !function_key {
         return Some(if mac {
-            "Add ⌘, ⌥ or ⌃: a key on its own is what typing uses."
+            t!("keys-refused-alone-mac") // keys:: the Mac's own
         } else {
-            "Add Ctrl or Alt: a key on its own is what typing uses."
+            t!("keys-refused-alone")
         });
     }
     None

@@ -33,3 +33,5 @@ window-save-note = Your changes will be lost if you don't save them.
 ## The editor beside the thread
 
 window-format-nothing = Open a file to format it
+
+window-quit = Quit
