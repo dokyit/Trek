@@ -865,14 +865,15 @@ fn found(title: &str, detail: &str) -> Vec<Found> {
     out
 }
 
-/// Whether a command line waits in a loop: a segment that starts `until` or `while`.
+/// Whether a command line waits in a loop: a segment that starts `until` or `while`, or has one
+/// after the brace that ends a body (PowerShell's `do { … } while (…)`).
 fn loops(detail: &str) -> bool {
     segments(detail).iter().any(|s| {
         let words = shell_words(s);
-        matches!(
-            words.first().map(|w| w.trim_start_matches(['(', '{'])),
-            Some("until" | "while")
-        )
+        words.iter().enumerate().any(|(ix, w)| {
+            matches!(w.trim_start_matches(['(', '{', '}']), "until" | "while")
+                && (ix == 0 || words[ix - 1].ends_with('}'))
+        })
     })
 }
 
@@ -891,7 +892,7 @@ fn collect(
         for body in substitutions(&segment) {
             collect(&body, vars, out, depth + 1);
         }
-        let words: Vec<String> = shell_words(&segment)
+        let words: Vec<String> = posix_assignment(shell_words(&segment))
             .into_iter()
             .map(|w| expand(w, vars))
             .collect();
@@ -1003,29 +1004,63 @@ fn command(words: &[String]) -> &[String] {
     let assignment = |w: &str| w.split_once('=').is_some_and(|(name, _)| is_name(name));
     let start = words
         .iter()
-        .position(|w| {
-            !assignment(w)
-                && !matches!(
-                    w.as_str(),
-                    "env"
-                        | "time"
-                        | "command"
-                        | "exec"
-                        | "nohup"
-                        | "do"
-                        | "then"
-                        | "else"
-                        | "elif"
-                        | "if"
-                        | "until"
-                        | "while"
-                        | "!"
-                        | "{"
-                        | "("
-                )
-        })
+        .position(|w| !assignment(w) && !leads(w))
         .unwrap_or(words.len());
     &words[start..]
+}
+
+/// Whether a command can follow `word`, one of the shell's own or a wrapper.
+fn leads(word: &str) -> bool {
+    matches!(
+        word,
+        "env"
+            | "time"
+            | "command"
+            | "exec"
+            | "nohup"
+            | "do"
+            | "then"
+            | "else"
+            | "elif"
+            | "if"
+            | "try"
+            | "until"
+            | "while"
+            | "!"
+            | "{"
+            | "}"
+            | "("
+    )
+}
+
+/// `words` with a PowerShell assignment written as a POSIX shell's: `$id = 5` and `$id=5` as
+/// `id=5`, and one of what a command says (`$pr = gh pr view 5`) as `pr=` before that command.
+fn posix_assignment(mut words: Vec<String>) -> Vec<String> {
+    let at = words.iter().position(|w| !leads(w)).unwrap_or(0);
+    let Some(rest) = words.get(at).and_then(|w| w.strip_prefix('$')) else {
+        return words;
+    };
+    let (name, first, taken) = match rest.split_once('=') {
+        Some((name, "")) => (name, None, 1),
+        Some((name, first)) => (name, Some(first.to_string()), 1),
+        None if words.get(at + 1).is_some_and(|w| w == "=") => (rest, None, 2),
+        None => return words,
+    };
+    if !is_name(name) {
+        return words;
+    }
+    let mut assigned = format!("{name}=");
+    let mut value: Vec<String> = first
+        .into_iter()
+        .chain(words[at + taken..].iter().cloned())
+        .collect();
+    if value.first().is_some_and(|v| is_number(v)) {
+        assigned.push_str(&value.remove(0));
+    }
+    words.truncate(at);
+    words.push(assigned);
+    words.append(&mut value);
+    words
 }
 
 fn is_gh(words: &[String], sub: &[&str]) -> bool {
@@ -1339,11 +1374,19 @@ fn call_in(words: &[String]) -> Option<Call> {
     verb.map(Call::Git)
 }
 
+/// Whether nothing but blanks is left of the line `rest` starts in, and a line follows it.
+fn ends_line(rest: impl Iterator<Item = char>) -> bool {
+    rest.into_iter()
+        .find(|c| !matches!(c, ' ' | '\t' | '\r'))
+        .is_some_and(|c| c == '\n')
+}
+
 /// The command line cut into its commands: at `&`, `;`, `|`, a subshell's parentheses and line
 /// ends, but not inside quotes (`git commit -m "fix; gh pr merge 5"` is one command), a `$(…)` or
 /// backticks (whose commands [`substitutions`] gives), nor at a redirection's `&` (`2>&1`,
-/// `&>/dev/null`). A backslash before a line end joins the lines, and the body of a heredoc
-/// (`<<EOF` … `EOF`) is text, not commands.
+/// `&>/dev/null`). A backslash before a line end joins the lines, as PowerShell's backtick does,
+/// and the body of a heredoc (`<<EOF` … `EOF`) or of PowerShell's here-string (`@'` … `'@`) is
+/// text, not commands.
 fn segments(text: &str) -> Vec<String> {
     let mut out = vec![];
     let mut cur = String::new();
@@ -1378,6 +1421,11 @@ fn segments(text: &str) -> Vec<String> {
                     cur.push_str("$(");
                     subst = 1;
                 }
+                '`' if matches!(chars.peek(), Some('\n' | '\r')) => {
+                    chars.next_if_eq(&'\r');
+                    chars.next_if_eq(&'\n');
+                    cur.push(' ');
+                }
                 '`' => {
                     quote = Some(c);
                     cur.push(c);
@@ -1385,6 +1433,14 @@ fn segments(text: &str) -> Vec<String> {
                 // A redirection, not a separator: `2>&1`, `>&2`, `&>/dev/null`.
                 '&' if cur.ends_with('>') || chars.peek() == Some(&'>') => cur.push(c),
                 '(' | ')' => out.push(std::mem::take(&mut cur)),
+                '"' | '\'' if cur.ends_with('@') && ends_line(chars.clone()) => {
+                    // To the line that starts with the quote and `@`.
+                    while chars.by_ref().any(|b| b == '\n') {
+                        if chars.next_if_eq(&c).is_some() && chars.next_if_eq(&'@').is_some() {
+                            break;
+                        }
+                    }
+                }
                 '"' | '\'' => {
                     quote = Some(c);
                     cur.push(c);
@@ -1661,14 +1717,14 @@ pub struct Effects {
     pub changed: Vec<String>,
 }
 
-/// Where a command's `gh` call runs: `cwd`, as moved by the `cd`s (`pushd`, `Set-Location`)
+/// Where a command's `gh` call runs: `cwd`, as moved by the `cd`s (`pushd`, `Set-Location`…)
 /// the command line runs before it (`cd ~/Trek && gh run watch 123`). Asked in `cwd` itself,
 /// which may be another repository or none (a chat outside any project has a folder of its
 /// own), `gh` found no run and its card stayed at "Starting".
 fn command_dir(detail: &str, cwd: &Path) -> PathBuf {
     let mut dir = cwd.to_path_buf();
     for segment in segments(detail) {
-        let words = shell_words(&segment);
+        let words = posix_assignment(shell_words(&segment));
         if matches!(call_in(&words), Some(c) if !matches!(c, Call::Git(_))) {
             break;
         }
@@ -1676,7 +1732,7 @@ fn command_dir(detail: &str, cwd: &Path) -> PathBuf {
         let moves = words.first().is_some_and(|w| {
             matches!(
                 w.to_ascii_lowercase().as_str(),
-                "cd" | "pushd" | "chdir" | "set-location" | "sl"
+                "cd" | "pushd" | "chdir" | "set-location" | "push-location" | "sl"
             )
         });
         if !moves {
@@ -6119,8 +6175,8 @@ mod tests {
         Align, Card, CheckState, GhFailure, Glyph, Hue, Hues, Ink, JobJson, Kind, LabelKind, Phase,
         PrView, Prim, Scene, Stage, Stroke, WorkflowRun, apply_conflicts, conflicting_files,
         failing, failure_detail, failure_title, gh_failure, graph_height, is_workflow, job_stages,
-        notes_url, now_ms, pick_run, pipeline_scene, pr_scene, release_card, release_run_card,
-        rerun_id, rerun_started, run_ms, segments, stage_label,
+        loops, notes_url, now_ms, pick_run, pipeline_scene, pr_scene, release_card,
+        release_run_card, rerun_id, rerun_started, run_ms, segments, stage_label,
     };
     use std::path::Path;
 
@@ -6195,8 +6251,17 @@ mod tests {
             "a cd after the watch doesn't move it"
         );
         assert_eq!(
+            command_dir("$pr = gh pr view 1; cd elsewhere", &here),
+            here,
+            "nor one after a call whose words are kept"
+        );
+        assert_eq!(
             command_dir(r#"Set-Location -Path "other dir"; gh run watch 1"#, &here),
             here.join("other dir")
+        );
+        assert_eq!(
+            command_dir("Push-Location other; gh pr view 5", &here),
+            here.join("other")
         );
         if cfg!(windows) {
             assert_eq!(
@@ -6784,6 +6849,19 @@ mod tests {
                 "{phase:?} goes after its linger"
             );
         }
+    }
+
+    #[test]
+    fn a_line_that_waits_in_a_loop_says_so() {
+        for line in [
+            "until gh run view 5; do sleep 9; done",
+            "while ($true) { gh pr checks 5; sleep 9 }",
+            "do { gh pr checks 5; sleep 9 } while ($LASTEXITCODE)",
+            "do { sleep 9 } until (gh pr checks 5)",
+        ] {
+            assert!(loops(line), "{line}");
+        }
+        assert!(!loops("if ($?) { gh pr checks 5 }; echo while"));
     }
 
     #[test]
