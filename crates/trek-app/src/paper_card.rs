@@ -22,6 +22,7 @@ use trek_core::paper::{self, Does};
 use trek_core::store::{Item, ToolStatus};
 
 use crate::fluent;
+use trek_i18n::{Said, t};
 
 /// `Item::Tool` ids of this form are Paper cards.
 pub const ROW: &str = "trek-paper:";
@@ -50,10 +51,38 @@ pub struct Card {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loading: bool,
     /// Why Paper couldn't be asked (it was closed by then, say).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub problem: Option<String>,
+    #[serde(flatten, with = "saved_problem")]
+    pub problem: Option<Said>,
     #[serde(default)]
     pub created_ms: i64,
+}
+
+/// [`Card::problem`] in the card's JSON: its English as `problem`, all an earlier build writes
+/// and reads, and the message it came from beside it.
+mod saved_problem {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use trek_i18n::Said;
+
+    #[derive(Serialize, Deserialize)]
+    struct Saved {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        problem: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        problem_said: Option<Said>,
+    }
+
+    pub fn serialize<S: Serializer>(problem: &Option<Said>, s: S) -> Result<S::Ok, S::Error> {
+        Saved {
+            problem: problem.as_ref().map(ToString::to_string),
+            problem_said: problem.clone(),
+        }
+        .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Said>, D::Error> {
+        let saved = Saved::deserialize(d)?;
+        Ok(saved.problem_said.or(saved.problem.map(Said::from)))
+    }
 }
 
 impl Card {
@@ -321,7 +350,7 @@ pub(crate) fn card_missing(
                 Button::new(("paper-open", ix))
                     .small()
                     .ghost()
-                    .label("Open in Paper")
+                    .label(t!("paper-card-open"))
                     .icon(Icon::new(crate::assets::Lucide::ArrowUpRight))
                     .on_click(move |_, _, cx| cx.open_url(&link)),
             )
@@ -390,7 +419,7 @@ pub(crate) fn card_missing(
                     .w_full()
                     .child(div().truncate().text_size(px(text::LABEL)).child(
                         if frame.name.is_empty() {
-                            "Frame".to_string()
+                            t!("paper-card-frame")
                         } else {
                             frame.name.clone()
                         },
@@ -405,16 +434,16 @@ pub(crate) fn card_missing(
     });
     // What the card has to say when it has no frames to show, or couldn't get their pictures.
     let line = if waiting && card.frames.is_empty() {
-        Some("Getting the frames from Paper…".to_string())
+        Some(t!("paper-card-loading"))
     } else if card.frames.is_empty() {
         Some(match &card.problem {
-            Some(why) => format!("Paper didn't say which frames changed. {why}"),
-            None => "What it changed isn't on a frame of its own.".to_string(),
+            Some(why) => t!("paper-card-not-said", why = why.shown()),
+            None => t!("paper-card-no-frame"),
         })
     } else if shots.is_empty() && !waiting {
         card.problem
             .as_ref()
-            .map(|why| format!("No pictures: {why}"))
+            .map(|why| t!("paper-card-no-pictures", why = why.shown()))
     } else {
         None
     };
@@ -548,6 +577,27 @@ mod tests {
             read(&format!("{ROW}1"), &serde_json::to_string(&card).unwrap()),
             Some(card)
         );
+    }
+
+    /// A card an earlier build saved is read, and what's saved now has the words it reads.
+    #[test]
+    fn a_problem_is_read_by_earlier_builds_and_from_them() {
+        let row = format!("{ROW}1");
+        let earlier = read(
+            &row,
+            r#"{"file":"Scratchpad","problem":"Paper is closed."}"#,
+        )
+        .unwrap();
+        assert_eq!(earlier.problem, Some("Paper is closed.".into()));
+        assert_eq!(read(&row, "{}").unwrap().problem, None);
+        let card = Card {
+            problem: Some(trek_i18n::said!("paper-not-reached")),
+            ..Card::default()
+        };
+        let saved = serde_json::to_string(&card).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(json["problem"], "Paper isn't reached from this run.");
+        assert_eq!(read(&row, &saved), Some(card));
     }
 
     #[test]

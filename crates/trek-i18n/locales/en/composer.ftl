@@ -51,3 +51,7 @@ composer-awaiting-question = Question for you
 composer-awaiting-secret = Secret asked for
 composer-consult-clear = Clear
 attachment-bytes = { $count } bytes
+
+attachment-folder-not-made = { $folder } couldn't be created
+attachment-not-written = { $path } couldn't be written
+attachment-pasted-image = the pasted image

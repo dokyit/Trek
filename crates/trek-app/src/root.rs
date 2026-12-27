@@ -1210,7 +1210,7 @@ impl Render for WindowTitle {
                 ),
                 Route::Settings(_) => (None, trek_i18n::t!("settings-title").into(), None),
                 Route::Basecamp => (None, "Basecamp".into(), None),
-                Route::Notes => (None, "Notes".into(), None),
+                Route::Notes => (None, trek_i18n::t!("palette-notes").into(), None),
                 Route::Study => (None, trek_i18n::t!("palette-study").into(), None),
                 Route::StudyPage(page) => (None, crate::study::page_title(page).into(), None),
                 Route::Bots => (None, "Bots".into(), None),

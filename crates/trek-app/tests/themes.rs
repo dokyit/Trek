@@ -255,7 +255,7 @@ fn the_themes_folder_is_read_again_with_bad_files_named_and_apply_requests_follo
         let shown: Vec<String> = cx.update(|cx| {
             trek_app::themes::problems(cx)
                 .into_iter()
-                .map(|p| p.message)
+                .map(|p| p.message.into())
                 .collect()
         });
         assert_eq!(shown.len(), 1, "{shown:?}");

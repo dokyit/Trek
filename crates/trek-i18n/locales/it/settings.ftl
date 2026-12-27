@@ -316,3 +316,10 @@ settings-updates-all = Tutte le versioni
 settings-signed-in = Accesso effettuato
 settings-skills-read-only = Sola lettura
 settings-project-action-run = Esegui
+
+## Tools: video and sub-agents
+
+settings-video = Video
+settings-color-green = Verde
+settings-color-teal = Verde acqua
+settings-color-blue = Blu

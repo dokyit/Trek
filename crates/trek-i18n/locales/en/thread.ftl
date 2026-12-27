@@ -42,3 +42,6 @@ diff-comments = { $count ->
    *[other] { $count } comments
 }
 diff-viewed = · { $viewed } of { $of } viewed
+
+answer-image-missing = Image not found
+answer-image-unreadable = Can't show this image here

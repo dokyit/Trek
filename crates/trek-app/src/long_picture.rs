@@ -8,6 +8,7 @@
 use crate::scale::{radius, text};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
 use gpui_kit::*;
+use trek_i18n::t;
 
 /// This many times as tall as it's wide: more than any phone's screen (a folded one's is 2.57).
 pub const RATIO: f32 = 2.6;
@@ -90,7 +91,7 @@ pub fn top(image: Img, ratio: f32, shown: Size<Pixels>, behind: Hsla, cx: &App) 
                         .text_size(px(text::LABEL))
                         .text_color(theme.foreground)
                         .child(Icon::new(IconName::ArrowDown).size(px(12.)))
-                        .child("See all"),
+                        .child(t!("long-picture-see-all")),
                 ),
         )
 }
@@ -99,13 +100,13 @@ pub fn top(image: Img, ratio: f32, shown: Size<Pixels>, behind: Hsla, cx: &App) 
 /// and that opening it shows all of it.
 pub fn label(name: &str, long: bool) -> SharedString {
     let name = match name.trim() {
-        "" => "Picture",
-        name => name,
+        "" => t!("long-picture-unnamed"),
+        name => name.to_string(),
     };
     if long {
-        format!("{name}, long picture. Only its top shows here; open it to see all of it").into()
+        t!("long-picture-label", name = name).into()
     } else {
-        name.to_string().into()
+        name.into()
     }
 }
 

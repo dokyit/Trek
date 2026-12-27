@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use trek_core::themes::{self as core, Colour, Palette, Theme};
+use trek_i18n::{said, t};
 use trek_palette::{Accent, ThemeAccents};
 
 /// How long a switch takes at the designed pace, before the motion scale.
@@ -418,6 +419,17 @@ fn show(theme: &Theme, cx: &mut App) {
 
 // ---------- the list and the folder ----------
 
+/// What Settings says of `theme`: Trek's own in the user's language, a file's as it's written.
+fn description(theme: &Theme) -> String {
+    match (&theme.origin, theme.id.as_str()) {
+        (core::Origin::BuiltIn, core::DEFAULT) => t!("theme-about-trek"),
+        (core::Origin::BuiltIn, "console") => t!("theme-about-console"),
+        (core::Origin::BuiltIn, "journal") => t!("theme-about-journal"),
+        (core::Origin::BuiltIn, "alpenglow") => t!("theme-about-alpenglow"),
+        _ => theme.description.clone(),
+    }
+}
+
 /// The themes among `scan` whose built-in art Trek has; the rest become problems.
 fn known_art(scan: core::Scan) -> core::Scan {
     let mut out = core::Scan {
@@ -441,9 +453,7 @@ fn known_art(scan: core::Scan) -> core::Scan {
         if let Some((table, key)) = unknown {
             out.problems.push(core::Problem {
                 file,
-                message: format!(
-                    "[{table}.kit] \"{key}\" isn't one of the kit's colours (the trek-theme skill lists them)"
-                ),
+                message: said!("theme-no-such-colour", table = table, key = key),
             });
             continue;
         }
@@ -457,9 +467,7 @@ fn known_art(scan: core::Scan) -> core::Scan {
                 };
                 out.problems.push(core::Problem {
                     file,
-                    message: format!(
-                        "[background] art = \"{art}\" isn't one of Trek's pieces (the trek-theme skill lists them)"
-                    ),
+                    message: said!("theme-no-such-art", art = art),
                 });
             }
             _ => out.themes.push(t),
@@ -478,7 +486,7 @@ fn plugin_themes(files: &[(String, PathBuf)]) -> core::Scan {
             Err(e) => {
                 out.problems.push(core::Problem {
                     file: file.clone(),
-                    message: format!("couldn't be read: {e}"),
+                    message: said!("theme-unreadable", error = e.to_string()),
                 });
                 continue;
             }
@@ -536,14 +544,20 @@ pub fn loose_looks(cx: &App) -> Vec<Theme> {
 /// Delete the loose look `id`'s file. The theme folder is read again at once: a look that was on
 /// screen gives way to Trek's own.
 pub fn delete_look(id: &str, ws: &Entity<Workspace>, cx: &mut App) -> Result<(), String> {
-    let theme = find(id, cx).ok_or("there's no such look")?;
+    let theme = find(id, cx).ok_or_else(|| t!("theme-no-such-look"))?;
     let core::Origin::File(file) = &theme.origin else {
-        return Err("a built-in look can't be deleted".into());
+        return Err(t!("theme-look-built-in"));
     };
     if file.parent() != cx.try_global::<Themes>().map(|t| t.dir.as_path()) {
-        return Err("it's a plugin's look: delete the plugin".into());
+        return Err(t!("theme-look-of-plugin"));
     }
-    std::fs::remove_file(file).map_err(|e| format!("couldn't delete {}: {e}", file.display()))?;
+    std::fs::remove_file(file).map_err(|e| {
+        t!(
+            "theme-look-not-deleted",
+            file = file.display().to_string(),
+            error = e.to_string()
+        )
+    })?;
     reread(ws, cx);
     Ok(())
 }
@@ -669,9 +683,7 @@ pub fn reread(ws: &Entity<Workspace>, cx: &mut App) {
         Some((id, _)) => {
             problems.push(core::Problem {
                 file: dir.join(core::APPLY_FILE),
-                message: format!(
-                    "there's no theme called \"{id}\" to switch to (a plugin's look is there once the plugin is on)"
-                ),
+                message: said!("theme-none-called", id = id),
             });
             (None, None)
         }
@@ -715,7 +727,11 @@ pub fn reread(ws: &Entity<Workspace>, cx: &mut App) {
             .unwrap_or_default();
         ws.update(cx, |_, cx| {
             cx.emit(WorkspaceEvent::Toast {
-                message: format!("Theme {name} wasn't loaded: {}", first_line(&p.message)),
+                message: t!(
+                    "theme-not-loaded-why",
+                    name = name,
+                    why = first_line(&p.message.shown())
+                ),
                 undo: None,
             })
         });
@@ -1364,7 +1380,7 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
                             .text_size(px(text::META))
                             .line_height(relative(1.4))
                             .text_color(theme.muted_foreground)
-                            .child(t.description.clone()),
+                            .child(description(&t)),
                     ),
             )
             .on_click(move |_, _, cx| switch_to(&id, &ws, cx))
@@ -1397,14 +1413,14 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
                         div()
                             .text_size(px(text::BODY))
                             .text_color(theme.foreground)
-                            .child(format!("{name} wasn't loaded")),
+                            .child(t!("theme-not-loaded", name = name)),
                     )
                     .child(
                         div()
                             .text_size(px(text::LABEL))
                             .font_family(theme.mono_font_family.clone())
                             .text_color(theme.muted_foreground)
-                            .child(p.message.clone()),
+                            .child(p.message.shown().into_owned()),
                     ),
             )
             .into_any_element()
@@ -1432,7 +1448,7 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
                 .gap(px(6.))
                 .text_size(px(text::LABEL))
                 .text_color(theme.muted_foreground)
-                .child("Your own themes, and ones your agents make, are files in")
+                .child(t!("theme-files-in"))
                 .child(
                     div()
                         .id("trek-themes-folder")

@@ -7,3 +7,5 @@ pr-conflicts-with = { $count ->
     [one] 1 conflict
    *[other] { $count } conflicts
 } with { $base }
+
+share-not-saved = Couldn't save it: { $why }

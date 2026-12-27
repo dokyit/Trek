@@ -321,3 +321,10 @@ settings-updates-all = All releases
 settings-signed-in = Signed in
 settings-skills-read-only = Read-only
 settings-project-action-run = Run
+
+## Tools: video and sub-agents
+
+settings-video = Video
+settings-color-green = Green
+settings-color-teal = Teal
+settings-color-blue = Blue
