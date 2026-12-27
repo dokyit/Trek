@@ -35,6 +35,7 @@ fn is_control(role: Role) -> bool {
             | Role::Switch
             | Role::TextInput
             | Role::MultilineTextInput
+            | Role::PasswordInput
             | Role::SearchInput
             | Role::Link
             | Role::RadioButton
@@ -61,7 +62,12 @@ fn name(node: &Node) -> Option<String> {
     }
     let field = matches!(
         node.role(),
-        Role::TextInput | Role::MultilineTextInput | Role::SearchInput | Role::Row | Role::Cell
+        Role::TextInput
+            | Role::MultilineTextInput
+            | Role::PasswordInput
+            | Role::SearchInput
+            | Role::Row
+            | Role::Cell
     );
     field
         .then(|| node.value())
@@ -781,6 +787,42 @@ fn a_screen_reader_puts_the_caret() {
                 field.raw_text_selection(),
                 Some(&selection),
                 "{anchor} to {focus}"
+            );
+        }
+    });
+}
+
+/// A key's field is a password's to a screen reader, which then doesn't say what is typed there,
+/// and nothing in the window gives it the key.
+#[test]
+fn a_key_s_field_keeps_it_to_itself() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::Models), cx)
+        });
+        let field = {
+            let tree = tree(&trek, cx);
+            let field = find(&tree, |n| n.role() == Role::PasswordInput).expect("a key's field");
+            assert!(name(&field).is_some(), "it has a name");
+            node_id(&field)
+        };
+        a11y_action(&trek, cx, field, Action::Focus);
+        trek.type_text(cx, "made-up");
+        let typed = tree(&trek, cx);
+        let focused = typed.state().focus().expect("the field");
+        assert_eq!(
+            (node_id(&focused), focused.role()),
+            (field, Role::PasswordInput)
+        );
+        let mut nodes = vec![];
+        shown(typed.state().root(), &mut nodes);
+        for node in nodes {
+            let said = [node.label(), node.value(), node.description()];
+            assert!(
+                !said.iter().flatten().any(|s| s.contains("made-up")),
+                "{:?} says the key",
+                node.role()
             );
         }
     });

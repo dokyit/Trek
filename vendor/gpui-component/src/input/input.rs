@@ -664,7 +664,14 @@ impl RenderOnce for Input {
         let content_type = self.content_type;
         let disabled = self.disabled;
         let is_multi_line = presentation.is_multi_line();
-        let accessibility_role = accessibility_role(is_multi_line, content_type, self.role);
+        // Trek: a masked field is a password's to a screen reader too, which then doesn't say aloud
+        // what is typed.
+        let spoken_type = if presentation.is_masked() {
+            Some(InputContentType::Password)
+        } else {
+            content_type
+        };
+        let accessibility_role = accessibility_role(is_multi_line, spoken_type, self.role);
         let accessibility_state = state.clone();
         // Tests read the same accessibility value as assistive technology.
         // Avoid materializing the rope in normal builds without a client.

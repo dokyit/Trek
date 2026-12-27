@@ -118,7 +118,7 @@ tests = ["crates/trek-app/tests/screens.rs", "crates/trek-app/tests/scaling.rs"]
 [[feature]]
 id = "screen-readers"
 area = "App"
-what = "Screen readers read the window: every control named, all visible text, sidebar rows with their state, messages as groups, the composer as an editable text field, its text and caret there to walk, focus moves, turns that start, wait on the user or finish and Plan mode announced, a dialog heard as it opens, an approval, question or plan a group named for what it asks; the keyboard reaches every control"
+what = "Screen readers read the window: every control named, all visible text, sidebar rows with their state, messages as groups, the composer as an editable text field, its text and caret there to walk, a masked field a password's, focus moves, turns that start, wait on the user or finish and Plan mode announced, a dialog heard as it opens, an approval, question or plan a group named for what it asks; the keyboard reaches every control"
 macos = "yes"
 windows = "yes"
 linux = "yes"
