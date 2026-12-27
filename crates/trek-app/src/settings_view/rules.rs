@@ -25,7 +25,7 @@ pub(super) struct RulesForm {
     kind: RuleKind,
     action: RuleAction,
     /// Why Add didn't take what's typed.
-    problem: Option<String>,
+    problem: Option<Said>,
     test: Entity<InputState>,
     test_kind: RuleKind,
     _subscriptions: Vec<Subscription>,
@@ -89,17 +89,6 @@ fn test_placeholder(kind: RuleKind) -> String {
         RuleKind::Edit => t!("rules-edit-try"),
         RuleKind::Fetch => t!("rules-fetch-try"),
         RuleKind::Tool => t!("rules-tool-try"),
-    }
-}
-
-/// Why `rules::problem` doesn't take `pattern`, in the user's language.
-fn problem_words(pattern: &str) -> String {
-    if pattern.is_empty() {
-        t!("rules-problem-empty")
-    } else if pattern.starts_with('-') {
-        t!("rules-problem-option")
-    } else {
-        t!("rules-problem-several")
     }
 }
 
@@ -179,8 +168,8 @@ impl SettingsView {
     fn add_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (kind, action) = (self.rules.kind, self.rules.action);
         let pattern = self.rules.pattern.read(cx).value().trim().to_string();
-        if rules::problem(kind, &pattern).is_some() {
-            self.rules.problem = Some(problem_words(&pattern));
+        if let Some(problem) = rules::problem(kind, &pattern) {
+            self.rules.problem = Some(problem);
             cx.notify();
             return;
         }
@@ -317,7 +306,10 @@ impl SettingsView {
                             .on_click(cx.listener(|this, _, window, cx| this.add_rule(window, cx))),
                     ),
             )
-            .when_some(self.rules.problem.clone(), |el, problem| {
+            .when_some(self.rules.problem.as_ref(), |el, problem| {
+                let problem = problem.shown().into_owned();
+                #[cfg(any(test, feature = "test-support"))]
+                super::shown::text(&problem);
                 el.child(
                     div()
                         .text_size(px(text::BODY))

@@ -868,6 +868,10 @@ mcp-google-otherwise = For a Workspace organisation's account: make a Desktop ap
 mcp-cloud-step-client = In the Google Cloud project you work in, make an OAuth client of type Desktop app (the one you made for Google Workspace will do, if it's in that project).
 mcp-cloud-step-api = Turn on the product's API in that project, which turns on its MCP server too: gcloud services enable bigquery.googleapis.com --project=PROJECT_ID (or run, logging, container, sqladmin, firestore).
 mcp-cloud-otherwise = Your Google account needs the MCP Tool User role (roles/mcp.toolUser) in the project, as well as a role for the product itself (BigQuery User, Cloud Run Viewer, and so on).
+mcp-search-step-client = In a Google Cloud project of yours, make an OAuth client of type Desktop app (the one you made for Google Workspace or Google Cloud will do).
+mcp-search-step-api = Turn on the Search Console API in that project: console.cloud.google.com/apis/library/searchconsole.googleapis.com.
+mcp-search-step-copy = Copy the client's ID and secret into the fields below, then sign in with the Google account that has your site in Search Console. On Google's page, tick “View Search Console data”: it starts unticked.
+mcp-search-otherwise = While the project's consent screen is in testing, add your account as a test user; Google then ends the sign-in after 7 days. Published, it lasts. In a Workspace organisation, choose Internal.
 ## Connections: the integrations sheet
 
 market-title = Integrations

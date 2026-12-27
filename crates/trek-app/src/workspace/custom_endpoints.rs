@@ -192,7 +192,7 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Toast {
                     message: match &left {
                         Ok(()) => t!("endpoint-key-removed"),
-                        Err(e) => t!("settings-keys-not-removed", error = e.to_string()),
+                        Err(e) => t!("settings-keys-not-removed", error = e.shown()),
                     },
                     undo: None,
                 });
@@ -239,7 +239,7 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Toast {
                     message: match &left {
                         Ok(()) => t!("endpoint-removed"),
-                        Err(e) => t!("endpoint-removed-key-left", error = e.to_string()),
+                        Err(e) => t!("endpoint-removed-key-left", error = e.shown()),
                     },
                     undo: None,
                 });

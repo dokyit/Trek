@@ -1004,7 +1004,7 @@ impl SettingsView {
                                             .flex_1()
                                             .min_w_0()
                                             .px(px(8.))
-                                            .py(px(5.))
+                                            .py(px(6.))
                                             .rounded(px(fluent::control(radius::CONTROL)))
                                             .bg(theme.foreground.opacity(0.06))
                                             .font_family(theme.mono_font_family.clone())

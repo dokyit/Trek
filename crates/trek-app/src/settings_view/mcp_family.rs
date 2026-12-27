@@ -35,6 +35,16 @@ pub(super) fn client_words(setup: &'static ClientSetup) -> (Vec<String>, String)
             t!("mcp-cloud-otherwise"),
         );
     }
+    if std::ptr::eq(setup, &mcp_catalog::GOOGLE_SEARCH) {
+        return (
+            vec![
+                t!("mcp-search-step-client"),
+                t!("mcp-search-step-api"),
+                t!("mcp-search-step-copy"),
+            ],
+            t!("mcp-search-otherwise"),
+        );
+    }
     (
         vec![
             t!("mcp-google-step-setup"),
@@ -526,5 +536,23 @@ impl Render for FamilyPage {
                     ),
             )
             .when(own, |el| el.child(words(t!("mcp-own-client-note"))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::client_words;
+    use trek_core::mcp_catalog::{Access, ENTRIES};
+
+    /// An app is told how to make its own client, not another's.
+    #[test]
+    fn a_clients_words_are_its_setups() {
+        for entry in ENTRIES {
+            if let Access::OwnClient { setup, .. } = entry.access {
+                let (steps, otherwise) = client_words(setup);
+                assert_eq!(steps, setup.steps, "{}", entry.id);
+                assert_eq!(otherwise, setup.otherwise, "{}", entry.id);
+            }
+        }
     }
 }
