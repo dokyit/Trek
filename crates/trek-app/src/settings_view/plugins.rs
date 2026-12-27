@@ -47,12 +47,9 @@ impl SettingsView {
         // hand) are listed with the plugins: a switch (in use) and Delete, as any plugin has.
         let loose = crate::themes::loose_looks(cx);
         let shown = crate::themes::shown_id(cx);
-        out.push(Self::heading("Installed", cx));
+        out.push(Self::heading(&t!("plugins-installed"), cx));
         if installed.is_empty() && loose.is_empty() {
-            out.push(Self::note(
-                "No plugins yet. Ask an agent for one (above), or install an example below and change it.",
-                cx,
-            ));
+            out.push(Self::note(&t!("plugins-none"), cx));
         } else {
             let mut rows: Vec<AnyElement> = installed
                 .iter()
@@ -63,7 +60,7 @@ impl SettingsView {
         }
 
         if !problems.is_empty() {
-            out.push(Self::heading("Couldn't be loaded", cx));
+            out.push(Self::heading(&t!("plugins-problems"), cx));
             let rows = problems
                 .iter()
                 .map(|pr| {
@@ -86,16 +83,16 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("plugin-problem-remove-{id}")))
                             .small()
                             .ghost()
-                            .label("Remove…")
+                            .label(t!("plugins-remove-more"))
                             .on_click(move |_, window, cx| {
                                 let (id, ws) = (id.clone(), ws.clone());
                                 window.open_alert_dialog(cx, move |alert, _, _| {
                                     let (id2, ws2) = (id.clone(), ws.clone());
                                     alert
-                                        .title(format!("Remove “{id}”?"))
-                                        .description("Its folder and what it kept are deleted.")
+                                        .title(t!("plugins-remove-title", id = &id))
+                                        .description(t!("plugins-remove-note"))
                                         .confirm()
-                                        .ok_text("Remove")
+                                        .ok_text(t!("settings-remove"))
                                         .ok_variant(
                                             gpui_kit::component::button::ButtonVariant::Danger,
                                         )
@@ -149,7 +146,7 @@ impl SettingsView {
             .filter(|(_, offers)| !offers.is_empty())
             .collect();
         if !surfaces.is_empty() {
-            out.push(Self::heading("In place of Trek's own", cx));
+            out.push(Self::heading(&t!("plugins-surfaces"), cx));
             let rows = surfaces
                 .into_iter()
                 .map(|(surface, offers)| {
@@ -158,7 +155,7 @@ impl SettingsView {
                         .as_ref()
                         .and_then(|id| offers.iter().find(|(pid, _)| pid == id))
                         .map(|(_, title)| title.clone())
-                        .unwrap_or_else(|| "Trek's own".to_string());
+                        .unwrap_or_else(|| t!("plugins-surface-own"));
                     let ws = self.workspace.clone();
                     let pick = Button::new(SharedString::from(format!(
                         "plugin-surface-{}",
@@ -167,30 +164,42 @@ impl SettingsView {
                     .small()
                     .outline()
                     .label(current)
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                        let ws0 = ws.clone();
-                        let mut menu = menu.min_w(px(180.)).item(
-                            PopupMenuItem::new("Trek's own")
-                                .checked(chosen.is_none())
-                                .on_click(move |_, _, cx| {
-                                    plugins::choose_replacement(surface, None, &ws0, cx)
-                                }),
-                        );
-                        for (id, title) in &offers {
-                            let (ws, id2) = (ws.clone(), id.clone());
-                            menu = menu.item(
-                                PopupMenuItem::new(title.clone())
-                                    .checked(chosen.as_deref() == Some(id.as_str()))
+                    .dropdown_menu_with_anchor(
+                        Anchor::TopRight,
+                        move |menu, _, _| {
+                            let ws0 = ws.clone();
+                            let mut menu = menu.min_w(px(180.)).item(
+                                PopupMenuItem::new(t!("plugins-surface-own"))
+                                    .checked(chosen.is_none())
                                     .on_click(move |_, _, cx| {
-                                        plugins::choose_replacement(surface, Some(&id2), &ws, cx)
+                                        plugins::choose_replacement(surface, None, &ws0, cx)
                                     }),
                             );
-                        }
-                        menu
-                    });
+                            for (id, title) in &offers {
+                                let (ws, id2) = (ws.clone(), id.clone());
+                                menu = menu.item(
+                                    PopupMenuItem::new(title.clone())
+                                        .checked(chosen.as_deref() == Some(id.as_str()))
+                                        .on_click(move |_, _, cx| {
+                                            plugins::choose_replacement(
+                                                surface,
+                                                Some(&id2),
+                                                &ws,
+                                                cx,
+                                            )
+                                        }),
+                                );
+                            }
+                            menu
+                        },
+                    );
                     Self::row(
-                        surface.title(),
-                        "Trek's own, or a plugin's in its place. A plugin that stops gives it back.",
+                        match surface {
+                            core::Surface::ThreadList => t!("plugins-surface-thread-list"),
+                            core::Surface::Composer => t!("settings-general-composer"),
+                            core::Surface::NewThread => t!("plugins-surface-new-thread"),
+                        },
+                        t!("plugins-surface-note"),
                         pick,
                         cx,
                     )
@@ -204,7 +213,7 @@ impl SettingsView {
             .filter(|(name, _)| !installed.iter().any(|pl| pl.manifest.id == *name))
             .collect();
         if !examples.is_empty() {
-            out.push(Self::heading("Examples", cx));
+            out.push(Self::heading(&t!("plugins-examples"), cx));
             let rows = examples
                 .into_iter()
                 .map(|(name, files)| self.example_row(name, files, cx))
@@ -222,7 +231,7 @@ impl SettingsView {
                         .small()
                         .outline()
                         .icon(IconName::FolderOpen)
-                        .label("Install from folder…")
+                        .label(t!("plugins-install-folder"))
                         .on_click(move |_, _, cx| plugins::install_from_folder(&ws, cx)),
                 )
                 .into_any_element(),
@@ -234,7 +243,7 @@ impl SettingsView {
                 .flex_wrap()
                 .text_size(px(text::LABEL))
                 .text_color(theme.muted_foreground)
-                .child("Plugins are folders in")
+                .child(t!("plugins-folder"))
                 .child(
                     div()
                         .id("plugins-folder")
@@ -252,7 +261,7 @@ impl SettingsView {
                             cx.open_with_system(&open_dir);
                         }),
                 )
-                .child("· an agent can install one from a folder or a git URL")
+                .child(t!("plugins-folder-agent"))
                 .into_any_element(),
         );
         out
@@ -283,13 +292,13 @@ impl SettingsView {
                 div()
                     .text_size(px(text::BODY))
                     .font_medium()
-                    .child(format!("{} asks to be turned on", m.name)),
+                    .child(t!("plugins-waiting", name = m.name)),
             )
             .child(
                 div()
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
-                    .child("It may then:"),
+                    .child(t!("plugins-waiting-may")),
             )
             .children(missing.iter().map(|perm| permission_line(perm, cx)))
             .child(
@@ -300,7 +309,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("plugin-allow-{id}")))
                             .small()
                             .primary()
-                            .label("Allow and turn on")
+                            .label(t!("plugins-allow"))
                             .on_click({
                                 let (id, ws) = (id.clone(), ws.clone());
                                 // What this card reads out, and nothing the plugin asks after.
@@ -315,7 +324,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("plugin-deny-{id}")))
                             .small()
                             .ghost()
-                            .label("Not now")
+                            .label(t!("toast-not-now"))
                             .on_click(move |_, _, cx| plugins::set_on(&id, false, &ws, cx)),
                     ),
             )
@@ -351,9 +360,9 @@ impl SettingsView {
                     .child(m.version.clone()),
             );
         if pl.origin == Origin::Linked {
-            title = title.child(badge("Linked", cx));
+            title = title.child(badge(t!("plugins-linked"), cx));
         }
-        let what = m.summary();
+        let what = summary(&m);
         let mut lines = v_flex()
             .gap(px(2.))
             .max_w(px(500.))
@@ -378,7 +387,7 @@ impl SettingsView {
                 );
             }
             if !m.author.is_empty() {
-                bits.push(format!("by {}", m.author));
+                bits.push(t!("plugins-author", author = &m.author));
             }
             lines = lines.child(
                 div()
@@ -408,17 +417,14 @@ impl SettingsView {
             let in_use = plugins::look_in_use(&m, cx);
             let shown = crate::themes::shown_id(cx);
             let (words, tone) = if in_use {
-                ("Its look is in use.".to_string(), theme.muted_foreground)
+                (t!("plugins-look-used"), theme.muted_foreground)
             } else if running {
-                (
-                    "Its look isn't in use: another look is chosen.".to_string(),
-                    crate::palette::caution(cx),
-                )
+                (t!("plugins-look-unused"), crate::palette::caution(cx))
             } else if choice.look.is_some() {
                 (
-                    format!(
-                        "Its look is off: {} is in use. Turn it on to bring it back.",
-                        crate::themes::find(&shown, cx)
+                    t!(
+                        "plugins-look-off",
+                        look = crate::themes::find(&shown, cx)
                             .map(|t| t.name)
                             .unwrap_or(shown)
                     ),
@@ -436,7 +442,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("plugin-use-look-{id}")))
                             .xsmall()
                             .ghost()
-                            .label("Use it")
+                            .label(t!("plugins-look-use"))
                             .on_click(move |_, _, cx| crate::themes::switch_to(&look, &ws, cx))
                     });
                 lines = lines.child(
@@ -468,7 +474,7 @@ impl SettingsView {
                     .text_size(px(text::LABEL))
                     .text_color(crate::palette::caution(cx))
                     .child(Icon::new(IconName::TriangleAlert).xsmall())
-                    .child(format!("Stopped: {why}")),
+                    .child(t!("plugins-stopped", why = why)),
             );
         }
         if let Some((_, tail)) = log.filter(|(lid, _)| *lid == m.id) {
@@ -484,7 +490,7 @@ impl SettingsView {
                     .font_family(theme.mono_font_family.clone())
                     .text_color(theme.muted_foreground)
                     .children(if tail.is_empty() {
-                        vec![div().child("Nothing logged yet.")]
+                        vec![div().child(t!("plugins-log-empty"))]
                     } else {
                         tail.iter().map(|l| div().child(l.clone())).collect()
                     }),
@@ -493,9 +499,9 @@ impl SettingsView {
         let folder = pl.dir.clone();
         // A linked plugin (`trek plugin dev`) is someone's own folder: only the link goes.
         let gone = if pl.origin == Origin::Linked {
-            "Trek stops reading it and forgets what it kept. Its folder stays where it is."
+            t!("plugins-delete-linked")
         } else {
-            "Its folder and what it kept are deleted, and everything it added goes from Trek."
+            t!("plugins-delete-note")
         };
         let log_open = log.is_some_and(|(lid, _)| *lid == m.id);
         let more = Button::new(SharedString::from(format!("plugin-more-{id}")))
@@ -512,16 +518,20 @@ impl SettingsView {
                         ws.clone(),
                         folder.clone(),
                     );
-                    let name = name.clone();
+                    let (name, gone) = (name.clone(), gone.clone());
                     menu.min_w(px(190.))
                         .item(
-                            PopupMenuItem::new(if log_open { "Hide log" } else { "Show log" })
-                                .on_click(move |_, _, cx| {
-                                    plugins::show_log((!log_open).then_some(id2.as_str()), cx)
-                                }),
+                            PopupMenuItem::new(if log_open {
+                                t!("plugins-log-hide")
+                            } else {
+                                t!("plugins-log-show")
+                            })
+                            .on_click(move |_, _, cx| {
+                                plugins::show_log((!log_open).then_some(id2.as_str()), cx)
+                            }),
                         )
                         .item(
-                            PopupMenuItem::new("Reload")
+                            PopupMenuItem::new(t!("plugins-reload"))
                                 .on_click(move |_, _, cx| plugins::reread(&ws2, cx)),
                         )
                         .item(
@@ -530,17 +540,18 @@ impl SettingsView {
                         )
                         .separator()
                         .item(
-                            PopupMenuItem::new("Delete…")
+                            PopupMenuItem::new(t!("plugins-delete-more"))
                                 .icon(IconName::Delete)
                                 .on_click(move |_, window, cx| {
-                                    let (id4, ws4, name) = (id3.clone(), ws3.clone(), name.clone());
+                                    let (id4, ws4) = (id3.clone(), ws3.clone());
+                                    let (name, gone) = (name.clone(), gone.clone());
                                     window.open_alert_dialog(cx, move |alert, _, _| {
                                         let (id5, ws5) = (id4.clone(), ws4.clone());
                                         alert
-                                            .title(format!("Delete “{name}”?"))
-                                            .description(gone)
+                                            .title(t!("plugins-delete-title", name = &name))
+                                            .description(gone.clone())
                                             .confirm()
-                                            .ok_text("Delete")
+                                            .ok_text(t!("connections-delete"))
                                             .ok_variant(
                                                 gpui_kit::component::button::ButtonVariant::Danger,
                                             )
@@ -612,33 +623,34 @@ impl SettingsView {
             .small()
             .icon(Icon::new(IconName::Ellipsis).text_color(theme.muted_foreground))
             .dropdown_menu_with_anchor(Anchor::TopRight, {
-                let (id, ws, name, file) = (id.clone(), ws.clone(), look.name.clone(), file.clone());
+                let (id, ws, name, file) =
+                    (id.clone(), ws.clone(), look.name.clone(), file.clone());
                 move |menu, _, _| {
-                    let (id2, ws2, name, file2) = (id.clone(), ws.clone(), name.clone(), file.clone());
+                    let (id2, ws2, name, file2) =
+                        (id.clone(), ws.clone(), name.clone(), file.clone());
                     menu.min_w(px(190.))
                         .item(
-                            PopupMenuItem::new(t!("platform-show-in-file-manager"))
-                                .on_click(move |_, _, cx| {
+                            PopupMenuItem::new(t!("platform-show-in-file-manager")).on_click(
+                                move |_, _, cx| {
                                     if let Some(f) = &file2 {
                                         cx.reveal_path(f)
                                     }
-                                }),
+                                },
+                            ),
                         )
                         .separator()
                         .item(
-                            PopupMenuItem::new("Delete…")
+                            PopupMenuItem::new(t!("plugins-delete-more"))
                                 .icon(IconName::Delete)
                                 .on_click(move |_, window, cx| {
                                     let (id3, ws3, name) = (id2.clone(), ws2.clone(), name.clone());
                                     window.open_alert_dialog(cx, move |alert, _, _| {
                                         let (id4, ws4) = (id3.clone(), ws3.clone());
                                         alert
-                                            .title(format!("Delete “{name}”?"))
-                                            .description(
-                                                "Its file is deleted. If it's the look on screen, Trek's own comes back.",
-                                            )
+                                            .title(t!("plugins-delete-title", name = &name))
+                                            .description(t!("plugins-look-delete-note"))
                                             .confirm()
-                                            .ok_text("Delete")
+                                            .ok_text(t!("connections-delete"))
                                             .ok_variant(
                                                 gpui_kit::component::button::ButtonVariant::Danger,
                                             )
@@ -690,7 +702,7 @@ impl SettingsView {
                                     .when(!in_use, |el| el.text_color(theme.muted_foreground))
                                     .child(look.name.clone()),
                             )
-                            .child(badge("Look", cx)),
+                            .child(badge(t!("plugins-look"), cx)),
                     )
                     .child(
                         v_flex()
@@ -709,10 +721,11 @@ impl SettingsView {
                                 div()
                                     .text_size(px(text::LABEL))
                                     .text_color(theme.muted_foreground)
-                                    .child(format!(
-                                        "A look · {}",
-                                        if in_use { "in use" } else { "not in use" }
-                                    )),
+                                    .child(if in_use {
+                                        t!("plugins-look-in-use")
+                                    } else {
+                                        t!("plugins-look-not-in-use")
+                                    }),
                             )
                             .when(!added.is_empty(), |el| {
                                 el.child(
@@ -782,7 +795,7 @@ impl SettingsView {
                 div()
                     .text_size(px(text::BODY))
                     .font_medium()
-                    .child("Make Trek yours: ask an agent"),
+                    .child(t!("plugins-ask")),
             )
             .child(
                 div()
@@ -790,11 +803,7 @@ impl SettingsView {
                     .text_size(px(text::BODY))
                     .line_height(relative(1.5))
                     .text_color(theme.muted_foreground)
-                    .child(
-                        "Say what you'd like in one sentence: a look, a pet in the sidebar, sounds, a \
-                         screen of your own. The agent writes the plugin, Trek loads it while you \
-                         watch, and it shows up below. Click one to start from it:",
-                    ),
+                    .child(t!("plugins-ask-note")),
             )
             .child(v_flex().gap(px(2.)).children(sentences))
             .into_any_element()
@@ -821,7 +830,7 @@ impl SettingsView {
             .small()
             .outline()
             .icon(crate::assets::Lucide::Download)
-            .label("Install")
+            .label(t!("connections-install"))
             .on_click(move |_, _, cx| plugins::install(format!("example:{name}"), &ws, cx));
         h_flex()
             .w_full()
@@ -854,7 +863,7 @@ impl SettingsView {
                             .line_height(relative(1.45))
                             .italic()
                             .text_color(theme.muted_foreground)
-                            .child(format!("Made from “{sentence}”"))
+                            .child(t!("plugins-made-from", sentence = sentence))
                     })),
             )
             .child(install)
@@ -864,7 +873,27 @@ impl SettingsView {
 
 use plugins::permission_line;
 
-fn badge(text: &'static str, cx: &App) -> AnyElement {
+/// What a plugin brings, as its row says it (`Manifest::summary` is what agents read).
+fn summary(m: &core::Manifest) -> String {
+    [
+        (!m.themes.is_empty()).then(|| t!("plugins-themes", count = m.themes.len())),
+        (!m.slots.is_empty()).then(|| t!("plugins-slots", count = m.slots.len())),
+        (!m.pages.is_empty()).then(|| t!("plugins-pages", count = m.pages.len())),
+        (!m.panels.is_empty()).then(|| t!("plugins-panels", count = m.panels.len())),
+        (!m.replacements.is_empty())
+            .then(|| t!("plugins-replacements", count = m.replacements.len())),
+        (!m.commands.is_empty()).then(|| t!("plugins-commands", count = m.commands.len())),
+        (!m.effects.is_empty()).then(|| t!("plugins-effects", count = m.effects.len())),
+        m.main.is_some().then(|| t!("plugins-logic")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+fn badge(text: impl Into<SharedString>, cx: &App) -> AnyElement {
+    let text: SharedString = text.into();
     let theme = cx.theme();
     div()
         .px(px(6.))

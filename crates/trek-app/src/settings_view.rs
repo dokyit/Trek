@@ -3434,6 +3434,9 @@ impl SettingsView {
         ] {
             ui::keep_placeholder(input, text, window, cx);
         }
+        if let Some(inputs) = &self.endpoint_inputs {
+            inputs.keep_hints(window, cx);
+        }
     }
 }
 
@@ -3446,6 +3449,13 @@ impl Render for SettingsView {
         }
         if page == SettingsPage::Appearance {
             self.sync_sizes(window, cx);
+        }
+        if page == SettingsPage::Permissions {
+            self.rules.keep_hints(window, cx);
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if page == SettingsPage::Passwords {
+            ui::keep_placeholder(self.passwords.search(), t!("passwords-search"), window, cx);
         }
         // The firewall can have changed since the iPhone page was last open: read it again.
         if page == SettingsPage::Mobile && self.scrolled_page != Some(page) {

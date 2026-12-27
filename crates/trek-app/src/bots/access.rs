@@ -370,7 +370,7 @@ impl BotsView {
                             .flex_1()
                             .min_w_0()
                             .text_size(px(text::LABEL))
-                            .child(r.shown()),
+                            .child(String::from(r.named())),
                     )
                     .child(
                         Button::new(("bot-rule-remove", i))

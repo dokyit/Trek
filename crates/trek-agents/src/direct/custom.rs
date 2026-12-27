@@ -19,7 +19,7 @@ pub enum Check {
     /// It answers, but has no list of models (or an empty one): their ids are typed by hand.
     NoList,
     /// It can't be used as it is, and why, in a line.
-    Failed(String),
+    Failed(Said),
 }
 
 /// A client for a custom endpoint: it never follows a redirect, so a key goes to the address the
@@ -46,15 +46,13 @@ pub async fn check(base_url: &str, key: Option<&str>) -> Check {
     let place = place(base_url);
     let response = match req.send().await {
         Ok(r) => r,
-        Err(e) => return Check::Failed(unreachable_words(&e, base_url).to_string()),
+        Err(e) => return Check::Failed(unreachable_words(&e, base_url)),
     };
     let status = response.status().as_u16();
     match status {
         200 => {
             let Ok(v) = response.json::<Value>().await else {
-                return Check::Failed(format!(
-                    "{place} answered with a web page, not with models. Check the address: it usually ends in /v1."
-                ));
+                return Check::Failed(said!("endpoint-web-page", place = place));
             };
             let models = super::parse_direct_models(&v);
             if models.is_empty() {
@@ -64,14 +62,15 @@ pub async fn check(base_url: &str, key: Option<&str>) -> Check {
             }
         }
         401 | 403 => Check::Failed(if key.is_none() {
-            format!("{place} wants a key. Add the one it was set up with.")
+            said!("endpoint-wants-key", place = place)
         } else {
-            format!("{place} refused this key.")
+            said!("endpoint-key-refused", place = place)
         }),
         404 | 405 | 501 => Check::NoList,
-        300..=399 => Check::Failed(format!(
-            "{place} sends this address to {}. An endpoint's address can't be changed: add a new endpoint at that address.",
-            redirected_to(
+        300..=399 => Check::Failed(said!(
+            "error-endpoint-moved",
+            name = place,
+            place = redirected_to(
                 base_url,
                 response
                     .headers()
@@ -79,11 +78,15 @@ pub async fn check(base_url: &str, key: Option<&str>) -> Check {
                     .and_then(|v| v.to_str().ok())
             )
         )),
-        500.. => Check::Failed(format!(
-            "{place} answered with an error of its own ({status}). Is it still starting up?"
+        500.. => Check::Failed(said!(
+            "endpoint-own-error",
+            place = place,
+            status = status.to_string()
         )),
-        _ => Check::Failed(format!(
-            "{place} answered {status}. Check the address: it usually ends in /v1."
+        _ => Check::Failed(said!(
+            "endpoint-odd-answer",
+            place = place,
+            status = status.to_string()
         )),
     }
 }

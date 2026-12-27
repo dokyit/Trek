@@ -13,13 +13,16 @@
 //! saying it can, and [`begin`] gives back the question, which [`resume`] answers. Every other
 //! server is spoken to as it always was.
 
-use crate::mcp_check::{Failure, HTTP_TIMEOUT, MAX_PAGES, MODERN, Speaks, initialize, post_within};
+use crate::mcp_check::{
+    Failure, HTTP_TIMEOUT, MAX_PAGES, MODERN, Speaks, initialize, post_within, silent, unanswered,
+};
 use crate::mcp_oauth::{self, Refused};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// How long one tool call may take: a remote tool can run a query or a search for a while.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -90,7 +93,7 @@ pub struct Asks {
 /// Why a call came to nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failed {
-    pub words: String,
+    pub words: Said,
     /// It may have been done all the same: no answer came back that says otherwise.
     pub unsure: bool,
 }
@@ -109,23 +112,22 @@ pub fn forget(name: &str) {
 }
 
 /// The words for a sign-in that's over.
-pub fn sign_in_again(name: &str) -> String {
-    format!("{name} needs you to sign in again: Settings › Connections in Trek.")
+pub fn sign_in_again(name: &str) -> Said {
+    said!("mcp-why-sign-in-again", server = name)
 }
 
 /// What `target` is sent with each request: its own headers, and its token when it's signed in
 /// (renewed first when `renew`, or when it's at its end).
-async fn headers(target: &Target, renew: bool) -> Result<Vec<(String, String)>, String> {
+async fn headers(target: &Target, renew: bool) -> Result<Vec<(String, String)>, Said> {
     let mut out = target.headers.clone();
     if target.signed_in {
         let token = mcp_oauth::token(&target.sign_in, renew)
             .await
             .map_err(|e| match e {
                 Refused::SignInAgain(_) => sign_in_again(&target.name),
-                Refused::Later(why) => format!(
-                    "{}'s sign-in couldn't be renewed just now ({why}). Try again in a moment.",
-                    target.name
-                ),
+                Refused::Later(why) => {
+                    said!("mcp-why-not-renewed", server = &target.name, why = why)
+                }
             })?;
         out.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
         out.push(("Authorization".into(), format!("Bearer {token}")));
@@ -138,7 +140,7 @@ async fn open(target: &Target, headers: &[(String, String)]) -> Result<Arc<Conn>
         .connect_timeout(HTTP_TIMEOUT)
         .timeout(CALL_TIMEOUT)
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Said::from(e.to_string()))?;
     let hello = post_within(
         &client,
         &target.url,
@@ -151,7 +153,7 @@ async fn open(target: &Target, headers: &[(String, String)]) -> Result<Arc<Conn>
     .await;
     let (session, only_modern) = match hello {
         Ok((hello, session)) => {
-            hello.ok_or("It didn't answer initialize.")?;
+            hello.ok_or_else(|| unanswered("initialize"))?;
             post_within(
                 &client,
                 &target.url,
@@ -255,14 +257,12 @@ async fn ask(
             .await
             .unwrap_or_else(|_| {
                 Err(Failure {
-                    words: format!("No answer within {} seconds.", limit.as_secs()),
+                    words: silent(limit),
                     unsure: true,
                     ..Default::default()
                 })
             })?;
-            Ok(asked
-                .0
-                .ok_or_else(|| format!("It didn't answer {method}."))?)
+            Ok(asked.0.ok_or_else(|| unanswered(method))?)
         };
         let failure: Failure = match attempt.await {
             Ok(result) => return Ok(result),
@@ -300,20 +300,20 @@ async fn ask(
 }
 
 /// What a result is: an answer, a question, or (`None`) only a word to come again.
-fn read(result: Value) -> Result<Option<Answer>, String> {
+fn read(result: Value) -> Result<Option<Answer>, Said> {
     match result["resultType"].as_str() {
         None | Some("complete") => return Ok(Some(Answer::Done(result))),
         Some("input_required") => {}
-        Some(_) => return Err("It answered in a way Trek doesn't know.".into()),
+        Some(_) => return Err(said!("mcp-why-unknown-way")),
     }
     let state = result.get("requestState").filter(|s| !s.is_null()).cloned();
     let asked = match result["inputRequests"].as_object() {
         Some(asked) if !asked.is_empty() => asked,
         _ if state.is_some() => return Ok(None),
-        _ => return Err("It wants an answer and doesn't say to what.".into()),
+        _ => return Err(said!("mcp-why-asks-nothing")),
     };
     if asked.len() > QUESTIONS_MAX {
-        return Err("It asks more at once than a person can be expected to read.".into());
+        return Err(said!("mcp-why-asks-too-much"));
     }
     let mut questions = vec![];
     for (name, request) in asked {
@@ -322,9 +322,9 @@ fn read(result: Value) -> Result<Option<Answer>, String> {
                 questions.push((name.clone(), request["params"].clone()));
             }
             other => {
-                return Err(format!(
-                    "It asks Trek for something Trek doesn't do ({}).",
-                    crate::clip(other.unwrap_or("no name"), 60)
+                return Err(said!(
+                    "mcp-why-asks-else",
+                    method = crate::clip(other.unwrap_or("no name"), 60)
                 ));
             }
         }
@@ -358,7 +358,7 @@ async fn called(target: &Target, mut params: Value, way: Way) -> Result<Answer, 
         tokio::time::sleep(Duration::from_millis(300 * again)).await;
     }
     Err(Failed {
-        words: "It kept asking to be called again.".into(),
+        words: said!("mcp-why-again-forever"),
         unsure: true,
     })
 }
@@ -415,7 +415,7 @@ fn keep_titles(server: &str, tools: &[Value]) {
 
 /// Every tool `target` offers, as the server describes each (`name`, `description`,
 /// `inputSchema`, …).
-pub async fn tools(target: &Target) -> Result<Vec<Value>, String> {
+pub async fn tools(target: &Target) -> Result<Vec<Value>, Said> {
     let mut all = vec![];
     let mut cursor: Option<String> = None;
     for _ in 0..MAX_PAGES {
@@ -446,11 +446,11 @@ pub fn names(tools: &[Value]) -> Vec<String> {
 
 /// Call `tool` with nobody there to be asked (Trek's own reading): the whole result, as the
 /// server gave it. One that wants a person's yes is an error.
-pub async fn call(target: &Target, tool: &str, arguments: Value) -> Result<Value, String> {
+pub async fn call(target: &Target, tool: &str, arguments: Value) -> Result<Value, Said> {
     let params = json!({ "name": tool, "arguments": arguments });
     match called(target, params, Way::Plain).await {
         Ok(Answer::Done(result)) => Ok(result),
-        Ok(Answer::Asks(_)) => Err("It wants a person to say yes first.".into()),
+        Ok(Answer::Asks(_)) => Err(said!("mcp-why-wants-yes")),
         Err(failed) => Err(failed.words),
     }
 }

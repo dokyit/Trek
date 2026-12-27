@@ -223,7 +223,7 @@ webkit2gtk = { version = "2.0", features = ["v2_40"] }
 javascriptcore = { package = "javascriptcore-rs", version = "1.1" }
 # The phone server announced on the network through Avahi, on the system bus
 # (`remote/bonjour/avahi.rs`): the version ashpd and AT-SPI's bus use.
-zbus = "5"
+zbus = "6.9"
 futures.workspace = true
 # The capture build's `shot`: the window's pixels from the X server (GPUI's Linux renderer has no
 # offscreen render of a frame). The version GPUI's X11 platform talks to the server with.
@@ -259,7 +259,7 @@ gpui_macos = { package = "gpui-pre-macos", version = "=0.3.7" }
 # The Linux twin of gpui_macos: cosmic-text, so the tests' text lays out as in the app.
 gpui_linux = { package = "gpui-pre-linux", version = "=0.3.7" }
 # A bus with a stand-in for Avahi at its other end (`remote/bonjour/avahi.rs`).
-zbus = { version = "5", features = ["p2p"] }
+zbus = { version = "6.9", features = ["p2p"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # The Windows twin of gpui_macos: DirectWrite, so the tests' text lays out as in the app.

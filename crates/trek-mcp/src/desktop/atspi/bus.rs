@@ -10,9 +10,8 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
-use zbus::blocking::Connection;
-use zbus::blocking::connection::Builder;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::connection::Builder;
+use zbus::{Connection, DBusError as _, OwnedObjectPath, OwnedVariant, Variant, block_on};
 
 use super::super::{Elements, NO_ELEMENTS, Performed, Reading, WindowInfo};
 use super::{
@@ -107,7 +106,9 @@ macro_rules! out {
 /// A failed call, told apart: by its D-Bus error's name, or as one that ran out of time.
 fn to_fault(e: zbus::Error) -> Fault {
     match &e {
-        zbus::Error::MethodError(name, _, _) => fault(&name.to_string()),
+        zbus::Error::MethodError(name, _, _) => fault(name.as_str()),
+        // One of the names D-Bus itself defines (UnknownMethod, NoReply).
+        zbus::Error::FDO(e) => fault(e.name().as_str()),
         zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut => Fault::Slow,
         _ => Fault::Other(e.to_string()),
     }
@@ -131,21 +132,24 @@ impl Bus {
     /// for the asking).
     pub fn connect() -> Result<Self, String> {
         let no_bus = |e: zbus::Error| format!("{NO_BUS} ({e})");
-        let session = Connection::session().map_err(no_bus)?;
-        let reply = session
-            .call_method(
-                Some("org.a11y.Bus"),
-                "/org/a11y/bus",
-                Some("org.a11y.Bus"),
-                "GetAddress",
-                &(),
-            )
-            .map_err(no_bus)?;
-        let body = reply.body();
-        let address: String = body.deserialize().map_err(no_bus)?;
-        let conn = Builder::address(address.as_str())
-            .and_then(|builder| builder.method_timeout(CALL_WITHIN).build())
-            .map_err(no_bus)?;
+        let conn = block_on(async {
+            let session = Connection::session().await?;
+            let reply = session
+                .call_method(
+                    Some("org.a11y.Bus"),
+                    "/org/a11y/bus",
+                    Some("org.a11y.Bus"),
+                    "GetAddress",
+                    &(),
+                )
+                .await?;
+            let address: String = reply.body().deserialize()?;
+            Builder::address(address.as_str())
+                .method_timeout(CALL_WITHIN)
+                .build()
+                .await
+        })
+        .map_err(no_bus)?;
         Ok(Self {
             conn,
             known: RefCell::default(),
@@ -163,22 +167,21 @@ impl Bus {
         body: &B,
     ) -> Result<zbus::Message, Fault>
     where
-        B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
+        B: zbus::export::serde::Serialize + zbus::wire::DynamicType,
     {
-        self.conn
-            .call_method(
-                Some(el.bus.as_str()),
-                el.path.as_str(),
-                Some(interface),
-                method,
-                body,
-            )
-            .map_err(to_fault)
+        block_on(self.conn.call_method(
+            Some(el.bus.as_str()),
+            el.path.as_str(),
+            Some(interface),
+            method,
+            body,
+        ))
+        .map_err(to_fault)
     }
 
-    fn get(&self, el: &El, interface: &str, property: &str) -> Result<OwnedValue, Fault> {
+    fn get(&self, el: &El, interface: &str, property: &str) -> Result<OwnedVariant, Fault> {
         let reply = self.call(el, PROPERTIES, "Get", &(interface, property))?;
-        out!(reply, OwnedValue)
+        out!(reply, OwnedVariant)
     }
 
     fn string(&self, el: &El, interface: &str, property: &str) -> String {
@@ -338,16 +341,14 @@ impl Bus {
 
     /// The process an app on the accessibility bus is, as its bus says.
     fn pid_of(&self, bus: &str) -> Option<u32> {
-        let reply = self
-            .conn
-            .call_method(
-                Some("org.freedesktop.DBus"),
-                "/org/freedesktop/DBus",
-                Some("org.freedesktop.DBus"),
-                "GetConnectionUnixProcessID",
-                &bus,
-            )
-            .ok()?;
+        let reply = block_on(self.conn.call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "GetConnectionUnixProcessID",
+            &bus,
+        ))
+        .ok()?;
         out!(reply, u32).ok()
     }
 
@@ -499,7 +500,7 @@ impl Bus {
                     &el,
                     PROPERTIES,
                     "Set",
-                    &(VALUE, "CurrentValue", Value::from(value)),
+                    &(VALUE, "CurrentValue", Variant::from(value)),
                 )
                 .map(|_| true),
         };

@@ -239,12 +239,3 @@ def home(rows, installer, sponsors_enabled, version=""):
       <section class="questions" id="private"><h2>Using Trek</h2><div>{faq}<details id="compare"><summary>How does Trek compare?</summary><p>Compare agents, platforms and licences side by side. <a href="/compare/">See the comparison →</a></p></details><details id="every"><summary>What else can Trek do?</summary>{catalog}<a href="/features/">Explore features →</a></details><a href="/support/">Get support →</a></div></section>
 {sponsorship() if sponsors_enabled else ""}
     </div>'''
-
-
-FEATURES = {
-    "browser": ("Browse beside your agent", "Pick an element and send it to the chat. Your agent can click, type and check the result while you watch."),
-    "inbox": ("One inbox for every agent", "Open a question, review a plan or grant a permission. Threads waiting for you rise above your projects."),
-    "worktrees": ("A Git worktree for each thread", "Start a thread in its own checkout. Each agent can edit files on a separate branch without disturbing your other work."),
-    "computer-use": ("Share a Mac window with an agent", "Let your agent click and type in one window in the background while you keep working in another."),
-    "delegation": ("Get a second opinion", "Ask Codex to review Claude Code’s plan before it edits a file. Choose which models to consult and how they work together."),
-}
