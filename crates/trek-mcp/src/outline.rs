@@ -1564,6 +1564,14 @@ impl Refs {
         self.sure(seen, seen.spent.clone())
     }
 
+    /// Whether ref `r`'s element is only good while its row says the same.
+    pub fn in_row(&self, r: &str) -> bool {
+        self.wary
+            && self
+                .get(r)
+                .is_ok_and(|seen| seen.tells.held.iter().any(|h| h.what == "row"))
+    }
+
     /// `text` was typed in ref `r`'s field, which held `before`. The row it's in says something else
     /// for that, and is the same row: where that text is all that has changed in it, and no other
     /// row of its list says the same now, what's in it is held to what it says now. `look` reads the

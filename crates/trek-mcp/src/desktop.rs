@@ -582,6 +582,8 @@ pub mod fake {
         /// A slow window server: a `bring_forward` shows only this many looks at the windows
         /// later.
         pub slow: u32,
+        /// How long each look at the windows takes.
+        pub look_takes: std::time::Duration,
         /// The app that's active, by pid. `None`: a platform that can't say.
         pub active: Rc<RefCell<Option<i64>>>,
         /// How long since the user's last click, and where the pointer is.
@@ -691,6 +693,7 @@ pub mod fake {
                 comes_after: None,
                 lands_after: None,
                 slow: 0,
+                look_takes: std::time::Duration::ZERO,
                 active: Rc::default(),
                 last_click: None,
                 on_dock: false,
@@ -915,6 +918,7 @@ pub mod fake {
         /// an app that `jumps_forward` until a window is brought forward again). Each call is a
         /// look: what such an app does next, and what a slow window server shows, go by looks.
         fn windows(&self) -> Result<Vec<WindowInfo>, String> {
+            std::thread::sleep(self.look_takes);
             let mut all = self.windows.clone()?;
             if !*self.opened.borrow() {
                 return Ok(all);

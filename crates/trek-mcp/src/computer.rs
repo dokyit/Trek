@@ -2154,7 +2154,11 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
                     self.late.push_str(&said);
                 }
             }
-            if kept.is_empty() || (kept.iter().all(|k| k.watch.since.is_none()) && waiting()) {
+            if kept.is_empty() {
+                break;
+            }
+            let waits = waiting();
+            if waits && kept.iter().all(|k| k.watch.since.is_none()) {
                 break;
             }
             sleep(LOOK);
@@ -3736,15 +3740,19 @@ impl Computer {
             a.role == now.role && a.name == now.name && (!known || a.identity == now.identity)
         });
         // The text may not have got there: what was sent to come after it isn't done.
-        self.doubtful = !now.secure && after.as_ref().is_none_or(|a| a.value == now.value);
-        if after.is_some() {
+        self.doubtful = after
+            .as_ref()
+            .is_none_or(|a| !now.secure && a.value == now.value);
+        if after.is_some() && self.refs.in_row(r) {
+            // Reading its list can take a while, with nothing looking.
+            self.finish_looking();
             let desktop = &self.desktop;
             self.refs.typed(r, now.value.as_deref(), s, &mut |at| {
                 desktop.whole_at(&w, at, true).ok().flatten()
             });
         }
         let reads = match after {
-            _ if now.secure => ". It's a secure field, so what it holds isn't read.".to_string(),
+            _ if now.secure && (after.is_some() || !known) => ". It's a secure field, so what it holds isn't read.".to_string(),
             None => ". It's no longer where it was (the window changed), so what it holds now isn't known: read the elements again.".to_string(),
             Some(a) if a.value == now.value => format!(
                 ", but it reads as it did before ({}): the text may not have reached it. It wasn't typed again: look (elements, or a screenshot) before retrying.",
@@ -4423,8 +4431,21 @@ for finding your way.",
         self.finish_looking();
         self.desktop.stop_listening();
         // That took a while, which the next step sent with it has waited out.
-        self.failed = self.failed.map(|_| std::time::Instant::now());
-        self.keep_watching(waiting);
+        let answered = std::time::Instant::now();
+        let together = self.together;
+        let mut sent_with = false;
+        self.keep_watching(&mut || {
+            let waits = waiting();
+            sent_with |= waits && answered.elapsed() < together;
+            waits
+        });
+        // So may putting an app back, which one that's here already waits out as well.
+        let from = if sent_with {
+            std::time::Instant::now()
+        } else {
+            answered
+        };
+        self.failed = self.failed.map(|_| from);
     }
 }
 
@@ -7925,6 +7946,42 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
             assert!(err.contains("Nothing was done."), "{typing}: {err}");
             assert_eq!(acted(&fake).len(), done);
         }
+    }
+
+    #[test]
+    fn a_step_waiting_while_an_app_is_put_back_is_still_held_up() {
+        // The user's window takes longer to be back in front than what counts as sent together.
+        let mut fake = jumping_up_after_a_click();
+        (fake.comes_after, fake.idle, fake.slow) = (None, None, 12);
+        fake.look_takes = Duration::from_millis(8);
+        let mut c = behind(&fake);
+        c.together = Duration::from_millis(60);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        c.call("press", &json!({"ref": "e99"})).unwrap_err();
+        let front = c.desktop.key_window().unwrap().unwrap();
+        let watch = c.watch(Some(front), 42, "Safari", false).unwrap();
+        c.watch_on(watch, std::time::Instant::now(), Duration::ZERO);
+        *fake.opened.borrow_mut() = true;
+        let started = std::time::Instant::now();
+        c.after_reply(&mut || true);
+        assert!(started.elapsed() > c.together);
+        let err = c.call("key", &json!({"combo": "return"})).unwrap_err();
+        assert!(err.contains("sent before this one"), "{err}");
+    }
+
+    #[test]
+    fn a_password_field_gone_as_its_typed_in_holds_up_what_was_sent_with_it() {
+        let mut fake = behind_the_users().with_elements(form());
+        fake.when_typed = Some(|roots| {
+            roots[0].children.retain(|n| !n.secure);
+        });
+        let mut c = behind(&fake);
+        c.together = Duration::from_secs(5);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        let said = reply(c.call("type_text", &json!({"ref": "e5", "text": "hunter2"})));
+        assert!(said.contains("no longer where it was"), "{said}");
+        let err = c.call("key", &json!({"combo": "return"})).unwrap_err();
+        assert!(err.contains("Nothing was done."), "{err}");
     }
 
     #[test]
