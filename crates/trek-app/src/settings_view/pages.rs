@@ -2,7 +2,7 @@
 //! Permissions, Updates and About. The rest live in settings_view.rs.
 
 use super::connections::Tone;
-use super::{LOCKED_KEYS_NOTE, SavedKey, SettingsView};
+use super::{SavedKey, SettingsView};
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
@@ -137,12 +137,113 @@ pub(super) fn key(label: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The About page's trademark note, one paragraph.
-pub(super) const LEGAL: &str = concat!(
-    "Trek isn't affiliated with or endorsed by the makers of the agents it runs. ",
-    "Agent and provider names and logos are trademarks of their respective owners, ",
-    "shown only to identify which agent a thread uses."
-);
+/// A hand-holding level's name.
+pub(crate) fn level_name(level: HandHolding) -> String {
+    match level {
+        HandHolding::Supervised => t!("palette-supervised"),
+        HandHolding::AutoAcceptEdits => t!("palette-edits"),
+        HandHolding::Auto => t!("palette-auto"),
+        HandHolding::FullAccess => t!("palette-full"),
+    }
+}
+
+/// What a hand-holding level does, in a line.
+pub(crate) fn level_note(level: HandHolding) -> String {
+    match level {
+        HandHolding::Supervised => t!("level-supervised"),
+        HandHolding::AutoAcceptEdits => t!("level-edits"),
+        HandHolding::Auto => t!("level-auto"),
+        HandHolding::FullAccess => t!("level-full"),
+    }
+}
+
+/// How a session of the desktop's takes snapshots, in a sentence.
+fn desktop_snapshots_note(session: crate::screenclip::desktop::Session) -> String {
+    if session.portal {
+        t!("settings-snapshots-portal")
+    } else if session.x11 {
+        t!("settings-snapshots-x11")
+    } else {
+        t!("composer-snapshot-impossible")
+    }
+}
+
+/// The heading over the skills from `source`.
+fn skill_source_name(source: &trek_core::skills::SkillSource) -> String {
+    use trek_core::skills::SkillSource;
+    match source {
+        SkillSource::ClaudeCode => "Claude Code".into(),
+        SkillSource::Codex => "Codex".into(),
+        SkillSource::Shared => t!("settings-skills-shared"),
+        SkillSource::Project => t!("settings-skills-project"),
+        SkillSource::Synced => t!("settings-skills-synced"),
+        SkillSource::CodexSystem => t!("settings-skills-codex"),
+        SkillSource::Plugin(plugin) => t!("settings-skills-plugin", plugin = plugin),
+        SkillSource::Trek => t!("settings-skills-trek"),
+    }
+}
+
+/// What a suggested skill does.
+fn suggestion_note(s: &trek_core::skills::Suggestion) -> String {
+    match s.name {
+        "anatomy" => t!("settings-skills-anatomy"),
+        _ => s.description.to_string(),
+    }
+}
+
+/// The name of one of `ui::PROJECT_ICONS`, by its key.
+fn project_icon_name(key: &str) -> String {
+    match key {
+        "rocket" => t!("settings-icon-rocket"),
+        "star" => t!("settings-icon-star"),
+        "heart" => t!("settings-icon-heart"),
+        "flame" => t!("settings-icon-flame"),
+        "zap" => t!("settings-icon-zap"),
+        "leaf" => t!("settings-icon-leaf"),
+        "mountain" => t!("settings-icon-mountain"),
+        "tent" => t!("settings-icon-tent"),
+        "compass" => t!("settings-icon-compass"),
+        "map" => t!("settings-icon-map"),
+        "globe" => t!("settings-icon-globe"),
+        "cloud" => t!("settings-icon-cloud"),
+        "sun" => t!("settings-icon-sun"),
+        "moon" => t!("settings-icon-moon"),
+        "code" => t!("settings-icon-code"),
+        "terminal" => t!("settings-icon-terminal"),
+        "database" => t!("settings-icon-database"),
+        "server" => t!("settings-icon-server"),
+        "smartphone" => t!("settings-icon-smartphone"),
+        "gamepad" => t!("settings-icon-gamepad"),
+        "music" => t!("settings-icon-music"),
+        "camera" => t!("settings-icon-camera"),
+        "book" => t!("settings-icon-book"),
+        "box" => t!("settings-icon-box"),
+        "package" => t!("settings-icon-package"),
+        "bug" => t!("settings-icon-bug"),
+        "flask" => t!("settings-icon-flask"),
+        "brain" => t!("settings-icon-brain"),
+        "lightbulb" => t!("settings-icon-lightbulb"),
+        "hammer" => t!("settings-icon-hammer"),
+        "wrench" => t!("settings-icon-wrench"),
+        "shield" => t!("settings-icon-shield"),
+        "key" => t!("settings-icon-key"),
+        other => other.to_string(),
+    }
+}
+
+/// One of `ui::PROJECT_COLORS` in the user's language, by its name there.
+fn project_color_name(name: &str) -> String {
+    match name {
+        "Green" => t!("settings-color-green"),
+        "Teal" => t!("settings-color-teal"),
+        "Sky" => t!("settings-color-sky"),
+        "Blue" => t!("settings-color-blue"),
+        "Violet" => t!("settings-color-violet"),
+        "Magenta" => t!("settings-color-magenta"),
+        "Rose" => t!("settings-color-rose"),
+        other => other.to_string(),
+    }
+}
 
 fn effort_label(e: Effort) -> String {
     match e {
@@ -918,9 +1019,9 @@ impl SettingsView {
                 // The signpost on navy, on lavender, and in glass at dusk. The ids keep the
                 // names the settings file stores (`paper` was a cream tile once).
                 [
-                    (AppIcon::Night, "Night", "Night"),
-                    (AppIcon::Paper, "Paper", "Lavender"),
-                    (AppIcon::Glass, "Glass", "Glass"),
+                    (AppIcon::Night, "Night", t!("settings-app-icon-night")),
+                    (AppIcon::Paper, "Paper", t!("settings-app-icon-lavender")),
+                    (AppIcon::Glass, "Glass", t!("settings-app-icon-glass")),
                 ]
                 .into_iter()
                 .map(|(choice, key, label)| {
@@ -977,15 +1078,15 @@ impl SettingsView {
         let mut page = vec![
             // Trek themes: a whole look each (`themes`); then the light or dark it's shown in.
             crate::themes::gallery(&self.workspace, cx),
-            Self::heading("Light or dark", cx),
+            Self::heading(&t!("settings-appearance-mode"), cx),
             self.theme_tiles(s.appearance.theme, cx),
-            Self::heading("App icon", cx),
+            Self::heading(&t!("settings-app-icon"), cx),
             Self::note(&t!("platform-app-icon-note"), cx),
             self.app_icon_tiles(s.appearance.app_icon, cx),
         ];
 
         page.extend([
-            Self::heading("Material", cx),
+            Self::heading(&t!("settings-material"), cx),
             ui::group(
                 vec![
                     Self::row(
@@ -1047,11 +1148,11 @@ impl SettingsView {
         page.extend(self.text_size_section(s, cx));
         page.extend(self.background_section(s, cx));
         page.extend([
-            Self::heading("Motion", cx),
+            Self::heading(&t!("settings-motion"), cx),
             ui::group(
                 vec![Self::row(
-                    "Reduce motion",
-                    "Fades instead of slides, and the working animations hold still.",
+                    t!("settings-motion-reduce"),
+                    t!("settings-motion-reduce-note"),
                     self.switch("reduce-motion", s.appearance.reduce_motion, |s, v| {
                         s.appearance.reduce_motion = v
                     }),
@@ -1076,12 +1177,12 @@ impl SettingsView {
                 == crate::permissions::Status::Denied;
         let refused_row = refused.then(|| {
             Self::row(
-                "Banners are turned off",
+                t!("settings-notify-refused"),
                 t!("platform-banners-off"),
                 Button::new("open-notification-settings")
                     .small()
                     .outline()
-                    .label("Open Settings")
+                    .label(t!("toast-open-settings"))
                     .on_click(|_, _, cx| {
                         crate::permissions::open_pane(
                             crate::permissions::Permission::Notifications,
@@ -1093,38 +1194,44 @@ impl SettingsView {
         });
         [
             ui::group(
-                refused_row.into_iter().chain([
-                    Self::row(
-                        "Alerts",
-                        "When a turn finishes or an agent is waiting for your approval.",
-                        ui::segmented(
-                            "notify-mode",
-                            vec![
-                                (NotifyMode::BannerAndSound, "Banner & sound"),
-                                (NotifyMode::Banner, "Banner"),
-                                (NotifyMode::Sound, "Sound"),
-                                (NotifyMode::Off, "Off"),
-                            ],
-                            n.mode,
-                            self.setter(|s, v| s.notifications.mode = v),
+                refused_row
+                    .into_iter()
+                    .chain([
+                        Self::row(
+                            t!("settings-notify"),
+                            t!("settings-notify-note"),
+                            ui::segmented(
+                                "notify-mode",
+                                vec![
+                                    (
+                                        NotifyMode::BannerAndSound,
+                                        t!("settings-notify-banner-sound"),
+                                    ),
+                                    (NotifyMode::Banner, t!("settings-notify-banner")),
+                                    (NotifyMode::Sound, t!("settings-notify-sound")),
+                                    (NotifyMode::Off, t!("settings-notify-off")),
+                                ],
+                                n.mode,
+                                self.setter(|s, v| s.notifications.mode = v),
+                                cx,
+                            ),
                             cx,
                         ),
-                        cx,
-                    ),
-                    Self::row(
-                        "Only when Trek is in the background",
-                        "While you're in Trek, other threads show a note in the window instead of a banner or sound.",
-                        // With alerts off there's no banner or sound for it to hold back.
-                        self.switch("notify-unfocused", n.only_when_unfocused, |s, v| {
-                            s.notifications.only_when_unfocused = v
-                        })
-                        .disabled(n.mode == NotifyMode::Off),
-                        cx,
-                    ),
-                ]).collect(),
+                        Self::row(
+                            t!("settings-notify-unfocused"),
+                            t!("settings-notify-unfocused-note"),
+                            // With alerts off there's no banner or sound for it to hold back.
+                            self.switch("notify-unfocused", n.only_when_unfocused, |s, v| {
+                                s.notifications.only_when_unfocused = v
+                            })
+                            .disabled(n.mode == NotifyMode::Off),
+                            cx,
+                        ),
+                    ])
+                    .collect(),
                 cx,
             ),
-            Self::heading("Badges", cx),
+            Self::heading(&t!("settings-notify-badges"), cx),
             ui::group(
                 vec![
                     Self::row(
@@ -1137,7 +1244,7 @@ impl SettingsView {
                     ),
                     Self::row(
                         t!("platform-tray"),
-                        "The trail fills in while agents work and shows a dot when one needs you.",
+                        t!("settings-notify-tray-note"),
                         self.switch("menu-bar-icon", n.menu_bar_icon, |s, v| {
                             s.notifications.menu_bar_icon = v
                         }),
@@ -1190,29 +1297,15 @@ impl SettingsView {
 
     /// Where `id`'s saved key can be found outside Trek, for its status line's tip.
     fn key_kept_at(id: &str) -> String {
-        // Keychain Access lists it by its service name, not "Trek".
-        if cfg!(target_os = "macos") {
-            format!(
-                "In your login Keychain (Keychain Access › login › {})", // words: ok, macOS only
-                trek_core::keychain::SERVICE
-            )
-        // Credential Manager lists it under Windows Credentials by its target name, which the
-        // keyring crate makes `<account>.<service>`.
-        } else if cfg!(windows) {
-            format!(
-                "In {} (Windows Credentials › {id}.{})",
-                crate::words::words().your_credential_store,
-                trek_core::keychain::SERVICE
-            )
-        // The Secret Service keeps it under the attributes the keyring crate gives it: what
-        // Passwords and Keys (Seahorse) or `secret-tool search service …` find.
-        } else {
-            format!(
-                "In {} (service {}, account {id})",
-                crate::words::words().your_credential_store,
-                trek_core::keychain::SERVICE
-            )
-        }
+        // Keychain Access lists it by its service name, not "Trek"; Credential Manager under
+        // Windows Credentials by its target name, which the keyring crate makes
+        // `<account>.<service>`; the Secret Service under the attributes the keyring crate gives
+        // it: what Passwords and Keys (Seahorse) or `secret-tool search service …` find.
+        t!(
+            "settings-keys-kept-at",
+            service = trek_core::keychain::SERVICE,
+            id = id
+        )
     }
 
     /// Settings › Models, its first half: the providers paid by the key. The ones in use come
@@ -1282,23 +1375,18 @@ impl SettingsView {
                         (Tone::NeedsYou, note.clone().into())
                     }
                     Some((note, false)) => (Tone::Good, note.clone().into()),
-                    None => (Tone::Good, "Saved".into()),
+                    None => (Tone::Good, t!("settings-keys-saved").into()),
                 },
-                (SavedKey::Locked, _) => (
-                    Tone::NeedsYou,
-                    "Saved key is locked: paste it again, or Allow access".into(),
+                (SavedKey::Locked, _) => (Tone::NeedsYou, t!("settings-keys-saved-locked").into()),
+                (SavedKey::Unlocking, _) => (Tone::NeedsYou, t!("settings-keys-unlocking").into()),
+                (SavedKey::None, Some(k)) => (
+                    Tone::Good,
+                    t!("settings-keys-from-shell", variable = k).into(),
                 ),
-                (SavedKey::Unlocking, _) => (
-                    Tone::NeedsYou,
-                    "Waiting for macOS: enter your login password".into(),
-                ),
-                (SavedKey::None, Some(k)) => {
-                    (Tone::Good, format!("Using ${k} from your shell").into())
-                }
-                (SavedKey::Reading, _) => (Tone::Quiet, "Checking…".into()),
-                (SavedKey::Saving, _) => (Tone::Quiet, "Saving…".into()),
-                (SavedKey::Removing, _) => (Tone::Quiet, "Removing…".into()),
-                (SavedKey::None, None) => (Tone::Quiet, "Not set".into()),
+                (SavedKey::Reading, _) => (Tone::Quiet, t!("connections-checking").into()),
+                (SavedKey::Saving, _) => (Tone::Quiet, t!("connections-saving").into()),
+                (SavedKey::Removing, _) => (Tone::Quiet, t!("settings-keys-removing").into()),
+                (SavedKey::None, None) => (Tone::Quiet, t!("settings-keys-not-set").into()),
             };
             let status: AnyElement = if state == SavedKey::None && from_env.is_none() {
                 #[cfg(any(test, feature = "test-support"))]
@@ -1313,7 +1401,7 @@ impl SettingsView {
                     .children(crate::onboarding::key_page(id).map(|url| {
                         h_flex().gap(px(6.)).child("·").child(ui::web_link(
                             SharedString::from(format!("key-page-{id}")),
-                            "Get a key",
+                            t!("settings-keys-get"),
                             url.to_string(),
                             cx,
                         ))
@@ -1351,7 +1439,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("copy-{id}")))
                             .small()
                             .ghost()
-                            .label("Copy")
+                            .label(t!("connections-copy"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.copy_key(id, window, cx)
                             })),
@@ -1360,7 +1448,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("del-{id}")))
                             .small()
                             .ghost()
-                            .label("Remove")
+                            .label(t!("settings-remove"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.remove_key(id, window, cx)
                             })),
@@ -1375,7 +1463,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("save-{id}")))
                             .small()
                             .outline()
-                            .label("Save")
+                            .label(t!("connections-save"))
                             .disabled(matches!(state, SavedKey::Saving | SavedKey::Removing))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.save_key(id, window, cx)
@@ -1388,7 +1476,7 @@ impl SettingsView {
                                 Button::new(SharedString::from(format!("allow-{id}")))
                                     .small()
                                     .ghost()
-                                    .label("Allow access")
+                                    .label(t!("managers-allow-access"))
                                     .loading(state == SavedKey::Unlocking)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.allow_key_access(id, cx)
@@ -1415,7 +1503,7 @@ impl SettingsView {
                         Button::new("save-anthropic-workspace")
                             .small()
                             .outline()
-                            .label("Save")
+                            .label(t!("connections-save"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.save_anthropic_workspace(window, cx)
                             })),
@@ -1425,7 +1513,7 @@ impl SettingsView {
                             Button::new("del-anthropic-workspace")
                                 .small()
                                 .ghost()
-                                .label("Remove")
+                                .label(t!("settings-remove"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.remove_anthropic_workspace(window, cx)
                                 })),
@@ -1433,8 +1521,8 @@ impl SettingsView {
                     })
                     .into_any_element();
                 rows.push(Self::row(
-                    "Workspace ID",
-                    "For an organization key. In the Claude Console, open Workspaces and copy the ID (wrkspc_…).",
+                    t!("settings-keys-workspace"),
+                    t!("settings-keys-workspace-note"),
                     control,
                     cx,
                 ));
@@ -1459,7 +1547,7 @@ impl SettingsView {
                                 div()
                                     .text_size(px(text::BODY))
                                     .font_medium()
-                                    .child(format!("{} more", folded.len())),
+                                    .child(t!("settings-keys-more", count = folded.len())),
                             )
                             .child(
                                 div()
@@ -1473,7 +1561,7 @@ impl SettingsView {
                 Button::new("api-keys-all")
                     .small()
                     .outline()
-                    .label("Show all")
+                    .label(t!("settings-keys-show-all"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.all_api_keys = true;
                         cx.notify();
@@ -1483,7 +1571,7 @@ impl SettingsView {
         }
         let mut out = vec![self.first_section(
             Some(SettingsSection::ApiKeys),
-            "API keys",
+            &t!("settings-keys"),
             &t!("platform-api-keys-note"),
             cx,
         )];
@@ -1493,7 +1581,7 @@ impl SettingsView {
             .values()
             .any(|s| matches!(s, SavedKey::Locked | SavedKey::Unlocking))
         {
-            out.push(Self::note(LOCKED_KEYS_NOTE, cx));
+            out.push(Self::note(&t!("settings-keys-locked"), cx));
         }
         out.push(ui::group(rows, cx));
         out
@@ -1503,7 +1591,7 @@ impl SettingsView {
     pub(super) fn save_anthropic_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.anthropic_workspace.read(cx).value().trim().to_string();
         if id.is_empty() {
-            crate::toast::push(window, "Paste a workspace ID first", cx);
+            crate::toast::push(window, t!("settings-keys-workspace-empty"), cx);
             return;
         }
         let saved = self
@@ -1515,10 +1603,10 @@ impl SettingsView {
                 match saved {
                     Ok(()) => {
                         this.anthropic_workspace_saved = true;
-                        crate::toast::push(window, "Workspace saved", cx)
+                        crate::toast::push(window, t!("settings-keys-workspace-saved"), cx)
                     }
                     Err(e) => {
-                        let why = format!("Couldn't save the workspace: {e}");
+                        let why = t!("settings-keys-workspace-not-saved", error = e.to_string());
                         crate::toast::push(window, why, cx)
                     }
                 }
@@ -1542,7 +1630,7 @@ impl SettingsView {
                             .update(cx, |s, cx| s.set_value("", window, cx));
                     }
                     Err(e) => {
-                        let why = format!("Couldn't remove the workspace: {e}");
+                        let why = t!("settings-keys-workspace-not-removed", error = e.to_string());
                         crate::toast::push(window, why, cx)
                     }
                 }
@@ -1602,10 +1690,10 @@ impl SettingsView {
                 let said = match found {
                     Lookup::Found(key) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(key));
-                        "Key copied"
+                        t!("settings-keys-copied")
                     }
-                    Lookup::Locked => "This key is locked: click Allow access first",
-                    Lookup::Missing => "No key is saved",
+                    Lookup::Locked => t!("settings-keys-copy-locked"),
+                    Lookup::Missing => t!("settings-keys-copy-none"),
                 };
                 crate::toast::push(window, said, cx);
                 cx.notify();
@@ -1635,7 +1723,7 @@ impl SettingsView {
                         SavedKey::of(&left)
                     }
                     Err(e) => {
-                        let why = format!("Couldn't remove the key: {e}");
+                        let why = t!("settings-keys-not-removed", error = e.to_string());
                         crate::toast::push(window, why, cx);
                         SavedKey::Saved
                     }
@@ -1660,7 +1748,7 @@ impl SettingsView {
         };
         let key = input.read(cx).value().trim().to_string();
         if key.is_empty() {
-            crate::toast::push(window, "Paste a key first", cx);
+            crate::toast::push(window, t!("settings-keys-empty"), cx);
             return;
         }
         let before = self.saved_keys.get(id).copied();
@@ -1680,17 +1768,17 @@ impl SettingsView {
                     Ok(()) => {
                         this.saved_keys.insert(id, SavedKey::Saved);
                         input.update(cx, |s, cx| s.set_value("", window, cx));
-                        crate::toast::push(
-                            window,
-                            format!("Saved to {}", crate::words::words().your_credential_store),
-                            cx,
-                        );
+                        crate::toast::push(window, t!("settings-keys-saved-to"), cx);
                     }
                     Err(e) => {
                         // What was there before, or nothing known if it hadn't been read yet.
                         let was = before.filter(|s| *s != SavedKey::Reading);
                         this.saved_keys.insert(id, was.unwrap_or(SavedKey::None));
-                        crate::toast::push(window, format!("Couldn't save the key: {e}"), cx)
+                        crate::toast::push(
+                            window,
+                            t!("settings-keys-not-saved", error = e.to_string()),
+                            cx,
+                        )
                     }
                 }
                 cx.notify();
@@ -1760,7 +1848,7 @@ impl SettingsView {
                                     .font_medium()
                                     // How to turn it on, under it, stays easy to read.
                                     .when(locked, |el| el.opacity(0.5))
-                                    .child(h.label()),
+                                    .child(level_name(h)),
                             )
                             .child(
                                 div()
@@ -1768,10 +1856,9 @@ impl SettingsView {
                                     .line_height(relative(1.5))
                                     .text_color(theme.muted_foreground)
                                     .child(if locked {
-                                        "Turn on “Allow Full access” below to choose it."
-                                            .to_string()
+                                        t!("settings-level-locked")
                                     } else {
-                                        h.description().to_string()
+                                        level_note(h)
                                     }),
                             ),
                     )
@@ -1788,39 +1875,42 @@ impl SettingsView {
             .collect();
 
         let view = cx.entity().downgrade();
-        let full_switch = Switch::new("full-access").checked(unlocked).on_click(move |v: &bool, window, cx| {
-            let view = view.clone();
-            if !*v {
-                let _ = view.update(cx, |this, cx| {
-                    this.workspace.update(cx, |ws, cx| {
-                        ws.settings.permissions.full_access_unlocked = false;
-                        if ws.settings.general.hand_holding == HandHolding::FullAccess {
-                            ws.settings.general.hand_holding = HandHolding::Auto;
-                        }
-                        ws.save_settings(cx);
-                    })
-                });
-                return;
-            }
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                let view = view.clone();
-                alert
-                    .title("Allow Full access?")
-                    .description(format!("Agents will run commands and edit files anywhere on {} without asking. Use it only for work you'd trust to run unattended.", crate::words::words().this_computer))
-                    .confirm()
-                    .ok_text("Allow Full access")
-                    .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                    .on_ok(move |_, _, cx| {
+        let full_switch =
+            Switch::new("full-access")
+                .checked(unlocked)
+                .on_click(move |v: &bool, window, cx| {
+                    let view = view.clone();
+                    if !*v {
                         let _ = view.update(cx, |this, cx| {
                             this.workspace.update(cx, |ws, cx| {
-                                ws.settings.permissions.full_access_unlocked = true;
+                                ws.settings.permissions.full_access_unlocked = false;
+                                if ws.settings.general.hand_holding == HandHolding::FullAccess {
+                                    ws.settings.general.hand_holding = HandHolding::Auto;
+                                }
                                 ws.save_settings(cx);
                             })
                         });
-                        true
-                    })
-            });
-        });
+                        return;
+                    }
+                    window.open_alert_dialog(cx, move |alert, _, _| {
+                        let view = view.clone();
+                        alert
+                            .title(t!("settings-full-access-title"))
+                            .description(t!("settings-full-access-warning"))
+                            .confirm()
+                            .ok_text(t!("settings-full-access"))
+                            .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                            .on_ok(move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.workspace.update(cx, |ws, cx| {
+                                        ws.settings.permissions.full_access_unlocked = true;
+                                        ws.save_settings(cx);
+                                    })
+                                });
+                                true
+                            })
+                    });
+                });
 
         // What each level means to each agent, as a table rather than run-on sentences.
         let mono = theme.mono_font_family.clone();
@@ -1847,7 +1937,7 @@ impl SettingsView {
                         .text_size(px(text::LABEL))
                         .font_medium()
                         .text_color(theme.muted_foreground)
-                        .child("Level"),
+                        .child(t!("settings-level-column")),
                 )
                 .child(cell("Claude Code".into(), true))
                 .child(cell("Codex".into(), true))
@@ -1858,7 +1948,12 @@ impl SettingsView {
             table.push(
                 h_flex()
                     .h(px(38.))
-                    .child(div().w(px(150.)).text_size(px(text::BODY)).child(h.label()))
+                    .child(
+                        div()
+                            .w(px(150.))
+                            .text_size(px(text::BODY))
+                            .child(level_name(h)),
+                    )
                     .child(cell(h.claude_mode().to_string(), false))
                     .child(cell(format!("{sb} · {ap}"), false))
                     .into_any_element(),
@@ -1871,20 +1966,20 @@ impl SettingsView {
                 .pb(px(12.))
                 .text_size(px(text::TITLE))
                 .font_semibold()
-                .child("Default for new threads")
+                .child(t!("settings-level-default"))
                 .into_any_element(),
             ui::group(levels, cx),
             div()
                 .pt(px(12.))
                 .text_size(px(text::BODY))
                 .text_color(theme.muted_foreground)
-                .child("Change it for any thread from the composer.")
+                .child(t!("settings-level-default-note"))
                 .into_any_element(),
-            Self::heading("Full access", cx),
+            Self::heading(&t!("palette-full"), cx),
             ui::group(
                 vec![Self::row(
-                    "Allow Full access",
-                    "Adds the no-prompts, no-sandbox level. Off by default.",
+                    t!("settings-full-access"),
+                    t!("settings-full-access-note"),
                     full_switch,
                     cx,
                 )],
@@ -1893,11 +1988,8 @@ impl SettingsView {
         ];
         page.extend(rules);
         page.extend([
-            Self::heading("What each level means", cx),
-            Self::note(
-                "Trek translates your choice into each agent's own permission settings.",
-                cx,
-            ),
+            Self::heading(&t!("settings-level-table"), cx),
+            Self::note(&t!("settings-level-table-note"), cx),
             ui::group(table, cx),
         ]);
         page
@@ -2209,7 +2301,7 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let data_dir = self.data_dir.clone();
         let settings_file = data_dir.join("settings.toml");
-        let channel = format!("{:?}", s.updates.channel);
+        let channel = channel_name(s.updates.channel);
         let header = h_flex()
             .gap(px(16.))
             .pb(px(32.))
@@ -2227,13 +2319,17 @@ impl SettingsView {
                         div()
                             .text_size(px(text::BODY))
                             .text_color(theme.muted_foreground)
-                            .child(format!("Version {} · {channel}", trek_core::VERSION)),
+                            .child(t!(
+                                "settings-about-version",
+                                version = trek_core::VERSION,
+                                channel = channel
+                            )),
                     )
                     .child(
                         div()
                             .text_size(px(text::BODY))
                             .text_color(theme.muted_foreground)
-                            .child("Every agent, one trail."),
+                            .child(t!("settings-about-motto")),
                     ),
             )
             .into_any_element();
@@ -2250,14 +2346,14 @@ impl SettingsView {
             Button::new("open-settings-file")
                 .small()
                 .outline()
-                .label("Open")
+                .label(t!("settings-open"))
                 .on_click(move |_, _, cx| cx.open_with_system(&f))
         };
         let shown_settings = settings_file.clone();
         let copy = Button::new("copy-diag")
             .small()
             .outline()
-            .label("Copy")
+            .label(t!("connections-copy"))
             .on_click(cx.listener(move |this, _, window, cx| {
                 let ws = this.workspace.read(cx);
                 let agents: Vec<String> = ws
@@ -2302,7 +2398,7 @@ impl SettingsView {
                     lines.push(format!("Settings: {}", settings.display()));
                     let _ = cx.update(|window, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(lines.join("\n")));
-                        crate::toast::push(window, "Diagnostics copied", cx);
+                        crate::toast::push(window, t!("settings-about-diagnostics-copied"), cx);
                     });
                 })
                 .detach();
@@ -2311,71 +2407,68 @@ impl SettingsView {
             .text_size(px(text::LABEL))
             .text_color(theme.muted_foreground)
             .pt(px(16.))
-            .child(LEGAL)
+            .child(t!("settings-about-legal"))
             .into_any_element();
         vec![
             header,
             ui::group(
                 vec![
                     Self::row(
-                        "Data folder",
+                        t!("settings-about-data"),
                         trek_core::paths::tildify(&data_dir),
                         reveal,
                         cx,
                     ),
                     Self::row(
-                        "Settings file",
+                        t!("settings-about-settings"),
                         trek_core::paths::tildify(&settings_file),
                         open_settings,
                         cx,
                     ),
                     Self::row(
-                        "Diagnostics",
-                        format!(
-                            "Version, {} and agent details, for a bug report.",
-                            crate::words::words().os_name
-                        ),
+                        t!("settings-about-diagnostics"),
+                        t!("settings-about-diagnostics-note"),
                         copy,
                         cx,
                     ),
                     Self::row(
-                        "Links",
+                        t!("settings-about-links"),
                         "",
                         h_flex()
                             .gap(px(12.))
                             .child(ui::web_link(
                                 "about-website",
-                                "Website",
+                                t!("settings-agents-website"),
                                 "https://trekdesktop.com".into(),
                                 cx,
                             ))
                             .child(ui::web_link(
                                 "about-source",
-                                "Source code",
+                                t!("settings-about-source"),
                                 "https://github.com/dokyit/Trek".into(),
                                 cx,
                             ))
                             .child(ui::web_link(
                                 "about-licenses",
-                                "Licenses",
+                                t!("settings-about-licenses"),
                                 "https://github.com/dokyit/Trek/blob/main/NOTICE".into(),
                                 cx,
                             ))
                             .child(ui::web_link(
                                 "about-support",
-                                "Support",
+                                t!("settings-about-support"),
                                 "mailto:support@trekdesktop.com".into(),
                                 cx,
                             )),
                         cx,
                     ),
                     Self::row(
-                        "Feedback",
-                        "Report a bug or suggest an idea.",
+                        t!("settings-about-feedback"),
+                        t!("settings-about-feedback-note"),
                         Button::new("about-feedback")
                             .small()
                             .outline()
-                            .label("Send feedback…")
+                            .label(t!("palette-feedback"))
                             .on_click(|_, _, cx| crate::feedback::open_in_main(cx)),
                         cx,
                     ),
@@ -2422,7 +2515,7 @@ impl SettingsView {
         let clear = Button::new("snap-clear")
             .small()
             .ghost()
-            .label("Clear")
+            .label(t!("settings-snapshots-clear"))
             .disabled(count == 0)
             .on_click(cx.listener(move |_, _, window, cx| {
                 let folder = folder.clone();
@@ -2436,7 +2529,7 @@ impl SettingsView {
                         .await;
                     let _ = this.update_in(cx, |this, window, cx| {
                         this.snapshots.invalidate();
-                        crate::toast::push(window, "Snapshots cleared", cx);
+                        crate::toast::push(window, t!("settings-snapshots-cleared"), cx);
                         cx.notify();
                     });
                 })
@@ -2447,10 +2540,10 @@ impl SettingsView {
             None => div()
                 .text_size(px(text::BODY))
                 .text_color(theme.muted_foreground)
-                .child("Checking…")
+                .child(t!("connections-checking"))
                 .into_any_element(),
             Some(crate::permissions::Status::Granted) => {
-                Self::status_dot(palette::emerald(cx), "Allowed")
+                Self::status_dot(palette::emerald(cx), t!("settings-allowed"))
             }
             // Replaced under a running Trek: only a restart brings the permission back.
             Some(crate::permissions::Status::Replaced) => {
@@ -2458,19 +2551,18 @@ impl SettingsView {
                 Button::new("snap-perm-restart")
                     .small()
                     .outline()
-                    .label("Restart Trek")
+                    .label(t!("settings-restart-trek"))
                     .on_click(move |_, _, cx| workspace.update(cx, |w, cx| w.restart_trek(cx)))
                     .into_any_element()
             }
             Some(_) => Button::new("snap-perm")
                 .small()
                 .outline()
-                .label("Allow Screen Recording")
+                .label(t!("settings-allow-screen-recording"))
                 .on_click(|_, _, cx| cx.open_url(crate::integrations::SCREEN_RECORDING_PANE))
                 .into_any_element(),
         };
         let replaced = status == Some(crate::permissions::Status::Replaced);
-        let words = crate::words::words();
         // A Linux desktop, as far as this session can take a snapshot (a runtime value: its
         // screenshot portal, the X server). Hide Trek and Format apply there; a window's shadow
         // and the shutter sound are `screencapture`'s alone.
@@ -2480,22 +2572,22 @@ impl SettingsView {
         };
         // Where Snipping Tool does the capturing, it decides the mode and the file's format, and
         // has no shadow, sound or hiding of Trek to set: a sentence says so in place of those rows.
-        let capture = match (words.snipping_tool_note, desktop) {
-            (Some(note), _) => Self::note(note, cx),
-            (None, Some(session)) => {
+        let capture = match (crate::words::is_windows(), desktop) {
+            (true, _) => Self::note(&t!("platform-snipping-tool-note"), cx),
+            (false, Some(session)) => {
                 use crate::screenclip::desktop::Mode;
                 let mut rows = Vec::new();
                 // The shortcut's choice, where there is one: the desktop's own picker decides
                 // between a window and an area, so the two are one here.
                 if session.route(Mode::Pick).is_some() && session.route(Mode::Screen).is_some() {
                     rows.push(Self::row(
-                        crate::keys::localize("⌘⇧S takes").into_owned(),
-                        "The + menu in the composer offers both.",
+                        crate::keys::shared(&t!("settings-snapshots-takes")),
+                        t!("settings-snapshots-takes-both"),
                         ui::segmented(
                             "snap-mode",
                             vec![
-                                (SnapshotMode::Area, "What you pick"),
-                                (SnapshotMode::Screen, "The screen"),
+                                (SnapshotMode::Area, t!("settings-snapshots-pick")),
+                                (SnapshotMode::Screen, t!("settings-snapshots-screen")),
                             ],
                             match p.default_mode {
                                 SnapshotMode::Screen => SnapshotMode::Screen,
@@ -2508,14 +2600,14 @@ impl SettingsView {
                     ));
                 }
                 rows.push(Self::row(
-                    "Hide Trek while capturing",
-                    "Trek's windows are minimized so you can pick what is behind them, and come back after.",
+                    t!("settings-snapshots-hide"),
+                    t!("settings-snapshots-hide-desktop-note"),
                     self.switch("snap-hide", p.hide_trek, |s, v| s.snapshots.hide_trek = v),
                     cx,
                 ));
                 rows.push(Self::row(
-                    "Format",
-                    "PNG is sharp for UI; JPEG is smaller for photos and busy screens.",
+                    t!("settings-snapshots-format"),
+                    t!("settings-snapshots-format-note"),
                     ui::segmented(
                         "snap-format",
                         vec![(SnapshotFormat::Png, "PNG"), (SnapshotFormat::Jpg, "JPEG")],
@@ -2527,20 +2619,24 @@ impl SettingsView {
                 ));
                 v_flex()
                     .child(ui::group(rows, cx))
-                    .child(div().pt(px(12.)).child(Self::note(session.note(), cx)))
+                    .child(
+                        div()
+                            .pt(px(12.))
+                            .child(Self::note(&desktop_snapshots_note(session), cx)),
+                    )
                     .into_any_element()
             }
-            (None, None) => ui::group(
+            (false, None) => ui::group(
                 vec![
                     Self::row(
-                        crate::keys::localize("⌘⇧S takes").into_owned(),
-                        "The + menu in the composer offers all three.",
+                        crate::keys::shared(&t!("settings-snapshots-takes")),
+                        t!("settings-snapshots-takes-all"),
                         ui::segmented(
                             "snap-mode",
                             vec![
-                                (SnapshotMode::Window, "A window"),
-                                (SnapshotMode::Area, "An area"),
-                                (SnapshotMode::Screen, "The screen"),
+                                (SnapshotMode::Window, t!("settings-snapshots-window")),
+                                (SnapshotMode::Area, t!("settings-snapshots-area")),
+                                (SnapshotMode::Screen, t!("settings-snapshots-screen")),
                             ],
                             p.default_mode,
                             self.setter(|s, v| s.snapshots.default_mode = v),
@@ -2549,28 +2645,32 @@ impl SettingsView {
                         cx,
                     ),
                     Self::row(
-                        "Hide Trek while capturing",
-                        "Trek steps aside so you can pick the window behind it.",
+                        t!("settings-snapshots-hide"),
+                        t!("settings-snapshots-hide-note"),
                         self.switch("snap-hide", p.hide_trek, |s, v| s.snapshots.hide_trek = v),
                         cx,
                     ),
                     Self::row(
-                        "Window shadow",
-                        words.window_shadow_note.unwrap_or_default(),
+                        t!("settings-snapshots-shadow"),
+                        if crate::words::is_mac() {
+                            t!("platform-window-shadow-note")
+                        } else {
+                            String::new()
+                        },
                         self.switch("snap-shadow", p.window_shadow, |s, v| {
                             s.snapshots.window_shadow = v
                         }),
                         cx,
                     ),
                     Self::row(
-                        "Shutter sound",
+                        t!("settings-snapshots-sound"),
                         "",
                         self.switch("snap-sound", p.sound, |s, v| s.snapshots.sound = v),
                         cx,
                     ),
                     Self::row(
-                        "Format",
-                        "PNG is sharp for UI; JPEG is smaller for photos and busy screens.",
+                        t!("settings-snapshots-format"),
+                        t!("settings-snapshots-format-note"),
                         ui::segmented(
                             "snap-format",
                             vec![(SnapshotFormat::Png, "PNG"), (SnapshotFormat::Jpg, "JPEG")],
@@ -2585,33 +2685,33 @@ impl SettingsView {
             ),
         };
         // The system's permission to capture the screen, where it has one.
-        let permission = words.screen_recording.map(|(label, note)| {
-            let note = if replaced {
-                format!("{note} {}", crate::permissions::REPLACED_NOTE)
-            } else {
-                note.to_string()
-            };
+        let permission = crate::words::is_mac().then(|| {
+            let mut note = t!("platform-screen-recording-note");
+            if replaced {
+                note = format!("{note} {}", crate::permissions::replaced_note());
+            }
+            let label = t!("platform-screen-recording");
             [
-                Self::heading("Permission", cx),
+                Self::heading(&t!("settings-snapshots-permission"), cx),
                 ui::group(vec![Self::row(label, note, permission, cx)], cx),
             ]
         });
         let mut page = vec![
             capture,
-            Self::heading("Storage", cx),
+            Self::heading(&t!("settings-snapshots-storage"), cx),
             ui::group(
                 vec![
                     Self::row(
-                        "Keep snapshots",
-                        "Older ones are deleted when Trek starts. Messages that used them keep their text.",
+                        t!("settings-snapshots-keep"),
+                        t!("settings-snapshots-keep-note"),
                         ui::segmented(
                             "snap-keep",
                             vec![
-                                (1u32, "1 day"),
-                                (7, "1 week"),
-                                (14, "2 weeks"),
-                                (30, "1 month"),
-                                (0, "Forever"),
+                                (1u32, t!("settings-general-settle-days", days = 1)),
+                                (7, t!("settings-general-settle-week")),
+                                (14, t!("settings-snapshots-keep-two-weeks")),
+                                (30, t!("settings-snapshots-keep-month")),
+                                (0, t!("settings-snapshots-keep-forever")),
                             ],
                             p.keep_days,
                             self.setter(|s, v| s.snapshots.keep_days = v),
@@ -2620,16 +2720,13 @@ impl SettingsView {
                         cx,
                     ),
                     Self::row(
-                        "Snapshot folder",
+                        t!("settings-snapshots-folder"),
                         if probe.is_none() {
-                            "Counting…".to_string()
+                            t!("settings-snapshots-counting")
                         } else if count == 0 {
-                            "Empty".to_string()
+                            t!("settings-snapshots-empty")
                         } else {
-                            format!(
-                                "{count} snapshot{} · {size}",
-                                if count == 1 { "" } else { "s" }
-                            )
+                            t!("settings-snapshots-count", count = count, size = size)
                         },
                         h_flex().gap(px(6.)).child(clear).child(reveal),
                         cx,
@@ -2639,7 +2736,14 @@ impl SettingsView {
             ),
         ];
         page.extend(permission.into_iter().flatten());
-        page.push(div().pt(px(12.)).text_size(px(text::BODY)).text_color(theme.muted_foreground).child("Snapshots are saved inside Trek's data folder and attached as images to your next message.").into_any_element());
+        page.push(
+            div()
+                .pt(px(12.))
+                .text_size(px(text::BODY))
+                .text_color(theme.muted_foreground)
+                .child(t!("settings-snapshots-saved-note"))
+                .into_any_element(),
+        );
         page
     }
 
@@ -2667,13 +2771,13 @@ impl SettingsView {
             .small()
             .outline()
             .icon(IconName::FolderOpen)
-            .label("Add from folder")
+            .label(t!("settings-skills-add"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                let mut menu = menu.min_w(px(220.)).label("Copy the skill into…");
+                let mut menu = menu.min_w(px(220.)).label(t!("settings-skills-copy-into"));
                 for (home, label) in [
-                    (SkillHome::ClaudeCode, "Claude Code"),
-                    (SkillHome::Codex, "Codex"),
-                    (SkillHome::Shared, "All agents (~/.agents)"),
+                    (SkillHome::ClaudeCode, "Claude Code".to_string()),
+                    (SkillHome::Codex, "Codex".to_string()),
+                    (SkillHome::Shared, t!("settings-skills-shared-folder")),
                 ] {
                     let view = view.clone();
                     menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
@@ -2686,7 +2790,7 @@ impl SettingsView {
             .small()
             .primary()
             .icon(IconName::Plus)
-            .label("New skill")
+            .label(t!("settings-skills-new"))
             .on_click(cx.listener(|this, _, window, cx| this.open_new_skill(window, cx)));
         let toolbar = h_flex()
             .gap(px(8.))
@@ -2708,9 +2812,9 @@ impl SettingsView {
         // A test or capture run has a home folder of its own: say so, the skills here aren't the user's.
         if trek_core::paths::isolated() {
             out.push(Self::note(
-                &format!(
-                    "Isolated profile: these skills live in {}, not in your own home folder.",
-                    trek_core::paths::tildify(&self.data_dir.join("home"))
+                &t!(
+                    "settings-skills-isolated",
+                    folder = trek_core::paths::tildify(&self.data_dir.join("home"))
                 ),
                 cx,
             ));
@@ -2721,7 +2825,7 @@ impl SettingsView {
                     .py(px(24.))
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
-                    .child("Looking for skills…")
+                    .child(t!("settings-skills-looking"))
                     .into_any_element(),
             );
             return out;
@@ -2731,15 +2835,11 @@ impl SettingsView {
                 .pb(px(4.))
                 .text_size(px(text::BODY))
                 .text_color(theme.muted_foreground)
-                .child(format!(
-                    "{} skills{}",
-                    all.len(),
-                    if off > 0 {
-                        format!(" · {off} off")
-                    } else {
-                        String::new()
-                    }
-                ))
+                .child(if off > 0 {
+                    t!("settings-skills-count-off", count = all.len(), off = off)
+                } else {
+                    t!("settings-skills-count", count = all.len())
+                })
                 .into_any_element(),
         );
         // Group by source, editable homes first.
@@ -2763,7 +2863,7 @@ impl SettingsView {
             if group.is_empty() {
                 continue;
             }
-            out.push(Self::heading(&source.label(), cx));
+            out.push(Self::heading(&skill_source_name(&source), cx));
             let rows = group
                 .into_iter()
                 .enumerate()
@@ -2778,11 +2878,11 @@ impl SettingsView {
             .filter(|s| {
                 q.is_empty()
                     || s.title.to_lowercase().contains(&q)
-                    || s.description.to_lowercase().contains(&q)
+                    || suggestion_note(s).to_lowercase().contains(&q)
             })
             .collect();
         if !suggested.is_empty() {
-            out.push(Self::heading("Suggested", cx));
+            out.push(Self::heading(&t!("settings-skills-suggested"), cx));
             let rows = suggested
                 .into_iter()
                 .map(|s| Self::suggestion_row(s, cx))
@@ -2796,9 +2896,9 @@ impl SettingsView {
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
                     .child(if all.is_empty() {
-                        "No skills yet. Create one, or add a folder that contains a SKILL.md."
+                        t!("settings-skills-none")
                     } else {
-                        "No skills match."
+                        t!("settings-skills-no-match")
                     })
                     .into_any_element(),
             );
@@ -2840,31 +2940,61 @@ impl SettingsView {
                 let (md, dir, view, s2) = (md.clone(), dir.clone(), view.clone(), s2.clone());
                 let mut menu = menu
                     .min_w(px(190.))
-                    .item(PopupMenuItem::new("Open SKILL.md").on_click(move |_, _, cx| cx.open_with_system(&md)))
-                    .item(PopupMenuItem::new(t!("platform-show-in-file-manager")).on_click(move |_, _, cx| cx.reveal_path(&dir)));
+                    .item(
+                        PopupMenuItem::new(t!("settings-skills-open"))
+                            .on_click(move |_, _, cx| cx.open_with_system(&md)),
+                    )
+                    .item(
+                        PopupMenuItem::new(t!("platform-show-in-file-manager"))
+                            .on_click(move |_, _, cx| cx.reveal_path(&dir)),
+                    );
                 if s2.source.editable() {
                     let trash = t!("platform-trash");
-                    menu = menu.separator().item(PopupMenuItem::new(format!("Move to {trash}")).icon(IconName::Delete).on_click(move |_, window, cx| {
-                        let s3 = s2.clone();
-                        let (view, trash) = (view.clone(), trash.clone());
-                        window.open_alert_dialog(cx, move |alert, _, _| {
-                            let (s4, view, trash) = (s3.clone(), view.clone(), trash.clone());
-                            alert
-                                .title(format!("Move “{}” to the {trash}?", s3.name))
-                                .description(format!("Every agent stops loading it. You can restore it from the {trash}."))
-                                .confirm()
-                                .ok_text(format!("Move to {trash}"))
-                                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                                .on_ok(move |_, window, cx| {
-                                    match trek_core::skills::trash(&s4) {
-                                        Ok(()) => crate::toast::push(window, format!("Moved {} to the {trash}", s4.name), cx),
-                                        Err(e) => crate::toast::push(window, format!("{e}"), cx),
-                                    }
-                                    view.update(cx, |this, cx| this.skills_changed(cx));
-                                    true
-                                })
-                        });
-                    }));
+                    menu = menu.separator().item(
+                        PopupMenuItem::new(t!("settings-skills-move", trash = &trash))
+                            .icon(IconName::Delete)
+                            .on_click(move |_, window, cx| {
+                                let s3 = s2.clone();
+                                let (view, trash) = (view.clone(), trash.clone());
+                                window.open_alert_dialog(cx, move |alert, _, _| {
+                                    let (s4, view, trash) =
+                                        (s3.clone(), view.clone(), trash.clone());
+                                    alert
+                                        .title(t!(
+                                            "settings-skills-move-title",
+                                            name = &s3.name,
+                                            trash = &trash
+                                        ))
+                                        .description(t!(
+                                            "settings-skills-move-note",
+                                            trash = &trash
+                                        ))
+                                        .confirm()
+                                        .ok_text(t!("settings-skills-move", trash = &trash))
+                                        .ok_variant(
+                                            gpui_kit::component::button::ButtonVariant::Danger,
+                                        )
+                                        .on_ok(move |_, window, cx| {
+                                            match trek_core::skills::trash(&s4) {
+                                                Ok(()) => crate::toast::push(
+                                                    window,
+                                                    t!(
+                                                        "settings-skills-moved",
+                                                        name = &s4.name,
+                                                        trash = &trash
+                                                    ),
+                                                    cx,
+                                                ),
+                                                Err(e) => {
+                                                    crate::toast::push(window, format!("{e}"), cx)
+                                                }
+                                            }
+                                            view.update(cx, |this, cx| this.skills_changed(cx));
+                                            true
+                                        })
+                                });
+                            }),
+                    );
                 }
                 menu
             });
@@ -2883,7 +3013,7 @@ impl SettingsView {
             div()
                 .text_size(px(text::LABEL))
                 .text_color(theme.muted_foreground)
-                .child("Read-only")
+                .child(t!("settings-skills-read-only"))
                 .into_any_element()
         };
         Self::row(
@@ -2908,13 +3038,13 @@ impl SettingsView {
                 div()
                     .text_size(px(text::LABEL))
                     .text_color(theme.muted_foreground)
-                    .child(format!("by {}", s.author)),
+                    .child(t!("plugins-author", author = s.author)),
             );
         let install = Button::new(SharedString::from(format!("skill-suggest-{}", s.name)))
             .small()
             .outline()
             .icon(IconName::ArrowDown)
-            .label("Install")
+            .label(t!("connections-install"))
             .tooltip(s.command)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.skills.invalidate();
@@ -2927,7 +3057,11 @@ impl SettingsView {
             }));
         Self::row(
             title,
-            format!("{} Installs with {}.", s.description, s.command),
+            format!(
+                "{} {}",
+                suggestion_note(&s),
+                t!("settings-skills-installs-with", command = s.command)
+            ),
             install,
             cx,
         )
@@ -2951,7 +3085,7 @@ impl SettingsView {
             files: false,
             directories: true,
             multiple: true,
-            prompt: Some("Add Skill".into()),
+            prompt: Some(t!("settings-skills-prompt").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
@@ -2997,7 +3131,7 @@ impl SettingsView {
                 }
             };
             dialog
-                .title("New skill")
+                .title(t!("settings-skills-new"))
                 .w(px(480.))
                 .child(
                     v_flex()
@@ -3011,14 +3145,14 @@ impl SettingsView {
                                     div()
                                         .text_size(px(text::BODY))
                                         .text_color(cx.theme().muted_foreground)
-                                        .child("Save to"),
+                                        .child(t!("settings-skills-save-to")),
                                 )
                                 .child(ui::segmented(
                                     "skill-home",
                                     vec![
-                                        (SkillHome::ClaudeCode, "Claude Code"),
-                                        (SkillHome::Codex, "Codex"),
-                                        (SkillHome::Shared, "All agents"),
+                                        (SkillHome::ClaudeCode, "Claude Code".to_string()),
+                                        (SkillHome::Codex, "Codex".to_string()),
+                                        (SkillHome::Shared, t!("settings-skills-shared")),
                                     ],
                                     home,
                                     pick,
@@ -3030,15 +3164,19 @@ impl SettingsView {
                     gpui_kit::component::dialog::DialogFooter::new()
                         .gap_2()
                         .child(
-                            gpui_kit::component::dialog::DialogClose::new()
-                                .child(Button::new("skill-cancel").small().ghost().label("Cancel")),
+                            gpui_kit::component::dialog::DialogClose::new().child(
+                                Button::new("skill-cancel")
+                                    .small()
+                                    .ghost()
+                                    .label(t!("connections-cancel")),
+                            ),
                         )
                         .child(
                             gpui_kit::component::dialog::DialogAction::new().child(
                                 Button::new("skill-create")
                                     .small()
                                     .primary()
-                                    .label("Create and open")
+                                    .label(t!("settings-skills-create"))
                                     .on_click(move |_, window, cx| {
                                         let n = name2.read(cx).value().to_string();
                                         let d = desc2.read(cx).value().to_string();
@@ -3091,14 +3229,14 @@ impl SettingsView {
                         div()
                             .text_size(px(text::BODY))
                             .text_color(theme.muted_foreground)
-                            .child("No projects yet."),
+                            .child(t!("settings-project-none")),
                     )
                     .child(
                         Button::new("project-add")
                             .small()
                             .outline()
                             .icon(IconName::Plus)
-                            .label("Add project…")
+                            .label(t!("settings-project-add"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.workspace.update(cx, |ws, cx| ws.open_folder(cx))
                             })),
@@ -3139,7 +3277,7 @@ impl SettingsView {
             .pb(px(24.))
             .text_size(px(text::BODY))
             .text_color(theme.muted_foreground)
-            .child("Settings for")
+            .child(t!("settings-project-for"))
             .child(picker(
                 "project-chooser",
                 Some(ui::project_badge(
@@ -3177,15 +3315,12 @@ impl SettingsView {
         let icon_menu = Button::new("project-icon")
             .small()
             .outline()
-            .label("Choose icon")
+            .label(t!("settings-project-icon-choose"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 menu = menu.min_w(px(190.)).max_h(px(320.)).scrollable(true);
                 for (key, icon) in ui::PROJECT_ICONS {
                     let (w, p) = (w.clone(), p2.clone());
-                    let mut label: String = key.to_string();
-                    if let Some(f) = label.get_mut(0..1) {
-                        f.make_ascii_uppercase();
-                    }
+                    let label = project_icon_name(key);
                     menu = menu.item(PopupMenuItem::new(label).icon(Icon::new(*icon)).on_click(
                         move |_, _, cx| {
                             let spec = format!("lucide:{key}");
@@ -3200,7 +3335,7 @@ impl SettingsView {
         let icon_file = Button::new("project-icon-file")
             .small()
             .outline()
-            .label("Choose image…")
+            .label(t!("settings-choose-image"))
             .on_click(move |_, _, cx| {
                 let p = p2.clone();
                 view.update(cx, |this, cx| this.pick_project_image(p, cx))
@@ -3211,7 +3346,7 @@ impl SettingsView {
             Button::new("project-icon-reset")
                 .small()
                 .ghost()
-                .label("Reset")
+                .label(t!("settings-reset"))
                 .on_click(move |_, _, cx| {
                     w.update(cx, |ws, cx| set_project_icon(ws, &p2, None, cx))
                 })
@@ -3220,12 +3355,11 @@ impl SettingsView {
         let colors = {
             let dark = cx.theme().mode.is_dark();
             let ring = cx.theme().foreground.opacity(0.75);
-            let options = std::iter::once((None, "Automatic: picked from its name".to_string()))
-                .chain(
-                    ui::PROJECT_COLORS
-                        .iter()
-                        .map(|(name, hue)| (Some(*hue), name.to_string())),
-                );
+            let options = std::iter::once((None, t!("settings-project-color-automatic"))).chain(
+                ui::PROJECT_COLORS
+                    .iter()
+                    .map(|(name, hue)| (Some(*hue), project_color_name(name))),
+            );
             h_flex().gap(px(4.)).children(options.map(|(hue, name)| {
                 let (w, p) = (self.workspace.clone(), path.clone());
                 let id = SharedString::from(format!(
@@ -3280,9 +3414,9 @@ impl SettingsView {
         let p2 = path.clone();
         let mut agent_opts: Vec<(Option<AgentId>, String)> = vec![(
             None,
-            format!(
-                "Trek default ({})",
-                AgentId::from_key(&general.default_agent).display_name()
+            t!(
+                "settings-project-trek-default-is",
+                value = AgentId::from_key(&general.default_agent).display_name()
             ),
         )];
         agent_opts.extend(agents.iter().map(|a| (Some(a.clone()), a.display_name())));
@@ -3292,7 +3426,7 @@ impl SettingsView {
             agent
                 .as_ref()
                 .map(|a| a.display_name())
-                .unwrap_or_else(|| "Trek default".into()),
+                .unwrap_or_else(|| t!("settings-project-trek-default").into()),
             agent_opts,
             Some(agent.clone()),
             move |a: Option<AgentId>, cx| {
@@ -3315,7 +3449,8 @@ impl SettingsView {
             .model
             .clone()
             .filter(|m| models.iter().any(|i| crate::composer::same_model(m, &i.id)));
-        let mut model_opts: Vec<(Option<String>, String)> = vec![(None, "Agent's default".into())];
+        let mut model_opts: Vec<(Option<String>, String)> =
+            vec![(None, t!("settings-general-model-default").into())];
         model_opts.extend(models.iter().map(|m| (Some(m.id.clone()), m.name.clone())));
         let model_picker = picker(
             "proj-model",
@@ -3328,7 +3463,7 @@ impl SettingsView {
                         .find(|i| crate::composer::same_model(m, &i.id))
                 })
                 .map(|m| m.name.clone())
-                .unwrap_or_else(|| "Agent's default".into()),
+                .unwrap_or_else(|| t!("settings-general-model-default").into()),
             model_opts,
             Some(model_id.clone()),
             move |m: Option<String>, cx| {
@@ -3342,7 +3477,10 @@ impl SettingsView {
         let p2 = path.clone();
         let mut effort_opts: Vec<(Option<Effort>, String)> = vec![(
             None,
-            format!("Trek default ({})", general.default_effort.label()),
+            t!(
+                "settings-project-trek-default-is",
+                value = effort_label(general.default_effort)
+            ),
         )];
         effort_opts.extend(
             [
@@ -3353,15 +3491,15 @@ impl SettingsView {
                 Effort::Max,
             ]
             .into_iter()
-            .map(|e| (Some(e), e.label().to_string())),
+            .map(|e| (Some(e), effort_label(e))),
         );
         let effort_picker = picker(
             "proj-effort",
             None,
             prefs
                 .effort
-                .map(|e| e.label().to_string())
-                .unwrap_or_else(|| "Trek default".into()),
+                .map(|e| effort_label(e))
+                .unwrap_or_else(|| t!("settings-project-trek-default").into()),
             effort_opts,
             Some(prefs.effort),
             move |e: Option<Effort>, cx| {
@@ -3375,21 +3513,24 @@ impl SettingsView {
         let p2 = path.clone();
         let mut hh_opts: Vec<(Option<HandHolding>, String)> = vec![(
             None,
-            format!("Trek default ({})", general.hand_holding.label()),
+            t!(
+                "settings-project-trek-default-is",
+                value = level_name(general.hand_holding)
+            ),
         )];
         hh_opts.extend(
             HandHolding::ALL
                 .into_iter()
                 .filter(|h| unlocked || *h != HandHolding::FullAccess)
-                .map(|h| (Some(h), h.label().to_string())),
+                .map(|h| (Some(h), level_name(h))),
         );
         let hh_picker = picker(
             "proj-hh",
             None,
             prefs
                 .hand_holding
-                .map(|h| h.label().to_string())
-                .unwrap_or_else(|| "Trek default".into()),
+                .map(|h| level_name(h))
+                .unwrap_or_else(|| t!("settings-project-trek-default").into()),
             hh_opts,
             Some(prefs.hand_holding),
             move |h: Option<HandHolding>, cx| {
@@ -3405,7 +3546,10 @@ impl SettingsView {
         let p2 = path.clone();
         let run_in = ui::segmented(
             "proj-run-in",
-            vec![(RunIn::Local, "Local"), (RunIn::Worktree, "New worktree")],
+            vec![
+                (RunIn::Local, t!("composer-place-local")),
+                (RunIn::Worktree, t!("composer-place-worktree")),
+            ],
             prefs.run_in,
             move |r, _, cx| {
                 w.update(cx, |ws, cx| {
@@ -3415,22 +3559,24 @@ impl SettingsView {
             cx,
         );
         let mut new_thread_rows = vec![
-            Self::row("Agent", "", agent_picker, cx),
-            Self::row("Model", "", model_picker, cx),
-            Self::row("Reasoning effort", "", effort_picker, cx),
-            Self::row("Hand-holding", "", hh_picker, cx),
+            Self::row(t!("settings-general-agent"), "", agent_picker, cx),
+            Self::row(t!("settings-general-model"), "", model_picker, cx),
+            Self::row(t!("settings-general-effort"), "", effort_picker, cx),
+            Self::row(t!("settings-project-level"), "", hh_picker, cx),
         ];
         if project.is_repo {
             new_thread_rows.push(Self::row(
-                "Runs in",
-                "The project folder, or a worktree of its own on a new branch, so threads don't edit each other's files. The composer can change it per thread.",
+                t!("settings-project-runs-in"),
+                t!("settings-project-runs-in-note"),
                 run_in,
                 cx,
             ));
             new_thread_rows.push(Self::row(
-                "Copy into new worktrees",
-                "Files a fresh checkout lacks because git ignores them, separated by commas. Ones git doesn't ignore aren't copied.",
-                div().w(px(240.)).child(Input::new(&self.worktree_copy).small()),
+                t!("settings-project-copy"),
+                t!("settings-project-copy-note"),
+                div()
+                    .w(px(240.))
+                    .child(Input::new(&self.worktree_copy).small()),
                 cx,
             ));
         }
@@ -3440,17 +3586,21 @@ impl SettingsView {
             let (w, p2) = (self.workspace.clone(), path.clone());
             v_flex()
                 .w_full()
-                .child(Self::heading("Pull requests", cx))
+                .child(Self::heading(&t!("settings-project-pull-requests"), cx))
                 .child(ui::group(
                     vec![Self::row(
-                        "Send failed checks to the agent",
-                        "Without asking, when a pull request a thread opened fails. At most two tries per pull request, as each one is a turn you pay for. Off, the thread offers it instead.",
+                        t!("settings-project-checks"),
+                        t!("settings-project-checks-note"),
                         Switch::new("proj-send-failed-checks")
                             .checked(prefs.send_failed_checks)
                             .on_click(move |on: &bool, _, cx| {
                                 let on = *on;
                                 w.update(cx, |ws, cx| {
-                                    ws.update_project_prefs(&p2, |pr| pr.send_failed_checks = on, cx)
+                                    ws.update_project_prefs(
+                                        &p2,
+                                        |pr| pr.send_failed_checks = on,
+                                        cx,
+                                    )
                                 })
                             }),
                         cx,
@@ -3477,7 +3627,7 @@ impl SettingsView {
                             .small()
                             .outline()
                             .icon(crate::assets::Lucide::Play)
-                            .label("Run")
+                            .label(t!("settings-project-action-run"))
                             .on_click(move |_, _, cx| {
                                 let (cmd, root) = (cmd.clone(), root.clone());
                                 w2.update(cx, |ws, cx| ws.run_project_action(root, cmd, cx))
@@ -3487,7 +3637,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("action-del-{i}")))
                             .small()
                             .ghost()
-                            .label("Remove")
+                            .label(t!("settings-remove"))
                             .on_click(move |_, _, cx| {
                                 w.update(cx, |ws, cx| {
                                     ws.update_project_prefs(
@@ -3526,16 +3676,12 @@ impl SettingsView {
                         .small()
                         .outline()
                         .icon(IconName::Plus)
-                        .label("Add")
+                        .label(t!("connections-add"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let name = this.action_name.read(cx).value().trim().to_string();
                             let command = this.action_command.read(cx).value().trim().to_string();
                             if name.is_empty() || command.is_empty() {
-                                crate::toast::push(
-                                    window,
-                                    "Give the action a name and a command.",
-                                    cx,
-                                );
+                                crate::toast::push(window, t!("settings-project-action-empty"), cx);
                                 return;
                             }
                             let p = p2.clone();
@@ -3558,44 +3704,52 @@ impl SettingsView {
         // Danger.
         let view = cx.entity().downgrade();
         let name = project.name.clone();
-        let remove = Button::new("project-remove").small().outline().icon(crate::assets::Lucide::Trash).label("Remove project").on_click(move |_, window, cx| {
-            let (view, pid, name) = (view.clone(), pid.clone(), name.clone());
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                let (view, pid) = (view.clone(), pid.clone());
-                alert
-                    .title(format!("Remove “{name}” from Trek?"))
-                    .description("Its threads are archived (the sidebar's Archived list brings them back) and the project leaves the sidebar. Files on disk and your agents' own history are not touched. Open the folder again to bring it back.")
-                    .confirm()
-                    .ok_text("Remove project")
-                    .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                    .on_ok(move |_, _, cx| {
-                        let _ = view.update(cx, |this, cx| this.workspace.update(cx, |ws, cx| ws.remove_project(&pid, cx)));
-                        true
-                    })
+        let remove = Button::new("project-remove")
+            .small()
+            .outline()
+            .icon(crate::assets::Lucide::Trash)
+            .label(t!("sidebar-remove-project"))
+            .on_click(move |_, window, cx| {
+                let (view, pid, name) = (view.clone(), pid.clone(), name.clone());
+                window.open_alert_dialog(cx, move |alert, _, _| {
+                    let (view, pid) = (view.clone(), pid.clone());
+                    alert
+                        .title(t!("sidebar-remove-project-title", name = &name))
+                        .description(t!("settings-project-remove-note"))
+                        .confirm()
+                        .ok_text(t!("sidebar-remove-project"))
+                        .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                        .on_ok(move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.workspace
+                                    .update(cx, |ws, cx| ws.remove_project(&pid, cx))
+                            });
+                            true
+                        })
+                });
             });
-        });
 
         vec![
             chooser,
             ui::group(
                 vec![
                     Self::row(
-                        "Name",
-                        "Shown in the sidebar and thread lists. The folder isn't renamed.",
+                        t!("settings-project-name"),
+                        t!("settings-project-name-note"),
                         div()
                             .w(px(240.))
                             .child(Input::new(&self.project_name).small()),
                         cx,
                     ),
                     Self::row(
-                        "Icon",
+                        t!("settings-project-icon"),
                         match prefs.icon.as_deref() {
-                            None => "Automatic: two letters from the name.",
+                            None => t!("settings-project-icon-automatic"),
                             Some(s) if s.starts_with("file:") && icon_there == Some(false) => {
-                                "Your image is gone, so the two letters stand in. Choose another."
+                                t!("settings-project-icon-gone")
                             }
-                            Some(s) if s.starts_with("file:") => "Your image.",
-                            Some(_) => "One of Trek's icons.",
+                            Some(s) if s.starts_with("file:") => t!("settings-project-icon-yours"),
+                            Some(_) => t!("settings-project-icon-trek"),
                         },
                         h_flex()
                             .gap(px(6.))
@@ -3611,46 +3765,35 @@ impl SettingsView {
                         cx,
                     ),
                     Self::row(
-                        "Color",
-                        "Its badge, and its folders in answers, the Explorer and the composer.",
+                        t!("settings-project-color"),
+                        t!("settings-project-color-note"),
                         colors,
                         cx,
                     ),
-                    Self::row("Folder", trek_core::paths::tildify(&path), reveal, cx),
+                    Self::row(
+                        t!("settings-project-folder"),
+                        trek_core::paths::tildify(&path),
+                        reveal,
+                        cx,
+                    ),
                 ],
                 cx,
             ),
-            Self::heading("Verification", cx),
-            Self::note(
-                "A skill that lets agents check their own work here: a small CLI to drive and debug the app, notes on setting up its dev environment, and a Feature Map of what it does and how to reach each part. Every agent working in this project is told to use it.",
-                cx,
-            ),
+            Self::heading(&t!("settings-verification"), cx),
+            Self::note(&t!("settings-verification-note"), cx),
             ui::group(self.verification_rows(&project, cx), cx),
-            Self::heading("New threads", cx),
-            Self::note(
-                "What a new thread in this project starts with. Anything left on “Trek default” follows Settings → General and Permissions.",
-                cx,
-            ),
+            Self::heading(&t!("settings-project-new-threads"), cx),
+            Self::note(&t!("settings-project-new-threads-note"), cx),
             ui::group(new_thread_rows, cx),
             pull_requests,
-            Self::heading("Actions", cx),
-            Self::note(
-                "Commands you run often in this project: tests, a build, a dev server. They appear in the Run menu in the title bar and open in a terminal tab.",
-                cx,
-            ),
+            Self::heading(&t!("settings-project-actions"), cx),
+            Self::note(&t!("settings-project-actions-note"), cx),
             ui::group(action_rows, cx),
-            Self::heading("Remove", cx),
+            Self::heading(&t!("settings-remove"), cx),
             ui::group(
                 vec![Self::row(
-                    "Remove project",
-                    format!(
-                        "Archives {} and takes the project out of Trek. Nothing on disk is deleted.",
-                        if threads == 1 {
-                            "its 1 thread".to_string()
-                        } else {
-                            format!("its {threads} threads")
-                        }
-                    ),
+                    t!("sidebar-remove-project"),
+                    t!("settings-project-remove-what", count = threads),
                     remove,
                     cx,
                 )],
@@ -3682,7 +3825,7 @@ impl SettingsView {
             Button::new("verify-open-run")
                 .small()
                 .outline()
-                .label("Open thread")
+                .label(t!("toast-open-thread"))
                 .on_click(move |_, _, cx| {
                     w.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx))
                 })
@@ -3690,29 +3833,42 @@ impl SettingsView {
         let w = self.workspace.clone();
         let Some(v) = ws.verification(&path) else {
             let (desc, control) = match run {
-                Some((title, id, _)) => (format!("Being set up in “{title}”."), open_run(id, w).into_any_element()),
+                Some((title, id, _)) => (
+                    t!("settings-verification-under-way", title = title),
+                    open_run(id, w).into_any_element(),
+                ),
                 None => (
-                    "Not set up yet. Trek starts a thread with your default agent that builds one, following Trek's guide.".to_string(),
+                    t!("settings-verification-none"),
                     Button::new("verify-setup")
                         .small()
                         .outline()
                         .icon(crate::assets::Lucide::BadgeCheck)
-                        .label("Set up verification")
-                        .on_click(move |_, _, cx| w.update(cx, |ws, cx| ws.start_verification(path.clone(), false, cx)))
+                        .label(t!("settings-verification-set-up"))
+                        .on_click(move |_, _, cx| {
+                            w.update(cx, |ws, cx| ws.start_verification(path.clone(), false, cx))
+                        })
                         .into_any_element(),
                 ),
             };
-            return vec![Self::row("Verification skill", desc, control, cx)];
+            return vec![Self::row(
+                t!("settings-verification-skill"),
+                desc,
+                control,
+                cx,
+            )];
         };
         let due = trek_core::verification::due(&v, now);
         let age = v
             .maintained_at
-            .map(|at| format!("last maintained {}", crate::workspace::ago(at, now)))
-            .unwrap_or_else(|| "not maintained yet".into());
+            .map(|at| {
+                let days = (now - at).max(0) / (24 * 60 * 60 * 1000);
+                t!("settings-verification-maintained", days = days)
+            })
+            .unwrap_or_else(|| t!("settings-verification-never-maintained").into());
         let status = h_flex()
             .gap(px(6.))
             .child(div().size(px(6.)).rounded_full().bg(palette::emerald(cx)))
-            .child("Ready")
+            .child(t!("settings-verification-ready"))
             .child(
                 div()
                     .font_normal()
@@ -3726,7 +3882,7 @@ impl SettingsView {
             .unwrap_or_else(|_| trek_core::paths::tildify(&skill_dir));
         let maintain = match run {
             Some((_, id, _)) => open_run(id, w.clone())
-                .label("Maintaining…")
+                .label(t!("settings-verification-maintaining"))
                 .into_any_element(),
             None => {
                 let (w, p) = (w.clone(), path.clone());
@@ -3734,7 +3890,7 @@ impl SettingsView {
                     .small()
                     .outline()
                     .icon(IconName::Redo)
-                    .label("Maintain")
+                    .label(t!("toast-maintain"))
                     .on_click(move |_, _, cx| {
                         w.update(cx, |ws, cx| ws.start_verification(p.clone(), true, cx))
                     })
@@ -3744,11 +3900,15 @@ impl SettingsView {
         let reveal = Button::new("verify-reveal")
             .small()
             .ghost()
-            .label("Show")
+            .label(t!("connections-show"))
             .on_click(move |_, _, cx| cx.reveal_path(&skill_dir.join("SKILL.md")));
         let mut rows = vec![Self::row(
             status,
-            format!("“{}” in {shown}", v.name),
+            t!(
+                "settings-verification-where",
+                name = &v.name,
+                folder = &shown
+            ),
             h_flex().gap(px(6.)).child(reveal).child(maintain),
             cx,
         )];
@@ -3779,34 +3939,41 @@ impl SettingsView {
                 .ghost()
                 .xsmall()
                 .icon(Icon::new(IconName::Copy).text_color(muted))
-                .tooltip("Copy the command")
+                .tooltip(t!("settings-verification-copy"))
                 .on_click(move |_, window, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                    crate::toast::push(window, "Command copied", cx);
+                    crate::toast::push(window, t!("settings-verification-copied"), cx);
                 });
             rows.push(Self::row(
-                "Its CLI",
-                "Agents run it from their working folder to drive and check the app. A turn that ran it is marked Verified.",
+                t!("settings-verification-cli"),
+                t!("settings-verification-cli-note"),
                 h_flex().min_w_0().gap(px(2.)).child(chip).child(copy),
                 cx,
             ));
         } else {
             // Without one, no turn can be marked Verified: say why, and what fixes it.
             rows.push(Self::row(
-                "Its CLI",
-                "None named, so Trek can't tell when a turn checked its work. Maintain adds one, named as `cli:` in the skill's metadata.",
-                div().id("verify-no-cli").test_support().text_size(px(text::BODY)).text_color(muted).child("None"),
+                t!("settings-verification-cli"),
+                t!("settings-verification-no-cli-note"),
+                div()
+                    .id("verify-no-cli")
+                    .test_support()
+                    .text_size(px(text::BODY))
+                    .text_color(muted)
+                    .child(t!("settings-verification-no-cli")),
                 cx,
             ));
         }
         let (w, p) = (self.workspace.clone(), path.clone());
         rows.push(Self::row(
-            "Remind me weekly",
-            "Once it's a week since it was last maintained, Trek reminds you, with a button that runs Maintain.",
-            Switch::new("verify-remind").checked(v.remind_weekly).on_click(move |on: &bool, _, cx| {
-                let on = *on;
-                w.update(cx, |ws, cx| ws.set_verification_reminder(&p, on, cx))
-            }),
+            t!("settings-verification-remind"),
+            t!("settings-verification-remind-note"),
+            Switch::new("verify-remind")
+                .checked(v.remind_weekly)
+                .on_click(move |on: &bool, _, cx| {
+                    let on = *on;
+                    w.update(cx, |ws, cx| ws.set_verification_reminder(&p, on, cx))
+                }),
             cx,
         ));
         rows
@@ -3854,7 +4021,7 @@ impl SettingsView {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Use as Icon".into()),
+            prompt: Some(t!("settings-project-icon-prompt").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
@@ -3917,16 +4084,18 @@ fn copy_icon_image(
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase)
         .filter(|e| ICON_EXTENSIONS.contains(&e.as_str()))
-        .ok_or_else(|| "That isn't an image Trek can use as an icon.".to_string())?;
+        .ok_or_else(|| t!("settings-project-icon-not-image"))?;
     let size = std::fs::metadata(src)
-        .map_err(|e| format!("Couldn't read that image: {e}"))?
+        .map_err(|e| t!("settings-project-icon-unreadable", error = e.to_string()))?
         .len();
     if size > ICON_MAX_BYTES {
-        return Err("That image is too big for an icon (the limit is 20 MB).".into());
+        return Err(t!("settings-project-icon-too-big").into());
     }
-    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't save the icon: {e}"))?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| t!("settings-project-icon-not-saved", error = e.to_string()))?;
     let dest = dir.join(format!("{}.{ext}", uuid_like()));
-    std::fs::copy(src, &dest).map_err(|e| format!("Couldn't save the icon: {e}"))?;
+    std::fs::copy(src, &dest)
+        .map_err(|e| t!("settings-project-icon-not-saved", error = e.to_string()))?;
     Ok(dest)
 }
 
@@ -4030,8 +4199,8 @@ pub(crate) fn theme_tiles(
     };
     let options = [
         (ThemeChoice::System, t!("platform-match-theme")),
-        (ThemeChoice::Night, "Night".to_string()),
-        (ThemeChoice::Paper, "Paper".to_string()),
+        (ThemeChoice::Night, t!("settings-theme-night")),
+        (ThemeChoice::Paper, t!("settings-theme-paper")),
     ];
     h_flex()
         .gap(px(12.))
@@ -4069,7 +4238,7 @@ pub(crate) fn theme_tiles(
                     .into_any_element(),
             };
             v_flex()
-                .id(SharedString::from(format!("theme-{label}")))
+                .id(SharedString::from(format!("theme-{choice:?}")))
                 .gap(px(8.))
                 .cursor_pointer()
                 .child(

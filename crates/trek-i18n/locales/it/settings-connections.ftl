@@ -74,3 +74,31 @@ connections-add = Aggiungi
 
 paper-no-file = Paper non ha nessun file aperto.
 paper-not-installed = Paper non è installato
+
+## Phone & Machines: letting a phone in
+
+mobile-connect = Consenti al telefono di connettersi
+
+## Phone & Machines: pairing a phone
+
+mobile-pair = Abbina un telefono
+mobile-pair-show = Mostra codice di abbinamento
+mobile-pair-iphone = Trek per iPhone
+mobile-pair-browser = Browser del telefono
+mobile-pair-web-scan = Scansiona il codice con la fotocamera del telefono
+mobile-pair-scan = Scansiona il codice con Trek sul tuo iPhone
+mobile-machine-add = Aggiungi un computer…
+connections-hide = Nascondi
+connections-not-installed = Non installato
+connections-connected = Connesso
+connections-set-up = Configura
+managers-allow-access = Consenti l’accesso
+asc-step-key = Chiave API
+
+## Shared by these pages: signing in
+
+connections-sign-in-more = Accedi…
+plugins-remove-more = Rimuovi…
+plugins-author = di { $author }
+market-ask-optional = Facoltativo
+rules-deny = Nega

@@ -25,9 +25,11 @@ agent-update-hide-output = Nascondi output
 agent-update-show-output = Mostra output
 agent-updates-all = Aggiorna tutti
 agent-updates-available = Aggiornamenti degli agenti disponibili
+
 ## Why the ACP Registry couldn't be read, or an agent installed from it
 
 registry-unreachable = Impossibile raggiungere l’ACP Registry
+
 ## Why an agent's newest version isn't known: after "Couldn't check Codex:", its first letter made small
 
 agent-feed-limited = Il feed delle versioni ha un limite di richieste, quindi Trek riproverà più tardi
@@ -41,6 +43,7 @@ agent-feed-no-build = La versione { $version } nell’ACP Registry non è dispon
     [yes] questo PC
    *[no] questo Mac
 }
+
 ## How an agent's update failed. { $command } is a command line, or one of the first two
 
 agent-update-devin-steps = passaggi del programma di installazione di { $agent }, senza la configurazione guidata
@@ -66,6 +69,7 @@ agent-update-not-treks = Trek non ha eseguito l’aggiornamento di { $agent }: i
 agent-update-files-open = npm non è riuscito a sostituire i file di { $agent } perché qualcosa li tiene aperti: { $agent } in esecuzione in un terminale o in un editor, o la scansione di un antivirus. Chiudilo e riprova.
 agent-update-still-at = { $agent } è ancora alla versione { $version } dopo l’aggiornamento.
 agent-update-no-version = { $agent } non ha indicato la propria versione dopo l’aggiornamento.
+
 ## What WinGet's exit codes mean
 
 winget-not-yet = L’elenco dei pacchetti di WinGet non ha ancora questa versione di { $agent }. Trek riproverà al prossimo controllo.
@@ -83,6 +87,7 @@ winget-pinned = { $agent } è bloccato alla sua versione in WinGet, quindi WinGe
 winget-other-installer = WinGet non può aggiornare { $agent } sul posto: la nuova versione si installa in modo diverso da quella installata.
 winget-not-its = WinGet non trova { $agent } tra i pacchetti che ha installato.
 winget-too-old = Questa versione di WinGet è precedente alle opzioni con cui Trek lo esegue. Aggiorna App Installer dal Microsoft Store per averne una più recente.
+
 ## Why Trek couldn't install Devin's release
 
 devin-other-folder = { $path } non è nella cartella di installazione di Devin.
@@ -137,3 +142,20 @@ download-lacks = Il download non contiene { $file }
 archive-outside = L’archivio contiene un file fuori dalla sua cartella ({ $name }), quindi non è stato installato
 archive-other-kind = Trek apre i download .tar.gz, .tgz, .tar e .zip, e questo è compresso in un altro modo
 archive-not-unpacked = Impossibile estrarre il download: { $error }
+
+## Background art
+
+background-classic = Classico
+background-paintings = Dipinti
+background-light = Luce
+background-classic-note = Crinali in dithering, dove preferisci.
+background-paintings-note = Paesaggi di pubblico dominio nei colori di Trek, in tutta la chat.
+background-ascii-note = Montagne disegnate con il testo. Solo nella sidebar: la chat resta senza sfondo.
+background-light-note = Luce a lunga esposizione fatta di glifi, in tutta la chat.
+background-dawn = Alba
+background-ramp = Rampa
+background-halftone = Mezzitoni
+background-dense = Denso
+background-streaks = Scie
+background-window = Finestra
+background-switchbacks = Tornanti

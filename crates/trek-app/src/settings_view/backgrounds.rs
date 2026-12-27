@@ -11,6 +11,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::settings::{BackgroundPlacement, Settings};
+use trek_i18n::t;
 
 /// A landscape thumbnail, and the tall one of a sidebar piece.
 const WIDE: (f32, f32) = (100., 66.);
@@ -24,11 +25,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut out = vec![
-            Self::heading("Background", cx),
-            Self::note(
-                "Off by default. Paintings and Light fill the chat; ASCII art stays in the sidebar, the classic Trek look; Classic goes where you put it.",
-                cx,
-            ),
+            Self::heading(&t!("settings-background"), cx),
+            Self::note(&t!("settings-background-note"), cx),
             self.background_gallery(s, cx),
             div().h(px(16.)).into_any_element(),
         ];
@@ -40,26 +38,35 @@ impl SettingsView {
         let mut rows = Vec::new();
         if collection.sidebar_only() {
             rows.push(Self::row(
-                "Show on",
-                "ASCII art shows in the sidebar only: the chat stays plain.",
+                t!("settings-background-place"),
+                t!("settings-background-place-ascii"),
                 div()
                     .id("bg-place-sidebar")
                     .test_support()
                     .text_size(to_rems(text::META))
                     .text_color(cx.theme().muted_foreground)
-                    .child("Sidebar"),
+                    .child(t!("settings-background-place-sidebar")),
                 cx,
             ));
         } else {
             rows.push(Self::row(
-                "Show on",
+                t!("settings-background-place"),
                 "",
                 ui::segmented(
                     "bg-place",
                     vec![
-                        (BackgroundPlacement::NewThread, "New thread"),
-                        (BackgroundPlacement::Chat, "Whole chat"),
-                        (BackgroundPlacement::Everywhere, "Sidebar"),
+                        (
+                            BackgroundPlacement::NewThread,
+                            t!("settings-background-place-new-thread"),
+                        ),
+                        (
+                            BackgroundPlacement::Chat,
+                            t!("settings-background-place-chat"),
+                        ),
+                        (
+                            BackgroundPlacement::Everywhere,
+                            t!("settings-background-place-sidebar"),
+                        ),
                     ],
                     s.appearance.background_placement,
                     self.setter(|s, v| s.appearance.background_placement = v),
@@ -69,15 +76,20 @@ impl SettingsView {
             ));
         }
         rows.push(Self::row(
-            "Dim",
+            t!("settings-background-dim"),
             if collection == Collection::Classic {
-                "Darkens the art so text stays readable."
+                t!("settings-background-dim-note-classic")
             } else {
-                "Text keeps its contrast at any setting; this darkens the art further."
+                t!("settings-background-dim-note")
             },
             ui::segmented(
                 "bg-dim",
-                vec![(0u8, "None"), (1, "Light"), (2, "Medium"), (3, "Strong")],
+                vec![
+                    (0u8, t!("settings-background-dim-none")),
+                    (1, t!("settings-background-dim-light")),
+                    (2, t!("settings-background-dim-medium")),
+                    (3, t!("settings-background-dim-strong")),
+                ],
                 match s.appearance.background_dim {
                     d if d < 0.1 => 0u8,
                     d if d < 0.3 => 1,
@@ -104,7 +116,15 @@ impl SettingsView {
         for collection in Collection::ALL {
             let mut tiles: Vec<AnyElement> = Vec::new();
             if collection == Collection::Classic {
-                tiles.push(self.tile("bg-none", "None", None, None, current.is_none(), WIDE, cx));
+                tiles.push(self.tile(
+                    "bg-none",
+                    t!("settings-background-none"),
+                    None,
+                    None,
+                    current.is_none(),
+                    WIDE,
+                    cx,
+                ));
             }
             for p in PIECES.iter().filter(|p| p.collection == collection) {
                 let spec = p.spec();
@@ -115,7 +135,7 @@ impl SettingsView {
                 };
                 tiles.push(self.tile(
                     &format!("bg-{}", p.id),
-                    p.name,
+                    p.label(),
                     Some((spec.clone(), backgrounds::thumbnail(&spec, dark))),
                     (!p.credit.is_empty()).then_some(p.credit),
                     current.as_deref() == Some(spec.as_str()),
@@ -133,12 +153,20 @@ impl SettingsView {
         let mut own: Vec<AnyElement> = Vec::new();
         if let Some(c) = current.clone().filter(|c| !c.starts_with("builtin:")) {
             let thumb = backgrounds::thumbnail(&c, dark);
-            own.push(self.tile("bg-yours", "Yours", Some((c, thumb)), None, true, WIDE, cx));
+            own.push(self.tile(
+                "bg-yours",
+                t!("settings-background-yours"),
+                Some((c, thumb)),
+                None,
+                true,
+                WIDE,
+                cx,
+            ));
         }
         own.push(self.choose_tile(cx));
         groups.push(Self::collection_group(
-            "Your own",
-            "A picture of yours, wherever you put it.",
+            t!("settings-background-own"),
+            t!("settings-background-own-note"),
             own,
             cx,
         ));
@@ -152,8 +180,8 @@ impl SettingsView {
     }
 
     fn collection_group(
-        title: &'static str,
-        note: &'static str,
+        title: impl Into<SharedString>,
+        note: impl Into<SharedString>,
         tiles: Vec<AnyElement>,
         cx: &App,
     ) -> AnyElement {
@@ -169,13 +197,13 @@ impl SettingsView {
                             .text_size(to_rems(text::LABEL))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.foreground)
-                            .child(title),
+                            .child(title.into()),
                     )
                     .child(
                         div()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
-                            .child(note),
+                            .child(note.into()),
                     ),
             )
             .child(
@@ -194,7 +222,7 @@ impl SettingsView {
     fn tile(
         &self,
         id: &str,
-        label: &'static str,
+        label: impl Into<SharedString>,
         art: Option<(String, ImageSource)>,
         credit: Option<&'static str>,
         selected: bool,
@@ -237,7 +265,7 @@ impl SettingsView {
                     } else {
                         theme.muted_foreground
                     })
-                    .child(label),
+                    .child(label.into()),
             )
             .when_some(credit, |el, credit| el.tip(credit))
             .on_click(move |_, _, cx| {
@@ -295,7 +323,7 @@ impl SettingsView {
                 div()
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
-                    .child("Choose image…"),
+                    .child(t!("settings-choose-image")),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.workspace

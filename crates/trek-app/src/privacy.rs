@@ -15,30 +15,14 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use trek_core::AgentId;
+use trek_i18n::t;
 use trek_telemetry::Consent;
 
 /// Wide enough for the card's question on one line, beside the ×.
 const CARD_WIDTH: f32 = 470.;
 
-/// What the card asks: one answer covers both.
-pub const QUESTION: &str = "Share anonymous usage data and crash reports?";
-/// What each answer does, right above the two buttons.
-pub const ONE_ANSWER: &str = "Yes shares the usage data and crash reports listed here. No stops both and deletes anything not sent yet. You can change this in Settings › Privacy.";
-/// What's shared, as the card and Settings › Privacy say it.
-pub const SHARED: &str = "Anonymous usage counts (how often Trek opens, which agents and tools you use), crash and error reports, the app version, OS and architecture.";
-/// What usage totals add, which have a yes of their own.
-pub const TOTALS: &str = "Each day's token counts and their cost at API prices, by agent and model; which of Trek's features you use, how far setting up an agent got, and why a turn failed, in a word; how many projects, threads and agents you have, and your theme.";
-/// `TOTALS` as an earlier yes covers it: without what this list added (`ADDED`).
-pub const TOTALS_BEFORE: &str = "Each day's token counts and their cost at API prices, by agent and model; which of Trek's features you use; how many projects, threads and agents you have, and your theme.";
-/// What this list of what's shared added to the one before.
-pub const ADDED: &str =
-    "How far setting up an agent got, step by step, and why a turn failed, in a word.";
-/// The same, under the totals' switch in Settings › Privacy for someone with such a yes.
-pub const TOTALS_NEW: &str = "Trek can now also count how far setting up an agent got and why a turn failed, in a word: turn this off and on again to add them.";
 /// The privacy policy, where every event and what it carries is listed.
 pub const DETAILS: &str = "https://trekdesktop.com/privacy/";
-/// What never is.
-pub const NEVER: &str = "Prompts, code, file names, paths, transcripts, keys or account emails.";
 
 /// Start telemetry for this run, once the workspace has read the settings. A send that
 /// finishes redraws the windows (Settings › Privacy shows what went).
@@ -275,35 +259,33 @@ pub fn may_ask(ws: &Entity<Workspace>, window: &mut Window, cx: &mut App) -> boo
 }
 
 /// Why the card is up, by what they said to an earlier list, and what holds until they answer.
-fn why(earlier: Consent) -> &'static str {
+fn why(earlier: Consent) -> String {
     match earlier {
-        Consent::Unasked => {
-            "It shows what breaks and how Trek is used. Nothing is shared unless you say yes."
-        }
-        Consent::Yes => {
-            "The list of what Trek can share has grown, so everyone is asked again, once. Until you answer, only what you said yes to before is shared."
-        }
-        Consent::No => {
-            "The list of what Trek can share has grown, so everyone is asked again, once. You said no before, and nothing is shared unless you say yes."
-        }
+        Consent::Unasked => t!("privacy-why"),
+        Consent::Yes => t!("privacy-why-yes"),
+        Consent::No => t!("privacy-why-no"),
     }
 }
 
 /// The card's parts in order, each a label and what it says. Whoever answered an earlier list
 /// has what was added first, on a line of its own: it's why they're asked again, and in a small
 /// window the rest is a scroll away.
-fn parts(earlier: Consent) -> Vec<(&'static str, &'static str)> {
+fn parts(earlier: Consent) -> Vec<(String, String)> {
     let new_here = earlier == Consent::Unasked;
     let mut parts = vec![
-        ("Shared", SHARED),
+        (t!("privacy-shared-label"), t!("privacy-shared")),
         (
-            "And usage totals",
-            if new_here { TOTALS } else { TOTALS_BEFORE },
+            t!("privacy-totals-label"),
+            if new_here {
+                t!("privacy-totals")
+            } else {
+                t!("privacy-totals-before")
+            },
         ),
-        ("Never shared", NEVER),
+        (t!("privacy-never-label"), t!("privacy-never")),
     ];
     if !new_here {
-        parts.insert(0, ("New in usage totals", ADDED));
+        parts.insert(0, (t!("privacy-added-label"), t!("privacy-added")));
     }
     parts
 }
@@ -358,7 +340,7 @@ pub fn open_card(window: &mut Window, cx: &mut App) {
 pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, cx| {
         let muted = cx.theme().muted_foreground;
-        let line = |label: &'static str, text: &'static str| {
+        let line = |label: String, text: String| {
             v_flex()
                 .gap(px(2.))
                 .child(div().text_size(px(text::BODY)).font_medium().child(label))
@@ -371,7 +353,7 @@ pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
                 )
         };
         // Two choices of one size and one weight.
-        let choice = |id: &'static str, label: &'static str, yes: bool| {
+        let choice = |id: &'static str, label: String, yes: bool| {
             div().flex_1().child(
                 Button::new(id)
                     .small()
@@ -402,7 +384,7 @@ pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
                                 div()
                                     .text_size(px(text::HEADING))
                                     .font_semibold()
-                                    .child(QUESTION),
+                                    .child(t!("privacy-question")),
                             )
                             .child(
                                 div()
@@ -421,7 +403,7 @@ pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
                                 // Its words line up with the text above.
                                 .ml(px(-8.))
                                 .icon(IconName::ExternalLink)
-                                .label("Privacy: every event and what it carries")
+                                .label(t!("privacy-details"))
                                 .on_click(|_, _, cx| cx.open_url(DETAILS)),
                         ),
                     )
@@ -437,13 +419,13 @@ pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
                         div()
                             .text_size(px(text::BODY))
                             .line_height(relative(1.5))
-                            .child(ONE_ANSWER),
+                            .child(t!("privacy-one-answer")),
                     )
                     .child(
                         h_flex()
                             .gap(px(8.))
-                            .child(choice("consent-no", "No", false))
-                            .child(choice("consent-yes", "Yes", true)),
+                            .child(choice("consent-no", t!("server-no"), false))
+                            .child(choice("consent-yes", t!("server-yes"), true)),
                     ),
             )
     });
@@ -610,11 +592,12 @@ pub fn count_tool(tool: crate::workspace::PanelTool) {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's `test` attribute would come with it.
-    use super::{NEVER, SHARED};
+    use trek_i18n::t;
     use trek_telemetry::Consent;
 
     #[test]
     fn the_card_names_what_never_leaves() {
+        let (totals_said, added_said) = (t!("privacy-totals"), t!("privacy-added"));
         for never in [
             "Prompts",
             "code",
@@ -624,25 +607,26 @@ mod tests {
             "keys",
             "account emails",
         ] {
-            assert!(NEVER.contains(never), "{never}");
+            assert!(t!("privacy-never").contains(never), "{never}");
         }
         for totals in ["token counts", "cost at API prices", "features"] {
-            assert!(super::TOTALS.contains(totals), "{totals}");
+            assert!(totals_said.contains(totals), "{totals}");
         }
-        for said in [super::QUESTION, super::ONE_ANSWER] {
+        for said in [t!("privacy-question"), t!("privacy-one-answer")] {
             assert!(said.contains("usage data and crash reports"), "{said}");
         }
         // The card names what this list added on a line of its own.
         for added in ["etting up an agent got", "why a turn failed"] {
-            assert!(super::ADDED.contains(added) && super::TOTALS.contains(added));
-            assert!(!super::TOTALS_BEFORE.contains(added), "{added}");
+            assert!(added_said.contains(added) && totals_said.contains(added));
+            assert!(!t!("privacy-totals-before").contains(added), "{added}");
         }
         // First for whoever answered before, so they see why they're asked again without
         // scrolling; someone new has it among the totals.
-        let labels =
-            |earlier| -> Vec<&str> { super::parts(earlier).into_iter().map(|(l, _)| l).collect() };
+        let labels = |earlier| -> Vec<String> {
+            super::parts(earlier).into_iter().map(|(l, _)| l).collect()
+        };
         for earlier in [Consent::Yes, Consent::No] {
-            assert_eq!(super::parts(earlier)[0].1, super::ADDED);
+            assert_eq!(super::parts(earlier)[0].1, added_said);
             assert_eq!(
                 labels(earlier),
                 [
@@ -665,7 +649,7 @@ mod tests {
             "OS",
             "architecture",
         ] {
-            assert!(SHARED.contains(shared), "{shared}");
+            assert!(t!("privacy-shared").contains(shared), "{shared}");
         }
     }
 

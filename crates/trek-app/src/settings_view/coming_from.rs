@@ -8,6 +8,7 @@ use crate::worktree_apps_ui;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::*;
+use trek_i18n::t;
 
 impl SettingsView {
     pub(super) fn coming_from_section(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -17,8 +18,8 @@ impl SettingsView {
         }
         let busy = self.workspace.read(cx).worktree_apps.adopting;
         let heading = match offers.as_slice() {
-            [(app, ..)] => format!("Coming from {}", app.name()),
-            _ => "Coming from another app".to_string(),
+            [(app, ..)] => t!("settings-coming-from", app = app.name()),
+            _ => t!("settings-coming-from-any"),
         };
         let rows = offers
             .into_iter()
@@ -31,12 +32,16 @@ impl SettingsView {
                             .font_medium()
                             .child(app.name()),
                     ),
-                    format!("{counts} in {folder}"),
+                    t!(
+                        "settings-coming-from-found",
+                        counts = counts,
+                        folder = folder
+                    ),
                     Button::new(SharedString::from(format!("worktree-app-{}", app.key())))
                         .small()
                         .outline()
                         .loading(busy == Some(app))
-                        .label("Review…")
+                        .label(t!("settings-review-ask"))
                         .on_click(move |_, window, cx| {
                             worktree_apps_ui::review(ws.clone(), app, window, cx)
                         }),
@@ -46,10 +51,7 @@ impl SettingsView {
             .collect();
         vec![
             Self::heading(&heading, cx),
-            Self::note(
-                "Bring its worktrees in as projects and threads, with the agent sessions they ran. Nothing moves, and that app goes on working.",
-                cx,
-            ),
+            Self::note(&t!("settings-coming-from-note"), cx),
             ui::group(rows, cx),
         ]
     }

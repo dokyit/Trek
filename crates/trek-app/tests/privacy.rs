@@ -333,7 +333,7 @@ fn what_was_sent_shows_the_project_key_cut_to_its_ends() {
         trek_app::settings_view::privacy::shown_body(&keyless),
         keyless
     );
-    assert!(trek_app::settings_view::privacy::KEY_NOTE.contains("can only add events"));
+    assert!(trek_i18n::t!("settings-privacy-key-note").contains("can only add events"));
 }
 
 /// A run that ended in an internal error is told at the next launch with a way to report it:

@@ -34,6 +34,7 @@ use trek_agents::opencode_free::FreeModel;
 use trek_core::AgentId;
 use trek_core::catalog::DIRECT_PROVIDERS;
 use trek_core::detect::{Availability, DetectedAgent};
+use trek_i18n::t;
 
 /// A feature that needs macOS permissions, asked for when it's first used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,7 +239,7 @@ pub enum Stage {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub step: Step,
-    pub title: &'static str,
+    pub title: String,
     pub detail: String,
     pub done: bool,
 }
@@ -302,51 +303,49 @@ pub fn checklist(f: &Facts, mac: bool) -> Vec<Item> {
     let mut items = vec![
         Item {
             step: Step::Agents,
-            title: "Your agents",
+            title: t!("onboarding-point-agents"),
             detail: match &f.ready_agent {
-                Some(name) => format!("{name} is ready. Add others and their logins."),
-                None => {
-                    "Install an agent CLI and sign in, or use an API key or a local model.".into()
-                }
+                Some(name) => t!("setup-agents-ready", name = name),
+                None => t!("setup-agents-none"),
             },
             done: f.ready_agent.is_some(),
         },
         Item {
             step: Step::Appearance,
-            title: "Appearance",
-            detail: "Theme, glass, motion and text size.".into(),
+            title: t!("settings-page-appearance"),
+            detail: t!("setup-appearance"),
             done: seen(Step::Appearance),
         },
         Item {
             step: Step::Approvals,
-            title: "Approvals",
-            detail: "How much an agent may do before it asks you.".into(),
+            title: t!("onboarding-step-approvals"),
+            detail: t!("setup-approvals"),
             done: seen(Step::Approvals),
         },
         Item {
             step: Step::Providers,
-            title: "API keys",
-            detail: "Models by the token, from OpenRouter, Anthropic, OpenAI and more.".into(),
+            title: t!("settings-keys"),
+            detail: t!("setup-api-keys"),
             done: f.keys || seen(Step::Providers),
         },
         Item {
             step: Step::LocalModels,
-            title: "Local models",
-            detail: "Ollama, LM Studio, llama.cpp or MLX on this computer.".into(),
+            title: t!("onboarding-step-local-models"),
+            detail: t!("setup-local-models"),
             done: f.local_models || seen(Step::LocalModels),
         },
         Item {
             step: Step::Phone,
-            title: "Phone & machines",
-            detail: "Follow and steer threads from your phone or another computer.".into(),
+            title: t!("onboarding-step-phone"),
+            detail: t!("setup-phone"),
             done: f.phone || seen(Step::Phone),
         },
     ];
     if mac {
         items.push(Item {
             step: Step::Permissions,
-            title: "Mac permissions",
-            detail: "Optional: each is asked for when a feature first needs it.".into(),
+            title: t!("setup-mac-permissions"),
+            detail: t!("setup-mac-permissions-note"),
             done: f.permissions || seen(Step::Permissions),
         });
     }
@@ -469,10 +468,10 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
 }
 
 /// What a button calls a permission.
-fn short_name(p: Permission) -> &'static str {
+fn short_name(p: Permission) -> String {
     match p {
-        Permission::ScreenRecording => "Screen Recording",
-        Permission::FullDiskAccess => "Full Disk Access",
+        Permission::ScreenRecording => "Screen Recording".into(),
+        Permission::FullDiskAccess => "Full Disk Access".into(),
         other => other.title(),
     }
 }
@@ -1428,8 +1427,8 @@ pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
     let next = items
         .iter()
         .find(|i| !i.done)
-        .map(|i| i.title)
-        .unwrap_or("");
+        .map(|i| i.title.as_str())
+        .unwrap_or_default();
     let (open, dismiss) = (ws.clone(), ws.clone());
     Some(
         // The composer card's own surface: background art can be behind it, in any colour.
@@ -1454,16 +1453,18 @@ pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                     .truncate()
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
-                    .child(format!(
-                        "Set up the rest when you like · {done} of {} done · next: {next}",
-                        items.len()
+                    .child(t!(
+                        "setup-card",
+                        done = done,
+                        total = items.len(),
+                        next = next
                     )),
             )
             .child(
                 Button::new("setup-card-open")
                     .ghost()
                     .xsmall()
-                    .label("Get set up")
+                    .label(t!("setup-card-open"))
                     .on_click(move |_, _, cx| {
                         open.update(cx, |ws, cx| {
                             ws.navigate(Route::Settings(SettingsPage::GetSetUp), cx)
@@ -1471,9 +1472,13 @@ pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                     }),
             )
             .child(
-                crate::ui::icon_button("setup-card-dismiss", IconName::Close, "Finish setup")
-                    .xsmall()
-                    .on_click(move |_, _, cx| dismiss.update(cx, |ws, cx| ws.hide_setup(cx))),
+                crate::ui::icon_button(
+                    "setup-card-dismiss",
+                    IconName::Close,
+                    t!("settings-setup-finish"),
+                )
+                .xsmall()
+                .on_click(move |_, _, cx| dismiss.update(cx, |ws, cx| ws.hide_setup(cx))),
             )
             .into_any_element(),
     )
