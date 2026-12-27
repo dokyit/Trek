@@ -3,7 +3,8 @@
 <p>Leave your first account as it is. On macOS and Linux, add a second command to <code>~/.zshrc</code> or <code>~/.bashrc</code>.</p>
 <pre><code>alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'</code></pre>
 <p>Open a new terminal, run <code>claude-work</code> and sign in with the work account. From then on <code>claude</code> is your own account and <code>claude-work</code> is the other, and you can run both at the same time.</p>
-<p>In PowerShell on Windows, add this to the file that <code>$PROFILE</code> names.</p>
+<p>One exception, from Claude Code’s docs: two Claude Console sign-ins made without an API key share one place outside these folders, so this doesn’t keep them apart.</p>
+<p>In PowerShell on Windows, add this to the file that <code>$PROFILE</code> names. Make the file if it isn’t there.</p>
 <pre><code>function claude-work {
   $env:CLAUDE_CONFIG_DIR = "$HOME/.claude-work"
   try { claude @args } finally { Remove-Item Env:CLAUDE_CONFIG_DIR }
@@ -24,14 +25,14 @@ codex-work login status</code></pre>
 <p>We ran these on 26 December 2026 with a new second folder. The new one said it wasn’t signed in, and the first account stayed signed in before and after.</p>
 
 <h2 id="what-is-separate">What the second account doesn’t have</h2>
-<p>The new folder starts empty. Your settings, skills, history and personal <code>CLAUDE.md</code> stay with the first account. To use the same instructions and settings in both, link them.</p>
+<p>The new folder starts empty. Your settings, skills, history and personal <code>CLAUDE.md</code> stay with the first account. Run <code>claude-work</code> once so its folder exists. Then, on macOS and Linux, you can link the instructions and settings to use them in both. If the new folder already has the file, <code>ln</code> stops and leaves it alone.</p>
 <pre><code>ln -s ~/.claude/CLAUDE.md ~/.claude-work/CLAUDE.md
 ln -s ~/.claude/settings.json ~/.claude-work/settings.json</code></pre>
+<p>Don’t link <code>settings.json</code> if it holds an API key or an <code>apiKeyHelper</code>. Claude Code uses those before your sign-in, so both commands would use the same account. A key set in your shell, such as <code>ANTHROPIC_API_KEY</code>, does the same.</p>
 <p>Conversations don’t move between accounts, because each folder keeps its own. Don’t copy login files from one folder to the other. Sign in to each account instead.</p>
 <p>If one account belongs to your employer, use it only for the work it is meant for. The code and prompts you send go to the account you started, so check it before you open a client’s project.</p>
 
 <h2 id="with-trek">Pick the account in Trek</h2>
 <p>Trek ADE is a desktop app that runs both agents. Open <strong>Settings › Agents &amp; Subscriptions</strong> and choose <strong>+</strong> on the row of Claude Code or Codex. Name the account and sign in through the agent’s own login.</p>
-<!--later:accounts|A second Claude Code and Codex account in Trek’s settings.-->
 <p>The account is then in the model list below the message box, so two threads can use two accounts side by side. Trek links your settings, skills and instructions into the new account for you. Its login and conversations stay separate.</p>
-<p>If you move a thread to another account, a new session starts there with a recap of the conversation, not the full history. Removing an account signs it out and deletes only its own folder.</p>
+<p>If you move a thread to another account, a new session starts there with a recap of the conversation, not the full history. Removing an account signs it out and deletes its folder, with the agent’s own history of the sessions in it.</p>

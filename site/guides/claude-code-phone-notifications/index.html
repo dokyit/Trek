@@ -21,7 +21,7 @@
 <meta property="og:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
 <meta property="article:published_time" content="2026-11-28">
 <meta property="article:modified_time" content="2026-12-26">
-<script src="/assets/ask/docs-search.js?v=43345db6" defer></script>
+<script src="/assets/ask/docs-search.js?v=7cf3be74" defer></script>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Get a notification when Claude Code finishes or needs you">
 <meta name="twitter:description" content="One hook makes your computer tell you when Claude Code is done or waiting. The commands for Mac, Windows and Linux, a sound, Codex, and your phone.">
@@ -257,7 +257,7 @@
       <p>For a signal the moment Claude finishes, use the <code>Stop</code> event in place of <code>Notification</code>, without a matcher. It runs after every answer, short ones included.</p>
 
       <h2 id="without-a-hook">Without a hook</h2>
-      <p>Ghostty, Kitty and iTerm2 can show Claude Code’s alerts as banners by themselves. In iTerm2, first turn on Notification Center Alerts in its settings. In other terminals, ask for the terminal bell.</p>
+      <p>Ghostty, Kitty and iTerm2 can show Claude Code’s alerts as banners by themselves. In iTerm2, first open Settings › Profiles › Terminal, turn on Notification Center Alerts, then choose Filter Alerts and turn on “Send escape sequence-generated alerts”. In other terminals, ask for the terminal bell.</p>
 <pre><code>{ "preferredNotifChannel": "terminal_bell" }</code></pre>
       <p>Apple’s Terminal plays it only if Audible bell is on for your profile.</p>
 
@@ -316,6 +316,7 @@ notification_condition = "always"</code></pre>
 <a href="/docs/#install-an-agent"><span>Your first thread</span>Connect an agent</a>
 <a href="/docs/#first-thread"><span>Your first thread</span>Ask about a project</a>
 <a href="/docs/#needs-you"><span>Your first thread</span>Answer an inbox request</a>
+<a href="/docs/#next"><span>Your first thread</span>Where to go next</a>
 <a href="/docs/#if-it-doesnt-work"><span>Your first thread</span>If the agent stays quiet</a>
 <a href="/docs/agents/#accounts"><span>Agents and accounts</span>Check your sign-in</a>
 <a href="/docs/agents/#claude-code"><span>Agents and accounts</span>Claude Code</a>

@@ -1,5 +1,5 @@
 // What search engines and AI assistants read of each page in the sitemap: one H1, the words its
-// source gives it, markup whose names are on the page, and a link to it from another page's text.
+// source gives it at the top, markup whose words are on the page, and a link to it from another page.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,36 +27,40 @@ test('every page has one H1, its own title and a description that fits a result'
   assert.equal(titles.size, pages.size, 'two pages share a title');
 });
 
-test('a page shows the heading and first lines its source gives', () => {
+test('a page opens with the heading and first lines its source gives', () => {
   for (const kind of ['features', 'guides', 'pages', 'docs']) {
     for (const file of readdirSync(`${root}script/site/ask/content/${kind}`)) {
       const m = JSON.parse(read(`script/site/ask/content/${kind}/${file}`).split('\n', 1)[0]);
       const path = kind === 'pages' ? `/${m.slug}/` : m.slug === 'start' ? '/docs/' : `/${kind}/${m.slug}/`;
-      const words = plain(main(pages.get(path)));
-      assert.ok(words.includes(plain(m.h1)), `${path}: "${m.h1}"`);
-      assert.ok(words.includes(plain(m.lede ?? m.description)), `${path}: its first lines`);
+      const html = main(pages.get(path));
+      const top = plain(html.slice(html.indexOf('<h1')));
+      assert.ok(top.startsWith(plain(m.h1)), `${path}: "${m.h1}"`);
+      const lede = plain(m.lede ?? m.description);
+      const at = top.indexOf(lede);
+      assert.ok(at >= 0 && at <= plain(m.h1).length + 60, `${path}: its first lines, at ${at}`);
     }
   }
 });
 
-test('the names and questions in the markup are on the page', () => {
+test('the names, questions and answers in the markup are on the page', () => {
   for (const [path, html] of pages) {
     const words = plain(main(html));
     for (const [, json] of html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)) {
       for (const it of [JSON.parse(json)].flat()) {
         const type = it['@type'];
         const named = /^(WebPage|CollectionPage|HowTo)$/.test(type) ? [it.name] : /Article$/.test(type) ? [it.headline] : [];
-        if (type === 'FAQPage') named.push(...it.mainEntity.map((q) => q.name));
+        if (type === 'FAQPage') named.push(...it.mainEntity.flatMap((q) => [q.name, q.acceptedAnswer.text]));
         for (const name of named) assert.ok(words.includes(plain(name)), `${path}: ${type} "${name}"`);
       }
     }
   }
 });
 
-test('another page links to every page from its text', () => {
+test('another page links to every page, outside its menus', () => {
   for (const path of paths) {
     if (['/', '/privacy/', '/terms/'].includes(path)) continue; // in every masthead or footer
-    const from = [...pages].filter(([other, html]) => other !== path && main(html).includes(`href="${path}`));
+    const from = [...pages].filter(([other, html]) => other !== path && 
+      new RegExp(`href="${path}(#[^"]*)?"`).test(main(html).replace(/<nav[\s>].*?<\/nav>/gs, '')));
     assert.ok(from.length, `nothing links to ${path}`);
   }
 });

@@ -21,7 +21,7 @@
 <meta property="og:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
 <meta property="article:published_time" content="2026-12-26">
 <meta property="article:modified_time" content="2026-12-26">
-<script src="/assets/ask/docs-search.js?v=43345db6" defer></script>
+<script src="/assets/ask/docs-search.js?v=7cf3be74" defer></script>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="How to run multiple Claude Code sessions at once">
 <meta name="twitter:description" content="Open each Claude Code session in its own git worktree, or in the background with claude --bg. What happens when two sessions edit one file, tested.">
@@ -225,10 +225,11 @@
 <p>In your project folder, open one terminal for each task and name the worktree after the task.</p>
 <pre><code>claude --worktree login-fix
 claude --worktree search-tests</code></pre>
-<p>Each command makes a folder under <code>.claude/worktrees/</code> and a branch, such as <code>worktree-login-fix</code>, and starts Claude Code there. If you’ve never used Claude Code in this project, run <code>claude</code> once first and accept the trust prompt.</p>
+<p>Each command makes a folder under <code>.claude/worktrees/</code> and a branch, such as <code>worktree-login-fix</code>, and starts Claude Code there. The branch starts from your project’s default branch on the remote, usually <code>main</code>, so commits you haven’t pushed aren’t in it. If you’ve never used Claude Code in this project, run <code>claude</code> once first and accept the trust prompt.</p>
 <ul>
 <li>Add <code>.claude/worktrees/</code> to <code>.gitignore</code>, so the folders don’t show up as new files.</li>
 <li>Ignored files such as <code>.env</code> don’t come along. List them in a <code>.worktreeinclude</code> file at the root of the project and Claude Code copies them.</li>
+<li>To start from your own latest commit instead, put <code>"worktree": {"baseRef": "head"}</code> in Claude Code’s settings. Changes you haven’t committed don’t come along either way.</li>
 <li>Two dev servers can’t share a port. Tell each session which one to use.</li>
 </ul>
 <p>When a session is done, review its branch and merge it like any other. <a href="/guides/parallel-coding-agents-git-worktrees/">The git worktree guide</a> has the commands for plain Git and for other agents.</p>
@@ -252,7 +253,7 @@ claude --worktree search-tests</code></pre>
 <pre><code>claude --bg "find out why the login test is flaky"
 claude agents</code></pre>
 <p>The list is called agent view, and sessions that need an answer come first. Inside a session, <code>/bg</code> moves it to the background. In a Git project, a background session moves to its own worktree before it edits files.</p>
-<p>Two limits to know. Agent view is a research preview, so its keys may change. And deleting a session there also deletes the worktree Claude made for it, so commit the work first.</p>
+<p>Two limits to know. Agent view is a research preview, so its keys may change. And deleting a session there also deletes the worktree Claude made for it, with any uncommitted changes. Commit and push, or merge, first.</p>
 
 <h2 id="which-needs-you">Notice which session needs you</h2>
 <p>With several sessions, the lost time is usually an approval nobody saw. <a href="/guides/claude-code-phone-notifications/">Set up a notification for when Claude Code finishes or needs you</a>, or <a href="/guides/coding-agent-waiting-for-approval/">compare the apps that show waiting sessions in one list</a>.</p>
@@ -280,6 +281,7 @@ claude agents</code></pre>
 <a href="/docs/#install-an-agent"><span>Your first thread</span>Connect an agent</a>
 <a href="/docs/#first-thread"><span>Your first thread</span>Ask about a project</a>
 <a href="/docs/#needs-you"><span>Your first thread</span>Answer an inbox request</a>
+<a href="/docs/#next"><span>Your first thread</span>Where to go next</a>
 <a href="/docs/#if-it-doesnt-work"><span>Your first thread</span>If the agent stays quiet</a>
 <a href="/docs/agents/#accounts"><span>Agents and accounts</span>Check your sign-in</a>
 <a href="/docs/agents/#claude-code"><span>Agents and accounts</span>Claude Code</a>

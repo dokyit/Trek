@@ -298,7 +298,7 @@ Updated: 2026-12-26
 
 # Run Claude Code, Codex and more in parallel git worktrees
 
-Trek ADE is a desktop app that runs Claude Code, Codex and other agents side by side, each thread in its own git worktree, with your .env and .env.local copied in. The steps are below, then how Conductor, Pane, the Codex app and Claude Code handle setup, ignored files and ports.
+Trek ADE is a desktop app that runs Claude Code, Codex and other agents side by side, each thread in its own git worktree when you choose, with your .env and .env.local copied in. The steps are below, then how Conductor, Pane, the Codex app and Claude Code handle setup, ignored files and ports.
 
 Updated 26 December 2026
 
@@ -641,6 +641,18 @@ Follow up in the same thread to keep the context. For a separate task, start a n
 
 When an agent needs a decision, its thread rises to the Inbox. Open the thread and read the question or command. Allow a command once if you understand its effect, or deny it and explain what to try instead.
 
+## Where to go next
+
+- [Choose what an agent may do without asking](https://trekdesktop.com/docs/settings/).
+
+- [Give a thread its own worktree and look over its changes](https://trekdesktop.com/docs/worktrees/).
+
+- [Pair a phone](https://trekdesktop.com/docs/phone/) to answer when you’re away from the computer.
+
+- [Use Trek on another computer](https://trekdesktop.com/docs/machines/) from this one.
+
+- [Give an agent a recurring job with a bot](https://trekdesktop.com/docs/bots/).
+
 ## If the agent stays quiet
 
 Check the Inbox for a pending request. If the agent asks you to sign in, finish signing in and send the question again. See [troubleshooting](https://trekdesktop.com/docs/troubleshooting/) for missing agents and connection problems.
@@ -898,11 +910,13 @@ claude --worktree login-fix
 claude --worktree search-tests
 ```
 
-Each command makes a folder under `.claude/worktrees/` and a branch, such as `worktree-login-fix`, and starts Claude Code there. If you’ve never used Claude Code in this project, run `claude` once first and accept the trust prompt.
+Each command makes a folder under `.claude/worktrees/` and a branch, such as `worktree-login-fix`, and starts Claude Code there. The branch starts from your project’s default branch on the remote, usually `main`, so commits you haven’t pushed aren’t in it. If you’ve never used Claude Code in this project, run `claude` once first and accept the trust prompt.
 
 - Add `.claude/worktrees/` to `.gitignore`, so the folders don’t show up as new files.
 
 - Ignored files such as `.env` don’t come along. List them in a `.worktreeinclude` file at the root of the project and Claude Code copies them.
+
+- To start from your own latest commit instead, put `"worktree": {"baseRef": "head"}` in Claude Code’s settings. Changes you haven’t committed don’t come along either way.
 
 - Two dev servers can’t share a port. Tell each session which one to use.
 
@@ -933,7 +947,7 @@ claude agents
 
 The list is called agent view, and sessions that need an answer come first. Inside a session, `/bg` moves it to the background. In a Git project, a background session moves to its own worktree before it edits files.
 
-Two limits to know. Agent view is a research preview, so its keys may change. And deleting a session there also deletes the worktree Claude made for it, so commit the work first.
+Two limits to know. Agent view is a research preview, so its keys may change. And deleting a session there also deletes the worktree Claude made for it, with any uncommitted changes. Commit and push, or merge, first.
 
 ## Notice which session needs you
 
@@ -1122,7 +1136,7 @@ Updated: 2026-12-26
 
 # Have Codex review Claude Code’s work
 
-Yes, Codex can review what Claude Code wrote. Run `codex review --uncommitted` in the project folder, and Codex reads the changes and lists problems without editing your files. You can also have it check Claude’s plan first, or ask for the review from inside Claude Code.
+Yes, Codex can review what Claude Code wrote. Run `codex review --uncommitted` in the project folder, and Codex reads the changes and lists the problems it finds. You can also have it check Claude’s plan first, or ask for the review from inside Claude Code.
 
 ## Review the changes with one command
 
@@ -1144,6 +1158,7 @@ We planted two bugs in a small Python function that adds up what each customer o
 
 ```
 def total_due(invoices, refunds, seen=[]):
+    """What each customer still owes, in cents. An invoice sent twice counts once."""
     due = {}
     for inv in invoices:
         if inv["id"] in seen:
@@ -1162,17 +1177,17 @@ Codex found both in 46 seconds, ran the function to prove them and changed no fi
 
 - Each refund is taken off once per invoice. “Two 100-cent invoices and a single 30-cent refund produce a balance of 140 cents instead of 170.”
 
-That is one small test with bugs we chose. A review of a large change takes longer and can miss things, so keep running your tests.
+Codex had help. The line under the function’s name says what it should do, and the changes showed the earlier code, which handled refunds correctly. That is one small test with bugs we chose. A review of a large change takes longer and can miss things, so keep running your tests.
 
 ## Review the plan before any code
 
 A wrong plan is cheaper to fix than wrong code. Ask Claude Code to write its plan to a file, then hand the file to Codex.
 
 ```
-cat PLAN.md | codex exec "Review this plan from another agent. List risks and missing steps."
+codex exec "Review PLAN.md, a plan from another agent. List risks and missing steps."
 ```
 
-We gave Codex the three-line plan behind the function above. In 22 seconds it named both bugs and asked for four tests the plan had left out.
+We gave Codex the three-line plan behind the function above. It could read the code too. In 22 seconds it named both bugs and listed four cases to test that the plan had left out.
 
 ## Ask for the review inside Claude Code
 
@@ -1206,7 +1221,7 @@ Codex picked as the adviser for a Claude Code message.
 
 Codex’s advice, back in the Claude Code thread.
 
-Codex sees the brief Claude writes for it, not your whole conversation. The review uses your Codex limits, as it does in a terminal. [How agents ask each other in Trek](https://trekdesktop.com/features/delegation/) has the other modes and their limits.
+Codex sees the brief Claude writes for it, not your whole conversation. The review uses your Codex limits, as it does in a terminal. [How agents ask each other in Trek](https://trekdesktop.com/features/delegation/) has the other modes and their limits. To give both agents the same task and compare, [run Claude Code and Codex side by side](https://trekdesktop.com/guides/claude-code-and-codex-side-by-side/).
 
 ## Questions
 
@@ -1216,7 +1231,7 @@ Not in our test: `codex review` ran in a read-only sandbox. `codex exec` is also
 
 ### Can Claude Code review Codex’s work?
 
-Yes. Pipe the changes to it: `git diff | claude -p "Review this diff from another agent. List bugs and missing tests."` `git diff` leaves out new files until you `git add` them, and then you need `git diff --staged`.
+Yes. Pipe the changes to it: `git diff | claude -p "Review this diff from another agent. List bugs and missing tests."` To include new files, run `git add -A` first and pipe `git diff --staged` instead.
 
 ### Which plan do I need for Codex?
 
@@ -1239,7 +1254,7 @@ Updated: 2026-12-26
 
 # Undo changes made by Claude Code or Codex
 
-In Claude Code, type `/rewind`, pick the message to go back to and choose Restore code. That puts back files Claude changed with its editing tools, but not files changed by a command it ran. Codex has no undo command, so use Git there, and commit before each task.
+In Claude Code, type `/rewind`, pick the message to go back to and choose Restore code. That puts back files Claude changed with its editing tools, but not files that only a command or a subagent changed. Codex has no undo command, so use Git there, and commit before each task.
 
 ## Undo in Claude Code
 
@@ -1261,46 +1276,51 @@ Edited a file with its Edit tool | Restored | Yes, if it was committed
 
 Made a new file with its Write tool | Removed again | Not needed
 
-Changed a file with a `perl` command | Still changed | Yes, if it was committed
+Changed a file only with a `perl` command | Still changed | Yes, if it was committed
 
 Deleted a committed file with `rm` | Still gone | Yes
 
 Deleted a file that was never committed with `rm` | Still gone | No
 
-The last row is the one that hurts. Claude Code’s docs say the same: checkpoints follow its editing tools, not the commands it runs, and they don’t replace Git.
+The last row is the one that hurts. Claude Code’s docs explain the rule. A rewind restores the files Claude edited with its tools in your conversation, and later changes a command made to those same files. A file that only a command changed stays as it is. So do most edits made by a subagent. Use Git for those.
 
 ## Undo in Codex, or anywhere, with Git
 
-Save a point to return to before you send the task.
+Save a point to return to before you send the task, and give it a name.
 
 ```
 git add -A
 git commit -m "Before the agent"
+git tag -f before-agent
 ```
 
-After the task, see what changed. The second command lists new files.
+After the task, compare with that point. The first command also shows what the agent has staged or committed since. The second lists new files.
 
 ```
-git diff
+git diff before-agent
 git status --short
 ```
 
-To put one file back, or to choose change by change, name the file.
+The next commands also throw away edits of your own made since that point. To put one file back, name it. Add `-p` to choose change by change.
 
 ```
-git restore src/login.ts
-git restore -p src/login.ts
+git restore --source=before-agent --staged --worktree src/login.ts
 ```
 
-To put everything back, restore all files, then look at which new files would go before you delete them.
+To put everything back, go to the project’s top folder first, because the dot means the folder you’re in. The second command lists the new files, and deletes nothing.
 
 ```
-git restore --staged --worktree .
+git restore --source=before-agent --staged --worktree .
 git clean -nd
+```
+
+If you want none of the files on that list, delete them. Git can’t bring them back.
+
+```
 git clean -fd
 ```
 
-These commands also throw away edits of your own that you haven’t committed. Files Git ignores, such as `.env`, are neither saved nor restored.
+If the agent made commits, they stay in the history, and your files are as they were before them. Commit once more to record that. Files Git ignores, such as `.env`, are neither saved nor restored.
 
 ## If the file was never committed
 
@@ -1314,9 +1334,9 @@ Trek ADE is a desktop app that runs Claude Code, Codex and other agents. In a Gi
 
 - Keep Also restore files on, and check the list of files below it.
 
-- Choose Undo turn. The agent forgets the turn too, and your message comes back to edit.
+- Choose Undo turn. That turn and every turn after it leave the conversation, the agent forgets them, and your message comes back to edit.
 
-What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or undo while the agent is working. It keeps the newest 100 snapshots of a thread. If you edited files yourself after the turn, they go back as well, and you can undo the restore.
+What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or undo while the agent is working. It keeps snapshots for about the last 100 turns of a thread. Only files those turns changed go back. If you edited one of them afterwards, that edit goes too, and you can undo the restore.
 
 ## Questions
 
@@ -1365,7 +1385,9 @@ alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'
 
 Open a new terminal, run `claude-work` and sign in with the work account. From then on `claude` is your own account and `claude-work` is the other, and you can run both at the same time.
 
-In PowerShell on Windows, add this to the file that `$PROFILE` names.
+One exception, from Claude Code’s docs: two Claude Console sign-ins made without an API key share one place outside these folders, so this doesn’t keep them apart.
+
+In PowerShell on Windows, add this to the file that `$PROFILE` names. Make the file if it isn’t there.
 
 ```
 function claude-work {
@@ -1399,12 +1421,14 @@ We ran these on 26 December 2026 with a new second folder. The new one said it w
 
 ## What the second account doesn’t have
 
-The new folder starts empty. Your settings, skills, history and personal `CLAUDE.md` stay with the first account. To use the same instructions and settings in both, link them.
+The new folder starts empty. Your settings, skills, history and personal `CLAUDE.md` stay with the first account. Run `claude-work` once so its folder exists. Then, on macOS and Linux, you can link the instructions and settings to use them in both. If the new folder already has the file, `ln` stops and leaves it alone.
 
 ```
 ln -s ~/.claude/CLAUDE.md ~/.claude-work/CLAUDE.md
 ln -s ~/.claude/settings.json ~/.claude-work/settings.json
 ```
+
+Don’t link `settings.json` if it holds an API key or an `apiKeyHelper`. Claude Code uses those before your sign-in, so both commands would use the same account. A key set in your shell, such as `ANTHROPIC_API_KEY`, does the same.
 
 Conversations don’t move between accounts, because each folder keeps its own. Don’t copy login files from one folder to the other. Sign in to each account instead.
 
@@ -1416,7 +1440,7 @@ Trek ADE is a desktop app that runs both agents. Open Settings › Agents & Subs
 
 The account is then in the model list below the message box, so two threads can use two accounts side by side. Trek links your settings, skills and instructions into the new account for you. Its login and conversations stay separate.
 
-If you move a thread to another account, a new session starts there with a recap of the conversation, not the full history. Removing an account signs it out and deletes only its own folder.
+If you move a thread to another account, a new session starts there with a recap of the conversation, not the full history. Removing an account signs it out and deletes its folder, with the agent’s own history of the sessions in it.
 
 ## Questions
 
@@ -1459,7 +1483,7 @@ Give each agent its own git worktree, so its half-done edits can’t reach the o
 
 ## Set up two coding agents in separate git worktrees
 
-From your repository, make one worktree per agent, each on a new branch that starts from `main`.
+From your repository, make one worktree per agent, each on a new branch that starts from `main`. If you only use Claude Code, [it can make a worktree for each session itself](https://trekdesktop.com/guides/run-multiple-claude-code-sessions/).
 
 ```
 git worktree add ../myapp-login -b fix-login main
@@ -1798,7 +1822,7 @@ Trek runs `git worktree add` on a new `trek/` branch named from the first words 
 
 - Worktrees that Conductor, T3 Code or Orca left on disk can come across under Settings › Import Threads. Trek leaves them where they are.
 
-It works the same on macOS, Windows and Linux, where Trek is a preview. [Worktrees in Trek](https://trekdesktop.com/features/worktrees/) covers each step and button.
+It works the same on macOS, Windows and Linux, where Trek is a preview. [Worktrees in Trek](https://trekdesktop.com/features/worktrees/) covers each step and button, and [parallel worktrees in Trek, Conductor, Pane and Claude Code](https://trekdesktop.com/worktrees/) compares the setup.
 
 ## Questions
 
@@ -2627,7 +2651,7 @@ For a signal the moment Claude finishes, use the `Stop` event in place of `Notif
 
 ## Without a hook
 
-Ghostty, Kitty and iTerm2 can show Claude Code’s alerts as banners by themselves. In iTerm2, first turn on Notification Center Alerts in its settings. In other terminals, ask for the terminal bell.
+Ghostty, Kitty and iTerm2 can show Claude Code’s alerts as banners by themselves. In iTerm2, first open Settings › Profiles › Terminal, turn on Notification Center Alerts, then choose Filter Alerts and turn on “Send escape sequence-generated alerts”. In other terminals, ask for the terminal bell.
 
 ```
 { "preferredNotifChannel": "terminal_bell" }
@@ -3943,7 +3967,7 @@ A fresh checkout has no ignored files, so Trek copies `.env` and `.env.local` in
 
 Change the list in Project Settings, under New threads, Copy into new worktrees. Separate entries with commas. A folder name works and is copied whole. Globs don’t.
 
-That is all Trek does when it makes a worktree. It doesn’t install dependencies and doesn’t assign ports. Orca, Emdash Classic and Conductor run a setup script for each new worktree, as [the ranking](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) shows. In Trek, a project’s Actions, in the title bar’s Run menu, run in the worktree of the thread you’re in, so an install step or a dev server on another port can be an Action. [The worktree guide](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/) covers ports and the other things that break.
+That is all Trek does when it makes a worktree. It doesn’t install dependencies and doesn’t assign ports. [How to run a setup script in each worktree](https://trekdesktop.com/worktrees/#env-and-setup) has the steps. Orca, Emdash Classic and Conductor run a setup script for each new worktree, as [the ranking](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) shows. In Trek, a project’s Actions, in the title bar’s Run menu, run in the worktree of the thread you’re in, so an install step or a dev server on another port can be an Action. [The worktree guide](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/) covers ports and the other things that break.
 
 ## Review, commit and merge
 
