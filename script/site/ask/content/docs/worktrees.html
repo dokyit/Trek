@@ -1,4 +1,4 @@
-{"slug":"worktrees","order":3,"group":"Working in Trek","date":"2026-12-26","h1":"Worktrees and changes","title":"Give each thread a worktree and review its changes · Trek Docs","description":"When two agents change the same project, start each in a new worktree so it has its own folder and branch. You review the changes in the thread that made them."}
+{"slug": "worktrees", "order": 3, "group": "Working in Trek", "date": "2026-12-26", "h1": "Worktrees and changes", "title": "Give each thread a worktree and review its changes · Trek Docs", "description": "When two agents change the same project, start each in a new worktree so it has its own folder and branch. You review the changes in the thread that made them.", "modified": "2026-12-27"}
 <h2 id="choose">Choose where edits go</h2>
 <p>With <strong>Local</strong>, the agent edits your open folder. Two local threads can change the same files. A Git worktree gives a thread its own folder and branch, so you can run a second approach without overwriting the first.</p>
 <ol>
@@ -8,8 +8,11 @@
 </ol>
 
 <h2 id="defaults">Set project defaults</h2>
-<p>Open the project’s settings. Under <strong>Runs in</strong>, choose the project folder or a new worktree for future threads. You can change that choice for an individual thread.</p>
+<p>Right-click the project in the sidebar and choose <strong>Project settings</strong>. Under <strong>Runs in</strong>, choose the project folder or a new worktree for future threads. You can change that choice for an individual thread.</p>
 <p>A fresh checkout may lack local configuration. In <strong>Copy into new worktrees</strong>, list the ignored files you want, separated by commas. Trek skips files Git doesn’t ignore. Check the list for credentials before sharing a configuration with another thread.</p>
+
+<h2 id="bring-back">Bring the work back</h2>
+<p>Open the tools panel at the top right and choose <strong>Git</strong>. It shows the thread’s branch against its base. Write a message and click <strong>Commit all</strong> to save what isn’t committed yet. Then choose <strong>Create pull request</strong>, or <strong>Merge into main</strong>, which carries the name of your base branch. <strong>Remove worktree…</strong> says what would be lost before it removes anything.</p>
 
 <h2 id="review">Review a turn</h2>
 <p>When a turn changes files, look below the answer for its changes card. Open a file to see the lines that changed. Check that the edit belongs to this task and that the test covers the behavior you asked for.</p>

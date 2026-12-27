@@ -41,10 +41,27 @@ PICS = {
     "w-a-split": (1360, 850, "crop-win", b.ALT["split"]),
     "detail-consult": (428, 194, "crop-detail", "Trek's message box in a Claude Code thread. It says Ask Codex to check the invoice query before editing, with Codex chosen as the model to consult."),
     "detail-advice": (359, 310, "crop-detail", "A Claude Code thread in Trek with Codex's advice in it: sum refunds by invoice before the join, otherwise two refunds can count the same invoice twice."),
-    "undo-turn": (330, 130, "crop-undo", "The lower half of Trek's Undo this turn card. Also restore files is on, over three files: src/legacy-login.ts, bring back; src/login.test.ts, delete; src/login.ts, revert. Below are Cancel and Undo turn."),
-    "accounts": (640, 276, "crop-accounts", "Agents & Subscriptions in Trek's settings. Claude Code has its default login and a second account called Work. Codex has its default login and an account called Personal that isn't signed in yet, with a Sign in button."),
     "terminal": (611, 240, "crop-term", "The terminal under a Trek thread after cargo test: 14 passed, 0 failed."),
+    # The In Trek steps of the guides, taken from the app on its calmer look.
+    "g-place": (640, 236, "crop-ui", "Trek's message box for a new thread in billing-api. Below it, Local is open: New thread runs in Local, the project folder, or New worktree, a branch of its own."),
+    "g-split": (1360, 850, "crop-win", "A Trek window with two threads side by side. On the left Claude Code adds a CSV export, on the right Codex fixes a sign-up form, each in its own worktree. In the sidebar's Inbox a third thread waits for an answer."),
+    "g-git": (1360, 850, "crop-win", "Trek's Git tool beside a thread. It draws the thread's branch against main and lists three changed files, one with its diff open. Below are a commit message, Commit all, Create pull request, Merge into main and Remove worktree."),
+    "g-browser": (1360, 850, "crop-win", "A Claude Code thread in Trek with the Browser beside it, open on a sign-in page at localhost. The thread says the passkey button was under the fold, that it moved it, and that it checked the page again."),
+    "g-inbox": (1000, 560, "crop-win", "Trek's Inbox with two threads that wait. The open one shows Claude Code's approval card for cargo run --bin migrate, with Deny, Allow for session, Always allow and Allow."),
+    "g-account-add": (600, 216, "crop-ui", "Claude Code in Trek's settings with its default login, an account called Work, and a new row with the name Client in its field, not signed in yet, with a Sign in button."),
+    "g-account-pick": (640, 206, "crop-ui", "The model menu in Trek's message box, open at Account. The choices are Default, Work and Client, which isn't signed in."),
+    "g-conn": (600, 212, "crop-ui", "Connections in Trek's settings. The box to add one holds npx @playwright/mcp@latest, with the name playwright below it and an Add button."),
+    "g-notify": (600, 274, "crop-ui", "Notifications in Trek's settings. Alerts is set to Banner and sound; the other choices are Banner, Sound and Off. Only when Trek is in the background is on."),
+    "g-project": (600, 232, "crop-ui", "A project's settings in Trek. Runs in is set to New worktree, and Copy into new worktrees holds .env and .env.local."),
+    "g-consult": (640, 392, "crop-ui", "Trek's Consult menu in a Claude Code thread. A Codex model is chosen, with Advise and Just report selected."),
+    "g-advice": (640, 396, "crop-ui", "A Claude Code thread in Trek after a review. Codex read the changes and reports one bug and one missing test. Nothing was changed."),
+    "g-undo-button": (640, 232, "crop-ui", "The end of an agent's turn in Trek, with three edited files. The pointer is on the arrow below them, Undo this turn."),
+    "g-undo": (640, 292, "crop-ui", "Trek's question, Undo this turn? Also restore files is on, over three files: legacy-login.ts, bring back; login.test.ts, delete; login.ts, revert. Below are Cancel and Undo turn."),
+    "g-discard": (820, 296, "crop-mid", "Source Control in Trek's Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list."),
 }
+
+# Whole windows too small to read on a phone: there, a close crop of the part the step is about (NAME-narrow).
+NARROW = {"g-git": (440, 816), "g-browser": (440, 590)}
 
 # The iPhone captures (docs/assets/screenshots/iphone, copied by build.py), which the home page shows too.
 PHONES = {
@@ -60,7 +77,14 @@ def figure(name, caption=""):
         return (f'<figure class="crop fig crop-phone"><picture><source media="(prefers-color-scheme: dark)" srcset="{src}-dark.png" width="576" height="1210">'
                 f'<img src="{src}-light.png" width="576" height="1210" alt="{html.escape(PHONES[name])}" loading="lazy" decoding="async"></picture>{cap}</figure>')
     w, h, cls, alt = PICS[name]
-    return f'<figure class="crop fig {cls}">{b.pic(name, w, h, alt)}{cap}</figure>'
+    pic = b.pic(name, w, h, alt)
+    if name in NARROW:
+        nw, nh = NARROW[name]
+        src = f"/assets/img/ask/{name}-narrow"
+        near = "".join(f'<source media="(max-width: 720px){dark}" srcset="{src}-{theme}@1x.webp 1x, {src}-{theme}.webp 2x" width="{nw}" height="{nh}">'
+                       for dark, theme in ((" and (prefers-color-scheme: dark)", "night"), ("", "paper")))
+        pic = pic.replace("<picture>", f"<picture>{near}", 1)
+    return f'<figure class="crop fig {cls}">{pic}{cap}</figure>'
 
 
 def label_cells(body):
