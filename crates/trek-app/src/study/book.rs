@@ -505,6 +505,13 @@ pub fn expand_flip_cards(text: &str) -> String {
     out
 }
 
+/// `s` as a string of a page's script: quoted, and with no `<` that could end the script.
+fn js_string(s: &str) -> String {
+    serde_json::Value::from(s)
+        .to_string()
+        .replace('<', "\\u003c")
+}
+
 /// A page of recall cards: each shows its question and turns over to its answer when clicked
 /// (or with Space / Enter). Plain and quiet: the ink and paper of the page it sits in.
 pub fn flip_cards_html(cards: &[(String, String)]) -> String {
@@ -542,14 +549,16 @@ border:1px solid var(--line);border-radius:10px;cursor:pointer;text-align:left}}
 </style><div class=\"g\">{items}</div><div class=\"n\">{note}</div>\
 <script>document.querySelectorAll('.c').forEach(function(b){{b.addEventListener('click',function(){{\
 var on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);\
-b.querySelector('.k').textContent=on?'{back}':'{front}';}});}});</script>",
+b.querySelector('.k').textContent=on?{js_back}:{js_front};}});}});</script>",
+        js_back = js_string(&back),
+        js_front = js_string(&front),
         note = t!("study-book-cards-note", count = cards.len())
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_flip_cards, flip_cards_html};
+    use super::{expand_flip_cards, flip_cards_html, js_string};
 
     #[test]
     fn cards_blocks_become_pages_and_the_rest_stays() {
@@ -567,5 +576,15 @@ mod tests {
     fn card_text_is_escaped() {
         let html = flip_cards_html(&[("<b>x</b>".into(), "a & b".into())]);
         assert!(html.contains("&lt;b&gt;x&lt;/b&gt;") && html.contains("a &amp; b"));
+    }
+
+    #[test]
+    fn a_cards_words_are_strings_of_its_script() {
+        let html = flip_cards_html(&[("q".into(), "a".into())]);
+        assert!(html.contains(r#"textContent=on?"A":"Q";"#), "{html}");
+        let words = "l'altra \"faccia\" \\ </script>\n";
+        let js = js_string(words);
+        assert_eq!(js, r#""l'altra \"faccia\" \\ \u003c/script>\n""#);
+        assert_eq!(serde_json::from_str::<String>(&js).unwrap(), words);
     }
 }
