@@ -804,7 +804,20 @@ fn a_key_s_field_keeps_it_to_itself() {
         let field = {
             let tree = tree(&trek, cx);
             let field = find(&tree, |n| n.role() == Role::PasswordInput).expect("a key's field");
-            assert!(name(&field).is_some(), "it has a name");
+            let rows = ["Anthropic", "OpenAI"].map(|provider| {
+                find(&tree, |n| {
+                    n.role() == Role::Group && n.label().as_deref() == Some(provider)
+                })
+                .unwrap_or_else(|| panic!("{provider}'s row is named for it"))
+            });
+            assert!(
+                rows.iter().all(|row| {
+                    let mut inside = vec![];
+                    shown(*row, &mut inside);
+                    inside.iter().any(|n| n.role() == Role::PasswordInput)
+                }),
+                "whose key a field takes is heard with it"
+            );
             node_id(&field)
         };
         a11y_action(&trek, cx, field, Action::Focus);
