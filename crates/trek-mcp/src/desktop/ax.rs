@@ -227,7 +227,7 @@ const WAKING: Duration = Duration::from_millis(2500);
 const WAKING_POLL: Duration = Duration::from_millis(250);
 
 /// What one round trip reads of an element, in this order.
-const ATTRIBUTES: [&str; 15] = [
+const ATTRIBUTES: [&str; 16] = [
     "AXRole",
     "AXSubrole",
     "AXTitle",
@@ -243,6 +243,7 @@ const ATTRIBUTES: [&str; 15] = [
     "AXRoleDescription",
     "AXMenuItemMarkChar",
     "AXTitleUIElement",
+    "AXIndex",
 ];
 
 /// An element as one round trip read it.
@@ -255,6 +256,8 @@ struct Raw {
     mark: String,
     /// The element that labels it (a field's "Save As:" beside it), when it has no title itself.
     label: Option<CFType>,
+    /// A row's number among all its list's.
+    index: Option<usize>,
     value: Option<CFType>,
     enabled: Option<bool>,
     focused: Option<bool>,
@@ -454,6 +457,7 @@ fn read(el: &CFType) -> Result<Raw, i32> {
         role_description: text(12),
         mark: text(13),
         label: get(14),
+        index: get(15).and_then(|v| number(&v)).map(|n| n as usize),
     })
 }
 
@@ -765,9 +769,11 @@ impl Ax {
             frame,
             acts,
             actions,
-            identity: acts.then(|| self.identity(el)),
+            // One asked about by its place is told from another there, whatever it can do.
+            identity: (acts || exact).then(|| self.identity(el)),
             place: place.to_vec(),
             hint: None,
+            nth: raw.index,
             children: vec![],
         }
     }
@@ -852,7 +858,11 @@ impl Ax {
             wid.is_some() && super::spaces::ax_window_number(el.as_CFTypeRef()) == wid
         };
         let by_frame = || {
-            windows.iter().find(|el| {
+            // Not one whose number says it's another.
+            let others = |el: &CFType| {
+                wid.is_some() && super::spaces::ax_window_number(el.as_CFTypeRef()).is_some()
+            };
+            windows.iter().filter(|el| !others(el)).find(|el| {
                 let at = attribute(el, "AXPosition").ok().and_then(|v| point(&v));
                 let is = attribute(el, "AXSize").ok().and_then(|v| size(&v));
                 matches!((at, is), (Some((x, y)), Some((ww, wh)))
@@ -902,7 +912,11 @@ impl Ax {
             roots.extend(scan.walk(&window, &mut vec![0]));
             // A page Chromium hasn't built yet is a web area with nothing in it.
             if waking && started.elapsed() < WAKING && !has_page(&roots) {
-                std::thread::sleep(WAKING_POLL);
+                let until = Instant::now() + WAKING_POLL;
+                while Instant::now() < until {
+                    between();
+                    std::thread::sleep(BETWEEN);
+                }
                 continue;
             }
             if roots.is_empty() {
@@ -944,10 +958,14 @@ impl Ax {
         Ok(found.map(|(el, raw, origin)| self.node(&el, &raw, origin, place, true)))
     }
 
-    /// The element at `place` with what's in it; of anything but a list's row, without the rows of
-    /// lists in it.
-    pub fn whole_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
-        let Some((el, raw, origin)) = self.at(w, place)? else {
+    /// The element at `place` with what's in it: the rows of lists in it only where `lists`.
+    pub fn whole_at(
+        &self,
+        w: &WindowInfo,
+        place: &[usize],
+        lists: bool,
+    ) -> Result<Option<Node>, String> {
+        let Some((el, _, origin)) = self.at(w, place)? else {
             return Ok(None);
         };
         let reading = Reading::default();
@@ -962,7 +980,7 @@ impl Ax {
             find: None,
             between: &mut || {},
             called: Instant::now(),
-            rows: raw.role == "AXRow",
+            rows: lists,
         };
         let whole = scan.walk(&el, &mut place.to_vec());
         if scan.stopped {
@@ -991,7 +1009,14 @@ impl Ax {
             },
             _ => return Ok(None),
         };
+        // An app that takes its time over each of them hasn't answered in a moment either.
+        let hurried = self.state.borrow().hurried;
+        let began = Instant::now();
         for i in rest {
+            if hurried && began.elapsed().as_secs_f32() > 2.0 * HURRIED {
+                unanswered(CANNOT_COMPLETE);
+                return Err(slow(w));
+            }
             let raw = match read(&el) {
                 Ok(raw) => raw,
                 Err(CANNOT_COMPLETE) => return Err(slow(w)),
@@ -1058,8 +1083,12 @@ impl Ax {
         let el = self.kept(identity)?;
         let ask = CFString::from_static_string("AXScrollToVisible");
         // SAFETY: a live element and an action's name.
-        if unsafe { AXUIElementPerformAction(el.as_CFTypeRef(), ask.as_concrete_TypeRef()) } == 0 {
-            return Ok(true);
+        let asked =
+            unsafe { AXUIElementPerformAction(el.as_CFTypeRef(), ask.as_concrete_TypeRef()) };
+        match asked {
+            0 => return Ok(true),
+            CANNOT_COMPLETE => return Err(MAY_HAVE_SCROLLED.into()),
+            _ => {}
         }
         let place = |el: &CFType| {
             let (x, y) = attribute(el, "AXPosition").ok().and_then(|v| point(&v))?;
@@ -1117,13 +1146,17 @@ impl Ax {
             let to = ((at - start - short / 2.0) / (long - short)).clamp(0.0, 1.0);
             let (name, to) = (CFString::from_static_string("AXValue"), CFNumber::from(to));
             // SAFETY: a live element, an attribute's name and a number.
-            scrolled |= unsafe {
+            let set = unsafe {
                 AXUIElementSetAttributeValue(
                     bar.as_CFTypeRef(),
                     name.as_concrete_TypeRef(),
                     to.as_CFTypeRef(),
                 )
-            } == 0;
+            };
+            if set == CANNOT_COMPLETE {
+                return Err(MAY_HAVE_SCROLLED.into());
+            }
+            scrolled |= set == 0;
         }
         Ok(scrolled)
     }
@@ -1325,6 +1358,10 @@ fn performed(action: Action, err: i32, selected: Option<i32>) -> Result<Performe
         other => Err(format!("Accessibility refused it (error {other}).")),
     }
 }
+
+/// Why `reveal` doesn't know what came of it.
+const MAY_HAVE_SCROLLED: &str =
+    "its app didn't answer in time, so it may have scrolled or may yet.";
 
 /// How often a reading calls `Scan::between`.
 const BETWEEN: Duration = Duration::from_millis(6);

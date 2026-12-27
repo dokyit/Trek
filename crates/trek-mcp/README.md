@@ -41,7 +41,9 @@ or read differently (`+`) and those that went (`-`), the whole outline when that
 that nothing changed. On the Mac the app is listened to (`AXObserver`), so that reply is written once
 the app has said something changed and then been quiet for 40 ms, not after a set time; an app that
 says nothing gets 0.9 s, and the reply then says to take the step neither as done nor as failed.
-`wait` listens the same way. `drag` and `scroll` answer with what changed too. `press` takes a menu bar item by its path
+`wait` listens the same way, and nothing is listened to between calls. The app acted in is looked at
+every 6 ms for 250 ms after each input, in case it comes in front of the user's window: while the
+reply is written, and before the next step sent with it acts, or takes a picture. `drag` and `scroll` answer with what changed too. `press` takes a menu bar item by its path
 (`menu: "View > Enter Full Screen"`), found and pressed in one call with no menu opened; a part that
 isn't there is answered with what is. `open_app` answers once the app's window has been up and behind
 the user's for 250 ms; the rest of the watch that puts an app back when it takes the front (3 s for
@@ -60,11 +62,20 @@ agent never has to think about Retina or downscaling. An element's frame is in t
 
 Elements follow the Browser tools' `browser_snapshot`: an element keeps its ref while it stays, and a
 ref is acted on only after the element is found again and proven the same (the same object, role and
-name, at its place in the tree, about where it was). In a window, one that has moved is followed
-where there's no doubt which it is (`Refs::follow`: the same object, still the only one of its role
-and name, or in a row that says what it said), and otherwise refused, saying why. A ref in a list's
-row is also refused once that row says something else (`Refs::prove_row`): lists use one row's
-objects again for another. The Mac reads a long list as the rows that show; `elements` with a
+name, at its place in the tree, about where it was). A Mac app shows other things in the objects it
+has (a list's next rows, another question's buttons), so there a ref also stands for what the
+element was in when it was read (`outline::Held`): its row (and that row's number, in a list with
+rows that don't show), the sheet or dialog it answers, its card of several, or for one of several
+alike the part of the window that's its own or what's beside it. That has to say exactly what it
+said, numbers and all: when the element is found, and again right before it's acted on, once the app
+is listened to and looked out for (`Computer::watched`). When a reading finds an object standing for
+something else, it gets a new ref and the old one is refused from then on (`Refs::give`,
+`Refs::good`). An element that has moved is followed only where there's no doubt which it is
+(`Refs::follow`: the same object, in what says the same, or the only one of its role and name with
+the same said around it). One that reads just as another does is looked for in the whole window each
+time, and is good only while nothing in it has moved or changed; a scroll ends it. Every refusal says
+why and that nothing was done, and the steps sent in the same message after a step that failed aren't
+done either. None of this applies where nothing is worked in behind (Windows, Linux). The Mac reads a long list as the rows that show; `elements` with a
 `filter` also searches the ones that don't, and pressing a row
 selects it. The outline and its refs are `src/outline.rs`,
 shared with the Simulator and the iPhone (`sim_elements`, `phone_elements`: one format, one set of

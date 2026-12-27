@@ -730,8 +730,13 @@ impl Desktop for Mac {
         self.ax.elements(w, reading, between)
     }
 
-    fn whole_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
-        self.ax.whole_at(w, place)
+    fn whole_at(
+        &self,
+        w: &WindowInfo,
+        place: &[usize],
+        lists: bool,
+    ) -> Result<Option<Node>, String> {
+        self.ax.whole_at(w, place, lists)
     }
 
     fn element_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {

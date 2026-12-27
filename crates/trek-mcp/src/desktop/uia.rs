@@ -459,6 +459,7 @@ pub fn node(
         identity,
         place: place.to_vec(),
         hint: None,
+        nth: None,
         children: vec![],
     }
 }

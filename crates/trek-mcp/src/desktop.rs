@@ -386,9 +386,14 @@ pub trait Desktop {
         self.elements(w, reading)
     }
     /// The element at `place` with what's in it, as it is now, to see that it still says the same:
-    /// a list's row, or a question or a part of the window, without the rows of lists in it
-    /// (`outline::Held`). Only where apps are worked in behind (`works_behind`).
-    fn whole_at(&self, _w: &WindowInfo, _place: &[usize]) -> Result<Option<Node>, String> {
+    /// a list's row, or a question or a part of the window, with the rows of lists in it only where
+    /// `lists` (`outline::Held`). Only where apps are worked in behind (`works_behind`).
+    fn whole_at(
+        &self,
+        _w: &WindowInfo,
+        _place: &[usize],
+        _lists: bool,
+    ) -> Result<Option<Node>, String> {
         Err(NO_ELEMENTS.into())
     }
     /// The element at `place` in `w`'s tree as it is now, without its children; `None` when
@@ -615,6 +620,17 @@ pub mod fake {
         pub reveals: Option<Frame>,
         /// …and this happens to what the windows read as.
         pub when_revealed: Option<fn(&mut Vec<Node>)>,
+        /// This happens to what the windows read as once, just before something is next done:
+        /// when what it's done to had been looked at already.
+        #[allow(clippy::type_complexity)]
+        pub meanwhile: Rc<RefCell<Option<fn(&mut Vec<Node>)>>>,
+        /// …and this window has the keys from then on.
+        pub comes_meanwhile: Rc<RefCell<Option<WindowInfo>>>,
+        pub came_meanwhile: Rc<RefCell<Option<WindowInfo>>>,
+        /// This happens to what the windows read as when something is typed.
+        pub when_typed: Option<fn(&mut Vec<Node>)>,
+        /// An element asked to scroll into view doesn't answer.
+        pub reveal_hangs: bool,
         /// Its apps say when something in them changes (macOS): always just now, here.
         pub listens: bool,
         pub listening: Rc<RefCell<bool>>,
@@ -686,6 +702,11 @@ pub mod fake {
                 adds_text: false,
                 reveals: None,
                 when_revealed: None,
+                meanwhile: Rc::default(),
+                comes_meanwhile: Rc::default(),
+                came_meanwhile: Rc::default(),
+                when_typed: None,
+                reveal_hangs: false,
                 listens: false,
                 listening: Rc::default(),
                 closes_menu: false,
@@ -723,6 +744,16 @@ pub mod fake {
             let roots = tree.get_or_insert_with(Vec::new);
             change(roots);
             crate::outline::number(roots);
+        }
+
+        fn happens_meanwhile(&self) {
+            let happens = self.meanwhile.borrow_mut().take();
+            if let Some(happens) = happens {
+                self.redraw(happens);
+            }
+            if let Some(w) = self.comes_meanwhile.borrow_mut().take() {
+                *self.came_meanwhile.borrow_mut() = Some(w);
+            }
         }
 
         pub fn events(&self) -> Vec<Event> {
@@ -807,12 +838,16 @@ pub mod fake {
             self.display
         }
         fn key_window(&self) -> Result<Option<WindowInfo>, String> {
+            if let Some(w) = self.came_meanwhile.borrow().clone() {
+                return Ok(Some(w));
+            }
             match &self.key_window {
                 Some(front) => front.clone(),
                 None => Ok(self.windows()?.into_iter().next()),
             }
         }
         fn owner_at(&self, _x: f64, _y: f64) -> Option<String> {
+            self.happens_meanwhile();
             self.owner_at.clone()
         }
         /// A capture the display's size fitted to `max_side` (or the region's), with no pixels.
@@ -929,6 +964,9 @@ pub mod fake {
                 }),
                 _ => {}
             }
+            if let (Input::Type(_), Some(happens)) = (input, self.when_typed) {
+                self.redraw(happens);
+            }
             *self.last_post.borrow_mut() = Some(std::time::Instant::now());
             self.record(Event::Behind {
                 window: w.id,
@@ -1036,6 +1074,7 @@ pub mod fake {
             ran_out
         }
         fn listen(&self, _w: &WindowInfo) -> bool {
+            self.happens_meanwhile();
             *self.listening.borrow_mut() = self.listens;
             self.listens
         }
@@ -1080,7 +1119,12 @@ pub mod fake {
             }
             self.elements(w, reading)
         }
-        fn whole_at(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+        fn whole_at(
+            &self,
+            _w: &WindowInfo,
+            place: &[usize],
+            _lists: bool,
+        ) -> Result<Option<Node>, String> {
             let tree = self.tree.borrow();
             let roots = tree.as_ref().ok_or(NO_ELEMENTS)?;
             Ok(crate::outline::at(roots, place).cloned())
@@ -1140,6 +1184,7 @@ pub mod fake {
                 window: w.id,
                 identity,
             })?;
+            *self.opened.borrow_mut() |= self.raises;
             if self.focuses {
                 self.each_node(|n| n.focused = n.identity == Some(identity));
             }
@@ -1164,6 +1209,9 @@ pub mod fake {
         }
         /// The element moves to `reveals`, when there's one.
         fn reveal(&self, w: &WindowInfo, identity: u64) -> Result<bool, String> {
+            if self.reveal_hangs {
+                return Err("it didn't answer in time, so it may have scrolled or may yet.".into());
+            }
             let Some(frame) = self.reveals else {
                 return Ok(false);
             };
