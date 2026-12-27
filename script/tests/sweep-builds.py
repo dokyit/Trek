@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the build output's disk budget (script/sweep-builds.sh, script/lib/sweep-builds.py), on
 made-up target folders: python3 script/tests/sweep-builds.py"""
+import importlib.util
 import json
 import os
 import plistlib
@@ -226,6 +227,31 @@ class Sweep(unittest.TestCase):
         made = self.program(self.shared, "trek-one", 1, 9, test=True)
         os.utime(made[1], (time.time(), made[1].stat().st_mtime))
         self.sweep("--apply", cap=0.1)
+        self.kept(made)
+
+    def test_a_file_gone_since_the_folder_was_listed_is_passed_over(self):
+        """The hourly look takes no lock: a build beside it removes its passing files as it reads."""
+        spec = importlib.util.spec_from_file_location("sweep_builds", SWEEP)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        made = self.unit(self.shared, "trek-one", 1, 1)
+        base = self.shared / "debug"
+        passing = [base / "deps" / f"trek_one-{1:016x}.trek_one.1d09-cgu.0.rcgu.o", base / "trek-one.tmp"]
+        for path in passing:
+            path.write_bytes(b"x")
+        listed = module.entries
+
+        def then_gone(folder):
+            found = listed(folder)
+            for path in passing:
+                if path.parent == Path(folder):
+                    path.unlink(missing_ok=True)
+            return found
+
+        module.entries = then_gone
+        units = module.units(base)
+        self.gone(passing)
+        self.assertEqual([unit["name"] for unit in units], ["trek-one"])
         self.kept(made)
 
     def test_a_folder_cargo_builds_in_is_left_alone(self):

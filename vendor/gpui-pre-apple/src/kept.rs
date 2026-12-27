@@ -3,8 +3,18 @@
 //! A picture of our own, as Metal doesn't say what a layer's drawable holds when it comes round
 //! again. Kept out of metal_renderer.rs, whose items cbindgen reads into the shaders' header.
 
+use block2::RcBlock;
+use foreign_types::ForeignTypeRef;
 use gpui::{DevicePixels, Size, size};
-use metal::{MTLPixelFormat, MTLStorageMode, MTLTextureUsage};
+use metal::{MTLCommandBufferStatus, MTLPixelFormat, MTLStorageMode, MTLTextureUsage};
+use objc2::runtime::AnyObject;
+use std::{
+    ptr::NonNull,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 /// How long a window's picture is kept with no frame drawn from it.
 pub(crate) const UNUSED: std::time::Duration = std::time::Duration::from_secs(1);
@@ -21,12 +31,47 @@ pub(crate) struct Kept {
     /// The window's picture, and which one it is (`PlatformWindow::draw_patched`'s `id`).
     pub(crate) picture: metal::Texture,
     pub(crate) id: Option<u64>,
+    /// Whether the GPU gave up drawing it.
+    pub(crate) failed: Failed,
     /// It was drawn for an opaque window.
     pub(crate) opaque: bool,
     /// What moved is drawn here, then copied over the picture's copy.
     pub(crate) pieces: Option<Pieces>,
     /// When a frame was last drawn from it.
     pub(crate) used: std::time::Instant,
+}
+
+/// Set, on a thread of Metal's, when what a command buffer was to draw didn't get drawn.
+#[derive(Clone, Default)]
+pub(crate) struct Failed(Arc<AtomicBool>);
+
+impl Failed {
+    /// Of `buffer`, which isn't committed yet.
+    pub(crate) fn of(buffer: &metal::CommandBufferRef) -> Self {
+        let failed = Self::default();
+        let flag = failed.clone();
+        let block = RcBlock::new(move |buffer: NonNull<AnyObject>| {
+            // SAFETY: a completed handler is given its command buffer.
+            let buffer = unsafe { metal::CommandBufferRef::from_ptr(buffer.as_ptr().cast()) };
+            if buffer.status() == MTLCommandBufferStatus::Error {
+                log::error!("the GPU didn't draw the window's kept picture");
+                flag.set();
+            }
+        });
+        // SAFETY: Both pointee types are opaque views of the same Objective-C block pointer ABI.
+        unsafe {
+            buffer.add_completed_handler(&*RcBlock::as_ptr(&block).cast());
+        }
+        failed
+    }
+
+    pub(crate) fn set(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn is_set(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
 }
 
 /// The texture the pieces are drawn in, with what paths among them are drawn through.

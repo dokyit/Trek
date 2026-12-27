@@ -6,10 +6,11 @@
 mod common;
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, BoxShadow, Context, HeadlessAppContext, Hsla,
-    IntoElement, ParentElement as _, PathBuilder, Pixels, Render, Styled as _, Transformation,
-    Window, canvas, div, fill, linear_color_stop, linear_gradient, point, px, radians, rgb, rgba,
-    size, svg,
+    AnyWindowHandle, AppContext as _, Bounds, BoxShadow, ContentMask, Context, DevicePixels,
+    HeadlessAppContext, Hsla, IntoElement, ParentElement as _, PathBuilder, Pixels,
+    PlatformHeadlessRenderer as _, Quad, Render, ScaledPixels, Scene, ScenePatches, Styled as _,
+    Transformation, Window, canvas, div, fill, linear_color_stop, linear_gradient, point, px,
+    radians, rgb, rgba, size, svg,
 };
 use image::RgbaImage;
 use std::cell::Cell;
@@ -481,4 +482,40 @@ fn pieces_longer_than_a_texture_have_the_window_drawn_whole() {
         assert!(live_frame(&mut cx, window));
         assert!(!same(&mut cx, window, "bands"), "drawn from pieces");
     }
+}
+
+/// The picture kept is drawn once, and the GPU can give up on it after that frame has gone out.
+#[test]
+fn a_picture_the_gpu_gave_up_on_is_drawn_again() {
+    let filled = |color: u32| {
+        let whole = Bounds::new(
+            point(ScaledPixels::from(0.), ScaledPixels::from(0.)),
+            size(ScaledPixels::from(64.), ScaledPixels::from(64.)),
+        );
+        let mut scene = Scene::default();
+        scene.insert_primitive(Quad {
+            bounds: whole,
+            content_mask: ContentMask { bounds: whole },
+            background: rgb(color).into(),
+            ..Default::default()
+        });
+        scene.finish();
+        scene
+    };
+    let (red, blue) = (filled(0xff0000), filled(0x0000ff));
+    let mut renderer = gpui_macos::metal_renderer::MetalHeadlessRenderer::new();
+    let mut shown = |still: &Scene, fail: bool| {
+        if fail {
+            renderer.fail_kept_picture();
+        }
+        let size = size(DevicePixels(64), DevicePixels(64));
+        let image = renderer.render_patched_to_image(still, 1, &ScenePatches::default(), size);
+        image.expect("image").get_pixel(32, 32).0
+    };
+    let first = shown(&red, false);
+    // By its number it's the same picture, so what's kept is shown.
+    assert_eq!(shown(&blue, false), first, "drawn again for nothing");
+    let again = shown(&blue, true);
+    assert_ne!(again, first, "the picture that failed is still shown");
+    assert_eq!(shown(&red, false), again, "the new picture isn't kept");
 }
