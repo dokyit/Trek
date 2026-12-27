@@ -18,6 +18,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use trek_i18n::t;
 
 /// Where the files a text names are.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,8 +55,7 @@ impl There {
     pub fn machine(&self, cx: &App) -> String {
         cx.try_global::<crate::workspace::GlobalWorkspace>()
             .and_then(|ws| ws.0.read(cx).machines.name_of(&self.thread))
-            .unwrap_or("the other computer")
-            .to_string()
+            .map_or_else(|| t!("machine-other"), str::to_string)
     }
 }
 
@@ -113,22 +113,33 @@ fn waiting(shown: &Shown, name: &str, machine: &str) -> (crate::assets::Lucide, 
     match shown {
         Shown::Loading { got, total } if *total > 0 => (
             Lucide::Download,
-            format!("{name} · {} of {} from {machine}", size(*got), size(*total)),
+            t!(
+                "machine-file-coming",
+                name = name,
+                got = size(*got),
+                total = size(*total),
+                machine = machine
+            ),
             false,
         ),
         Shown::Loading { .. } | Shown::Ready(_) => (
             Lucide::Download,
-            format!("Getting {name} from {machine}…"),
+            t!("machine-file-getting", name = name, machine = machine),
             false,
         ),
         Shown::Held(bytes) => (
             Lucide::Download,
-            format!("{name} · {} · Get it from {machine}", size(*bytes)),
+            t!(
+                "machine-file-get",
+                name = name,
+                size = size(*bytes),
+                machine = machine
+            ),
             true,
         ),
         Shown::Failed(why) => (
             Lucide::RefreshCw,
-            format!("{name} · {why} · Try again"),
+            format!("{name} · {why} · {}", t!("connections-try-again")),
             true,
         ),
         Shown::Away(why) => (Lucide::ImageOff, format!("{name} · {why}"), false),
@@ -192,7 +203,7 @@ pub(crate) fn answer_picture(
         &key,
         &shown,
         &name,
-        format!("On {machine}: {link}"),
+        t!("answer-on-machine", machine = &machine, path = link),
         size,
         &machine,
         cx,
@@ -229,13 +240,14 @@ fn when_here(
     then: impl FnOnce(PathBuf, &mut Window, &mut App) + 'static,
 ) {
     let name = match &key.what {
-        What::Attached(_) => "the image".to_string(),
+        What::Attached(_) => t!("machine-image"),
         What::Picture(path) | What::File(path) => media::file_name(path),
     };
     let coming = media::fetched(&key, cx);
     if matches!(media::peek(&key, cx), Some(Shown::Loading { .. })) {
         let machine = there.machine(cx);
-        crate::toast::push(window, format!("Getting {name} from {machine}…"), cx);
+        let getting = t!("machine-file-getting", name = &name, machine = machine);
+        crate::toast::push(window, getting, cx);
     }
     window
         .spawn(cx, async move |cx| {
@@ -285,7 +297,7 @@ pub(crate) fn follow_link(
             }
             _ => {
                 let machine = there.machine(cx);
-                crate::toast::push(window, format!("That link opens in Trek on {machine}"), cx)
+                crate::toast::push(window, t!("machine-link-elsewhere", machine = machine), cx)
             }
         };
     }
@@ -361,9 +373,8 @@ pub(crate) fn for_composer(
     let kept = media::kept(here);
     let missing = match (pictures.len() - come, come - kept.len()) {
         (0, 0) => None,
-        (0, _) => Some("Not every image could be copied here, so attach it again".to_string()),
-        (1, _) => Some("An image hasn't come yet, so it isn't attached".to_string()),
-        _ => Some("Some images haven't come yet, so they aren't attached".to_string()),
+        (0, _) => Some(t!("machine-images-not-kept")),
+        (count, _) => Some(t!("machine-images-not-come", count = count)),
     };
     (kept, missing)
 }
@@ -424,16 +435,27 @@ fn waiting_tile(
     use crate::assets::Lucide;
     let theme = cx.theme();
     let (icon, says, click) = match shown {
-        Shown::Failed(why) => (Lucide::ImageOff, format!("{why}\nTry again"), true),
+        Shown::Failed(why) => {
+            let says = format!("{why}\n{}", t!("connections-try-again"));
+            (Lucide::ImageOff, says, true)
+        }
         Shown::Away(why) => (Lucide::ImageOff, why.clone(), false),
-        _ => (Lucide::Image, format!("From {machine}…"), false),
+        _ => (
+            Lucide::Image,
+            t!("machine-image-from", machine = machine),
+            false,
+        ),
     };
     let hover = theme.foreground.opacity(0.35);
     let key = key.clone();
     v_flex()
         .id(("user-img", id))
         .test_support()
-        .aria_label(format!("Image {}: {}", i + 1, says.replace('\n', ". ")))
+        .aria_label(format!(
+            "{}: {}",
+            t!("hub-source-image", number = i + 1),
+            says.replace('\n', ". ")
+        ))
         .h(px(120.))
         .w(px(160.))
         .p(px(12.))
@@ -488,7 +510,7 @@ pub(crate) fn video(
         &key,
         &shown,
         title,
-        format!("On {machine}: {path}"),
+        t!("answer-on-machine", machine = &machine, path = path),
         px(text::BODY),
         &machine,
         cx,
@@ -536,7 +558,7 @@ impl Missing {
     fn of(key: &Key, shown: &Shown) -> Option<Self> {
         let (why, key) = match shown {
             Shown::Failed(why) => (why.clone(), Some(key.clone())),
-            Shown::Held(_) => ("It's too big to come by itself".into(), Some(key.clone())),
+            Shown::Held(_) => (t!("machine-file-held"), Some(key.clone())),
             Shown::Away(why) => (why.clone(), None),
             Shown::Loading { .. } | Shown::Ready(_) => return None,
         };
@@ -545,7 +567,7 @@ impl Missing {
 
     pub(crate) fn says(&self) -> String {
         match self.key {
-            Some(_) => format!("{} · Try again", self.why),
+            Some(_) => format!("{} · {}", self.why, t!("connections-try-again")),
             None => self.why.clone(),
         }
     }
@@ -607,7 +629,7 @@ pub(crate) fn sent_file(
     let name = crate::attachments::middle_cut(&media::file_name(&shown), 40);
     crate::file_icon::chip(id, &shown, name, px(text::LABEL), cx)
         .test_support()
-        .tip(format!("On {machine}: {shown}"))
+        .tip(t!("answer-on-machine", machine = machine, path = &shown))
         .into_any_element()
 }
 

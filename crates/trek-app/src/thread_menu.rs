@@ -74,7 +74,7 @@ impl Facts {
                 .snoozed_until
                 .is_some_and(|u| u > trek_core::store::now_ms()),
             imported: t.source != trek_core::ThreadSource::Trek,
-            delete_note: ws.leave_note(&t.id, "deleted"),
+            delete_note: (ws.leave_note(&t.id, "deleted")).map(|n| n.shown().into_owned()),
         })
     }
 }
@@ -746,9 +746,8 @@ fn build(
     // Sent there from here: the way back is this thread's own.
     if let Some(home) = here.carry_home_of(&f.id) {
         let ws = ws.clone();
-        let label = format!("Bring back to {}", crate::words::words().this_computer);
         menu = menu.item(
-            entry("thread-bring-back", label, None)
+            entry("thread-bring-back", t!("carry-bring-back-to"), None)
                 .icon(crate::assets::Lucide::ArrowLeftRight)
                 .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.carry_bring_back(&home, cx))),
         );
@@ -772,8 +771,8 @@ fn build(
         let item_id = SharedString::from(format!("thread-to-machine-{host}"));
         let (ws, id) = (ws.clone(), f.id.clone());
         let label = match carries {
-            true => format!("Continue on {name}…"),
-            false => format!("Continue on {name}"),
+            true => t!("carry-menu", machine = &name),
+            false => t!("carry-title", machine = &name),
         };
         menu = menu.item(
             entry(item_id, label, None)

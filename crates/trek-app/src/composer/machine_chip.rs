@@ -13,6 +13,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
+use trek_i18n::t;
 
 /// A reachable machine's dot, or a quiet one.
 pub fn reach_dot(reachable: bool, cx: &App) -> Div {
@@ -43,7 +44,6 @@ impl Composer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ws = self.workspace.read(cx);
-        let this = crate::words::words().this_computer;
         let chosen = ws.draft_machine(project.as_deref());
         let machines: Vec<(String, String, bool)> = ws
             .machines
@@ -55,8 +55,8 @@ impl Composer {
             .as_ref()
             .and_then(|c| machines.iter().find(|(id, ..)| id == c))
         {
-            Some((_, name, reachable)) => (format!("On {name}"), Some(*reachable)),
-            None => (format!("On {this}"), None),
+            Some((_, name, reachable)) => (t!("hub-source-on", machine = name), Some(*reachable)),
+            None => (t!("composer-on-this-computer"), None),
         };
         let theme = cx.theme().clone();
         let ws_entity = self.workspace.clone();
@@ -94,11 +94,11 @@ impl Composer {
                 }
             };
             // Each item's text carries an id of its own, for the verify driver to click.
-            let here = capitalized(this);
+            let here = t!("machine-this-computer");
             let mut menu = menu
                 .min_w(px(240.))
                 .check_side(gpui_kit::component::Side::Right)
-                .label("New thread runs on")
+                .label(t!("composer-machine-title"))
                 .item(
                     PopupMenuItem::element(move |_, _| {
                         div()
@@ -136,7 +136,7 @@ impl Composer {
                     div()
                         .id("machine-add-to")
                         .test_support()
-                        .child("Add to another machine…")
+                        .child(t!("composer-machine-add"))
                 })
                 .icon(IconName::Plus)
                 .on_click(move |_, window, cx| {
@@ -159,13 +159,13 @@ impl Composer {
     }
 
     /// The other machine this thread runs on: its name, whether it answers, and what it does if not.
-    pub(super) fn on_machine(&self, cx: &App) -> Option<(String, bool, Option<&'static str>)> {
+    pub(super) fn on_machine(&self, cx: &App) -> Option<(String, bool, Option<String>)> {
         let ws = self.workspace.read(cx);
         let (host, _) = crate::machines::split_id(ws.thread_id_in(&self.scope)?)?;
         let m = ws.machines.get(host)?;
         let doing = match m.is_asleep() {
-            true => "asleep",
-            false => "reconnecting…",
+            true => t!("composer-machine-asleep"),
+            false => t!("composer-machine-reconnecting"),
         };
         let reachable = m.reachable();
         Some((
@@ -182,6 +182,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (name, reachable, doing) = self.on_machine(cx)?;
+        let on = t!("hub-source-on", machine = name);
         let theme = cx.theme().clone();
         Some(
             h_flex()
@@ -195,8 +196,8 @@ impl Composer {
                 .text_size(to_rems(super::look::LABEL))
                 .text_color(theme.muted_foreground)
                 .child(reach_dot(reachable, cx))
-                .child(fit.name(format!("On {name}")))
-                .when(fit.cuts(), |el| el.tip(format!("On {name}")))
+                .child(fit.name(on.clone()))
+                .when(fit.cuts(), |el| el.tip(on))
                 .when_some(doing, |el, doing| {
                     el.child(
                         div()
@@ -209,13 +210,4 @@ impl Composer {
                 .into_any_element(),
         )
     }
-}
-
-/// "This Mac" for "this Mac".
-fn capitalized(s: &str) -> String {
-    let mut out = s.to_string();
-    if let Some(first) = out.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    out
 }

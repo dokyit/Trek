@@ -92,6 +92,31 @@ composer-use-skill = Use a skill
 composer-source-control = Source control
 
 composer-ask-again = Ask again
+
+## What a message or its box says
+
+composer-message = Message
+composer-images = { $count ->
+    [one] { $count } image
+   *[other] { $count } images
+}
+composer-restore-machine-away = Its machine isn't connected.
+
 ## Which computer a thread is on
 
 composer-on-this-computer = On { -this-computer }
+composer-machine-title = New thread runs on
+composer-machine-add = Add to another machine…
+composer-machine-reconnecting = reconnecting…
+composer-machine-asleep = asleep
+
+## Attachments on their way to another computer
+
+composer-upload-packing = Packing a folder to send to { $machine }…
+composer-upload-sending = Sending { $count ->
+    [one] 1 file
+   *[other] { $count } files
+} to { $machine } · { $sent } of { $total }
+composer-upload-too-big = { $name } is too big to send to { $machine }: files of up to { $limit } can go.
+composer-upload-failed = Couldn't send { $name } to { $machine }: { $why }
+composer-upload-dropped = Couldn't send { $name } to { $machine }: the connection dropped. Send again when it's back.

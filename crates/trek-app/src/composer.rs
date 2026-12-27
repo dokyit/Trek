@@ -34,7 +34,7 @@ use trek_core::orchestrate::{Consult, Consultant, Style};
 use trek_core::settings::FollowUp;
 use trek_core::store::Item;
 use trek_core::{AgentId, Effort, HandHolding, RunState};
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 mod carry_bar;
 mod checks_bar;
@@ -185,7 +185,7 @@ struct Editing {
     /// Put the files back as they were when it was first sent; `None` when there's no checkpoint.
     restore: Option<bool>,
     /// Why the files can't be put back, when they can't.
-    why_not: String,
+    why_not: Said,
     /// What putting the files back would change, once checked.
     files: EditFiles,
     /// What the composer held before (text, images): back on cancel, and once the edit is sent.
@@ -946,7 +946,7 @@ impl Composer {
                 thread: thread.to_string(),
                 item,
                 restore: check.is_some().then_some(true),
-                why_not: "Its machine isn't connected.".into(),
+                why_not: said!("composer-restore-machine-away"),
                 files: EditFiles::Checking,
                 draft,
                 replaced,
@@ -963,7 +963,8 @@ impl Composer {
         let why_not = ws
             .no_checkpoint(thread, &item)
             .unwrap_or(crate::workspace::NoCheckpoint::Missing)
-            .explain();
+            .explain()
+            .into();
         // Which files sending it would put back (those its turns changed), found off the main thread.
         let check = checkpoint.as_ref().map(|_| {
             let files = ws.rewind_files(thread, &item);
@@ -1454,7 +1455,7 @@ impl Composer {
                     }))
             }
             (None, _) => ui::check_row("edit-restore", "Restore files", false, true, cx)
-                .tooltip(tooltip(e.why_not.clone())),
+                .tooltip(tooltip(e.why_not.shown().into_owned())),
         };
         Some(
             h_flex()
@@ -4850,7 +4851,7 @@ impl Composer {
         let project = ws.draft_project_in(&self.scope).filter(|_| main_draft);
         let chosen = (ws.draft_machine(project.as_deref())).filter(|_| main_draft);
         let elsewhere = chosen.is_some();
-        let on = |name: &str| wide(&format!("On {name}"));
+        let on = |name: &str| wide(&t!("hub-source-on", machine = name));
         let mut lead = Lead::default();
         if with_project {
             lead.name(wide(&self.project_label(cx)));
@@ -4858,12 +4859,12 @@ impl Composer {
         if main_draft && (project.is_some() || !ws.machines.list.is_empty()) {
             match chosen.as_deref().and_then(|id| ws.machines.get(id)) {
                 Some(m) => lead.name(on(&m.entry.name)),
-                None => lead.word(on(crate::words::words().this_computer)),
+                None => lead.word(wide(&t!("composer-on-this-computer"))),
             }
         }
         if let Some((name, _, doing)) = self.on_machine(cx) {
             lead.name(on(&name));
-            lead.fixed += doing.map_or(0., |d| space::S + wide(d));
+            lead.fixed += doing.map_or(0., |d| space::S + wide(&d));
         }
         let worktree = (ws.thread_in(&self.scope)).and_then(|t| t.worktree.as_ref());
         let draft_worktree = is_draft && ws.prefs_in(&self.scope).worktree;

@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc, oneshot};
+use trek_i18n::t;
 use trek_remote as tr;
 use trek_remote::client::{Client, ClientError};
 
@@ -167,7 +168,7 @@ pub fn fetched(key: &Key, cx: &mut App) -> oneshot::Receiver<Result<PathBuf, Str
         Some(Shown::Held(_)) | None => {
             let why = match start_from(key, cx) {
                 Err(why) => why,
-                Ok(_) => "It didn't come.".into(),
+                Ok(_) => t!("machine-file-silent"),
             };
             _ = tx.send(Err(why));
         }
@@ -234,7 +235,7 @@ fn clear(folders: Vec<PathBuf>) {
 /// The connection `key` is asked over, the thread's id there and the machine's name; or why it
 /// can't be asked now.
 fn start_from(key: &Key, cx: &App) -> Result<(Arc<Client>, String, String), String> {
-    let gone = || "That computer isn't connected to this one any more.".to_string();
+    let gone = || t!("machine-file-disconnected");
     let ws = cx
         .try_global::<crate::workspace::GlobalWorkspace>()
         .ok_or_else(gone)?
@@ -248,10 +249,10 @@ fn start_from(key: &Key, cx: &App) -> Result<(Arc<Client>, String, String), Stri
         What::Picture(_) | What::File(_) => tr::feature::MEDIA,
     };
     if !m.entry.paired.serves(feature) {
-        return Err(format!("{name} needs a newer Trek to show this here"));
+        return Err(t!("machine-file-needs-newer", name = name));
     }
     let client = m.client.clone().filter(|_| m.reachable());
-    let client = client.ok_or_else(|| format!("{name} is offline"))?;
+    let client = client.ok_or_else(|| t!("machine-file-offline", name = &name))?;
     Ok((client, tid.to_string(), name))
 }
 
@@ -266,7 +267,9 @@ fn start(key: &Key, any_size: bool, cx: &mut App) -> Shown {
         Some(room) => room.clone(),
         None => match make_room() {
             Ok(room) => cache.room.insert(room).clone(),
-            Err(e) => return Shown::Away(format!("There's nowhere to keep it: {e}")),
+            Err(e) => {
+                return Shown::Away(t!("machine-file-no-room", why = e.to_string()));
+            }
         },
     };
     cache.run += 1;
@@ -344,7 +347,7 @@ fn took(key: &Key, run: u64, step: Step, cx: &mut App) {
             let _ = waits.send(match &entry.state {
                 Shown::Ready(path) => Ok(path.clone()),
                 Shown::Failed(why) => Err(why.clone()),
-                _ => Err("It's too big to come by itself.".into()),
+                _ => Err(format!("{}.", t!("machine-file-held"))),
             });
         }
         cache.trim(key);
@@ -506,24 +509,21 @@ impl Ask {
         let name = &self.machine;
         let why = match tokio::time::timeout(WAIT, self.client.request(msg)).await {
             Ok(Ok(said)) => return Ok(said),
-            Err(_) => format!("{name} didn't answer"),
+            Err(_) => t!("machine-file-no-answer", name = name),
             Ok(Err(ClientError::Disconnected | ClientError::Stopped(_))) => {
-                format!("Lost the connection to {name}")
+                t!("machine-file-lost", name = name)
             }
             Ok(Err(ClientError::Server { code, .. })) if code == tr::ErrorCode::NotFound => {
-                format!("Not found on {name}")
+                t!("machine-file-not-found", name = name)
             }
             Ok(Err(ClientError::Server { message, .. })) => message,
-            Ok(Err(e)) => e.to_string(),
+            Ok(Err(e)) => e.said().shown().into_owned(),
         };
         Err(Stop::Why(why))
     }
 
     fn unexpected(&self) -> Stop {
-        Stop::Why(format!(
-            "{} sent something else than what was asked",
-            self.machine
-        ))
+        Stop::Why(t!("machine-file-unexpected", name = &self.machine))
     }
 
     async fn attached(&self, index: u32) -> Result<(PathBuf, u64), Stop> {
@@ -564,7 +564,7 @@ impl Ask {
             return Err(self.unexpected());
         };
         if sent.width.is_none() {
-            return Err(Stop::Why("Can't show this image here".into()));
+            return Err(Stop::Why(t!("answer-image-unreadable")));
         }
         self.keep_picture(&sent.bytes_b64).await
     }
@@ -572,7 +572,7 @@ impl Ask {
     /// Write a picture that came, if it is one Trek can draw.
     async fn keep_picture(&self, base64: &str) -> Result<(PathBuf, u64), Stop> {
         use base64::Engine as _;
-        let unreadable = || Stop::Why("Can't show this image here".into());
+        let unreadable = || Stop::Why(t!("answer-image-unreadable"));
         if base64.len() / 4 * 3 > MAX_PICTURE {
             return Err(unreadable());
         }
@@ -607,11 +607,11 @@ impl Ask {
         use tokio::io::AsyncWriteExt as _;
         let total = self.piece(path, 0, 0).await?.total;
         if total > MAX_FILE {
-            return Err(Stop::Why(format!(
-                "It's {}: files of up to {} open from {}",
-                crate::attachments::size_label(total),
-                crate::attachments::size_label(MAX_FILE),
-                self.machine
+            return Err(Stop::Why(t!(
+                "machine-file-over-limit",
+                size = crate::attachments::size_label(total),
+                limit = crate::attachments::size_label(MAX_FILE),
+                machine = &self.machine
             )));
         }
         if total > BY_ITSELF && !self.any_size {
@@ -631,7 +631,7 @@ impl Ask {
                 || bytes.is_empty()
                 || bytes.len() as u64 > tr::MAX_NOTE_FILE_CHUNK.min(total - got)
             {
-                return Err(Stop::Why("It changed while it was coming".into()));
+                return Err(Stop::Why(t!("machine-file-changed")));
             }
             file.write_all(&bytes)
                 .await
@@ -650,7 +650,7 @@ impl Ask {
     }
 
     fn unwritten(&self, e: std::io::Error) -> Stop {
-        Stop::Why(format!("Couldn't keep it here: {e}"))
+        Stop::Why(t!("machine-file-unwritten", why = e.to_string()))
     }
 }
 

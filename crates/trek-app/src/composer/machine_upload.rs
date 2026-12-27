@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use trek_core::settings::FollowUp;
+use trek_i18n::t;
 use trek_remote as tr;
 use trek_remote::client::ClientError;
 
@@ -77,17 +78,14 @@ impl MachineUpload {
             .sum();
         // Nothing sized yet: a folder is being packed.
         if total == 0 && self.meters.iter().any(|m| m.path.is_dir()) {
-            return format!("Packing a folder to send to {}…", self.machine);
+            return t!("composer-upload-packing", machine = &self.machine);
         }
-        let what = match self.meters.len() {
-            1 => "1 file".to_string(),
-            n => format!("{n} files"),
-        };
-        format!(
-            "Sending {what} to {} · {} of {}",
-            self.machine,
-            crate::attachments::size_label(sent),
-            crate::attachments::size_label(total)
+        t!(
+            "composer-upload-sending",
+            count = self.meters.len(),
+            machine = &self.machine,
+            sent = crate::attachments::size_label(sent),
+            total = crate::attachments::size_label(total)
         )
     }
 }
@@ -95,18 +93,25 @@ impl MachineUpload {
 /// What a toast says when `name` didn't get to `machine`.
 pub fn failed_words(name: &str, machine: &str, e: &ClientError) -> String {
     match e {
-        ClientError::TooLarge(_) => format!(
-            "{name} is too big to send to {machine}: files of up to {} can go.",
-            tr::upload_size_words(tr::MAX_UPLOAD)
+        ClientError::TooLarge(_) => t!(
+            "composer-upload-too-big",
+            name = name,
+            machine = machine,
+            limit = tr::upload_size_words(tr::MAX_UPLOAD)
         ),
-        ClientError::Server { message, .. } => {
-            format!("Couldn't send {name} to {machine}: {message}")
-        }
-        ClientError::Disconnected => format!(
-            "Couldn't send {name} to {machine}: the connection dropped. Send again when it's back."
+        ClientError::Server { message, .. } => t!(
+            "composer-upload-failed",
+            name = name,
+            machine = machine,
+            why = message
         ),
-        ClientError::Invalid(why) => format!("Couldn't send {name} to {machine}: {why}"),
-        other => format!("Couldn't send {name} to {machine}: {other}"),
+        ClientError::Disconnected => t!("composer-upload-dropped", name = name, machine = machine),
+        other => t!(
+            "composer-upload-failed",
+            name = name,
+            machine = machine,
+            why = other.said().shown()
+        ),
     }
 }
 
@@ -331,7 +336,7 @@ impl Composer {
                         .cursor_pointer()
                         .text_color(theme.foreground)
                         .hover(|s| s.underline())
-                        .child("Cancel")
+                        .child(t!("connections-cancel"))
                         .on_click(move |_, _, cx| {
                             let _ = me.update(cx, |this, cx| this.cancel_machine_upload(cx));
                         }),

@@ -1794,11 +1794,12 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
 
     // Tailscale on neither.
     let nowhere = Addresses::default();
+    let this = trek_app::words::words().this_computer;
     assert_eq!(
-        machines::reach_advice("T-Book", &lan, &nowhere, "this Mac").as_deref(),
-        Some(
-            "T-Book is only reachable on its local network. Install Tailscale on it and on this Mac, signed in to the same account, to reach it from anywhere."
-        )
+        machines::reach_advice("T-Book", &lan, &nowhere),
+        Some(format!(
+            "T-Book is only reachable on its local network. Install Tailscale on it and on {this}, signed in to the same account, to reach it from anywhere."
+        ))
     );
     assert!(machines::tailnet_routes("T-Book", &lan, &nowhere).is_empty());
 
@@ -1811,9 +1812,11 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
             ..Default::default()
         }),
     };
-    let advice = machines::reach_advice("T-Book", &lan, &here, "this Mac").unwrap();
+    let advice = machines::reach_advice("T-Book", &lan, &here).unwrap();
     assert!(
-        advice.contains("Install Tailscale on it, signed in as dokyit@ like this Mac"),
+        advice.contains(&format!(
+            "Install Tailscale on it, signed in as dokyit@ like {this}"
+        )),
         "{advice}"
     );
 
@@ -1835,13 +1838,10 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
             "[fd7a:115c:a1e0::4]:7420".to_string()
         ]
     );
-    assert_eq!(
-        machines::reach_advice("T-Book", &lan, &here, "this Mac"),
-        None
-    );
+    assert_eq!(machines::reach_advice("T-Book", &lan, &here), None);
     here.tailnet.as_mut().unwrap().peers[0].online = false;
     assert!(
-        machines::reach_advice("T-Book", &lan, &here, "this Mac")
+        machines::reach_advice("T-Book", &lan, &here)
             .unwrap()
             .contains("offline in your tailnet")
     );
@@ -1851,15 +1851,10 @@ fn a_machine_known_only_on_its_local_network_says_to_put_tailscale_on_both() {
     );
 
     // Its tailnet address known (it said so while it was reachable), Tailscale off here.
-    let advice = machines::reach_advice(
-        "T-Book",
-        &["100.77.1.2:7420".to_string()],
-        &nowhere,
-        "this Mac",
-    )
-    .unwrap();
+    let tailnet = ["100.77.1.2:7420".to_string()];
+    let advice = machines::reach_advice("T-Book", &tailnet, &nowhere).unwrap();
     assert!(
-        advice.contains("Tailscale isn't on on this Mac"),
+        advice.contains(&format!("Tailscale isn't on on {this}")),
         "{advice}"
     );
 }
@@ -1914,16 +1909,16 @@ fn a_machine_that_stops_answering_holds_its_threads_still_and_says_why() {
         assert!(trek.visible(cx, "machine-offline-machine-b"));
         let note = trek
             .read(cx, |ws, _| {
-                machines::offline_note(
-                    ws.machines.get("machine-b").unwrap(),
-                    &ws.machines.here,
-                    "this Mac",
-                )
+                machines::offline_note(ws.machines.get("machine-b").unwrap(), &ws.machines.here)
             })
             .unwrap();
         assert!(note.starts_with("Offline since "), "{note}");
+        let both = format!(
+            "Install Tailscale on it and on {}",
+            trek_app::words::words().this_computer
+        );
         assert!(
-            note.contains("Install Tailscale on it and on this Mac"),
+            note.contains(&both),
             "only a loopback address is known for it: {note}"
         );
         machines_page(&trek, cx);
@@ -1949,7 +1944,7 @@ fn a_machine_that_stops_answering_holds_its_threads_still_and_says_why() {
             (
                 ws.thread(&id).map(|t| t.run_state),
                 ws.live.get(&id).and_then(|l| l.turn_started),
-                machines::offline_note(m, &ws.machines.here, "this Mac"),
+                machines::offline_note(m, &ws.machines.here),
             )
         });
         assert_eq!(state, Some(RunState::Working));
@@ -2078,6 +2073,18 @@ fn nothing_is_asked_of_a_machine_out_of_reach_it_is_refused_and_given_back() {
             matches!(&run.stage, CloneStage::Failed(why) if why.contains("offline")),
             "{run:?}"
         );
+        // Why stays on the sheet, in the language Trek is in by then.
+        if let CloneStage::Failed(why) = &run.stage {
+            trek_i18n::test::preview(true);
+            trek_i18n::apply(Some("it"));
+            let shown = why.shown().into_owned();
+            trek_i18n::set(trek_i18n::english());
+            trek_i18n::test::preview(false);
+            assert!(
+                shown.ends_with("è offline. Riprova quando torna."),
+                "{shown}"
+            );
+        }
     });
 }
 

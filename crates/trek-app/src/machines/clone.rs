@@ -4,6 +4,7 @@
 //! which go by default; and those files read for `put_files`.
 
 use std::path::Path;
+use trek_i18n::said;
 use trek_remote as tr;
 
 /// A file goes by default when it's under this...
@@ -162,7 +163,10 @@ pub fn read_uploads(root: &Path, files: &[String]) -> anyhow::Result<Vec<tr::Fil
         .map(|path| {
             let full = root.join(path);
             let meta = std::fs::symlink_metadata(&full)?;
-            anyhow::ensure!(meta.is_file(), "{path} isn't a file");
+            anyhow::ensure!(
+                meta.is_file(),
+                said!("machine-clone-not-a-file", path = path)
+            );
             let bytes = std::fs::read(&full)?;
             #[cfg(unix)]
             let mode = {

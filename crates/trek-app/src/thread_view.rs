@@ -40,7 +40,7 @@ mod selection;
 use permission_cards::{AlwaysAllow, CardKeys, key_cap};
 pub use permission_cards::{CardKey, CardReach, CardRead, CardShown, KEY_GUARD};
 pub(crate) use said::first_part;
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 /// How long a message a search result led to stays tinted (it holds, then fades).
 const FLASH: std::time::Duration = std::time::Duration::from_millis(2200);
@@ -649,7 +649,7 @@ enum Files {
     Checking,
     Changes(Vec<FileChange>),
     /// There's nothing to restore them from, and why.
-    Unavailable(String),
+    Unavailable(Said),
     Failed(String),
 }
 
@@ -1665,7 +1665,7 @@ impl ThreadView {
                 field.update(cx, |f, cx| f.set_value("", window, cx));
                 self.workspace.update(cx, |_, cx| {
                     cx.emit(WorkspaceEvent::Toast {
-                        message: why,
+                        message: why.shown().into_owned(),
                         undo: None,
                     })
                 });
@@ -2350,6 +2350,7 @@ impl ThreadView {
             {
                 at.workspace
                     .update(cx, |ws, cx| ws.machine_output_note(&at.thread, *ix, cx))
+                    .map(|note| note.shown().into_owned())
             }
             _ => None,
         };
@@ -3783,7 +3784,7 @@ impl ThreadView {
                             ws.update(cx, |ws, cx| {
                                 if let Err(why) = ws.stop_sub_agent(&thread, &row, cx) {
                                     cx.emit(WorkspaceEvent::Toast {
-                                        message: why,
+                                        message: why.shown().into_owned(),
                                         undo: None,
                                     });
                                 }
@@ -4589,7 +4590,7 @@ impl ThreadView {
                 message,
                 files: match &check {
                     Some(_) => Files::Checking,
-                    None => Files::Unavailable("Its machine isn't connected.".into()),
+                    None => Files::Unavailable(said!("composer-restore-machine-away")),
                 },
                 restore: false,
                 recap: Some(false),
@@ -4605,7 +4606,8 @@ impl ThreadView {
             None => Files::Unavailable(
                 ws.no_checkpoint(&thread, &message)
                     .unwrap_or(crate::workspace::NoCheckpoint::Missing)
-                    .explain(),
+                    .explain()
+                    .into(),
             ),
         };
         let restore = checkpoint.is_some();
@@ -4811,7 +4813,7 @@ impl ThreadView {
                     true,
                     cx,
                 ))
-                .child(note(why.to_string()))
+                .child(note(why.shown().into_owned()))
                 .into_any_element(),
             Files::Failed(e) => note(format!("Couldn't check the files: {e}")),
         };

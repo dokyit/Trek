@@ -19,6 +19,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
+use trek_i18n::{Said, t};
 
 const PAD: f32 = crate::scale::space::XL;
 
@@ -79,7 +80,7 @@ pub struct PairSheet {
     code: Entity<InputState>,
     fingerprint: Entity<InputState>,
     /// What's wrong with what was typed (before anything is dialled).
-    error: Option<String>,
+    error: Option<Said>,
     /// Pairing was asked for here: once it's done, the sheet goes.
     asked: bool,
     _subscriptions: Vec<Subscription>,
@@ -89,10 +90,9 @@ impl PairSheet {
     fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let link =
             cx.new(|cx| InputState::new(window, cx).placeholder("trek://pair?host=…&code=…&fp=…"));
-        let host =
-            cx.new(|cx| InputState::new(window, cx).placeholder("192.168.1.20 or studio.local"));
+        let host = cx.new(|cx| InputState::new(window, cx));
         let code = cx.new(|cx| InputState::new(window, cx).placeholder("ABCD-1234"));
-        let fingerprint = cx.new(|cx| InputState::new(window, cx).placeholder("64 hex characters"));
+        let fingerprint = cx.new(|cx| InputState::new(window, cx));
         let subs = vec![
             cx.observe_in(&workspace, window, |this: &mut Self, ws, window, cx| {
                 if this.asked && matches!(ws.read(cx).machines.pairing, Some(Pairing::Done(_))) {
@@ -140,9 +140,15 @@ impl PairSheet {
 }
 
 impl Render for PairSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::keep_placeholder(&self.host, t!("machine-pair-address-hint"), window, cx);
+        ui::keep_placeholder(
+            &self.fingerprint,
+            t!("machine-pair-fingerprint-hint"),
+            window,
+            cx,
+        );
         let theme = cx.theme().clone();
-        let words = crate::words::words();
         let pairing = self.workspace.read(cx).machines.pairing.clone();
         let busy = pairing == Some(Pairing::Busy);
         let failed = match &pairing {
@@ -166,18 +172,31 @@ impl Render for PairSheet {
         let fields = if self.typed {
             v_flex()
                 .gap(px(8.))
-                .child(field("pair-host-input", "Address", &self.host, cx))
-                .child(field("pair-code-input", "Code", &self.code, cx))
+                .child(field(
+                    "pair-host-input",
+                    t!("machine-pair-address"),
+                    &self.host,
+                    cx,
+                ))
+                .child(field(
+                    "pair-code-input",
+                    t!("machine-pair-code"),
+                    &self.code,
+                    cx,
+                ))
                 .child(field(
                     "pair-fp-input",
-                    "Fingerprint (the whole one, as the link carries it)",
+                    t!("machine-pair-fingerprint"),
                     &self.fingerprint,
                     cx,
                 ))
         } else {
-            v_flex()
-                .gap(px(8.))
-                .child(field("pair-link-input", "Pairing link", &self.link, cx))
+            v_flex().gap(px(8.)).child(field(
+                "pair-link-input",
+                t!("machine-pair-link"),
+                &self.link,
+                cx,
+            ))
         };
         v_flex()
             .id("pair-sheet")
@@ -185,18 +204,44 @@ impl Render for PairSheet {
             .w_full()
             .p(px(PAD))
             .gap(px(12.))
-            .child(div().text_size(px(text::HEADING)).font_semibold().child("Add a machine"))
-            .child(note(
-                format!(
-                    "On the other machine, open Settings › Phone & Machines, let phones connect, and choose “Show pairing code”. Copy the link under “Pair another machine” and paste it here. Threads you start there then show here, in the sidebar under its name. Pairing {} with itself works too.",
-                    words.this_computer
-                ),
+            .child(
+                div()
+                    .text_size(px(text::HEADING))
+                    .font_semibold()
+                    .child(t!("machine-pair-title")),
+            )
+            .child(note(t!("machine-pair-how"), cx))
+            .child(h_flex().child(ui::segmented(
+                "pair-mode",
+                vec![
+                    (false, t!("machine-pair-link")),
+                    (true, t!("machine-pair-typed")),
+                ],
+                self.typed,
+                pick,
                 cx,
-            ))
-            .child(h_flex().child(ui::segmented("pair-mode", vec![(false, "Pairing link"), (true, "Address and code")], self.typed, pick, cx)))
+            )))
             .child(fields)
-            .when(busy, |el| el.child(h_flex().id("pair-busy").test_support().gap(px(8.)).child(Spinner::new().xsmall()).child(note("Pairing…", cx))))
-            .when_some(failed, |el, why| el.child(div().id("pair-error").test_support().text_size(px(text::BODY)).text_color(crate::palette::red(cx)).child(why)))
+            .when(busy, |el| {
+                el.child(
+                    h_flex()
+                        .id("pair-busy")
+                        .test_support()
+                        .gap(px(8.))
+                        .child(Spinner::new().xsmall())
+                        .child(note(t!("machine-pairing"), cx)),
+                )
+            })
+            .when_some(failed, |el, why| {
+                el.child(
+                    div()
+                        .id("pair-error")
+                        .test_support()
+                        .text_size(px(text::BODY))
+                        .text_color(crate::palette::red(cx))
+                        .child(why.shown().into_owned()),
+                )
+            })
             .child(
                 h_flex()
                     .pt(px(4.))
@@ -205,8 +250,21 @@ impl Render for PairSheet {
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .pt(px(12.))
-                    .child(Button::new("pair-cancel").small().ghost().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("pair-submit").small().primary().label("Pair").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.pair(cx)))),
+                    .child(
+                        Button::new("pair-cancel")
+                            .small()
+                            .ghost()
+                            .label(t!("connections-cancel"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("pair-submit")
+                            .small()
+                            .primary()
+                            .label(t!("machine-pair-submit"))
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.pair(cx))),
+                    ),
             )
     }
 }
@@ -252,9 +310,9 @@ pub struct CloneSheet {
     folder: Entity<InputState>,
     /// The folder last filled in for the target (replaced when the target changes, unless edited).
     folder_default: String,
-    files: Option<Result<Vec<IgnoredFile>, String>>,
+    files: Option<Result<Vec<IgnoredFile>, Said>>,
     /// What's wrong with what was asked (before anything was sent).
-    error: Option<String>,
+    error: Option<Said>,
     started: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -300,7 +358,7 @@ impl CloneSheet {
                 .spawn(async move {
                     (
                         clone::origin_url(&root),
-                        clone::ignored_files(&root).map_err(|e| e.to_string()),
+                        clone::ignored_files(&root).map_err(|e| Said::from(e.to_string())),
                     )
                 })
                 .await;
@@ -424,15 +482,15 @@ impl CloneSheet {
                 return h_flex()
                     .gap(px(8.))
                     .child(Spinner::new().xsmall())
-                    .child(note("Looking for ignored files…", cx))
+                    .child(note(t!("machine-clone-ignored-looking"), cx))
                     .into_any_element();
             }
             Some(Err(why)) => {
-                return note(format!("Couldn't list the ignored files: {why}"), cx)
+                return note(t!("machine-clone-ignored-failed", why = why.shown()), cx)
                     .into_any_element();
             }
             Some(Ok(files)) if files.is_empty() => {
-                return note("Nothing git ignores needs copying.", cx).into_any_element();
+                return note(t!("machine-clone-ignored-none"), cx).into_any_element();
             }
             Some(Ok(files)) => files,
         };
@@ -440,7 +498,15 @@ impl CloneSheet {
         let total: u64 = ticked.iter().map(|f| f.size).sum();
         v_flex()
             .gap(px(4.))
-            .child(note(format!("{} of {} ticked, {}. Folders ignored whole (node_modules, target) stay behind.", ticked.len(), files.len(), clone::size_label(total)), cx))
+            .child(note(
+                t!(
+                    "machine-clone-ignored-ticked",
+                    ticked = ticked.len(),
+                    count = files.len(),
+                    size = clone::size_label(total)
+                ),
+                cx,
+            ))
             .child(
                 v_flex()
                     .id("clone-files")
@@ -461,11 +527,21 @@ impl CloneSheet {
                             .cursor_pointer()
                             .text_size(px(text::BODY))
                             .hover(|s| s.bg(theme.list_hover))
+                            .child(crate::ui::check_mark(ticked, None, cx))
                             .child(
-                                crate::ui::check_mark(ticked, None, cx),
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(theme.mono_font_family.clone())
+                                    .child(f.path.clone()),
                             )
-                            .child(div().flex_1().min_w_0().truncate().font_family(theme.mono_font_family.clone()).child(f.path.clone()))
-                            .child(div().flex_none().text_color(theme.muted_foreground).child(clone::size_label(f.size)))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(theme.muted_foreground)
+                                    .child(clone::size_label(f.size)),
+                            )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(Ok(files)) = this.files.as_mut()
                                     && let Some(f) = files.get_mut(ix)
@@ -483,7 +559,6 @@ impl CloneSheet {
 impl Render for CloneSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let words = crate::words::words();
         let ws = self.workspace.read(cx);
         let machines: Vec<(String, String, bool)> = ws
             .machines
@@ -506,7 +581,7 @@ impl Render for CloneSheet {
             .map(|(_, n, _)| n.clone());
         let source = format!(
             "{} · {}",
-            capitalized(words.this_computer),
+            t!("machine-this-computer"),
             trek_core::paths::tildify(&self.project)
         );
         let label = |text: &str| {
@@ -526,12 +601,27 @@ impl Render for CloneSheet {
                 .w_full()
                 .p(px(PAD))
                 .gap(px(12.))
-                .child(div().text_size(px(text::HEADING)).font_semibold().child("Add to another machine"))
-                .child(note("No machine is paired with Trek here yet. Pair one in Settings › Phone & Machines, then come back.", cx))
-                .child(h_flex().justify_end().child(Button::new("clone-pair-first").small().primary().label("Open Phone & Machines").on_click(move |_, window, cx| {
-                    window.close_dialog(cx);
-                    ws.update(cx, |ws, cx| ws.navigate(Route::Settings(SettingsPage::Mobile), cx));
-                })))
+                .child(
+                    div()
+                        .text_size(px(text::HEADING))
+                        .font_semibold()
+                        .child(t!("machine-clone-title")),
+                )
+                .child(note(t!("machine-clone-none-paired"), cx))
+                .child(
+                    h_flex().justify_end().child(
+                        Button::new("clone-pair-first")
+                            .small()
+                            .primary()
+                            .label(t!("machine-clone-open-page"))
+                            .on_click(move |_, window, cx| {
+                                window.close_dialog(cx);
+                                ws.update(cx, |ws, cx| {
+                                    ws.navigate(Route::Settings(SettingsPage::Mobile), cx)
+                                });
+                            }),
+                    ),
+                )
                 .into_any_element();
         }
 
@@ -560,8 +650,12 @@ impl Render for CloneSheet {
             })
         };
         let url = match &self.origin {
-            None => note("Reading the origin…", cx).into_any_element(),
-            Some(None) => div().id("clone-no-origin").test_support().child(note("This project has no origin remote to clone from. Push it somewhere the other machine can reach first.", cx)).into_any_element(),
+            None => note(t!("machine-clone-origin-reading"), cx).into_any_element(),
+            Some(None) => div()
+                .id("clone-no-origin")
+                .test_support()
+                .child(note(t!("machine-clone-no-origin"), cx))
+                .into_any_element(),
             Some(Some(_)) => div()
                 .id("clone-url")
                 .test_support()
@@ -582,13 +676,10 @@ impl Render for CloneSheet {
         let can_clone = target_reachable && self.url().is_some() && !running;
         let progress = run.as_ref().map(|r| {
             let stage = match &r.stage {
-                CloneStage::Cloning => "Cloning…".to_string(),
-                CloneStage::Copying { files } => format!(
-                    "Copying {files} ignored file{}…",
-                    if *files == 1 { "" } else { "s" }
-                ),
-                CloneStage::Done { .. } => "Done".to_string(),
-                CloneStage::Failed(_) => "Didn't clone".to_string(),
+                CloneStage::Cloning => t!("machine-clone-cloning"),
+                CloneStage::Copying { files } => t!("machine-clone-copying", files = *files),
+                CloneStage::Done { .. } => t!("settings-setup-done"),
+                CloneStage::Failed(_) => t!("machine-clone-failed"),
             };
             v_flex()
                 .id("clone-progress")
@@ -624,6 +715,16 @@ impl Render for CloneSheet {
             Some(CloneStage::Failed(why)) => Some(why.clone()),
             _ => self.error.clone(),
         };
+        let (folder_label, clone_label) = match &target_name {
+            Some(name) => (
+                t!("machine-clone-folder", machine = name),
+                t!("machine-clone-submit", machine = name),
+            ),
+            None => (
+                t!("machine-clone-folder-unnamed"),
+                t!("machine-clone-submit-unnamed"),
+            ),
+        };
         let row = |name: &str, el: AnyElement| {
             h_flex()
                 .gap(px(8.))
@@ -637,19 +738,82 @@ impl Render for CloneSheet {
             .w_full()
             .p(px(PAD))
             .gap(px(12.))
-            .child(div().text_size(px(text::HEADING)).font_semibold().child("Add to another machine"))
-            .child(note("Trek clones the project there with git, copies the files git ignores that you tick (an .env), and starts your thread there.", cx))
-            .child(row("From", div().id("clone-source").test_support().text_size(px(text::BODY)).child(source).into_any_element()))
-            .child(row("git clone", url))
-            .child(row("Over", ui::segmented("clone-scheme", vec![(Scheme::Ssh, "SSH"), (Scheme::Https, "HTTPS")], self.scheme, pick_scheme, cx)))
+            .child(
+                div()
+                    .text_size(px(text::HEADING))
+                    .font_semibold()
+                    .child(t!("machine-clone-title")),
+            )
+            .child(note(t!("machine-clone-note"), cx))
             .child(row(
-                "To",
-                ui::segmented("clone-target", machines.iter().enumerate().map(|(ix, (_, name, reachable))| (ix, if *reachable { name.clone() } else { format!("{name} (offline)") })).collect(), current, pick_target, cx),
+                &t!("machine-clone-from"),
+                div()
+                    .id("clone-source")
+                    .test_support()
+                    .text_size(px(text::BODY))
+                    .child(source)
+                    .into_any_element(),
             ))
-            .child(row(&format!("Folder on {}", target_name.clone().unwrap_or_else(|| "it".into())), field("clone-folder-input", "", &self.folder, cx)))
-            .child(v_flex().gap(px(6.)).child(div().text_size(px(text::BODY)).font_medium().child("Copy ignored files")).child(self.files_list(cx)))
+            .child(row("git clone", url))
+            .child(row(
+                &t!("machine-clone-over"),
+                ui::segmented(
+                    "clone-scheme",
+                    vec![(Scheme::Ssh, "SSH"), (Scheme::Https, "HTTPS")],
+                    self.scheme,
+                    pick_scheme,
+                    cx,
+                ),
+            ))
+            .child(row(
+                &t!("machine-clone-to"),
+                ui::segmented(
+                    "clone-target",
+                    machines
+                        .iter()
+                        .enumerate()
+                        .map(|(ix, (_, name, reachable))| {
+                            (
+                                ix,
+                                if *reachable {
+                                    name.clone()
+                                } else {
+                                    t!("machine-clone-offline", name = name)
+                                },
+                            )
+                        })
+                        .collect(),
+                    current,
+                    pick_target,
+                    cx,
+                ),
+            ))
+            .child(row(
+                &folder_label,
+                field("clone-folder-input", "", &self.folder, cx),
+            ))
+            .child(
+                v_flex()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_size(px(text::BODY))
+                            .font_medium()
+                            .child(t!("machine-clone-ignored")),
+                    )
+                    .child(self.files_list(cx)),
+            )
             .children(progress)
-            .when_some(failed, |el, why| el.child(div().id("clone-error").test_support().text_size(px(text::BODY)).text_color(crate::palette::red(cx)).child(why)))
+            .when_some(failed, |el, why| {
+                el.child(
+                    div()
+                        .id("clone-error")
+                        .test_support()
+                        .text_size(px(text::BODY))
+                        .text_color(crate::palette::red(cx))
+                        .child(why.shown().into_owned()),
+                )
+            })
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -657,12 +821,22 @@ impl Render for CloneSheet {
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .pt(px(12.))
-                    .child(Button::new("clone-cancel").small().ghost().label(if running { "Close" } else { "Cancel" }).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(
+                        Button::new("clone-cancel")
+                            .small()
+                            .ghost()
+                            .label(if running {
+                                t!("palette-close")
+                            } else {
+                                t!("connections-cancel")
+                            })
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
                     .child(
                         Button::new("clone-submit")
                             .small()
                             .primary()
-                            .label(format!("Clone to {}", target_name.unwrap_or_else(|| "it".into())))
+                            .label(clone_label)
                             .disabled(!can_clone)
                             .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                     ),

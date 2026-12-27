@@ -182,7 +182,7 @@ pub fn confirm_leave(
         let sub_agents = ws
             .read(cx)
             .leave_note(&id, verb_past)
-            .map(|n| format!(" {n}"))
+            .map(|n| format!(" {}", n.shown()))
             .unwrap_or_default();
         match leave {
             // Nothing to ask unless sub-agents go with it.
@@ -220,7 +220,7 @@ pub fn confirm_leave(
                 let mut lines = vec![(intro.to_string(), false)];
                 let verb_past = if leave == Leave::Archive { "archived" } else { "deleted" };
                 if let Some(note) = ws.read(cx).leave_note(&id, verb_past) {
-                    lines.push((note, false));
+                    lines.push((note.shown().into_owned(), false));
                 }
                 lines.extend(losses(&wt, &r, None));
                 let remove_variant = if r.uncommitted > 0 || leave == Leave::Delete { ButtonVariant::Danger } else { ButtonVariant::Primary };
