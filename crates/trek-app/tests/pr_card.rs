@@ -165,6 +165,65 @@ fn finds_the_calls_it_cards() {
 }
 
 #[test]
+fn finds_the_calls_in_powershell() {
+    let calls = |d: &str| pr_card::calls("Run command", d);
+    let view = |n: &str| vec![Call::PrView(n.into())];
+    // What a command says, kept in a variable; a number kept in one is filled in, until it's
+    // given something else.
+    for d in [
+        "$pr = gh pr view 128 --json state",
+        "$pr=gh pr view 128 --json state",
+        "$pr= gh pr view 128 --json state",
+        "$id = 128; gh pr view $id",
+        "$id=128\r\ngh pr view $id",
+        "$id = 9; $id = 128; gh pr view $id",
+        "if ($?) { $pr = gh pr view 128 }",
+        "try { gh pr view 128 } catch { 'offline' }",
+    ] {
+        assert_eq!(calls(d), view("128"), "{d}");
+    }
+    assert_eq!(calls("$id = 9; $id = gh pr list; gh pr view $id"), vec![]);
+    assert_eq!(calls("$pr = 'gh pr view 128'"), vec![]);
+    // A backtick joins the lines.
+    for end in ["\n", "\r\n"] {
+        assert_eq!(
+            calls(&format!(
+                "gh pr create `{end}  --title \"Add it\" `{end}  --base main; gh pr view 128"
+            )),
+            [
+                Call::PrCreate {
+                    title: Some("Add it".into()),
+                    base: Some("main".into()),
+                    head: None,
+                },
+                Call::PrView("128".into())
+            ]
+        );
+        // A here-string's body is text, an apostrophe in it too; what follows it is read.
+        for q in ['\'', '"'] {
+            assert_eq!(
+                calls(&format!(
+                    "git commit -m @{q}{end}Don't ship{end}gh pr merge 9{end}{q}@{end}gh pr view 128"
+                )),
+                view("128")
+            );
+        }
+        // Blanks after its opening are allowed.
+        assert_eq!(
+            calls(&format!(
+                "echo @' \t{end}Don't ship{end}gh pr view 9{end}'@{end}gh pr view 128"
+            )),
+            view("128")
+        );
+        assert_eq!(
+            calls(&format!("@'{end}gh pr merge 9{end}'@ | python -")),
+            vec![]
+        );
+        assert_eq!(calls(&format!("@'{end}gh pr merge 9")), vec![]);
+    }
+}
+
+#[test]
 fn pr_urls_come_out_of_output() {
     assert_eq!(
         pr_card::pr_url("https://github.com/o/r/pull/128"),

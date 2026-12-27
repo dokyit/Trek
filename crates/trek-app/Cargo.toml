@@ -230,6 +230,11 @@ x11rb = { version = "0.13", features = ["allow-unsafe-code"] }
 # The app icon in trek.exe (build.rs), through the Windows SDK's rc.exe.
 embed-resource = "3"
 
+# WebKit's views live on the process's main thread, which the test harness keeps for itself.
+[[test]]
+name = "web_view_devices"
+harness = false
+
 [dev-dependencies]
 # The shared part of the Browser's saved passwords is tested everywhere (`panels/browser/passwords.rs`);
 # only the Mac's app and Linux's have it.

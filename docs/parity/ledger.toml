@@ -1245,6 +1245,18 @@ code = ["crates/trek-app/src/panels/browser_extensions.rs", "crates/trek-app/src
 tests = ["crates/trek-app/src/panels/browser/fixtures/extension_tabs_check.py"]
 
 [[feature]]
+id = "web-views-ask-for-no-devices"
+area = "Tools"
+what = "A page inside Trek (a card's, a plugin's, the editor's preview) uses no camera and no microphone; a page in the Browser asks in Trek's bar"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route project:{project}", "route draft", "pace 0", "send mock:say ```trek-html\\n<p>Asks for devices</p><script>const ask=(w,want)=>{const m=w.navigator.mediaDevices;if(!m)return Promise.resolve('none there');return Promise.race([m.getUserMedia(want).then(s=>{s.getTracks().forEach(t=>t.stop());return 'given'},e=>e.name),new Promise(r=>setTimeout(r,8000,'waits'))])};const f=document.createElement('iframe');f.allow='camera; microphone';f.srcdoc='<p>A frame</p>';f.onload=async()=>{const got=[];for(const w of [window,f.contentWindow])got.push(await ask(w,{audio:true}),await ask(w,{video:true}));const want=navigator.userAgent.includes('Windows')?'none there':'NotAllowedError',no=got.every(g=>g===want);setTimeout(()=>{throw new Error('devices '+(no?'no':'yes')+': '+got.join(', '))})};document.body.append(f)</script>\\n```", "wait idle 60000", "artifacts tells devices no"]
+how = { macos = "The web views' own UI delegate answers no (vendor/lb-wry); the Browser's has its own, which asks.", windows = "Those pages come from http:// addresses of Trek's, where WebView2 has no navigator.mediaDevices to ask with.", linux = "WebKitGTK answers no to what no handler takes; the Browser has one, which asks." }
+code = ["vendor/lb-wry/src/wkwebview/class/wry_web_view_ui_delegate.rs", "crates/trek-app/src/panels/browser/webkit.rs", "crates/trek-app/src/panels/browser/webview2.rs", "crates/trek-app/src/panels/browser/webkitgtk.rs"]
+tests = ["crates/trek-app/tests/web_view_devices.rs"]
+
+[[feature]]
 id = "terminal-previews"
 area = "Tools"
 what = "Terminal, editor previews and interactive artifacts"

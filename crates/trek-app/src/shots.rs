@@ -1532,7 +1532,9 @@ async fn editor_snap(
 /// would have opened in the browser: a capture run opens none) and `asking` (the hosts cards ask
 /// about). `crash` ends the process the first live card's page runs in, as a crash would; `says
 /// <words>` waits up to 20 s for the line under that page to hold those words, and `says nothing`
-/// for the page to have loaded with no line.
+/// for the page to have loaded with no line. `tells <words>` waits up to 40 s for an error of that
+/// page's own (what Details shows) with those words in it, and logs it: how a check's page says
+/// what came of it.
 async fn artifacts(
     ws: &Entity<Workspace>,
     dir: &Path,
@@ -1618,9 +1620,33 @@ async fn artifacts(
                 got.1
             );
         }
+        tells if tells.starts_with("tells") => {
+            let want = tells["tells".len()..].trim();
+            anyhow::ensure!(!want.is_empty(), "artifacts tells <words>");
+            let mut told = Vec::new();
+            for _ in 0..160 {
+                // The card's page may still be on its way.
+                told = main
+                    .update(cx, |_, window, cx| {
+                        crate::artifact::page_details(window, cx)
+                    })?
+                    .unwrap_or_default();
+                if told.iter().any(|t| t.contains(want)) {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+            }
+            tracing::info!("artifacts tells: {told:?}");
+            anyhow::ensure!(
+                told.iter().any(|t| t.contains(want)),
+                "artifacts tells {want}: the page said {told:?}"
+            );
+        }
         other => {
             anyhow::bail!(
-                "artifacts: {other:?}? (artifacts [take-keys|lose-keys|press-trek|type-native|click-page <x> <y>|crash|says <words>|says nothing])"
+                "artifacts: {other:?}? (artifacts [take-keys|lose-keys|press-trek|type-native|click-page <x> <y>|crash|says <words>|says nothing|tells <words>])"
             )
         }
     }

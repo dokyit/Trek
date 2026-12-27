@@ -412,6 +412,7 @@ pub fn checks(step: &str) -> bool {
         "within" | "signed-out" => true,
         "editor" => matches!(words.next(), Some("has" | "note")),
         "predict" => matches!(words.next(), Some("shows" | "wrote")),
+        "artifacts" => words.next() == Some("tells") && words.next().is_some(),
         "cloud-file" => words.next() == Some("fetched"),
         "photos" => words.next() == Some("shown"),
         "bonjour" => words.next() == Some("found"),
@@ -1106,6 +1107,7 @@ mod tests {
         assert!(checks("renders WorkingBar 10+") && !checks("renders mark"));
         assert!(checks("within context-bar-* context-bar"));
         assert!(checks("signed-out"));
+        assert!(checks("artifacts tells no") && !checks("artifacts tells"));
         assert!(!checks("route draft"));
     }
 

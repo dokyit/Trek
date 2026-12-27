@@ -135,8 +135,10 @@ define_class!(
       _capture_type: WKMediaCaptureType,
       decision_handler: &Block<dyn Fn(WKPermissionDecision)>,
     ) {
-      //https://developer.apple.com/documentation/webkit/wkpermissiondecision?language=objc
-      (*decision_handler).call((WKPermissionDecision::Grant,));
+      // Trek: no page uses a camera or a microphone by itself. A view whose pages may ask has a
+      // delegate of its own (the Browser's puts the question to the user).
+      // https://developer.apple.com/documentation/webkit/wkpermissiondecision?language=objc
+      (*decision_handler).call((WKPermissionDecision::Deny,));
     }
 
     #[cfg(target_os = "macos")]
