@@ -5,7 +5,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use usvg::Error;
+use usvg::{Error, Transform};
 
 /// Levels read on the caller's own stack: more than pictures have, a tenth of what fits.
 const SHALLOW: usize = 48;
@@ -20,6 +20,11 @@ const HUGE: usize = 16;
 /// Dashes a picture's lines are drawn with in all, at most. Each is a shape of its own, and the
 /// library stops only at a million a line: 8 s. This many are more than fit side by side.
 const DASHES: f32 = 100_000.;
+/// How much larger than a square around the picture a group drawn apart may be. The library clips
+/// one to five times the picture's sides, which is twice that area for a group turned on its side.
+const LAYER: f32 = 50.;
+/// And at most, in pixels: that clip of the largest picture drawn (`MAX_SIZE`).
+const LARGEST_LAYER: f32 = 25. * 8192. * 8192.;
 
 /// What `read` makes of the SVG (its text, unpacked), or an error where it can't be read safely.
 /// Whatever is made of the picture's tree is made, and dropped, inside `read`.
@@ -99,6 +104,111 @@ fn count_dashes(group: &usvg::Group, left: &mut f32) {
         // Its patterns, masks and clips, and the picture or the words it is.
         node.subroots(|root| count_dashes(root, left));
     }
+}
+
+/// Refuses a picture with a group that would take far more memory than the picture to draw, on a
+/// `width` by `height` picture by `transform`. The library draws a group with a filter unturned, on
+/// a picture of its own, and turns that: for a group that is nearly flat (`skewX(89.9)`), or some
+/// inside each other, what it clips to grows without end. Called inside `read_svg`, as it goes as
+/// deep as the picture does.
+pub fn check_layers(
+    tree: &usvg::Tree,
+    transform: Transform,
+    width: u32,
+    height: u32,
+) -> Result<(), Error> {
+    let size = (width as f32, height as f32);
+    let side = size.0.max(size.1);
+    let most = (LAYER * side * side).min(LARGEST_LAYER);
+    let fits = layers_fit(tree.root(), transform, size, clip_of(size), most);
+    fits.then_some(()).ok_or(Error::InvalidSize)
+}
+
+/// What the library clips a group to on a picture of `size`.
+fn clip_of(size: (f32, f32)) -> (f32, f32) {
+    (size.0 * 5., size.1 * 5.)
+}
+
+/// Whether no group in `group`, itself drawn on a picture of `size`, is larger than `most`. As
+/// `render_group` in the library works it out, but for where things are: only how large.
+fn layers_fit(
+    group: &usvg::Group,
+    transform: Transform,
+    size: (f32, f32),
+    clip: (f32, f32),
+    most: f32,
+) -> bool {
+    group.children().iter().all(|node| match node {
+        usvg::Node::Group(group) => group_fits(group, transform, size, clip, most),
+        usvg::Node::Path(path) => {
+            let paints = [
+                path.fill().map(|f| f.paint()),
+                path.stroke().map(|s| s.paint()),
+            ];
+            paints.into_iter().flatten().all(|paint| match paint {
+                usvg::Paint::Pattern(pattern) => {
+                    let transform = scale_of(transform.pre_concat(pattern.transform()));
+                    layers_fit(pattern.root(), transform, size, clip, most)
+                }
+                _ => true,
+            })
+        }
+        usvg::Node::Image(image) => match image.kind() {
+            usvg::ImageKind::SVG(tree) => {
+                layers_fit(tree.root(), transform, size, clip_of(size), most)
+            }
+            _ => true,
+        },
+        usvg::Node::Text(text) => group_fits(text.flattened(), transform, size, clip, most),
+    })
+}
+
+fn scale_of(transform: Transform) -> Transform {
+    let (sx, sy) = transform.get_scale();
+    Transform::from_scale(sx, sy)
+}
+
+fn group_fits(
+    group: &usvg::Group,
+    transform: Transform,
+    mut size: (f32, f32),
+    mut clip: (f32, f32),
+    most: f32,
+) -> bool {
+    let mut transform = transform.pre_concat(group.transform());
+    if !group.filters().is_empty() {
+        // By its columns, as the library does; `get_scale` goes by its rows.
+        let sx = transform.sx.hypot(transform.ky);
+        let sy = transform.kx.hypot(transform.sy);
+        // How the group is turned and skewed, which is undone for its picture and for the clip.
+        let turned = transform.pre_scale(1. / sx, 1. / sy);
+        let flat = (turned.sx * turned.sy - turned.kx * turned.ky).abs();
+        clip = (
+            (clip.0 * turned.sy.abs() + clip.1 * turned.kx.abs()) / flat,
+            (clip.0 * turned.ky.abs() + clip.1 * turned.sx.abs()) / flat,
+        );
+        transform = Transform::from_scale(sx, sy);
+    }
+    if group.should_isolate() {
+        // One with no size isn't drawn.
+        let Some(area) = group.layer_bounding_box().transform(transform) else {
+            return true;
+        };
+        size = (area.width().min(clip.0), area.height().min(clip.1));
+        if size.0 * size.1 > most {
+            return false;
+        }
+    }
+    let mut in_filters = group.filters().iter().flat_map(|f| f.primitives());
+    let mut masks = std::iter::successors(group.mask(), |mask| mask.mask());
+    layers_fit(group, transform, size, clip, most)
+        && masks.all(|mask| layers_fit(mask.root(), transform, size, clip, most))
+        && in_filters.all(|part| match part.kind() {
+            usvg::filter::Kind::Image(image) => {
+                layers_fit(image.root(), scale_of(transform), size, clip, most)
+            }
+            _ => true,
+        })
 }
 
 /// `path`'s length, or somewhat more: a curve is no longer than the way by its handles.
@@ -323,6 +433,55 @@ mod tests {
         assert!(drawn(&svg(&format!("{pattern}{filled}"))).is_err());
         let many = line("0.01").repeat(40);
         assert!(drawn(&svg(&many)).is_err(), "many add up");
+    }
+
+    /// The library's clip for a group drawn apart grows with how flat the group is.
+    #[test]
+    fn a_nearly_flat_group_isnt_drawn_on_a_picture_far_larger_than_its_own() {
+        let svg = |region: &str, groups: &[&str]| {
+            let open: String = groups
+                .iter()
+                .map(|turn| format!("<g transform='{turn}' filter='url(#f)'>"))
+                .collect();
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'>
+                <filter id='f' {region}><feFlood/></filter>
+                {open}<rect width='20' height='20'/>{}</svg>",
+                "</g>".repeat(groups.len())
+            )
+        };
+        let endless = "filterUnits='userSpaceOnUse' x='-1e6' y='-1e6' width='2e6' height='2e6'";
+        for turn in [
+            "rotate(45)",
+            "rotate(10)",
+            "skewX(20)",
+            "scale(3)",
+            "scale(-1 9)",
+        ] {
+            assert!(drawn(&svg("", &[turn])).is_ok(), "{turn}");
+            assert!(drawn(&svg(endless, &[turn])).is_ok(), "{turn}, clipped");
+            assert!(drawn(&svg("", &[turn; 6])).is_ok(), "{turn}, six deep");
+        }
+        // Flat, but no larger for it.
+        assert!(drawn(&svg("", &["skewX(89)"])).is_ok());
+        for turns in [&["skewX(89.9)"][..], &["skewX(60)"; 6], &["rotate(45)"; 12]] {
+            assert!(drawn(&svg(endless, turns)).is_err(), "{turns:?}");
+        }
+        // Wherever it's drawn from.
+        let flat = "<g transform='skewX(89.9)' filter='url(#f)'><rect width='9' height='9'/></g>";
+        let filter = format!("<filter id='f' {endless}><feFlood/></filter>");
+        for from in [
+            format!("<mask id='m'>{flat}</mask><rect width='9' height='9' mask='url(#m)'/>"),
+            format!(
+                "<pattern id='p' width='1' height='1'>{flat}</pattern>
+                <rect width='9' height='9' fill='url(#p)'/>"
+            ),
+        ] {
+            let svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'>{filter}{from}</svg>"
+            );
+            assert!(drawn(&svg).is_err(), "{from}");
+        }
     }
 
     #[test]

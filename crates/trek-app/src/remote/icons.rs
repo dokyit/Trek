@@ -202,11 +202,9 @@ pub fn svg_png(svg: &[u8]) -> tr::HostResult<Vec<u8>> {
         let (w, h) = (tree.size().width(), tree.size().height());
         let scale = (SIDE as f32 / w).min(SIDE as f32 / h);
         let at = |side: f32| (SIDE as f32 - side * scale) / 2.;
-        resvg::render(
-            &tree,
-            tiny_skia::Transform::from_scale(scale, scale).post_translate(at(w), at(h)),
-            &mut pixmap.as_mut(),
-        );
+        let transform = tiny_skia::Transform::from_scale(scale, scale).post_translate(at(w), at(h));
+        gpui_kit::check_layers(&tree, transform, SIDE, SIDE)?;
+        resvg::render(&tree, transform, &mut pixmap.as_mut());
         Ok(pixmap)
     })
     .map_err(|e| tr::HostError::other(format!("The icon couldn't be read: {e}")))?;

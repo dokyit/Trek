@@ -11,7 +11,7 @@ use std::{
 };
 
 mod guard;
-pub use guard::{check_dashes, read_svg};
+pub use guard::{check_dashes, check_layers, read_svg};
 
 #[cfg(target_os = "macos")]
 const EMOJI_FONT_FAMILIES: &[&str] = &["Apple Color Emoji", ".AppleColorEmojiUI"];
@@ -290,6 +290,9 @@ fn rasterize_tree(tree: &usvg::Tree, size: SvgSize) -> Result<Pixmap, usvg::Erro
         width / svg_size.width(),
         height / svg_size.height(),
     );
+
+    // Trek: nor does a group in it take far more memory than the picture.
+    guard::check_layers(tree, transform, pixmap.width(), pixmap.height())?;
 
     resvg::render(tree, transform, &mut pixmap.as_mut());
 
