@@ -208,6 +208,13 @@ fn finds_the_calls_in_powershell() {
                 view("128")
             );
         }
+        // Blanks after its opening are allowed.
+        assert_eq!(
+            calls(&format!(
+                "echo @' \t{end}Don't ship{end}gh pr view 9{end}'@{end}gh pr view 128"
+            )),
+            view("128")
+        );
         assert_eq!(
             calls(&format!("@'{end}gh pr merge 9{end}'@ | python -")),
             vec![]

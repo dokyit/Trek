@@ -1374,6 +1374,13 @@ fn call_in(words: &[String]) -> Option<Call> {
     verb.map(Call::Git)
 }
 
+/// Whether nothing but blanks is left of the line `rest` starts in, and a line follows it.
+fn ends_line(rest: impl Iterator<Item = char>) -> bool {
+    rest.into_iter()
+        .find(|c| !matches!(c, ' ' | '\t' | '\r'))
+        .is_some_and(|c| c == '\n')
+}
+
 /// The command line cut into its commands: at `&`, `;`, `|`, a subshell's parentheses and line
 /// ends, but not inside quotes (`git commit -m "fix; gh pr merge 5"` is one command), a `$(…)` or
 /// backticks (whose commands [`substitutions`] gives), nor at a redirection's `&` (`2>&1`,
@@ -1426,7 +1433,7 @@ fn segments(text: &str) -> Vec<String> {
                 // A redirection, not a separator: `2>&1`, `>&2`, `&>/dev/null`.
                 '&' if cur.ends_with('>') || chars.peek() == Some(&'>') => cur.push(c),
                 '(' | ')' => out.push(std::mem::take(&mut cur)),
-                '"' | '\'' if cur.ends_with('@') && matches!(chars.peek(), Some('\n' | '\r')) => {
+                '"' | '\'' if cur.ends_with('@') && ends_line(chars.clone()) => {
                     // To the line that starts with the quote and `@`.
                     while chars.by_ref().any(|b| b == '\n') {
                         if chars.next_if_eq(&c).is_some() && chars.next_if_eq(&'@').is_some() {
@@ -1710,7 +1717,7 @@ pub struct Effects {
     pub changed: Vec<String>,
 }
 
-/// Where a command's `gh` call runs: `cwd`, as moved by the `cd`s (`pushd`, `Set-Location`)
+/// Where a command's `gh` call runs: `cwd`, as moved by the `cd`s (`pushd`, `Set-Location`…)
 /// the command line runs before it (`cd ~/Trek && gh run watch 123`). Asked in `cwd` itself,
 /// which may be another repository or none (a chat outside any project has a folder of its
 /// own), `gh` found no run and its card stayed at "Starting".
@@ -1725,7 +1732,7 @@ fn command_dir(detail: &str, cwd: &Path) -> PathBuf {
         let moves = words.first().is_some_and(|w| {
             matches!(
                 w.to_ascii_lowercase().as_str(),
-                "cd" | "pushd" | "chdir" | "set-location" | "sl"
+                "cd" | "pushd" | "chdir" | "set-location" | "push-location" | "sl"
             )
         });
         if !moves {
@@ -6251,6 +6258,10 @@ mod tests {
         assert_eq!(
             command_dir(r#"Set-Location -Path "other dir"; gh run watch 1"#, &here),
             here.join("other dir")
+        );
+        assert_eq!(
+            command_dir("Push-Location other; gh pr view 5", &here),
+            here.join("other")
         );
         if cfg!(windows) {
             assert_eq!(
