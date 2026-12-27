@@ -4758,12 +4758,22 @@ fn what_an_agent_sends_another_computer_leaves_its_secrets_here_and_takes_this_o
             cx,
             &caller,
             "start_thread",
-            serde_json::json!({ "prompt": "Run the Windows tests.", "machine": "Machine E" }),
+            serde_json::json!({
+                "prompt": "Run the Windows tests.",
+                "machine": "Machine E",
+                "effort": "high",
+            }),
         )
         .await
         .unwrap();
         let access = asked.lock().unwrap().starts.last().unwrap().thread.access;
         assert_eq!(access, Some(tr::Access::Auto));
+        // Said as asked for, before the machine sends its own row of it (this one never does).
+        assert_eq!(
+            (again["access"].as_str(), again["effort"].as_str()),
+            (Some(trek_core::HandHolding::Auto.label()), Some("high")),
+            "{again}"
+        );
         assert!(
             !again["note"].as_str().unwrap().contains("didn't copy"),
             "{again}"
