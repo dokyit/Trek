@@ -1293,8 +1293,10 @@ impl Workspace {
     /// The row of `child` in its parent's transcript (once that's loaded): status and output.
     fn task_row_of(&self, child: &str) -> Option<(ToolStatus, &str)> {
         let parent = self.thread(child)?.parent_id.as_deref()?;
-        let rows = self.live.get(parent)?.items.own_rows();
-        rows.rev().find_map(|(_, i)| match i {
+        let live = self.live.get(parent)?;
+        // A long transcript's own rows are listed, not looked for.
+        let own = live.items.own_rows().map(|(_, i)| i);
+        live.rest.iter().chain(own).rev().find_map(|i| match i {
             Item::Tool {
                 id, status, output, ..
             } if orch::task_of_row(id) == Some(child) => Some((*status, output.as_str())),

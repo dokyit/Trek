@@ -121,7 +121,7 @@ impl Workspace {
                 let said = self
                     .live
                     .get(id)
-                    .is_some_and(|l| l.items.iter().any(|i| matches!(i, Item::User { .. })));
+                    .is_some_and(|l| l.known().any(|i| matches!(i, Item::User { .. })));
                 if !said {
                     return Err(tr::HostError::conflict(
                         "Nothing to compact yet: send a message first.",

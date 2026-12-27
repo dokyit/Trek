@@ -399,6 +399,12 @@ impl PrChecks {
         self.looked.values_mut().for_each(|l| l.at -= ms);
     }
 
+    /// A card of thread `id` is being followed, or is to be looked at.
+    pub(super) fn asks_of(&self, id: &str) -> bool {
+        self.watched.get(id).is_some_and(|list| !list.is_empty())
+            || self.asked.iter().any(|(thread, _)| thread == id)
+    }
+
     /// Whether the slow watch has `id`'s card row `row`.
     pub fn follows(&self, id: &str, row: &str) -> bool {
         self.watched

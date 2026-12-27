@@ -11,7 +11,7 @@ use gpui_kit::{AppContext as _, Context};
 use serde_json::Value;
 use std::path::PathBuf;
 use trek_core::session_log;
-use trek_core::store::Thread;
+use trek_core::store::{Item, Thread};
 
 impl Workspace {
     /// `id`'s transcript log, brought up to date: its unsaved items saved first, and with
@@ -117,13 +117,15 @@ impl Workspace {
         let (method, params) = (call.method.clone(), call.params.clone());
         // The log holds terminal output word for word. Once a thread has moved between agents,
         // the one reading may be another vendor's: what looks like a secret stays here.
-        let scrub = self.live.get(&id).is_some_and(|l| {
-            l.items
-                .iter()
-                .any(|i| matches!(i, trek_core::store::Item::Handoff { .. }))
-        });
+        let moved = |i: &Item| matches!(i, Item::Handoff { .. });
+        let live = self.live.get(&id).filter(|l| l.loaded);
+        let scrub = live.map(|l| l.items.iter().any(moved));
+        let store = self.store.clone();
         // The search reads the whole log: off the main thread.
         cx.background_spawn(async move {
+            // A thread that isn't read in: as the store has it.
+            let scrub =
+                scrub.unwrap_or_else(|| store.items(&id).map_or(true, |all| all.iter().any(moved)));
             let answer = match method.as_str() {
                 "transcript_search" => session_log::Query::from_args(&params)
                     .and_then(|q| session_log::search(&path, &q)),

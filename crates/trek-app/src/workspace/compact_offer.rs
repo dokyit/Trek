@@ -61,8 +61,8 @@ impl CompactOffer {
 }
 
 /// When `items` last did anything: the end of its last turn, or a message that has no end yet.
-fn last_active(items: &[Item]) -> Option<i64> {
-    items.iter().rev().find_map(|i| match i {
+fn last_active<'a>(items: impl DoubleEndedIterator<Item = &'a Item>) -> Option<i64> {
+    items.rev().find_map(|i| match i {
         Item::TurnEnd { at, .. } => Some(*at),
         Item::User { at, .. } => *at,
         _ => None,
@@ -110,7 +110,7 @@ impl Workspace {
         Some(CompactOffer {
             used,
             window,
-            last_active: last_active(&live.items)?,
+            last_active: last_active(live.known())?,
             life: cache_life(self.billing_of(thread).as_ref())?,
         })
     }
@@ -142,17 +142,17 @@ mod tests {
             resume: None,
             aside: false,
         };
-        assert_eq!(last_active(&[user(Some(5)), said.clone()]), Some(5));
+        assert_eq!(last_active([user(Some(5)), said.clone()].iter()), Some(5));
         assert_eq!(
-            last_active(&[user(Some(5)), turn_end.clone(), said.clone()]),
+            last_active([user(Some(5)), turn_end.clone(), said.clone()].iter()),
             Some(100)
         );
         assert_eq!(
-            last_active(&[turn_end, user(Some(200)), said.clone()]),
+            last_active([turn_end, user(Some(200)), said.clone()].iter()),
             Some(200)
         );
-        assert_eq!(last_active(&[user(None), said.clone()]), None);
-        assert_eq!(last_active(&[said]), None);
+        assert_eq!(last_active([user(None), said.clone()].iter()), None);
+        assert_eq!(last_active([said].iter()), None);
     }
 
     #[test]

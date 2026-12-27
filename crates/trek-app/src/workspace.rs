@@ -50,6 +50,7 @@ mod transcript_log;
 #[cfg(any(test, feature = "test-support"))]
 pub use tabs::MAX_TABS;
 mod ide;
+pub mod idle_transcripts;
 #[cfg(test)]
 mod prompt_budget;
 pub mod purchase;
@@ -472,6 +473,11 @@ pub struct LiveThread {
     /// saves (`persist_items`) write just the rows that changed.
     pub items: Transcript,
     pub loaded: bool,
+    /// Since when nothing has needed the transcript (`idle_transcripts`).
+    rested: Option<Instant>,
+    /// While the transcript is let go: the few rows of it that are asked for all the same
+    /// (`LiveThread::known`). Empty otherwise.
+    rest: Vec<Item>,
     pub loading: bool,
     /// Its worktree is being made (or made again): messages wait for it, as while `loading`.
     pub preparing: bool,
@@ -4832,6 +4838,10 @@ impl Workspace {
                     break;
                 }
             }
+            // Indexing read through every page that holds text, on a store that may be a gigabyte.
+            cx.background_executor()
+                .spawn(async move { store.shrink_memory() })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.indexing = false;
                 if this.index_again {
@@ -5316,15 +5326,16 @@ impl Workspace {
                     });
                 }
                 let n = live.items.len();
-                for item in arrived.iter().cloned() {
-                    live.items.push(item);
-                }
-                live.streaming = live.streaming.map(|i| i + n);
-                live.reasoning = live.reasoning.map(|i| i + n);
+                // Those saved already came with the history: what's streaming is after them.
+                let read = live.items.follow(arrived);
+                let more = live.items.len() > n;
+                live.rest = vec![];
+                live.streaming = live.streaming.map(|i| i + n - read.min(i));
+                live.reasoning = live.reasoning.map(|i| i + n - read.min(i));
                 live.loaded = true;
                 live.revision += 1;
                 live.relink_runs();
-                if live.end_orphaned_calls() || !arrived.is_empty() {
+                if live.end_orphaned_calls() || more {
                     this.persist_items(&id, cx);
                 }
                 this.settle_cut_off_rows(&id, cx);
@@ -5369,7 +5380,9 @@ impl Workspace {
         self.tell_unread(cx);
         let live = self.live.entry(id.to_string()).or_default();
         if !rows.is_empty() {
-            live.items = Transcript::stored(rows);
+            // What was said in it before it was read (a notice, say) goes after the history.
+            let arrived = std::mem::replace(&mut live.items, Transcript::stored(rows));
+            live.rest = vec![];
             // Turns saved before Trek marked their ends have none: the last one gets its end
             // (and with it the footer that copies, undoes, retries and forks it).
             if matches!(live.items.last(), Some(Item::Assistant { .. })) {
@@ -5378,10 +5391,13 @@ impl Workspace {
                     took_secs: 0,
                 });
             }
+            let n = live.items.len();
+            live.items.follow(arrived);
+            let more = live.items.len() > n;
             live.loaded = true;
             live.revision += 1;
             live.relink_runs();
-            if live.end_orphaned_calls() {
+            if live.end_orphaned_calls() || more {
                 self.persist_items(id, cx);
             }
             self.settle_cut_off_rows(id, cx);
@@ -5692,6 +5708,9 @@ impl Workspace {
                     // back any more. Within one agent, only another model gets past a limit on a
                     // model.
                     let past_limit = if agent != prefs.agent || account != prefs.account {
+                        if self.live.get(&id).is_some_and(|l| l.is_let_go()) {
+                            self.ensure_loaded(&id, cx);
+                        }
                         if self.note_handoff(
                             &id,
                             (&agent, model, account.as_deref()),
@@ -9948,6 +9967,10 @@ impl Workspace {
         if crate::machines::is_remote(id) {
             return;
         }
+        // Said in a thread whose transcript was let go: that's read back, and saves this after it.
+        if (self.live.get(id)).is_some_and(|l| l.is_let_go() && !l.loading && !l.items.is_empty()) {
+            return self.ensure_loaded(id, cx);
+        }
         let Some(live) = self.live.get_mut(id).filter(|l| !l.loading) else {
             return;
         };
@@ -12066,7 +12089,9 @@ impl Workspace {
                     continue;
                 }
                 let alive = this.update(cx, |this, cx| {
-                    this.reap_idle_sessions(cx.background_executor().now())
+                    let now = cx.background_executor().now();
+                    this.reap_idle_sessions(now);
+                    this.let_idle_transcripts_go(now, cx);
                 });
                 if alive.is_err() {
                     break;

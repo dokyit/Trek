@@ -748,7 +748,10 @@ impl Cache {
         let fresh = Gathered::gather(store, kept.take())?;
         let out = f(&fresh);
         *kept = Some(fresh);
-        self.0.warm.store(true, Ordering::Relaxed);
+        if !self.0.warm.swap(true, Ordering::Relaxed) {
+            // That read every transcript there is.
+            store.shrink_memory();
+        }
         Ok(out)
     }
 

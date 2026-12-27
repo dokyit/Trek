@@ -5,7 +5,7 @@
 //! ids are what keeps rows, search hits and views pointing at the right message.
 
 use crate::rewind::ends_turn;
-use crate::store::Item;
+use crate::store::{Item, ToolStatus};
 use std::collections::HashSet;
 
 #[derive(Debug, Clone)]
@@ -171,6 +171,57 @@ impl Transcript {
         self.items.splice(0..0, history);
         self.lent = None;
         self.own = own_of(&self.items);
+    }
+
+    /// Nothing here is still to be written to the store.
+    pub fn is_saved(&self) -> bool {
+        self.unsaved.is_empty() && self.changed.is_empty() && self.removed.is_empty()
+    }
+
+    /// None of it is in the store (history read from another agent's files).
+    pub fn is_all_unsaved(&self) -> bool {
+        !self.items.is_empty() && self.unsaved.len() == self.items.len()
+    }
+
+    /// Put what `arrived` before this history was read after it: the rows the store doesn't have
+    /// yet. Those saved meanwhile were read with the history, and one that says a sub-agent in the
+    /// history is at work again is that row's: how many of `arrived` got no row of their own.
+    pub fn follow(&mut self, arrived: Transcript) -> usize {
+        let mut read = 0;
+        for (id, item) in arrived.ids.into_iter().zip(arrived.items) {
+            if !arrived.unsaved.contains(&id) || self.works_again(&item) {
+                read += 1;
+            } else {
+                self.push(item);
+            }
+        }
+        read
+    }
+
+    /// `item` is the bare row an agent's report of what it has running gets when its call isn't in
+    /// the transcript, and here it is: that row is at work.
+    fn works_again(&mut self, item: &Item) -> bool {
+        let Item::Tool {
+            id: call,
+            title: kind,
+            output,
+            status: ToolStatus::Running,
+            ..
+        } = item
+        else {
+            return false;
+        };
+        if kind != "Subagent" || !output.is_empty() {
+            return false;
+        }
+        let row = self.rfind_mut(
+            |i| matches!(i, Item::Tool { id, title, .. } if id == call && title == kind),
+        );
+        let Some(Item::Tool { status, .. }) = row else {
+            return false;
+        };
+        *status = ToolStatus::Running;
+        true
     }
 
     /// Append an item; returns its index.
@@ -405,7 +456,7 @@ mod tests {
             title: "Read".into(),
             detail: String::new(),
             output: String::new(),
-            status: crate::store::ToolStatus::Done,
+            status: ToolStatus::Done,
         }
     }
 
@@ -646,6 +697,37 @@ mod tests {
         assert_eq!(t.ids().len(), 2);
         assert_ne!(t.ids()[0], t.ids()[1]);
         assert_eq!(appended(&t), vec![text("1"), text("2")]);
+    }
+
+    #[test]
+    fn what_arrived_before_the_history_was_read_follows_it() {
+        let row = |id: &str, title: &str, output: &str, status: ToolStatus| Item::Tool {
+            id: id.into(),
+            title: title.into(),
+            detail: "look around".into(),
+            output: output.into(),
+            status,
+        };
+        let done = row("s", "Subagent", "Round one.", ToolStatus::Done);
+        let ran = row("1", "Run command", "ok", ToolStatus::Done);
+        let ids = ["a", "b", "c"].map(String::from);
+        let history = ids.into_iter().zip([text("hi"), done, ran]).collect();
+        let mut t = Transcript::stored(history);
+        let mut arrived = Transcript::default();
+        arrived.push(row("s", "Subagent", "", ToolStatus::Running));
+        // Agents number their calls again in each session: this one isn't the history's.
+        arrived.push(row("1", "Run command", "", ToolStatus::Running));
+        arrived.push(text("more"));
+        assert_eq!(t.follow(arrived), 1);
+        let want = [
+            text("hi"),
+            row("s", "Subagent", "Round one.", ToolStatus::Running),
+            row("1", "Run command", "ok", ToolStatus::Done),
+            row("1", "Run command", "", ToolStatus::Running),
+            text("more"),
+        ];
+        assert_eq!(t.to_vec(), want);
+        assert_eq!(appended(&t), want[3..]);
     }
 
     #[test]
