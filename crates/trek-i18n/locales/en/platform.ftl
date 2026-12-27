@@ -118,3 +118,8 @@ platform-computer-use-note = { -os.kind ->
 
 platform-window-shadow-note = Keep macOS's drop shadow around window snapshots.
 platform-snipping-tool-note = Snipping Tool decides whether a snapshot takes a window, an area or the screen, and Trek saves it as a PNG. Windows asks for no permission to capture the screen.
+
+platform-firewall-note = { -os.kind ->
+    [windows] The first time this is on, Windows Firewall asks whether Trek may communicate on private networks. Allow it, or your iPhone can't reach this PC.
+   *[other] If a firewall runs on this computer (ufw, firewalld), let it accept Trek's port on your private network, or your iPhone can't reach this computer.
+}

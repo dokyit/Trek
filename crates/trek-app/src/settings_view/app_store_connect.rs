@@ -19,6 +19,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 use trek_core::app_store_connect::{self as asc, FoundKey, Stored};
+use trek_i18n::t;
 
 /// The key as Settings knows it: never the key itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -80,64 +81,65 @@ pub(crate) fn status(
         Some(Install::Running(asc::Step::Downloading)) => {
             return (
                 Tone::Quiet,
-                "Downloading…".into(),
-                Some(format!(
-                    "asc-mcp {}, checked against its SHA-256",
-                    asc::VERSION
-                )),
+                t!("connections-downloading"),
+                Some(t!("asc-downloading", version = asc::VERSION)),
             );
         }
         Some(Install::Running(asc::Step::Building)) => {
             return (
                 Tone::Quiet,
-                "Building…".into(),
-                Some("Swift takes a few minutes to build it".into()),
+                t!("asc-building"),
+                Some(t!("asc-building-note")),
             );
         }
         Some(Install::Failed(why)) => {
-            return (Tone::Bad, "Couldn't install".into(), Some(why.clone()));
+            return (
+                Tone::Bad,
+                t!("connections-install-failed"),
+                Some(why.clone()),
+            );
         }
         None => {}
     }
     let Some(p) = probe else {
-        return (Tone::Quiet, "Checking…".into(), None);
+        return (Tone::Quiet, t!("connections-checking"), None);
     };
     if !p.installed {
         return (
             Tone::Quiet,
-            "Not installed".into(),
-            Some(format!(
-                "Trek builds asc-mcp {} from its source (needs Xcode)",
-                asc::VERSION
-            )),
+            t!("connections-not-installed"),
+            Some(t!("asc-builds", version = asc::VERSION)),
         );
     }
     match &p.key {
         KeyState::None => {
-            let found = p
-                .found
-                .first()
-                .map(|k| format!("Found AuthKey_{}.p8 ({})", asc::masked(&k.key_id), k.source));
+            let found = p.found.first().map(|k| {
+                t!(
+                    "asc-found",
+                    key = asc::masked(&k.key_id),
+                    source = &k.source
+                )
+            });
             (
                 Tone::NeedsYou,
-                "Needs an API key".into(),
-                found.or(Some("Add an App Store Connect API key".into())),
+                t!("asc-needs-key"),
+                found.or(Some(t!("asc-needs-key-how"))),
             )
         }
         KeyState::Locked => (
             Tone::NeedsYou,
-            "Allow access".into(),
-            Some("Another build of Trek saved the key: allow this one to read it".into()),
+            t!("managers-allow-access"),
+            Some(t!("asc-locked")),
         ),
         KeyState::Saved { key_id, .. } if !on => (
             Tone::Quiet,
-            "Off".into(),
-            Some(format!("Key {key_id} in the Keychain")), // words: ok (the row is Mac only)
+            t!("settings-off"),
+            Some(t!("asc-key-kept", key_id = key_id)),
         ),
         KeyState::Saved { key_id, .. } => (
             Tone::Good,
-            "Connected".into(),
-            Some(format!("Key {key_id}")),
+            t!("connections-connected"),
+            Some(t!("asc-key", key_id = key_id)),
         ),
     }
 }
@@ -243,7 +245,7 @@ impl SettingsView {
         self.asc.error = None;
         let saved = trek_core::runtime().spawn_blocking(move || {
             let credentials = make()?;
-            asc::save(&credentials).map_err(|e| format!("The Keychain didn't take it: {e}"))?; // words: ok (the row is Mac only)
+            asc::save(&credentials).map_err(|e| t!("asc-not-saved", error = e.to_string()))?;
             Ok::<_, String>(())
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -257,11 +259,7 @@ impl SettingsView {
                             ws.settings.tools.app_store_connect = true;
                             ws.save_settings(cx);
                         });
-                        crate::toast::push(
-                            window,
-                            "App Store Connect key saved in the Keychain.", // words: ok (the row is Mac only)
-                            cx,
-                        );
+                        crate::toast::push(window, t!("asc-saved"), cx);
                     }
                     Err(why) => this.asc.error = Some(why),
                 }
@@ -290,7 +288,7 @@ impl SettingsView {
             let _ = this.update(cx, |this, cx| {
                 this.asc.busy = false;
                 if let Ok(Err(e)) = removed {
-                    this.asc.error = Some(format!("The Keychain didn't let go of it: {e}")); // words: ok (the row is Mac only)
+                    this.asc.error = Some(t!("asc-not-removed", error = e.to_string()));
                 }
                 this.asc.probe.invalidate();
                 cx.notify();
@@ -347,7 +345,7 @@ impl SettingsView {
                     .small()
                     .outline()
                     .icon(IconName::ArrowDown)
-                    .label("Install")
+                    .label(t!("connections-install"))
                     .on_click(cx.listener(|this, _, _, cx| this.install_app_store_connect(cx)))
                     .into_any_element(),
             ),
@@ -356,7 +354,7 @@ impl SettingsView {
                     .small()
                     .outline()
                     .loading(self.asc.busy)
-                    .label("Allow access")
+                    .label(t!("managers-allow-access"))
                     .on_click(cx.listener(|this, _, _, cx| this.unlock_app_store_connect_key(cx)))
                     .into_any_element(),
             ),
@@ -371,9 +369,9 @@ impl SettingsView {
                     .small()
                     .ghost()
                     .label(if saved && installed {
-                        "Details"
+                        t!("connections-details")
                     } else {
-                        "Set up"
+                        t!("connections-set-up")
                     })
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_app_store_connect_sheet(window, cx)
@@ -412,7 +410,7 @@ impl SettingsView {
         let sheet = cx.new(|cx| AscSheet::new(view, workspace, window, cx));
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title("Connect App Store Connect")
+                .title(t!("asc-title"))
                 .w(px(600.))
                 .child(sheet.clone())
                 .footer(
@@ -422,21 +420,21 @@ impl SettingsView {
                             Button::new("asc-keys-page")
                                 .small()
                                 .ghost()
-                                .label("Make a key")
+                                .label(t!("asc-make-key"))
                                 .on_click(|_, _, cx| cx.open_url(asc::KEYS_PAGE)),
                         )
                         .child(
                             Button::new("asc-about")
                                 .small()
                                 .ghost()
-                                .label("About asc-mcp")
+                                .label(t!("asc-about"))
                                 .on_click(|_, _, cx| cx.open_url(asc::REPO)),
                         )
                         .child(
                             Button::new("asc-done")
                                 .small()
                                 .primary()
-                                .label("Done")
+                                .label(t!("usage-picked"))
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         ),
                 )
@@ -461,10 +459,8 @@ impl AscSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let issuer = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Issuer ID (57246542-96fe-1a63-e053-…)")
-        });
-        let key_id = cx.new(|cx| InputState::new(window, cx).placeholder("Key ID (10 characters)"));
+        let issuer = cx.new(|cx| InputState::new(window, cx).placeholder(t!("asc-issuer-field")));
+        let key_id = cx.new(|cx| InputState::new(window, cx).placeholder(t!("asc-key-field")));
         let subs = vec![
             cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe(&workspace, |_, _, cx| cx.notify()),
@@ -486,7 +482,7 @@ impl AscSheet {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose".into()),
+            prompt: Some(t!("asc-choose").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
@@ -558,19 +554,11 @@ impl AscSheet {
         let installed = probe.is_some_and(|p| p.installed);
         let install = s.asc.install.clone();
         let detail = match &install {
-            Some(Install::Running(asc::Step::Downloading)) => "Downloading its source…".to_string(),
-            Some(Install::Running(asc::Step::Building)) => {
-                "Building with Xcode's Swift: a few minutes.".to_string()
-            }
+            Some(Install::Running(asc::Step::Downloading)) => t!("asc-step-downloading"),
+            Some(Install::Running(asc::Step::Building)) => t!("asc-step-building"),
             Some(Install::Failed(why)) => why.clone(),
-            None if installed => format!(
-                "zelentsov-dev/asc-mcp {} (MIT), built from its source, checked against its SHA-256.",
-                asc::VERSION
-            ),
-            None => format!(
-                "Trek downloads zelentsov-dev/asc-mcp {} (MIT), checks it against its SHA-256, and builds it with Xcode. Nothing else is installed.",
-                asc::VERSION
-            ),
+            None if installed => t!("asc-step-installed", version = asc::VERSION),
+            None => t!("asc-step-install-note", version = asc::VERSION),
         };
         let settings = self.settings.clone();
         let action = (!installed && !matches!(install, Some(Install::Running(_)))).then(|| {
@@ -578,16 +566,16 @@ impl AscSheet {
                 .small()
                 .outline()
                 .label(if matches!(install, Some(Install::Failed(_))) {
-                    "Try again"
+                    t!("connections-try-again")
                 } else {
-                    "Install"
+                    t!("connections-install")
                 })
                 .on_click(move |_, _, cx| {
                     settings.update(cx, |s, cx| s.install_app_store_connect(cx))
                 })
                 .into_any_element()
         });
-        SettingsView::step(1, installed, "Install asc-mcp", detail, action, cx)
+        SettingsView::step(1, installed, t!("asc-step-install"), detail, action, cx)
     }
 
     fn key_step(&self, probe: Option<&AscProbe>, cx: &mut Context<Self>) -> AnyElement {
@@ -603,17 +591,14 @@ impl AscSheet {
             KeyState::Saved { key_id, issuer } => SettingsView::step(
                 2,
                 true,
-                "API key",
-                format!(
-                    "Key {key_id}, issuer {issuer}, saved in {}. Agents never see it.",
-                    crate::words::words().your_credential_store
-                ),
+                t!("asc-step-key"),
+                t!("asc-step-kept", key_id = key_id, issuer = issuer),
                 Some(
                     Button::new("asc-remove-key")
                         .small()
                         .ghost()
                         .loading(busy)
-                        .label("Remove")
+                        .label(t!("settings-remove"))
                         .on_click(move |_, _, cx| {
                             settings.update(cx, |s, cx| s.remove_app_store_connect_key(cx))
                         })
@@ -624,14 +609,14 @@ impl AscSheet {
             KeyState::Locked => SettingsView::step(
                 2,
                 false,
-                "API key",
-                "Another build of Trek saved a key. Allow this one to read it, and macOS asks you first.",
+                t!("asc-step-key"),
+                t!("asc-step-locked"),
                 Some(
                     Button::new("asc-sheet-unlock")
                         .small()
                         .outline()
                         .loading(busy)
-                        .label("Allow access")
+                        .label(t!("managers-allow-access"))
                         .on_click(move |_, _, cx| {
                             settings.update(cx, |s, cx| s.unlock_app_store_connect_key(cx))
                         })
@@ -645,16 +630,12 @@ impl AscSheet {
                 for (i, k) in found.iter().enumerate() {
                     let ready = k.issuer_id.is_some()
                         || asc::is_issuer_id(&typed_issuer.to_ascii_lowercase());
-                    let line = format!(
-                        "AuthKey_{}.p8, from {}{}",
-                        asc::masked(&k.key_id),
-                        k.source,
-                        if k.issuer_id.is_some() {
-                            ", with its issuer"
-                        } else {
-                            ": type the issuer ID below"
-                        }
-                    );
+                    let key = asc::masked(&k.key_id);
+                    let line = if k.issuer_id.is_some() {
+                        t!("asc-found-with-issuer", key = key, source = &k.source)
+                    } else {
+                        t!("asc-found-no-issuer", key = key, source = &k.source)
+                    };
                     #[cfg(any(test, feature = "test-support"))]
                     super::shown::text(&line);
                     let key = k.clone();
@@ -674,7 +655,7 @@ impl AscSheet {
                                     .small()
                                     .outline()
                                     .disabled(!ready || busy)
-                                    .label("Use this key")
+                                    .label(t!("asc-use-found"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.use_found(key.clone(), window, cx)
                                     })),
@@ -691,13 +672,20 @@ impl AscSheet {
                     && !typed_issuer.is_empty()
                     && !self.key_id.read(cx).value().trim().is_empty();
                 let detail = if found.is_empty() {
-                    "Make one in App Store Connect › Users and Access › Integrations (App Manager is enough), then choose its .p8 file. Trek keeps it in the Keychain; agents never see it." // words: ok (the row is Mac only)
+                    t!("asc-step-key-note")
                 } else {
-                    "Trek found a key on this Mac. Use it, or choose another. Trek copies it into the Keychain; agents never see it." // words: ok (the row is Mac only)
+                    t!("asc-step-key-found")
                 };
                 v_flex()
                     .gap_2()
-                    .child(SettingsView::step(2, false, "API key", detail, None, cx))
+                    .child(SettingsView::step(
+                        2,
+                        false,
+                        t!("asc-step-key"),
+                        detail,
+                        None,
+                        cx,
+                    ))
                     .child(
                         v_flex()
                             .pl(px(32.))
@@ -717,7 +705,7 @@ impl AscSheet {
                                             .small()
                                             .outline()
                                             .label(
-                                                file_label.unwrap_or_else(|| "Choose .p8…".into()),
+                                                file_label.unwrap_or_else(|| t!("asc-choose-file")),
                                             )
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.choose_file(window, cx)
@@ -729,7 +717,7 @@ impl AscSheet {
                                             .primary()
                                             .loading(busy)
                                             .disabled(!can_save)
-                                            .label("Save key")
+                                            .label(t!("asc-save-key"))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.save_typed(window, cx)
                                             })),
@@ -767,6 +755,7 @@ impl AscSheet {
             .collect();
         let muted = cx.theme().muted_foreground;
         let rows = asc::AREAS.iter().map(|area| {
+            let (label, detail) = area_words(area);
             let checked = on.contains(&area.key);
             let workspace = workspace.clone();
             let key = area.key;
@@ -778,12 +767,12 @@ impl AscSheet {
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(div().text_size(px(text::BODY)).child(area.label))
+                        .child(div().text_size(px(text::BODY)).child(label))
                         .child(
                             div()
                                 .text_size(px(text::LABEL))
                                 .text_color(muted)
-                                .child(area.detail),
+                                .child(detail),
                         ),
                 )
                 .child(
@@ -814,8 +803,8 @@ impl AscSheet {
             .child(SettingsView::step(
                 3,
                 !on.is_empty(),
-                "What agents get",
-                "Each part adds tools to every session. New sessions get what's on now.",
+                t!("asc-areas"),
+                t!("asc-areas-note"),
                 None,
                 cx,
             ))
@@ -827,15 +816,28 @@ impl AscSheet {
 /// What the dialog around the sheet takes of the window's height: its margins, title and footer.
 const SHEET_CHROME: f32 = 220.;
 
-/// What every agent's call waits on the user for, in the sheet's words.
-pub(crate) const ASKED_EVERY_TIME: &str = "Trek asks you on the thread's approval card (and on your phone) before each call that submits for review, releases, changes a phased release, prices, offers or where the app is sold, deletes, expires a build, turns on Family Sharing, emails testers, gives a build to testers, or replies publicly to a review. Full access doesn't skip it.";
+/// An area's name and what it holds, as the sheet shows them.
+fn area_words(area: &asc::Area) -> (String, String) {
+    match area.key {
+        "releases" => (t!("asc-area-releases"), t!("asc-area-releases-note")),
+        "testflight" => (t!("asc-area-testflight"), t!("asc-area-testflight-note")),
+        "reviews" => (t!("asc-area-reviews"), t!("asc-area-reviews-note")),
+        "pricing" => (t!("asc-area-pricing"), t!("asc-area-pricing-note")),
+        "purchases" => (t!("asc-area-purchases"), t!("asc-area-purchases-note")),
+        "store_page" => (t!("asc-area-store-page"), t!("asc-area-store-page-note")),
+        "reports" => (t!("asc-area-reports"), t!("asc-area-reports-note")),
+        _ => (area.label.into(), area.detail.into()),
+    }
+}
 
 impl Render for AscSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let probe = self.settings.read(cx).asc.probe.value.clone();
         let muted = cx.theme().muted_foreground;
+        // What every agent's call waits on the user for.
+        let asked = t!("asc-asked");
         #[cfg(any(test, feature = "test-support"))]
-        super::shown::text(ASKED_EVERY_TIME);
+        super::shown::text(&asked);
         // Taller than a small window: it scrolls between the dialog's title and footer, which
         // take about this much of the window, rather than running off its bottom.
         let room = (window.viewport_size().height - px(SHEET_CHROME)).max(px(240.));
@@ -853,7 +855,7 @@ impl Render for AscSheet {
                     .text_size(px(text::LABEL))
                     .line_height(relative(1.5))
                     .text_color(muted)
-                    .child(ASKED_EVERY_TIME),
+                    .child(asked),
             )
     }
 }

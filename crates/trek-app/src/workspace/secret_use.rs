@@ -1133,7 +1133,7 @@ impl Workspace {
             if let Some(v) = trek_core::permission_rules::decide(&rules, &call, Some(&ask.cwd))
                 && v.action == trek_core::permission_rules::RuleAction::Deny
             {
-                let shown = rules[v.rule].shown();
+                let shown = String::from(rules[v.rule].named());
                 audit::note(ask.event(audit::Kind::Refused, "a deny rule", shown.clone()));
                 return to.fail(format!(
                     "A rule of the user's denies this command ({shown}). Don't try another way round."

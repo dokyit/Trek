@@ -8,6 +8,7 @@ use gpui_kit::Context;
 use tokio::sync::oneshot;
 use trek_agents::mcp_oauth::{self, Back, PhoneAnswer, SignIn};
 use trek_core::mcp_catalog::{self, Entry};
+use trek_i18n::said;
 use trek_remote as tr;
 
 use super::Workspace;
@@ -48,9 +49,6 @@ pub(super) struct PhoneSide {
     /// The phone gave the answer, and waits for how it went. Dropped when it's given up.
     over: Option<oneshot::Sender<()>>,
 }
-
-/// What's said of a sign-in whose page was closed on the phone, where it isn't just put away.
-const CLOSED: &str = "Its page was closed before you signed in.";
 
 /// What a phone that gave its answer hears when the sign-in was given up before that counted.
 const CANCELLED: &str = "The sign-in was cancelled.";
@@ -275,7 +273,7 @@ impl Workspace {
         self.cancel_mcp_sign_in(key, cx);
         self.mcp_asks.insert(key.to_string(), ask);
         self.mcp_sign_ins
-            .insert(key.to_string(), McpSignIn::Failed(CLOSED.into()));
+            .insert(key.to_string(), McpSignIn::Failed(said!("mcp-page-closed")));
         cx.notify();
     }
 
@@ -335,7 +333,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> tr::PhoneSignIn {
         let why = match key.and_then(|k| self.mcp_sign_ins.get(k)) {
-            Some(McpSignIn::Failed(why)) => Some(why.clone()),
+            Some(McpSignIn::Failed(why)) => Some(why.clone().into()),
             _ => None,
         };
         tr::PhoneSignIn {

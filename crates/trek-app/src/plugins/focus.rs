@@ -23,6 +23,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
+use trek_i18n::t;
 
 /// A session's length when the plugin names none.
 pub const DEFAULT_MINUTES: f32 = 25.;
@@ -362,15 +363,12 @@ fn arm(ws: &Entity<Workspace>, cx: &mut App) {
                 let message = match f.mode {
                     Mode::Focus => {
                         f.session = Session::Done;
-                        format!(
-                            "Back at the trailhead: {} focused. Take a break?",
-                            minutes_words(minutes)
-                        )
+                        t!("focus-walk-done", minutes = whole(minutes))
                     }
                     Mode::Break => {
                         f.mode = Mode::Focus;
                         f.session = Session::Ready;
-                        "Break's over: ready for the next walk".to_string()
+                        t!("focus-break-done")
                     }
                 };
                 if let Some(ring) = f.ring.clone() {
@@ -410,13 +408,8 @@ pub fn jump(secs: f32, ws: &Entity<Workspace>, cx: &mut App) {
     arm(ws, cx);
 }
 
-fn minutes_words(m: f32) -> String {
-    let m = m.round() as u32;
-    if m == 1 {
-        "1 minute".into()
-    } else {
-        format!("{m} minutes")
-    }
+fn whole(minutes: f32) -> u32 {
+    minutes.round() as u32
 }
 
 fn clock(secs: u64) -> String {
@@ -485,7 +478,7 @@ fn chip_element(
         Mode::Focus => crate::palette::accent(cx),
         Mode::Break => crate::palette::emerald(cx),
     };
-    let button = |id: &'static str, icon: Icon, tip: &'static str, verb: &'static str| {
+    let button = |id: &'static str, icon: Icon, tip: String, verb: &'static str| {
         let ws = ws.clone();
         Button::new(id)
             .ghost()
@@ -498,15 +491,15 @@ fn chip_element(
             .on_click(move |_, _, cx| control(verb, &ws, cx))
     };
     let label = match (session, mode) {
-        (Session::Done, _) => "Done",
-        (Session::Paused { .. }, _) => "Paused",
-        (_, Mode::Break) => "Break",
-        _ => "Focus",
+        (Session::Done, _) => t!("focus-done"),
+        (Session::Paused { .. }, _) => t!("sidebar-paused"),
+        (_, Mode::Break) => t!("focus-break"),
+        _ => t!("focus-focus"),
     };
     let time = match session {
         Session::Ready => clock((minutes * 60.) as u64),
         Session::Running { .. } | Session::Paused { .. } => clock(left),
-        Session::Done => minutes_words(minutes),
+        Session::Done => t!("focus-minutes", minutes = whole(minutes)),
     };
     // Before a walk the time is a control: each click steps the length (15, 25, 45, 60).
     let time_el = div()
@@ -522,7 +515,7 @@ fn chip_element(
             let ws = ws.clone();
             el.cursor_pointer()
                 .hover(|s| s.bg(theme.foreground.opacity(0.08)))
-                .tip("Change the length")
+                .tip(t!("focus-change-length"))
                 .on_click(move |_, _, cx| control("length", &ws, cx))
         });
     h_flex()
@@ -552,59 +545,60 @@ fn chip_element(
                 _ => theme.muted_foreground,
             }),
         )
-        .child(
-            div()
-                .text_color(theme.muted_foreground)
-                .child(label.to_string()),
-        )
+        .child(div().text_color(theme.muted_foreground).child(label))
         .child(time_el)
         .map(|el| match session {
             Session::Ready => el.child(button(
                 "focus-start",
                 Icon::new(Lucide::Play),
-                "Start the walk",
+                t!("focus-start"),
                 "start",
             )),
             Session::Running { .. } => el
                 .child(button(
                     "focus-pause",
                     Icon::new(Lucide::Pause),
-                    "Pause",
+                    t!("bot-pause"),
                     "pause",
                 ))
                 .child(button(
                     "focus-stop",
                     Icon::new(Lucide::X),
-                    "Stop and reset",
+                    t!("focus-stop"),
                     "stop",
                 )),
             Session::Paused { .. } => el
                 .child(button(
                     "focus-resume",
                     Icon::new(Lucide::Play),
-                    "Carry on",
+                    t!("focus-resume"),
                     "start",
                 ))
                 .child(button(
                     "focus-stop",
                     Icon::new(Lucide::X),
-                    "Stop and reset",
+                    t!("focus-stop"),
                     "stop",
                 )),
             Session::Done => el
                 .child(button(
                     "focus-break",
                     Icon::new(Lucide::Coffee),
-                    "Take a break",
+                    t!("focus-take-break"),
                     "break",
                 ))
                 .child(button(
                     "focus-again",
                     Icon::new(Lucide::RefreshCw),
-                    "Walk again",
+                    t!("focus-again"),
                     "start",
                 ))
-                .child(button("focus-clear", Icon::new(Lucide::X), "Done", "stop")),
+                .child(button(
+                    "focus-clear",
+                    Icon::new(Lucide::X),
+                    t!("usage-picked"),
+                    "stop",
+                )),
         })
         .into_any_element()
 }
