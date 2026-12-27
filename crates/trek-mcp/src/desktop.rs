@@ -148,11 +148,10 @@ pub enum Whereabouts {
 /// How far `Desktop::elements` reads a window's accessibility tree: it's bounded, so a huge or
 /// slow one costs a known amount.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct Reading {
     /// Also a list's rows that don't show, where one's words contain this (macOS: a table or an
     /// outline is read as the rows that show, whatever it holds).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub find: Option<String>,
     /// The app's menu bar as well (its menus and their items), as a second root. On Windows,
     /// a classic app's (its Win32 menu), read without opening anything; the menu bar titles that
