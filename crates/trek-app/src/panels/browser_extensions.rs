@@ -2363,6 +2363,7 @@ fn regex_escape(s: &str) -> String {
 /// filters (`browser_adblock::webkit`), compiled once. They apply from the next load on.
 #[cfg(target_os = "linux")]
 pub mod blocker {
+    use crate::panels::browser_adblock::Rules;
     use crate::panels::browser_adblock::webkit::{self, List};
     use gtk::glib;
     use gtk::glib::prelude::ObjectExt as _;
@@ -2402,7 +2403,10 @@ pub mod blocker {
         if !compile {
             return;
         }
-        let rules = vec![("trek-trackers-1".to_string(), super::content_rules())];
+        let rules = vec![(
+            "trek-trackers-1".to_string(),
+            Rules::Text(super::content_rules()),
+        )];
         let loading = webkit::load_in(rules, "trek-trackers-");
         glib::MainContext::default().spawn_local(async move {
             let list = match loading.recv().await {

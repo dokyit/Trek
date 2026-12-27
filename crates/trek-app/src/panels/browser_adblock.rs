@@ -15,9 +15,12 @@
 //! `AdBlocker` is shared by every Browser (a global entity): an import, a compile or a change of
 //! the setting notifies it, and each Browser puts the current lists on its views.
 
+/// Trek's own blocker (macOS, Linux): uBlock Origin's lists, its scriptlets, Brave's engine,
+/// built in a process of its own.
+#[cfg(not(windows))]
+pub mod build;
 #[cfg_attr(windows, allow(dead_code))] // Windows installs the extension instead.
 pub mod convert;
-/// Trek's own blocker (macOS, Linux): uBlock Origin's lists, its scriptlets, Brave's engine.
 #[cfg(not(windows))]
 pub mod engine;
 #[cfg_attr(windows, allow(dead_code))] // Windows has no blocker of Trek's own to read them.
@@ -547,6 +550,9 @@ pub struct Blocker {
     /// When the lists were last built, and what the user's own filters were then.
     pub built: Option<std::time::Instant>,
     built_with: Option<Vec<String>>,
+    /// What the engine and the lists in use were made from; `None` while uBlock Origin's
+    /// scriptlets are missing from it, so that the next look reads them.
+    made: Option<build::Keys>,
     /// What was asked while a build ran (on, sites let through, the user's filters): built next.
     wanted: Option<(bool, Vec<String>, Vec<String>)>,
     /// What was asked last (for the periodic look at the lists).
@@ -557,6 +563,14 @@ pub struct Blocker {
 /// prefix in WebKit's store.
 #[cfg(not(windows))]
 pub const BLOCKER_PREFIX: &str = "trek-blocker-";
+
+/// A WebKit list's rules (JSON), for when it isn't in the store compiled.
+#[cfg(not(windows))]
+pub enum Rules {
+    Text(String),
+    /// Read only when needed, and not copied into Trek's memory: they're tens of megabytes.
+    File(PathBuf),
+}
 
 struct Shared(Entity<AdBlocker>);
 impl Global for Shared {}
@@ -710,10 +724,15 @@ impl AdBlocker {
         };
         self._task = Some(cx.spawn(async move |this, cx| {
             let loaded = match prepared.await {
-                Ok(lists) => webkit::load(lists)
-                    .recv()
-                    .await
-                    .unwrap_or_else(|_| Err(t!("browser-webkit-silent"))),
+                Ok(lists) => webkit::load(
+                    lists
+                        .into_iter()
+                        .map(|(id, json)| (id, Rules::Text(json)))
+                        .collect(),
+                )
+                .recv()
+                .await
+                .unwrap_or_else(|_| Err(t!("browser-webkit-silent"))),
                 Err(e) => Err(e),
             };
             let _ = this.update(cx, |this, cx| {
@@ -764,8 +783,8 @@ impl AdBlocker {
     /// Run Trek's own blocker as the settings say: `on`, with `allowed` sites let through and the
     /// user's own filters `mine`. The first time (and when its lists are due, or `refresh`), it
     /// fetches uBlock Origin's lists and release, reads its scriptlets, builds the engine and
-    /// compiles WebKit's lists (found again at once when compiled before); otherwise only what's
-    /// let through changes, at once.
+    /// compiles WebKit's lists (found again at once when compiled before; nothing at all when the
+    /// lists turn out as they were); otherwise only what's let through changes, at once.
     pub fn run_blocker(
         &mut self,
         on: bool,
@@ -823,14 +842,22 @@ impl AdBlocker {
             }));
         }
         let base = dir();
+        let made = self.blocker.made;
         self.blocker_task = Some(cx.spawn(async move |this, cx| {
-            let result = build_blocker(base, mine.clone(), refresh, &this, cx).await;
+            let result = build_blocker(base, mine.clone(), refresh, made, &this, cx).await;
             let _ = this.update(cx, |this, cx| {
                 this.blocker.busy = None;
                 match result {
-                    Ok((engine, lists, built)) => {
+                    Ok(Build::Same { failed }) => {
+                        tracing::info!("adblock: Trek's blocker: the lists are as they were");
+                        this.blocker.failed = failed;
+                        this.blocker.built = Some(std::time::Instant::now());
+                        this.blocker.built_with = Some(mine);
+                        page::set(true, allowed, None, this.blocker_lists.clone());
+                    }
+                    Ok(Build::New(engine, lists, built)) => {
                         tracing::info!(
-                            "adblock: Trek's blocker: {} lists, {} network filters, {} WebKit rules in {} lists, built in {:?}; {} scriptlets from uBlock Origin {}",
+                            "adblock: Trek's blocker: {} lists, {} network filters, {} WebKit rules in {} lists, made in {:?}; {} scriptlets from uBlock Origin {}",
                             built.stats.lists,
                             built.stats.network,
                             built.stats.rules,
@@ -843,6 +870,7 @@ impl AdBlocker {
                         this.blocker.release = built.release;
                         this.blocker.scriptlets = built.scriptlets;
                         this.blocker.failed = built.failed;
+                        this.blocker.made = built.whole.then_some(built.keys);
                         this.blocker.built = Some(std::time::Instant::now());
                         this.blocker.built_with = Some(mine);
                         this.blocker_lists = lists.clone();
@@ -907,18 +935,44 @@ struct Built {
     release: String,
     scriptlets: usize,
     failed: Vec<String>,
+    keys: build::Keys,
+    /// uBlock Origin's scriptlets were read.
+    whole: bool,
 }
 
-/// Build Trek's blocker: fetch what's due, read the scriptlets, build the engine and compile the
-/// WebKit lists.
+#[cfg(not(windows))]
+enum Build {
+    /// The lists are the ones the engine in use was made from.
+    Same {
+        failed: Vec<String>,
+    },
+    New(std::sync::Arc<engine::Pages>, Vec<webkit::List>, Built),
+}
+
+/// Run `work` on Trek's runtime; dropped, it stops.
+#[cfg(not(windows))]
+async fn on_runtime<T: Send + 'static>(
+    work: impl Future<Output = T> + Send + 'static,
+) -> Result<T, String> {
+    let (tx, rx) = async_channel::bounded(1);
+    let running = trek_core::runtime().spawn(async move {
+        let _ = tx.send(work.await).await;
+    });
+    let _running = StopOnDrop(running.abort_handle());
+    rx.recv().await.map_err(|_| t!("browser-blocker-stopped"))
+}
+
+/// Build Trek's blocker: fetch what's due, and unless that's what's in use already (`made`), read
+/// the scriptlets, build the engine (`build`) and compile the WebKit lists.
 #[cfg(not(windows))]
 async fn build_blocker(
     base: PathBuf,
     mine: Vec<String>,
     refresh: bool,
+    made: Option<build::Keys>,
     this: &WeakEntity<AdBlocker>,
     cx: &mut AsyncApp,
-) -> Result<(std::sync::Arc<engine::Pages>, Vec<webkit::List>, Built), String> {
+) -> Result<Build, String> {
     let say = |cx: &mut AsyncApp, what: String| {
         let _ = this.update(cx, |this, cx| {
             this.blocker.busy = Some(what);
@@ -927,23 +981,32 @@ async fn build_blocker(
     };
     // The lists and uBlock Origin's release, from the web, on Trek's runtime. Turned off
     // meanwhile, this is dropped, and the downloads stop with it.
-    let (tx, rx) = async_channel::bounded(1);
-    let _fetching = {
+    let (failed, release) = on_runtime({
         let base = base.clone();
-        let fetching = trek_core::runtime().spawn(async move {
-            let (fetched, failed) = lists::refresh(&base, refresh).await;
+        async move {
+            let (_fetched, failed) = lists::refresh(&base, refresh).await;
             // The pinned release (fetched once, checked against its hash).
-            let release = scriptlets::fetch(&base).await;
-            let _ = tx.send((fetched, failed, release)).await;
-        });
-        StopOnDrop(fetching.abort_handle())
-    };
-    let (_fetched, failed, release) = rx.recv().await.map_err(|_| t!("browser-blocker-stopped"))?;
+            (failed, scriptlets::fetch(&base).await)
+        }
+    })
+    .await?;
+    let user = mine.join("\n");
+    let keys = cx
+        .background_spawn({
+            let (base, user) = (base.clone(), user.clone());
+            async move { build::keys(&base, &user) }
+        })
+        .await
+        .ok_or_else(|| t!("browser-blocker-no-lists"))?;
+    if made == Some(keys) {
+        return Ok(Build::Same { failed });
+    }
     // Scriptlets: read from the release once (WebKit evaluates its modules), then kept.
     say(cx, t!("browser-blocker-scriptlets-reading"));
     let mut resources = vec![];
     let mut isolated = std::collections::HashSet::new();
     let mut release_name = String::new();
+    let mut whole = false;
     if let Ok(release) = &release {
         release_name = scriptlets::UBO_VERSION.to_string();
         // Kept by the release and by how Trek reads it (`bundle`): a Trek that reads it another
@@ -987,6 +1050,7 @@ async fn build_blocker(
             Ok(list) => {
                 isolated = scriptlets::isolated_functions(&list);
                 resources = scriptlets::resources(&list);
+                whole = !resources.is_empty();
             }
             Err(e) => tracing::warn!("adblock: uBlock Origin's scriptlets: {e}"),
         }
@@ -995,41 +1059,74 @@ async fn build_blocker(
         tracing::warn!("adblock: uBlock Origin's release: {e}");
     }
     let scriptlet_count = resources.len();
-    // The engine and the WebKit rules, off the main thread.
+    // The engine and the WebKit rules: made in a process of their own unless they're there from
+    // before, then opened off the main thread.
     say(cx, t!("browser-blocker-building"));
-    let user = mine.join("\n");
-    let built = cx
-        .background_spawn({
-            let base = base.clone();
-            async move {
-                let sources = engine::sources(&base);
-                if sources.is_empty() {
-                    return Err(t!("browser-blocker-no-lists"));
-                }
-                let key = engine::key(&sources, &user);
-                let (json, mut stats) = engine::content_rules(&sources, &user);
-                let started = std::time::Instant::now();
-                let engine = engine::Pages {
-                    engine: engine::engine(&sources, &user, resources),
-                    isolated,
-                };
-                stats.engine_took = started.elapsed();
-                Ok((std::sync::Arc::new(engine), json, stats, key))
-            }
+    let prepare = |rules_again: bool| {
+        let (base, user) = (base.clone(), user.clone());
+        async move {
+            on_runtime(async move {
+                build::prepare(&base, &user, keys, rules_again, build::helper()).await
+            })
+            .await?
+        }
+    };
+    let open = |cx: &mut AsyncApp| {
+        let base = base.clone();
+        cx.background_spawn(async move { build::open(&base, keys) })
+    };
+    let mut stats = prepare(false).await?;
+    let started = std::time::Instant::now();
+    let mut engine = match open(cx).await {
+        Ok(engine) => engine,
+        Err(e) => {
+            tracing::warn!("adblock: the engine kept from before is made again: {e}");
+            prepare(false).await?;
+            open(cx).await?
+        }
+    };
+    let engine = cx
+        .background_spawn(async move {
+            engine.use_resources(resources);
+            std::sync::Arc::new(engine::Pages { engine, isolated })
         })
-        .await?;
-    let (engine, json, mut stats, key) = built;
+        .await;
+    stats.engine_took = started.elapsed();
     say(cx, t!("browser-blocker-compiling"));
-    let lists: Vec<(String, String)> = json
-        .into_iter()
-        .enumerate()
-        .map(|(i, j)| (format!("{BLOCKER_PREFIX}{i}-{key:016x}"), j))
-        .collect();
-    let loaded = cx
-        .update(|_| webkit::load_in(lists, BLOCKER_PREFIX))
-        .recv()
-        .await
-        .map_err(|_| t!("browser-webkit-silent"))??;
+    let count = stats.webkit_lists;
+    let load = |cx: &mut AsyncApp| {
+        let lists = (0..count)
+            .map(|i| {
+                (
+                    format!("{BLOCKER_PREFIX}{i}-{:016x}", keys.rules),
+                    Rules::File(build::rules_path(&base, keys, i)),
+                )
+            })
+            .collect();
+        let loading = cx.update(|_| webkit::load_in(lists, BLOCKER_PREFIX));
+        async move {
+            loading
+                .recv()
+                .await
+                .unwrap_or_else(|_| Err(t!("browser-webkit-silent")))
+        }
+    };
+    let mut loaded = load(cx).await;
+    // The rules are gone once compiled, and WebKit may drop what it compiled (an update of it):
+    // made again. Rules it refused wouldn't come out any better.
+    if let Err(e) = &loaded
+        && !build::rules_there(&base, keys, count)
+    {
+        tracing::info!("adblock: WebKit's rules are made again: {e}");
+        prepare(true).await?;
+        loaded = load(cx).await;
+    }
+    cx.background_spawn({
+        let base = base.clone();
+        async move { build::tidy(&base, keys) }
+    })
+    .await;
+    let loaded = loaded?;
     tracing::info!(
         "adblock: Trek's blocker: {} WebKit lists ready in {:?} ({} compiled)",
         loaded.lists.len(),
@@ -1038,7 +1135,7 @@ async fn build_blocker(
     );
     stats.webkit_took = loaded.took;
     stats.compiled = loaded.compiled;
-    Ok((
+    Ok(Build::New(
         engine,
         loaded.lists,
         Built {
@@ -1046,6 +1143,8 @@ async fn build_blocker(
             release: release_name,
             scriptlets: scriptlet_count,
             failed,
+            keys,
+            whole,
         },
     ))
 }
@@ -1119,13 +1218,15 @@ pub fn import(ws: &Entity<Workspace>, path: PathBuf, cx: &mut App) {
 /// identifier or compiled into it, and put on views.
 #[cfg(target_os = "macos")]
 pub mod webkit {
-    use super::LIST_PREFIX;
+    use super::{LIST_PREFIX, Rules, build};
     use block2::RcBlock;
-    use objc2::MainThreadMarker;
     use objc2::rc::Retained;
-    use objc2_foundation::{NSArray, NSError, NSString, NSURL};
+    use objc2::{AnyThread as _, MainThreadMarker};
+    use objc2_foundation::{NSArray, NSError, NSString, NSURL, NSUTF8StringEncoding};
     use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKWebView};
     use std::cell::RefCell;
+    use std::ffi::c_void;
+    use std::ptr::NonNull;
     use std::rc::Rc;
     use std::time::{Duration, Instant};
     use trek_i18n::t;
@@ -1158,6 +1259,32 @@ pub mod webkit {
         unsafe { error.as_ref() }
             .map(|e| e.localizedDescription().to_string())
             .unwrap_or_else(|| t!("browser-adblock-not-compiled"))
+    }
+
+    /// `rules` as WebKit takes them. A file's are the file itself, mapped until the string goes.
+    fn text(rules: Rules) -> Result<Retained<NSString>, String> {
+        let path = match rules {
+            Rules::Text(json) => return Ok(NSString::from_str(&json)),
+            Rules::File(path) => path,
+        };
+        let map = build::map(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let bytes = NonNull::from(&map[..]).cast();
+        let len = map.len();
+        let unmap = RcBlock::new(move |_: NonNull<c_void>, _: usize| {
+            // The string keeps this block, and the block the file.
+            let _ = &map;
+        });
+        // SAFETY: the bytes stay as they are for as long as the block that owns them does.
+        unsafe {
+            NSString::initWithBytesNoCopy_length_encoding_deallocator(
+                NSString::alloc(),
+                bytes,
+                len,
+                NSUTF8StringEncoding,
+                Some(&unmap),
+            )
+        }
+        .ok_or_else(|| t!("browser-adblock-not-compiled"))
     }
 
     struct Waiting {
@@ -1196,16 +1323,16 @@ pub mod webkit {
         prune_in(keep, prefix);
     }
 
-    /// Find each of `lists` (identifier, JSON) in the store, or compile it there (WebKit works
+    /// Find each of `lists` (identifier, rules) in the store, or compile it there (WebKit works
     /// off the main thread and answers on it); then drop the store's other lists.
-    pub fn load(lists: Vec<(String, String)>) -> async_channel::Receiver<Result<Loaded, String>> {
+    pub fn load(lists: Vec<(String, Rules)>) -> async_channel::Receiver<Result<Loaded, String>> {
         load_in(lists, LIST_PREFIX)
     }
 
     /// `load`, for lists whose identifiers start with `prefix` (only those of the store's lists
     /// are dropped): Trek's own blocker keeps its lists apart from an imported uBlock Origin's.
     pub fn load_in(
-        lists: Vec<(String, String)>,
+        lists: Vec<(String, Rules)>,
         prefix: &'static str,
     ) -> async_channel::Receiver<Result<Loaded, String>> {
         let (tx, rx) = async_channel::bounded(1);
@@ -1236,9 +1363,9 @@ pub mod webkit {
             prune_in(vec![], prefix);
             return rx;
         }
-        for (ix, (id, json)) in lists.into_iter().enumerate() {
+        for (ix, (id, rules)) in lists.into_iter().enumerate() {
             let (waiting, compile_store) = (waiting.clone(), store.clone());
-            let json = RefCell::new(Some(json));
+            let rules = RefCell::new(Some(rules));
             let identifier = NSString::from_str(&id);
             let looked_up = RcBlock::new(move |list: *mut WKContentRuleList, _: *mut NSError| {
                 // SAFETY: WebKit hands a valid list or nil, on the main thread.
@@ -1246,8 +1373,15 @@ pub mod webkit {
                     arrived(&waiting, ix, Ok(list));
                     return;
                 }
-                let Some(json) = json.borrow_mut().take() else {
+                let Some(rules) = rules.borrow_mut().take() else {
                     return;
+                };
+                let json = match text(rules) {
+                    Ok(json) => json,
+                    Err(e) => {
+                        arrived(&waiting, ix, Err(e));
+                        return;
+                    }
                 };
                 waiting.borrow_mut().compiled += 1;
                 let waiting = waiting.clone();
@@ -1262,7 +1396,7 @@ pub mod webkit {
                     compile_store
                         .compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
                             Some(&NSString::from_str(&id)),
-                            Some(&NSString::from_str(&json)),
+                            Some(&json),
                             Some(&compiled),
                         );
                 }
