@@ -14,6 +14,7 @@ use crate::keys;
 use crate::outline::{self, Action, Checked, Frame, Node, Refs, View};
 use crate::rpc::{
     self, ToolDef, ToolResult, arg_f64, arg_point, arg_str, opt_f64, opt_str, point_schema, text,
+    timing,
 };
 use crate::util::{MAX_IMAGE_SIDE, fmt_num};
 
@@ -1315,10 +1316,10 @@ impl Computer {
         let place = self.target.as_ref().map_or(Place::Here, |t| t.place);
         match region {
             None => {
-                let shot = self
-                    .desktop
-                    .capture_window(&w, None, full_side(w.w, w.h))
-                    .map_err(|e| unseen(&w, place, e))?;
+                let shot = timing::part("picture", || {
+                    self.desktop.capture_window(&w, None, full_side(w.w, w.h))
+                })
+                .map_err(|e| unseen(&w, place, e))?;
                 let m = Mapping::from_image(w.w, w.h, shot.width, shot.height);
                 if let Some(t) = &mut self.target {
                     t.shot = Some(m);
@@ -1648,14 +1649,14 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
         // Nothing to watch for when the window in front is the app's own.
         let theirs = front.clone().filter(|f| f.pid != w.pid);
         let mut watch = self.watch(theirs, w.pid, &w.owner, false);
-        let done = act(self.desktop.as_ref())?;
+        let done = timing::part("act", || act(self.desktop.as_ref()))?;
         let now = std::time::Instant::now();
         self.posted = Some((now, before));
         if clicks {
             self.clicked = Some(now);
         }
         self.front = front.map(|f| (f, w.pid));
-        self.settle(watch.as_mut(), AFTER_INPUT);
+        timing::part("watch", || self.settle(watch.as_mut(), AFTER_INPUT));
         said.push_str(&watch.map(|x| x.said(&w.owner)).unwrap_or_default());
         Ok((done, said))
     }
@@ -1972,7 +1973,9 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
             self.settle_from(&mut seen, started, least);
             return seen.said(app);
         }
-        self.settle_from(&mut seen, started, FIRST_SETTLE);
+        timing::part("watch", || {
+            self.settle_from(&mut seen, started, FIRST_SETTLE)
+        });
         if seen.came > 0 || seen.end.is_some() {
             if seen.end.is_none() {
                 self.settle_from(&mut seen, started, least);
@@ -2284,12 +2287,14 @@ impl Computer {
 
     /// Wait `time`, keeping the watch on an app just opened meanwhile.
     fn pause(&mut self, time: Duration) {
-        let until = std::time::Instant::now() + time;
-        if !self.unsettled.is_empty() {
-            self.keep_watching(&mut || std::time::Instant::now() >= until);
-        }
-        // The watches can be over before the time is.
-        sleep(until.saturating_duration_since(std::time::Instant::now()));
+        timing::part("wait", || {
+            let until = std::time::Instant::now() + time;
+            if !self.unsettled.is_empty() {
+                self.keep_watching(&mut || std::time::Instant::now() >= until);
+            }
+            // The watches can be over before the time is.
+            sleep(until.saturating_duration_since(std::time::Instant::now()));
+        });
     }
 
     /// The watches kept for after the reply that have since seen their app come forward,
@@ -2652,13 +2657,15 @@ impl Computer {
             self.refs.clear();
             self.listed = Some(scope.w.id);
         }
-        self.desktop.elements(
-            &scope.w,
-            &Reading {
-                menu_bar,
-                ..Reading::default()
-            },
-        )
+        timing::part("read", || {
+            self.desktop.elements(
+                &scope.w,
+                &Reading {
+                    menu_bar,
+                    ..Reading::default()
+                },
+            )
+        })
     }
 
     /// How `scope`'s elements are written: frames in the pixels x/y tools take.
@@ -2779,7 +2786,7 @@ impl Computer {
             ));
         }
         let place = self.refs.get(r)?.place.clone();
-        let now = self.desktop.element_at(&scope.w, &place)?;
+        let now = timing::part("find", || self.desktop.element_at(&scope.w, &place))?;
         self.refs.prove(r, now.as_ref())?;
         let now = now.ok_or("That element isn't there any more. Read the elements again.")?;
         Ok((scope, now))

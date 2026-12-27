@@ -2,11 +2,20 @@
 // checkbox, a pop-up and a Submit button, made of plain AppKit controls, so it reads and acts as
 // any Mac form does. It holds nothing of anyone's: what it's given goes to form-state.json beside
 // its bundle (rewritten on every change, with "submitted" once Submit is pressed), which is how
-// the benchmark checks a run without looking at the screen.
+// the benchmark checks a run without looking at the screen. With a file named `scene` beside the
+// bundle it shows one of the harder windows of scenes.swift instead.
 //
 // Built by `computer-bench` with swiftc into a bundle of its own (LSUIElement: no Dock tile).
 
 import AppKit
+
+let beside = Bundle.main.bundleURL.deletingLastPathComponent()
+
+func save(_ state: [String: Any]) {
+    if let data = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]) {
+        try? data.write(to: beside.appendingPathComponent("form-state.json"), options: .atomic)
+    }
+}
 
 final class Form: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowDelegate {
     let window = NSWindow(
@@ -79,8 +88,6 @@ final class Form: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindow
     }
 
     func write() {
-        let out = Bundle.main.bundleURL.deletingLastPathComponent()
-            .appendingPathComponent("form-state.json")
         let state: [String: Any] = [
             "name": name.stringValue,
             "email": email.stringValue,
@@ -89,16 +96,16 @@ final class Form: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindow
             "updates": updates.state == .on,
             "submitted": submitted,
         ]
-        if let data = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]) {
-            try? data.write(to: out, options: .atomic)
-        }
+        save(state)
     }
 
     func windowWillClose(_ note: Notification) { NSApp.terminate(nil) }
 }
 
 let app = NSApplication.shared
-let form = Form()
-app.delegate = form
+let kind = try? String(contentsOf: beside.appendingPathComponent("scene"), encoding: .utf8)
+    .trimmingCharacters(in: .whitespacesAndNewlines)
+let shown: NSApplicationDelegate = kind.map { Scene($0) } ?? Form()
+app.delegate = shown
 app.setActivationPolicy(.accessory)
 app.run()
