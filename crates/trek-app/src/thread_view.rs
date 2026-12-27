@@ -847,13 +847,19 @@ impl ThreadView {
     fn turn_announcer(&mut self, at: &RowContext, cx: &App) -> impl IntoElement {
         let name = at.agent.display_name();
         let ws = self.workspace.read(cx);
-        let waits = ws
-            .pending_request(&at.thread)
-            .map(|request| crate::workspace::attention::Why::of_request(request).shown());
-        let words = if let Some(why) = waits {
-            let more = (ws.live.get(&at.thread)).map_or(0, |live| live.permissions.len() - 1);
-            self.heard_turn = Some(at.thread.clone());
-            Some(needs_you(&name, &why, more))
+        // The request whose card is up (`live_footer_card`): its own, or else a sub-agent's.
+        let asker = match ws.pending_request(&at.thread) {
+            Some(_) => Some(at.thread.clone()),
+            None => ws.sub_agent_asking(&at.thread),
+        };
+        let waits = asker.and_then(|id| {
+            let why = crate::workspace::attention::Why::of_request(ws.pending_request(&id)?);
+            let more = ws.live.get(&id)?.permissions.len() - 1;
+            let name = ws.thread(&id)?.agent.display_name();
+            Some(needs_you(&name, &why.shown(), more))
+        });
+        let words = if waits.is_some() {
+            waits
         } else if at.busy {
             self.heard_turn = Some(at.thread.clone());
             Some(format!("{name} is working"))
@@ -1112,6 +1118,14 @@ impl ThreadView {
         // restored thread's documents diff and re-measure like a thread still on screen.
         let mut restored = false;
         if switched {
+            // The end of its turn was announced: coming back to it is no other.
+            if self.heard_turn.is_some()
+                && self.heard_turn == self.current
+                && !(self.heard_turn.as_deref())
+                    .is_some_and(|heard| self.workspace.read(cx).turn_running(heard))
+            {
+                self.heard_turn = None;
+            }
             self.selection = Default::default();
             crate::picture_size::look_again();
             self.park(cx);

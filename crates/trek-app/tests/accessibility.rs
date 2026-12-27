@@ -11,14 +11,18 @@ mod common;
 
 use accesskit_consumer::{Node, Tree, common_filter};
 use common::{Trek, open, open_with, run};
-use gpui_kit::accesskit::{Action, ActionRequest, Live, NodeId, Role, Toggled, TreeId};
+use gpui_kit::accesskit::{
+    Action, ActionData, ActionRequest, Live, NodeId, Role, TextPosition, TextSelection, Toggled,
+    TreeId,
+};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::{ParentElement as _, TestAppContext, VisualTestContext, px, size};
+use serde_json::json;
 use trek_app::settings_view::tint_at;
 use trek_app::workspace::{Route, SettingsPage};
-use trek_core::RunState;
 use trek_core::settings::Settings;
+use trek_core::{HandHolding, RunState};
 
 /// The roles the benchmark counts as controls, as AccessKit's macOS adapter maps them (a tab is
 /// a radio button there, a switch a checkbox).
@@ -481,6 +485,8 @@ fn a_finished_turn_is_announced() {
             "finished: {:?}",
             announcer(&done)
         );
+        settings_and_back(&trek, cx, Route::Thread(id));
+        assert_eq!(announcer(&tree(&trek, cx)), None, "once is enough");
     });
 }
 
@@ -538,7 +544,24 @@ fn switching_plan_mode_is_announced() {
         assert_eq!(plan(&tree(&trek, cx)).as_deref(), Some("Plan mode on"));
         trek.update(cx, |ws, cx| ws.navigate(Route::Thread(first), cx));
         assert_eq!(plan(&tree(&trek, cx)), None, "nobody switched it here");
+
+        // Nor is coming back from another view, where the box is there anew.
+        trek.press(cx, "shift-tab");
+        assert!(plan(&tree(&trek, cx)).is_some());
+        let here = trek.read(cx, |ws, _| ws.route.clone());
+        settings_and_back(&trek, cx, here);
+        assert_eq!(plan(&tree(&trek, cx)), None);
+        trek.press(cx, "shift-tab");
+        assert!(plan(&tree(&trek, cx)).is_some(), "a switch still is");
     });
+}
+
+fn settings_and_back(trek: &Trek, cx: &mut TestAppContext, here: Route) {
+    trek.update(cx, |ws, cx| {
+        ws.navigate(Route::Settings(SettingsPage::Appearance), cx)
+    });
+    tree(trek, cx);
+    trek.update(cx, |ws, cx| ws.navigate(here, cx));
 }
 
 /// An approval is announced with what it asks, and its card is a group named for it, so a
@@ -716,6 +739,71 @@ fn a_wrapped_message_is_read_by_rows() {
         assert_eq!(row(&tree(&trek, cx)), above, "End stays on its row");
         trek.press(cx, "home");
         assert_eq!(row(&tree(&trek, cx)), above, "and so does Home");
+    });
+}
+
+/// A screen reader can put the caret in the message box, and select in it.
+#[test]
+fn a_screen_reader_puts_the_caret() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.type_text(cx, "two trails");
+        for (anchor, focus) in [(4, 4), (0, 3), (10, 4)] {
+            let (field, run) = {
+                let tree = tree(&trek, cx);
+                let field = tree.state().focus().expect("the field");
+                let run = field.text_selection_focus().expect("a caret");
+                (node_id(&field), node_id(run.inner_node()))
+            };
+            let at = |character_index| TextPosition {
+                node: run,
+                character_index,
+            };
+            let selection = TextSelection {
+                anchor: at(anchor),
+                focus: at(focus),
+            };
+            trek.window(cx, |window, cx| {
+                window.dispatch_a11y_action(
+                    ActionRequest {
+                        action: Action::SetTextSelection,
+                        target_tree: TreeId::ROOT,
+                        target_node: field,
+                        data: Some(ActionData::SetTextSelection(selection)),
+                    },
+                    cx,
+                )
+            });
+            cx.run_until_parked();
+            let tree = tree(&trek, cx);
+            let field = tree.state().focus().expect("the field");
+            assert_eq!(
+                field.raw_text_selection(),
+                Some(&selection),
+                "{anchor} to {focus}"
+            );
+        }
+    });
+}
+
+/// A sub-agent's request, whose card is up in its parent's thread, is announced there.
+#[test]
+fn a_sub_agent_s_request_is_announced_to_its_parent() {
+    run(async |cx| {
+        let trek = open(cx);
+        let parent = trek.quiet_thread(cx);
+        trek.update(cx, |ws, cx| {
+            ws.set_hand_holding(Some(&parent), HandHolding::Supervised, cx)
+        })
+        .unwrap();
+        let asks = json!({ "title": "Migrate", "prompt": "mock:permission", "mode": "implement" });
+        let doer = trek
+            .update(cx, |ws, cx| ws.delegate(&parent, &asks, cx))
+            .unwrap();
+        trek.wait_needs_you(cx, &doer).await;
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(parent.clone()), cx));
+        let said = announcer(&tree(&trek, cx)).unwrap_or_default();
+        assert!(said.contains("needs you"), "announced: {said:?}");
     });
 }
 

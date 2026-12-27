@@ -449,6 +449,14 @@ impl Composer {
                 }
                 // Another thread or draft on screen: what was typed stays with the one it was typed for.
                 this.follow_route(window, cx);
+                // Off screen, its announcement goes: coming back is no switch of Plan mode.
+                let there = {
+                    let ws = ws.read(cx);
+                    ws.thread_id_in(&this.scope).is_some() || ws.is_draft_in(&this.scope)
+                };
+                if !there {
+                    this.plan_heard.2 = None;
+                }
                 this.end_take_when_closed(window, cx);
                 // Mid-turn the prompt says where a message goes; on Study, what to learn or
                 // practise; in a study session, that thinking out loud is welcome.

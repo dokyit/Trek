@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -767,8 +768,20 @@ impl RenderOnce for Input {
             })
             .when_some(accessibility_value, |this, value| this.aria_value(value))
             .when_some(accessibility_text, |this, (text, caret)| {
+                let spoken = Rc::new(RefCell::new(gpui_base::input::SpokenRuns::default()));
+                let given = spoken.clone();
+                let state = state.clone();
                 this.a11y_synthetic_children(move |builder| {
-                    gpui_base::input::speak_text(builder, &text, &caret)
+                    given.replace(gpui_base::input::speak_text(builder, &text, &caret));
+                })
+                // Trek: and it can put the caret in it.
+                .when(!disabled, |this| {
+                    this.on_a11y_action(AccessibleAction::SetTextSelection, move |data, _, cx| {
+                        if let Some(gpui::accesskit::ActionData::SetTextSelection(selection)) = data
+                        {
+                            state.select_spoken(&spoken.borrow(), selection, cx);
+                        }
+                    })
                 })
             })
             .on_a11y_action(AccessibleAction::Focus, {

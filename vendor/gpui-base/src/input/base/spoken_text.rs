@@ -8,9 +8,8 @@
 
 use std::ops::Range;
 
-use gpui::A11ySubtreeBuilder;
-use gpui::Role;
 use gpui::accesskit::{Node, NodeId, TextPosition, TextSelection};
+use gpui::{A11ySubtreeBuilder, Context, Role};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::input::{InputBaseState, InputModeKind, RopeExt as _};
@@ -91,6 +90,55 @@ impl<M: InputModeKind> InputBaseState<M> {
             wraps,
         }
     }
+
+    /// Trek: put the caret, or a selection, where a screen reader asks for it in the `spoken` runs.
+    pub fn select_spoken(
+        &mut self,
+        spoken: &SpokenRuns,
+        selection: &TextSelection,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some((anchor, _)), Some((focus, row_end))) = (
+            spoken.offset(&selection.anchor),
+            spoken.offset(&selection.focus),
+        ) else {
+            return;
+        };
+        self.selected_word_range = None;
+        if anchor == focus {
+            self.move_to_with_affinity(focus, None, row_end, cx);
+        } else {
+            self.move_to(anchor, None, cx);
+            self.active_selection_mut().reversed = false;
+            self.select_to_with_affinity(focus, row_end, cx);
+        }
+    }
+}
+
+/// The runs a field's text was last given in: where each starts in it, the lengths of its
+/// characters, and whether the row it ends goes on in the next.
+#[derive(Debug, Default)]
+pub struct SpokenRuns(Vec<(NodeId, usize, Vec<u8>, bool)>);
+
+impl SpokenRuns {
+    fn new(ids: &[NodeId], runs: &[Run]) -> Self {
+        let wraps = |ix: usize| {
+            !runs[ix].text.ends_with('\n') && runs.get(ix + 1).is_some_and(|next| !next.carries_on)
+        };
+        let runs = runs.iter().enumerate();
+        Self(
+            runs.map(|(ix, run)| (ids[ix], run.start, run.lengths.clone(), wraps(ix)))
+                .collect(),
+        )
+    }
+
+    /// Where `at` is in the text, in bytes, and whether that's the end of a wrapped row.
+    fn offset(&self, at: &TextPosition) -> Option<(usize, bool)> {
+        let (_, start, lengths, wraps) = self.0.iter().find(|(id, ..)| *id == at.node)?;
+        let before = lengths.get(..at.character_index)?;
+        let passed: usize = before.iter().map(|length| *length as usize).sum();
+        Some((start + passed, *wraps && before.len() == lengths.len()))
+    }
 }
 
 /// `text` in runs: one at least, and one for the empty line after a last line break. A line
@@ -159,7 +207,11 @@ fn caret_place(runs: &[Run], caret: &SpokenCaret) -> (usize, usize) {
 }
 
 /// Give the field being built its text in runs, and its selection and caret.
-pub fn speak_text(builder: &mut A11ySubtreeBuilder, text: &str, spoken: &SpokenCaret) {
+pub fn speak_text(
+    builder: &mut A11ySubtreeBuilder,
+    text: &str,
+    spoken: &SpokenCaret,
+) -> SpokenRuns {
     let runs = runs(text, &spoken.wraps);
     let ids: Vec<NodeId> = (0..runs.len())
         .map(|ix| builder.synthetic_node_id(("spoken-text", ix)))
@@ -180,6 +232,7 @@ pub fn speak_text(builder: &mut A11ySubtreeBuilder, text: &str, spoken: &SpokenC
         anchor: at(anchor),
         focus: at(focus),
     };
+    let given = SpokenRuns::new(&ids, &runs);
     let carries_on: Vec<bool> = runs.iter().map(|run| run.carries_on).collect();
     for (ix, run) in runs.into_iter().enumerate() {
         let mut node = Node::new(Role::TextRun);
@@ -195,11 +248,13 @@ pub fn speak_text(builder: &mut A11ySubtreeBuilder, text: &str, spoken: &SpokenC
         builder.push_child(ids[ix], node);
     }
     builder.parent_node().set_text_selection(selection);
+    given
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{RUN, SpokenCaret, caret_place, place};
+    use super::{RUN, SpokenCaret, SpokenRuns, caret_place, place};
+    use gpui::accesskit::{NodeId, TextPosition};
 
     fn runs(text: &str) -> Vec<super::Run> {
         super::runs(text, &[])
@@ -223,6 +278,31 @@ mod tests {
             ["one\n", ""],
             "and so has the line after a break"
         );
+    }
+
+    /// A place a screen reader names is the one it was told of, each way.
+    #[test]
+    fn a_place_in_the_runs_is_one_in_the_text() {
+        let text = "one two\nh\u{e9} said";
+        let runs = super::runs(text, &[4]);
+        let ids: Vec<NodeId> = (0..runs.len() as u64).map(NodeId).collect();
+        let spoken = SpokenRuns::new(&ids, &runs);
+        let offset = |run: usize, character_index| {
+            spoken.offset(&TextPosition {
+                node: NodeId(run as u64),
+                character_index,
+            })
+        };
+        for (at, _) in text.char_indices() {
+            let (run, character) = place(&runs, at);
+            assert_eq!(offset(run, character), Some((at, false)), "{at}");
+        }
+        assert_eq!(offset(0, 4), Some((4, true)), "the end of the wrapped row");
+        assert_eq!(offset(1, 0), Some((4, false)), "the start of the next");
+        assert_eq!(offset(1, 4), Some((8, false)), "past a break");
+        assert_eq!(offset(2, 7), Some((text.len(), false)));
+        assert_eq!(offset(2, 8), None);
+        assert_eq!(offset(9, 0), None, "a run that has gone");
     }
 
     #[test]

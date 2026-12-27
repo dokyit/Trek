@@ -125,7 +125,7 @@ pub use native::{NativeMenu, NativeMenuItem};
 pub use rope_ext::{InputEdit, Point, RopeExt, RopeLines};
 pub use ropey::Rope;
 pub use search::{SearchMatcher, SearchSession};
-pub use spoken_text::{SPOKEN_TEXT_MAX, SpokenCaret, speak_text};
+pub use spoken_text::{SPOKEN_TEXT_MAX, SpokenCaret, SpokenRuns, speak_text};
 pub use state::*;
 pub use tab_stops::with_tab_stops;
 pub use textarea::{Textarea, TextareaState};

@@ -593,6 +593,10 @@ impl A11yNodeBuilder {
                 continue;
             };
             let node = &self.all_nodes[ix].1;
+            // The words in a button are its own.
+            if is_control(node.role()) {
+                continue;
+            }
             if node.role() == accesskit::Role::Label {
                 let words = node.label().or(node.value()).unwrap_or_default().trim();
                 if !words.is_empty() {
@@ -1035,6 +1039,11 @@ mod tests {
                 dialog.set_label(own);
             }
             assert!(builder.push(NodeId(1), dialog));
+            assert!(builder.push(NodeId(5), accesskit::Node::new(Role::Button)));
+            let mut inside = accesskit::Node::new(Role::Label);
+            inside.set_label("Back");
+            assert!(builder.push_leaf(NodeId(6), inside));
+            builder.pop();
             for (id, role, words) in [
                 (2, Role::Button, "Close"),
                 (3, Role::Label, "Remove project?"),
