@@ -1301,6 +1301,8 @@ fn native_web(path: &Path, parent: &crate::panels::browser::ParentWindow) -> Opt
         .build_as_child(handle)
         .inspect_err(|e| tracing::warn!("preview: no web view: {e}"))
         .ok()?;
+    #[cfg(feature = "shots")]
+    crate::panels::browser::stand_in_devices(&built);
     Some(built)
 }
 

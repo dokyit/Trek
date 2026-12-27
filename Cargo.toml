@@ -167,6 +167,7 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # in another app took the keys from them. See "Trek:" in vendor/lb-wry/src/wkwebview/mod.rs.
 # On Windows a request for a new window also says which frame asked and whether the user's click or
 # key led to it (`NewWindowOpener`'s `frame` and `user_initiated`, set in vendor/lb-wry/src/webview2/mod.rs).
+# On macOS its views use no camera and no microphone; the Browser's own delegate asks the user.
 lb-wry = { path = "vendor/lb-wry" }
 # And to whisper-rs-sys (dictation on Windows and Linux, through whisper-rs), whose build script compiles
 # whisper.cpp: it adds only the folders the libraries are installed in to the link path (upstream

@@ -344,6 +344,22 @@ fn ask(
     asked
 }
 
+/// An isolated capture run uses WebKitGTK's stand-in camera and microphone in view `built`: a check
+/// must not turn on the real ones, and CI's machine has none. `navigator.mediaDevices` with it: some
+/// versions have it off, and a check of the engine's answer needs it asked.
+#[cfg(feature = "shots")]
+pub fn stand_in_devices(built: &wry::WebView) {
+    use webkit2gtk::SettingsExt as _;
+    use wry::WebViewExtUnix as _;
+    if !trek_core::paths::isolated() {
+        return;
+    }
+    if let Some(settings) = webkit2gtk::WebViewExt::settings(&built.webview()) {
+        settings.set_enable_media_stream(true);
+        settings.set_enable_mock_capture_devices(true);
+    }
+}
+
 /// Tell the panel what tab `tab`'s page does that wry doesn't say, and open its popups with
 /// `popup`. `init` is Trek's script for the user's own pages (`listen`). Before the first page.
 pub fn hook(
@@ -362,13 +378,9 @@ pub fn hook(
         settings.set_javascript_can_open_windows_automatically(true);
         // `navigator.mediaDevices`: off unless asked for in some versions.
         settings.set_enable_media_stream(true);
-        // An isolated capture run uses WebKitGTK's stand-in camera and microphone: a check must
-        // not turn on the real ones, and CI's machine has none.
-        #[cfg(feature = "shots")]
-        if trek_core::paths::isolated() {
-            settings.set_enable_mock_capture_devices(true);
-        }
     }
+    #[cfg(feature = "shots")]
+    stand_in_devices(built);
     let manager = view.user_content_manager();
     let shared = PAGES.with_borrow_mut(|pages| {
         pages.retain(|p| p.tab != tab && p.view.upgrade().is_some());

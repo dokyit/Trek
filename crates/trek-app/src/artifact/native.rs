@@ -220,6 +220,8 @@ impl NativeSurface {
             .map_err(|e| e.to_string())?;
         // Before the page's first script: its own load is still on its way.
         platform::harden(&web);
+        #[cfg(feature = "shots")]
+        crate::panels::browser::stand_in_devices(&web);
         #[cfg(windows)]
         platform::watch(&web, watched.0, watched.1);
         #[cfg(target_os = "macos")]

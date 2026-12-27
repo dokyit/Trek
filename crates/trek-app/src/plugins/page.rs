@@ -779,7 +779,7 @@ mod native {
             255,
         ));
         let nav_origin = origin.clone();
-        builder
+        let built = builder
             .with_url(start)
             .with_visible(false)
             .with_devtools(cfg!(debug_assertions))
@@ -817,7 +817,10 @@ mod native {
             .with_download_started_handler(|_, _| false)
             .build_as_child(parent)
             .inspect_err(|e| tracing::warn!("plugin page: no web view: {e}"))
-            .ok()
+            .ok()?;
+        #[cfg(feature = "shots")]
+        crate::panels::browser::stand_in_devices(&built);
+        Some(built)
     }
 }
 
