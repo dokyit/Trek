@@ -611,11 +611,13 @@ fn a_command_without_its_runtime_says_what_to_install() {
         assert!(trek.visible(cx, "mkt-runtime"));
         assert!(trek.visible(cx, "mkt-runtime-get"));
         let said = shown::take();
-        assert!(
-            said.iter()
-                .any(|s| s.contains("uv, which isn't on this computer")),
-            "{said:?}"
-        );
+        let here = match std::env::consts::OS {
+            "macos" => "this Mac",
+            "windows" => "this PC",
+            _ => "this computer",
+        };
+        let missing = format!("uv, which isn't on {here} yet. Install it");
+        assert!(said.iter().any(|s| s.contains(&missing)), "{said:?}");
         trek.press(cx, "enter");
         trek.render(cx);
         assert!(trek.read(cx, |ws, _| ws.settings.tools.mcp_servers.is_empty()));
