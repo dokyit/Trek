@@ -33,3 +33,8 @@ minidump = "0.28.1"
 minidump-processor = { version = "0.28.1", default-features = false }
 # Unwinding with the libraries' own unwind tables, read from this computer (not their symbols).
 minidump-unwind = { version = "0.28.1", features = ["debuginfo-unwind"] }
+
+# The crash reporter is the test's own executable started again, which a test harness would run.
+[[test]]
+name = "native_crash"
+harness = false

@@ -328,14 +328,15 @@ impl Workspace {
         };
         let key = ipc.open_session(thread);
         // A sign-in near its end is renewed now, as the session starts, rather than on the
-        // agent's first call (each call renews it too, when it must).
+        // agent's first call (each call renews it too, when it must). One that just couldn't be
+        // is left alone for a while.
         let sign_ins: std::collections::BTreeSet<String> = (self.settings.tools.mcp_servers.iter())
             .filter(|s| s.signed_in && through_trek.contains(&s.name))
             .map(|s| s.sign_in_key().to_string())
             .collect();
         for key in sign_ins {
             trek_core::runtime().spawn(async move {
-                if let Err(e) = trek_agents::mcp_oauth::token(&key, false).await {
+                if let Some(e) = trek_agents::mcp_oauth::renew_ahead(&key).await {
                     tracing::info!("the sign-in {key} wasn't renewed: {}", e.words());
                 }
             });
