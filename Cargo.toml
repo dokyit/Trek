@@ -204,3 +204,8 @@ markdown = { path = "vendor/markdown" }
 # its output took seconds. 0.18 has the first fixed, with other changes to what a resize does. See
 # "Trek:" in vendor/vt100/src/{row.rs,grid.rs}.
 vt100 = { path = "vendor/vt100" }
+# And to minidumper, the crash reporter's half of the socket: its loop looked for a crash every 10 ms
+# for as long as Trek ran, and looks once a second now until Trek speaks to it (a crash does, first
+# thing). minidumper-child's own look at whether Trek still runs, every 100 ms on macOS and Linux, is
+# as it was. See "Trek:" in vendor/minidumper/src/ipc/server.rs.
+minidumper = { path = "vendor/minidumper" }

@@ -4,6 +4,20 @@ use polling::{Event, Poller};
 use std::io::ErrorKind;
 use std::time::{Duration, Instant};
 
+/// Trek: how long the server sleeps before it looks at `shutdown`, and on macOS at the port crashes
+/// come to, which doesn't wake it. A client that crashes says something on its socket first (a ping,
+/// `minidumper-child`'s handler), and that does: from then on it looks every 10 ms, so a dump starts
+/// as soon as it did when it always looked that often. With nobody talking to it, once a second
+/// (upstream: 100 times a second for as long as the app ran). One that crashed without a word is
+/// found within the second, well inside the 5 s its client waits for the dump.
+fn wait_for(silent: Duration) -> Duration {
+    if silent < Duration::from_secs(2) {
+        Duration::from_millis(10)
+    } else {
+        Duration::from_secs(1)
+    }
+}
+
 /// Server side of the connection, which runs in the monitor process that is
 /// meant to monitor the process where the [`super::Client`] resides
 pub struct Server {
@@ -209,14 +223,19 @@ impl Server {
 
         let mut polling = Poll::new(listener)?;
         let mut id = 1;
+        // Trek: when a client was last heard from (`wait_for`).
+        let mut heard = Instant::now();
 
         loop {
             if shutdown.load(std::sync::atomic::Ordering::Relaxed) {
                 return Ok(());
             }
 
+            if !events.is_empty() {
+                heard = Instant::now();
+            }
             events.clear();
-            let timeout = Duration::from_millis(10);
+            let timeout = wait_for(heard.elapsed());
             let deadline = Instant::now() + timeout;
             let mut remaining = Some(timeout);
             while let Some(timeout) = remaining {
@@ -548,5 +567,16 @@ impl Drop for Server {
             // in std, where checking the existence of the path always fails
             let _res = std::fs::remove_file(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_nobody_talks_to_sleeps_and_one_just_spoken_to_looks_often() {
+        assert_eq!(wait_for(Duration::ZERO), Duration::from_millis(10));
+        assert_eq!(wait_for(Duration::from_secs(60)), Duration::from_secs(1));
     }
 }
