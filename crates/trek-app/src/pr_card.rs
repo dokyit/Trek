@@ -892,11 +892,7 @@ fn collect(
         for body in substitutions(&segment) {
             collect(&body, vars, out, depth + 1);
         }
-        let words: Vec<String> = posix_assignment(shell_words(&segment))
-            .into_iter()
-            .map(|w| expand(w, vars))
-            .collect();
-        note_numbers(&words, vars);
+        let words = expanded(&segment, vars);
         let cmd = command(&words);
         let repo = (cmd.first().map(String::as_str) == Some("gh"))
             .then(|| flag(cmd, &["--repo", "-R"]))
@@ -908,6 +904,17 @@ fn collect(
     }
 }
 
+/// The words of `segment`, the numbers kept earlier on the line filled in; those it keeps are
+/// noted for the next one.
+fn expanded(segment: &str, vars: &mut std::collections::HashMap<String, String>) -> Vec<String> {
+    let words: Vec<String> = posix_assignment(segment)
+        .into_iter()
+        .map(|w| expand(w, vars))
+        .collect();
+    note_numbers(&words, vars);
+    words
+}
+
 /// `$name`, `${name}`: the number it was given earlier on the line, else as written.
 fn expand(word: String, vars: &std::collections::HashMap<String, String>) -> String {
     let name = word
@@ -917,9 +924,10 @@ fn expand(word: String, vars: &std::collections::HashMap<String, String>) -> Str
     name.and_then(|n| vars.get(n)).cloned().unwrap_or(word)
 }
 
-/// `name=<number>` assignments a segment starts with (`id=45009652043; while …`), for [`expand`].
+/// `name=<number>` assignments a segment starts with (`id=45009652043; while …`), or the body it
+/// opens (`try { id=5 }`), for [`expand`].
 fn note_numbers(words: &[String], vars: &mut std::collections::HashMap<String, String>) {
-    for w in words {
+    for w in words.iter().skip_while(|w| is_control(w)) {
         let Some((name, value)) = w.split_once('=').filter(|(n, _)| is_name(n)) else {
             break;
         };
@@ -1011,50 +1019,60 @@ fn command(words: &[String]) -> &[String] {
 
 /// Whether a command can follow `word`, one of the shell's own or a wrapper.
 fn leads(word: &str) -> bool {
+    is_control(word) || matches!(word, "env" | "time" | "command" | "exec" | "nohup")
+}
+
+fn is_control(word: &str) -> bool {
     matches!(
         word,
-        "env"
-            | "time"
-            | "command"
-            | "exec"
-            | "nohup"
-            | "do"
-            | "then"
-            | "else"
-            | "elif"
-            | "if"
-            | "try"
-            | "until"
-            | "while"
-            | "!"
-            | "{"
-            | "}"
-            | "("
+        "do" | "then" | "else" | "elif" | "if" | "try" | "until" | "while" | "!" | "{" | "}" | "("
     )
 }
 
-/// `words` with a PowerShell assignment written as a POSIX shell's: `$id = 5` and `$id=5` as
-/// `id=5`, and one of what a command says (`$pr = gh pr view 5`) as `pr=` before that command.
-fn posix_assignment(mut words: Vec<String>) -> Vec<String> {
+/// The words of `segment` with a PowerShell assignment written as a POSIX shell's: `$id = 5` and
+/// `$id=5` as `id=5`, one of what a command says (`$pr = gh pr view 5`) as `pr=` before that
+/// command, and one Trek doesn't work out (`$id = 5 + 1`, `$id += 1`) as `id=` before the rest.
+fn posix_assignment(segment: &str) -> Vec<String> {
+    let mut words = shell_words(segment);
     let at = words.iter().position(|w| !leads(w)).unwrap_or(0);
     let Some(rest) = words.get(at).and_then(|w| w.strip_prefix('$')) else {
         return words;
     };
-    let (name, first, taken) = match rest.split_once('=') {
-        Some((name, "")) => (name, None, 1),
-        Some((name, first)) => (name, Some(first.to_string()), 1),
-        None if words.get(at + 1).is_some_and(|w| w == "=") => (rest, None, 2),
-        None => return words,
+    // Only the shell's own words come before it, so the first `$` is its own: quoted, it's text.
+    if segment
+        .split('$')
+        .next()
+        .is_some_and(|before| before.ends_with(['"', '\'']))
+    {
+        return words;
+    }
+    let (name, tail) = rest.split_at(
+        rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len()),
+    );
+    let (sign, taken) = match tail {
+        "" => (words.get(at + 1).map_or("", String::as_str), 2),
+        _ => (tail, 1),
     };
-    if !is_name(name) {
+    let (how, first) = match sign {
+        "++" | "--" => (sign, ""),
+        _ => match sign.split_once('=') {
+            Some(parts) => parts,
+            None => return words,
+        },
+    };
+    if !is_name(name) || !matches!(how, "" | "+" | "-" | "*" | "/" | "%" | "++" | "--") {
         return words;
     }
     let mut assigned = format!("{name}=");
-    let mut value: Vec<String> = first
+    let mut value: Vec<String> = (!first.is_empty())
+        .then(|| first.to_string())
         .into_iter()
         .chain(words[at + taken..].iter().cloned())
         .collect();
-    if value.first().is_some_and(|v| is_number(v)) {
+    // A number is the variable's only when it's the whole value, up to its body's end or a note.
+    let whole = value.get(1).is_none_or(|w| w.starts_with(['}', '#']));
+    if how.is_empty() && whole && value.first().is_some_and(|v| is_number(v)) {
         assigned.push_str(&value.remove(0));
     }
     words.truncate(at);
@@ -1374,23 +1392,53 @@ fn call_in(words: &[String]) -> Option<Call> {
     verb.map(Call::Git)
 }
 
-/// Whether nothing but blanks is left of the line `rest` starts in, and a line follows it.
-fn ends_line(rest: impl Iterator<Item = char>) -> bool {
-    rest.into_iter()
-        .find(|c| !matches!(c, ' ' | '\t' | '\r'))
-        .is_some_and(|c| c == '\n')
+/// Whether `rest`, what follows an `@` and `quote`, is a PowerShell here-string's: nothing more on
+/// that line, and a later one that starts with `quote` and `@`. If not, it's a quote like any
+/// other (`printf '%s' @'` … `'` in Bash).
+fn is_here_string(rest: &str, quote: char) -> bool {
+    rest.split_once('\n')
+        .is_some_and(|(line, _)| line.trim().is_empty())
+        && rest.contains(&format!("\n{quote}@"))
+}
+
+/// Whether the backtick before `rest`, at a line's end, opens a POSIX shell's substitution rather
+/// than join PowerShell's lines: the next backtick closes one, alone on its line or right after a
+/// word, where PowerShell's own stand after a blank or before what they escape.
+fn is_substitution(rest: &str) -> bool {
+    let Some((body, after)) = rest.split_once('`') else {
+        return false;
+    };
+    let line = body.rsplit('\n').next().unwrap_or(body);
+    (line.trim().is_empty() || !line.ends_with([' ', '\t']))
+        && after
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')'))
+}
+
+/// Whether a backtick inside double quotes, between `before` and `next`, is PowerShell's escape of
+/// a quote (`` "say `"hi`"" ``). `open`: a POSIX shell's substitution is open there, which a
+/// backtick before the closing quote ends (`` "`git log`" ``) unless a blank comes before it.
+fn escapes_quote(before: Option<char>, next: Option<&char>, open: &mut bool) -> bool {
+    let escapes = next == Some(&'"') && (!*open || matches!(before, Some(' ' | '\t')));
+    *open = !escapes && !*open;
+    escapes
 }
 
 /// The command line cut into its commands: at `&`, `;`, `|`, a subshell's parentheses and line
 /// ends, but not inside quotes (`git commit -m "fix; gh pr merge 5"` is one command), a `$(…)` or
 /// backticks (whose commands [`substitutions`] gives), nor at a redirection's `&` (`2>&1`,
 /// `&>/dev/null`). A backslash before a line end joins the lines, as PowerShell's backtick does,
-/// and the body of a heredoc (`<<EOF` … `EOF`) or of PowerShell's here-string (`@'` … `'@`) is
-/// text, not commands.
+/// and the body of a heredoc (`<<EOF` … `EOF`), of PowerShell's here-string (`@'` … `'@`) or of
+/// its block comment (`<#` … `#>`) is text, not commands. Which shell a line is for isn't said,
+/// so what both write is told apart by what's around it (`is_substitution`, `is_here_string`,
+/// `escapes_quote`).
 fn segments(text: &str) -> Vec<String> {
     let mut out = vec![];
     let mut cur = String::new();
     let mut quote: Option<char> = None;
+    // A backtick is open inside the double quotes this is in (`escapes_quote`).
+    let mut ticked = false;
     // How deep in `$(…)` this is, unquoted (inside, nothing cuts).
     let mut subst = 0usize;
     // Heredoc terminators waiting for the end of the line that named them.
@@ -1399,10 +1447,14 @@ fn segments(text: &str) -> Vec<String> {
     while let Some(c) = chars.next() {
         match quote {
             Some(q) => {
+                let before = cur.chars().next_back();
                 cur.push(c);
                 if c == q {
                     quote = None;
-                } else if c == '\\' && q == '"' {
+                    ticked = false;
+                } else if q == '"'
+                    && (c == '\\' || c == '`' && escapes_quote(before, chars.peek(), &mut ticked))
+                {
                     cur.extend(chars.next());
                 }
             }
@@ -1421,7 +1473,9 @@ fn segments(text: &str) -> Vec<String> {
                     cur.push_str("$(");
                     subst = 1;
                 }
-                '`' if matches!(chars.peek(), Some('\n' | '\r')) => {
+                '`' if matches!(chars.peek(), Some('\n' | '\r'))
+                    && !is_substitution(&chars.clone().collect::<String>()) =>
+                {
                     chars.next_if_eq(&'\r');
                     chars.next_if_eq(&'\n');
                     cur.push(' ');
@@ -1433,7 +1487,10 @@ fn segments(text: &str) -> Vec<String> {
                 // A redirection, not a separator: `2>&1`, `>&2`, `&>/dev/null`.
                 '&' if cur.ends_with('>') || chars.peek() == Some(&'>') => cur.push(c),
                 '(' | ')' => out.push(std::mem::take(&mut cur)),
-                '"' | '\'' if cur.ends_with('@') && ends_line(chars.clone()) => {
+                '"' | '\''
+                    if cur.ends_with('@')
+                        && is_here_string(&chars.clone().collect::<String>(), c) =>
+                {
                     // To the line that starts with the quote and `@`.
                     while chars.by_ref().any(|b| b == '\n') {
                         if chars.next_if_eq(&c).is_some() && chars.next_if_eq(&'@').is_some() {
@@ -1453,6 +1510,16 @@ fn segments(text: &str) -> Vec<String> {
                     }
                     None => cur.push(c),
                 },
+                // PowerShell's block comment, to its `#>`.
+                '<' if chars.peek() == Some(&'#')
+                    && chars.clone().collect::<String>().contains("#>") =>
+                {
+                    let mut last = ' ';
+                    chars
+                        .by_ref()
+                        .any(|b| std::mem::replace(&mut last, b) == '#' && b == '>');
+                    cur.push(' ');
+                }
                 '<' if chars.peek() == Some(&'<') => {
                     chars.next();
                     if chars.peek() == Some(&'<') {
@@ -1524,9 +1591,19 @@ fn shell_words(segment: &str) -> Vec<String> {
     let mut out = vec![];
     let mut cur = String::new();
     let mut quote: Option<char> = None;
-    for c in segment.chars() {
+    let mut ticked = false;
+    let mut before = None;
+    let mut chars = segment.chars().peekable();
+    while let Some(c) = chars.next() {
+        let last = before.replace(c);
         match quote {
-            Some(q) if c == q => quote = None,
+            Some(q) if c == q => {
+                quote = None;
+                ticked = false;
+            }
+            Some('"') if c == '`' && escapes_quote(last, chars.peek(), &mut ticked) => {
+                cur.extend(chars.next());
+            }
             Some(_) => cur.push(c),
             None if c == '"' || c == '\'' => quote = Some(c),
             None if c.is_whitespace() => {
@@ -1723,8 +1800,9 @@ pub struct Effects {
 /// own), `gh` found no run and its card stayed at "Starting".
 fn command_dir(detail: &str, cwd: &Path) -> PathBuf {
     let mut dir = cwd.to_path_buf();
+    let mut vars = std::collections::HashMap::new();
     for segment in segments(detail) {
-        let words = posix_assignment(shell_words(&segment));
+        let words = expanded(&segment, &mut vars);
         if matches!(call_in(&words), Some(c) if !matches!(c, Call::Git(_))) {
             break;
         }
@@ -6254,6 +6332,11 @@ mod tests {
             command_dir("$pr = gh pr view 1; cd elsewhere", &here),
             here,
             "nor one after a call whose words are kept"
+        );
+        assert_eq!(
+            command_dir("$id = 128; gh pr view $id; cd elsewhere", &here),
+            here,
+            "nor one after a call that names a number kept"
         );
         assert_eq!(
             command_dir(r#"Set-Location -Path "other dir"; gh run watch 1"#, &here),

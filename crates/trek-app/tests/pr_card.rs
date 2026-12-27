@@ -179,10 +179,34 @@ fn finds_the_calls_in_powershell() {
         "$id = 9; $id = 128; gh pr view $id",
         "if ($?) { $pr = gh pr view 128 }",
         "try { gh pr view 128 } catch { 'offline' }",
+        "$id = 9; try { $id = 128 } catch { }; gh pr view $id",
+        "$id = 128; '$id=9'; gh pr view $id",
+        "$id = 128 # the open one\ngh pr view $id",
+        "<# first\ngh pr merge 9\n#>\ngh pr view 128",
+        "gh pr view <# not 9; gh pr merge 9 #> 128",
     ] {
         assert_eq!(calls(d), view("128"), "{d}");
     }
-    assert_eq!(calls("$id = 9; $id = gh pr list; gh pr view $id"), vec![]);
+    for d in [
+        "$id = 9; $id = gh pr list; gh pr view $id",
+        "$id = 9; try { $id = gh pr list } catch { }; gh pr view $id",
+        "$id = 128 + 1; gh pr view $id",
+        "$id = 128; $id += 1; gh pr view $id",
+        "$id = 128; $id++; gh pr view $id",
+        // An escaped quote doesn't end the text it's in.
+        "Write-Output \"`\"; gh pr merge 9\"",
+        "Write-Output \"Done.`nSay `\"hi`\"; gh pr merge 9\"",
+    ] {
+        assert_eq!(calls(d), vec![], "{d}");
+    }
+    assert_eq!(
+        calls("gh pr create --title \"Say `\"hi`\" twice\" --base main"),
+        [Call::PrCreate {
+            title: Some("Say \"hi\" twice".into()),
+            base: Some("main".into()),
+            head: None,
+        }]
+    );
     assert_eq!(calls("$pr = 'gh pr view 128'"), vec![]);
     // A backtick joins the lines.
     for end in ["\n", "\r\n"] {
@@ -221,6 +245,25 @@ fn finds_the_calls_in_powershell() {
         );
         assert_eq!(calls(&format!("@'{end}gh pr merge 9")), vec![]);
     }
+}
+
+/// What PowerShell writes the same is still read as a POSIX shell means it.
+#[test]
+fn powershells_marks_keep_their_posix_meaning() {
+    let calls = |d: &str| pr_card::calls("Run command", d);
+    for d in [
+        "echo `\ngh pr view 128\n`",
+        "echo `\ngh pr view 128`; ls",
+        "echo \"`gh pr view 128`\"",
+        "echo \"it's `gh pr view 128`\"; ls",
+        "printf '\\n' @'\ntext\n'\ngh pr view 128",
+    ] {
+        assert_eq!(calls(d), [Call::PrView("128".into())], "{d}");
+    }
+    assert_eq!(
+        calls("echo \"`git log -1`\"; gh pr view 128"),
+        [Call::PrView("128".into())]
+    );
 }
 
 #[test]
