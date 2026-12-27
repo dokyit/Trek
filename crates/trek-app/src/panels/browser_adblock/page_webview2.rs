@@ -782,7 +782,9 @@ fn attach_to(
             // A popup of the opener's own site keeps its blank page's window, where scripts for
             // new documents don't run any more: the site's scriptlets go there now. The cosmetic
             // script comes with the page (`listen`).
-            if load == 1 {
+            // SAFETY: a COM call on the view's own thread.
+            let from = text(|p| unsafe { again.Source(p) });
+            if from.is_empty() || from == "about:blank" {
                 for script in scripts.iter().filter(|s| !s.isolated) {
                     let there = script.source.replacen(HOST_JS, BLANK_HOST_JS, 1);
                     let params = json!({ "expression": there }).to_string();
@@ -1280,7 +1282,9 @@ fn requested(
             // Until its scripts are set: the session's, or the ones of a site it was sent on to.
             let host = host_of(&url);
             let waits = t.session.as_ref().is_some_and(|s| {
-                !s.ready || host.is_some_and(|host| s.hosts.get(&host) == Some(&false))
+                let coming = |host: String| s.hosts.get(&host) == Some(&false);
+                // One that couldn't be attached gets none.
+                !s.ready || (!s.id.is_empty() && host.is_some_and(coming))
             });
             (own, waits)
         });

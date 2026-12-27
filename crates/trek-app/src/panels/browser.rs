@@ -9497,6 +9497,23 @@ mod tests {
         blocked(&popup);
         page::remove(2);
         popup.finish();
+        // So is one opened empty, and sent to a page after.
+        let _opened = eval_later(
+            &view.wv,
+            "window.later = window.open('', 'later', 'width=500,height=600'); 1",
+        );
+        let (from, made) = view.next("the empty popup's request", |m| match m {
+            Msg::OpenPopup { from, made, .. } => Some((from, made)),
+            _ => None,
+        });
+        let popup = View::build(parent, 3, None, Some(from.environment.clone()));
+        made.send(Some(webview2::NewView(popup.wv.webview())))
+            .expect("wry waits for it");
+        popup.drain(Duration::from_millis(500));
+        eval(&view.wv, &format!("later.location = {news:?}; 1"));
+        blocked(&popup);
+        page::remove(3);
+        popup.finish();
 
         // A page's dialog still comes to Trek, and holds the page.
         let _ = eval_later(&view.wv, "confirm('Sure?')");
