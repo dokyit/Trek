@@ -12,6 +12,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lsp_types::DiagnosticSeverity;
+use trek_i18n::t;
 
 /// Lines of a terminal's output "Add to Chat" takes.
 const TERMINAL_LINES: usize = 40;
@@ -42,12 +43,12 @@ impl PanelTab {
         PanelTab::Tasks,
     ];
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            PanelTab::Problems => "Problems",
-            PanelTab::Output => "Output",
-            PanelTab::Terminal => "Terminal",
-            PanelTab::Tasks => "Agent Tasks",
+            PanelTab::Problems => t!("ide-problems"),
+            PanelTab::Output => t!("ide-output"),
+            PanelTab::Terminal => t!("palette-terminal"),
+            PanelTab::Tasks => t!("ide-tasks"),
         }
     }
 
@@ -290,7 +291,7 @@ impl IdeWorkbench {
                         crate::ui::icon_button(
                             "ide-terminal-chat",
                             crate::assets::Lucide::MessageSquarePlus,
-                            "Add to Chat: the latest output",
+                            t!("ide-terminal-to-chat"),
                         )
                         .on_click(
                             cx.listener(|this, _, window, cx| this.terminal_to_chat(window, cx)),
@@ -300,7 +301,7 @@ impl IdeWorkbench {
             )
             .when(tab == PanelTab::Terminal, |el| {
                 el.child(
-                    crate::ui::icon_button("ide-terminal-new", IconName::Plus, "New terminal")
+                    crate::ui::icon_button("ide-terminal-new", IconName::Plus, t!("terminal-new"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.new_terminal(cx);
                             this.show_panel(PanelTab::Terminal, window, cx);
@@ -310,13 +311,13 @@ impl IdeWorkbench {
                     crate::ui::icon_button(
                         "ide-terminal-kill",
                         crate::assets::Lucide::Trash,
-                        "Kill terminal",
+                        t!("terminal-kill"),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.kill_terminal(cx))),
                 )
             })
             .child(
-                crate::ui::icon_button("ide-panel-close", IconName::Close, "Hide panel (⌘J)")
+                crate::ui::icon_button("ide-panel-close", IconName::Close, t!("tools-hide"))
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_panel(window, cx))),
             );
 
@@ -401,8 +402,7 @@ impl IdeWorkbench {
                 .pl(px(12.))
                 .child(t.clone().cached(fill))
                 .into_any_element(),
-            None => crate::panels::empty("No terminal. + starts one in this folder.", cx)
-                .into_any_element(),
+            None => crate::panels::empty(t!("terminal-none"), cx).into_any_element(),
         }
     }
 
@@ -421,7 +421,7 @@ impl IdeWorkbench {
         // A language with no server isn't clean, only unchecked: said first.
         let missing = crate::lsp_client::missing_note(ws.lsp_missing());
         if files.is_empty() {
-            let text = missing.unwrap_or_else(|| "No problems in the open files.".into());
+            let text = missing.unwrap_or_else(|| t!("ide-problems-none"));
             return crate::panels::empty(text, cx)
                 .id("ide-problems-empty")
                 .test_support()
@@ -493,57 +493,58 @@ impl IdeWorkbench {
                 let p = path.clone();
                 let (fix_path, fix) = (path.clone(), d.clone());
                 let group = SharedString::from(format!("ide-problem-{row_ix}"));
-                list =
-                    list.child(
-                        h_flex()
-                            .id(("ide-problem", row_ix))
-                            .test_support()
-                            .group(group.clone())
-                            .h(px(22.))
-                            .pl(px(32.))
-                            .pr(px(12.))
-                            .gap(px(8.))
-                            .text_size(px(text::BODY))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme.list_hover))
-                            .child(Icon::new(icon).size(px(13.)).text_color(color))
-                            .child(
-                                div().flex_1().min_w_0().truncate().child(
-                                    d.message.lines().next().unwrap_or_default().to_string(),
-                                ),
-                            )
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_size(px(text::LABEL))
-                                    .text_color(theme.muted_foreground)
-                                    .child(format!("[Ln {line}, Col {col}]")),
-                            )
-                            .child(
-                                h_flex()
-                                    .id(("ide-problem-fix", row_ix))
-                                    .test_support()
-                                    .flex_none()
-                                    .h(px(18.))
-                                    .px(px(8.))
-                                    .gap(px(4.))
-                                    .items_center()
-                                    .rounded(px(radius::TAG))
-                                    .text_size(px(text::LABEL))
-                                    .text_color(theme.muted_foreground)
-                                    .group_hover(group, |s| s.text_color(accent))
-                                    .hover(|s| s.bg(accent.opacity(0.12)))
-                                    .child(Icon::new(crate::assets::Lucide::Sparkles).size(px(11.)))
-                                    .child("Fix with Agent")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        this.fix_problem(fix_path.clone(), fix.clone(), window, cx);
-                                    })),
-                            )
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open(p.clone(), Some(line), false, window, cx)
-                            })),
-                    );
+                list = list.child(
+                    h_flex()
+                        .id(("ide-problem", row_ix))
+                        .test_support()
+                        .group(group.clone())
+                        .h(px(22.))
+                        .pl(px(32.))
+                        .pr(px(12.))
+                        .gap(px(8.))
+                        .text_size(px(text::BODY))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.list_hover))
+                        .child(Icon::new(icon).size(px(13.)).text_color(color))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(d.message.lines().next().unwrap_or_default().to_string()),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(text::LABEL))
+                                .text_color(theme.muted_foreground)
+                                .child(format!("[{}]", t!("ide-caret", line = line, col = col))),
+                        )
+                        .child(
+                            h_flex()
+                                .id(("ide-problem-fix", row_ix))
+                                .test_support()
+                                .flex_none()
+                                .h(px(18.))
+                                .px(px(8.))
+                                .gap(px(4.))
+                                .items_center()
+                                .rounded(px(radius::TAG))
+                                .text_size(px(text::LABEL))
+                                .text_color(theme.muted_foreground)
+                                .group_hover(group, |s| s.text_color(accent))
+                                .hover(|s| s.bg(accent.opacity(0.12)))
+                                .child(Icon::new(crate::assets::Lucide::Sparkles).size(px(11.)))
+                                .child(t!("ide-fix-with-agent"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.fix_problem(fix_path.clone(), fix.clone(), window, cx);
+                                })),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open(p.clone(), Some(line), false, window, cx)
+                        })),
+                );
                 row_ix += 1;
             }
         }
@@ -579,11 +580,11 @@ impl IdeWorkbench {
                 }),
         };
         let label = match &channel {
-            OutputChannel::Servers => "Language Servers".to_string(),
+            OutputChannel::Servers => t!("ide-language-servers"),
             OutputChannel::Thread(id) => threads
                 .iter()
                 .find(|(t, _, _)| t == id)
-                .map_or_else(|| "Agent".into(), |(_, l, _)| l.clone()),
+                .map_or_else(|| t!("tool-agent"), |(_, l, _)| l.clone()),
         };
         let me = cx.weak_entity();
         let listed: Vec<(String, String)> = threads
@@ -606,10 +607,11 @@ impl IdeWorkbench {
                     }
                 };
                 menu = menu.min_w(px(240.)).item(
-                    PopupMenuItem::new("Language Servers").on_click(pick(OutputChannel::Servers)),
+                    PopupMenuItem::new(t!("ide-language-servers"))
+                        .on_click(pick(OutputChannel::Servers)),
                 );
                 if !listed.is_empty() {
-                    menu = menu.separator().label("Agents");
+                    menu = menu.separator().label(t!("settings-group-agents"));
                 }
                 for (id, label) in &listed {
                     menu = menu.item(
@@ -639,13 +641,8 @@ impl IdeWorkbench {
                 if servers.is_empty() {
                     let missing =
                         crate::lsp_client::missing_note(self.workspace.read(cx).lsp_missing());
-                    crate::panels::empty(
-                        missing.unwrap_or_else(|| {
-                            "No language server is running. They start as files open.".into()
-                        }),
-                        cx,
-                    )
-                    .into_any_element()
+                    crate::panels::empty(missing.unwrap_or_else(|| t!("ide-no-servers")), cx)
+                        .into_any_element()
                 } else {
                     v_flex()
                         .id("ide-output-servers")
@@ -676,11 +673,7 @@ impl IdeWorkbench {
                     .map(|l| l.lines())
                     .unwrap_or_default();
                 if lines.is_empty() {
-                    crate::panels::empty(
-                        "Nothing on stderr from this chat's agent in its current session.",
-                        cx,
-                    )
-                    .into_any_element()
+                    crate::panels::empty(t!("ide-no-stderr"), cx).into_any_element()
                 } else {
                     v_flex()
                         .id("ide-output-log")
@@ -737,8 +730,7 @@ impl IdeWorkbench {
             })
             .collect();
         if rows.is_empty() {
-            return crate::panels::empty("No agent is running anything in the background.", cx)
-                .into_any_element();
+            return crate::panels::empty(t!("ide-no-tasks"), cx).into_any_element();
         }
         v_flex()
             .id("ide-tasks")
@@ -786,7 +778,7 @@ impl IdeWorkbench {
                                 crate::ui::icon_button(
                                     ("ide-task-stop", ix),
                                     crate::assets::Lucide::Square,
-                                    "Stop",
+                                    t!("composer-stop"),
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {

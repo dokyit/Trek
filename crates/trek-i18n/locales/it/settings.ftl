@@ -295,7 +295,6 @@ settings-glass-frost = Satinatura
 settings-glass-frost-note = «{ settings-glass-clear }» lascia vedere di più il desktop, «{ settings-glass-frosted }» mantiene di più il colore del tema.
 settings-glass-clear = Trasparente
 settings-glass-frosted = Satinato
-
 settings-agent-updates-check = Cerca aggiornamenti degli agenti
 ## Updates
 
@@ -313,3 +312,7 @@ settings-updates-closed = Aggiorna anche quando Trek è chiuso
 settings-updates-closed-note = Ogni mezz’ora, mentre hai effettuato l’accesso a Windows, Trek si aggiorna da chiuso all’ultima versione del suo canale (un’attività nell’Utilità di pianificazione, sotto Trek).
 settings-updates-history = Cronologia delle versioni
 settings-updates-all = Tutte le versioni
+
+settings-signed-in = Accesso effettuato
+settings-skills-read-only = Sola lettura
+settings-project-action-run = Esegui

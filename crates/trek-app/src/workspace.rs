@@ -2450,7 +2450,7 @@ pub fn read_git_info(cwd: &std::path::Path) -> GitInfo {
 
 /// What git said went wrong, for a toast: its `error:`/`fatal:` line without the prefix, with the
 /// files it names (local changes a checkout would overwrite), else `fallback`.
-pub fn git_error(stderr: &str, fallback: &str) -> String {
+pub fn git_error(stderr: &str, fallback: &str) -> Said {
     let lines: Vec<&str> = stderr.lines().collect();
     let Some(at) = lines
         .iter()
@@ -2463,18 +2463,19 @@ pub fn git_error(stderr: &str, fallback: &str) -> String {
             .filter(|l| !l.trim().is_empty())
             .unwrap_or(fallback)
             .trim()
-            .to_string();
+            .into();
     };
     let head = lines[at]
         .split_once(':')
         .map_or(lines[at], |(_, rest)| rest)
         .trim();
-    let mut msg: String = head
+    let line: String = head
         .chars()
         .take(1)
         .flat_map(char::to_uppercase)
         .chain(head.chars().skip(1))
         .collect();
+    let mut msg = Said::from(&line);
     let files: Vec<&str> = lines[at + 1..]
         .iter()
         .take_while(|l| l.starts_with(char::is_whitespace))
@@ -2482,16 +2483,15 @@ pub fn git_error(stderr: &str, fallback: &str) -> String {
         .filter(|l| !l.is_empty())
         .collect();
     if !files.is_empty() {
-        let shown = files.iter().take(5).copied().collect::<Vec<_>>().join(", ");
-        let more = if files.len() > 5 {
-            format!(" and {} more", files.len() - 5)
-        } else {
-            String::new()
-        };
-        msg = format!("{} {shown}{more}.", msg.trim_end_matches(':'));
+        msg = said!(
+            "git-named-files",
+            what = line.trim_end_matches(':'),
+            files = files.iter().take(5).copied().collect::<Vec<_>>().join(", "),
+            more = files.len().saturating_sub(5)
+        );
     }
     if stderr.contains("commit your changes or stash them") {
-        msg.push_str(" Commit or stash them first.");
+        msg = msg.and(" ", said!("git-commit-first"));
     }
     msg
 }
@@ -4535,22 +4535,22 @@ impl Workspace {
 
     /// Why another branch can't be checked out in `cwd` right now, if it can't: an agent working
     /// anywhere in that checkout would have its files changed mid-turn.
-    pub fn switch_blocked(&self, cwd: &Path) -> Option<String> {
+    pub fn switch_blocked(&self, cwd: &Path) -> Option<Said> {
         if self
             .switching
             .contains(&trek_core::worktree::checkout_root(cwd))
         {
-            return Some("Switching branches…".into());
+            return Some(said!("branch-switching"));
         }
         self.working_in_checkout(cwd, "")
-            .map(|_| "A thread is working in this folder: switch once it's done.".to_string())
+            .map(|_| said!("branch-folder-busy"))
     }
 
     /// `git switch <branch>` in `cwd`: never under a working agent, one at a time per checkout.
     pub fn switch_branch(&mut self, cwd: PathBuf, branch: String, cx: &mut Context<Self>) {
         if let Some(why) = self.switch_blocked(&cwd) {
             cx.emit(WorkspaceEvent::Toast {
-                message: why,
+                message: why.shown().into_owned(),
                 undo: None,
             });
             return;
@@ -4578,8 +4578,10 @@ impl Workspace {
                     Ok(o) => cx.emit(WorkspaceEvent::Failure {
                         message: git_error(
                             &String::from_utf8_lossy(&o.stderr),
-                            "git switch failed",
-                        ),
+                            &t!("hub-git-failed", command = "git switch"),
+                        )
+                        .shown()
+                        .into_owned(),
                     }),
                     // No git here: how to get one, rather than "No such file or directory".
                     Err(e) => cx.emit(WorkspaceEvent::Failure {

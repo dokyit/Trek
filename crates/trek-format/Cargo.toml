@@ -13,6 +13,7 @@ test-support = ["dep:trek-test-fixtures"]
 tokio.workspace = true
 tracing.workspace = true
 trek-core.workspace = true
+trek-i18n = { path = "../trek-i18n" }
 trek-job = { path = "../trek-job" }
 trek-test-fixtures = { workspace = true, optional = true }
 

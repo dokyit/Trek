@@ -16,6 +16,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use trek_i18n::t;
 
 /// The text size a terminal starts at; ⌘+ and ⌘- move it within `FONT_SIZES`, ⌘0 brings it back.
 const FONT_SIZE: f32 = text::LABEL;
@@ -228,6 +229,11 @@ fn powershell_quote(s: &str) -> String {
     out
 }
 
+/// The last line of a command's terminal, with `code` where its exit code goes.
+fn ended(code: &str) -> String {
+    t!("terminal-ended", code = code)
+}
+
 /// The arguments that start a `flavor` shell, or that run `command` in one. A command's shell
 /// exits when it's done (Install / Sign in rescan agents when it does), after printing what ran
 /// and how it ended; the screen stays up.
@@ -248,27 +254,29 @@ fn shell_args(flavor: Flavor, command: Option<&str>, path: Option<&str>) -> Vec<
                 "-l".into(),
                 "-c".into(),
                 format!(
-                    "{path}printf '\\033[1m$ %s\\033[0m\\n\\n' {quoted}; {c}; code=$?; printf '\\n\\033[2m[finished with exit code %s]\\033[0m\\n' $code; exit $code"
+                    "{path}printf '\\033[1m$ %s\\033[0m\\n\\n' {quoted}; {c}; code=$?; printf {} $code; exit $code",
+                    quote(&format!("\\n\\033[2m[{}]\\033[0m\\n", ended("%s")))
                 ),
             ]
         }
         (Flavor::PowerShell, None) => vec!["-NoLogo".into()],
-        (Flavor::PowerShell, Some(c)) => vec![
-            "-NoLogo".into(),
-            "-Command".into(),
+        (Flavor::PowerShell, Some(c)) => vec!["-NoLogo".into(), "-Command".into(), {
+            let line = format!("[{}]", ended("\0"));
+            let (before, after) = line.split_once('\0').unwrap_or((&line, ""));
+            let (before, after) = (powershell_quote(before), powershell_quote(after));
             // `$?` is only the command's until the next statement; a native program's code is in `$LASTEXITCODE`.
             format!(
-                "Write-Host {}; Write-Host ''; $global:LASTEXITCODE = $null; {c}; $ok = $?; $code = if ($null -ne $LASTEXITCODE) {{ $LASTEXITCODE }} elseif ($ok) {{ 0 }} else {{ 1 }}; Write-Host ''; Write-Host ('[finished with exit code ' + $code + ']'); exit $code",
+                "Write-Host {}; Write-Host ''; $global:LASTEXITCODE = $null; {c}; $ok = $?; $code = if ($null -ne $LASTEXITCODE) {{ $LASTEXITCODE }} elseif ($ok) {{ 0 }} else {{ 1 }}; Write-Host ''; Write-Host ({before} + $code + {after}); exit $code",
                 powershell_quote(&format!("$ {c}"))
-            ),
-        ],
+            )
+        }],
         (Flavor::Cmd, None) => vec![],
         // cmd reads the rest of its command line as the command, quotes and all; `^%` defers
         // `%errorlevel%` to when `call` reaches it, after the command has set it. Only that one
         // `call`: another before it (`call echo.`) would reset the level to 0.
         (Flavor::Cmd, Some(c)) => vec![
             "/c".into(),
-            format!("{c} & echo. & call echo [finished with exit code %^errorlevel%]"),
+            format!("{c} & echo. & call echo [{}]", ended("%^errorlevel%")),
         ],
     }
 }
@@ -1025,20 +1033,14 @@ impl TerminalPanel {
         self.master = None;
         self.writer = None;
         let what = if stopped {
-            "This terminal stopped because of an error in Trek."
+            t!("terminal-stopped")
         } else {
-            "The shell exited."
+            t!("terminal-exited")
         };
         if self.relaunch.is_some() {
-            let key = if crate::fluent::WINDOWS {
-                "Enter"
-            } else {
-                "Return"
-            };
-            self.screen().process(
-                format!("\r\n\x1b[2m[{what} Press {key} to start a new one.]\x1b[0m\r\n")
-                    .as_bytes(),
-            );
+            let how = t!("terminal-relaunch");
+            self.screen()
+                .process(format!("\r\n\x1b[2m[{what} {how}]\x1b[0m\r\n").as_bytes());
         } else if stopped {
             self.screen()
                 .process(format!("\r\n\x1b[2m[{what}]\x1b[0m\r\n").as_bytes());
@@ -1104,8 +1106,9 @@ impl TerminalPanel {
             return;
         }
         if let Err(e) = self.spawn(cwd, job, shell, cx) {
-            self.screen()
-                .process(format!("Couldn't start a shell: {e}\r\n").as_bytes());
+            self.screen().process(
+                format!("{}\r\n", t!("terminal-not-started", error = e.to_string())).as_bytes(),
+            );
         }
     }
 
@@ -1899,7 +1902,7 @@ impl Render for TerminalPanel {
                 .cursor_pointer()
                 .hover(|s| s.text_color(theme.foreground))
                 .child(Icon::new(IconName::ArrowDown).xsmall())
-                .child(format!("{scrollback} more below"))
+                .child(t!("terminal-more-below", count = scrollback))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.set_scrollback(0);
@@ -1972,14 +1975,18 @@ impl Render for TerminalPanel {
                 let selected = me.upgrade().is_some_and(|t| t.read(cx).selection.is_some());
                 let (copy, paste) = (me.clone(), me.clone());
                 menu.min_w(px(160.))
-                    .item(PopupMenuItem::new("Copy").disabled(!selected).on_click(
-                        move |_, _, cx| {
-                            let _ = copy.update(cx, |t, cx| t.copy(cx));
-                        },
-                    ))
-                    .item(PopupMenuItem::new("Paste").on_click(move |_, _, cx| {
-                        let _ = paste.update(cx, |t, cx| t.paste(cx));
-                    }))
+                    .item(
+                        PopupMenuItem::new(t!("connections-copy"))
+                            .disabled(!selected)
+                            .on_click(move |_, _, cx| {
+                                let _ = copy.update(cx, |t, cx| t.copy(cx));
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(t!("bot-cv-paste")).on_click(move |_, _, cx| {
+                            let _ = paste.update(cx, |t, cx| t.paste(cx));
+                        }),
+                    )
             })
     }
 }

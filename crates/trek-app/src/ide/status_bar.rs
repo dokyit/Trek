@@ -10,6 +10,7 @@ use crate::workspace::Workspace;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 pub const HEIGHT: f32 = 24.;
 
@@ -158,7 +159,7 @@ impl Render for IdeStatus {
             .text_size(px(text::LABEL))
             .text_color(muted)
             .when_some(git, |el, g| {
-                let branch = g.branch.clone().unwrap_or_else(|| "detached".into());
+                let branch = g.branch.clone().unwrap_or_else(|| t!("ide-detached"));
                 el.child(
                     Self::item("ide-status-branch", cx)
                         .child(Icon::new(crate::assets::Lucide::GitBranch).size(px(12.)))
@@ -194,16 +195,21 @@ impl Render for IdeStatus {
             .when_some(
                 editor,
                 |el, ((line, col), lang, lsp, read_only, hard_tabs, crlf)| {
-                    el.child(
-                        Self::item("ide-status-caret", cx).child(format!("Ln {line}, Col {col}")),
-                    )
+                    el.child(Self::item("ide-status-caret", cx).child(t!(
+                        "ide-caret",
+                        line = line,
+                        col = col
+                    )))
                     .when(read_only, |el| {
-                        el.child(Self::item("ide-status-readonly", cx).child("Read-only"))
+                        el.child(
+                            Self::item("ide-status-readonly", cx)
+                                .child(t!("settings-skills-read-only")),
+                        )
                     })
                     .child(Self::item("ide-status-indent", cx).child(if hard_tabs {
-                        "Tab Size: 4"
+                        t!("ide-indent-tabs")
                     } else {
-                        "Spaces: 4"
+                        t!("ide-indent-spaces")
                     }))
                     .child(Self::item("ide-status-encoding", cx).child("UTF-8"))
                     .child(
@@ -221,13 +227,11 @@ impl Render for IdeStatus {
                         )
                     })
                     .when_some(missing, |el, (program, language)| {
-                        let tip = format!(
-                            "Install {program} to see completions and problems in {language} files."
-                        );
+                        let tip = t!("ide-server-install", program = program, language = language);
                         el.child(
                             Self::item("ide-status-lsp-missing", cx)
                                 .child("○")
-                                .child(format!("{program} not found"))
+                                .child(t!("ide-server-missing", program = program))
                                 .tip(tip.clone())
                                 .test_support(),
                         )

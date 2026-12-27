@@ -10,6 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak, mpsc};
 use std::time::{Duration, Instant};
+use trek_i18n::t;
 
 use anyhow::anyhow;
 use gpui_kit::base::input::{
@@ -666,7 +667,8 @@ impl Default for Servers {
     }
 }
 
-/// A language as Problems names it, by its server's language id.
+/// A language as Problems names it, by its server's language id; "these" for another, which the
+/// message reads as this file's own.
 pub fn language_name(language_id: &str) -> &'static str {
     match language_id {
         "rust" => "Rust",
@@ -684,31 +686,34 @@ pub fn language_name(language_id: &str) -> &'static str {
 /// What Problems says with no server for some languages: `missing` are the server programs not
 /// found (each named with its language). `None` when nothing is missing.
 pub fn missing_note(missing: &[&str]) -> Option<String> {
-    let mut languages: Vec<&str> = vec![];
+    let and = |items: &[&str]| match items {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => t!("notice-and", first = rest.join(", "), last = *last),
+    };
+    let mut languages: Vec<String> = vec![];
     for program in missing {
-        for (ext, name) in [
-            ("rs", "Rust"),
-            ("swift", "Swift"),
-            ("ts", "TypeScript and JavaScript"),
-            ("py", "Python"),
-            ("go", "Go"),
-            ("c", "C and C++"),
-        ] {
+        let named: [(&str, &[&str]); 6] = [
+            ("rs", &["Rust"]),
+            ("swift", &["Swift"]),
+            ("ts", &["TypeScript", "JavaScript"]),
+            ("py", &["Python"]),
+            ("go", &["Go"]),
+            ("c", &["C", "C++"]),
+        ];
+        for (ext, names) in named {
+            let name = and(names);
             if spec(ext).is_some_and(|(p, _, _)| p == *program) && !languages.contains(&name) {
                 languages.push(name);
             }
         }
     }
-    let and = |items: &[&str]| match items {
-        [] => String::new(),
-        [one] => one.to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    };
+    let languages: Vec<&str> = languages.iter().map(String::as_str).collect();
     (!missing.is_empty()).then(|| {
-        format!(
-            "{} files aren't checked: install {} to see their problems.",
-            and(&languages),
-            and(missing)
+        t!(
+            "ide-files-unchecked",
+            languages = and(&languages),
+            programs = and(missing)
         )
     })
 }

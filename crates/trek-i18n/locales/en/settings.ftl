@@ -300,7 +300,6 @@ settings-glass-frost = Frost
 settings-glass-frost-note = Clear lets more of your desktop through; frosted keeps more of the theme's colour.
 settings-glass-clear = Clear
 settings-glass-frosted = Frosted
-
 settings-agent-updates-check = Check for agent updates
 ## Updates
 
@@ -318,3 +317,7 @@ settings-updates-closed = Update while Trek is closed
 settings-updates-closed-note = Every half hour while you're signed in to Windows, a closed Trek is updated to the newest release on its channel (a task in Task Scheduler, under Trek).
 settings-updates-history = Release history
 settings-updates-all = All releases
+
+settings-signed-in = Signed in
+settings-skills-read-only = Read-only
+settings-project-action-run = Run

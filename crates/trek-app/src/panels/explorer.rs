@@ -38,9 +38,9 @@ pub enum Row {
 /// Why `dir` can't be listed, in a line (`None`: it can).
 fn unreadable(dir: &Path) -> Option<String> {
     std::fs::read_dir(dir).err().map(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "This folder isn't there any more.".to_string(),
-        std::io::ErrorKind::PermissionDenied => "Trek isn't allowed to read this folder.".into(),
-        _ => format!("Couldn't read this folder: {e}"),
+        std::io::ErrorKind::NotFound => t!("explorer-folder-gone"),
+        std::io::ErrorKind::PermissionDenied => t!("explorer-folder-refused").into(),
+        _ => t!("explorer-folder-unreadable", error = e.to_string()),
     })
 }
 
@@ -245,10 +245,10 @@ fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
 fn name_problem(dir: &Path, name: &str, nested: bool, renaming: Option<&Path>) -> Option<String> {
     let name = name.trim();
     if name.is_empty() {
-        return Some("A name is needed.".into());
+        return Some(t!("explorer-name-needed").into());
     }
     if invalid_name(name, nested, cfg!(windows)) {
-        return Some(format!("“{name}” isn't a valid name here."));
+        return Some(t!("explorer-name-invalid", name = name));
     }
     let to = dir.join(name);
     if renaming.is_some_and(|from| is_case_change(from, &to)) {
@@ -256,7 +256,7 @@ fn name_problem(dir: &Path, name: &str, nested: bool, renaming: Option<&Path>) -
     }
     to.symlink_metadata()
         .is_ok()
-        .then(|| format!("A file or folder “{name}” already exists here. Choose another name."))
+        .then(|| t!("explorer-name-taken", name = name))
 }
 
 /// `name` (for a new item, or a rename) can't be one inside the folder: it climbs out (`..`) or
@@ -299,7 +299,8 @@ pub struct ExplorerPanel {
     edit: Option<Edit>,
     on_moved: Option<OnMoved>,
     root: Option<PathBuf>,
-    empty_hint: &'static str,
+    /// Said while there's no folder to show.
+    empty_hint: fn() -> String,
     expanded: HashSet<PathBuf>,
     selected: Option<PathBuf>,
     /// `turns_finished` + `files_epoch` as last read: agents and checkouts add and remove files.
@@ -325,7 +326,7 @@ impl ExplorerPanel {
         Self::from(
             workspace,
             |ws| ws.current_cwd(),
-            "Open a project to browse its files.",
+            || t!("explorer-no-project"),
             false,
             cx,
         )
@@ -337,7 +338,7 @@ impl ExplorerPanel {
         Self::from(
             workspace,
             |ws| ws.ide_root.clone(),
-            "Open a folder, or a file, to start.",
+            || t!("explorer-no-folder"),
             true,
             cx,
         )
@@ -346,7 +347,7 @@ impl ExplorerPanel {
     fn from(
         workspace: Entity<Workspace>,
         root: impl Fn(&Workspace) -> Option<PathBuf> + 'static,
-        empty_hint: &'static str,
+        empty_hint: fn() -> String,
         ide: bool,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -573,10 +574,7 @@ impl ExplorerPanel {
     pub fn rows(&self, root: &Path) -> Vec<Row> {
         let mut out = vec![];
         if !self.rows_in(root, 0, &mut out) {
-            out.push(Row::Note(
-                format!("Showing the first {MAX_ROWS} items. Close a folder to see the rest."),
-                0,
-            ));
+            out.push(Row::Note(t!("explorer-cut", count = MAX_ROWS), 0));
         }
         out
     }
@@ -592,11 +590,11 @@ impl ExplorerPanel {
         };
         if entries.is_empty() {
             let empty = if depth == 0 {
-                "This folder is empty."
+                t!("explorer-empty")
             } else {
-                "Empty"
+                t!("explorer-empty-inside")
             };
-            out.push(Row::Note(empty.into(), depth));
+            out.push(Row::Note(empty, depth));
         }
         for (path, is_dir) in entries {
             if out.len() >= MAX_ROWS {
@@ -690,9 +688,9 @@ impl ExplorerPanel {
         cx: &mut Context<Self>,
     ) {
         let placeholder = match kind {
-            EditKind::NewFile => "File name",
-            EditKind::NewFolder => "Folder name",
-            EditKind::Rename(_) => "New name",
+            EditKind::NewFile => t!("explorer-file-name"),
+            EditKind::NewFolder => t!("explorer-folder-name"),
+            EditKind::Rename(_) => t!("explorer-new-name"),
         };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let stem = match value.rfind('.') {
@@ -787,14 +785,11 @@ impl ExplorerPanel {
         };
         if let Err(e) = made {
             return self.failure(
-                format!(
-                    "Couldn't {} “{name}”: {e}",
-                    if matches!(kind, EditKind::Rename(_)) {
-                        "rename to"
-                    } else {
-                        "make"
-                    }
-                ),
+                if matches!(kind, EditKind::Rename(_)) {
+                    t!("explorer-not-renamed", name = name, error = e.to_string())
+                } else {
+                    t!("explorer-not-made", name = name, error = e.to_string())
+                },
                 cx,
             );
         }
@@ -837,9 +832,12 @@ impl ExplorerPanel {
         let what = if path.is_dir() { "folder" } else { "file" };
         let answer = window.prompt(
             PromptLevel::Warning,
-            &format!("Move “{name}” to the Trash?"),
-            Some(&format!("The {what} can be put back from the Trash.")),
-            &["Move to Trash", "Cancel"],
+            &t!("explorer-trash-title", name = &name),
+            Some(&t!("explorer-trash-note", what = what)),
+            &[
+                PromptButton::new(t!("explorer-trash")),
+                PromptButton::cancel(t!("connections-cancel")),
+            ],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -856,9 +854,14 @@ impl ExplorerPanel {
                             this.selected = None;
                         }
                     }
-                    Err(e) => {
-                        this.failure(format!("Couldn't move “{name}” to the Trash: {e:#}"), cx)
-                    }
+                    Err(e) => this.failure(
+                        t!(
+                            "explorer-trash-failed",
+                            name = name,
+                            error = format!("{e:#}")
+                        ),
+                        cx,
+                    ),
                 }
                 this.refresh(cx);
             });
@@ -921,7 +924,7 @@ fn row_menu(
     root: &Path,
     ide: bool,
 ) -> PopupMenu {
-    let copy = |label: &'static str, text: String| {
+    let copy = |label: String, text: String| {
         PopupMenuItem::new(label).on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
         })
@@ -939,7 +942,7 @@ fn row_menu(
             .unwrap_or_else(|| root.to_path_buf())
     };
     let act =
-        |label: &'static str,
+        |label: String,
          f: Box<dyn Fn(&mut ExplorerPanel, &mut Window, &mut Context<ExplorerPanel>)>| {
             let me = me.clone();
             PopupMenuItem::new(label).on_click(move |_, window, cx| {
@@ -950,23 +953,25 @@ fn row_menu(
     let at_root = path == root;
     let menu = menu.min_w(px(200.));
     let menu = if ide {
-        menu.item(PopupMenuItem::new("Add to Chat").on_click(move |_, _, cx| {
-            let chip = crate::ide::ai::context::ContextChip::File { path: chip.clone() };
-            ws.update(cx, |_, cx| {
-                cx.emit(crate::workspace::WorkspaceEvent::AddToChat(chip))
-            });
-        }))
+        menu.item(
+            PopupMenuItem::new(t!("ide-add-to-chat")).on_click(move |_, _, cx| {
+                let chip = crate::ide::ai::context::ContextChip::File { path: chip.clone() };
+                ws.update(cx, |_, cx| {
+                    cx.emit(crate::workspace::WorkspaceEvent::AddToChat(chip))
+                });
+            }),
+        )
         .separator()
     } else {
         menu
     };
     let menu = menu
         .item(act(
-            "New File…",
+            t!("explorer-new-file"),
             Box::new(move |this, window, cx| this.begin_new(d1.clone(), false, window, cx)),
         ))
         .item(act(
-            "New Folder…",
+            t!("explorer-new-folder"),
             Box::new(move |this, window, cx| this.begin_new(d2.clone(), true, window, cx)),
         ))
         .separator();
@@ -974,11 +979,11 @@ fn row_menu(
         menu
     } else {
         menu.item(act(
-            "Rename…",
+            t!("explorer-rename"),
             Box::new(move |this, window, cx| this.begin_rename(rename.clone(), window, cx)),
         ))
         .item(act(
-            "Delete",
+            t!("connections-delete"),
             Box::new(move |this, window, cx| this.delete(delete.clone(), window, cx)),
         ))
         .separator()
@@ -987,8 +992,8 @@ fn row_menu(
         PopupMenuItem::new(t!("platform-reveal-in-file-manager"))
             .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
     )
-    .item(copy("Copy Path", path.display().to_string()))
-    .item(copy("Copy Relative Path", relative))
+    .item(copy(t!("explorer-copy-path"), path.display().to_string()))
+    .item(copy(t!("explorer-copy-relative"), relative))
 }
 
 impl Render for ExplorerPanel {
@@ -997,10 +1002,8 @@ impl Render for ExplorerPanel {
             // A thread on another machine: its files are there (see the Git panel's note).
             let ws = self.workspace.read(cx);
             let hint = match ws.on_machine_in(&ws.harness_scope()) {
-                Some(name) => format!(
-                    "This thread's files are on {name}. Browsing {name}'s files here isn't built yet."
-                ),
-                None => self.empty_hint.to_string(),
+                Some(name) => t!("explorer-elsewhere", name = name),
+                None => (self.empty_hint)(),
             };
             return super::empty(hint, cx).into_any_element();
         };
@@ -1088,7 +1091,7 @@ impl ExplorerPanel {
                 crate::ui::icon_button(
                     "explorer-new-file",
                     crate::assets::Lucide::FilePlus,
-                    "New File…",
+                    t!("explorer-new-file"),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     if let Some(dir) = this.target_dir() {
@@ -1100,7 +1103,7 @@ impl ExplorerPanel {
                 crate::ui::icon_button(
                     "explorer-new-folder",
                     crate::assets::Lucide::FolderPlus,
-                    "New Folder…",
+                    t!("explorer-new-folder"),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     if let Some(dir) = this.target_dir() {
@@ -1109,14 +1112,14 @@ impl ExplorerPanel {
                 })),
             )
             .child(
-                crate::ui::icon_button("explorer-refresh", IconName::RefreshCw, "Refresh")
+                crate::ui::icon_button("explorer-refresh", IconName::RefreshCw, t!("git-refresh"))
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
             .child(
                 crate::ui::icon_button(
                     "explorer-collapse",
                     crate::assets::Lucide::ChevronsDownUp,
-                    "Collapse folders",
+                    t!("explorer-collapse"),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.collapse_all(cx))),
             )

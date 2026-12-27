@@ -485,19 +485,27 @@ fn closing_the_main_window_with_nothing_unsaved_just_closes() {
 
 #[test]
 fn the_unsaved_question_names_one_file_or_counts_them() {
+    use gpui_kit::PromptButton;
     let names = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let buttons = |save: &'static str| {
+        [
+            PromptButton::new(save),
+            PromptButton::new("Don't Save"),
+            PromptButton::cancel("Cancel"),
+        ]
+    };
     assert_eq!(
         trek_app::root::unsaved_question(&names(&["main.rs"])),
         (
             "Do you want to save the changes you made to main.rs?".to_string(),
-            &["Save", "Don't Save", "Cancel"][..]
+            buttons("Save")
         )
     );
     assert_eq!(
         trek_app::root::unsaved_question(&names(&["a.rs", "b.rs"])),
         (
             "Do you want to save the changes you made to 2 files?".to_string(),
-            &["Save All", "Don't Save", "Cancel"][..]
+            buttons("Save All")
         )
     );
 }

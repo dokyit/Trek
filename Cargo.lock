@@ -10797,6 +10797,7 @@ dependencies = [
  "tokio",
  "tracing",
  "trek-core",
+ "trek-i18n",
  "trek-job",
  "trek-test-fixtures",
 ]

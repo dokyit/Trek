@@ -5034,7 +5034,8 @@ impl Composer {
                             // Read as the menu opens: an agent may have started since the chip drew.
                             let blocked = cwd
                                 .as_deref()
-                                .and_then(|c| ws_entity.read(cx).switch_blocked(c));
+                                .and_then(|c| ws_entity.read(cx).switch_blocked(c))
+                                .map(|why| why.shown().into_owned());
                             menu = menu
                                 .min_w(px(220.))
                                 .max_h(px(320.))

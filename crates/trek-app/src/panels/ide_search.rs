@@ -17,6 +17,7 @@ use gpui_kit::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use trek_i18n::t;
 
 const MAX_HITS: usize = 200;
 
@@ -55,8 +56,8 @@ pub fn matcher(query: &str, options: Options) -> Result<regex::Regex, String> {
         .case_insensitive(!options.case)
         .build()
         .map_err(|e| match e {
-            regex::Error::Syntax(_) => "That isn't a regular expression Trek can read.".into(),
-            _ => "That regular expression is too big to search with.".into(),
+            regex::Error::Syntax(_) => t!("ide-search-invalid").into(),
+            _ => t!("ide-search-too-big").into(),
         })
 }
 
@@ -119,7 +120,7 @@ pub struct IdeSearch {
 
 impl IdeSearch {
     pub fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search in folder"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("ide-search-folder")));
         let mut subs = vec![];
         subs.push(cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -273,14 +274,11 @@ impl IdeSearch {
     pub fn notes(&self) -> Vec<String> {
         let mut notes = vec![];
         if self.capped {
-            notes.push(format!(
-                "Showing the first {MAX_HITS} matches. Narrow the search to see the rest."
-            ));
+            notes.push(t!("ide-search-cut", count = MAX_HITS));
         }
         match self.skipped {
             0 => {}
-            1 => notes.push("1 file was left out: too big, or not text.".into()),
-            n => notes.push(format!("{n} files were left out: too big, or not text.")),
+            n => notes.push(t!("ide-search-left-out", count = n)),
         }
         notes
     }
@@ -305,7 +303,7 @@ impl IdeSearch {
         &self,
         id: &'static str,
         label: &'static str,
-        tooltip: &'static str,
+        tooltip: String,
         on: bool,
         flip: fn(&mut Options),
         cx: &mut Context<Self>,
@@ -325,7 +323,8 @@ impl IdeSearch {
 }
 
 impl Render for IdeSearch {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::keep_placeholder(&self.input, t!("ide-search-folder"), window, cx);
         let theme = cx.theme().clone();
         let query = self.query.clone();
         let searching = self.searching;
@@ -339,13 +338,13 @@ impl Render for IdeSearch {
                 .child(text)
         };
         let message = if !typed {
-            Some("Type to search every file in the folder.".to_string())
+            Some(t!("ide-search-hint"))
         } else if let Some(problem) = &self.problem {
             Some(problem.clone())
         } else if searching && self.hits.is_empty() {
-            Some("Searching…".to_string())
+            Some(t!("palette-searching"))
         } else if !searching && self.hits.is_empty() {
-            Some("Nothing matches.".to_string())
+            Some(t!("ide-search-none"))
         } else {
             None
         };
@@ -453,7 +452,7 @@ impl Render for IdeSearch {
                     .child(self.option_button(
                         "ide-search-case",
                         "Aa",
-                        "Match Case",
+                        t!("ide-search-case"),
                         options.case,
                         |o| o.case = !o.case,
                         cx,
@@ -461,7 +460,7 @@ impl Render for IdeSearch {
                     .child(self.option_button(
                         "ide-search-word",
                         "ab",
-                        "Match Whole Word",
+                        t!("ide-search-word"),
                         options.word,
                         |o| o.word = !o.word,
                         cx,
@@ -469,7 +468,7 @@ impl Render for IdeSearch {
                     .child(self.option_button(
                         "ide-search-regex",
                         ".*",
-                        "Use Regular Expression",
+                        t!("ide-search-regex"),
                         options.regex,
                         |o| o.regex = !o.regex,
                         cx,

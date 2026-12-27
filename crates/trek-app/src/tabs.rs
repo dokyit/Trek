@@ -13,6 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::{Cell, RefCell};
 use trek_core::RunState;
+use trek_i18n::t;
 
 pub const HEIGHT: f32 = 38.;
 /// No tab narrower: past this the strip scrolls, rather than cutting titles to a letter or two.
@@ -119,7 +120,7 @@ fn glyph(
     sub_asking: bool,
     unread: bool,
     cx: &App,
-) -> (AnyElement, &'static str) {
+) -> (AnyElement, String) {
     use crate::assets::Lucide;
     let theme = cx.theme();
     let icon = |icon: Lucide, color: Hsla| {
@@ -130,18 +131,22 @@ fn glyph(
     };
     let ember = palette::needs_you(cx);
     match (kind, state) {
-        (Kind::Asking(Some(AskKind::Plan)), _) => {
-            (icon(Lucide::ListChecks, ember), "Plan to review")
-        }
+        (Kind::Asking(Some(AskKind::Plan)), _) => (
+            icon(Lucide::ListChecks, ember),
+            t!("composer-awaiting-plan"),
+        ),
         (Kind::Asking(Some(AskKind::Questions)), _) => (
             icon(Lucide::MessageCircleQuestionMark, ember),
-            "Question for you",
+            t!("composer-awaiting-question"),
         ),
-        (Kind::Asking(Some(AskKind::Secret)), _) => {
-            (icon(Lucide::KeyRound, ember), "Secret asked for")
+        (Kind::Asking(Some(AskKind::Secret)), _) => (
+            icon(Lucide::KeyRound, ember),
+            t!("composer-awaiting-secret"),
+        ),
+        (Kind::Asking(None), _) => (icon(Lucide::Hand, ember), t!("tab-awaiting-approval")),
+        (_, RunState::Idle) if sub_asking => {
+            (icon(Lucide::Hand, ember), t!("tab-sub-agent-asking"))
         }
-        (Kind::Asking(None), _) => (icon(Lucide::Hand, ember), "Waiting for approval"),
-        (_, RunState::Idle) if sub_asking => (icon(Lucide::Hand, ember), "A sub-agent is asking"),
         // Still: a turning loader would redraw the whole window every frame.
         (_, RunState::Working) => (
             Icon::new(Lucide::LoaderCircle)
@@ -149,22 +154,32 @@ fn glyph(
                 .rotate(radians(crate::sidebar::look::loader_step()))
                 .text_color(palette::working(cx))
                 .into_any_element(),
-            "Working",
+            t!("mark-working"),
         ),
-        (_, RunState::NeedsYou) => (icon(Lucide::Hand, ember), "Needs you"),
-        (_, RunState::Failed) => (icon(Lucide::CircleX, palette::failed(cx)), "Failed"),
-        (_, RunState::Idle) if unread => {
-            (icon(Lucide::CircleCheck, palette::emerald(cx)), "Finished")
-        }
-        (Kind::Study, _) => (icon(Lucide::GraduationCap, theme.muted_foreground), "Study"),
+        (_, RunState::NeedsYou) => (icon(Lucide::Hand, ember), t!("mark-needs-you")),
+        (_, RunState::Failed) => (
+            icon(Lucide::CircleX, palette::failed(cx)),
+            t!("mark-failed"),
+        ),
+        (_, RunState::Idle) if unread => (
+            icon(Lucide::CircleCheck, palette::emerald(cx)),
+            t!("thread-finished"),
+        ),
+        (Kind::Study, _) => (
+            icon(Lucide::GraduationCap, theme.muted_foreground),
+            t!("mark-study"),
+        ),
         (Kind::SubAgent, _) => (
             icon(Lucide::CornerDownRight, theme.muted_foreground),
-            "Sub-agent",
+            t!("workers-one"),
         ),
-        (Kind::Worktree, _) => (icon(Lucide::GitBranch, theme.muted_foreground), "Worktree"),
+        (Kind::Worktree, _) => (
+            icon(Lucide::GitBranch, theme.muted_foreground),
+            t!("composer-worktree"),
+        ),
         (Kind::Agent(agent), _) => (
             crate::ui::agent_logo(agent, px(13.), cx).into_any_element(),
-            "Thread",
+            t!("menu-thread"),
         ),
     }
 }
@@ -305,7 +320,7 @@ pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                             .text_color(theme.muted_foreground),
                     )
                     .tip(crate::keys::shared(
-                        "Close tab (⌘W)", // keys::shared
+                        &t!("tab-close-tip"), // keys::shared
                     ))
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();
@@ -339,13 +354,13 @@ pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                 };
                 let close = {
                     let (ws, id) = (ws_menu.clone(), menu_id.clone());
-                    PopupMenuItem::new("Close tab").on_click(move |_, _, cx| {
+                    PopupMenuItem::new(t!("browser-tab-close")).on_click(move |_, _, cx| {
                         let _ = ws.update(cx, |ws, cx| ws.close_tab(&id, cx));
                     })
                 };
                 let close_others = {
                     let (ws, id) = (ws_menu.clone(), menu_id.clone());
-                    PopupMenuItem::new("Close other tabs")
+                    PopupMenuItem::new(t!("tab-close-others"))
                         .disabled(count < 2)
                         .on_click(move |_, _, cx| {
                             let _ = ws.update(cx, |ws, cx| ws.close_other_tabs(&id, cx));
@@ -382,7 +397,7 @@ pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                         .size(px(12.))
                         .text_color(theme.muted_foreground),
                 )
-                .child("New thread"),
+                .child(t!("palette-new-thread")),
         );
     }
     let ws_new = workspace.clone();
@@ -420,7 +435,7 @@ pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
         .child(watch_overflow(scroll));
     let menu = over.then(|| {
         let ws = workspace.clone();
-        crate::ui::icon_button("tab-overflow", IconName::ChevronDown, "All tabs")
+        crate::ui::icon_button("tab-overflow", IconName::ChevronDown, t!("tools-all-tabs"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 menu = menu
                     .min_w(px(220.))
@@ -457,9 +472,9 @@ pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                     "tab-new",
                     crate::icons::Mark::NewThread,
                     if count > 0 {
-                        "New thread in this project"
+                        t!("tab-new-here")
                     } else {
-                        "New thread"
+                        t!("palette-new-thread")
                     },
                 )
                 .on_click(move |_, _, cx| {
