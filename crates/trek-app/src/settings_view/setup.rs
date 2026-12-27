@@ -13,6 +13,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 impl SettingsView {
     pub(super) fn get_set_up_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -29,7 +30,11 @@ impl SettingsView {
                 .small()
                 .when(!item.done, |b| b.outline())
                 .when(item.done, |b| b.ghost())
-                .label(if item.done { "Open" } else { "Set up" })
+                .label(if item.done {
+                    t!("settings-open")
+                } else {
+                    t!("connections-set-up")
+                })
                 .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.open_setup_step(step, cx)));
             let control = h_flex()
                 .gap(px(8.))
@@ -42,16 +47,21 @@ impl SettingsView {
                             .text_size(px(text::BODY))
                             .text_color(green)
                             .child(Icon::new(IconName::Check).size(px(13.)).text_color(green))
-                            .child("Done"),
+                            .child(t!("settings-setup-done")),
                     )
                 })
                 .child(open);
-            rows.push(Self::row(item.title, item.detail.clone(), control, cx));
+            rows.push(Self::row(
+                item.title.clone(),
+                item.detail.clone(),
+                control,
+                cx,
+            ));
         }
         let progress = if done == items.len() {
-            "All done".to_string()
+            t!("settings-setup-all-done")
         } else {
-            format!("{done} of {} done", items.len())
+            t!("settings-setup-progress", done = done, total = items.len())
         };
         let header = h_flex()
             .pb(px(12.))
@@ -69,7 +79,7 @@ impl SettingsView {
                 Button::new("setup-from-start")
                     .small()
                     .ghost()
-                    .label("Go step by step")
+                    .label(t!("settings-setup-step-by-step"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.workspace
                             .update(cx, |ws, cx| ws.open_onboarding(None, cx))
@@ -80,8 +90,8 @@ impl SettingsView {
                     Button::new("setup-finish")
                         .small()
                         .outline()
-                        .label("Finish setup")
-                        .tooltip("Put this page and its card away")
+                        .label(t!("settings-setup-finish"))
+                        .tooltip(t!("settings-setup-finish-note"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.workspace.update(cx, |ws, cx| ws.hide_setup(cx))
                         })),

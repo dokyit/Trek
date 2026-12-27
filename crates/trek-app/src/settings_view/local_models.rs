@@ -15,6 +15,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashSet;
 use trek_core::AgentId;
+use trek_i18n::t;
 
 /// What the page reads off the main thread: which servers' command-line tools are installed, and
 /// where Ollama answers (`OLLAMA_HOST`).
@@ -52,8 +53,8 @@ impl SettingsView {
         let servers = scan_local(&ws.agents, &read.clis, &ws.settings.disabled_agents);
         let mut out = vec![self.section(
             Some(SettingsSection::LocalModels),
-            &format!("On {}", crate::words::words().this_computer),
-            "Trek finds these by itself when they're running.",
+            &t!("settings-local-models"),
+            &t!("settings-local-models-note"),
             cx,
         )];
         let address = unusual_address(&read.ollama);
@@ -71,7 +72,7 @@ impl SettingsView {
                         .outline()
                         .loading(detecting)
                         .icon(IconName::RefreshCw)
-                        .label("Scan again")
+                        .label(t!("settings-scan-again"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.local.invalidate();
                             this.workspace.update(cx, |ws, cx| ws.detect_agents(cx));
@@ -93,31 +94,36 @@ impl SettingsView {
         let agent = AgentId::Direct(id.into());
         let key = agent.key();
         let at = address.filter(|_| id == "ollama");
-        let (tone, words, detail): (Tone, &str, Option<String>) = if s.running {
+        let (tone, words, detail): (Tone, String, Option<String>) = if s.running {
             match (s.models.len(), s.enabled) {
-                (0, _) => (Tone::NeedsYou, "No models yet", Some(s.get_a_model())),
+                (0, _) => (
+                    Tone::NeedsYou,
+                    t!("settings-local-models-none"),
+                    Some(s.get_a_model()),
+                ),
                 (n, on) => {
-                    let mut what = match n {
-                        1 => "1 model".to_string(),
-                        n => format!("{n} models"),
+                    let what = match at {
+                        Some(at) => t!("settings-local-models-count-at", count = n, address = at),
+                        None => t!("settings-local-models-count", count = n),
                     };
-                    if let Some(at) = at {
-                        what = format!("{what}, at {at}");
-                    }
                     let (tone, words) = if on {
-                        (Tone::Good, "Ready")
+                        (Tone::Good, t!("settings-ready"))
                     } else {
-                        (Tone::Quiet, "Off")
+                        (Tone::Quiet, t!("settings-off"))
                     };
                     (tone, words, Some(what))
                 }
             }
         } else if !s.enabled {
-            (Tone::Quiet, "Off", Some("Not running".into()))
+            (
+                Tone::Quiet,
+                t!("settings-off"),
+                Some(t!("settings-local-models-not-running")),
+            )
         } else if s.installed {
-            (Tone::Quiet, "Installed, not running", None)
+            (Tone::Quiet, t!("settings-local-models-installed"), None)
         } else {
-            (Tone::Quiet, "Not installed", None)
+            (Tone::Quiet, t!("connections-not-installed"), None)
         };
         // Which models, for whoever wants to know.
         #[cfg(any(test, feature = "test-support"))]
@@ -163,7 +169,7 @@ impl SettingsView {
                 Some(command) => Button::new(SharedString::from(format!("local-{id}-start")))
                     .small()
                     .outline()
-                    .label("Start")
+                    .label(t!("settings-local-models-start"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.workspace.update(cx, |_, cx| {
                             cx.emit(WorkspaceEvent::RunInTerminal {
@@ -180,8 +186,8 @@ impl SettingsView {
             Button::new(SharedString::from(format!("local-{id}-get")))
                 .small()
                 .outline()
-                .label("Get…")
-                .accessibility_label(format!("Get {}", s.name))
+                .label(t!("settings-get-ask"))
+                .accessibility_label(t!("settings-local-models-get", name = s.name))
                 .on_click(move |_, _, cx| cx.open_url(url))
                 .into_any_element()
         };

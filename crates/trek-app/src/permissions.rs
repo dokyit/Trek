@@ -19,6 +19,7 @@
 //! Windows asks for none of these (or nothing Trek can read), so there the step isn't shown.
 
 use gpui_kit::*;
+use trek_i18n::t;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Permission {
@@ -82,36 +83,28 @@ impl Permission {
         }
     }
 
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            Permission::Accessibility => "Accessibility",
-            Permission::ScreenRecording => "Screen & System Audio Recording",
-            Permission::Microphone => "Microphone",
-            Permission::SpeechRecognition => "Speech Recognition",
-            Permission::Notifications => "Notifications",
-            Permission::FullDiskAccess => "Full Disk Access",
-            Permission::LocalNetwork => "Local Network",
+            Permission::Accessibility => t!("settings-accessibility"),
+            Permission::ScreenRecording => t!("permission-screen"),
+            Permission::Microphone => t!("permission-microphone"),
+            Permission::SpeechRecognition => t!("permission-speech"),
+            Permission::Notifications => t!("settings-page-notifications"),
+            Permission::FullDiskAccess => t!("permission-full-disk"),
+            Permission::LocalNetwork => t!("permission-local-network"),
         }
     }
 
     /// Why Trek needs it, in a line.
-    pub fn why(self) -> &'static str {
+    pub fn why(self) -> String {
         match self {
-            Permission::Accessibility => "Computer use: agents click and type in other apps.",
-            Permission::ScreenRecording => {
-                "Computer use and snapshots: agents see the windows they work in."
-            }
-            Permission::Microphone => "Dictate prompts instead of typing them.",
-            Permission::SpeechRecognition => {
-                "Turns what you dictate, and videos agents watch, into text."
-            }
-            Permission::Notifications => "A banner when a thread needs you or finishes.",
-            Permission::FullDiskAccess => {
-                "Agents work in Documents, Desktop or iCloud Drive without a prompt per folder."
-            }
-            Permission::LocalNetwork => {
-                "Your iPhone and other machines reach Trek on this Wi-Fi. Asked when you pair one."
-            }
+            Permission::Accessibility => t!("permission-accessibility-why"),
+            Permission::ScreenRecording => t!("permission-screen-why"),
+            Permission::Microphone => t!("permission-microphone-why"),
+            Permission::SpeechRecognition => t!("permission-speech-why"),
+            Permission::Notifications => t!("permission-notifications-why"),
+            Permission::FullDiskAccess => t!("permission-full-disk-why"),
+            Permission::LocalNetwork => t!("permission-local-network-why"),
         }
     }
 
@@ -195,7 +188,9 @@ pub fn status(p: Permission) -> Status {
 }
 
 /// What a `Status::Replaced` row says under its reason.
-pub const REPLACED_NOTE: &str = "Trek was replaced on disk since it started, so macOS sets its permissions aside until Trek restarts.";
+pub fn replaced_note() -> String {
+    t!("permission-replaced")
+}
 
 /// Start Trek again, the way back from `Status::Replaced`: the bundle on disk opens once this
 /// process has quit. For a view without the workspace (onboarding); the workspace's own

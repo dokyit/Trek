@@ -148,16 +148,20 @@ impl Said {
     }
 
     /// What `error` says: its message when it is one ([`said!`](crate::said) given to `anyhow!`),
-    /// else its words with those of its causes, as `{:#}` puts them.
+    /// else its words with those of its causes, as `{:#}` puts them, but for a cause it ends with
+    /// already (the Windows keyring's do).
     pub fn of(error: &(dyn std::error::Error + 'static)) -> Said {
         if let Some(said) = error.downcast_ref::<Said>() {
             return said.clone();
         }
-        std::iter::successors(Some(error), |e| e.source())
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(": ")
-            .into()
+        let mut text = error.to_string();
+        for cause in std::iter::successors(error.source(), |e| e.source()) {
+            let cause = cause.to_string();
+            if !text.ends_with(&cause) {
+                text = format!("{text}: {cause}");
+            }
+        }
+        text.into()
     }
 
     /// This, `between`, then `more`: "\n" for a line of its own, " " for another sentence.

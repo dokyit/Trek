@@ -1005,7 +1005,7 @@ async fn node_for_panel(
     trek_core::runtime().spawn(async move {
         let lines = tx.clone();
         let progress = move |p: trek_core::node::Progress| {
-            let _ = lines.try_send(Out::Line(p.label()));
+            let _ = lines.try_send(Out::Line(p.said().shown().into_owned()));
         };
         // The panel's Cancel, or Trek closing, ends the download.
         let closed = async {

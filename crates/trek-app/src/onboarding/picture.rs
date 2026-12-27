@@ -11,6 +11,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_fl
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::AgentId;
+use trek_i18n::t;
 
 /// The widest it's drawn, and the narrowest its lines still read well at.
 pub(super) const WIDE: f32 = 660.;
@@ -18,17 +19,13 @@ pub(super) const NARROW: f32 = 560.;
 /// How tall it is.
 pub(super) const TALL: f32 = 432.;
 
-/// What a screen reader says for it.
-const SAID: &str = "A picture of Trek: three agents at work side by side, and one of them is \
-                    waiting for you to choose a fix.";
-
 /// Words in the picture: seen, and never read out one by one.
-fn words(s: &'static str) -> Text {
-    Text::new_inaccessible(SharedString::new_static(s))
+fn words(s: impl Into<SharedString>) -> Text {
+    Text::new_inaccessible(s.into())
 }
 
 /// Text at `size` that keeps to one line.
-fn line(s: &'static str, size: f32, color: Hsla) -> Div {
+fn line(s: impl Into<SharedString>, size: f32, color: Hsla) -> Div {
     div()
         .min_w_0()
         .truncate()
@@ -38,7 +35,7 @@ fn line(s: &'static str, size: f32, color: Hsla) -> Div {
 }
 
 /// A thread in the picture's list; the first is the one that's open, and waiting.
-fn thread(agent: AgentId, title: &'static str, waiting: bool, cx: &App) -> Div {
+fn thread(agent: AgentId, title: String, waiting: bool, cx: &App) -> Div {
     let theme = cx.theme();
     // A theme that marks agents by an initial would have it read out: only a logo is drawn.
     let logo = crate::themes::look(cx).marks == trek_core::themes::Marks::Logo;
@@ -46,17 +43,18 @@ fn thread(agent: AgentId, title: &'static str, waiting: bool, cx: &App) -> Div {
         AgentId::Codex => "Codex",
         _ => "Claude Code",
     };
-    let state = h_flex().flex_none().gap(to_rems(6.));
+    let state = h_flex().min_w_0().gap(to_rems(6.));
     let state = if waiting {
         state
             .child(
                 div()
+                    .flex_none()
                     .size(to_rems(6.))
                     .rounded_full()
                     .bg(palette::needs_you(cx)),
             )
             .child(line(
-                "Waiting for you",
+                t!("sidebar-waiting-for-you"),
                 text::LABEL,
                 palette::needs_you_text(cx),
             ))
@@ -67,7 +65,11 @@ fn thread(agent: AgentId, title: &'static str, waiting: bool, cx: &App) -> Div {
                     .size(to_rems(11.))
                     .text_color(palette::working(cx)),
             )
-            .child(line("Working", text::LABEL, theme.muted_foreground))
+            .child(line(
+                t!("mark-working"),
+                text::LABEL,
+                theme.muted_foreground,
+            ))
     };
     h_flex()
         .items_start()
@@ -108,7 +110,7 @@ fn thread(agent: AgentId, title: &'static str, waiting: bool, cx: &App) -> Div {
 }
 
 /// One of the answers the waiting agent offers.
-fn answer(title: &'static str, about: &'static str, cx: &App) -> Div {
+fn answer(title: String, about: String, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
         .gap(to_rems(8.))
@@ -150,12 +152,22 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
         )
         .child(thread(
             AgentId::ClaudeCode,
-            "Fix the checkout timeout",
+            t!("onboarding-picture-fix"),
             true,
             cx,
         ))
-        .child(thread(AgentId::Codex, "Write the release notes", false, cx))
-        .child(thread(AgentId::ClaudeCode, "Update the docs", false, cx));
+        .child(thread(
+            AgentId::Codex,
+            t!("onboarding-picture-notes"),
+            false,
+            cx,
+        ))
+        .child(thread(
+            AgentId::ClaudeCode,
+            t!("onboarding-picture-docs"),
+            false,
+            cx,
+        ));
     let asked = h_flex().justify_end().child(
         div()
             .max_w(relative(0.8))
@@ -165,36 +177,31 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
             .bg(look::chip_fill(cx))
             .text_size(to_rems(text::BODY))
             .line_height(relative(1.45))
-            .child(words(
-                "Checkout times out when someone has a lot in their cart. Can you fix it?",
-            )),
+            .child(words(t!("onboarding-picture-asked"))),
     );
     let said = div()
         .text_size(to_rems(text::BODY))
         .line_height(relative(1.45))
-        .child(words(
-            "Found it. Shipping prices load one item at a time, so a big cart runs past the \
-             30-second limit.",
-        ));
+        .child(words(t!("onboarding-picture-answered")));
     let card = v_flex()
         .rounded(corner(radius::CARD))
         .bg(look::card_fill(cx))
         .border_1()
         .border_color(look::ring(cx))
         .child(
-            line("Which fix do you want?", text::BODY, theme.foreground)
+            line(t!("onboarding-picture-which"), text::BODY, theme.foreground)
                 .font_medium()
                 .px(to_rems(12.))
                 .py(to_rems(8.)),
         )
         .child(answer(
-            "Load all the prices at once",
-            "Faster for every cart. Changes 2 files.",
+            t!("onboarding-picture-at-once"),
+            t!("onboarding-picture-at-once-note"),
             cx,
         ))
         .child(answer(
-            "Raise the limit to 60 seconds",
-            "A quick change, but big carts stay slow.",
+            t!("onboarding-picture-limit"),
+            t!("onboarding-picture-limit-note"),
             cx,
         ));
     let field = h_flex()
@@ -208,7 +215,7 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
         .border_1()
         .border_color(look::ring(cx))
         .child(line(
-            "Or type your own answer",
+            t!("onboarding-picture-own"),
             text::BODY,
             theme.muted_foreground,
         ))
@@ -232,7 +239,7 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
             .pr(to_rems(8.))
             .pb(to_rems(8.))
             .child(h_flex().h(to_rems(40.)).px(to_rems(16.)).child(
-                line("Fix the checkout timeout", text::BODY, theme.foreground).font_medium(),
+                line(t!("onboarding-picture-fix"), text::BODY, theme.foreground).font_medium(),
             ))
             .child(
                 v_flex()
@@ -253,7 +260,7 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
         .id("ob-picture")
         .test_support()
         .role(Role::Image)
-        .aria_label(SAID)
+        .aria_label(t!("onboarding-picture"))
         .items_stretch()
         .w_full()
         .max_w(to_rems(WIDE))

@@ -171,7 +171,8 @@ def copies(profile):
     for folder in (profile, profile / "examples"):
         for entry in entries(folder):
             if entry.is_file(follow_symlinks=False) and not entry.name.startswith(".") and not IN_FILE.search(entry.name):
-                found.setdefault(entry.name.replace("-", "_"), []).append((entry.path, entry.stat(follow_symlinks=False)))
+                with contextlib.suppress(FileNotFoundError):  # a build took it since the folder was listed
+                    found.setdefault(entry.name.replace("-", "_"), []).append((entry.path, entry.stat(follow_symlinks=False)))
     return found
 
 
@@ -199,7 +200,10 @@ def units(profile):
                 unit["used"] = max([unit["used"], *(max(st.st_mtime, st.st_atime) for st in files(entry.path))])  # no record: its own age
             if folder == "build" or not entry.is_file(follow_symlinks=False):
                 continue
-            st = entry.stat(follow_symlinks=False)
+            try:
+                st = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:  # a build took it since the folder was listed
+                continue
             if match.end() == len(entry.name) and st.st_mode & 0o111:  # a program: running it is a use too
                 unit["program"] = True
                 unit["used"] = max(unit["used"], st.st_mtime, st.st_atime)
