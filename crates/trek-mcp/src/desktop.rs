@@ -358,9 +358,17 @@ pub trait Desktop {
     fn listen(&self, _w: &WindowInfo) -> bool {
         false
     }
+    /// Listen no more: an app goes on saying what changes for as long as it's listened to.
+    fn stop_listening(&self) {}
     /// How long ago the app listened to last said so (`None`: not since `listen`).
     fn heard(&self) -> Option<std::time::Duration> {
         None
+    }
+    /// Have apps answer sooner or not at all (`on`), while something else can't wait for one that
+    /// doesn't; or give them the usual time again, answering whether one ran out of the short
+    /// time meanwhile.
+    fn hurry(&self, _on: bool) -> bool {
+        false
     }
     /// The accessibility tree of `w`, read as far as `reading` allows. An app that builds its
     /// tree only when asked (Chromium, Electron) is asked, here and nowhere else.
@@ -377,9 +385,10 @@ pub trait Desktop {
     ) -> Result<Elements, String> {
         self.elements(w, reading)
     }
-    /// The element at `place` with what's in it, as it is now: a list's row, to see that it still
-    /// says the same. Only where apps are worked in behind (`works_behind`).
-    fn row_at(&self, _w: &WindowInfo, _place: &[usize]) -> Result<Option<Node>, String> {
+    /// The element at `place` with what's in it, as it is now, to see that it still says the same:
+    /// a list's row, or a question or a part of the window, without the rows of lists in it
+    /// (`outline::Held`). Only where apps are worked in behind (`works_behind`).
+    fn whole_at(&self, _w: &WindowInfo, _place: &[usize]) -> Result<Option<Node>, String> {
         Err(NO_ELEMENTS.into())
     }
     /// The element at `place` in `w`'s tree as it is now, without its children; `None` when
@@ -485,6 +494,8 @@ pub mod fake {
             identity: u64,
             text: String,
         },
+        /// `element_at` with an app that doesn't answer (`stuck`), given the usual time to.
+        Stuck,
         /// `reveal`, by the element's identity, where it moves the element (`reveals`).
         Reveal {
             window: i64,
@@ -602,8 +613,11 @@ pub mod fake {
         pub adds_text: bool,
         /// An element asked to scroll into view (`reveal`) moves there.
         pub reveals: Option<Frame>,
+        /// …and this happens to what the windows read as.
+        pub when_revealed: Option<fn(&mut Vec<Node>)>,
         /// Its apps say when something in them changes (macOS): always just now, here.
         pub listens: bool,
+        pub listening: Rc<RefCell<bool>>,
         /// A menu item pressed takes its menu's items away with it, as one that closes does.
         pub closes_menu: bool,
         /// What happens while the elements are read, given what `elements_with` calls meanwhile.
@@ -612,6 +626,11 @@ pub mod fake {
         /// Once an element has done its action, the app doesn't answer when asked about one.
         pub mutes: bool,
         pub muted: Rc<RefCell<bool>>,
+        /// The app doesn't answer the next this-many times it's asked about an element after an
+        /// input: at once when hurried, else after a long time (`Event::Stuck`).
+        pub stuck: Rc<RefCell<u32>>,
+        /// `hurry`, and whether something ran out of time since.
+        pub hurried: Rc<RefCell<(bool, bool)>>,
     }
 
     impl Recording {
@@ -666,11 +685,15 @@ pub mod fake {
                 shows_later: Rc::default(),
                 adds_text: false,
                 reveals: None,
+                when_revealed: None,
                 listens: false,
+                listening: Rc::default(),
                 closes_menu: false,
                 while_reading: None,
                 mutes: false,
                 muted: Rc::default(),
+                stuck: Rc::default(),
+                hurried: Rc::default(),
             }
         }
 
@@ -1007,8 +1030,17 @@ pub mod fake {
         fn has_elements(&self) -> bool {
             self.tree.borrow().is_some()
         }
+        fn hurry(&self, on: bool) -> bool {
+            let ran_out = self.hurried.borrow().1;
+            *self.hurried.borrow_mut() = (on, false);
+            ran_out
+        }
         fn listen(&self, _w: &WindowInfo) -> bool {
+            *self.listening.borrow_mut() = self.listens;
             self.listens
+        }
+        fn stop_listening(&self) {
+            *self.listening.borrow_mut() = false;
         }
         fn heard(&self) -> Option<std::time::Duration> {
             self.listens.then_some(std::time::Duration::ZERO)
@@ -1048,13 +1080,22 @@ pub mod fake {
             }
             self.elements(w, reading)
         }
-        fn row_at(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+        fn whole_at(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
             let tree = self.tree.borrow();
             let roots = tree.as_ref().ok_or(NO_ELEMENTS)?;
             Ok(crate::outline::at(roots, place).cloned())
         }
         fn element_at(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
             if *self.muted.borrow() {
+                return Err("It didn't answer in time.".into());
+            }
+            if *self.stuck.borrow() > 0 && self.last_post.borrow().is_some() {
+                *self.stuck.borrow_mut() -= 1;
+                if self.hurried.borrow().0 {
+                    self.hurried.borrow_mut().1 = true;
+                } else {
+                    self.record(Event::Stuck)?;
+                }
                 return Err("It didn't answer in time.".into());
             }
             let tree = self.tree.borrow();
@@ -1135,6 +1176,9 @@ pub mod fake {
                     n.frame = Some(frame);
                 }
             });
+            if let Some(happens) = self.when_revealed {
+                self.redraw(happens);
+            }
             Ok(true)
         }
     }

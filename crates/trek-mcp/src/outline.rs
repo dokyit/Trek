@@ -36,6 +36,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -314,6 +315,18 @@ pub fn at<'a>(roots: &'a [Node], place: &[usize]) -> Option<&'a Node> {
     Some(node)
 }
 
+/// The element whose place is `place`, in a tree where some were left out as it was read.
+fn placed<'a>(roots: &'a [Node], place: &[usize]) -> Option<&'a Node> {
+    let mut nodes = roots;
+    let mut found = None;
+    for depth in 1..=place.len() {
+        let node = nodes.iter().find(|n| n.place == place[..depth])?;
+        nodes = &node.children;
+        found = Some(node);
+    }
+    found
+}
+
 /// The elements beside the one at `place`, itself among them, in a tree numbered by position.
 fn siblings<'a>(roots: &'a [Node], place: &[usize]) -> &'a [Node] {
     match place.split_last() {
@@ -324,52 +337,272 @@ fn siblings<'a>(roots: &'a [Node], place: &[usize]) -> &'a [Node] {
     }
 }
 
-/// `see` each node, with the row it's in (itself, for a row) and the part of the window it can
-/// show in (`inside`).
-fn each<'a>(
-    roots: &'a [Node],
-    row: Option<&'a Node>,
-    within: Option<Frame>,
-    see: &mut dyn FnMut(&'a Node, Option<&'a Node>, Option<Frame>),
-) {
-    for n in roots {
-        let row = if n.role == "row" { Some(n) } else { row };
-        see(n, row, within);
-        each(&n.children, row, inside(n, within), see);
+/// A question asked over the rest of a window: its buttons are about what it says.
+const QUESTIONS: [&str; 4] = ["sheet", "popover", "dialog", "alert dialog"];
+
+/// Something an element is in that says which one it is, as it was read: a list's row, a question
+/// (`QUESTIONS`), or for one of several alike outside any row, the part of the window that's its
+/// own or else what's beside it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Held {
+    /// How many levels up from the element it is.
+    pub up: usize,
+    /// Its role: `row`, `sheet`, `group`.
+    pub what: String,
+    says: Arc<str>,
+    /// It has others like the element in it: only what's right beside the element counts.
+    beside: bool,
+}
+
+impl Held {
+    fn asks(&self) -> bool {
+        QUESTIONS.contains(&self.what.as_str())
+    }
+
+    /// What it says of the element at `place`, given it with what's in it as it is now.
+    fn said_by(&self, now: &Node, place: &[usize]) -> String {
+        match place.last() {
+            _ if now.role == "row" => row_says(now),
+            Some(i) if self.beside => says_beside(now, *i),
+            _ => says_in(now),
+        }
+    }
+
+    /// Why the element at `place` may be another one, now that this is `now`.
+    fn changed(&self, now: Option<&Node>, place: &[usize]) -> Option<String> {
+        let Some(now) = now else {
+            return Some(format!("The {} it was in isn't there any more.", self.what));
+        };
+        if now.role != self.what {
+            return Some("What it's in has changed, so it may be another one.".into());
+        }
+        let says = self.said_by(now, place);
+        let what = match (self.up, self.beside) {
+            (0, _) => "It".into(),
+            (_, true) => "What's beside it".into(),
+            _ => format!("The {} it's in", self.what),
+        };
+        (*says != *self.says).then(|| format!("{what} reads {} now.", quoted(&says)))
     }
 }
 
-/// How many elements there are of each role and name, and the row that each one in a row is in.
+/// The elements of one reading, to tell one from others like it.
 struct Around<'a> {
+    /// How many there are of each role and name.
     named: HashMap<(&'a str, Cow<'a, str>), usize>,
-    rows: HashMap<*const Node, &'a Node>,
+    /// What each that can be acted on is inside of, outermost first.
+    inside: HashMap<*const Node, Vec<&'a Node>>,
+    /// What each that has others in it says, and how many say the same.
+    says: HashMap<*const Node, Arc<str>>,
+    saying: HashMap<Arc<str>, usize>,
+    /// All that's said, rows and the rest, as one number.
+    all: u64,
 }
 
 impl<'a> Around<'a> {
     fn of(roots: &'a [Node]) -> Self {
-        let (mut named, mut rows) = (HashMap::new(), HashMap::new());
-        each(roots, None, None, &mut |n, row, _| {
-            *named.entry((n.role.as_str(), steady(&n.name))).or_insert(0) += 1;
-            if let Some(row) = row.filter(|_| n.acts) {
-                rows.insert(std::ptr::from_ref(n), row);
+        let mut all = Self {
+            named: HashMap::new(),
+            inside: HashMap::new(),
+            says: HashMap::new(),
+            saying: HashMap::new(),
+            all: 0,
+        };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for root in roots {
+            all.walk(root, &mut vec![], &mut h);
+            says_in(root).hash(&mut h);
+        }
+        all.all = h.finish();
+        all
+    }
+
+    fn walk(&mut self, n: &'a Node, inside: &mut Vec<&'a Node>, h: &mut impl Hasher) {
+        *self
+            .named
+            .entry((n.role.as_str(), steady(&n.name)))
+            .or_insert(0) += 1;
+        if n.acts {
+            self.inside.insert(std::ptr::from_ref(n), inside.clone());
+        }
+        let row = n.role == "row";
+        if row || !n.children.is_empty() {
+            let says: Arc<str> = if row { row_says(n) } else { says_in(n) }.into();
+            if row {
+                says.hash(h);
             }
-        });
-        Self { named, rows }
+            // Something with nothing else in it says no more than that does.
+            let again = inside
+                .last()
+                .is_some_and(|up| !row && self.says.get(&std::ptr::from_ref(*up)) == Some(&says));
+            if !again {
+                *self.saying.entry(says.clone()).or_insert(0) += 1;
+            }
+            self.says.insert(std::ptr::from_ref(n), says);
+        }
+        inside.push(n);
+        for child in &n.children {
+            self.walk(child, inside, h);
+        }
+        inside.pop();
+    }
+
+    fn says(&self, n: &Node) -> Arc<str> {
+        self.says
+            .get(&std::ptr::from_ref(n))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Whether nothing else says what `n` does.
+    fn only(&self, n: &Node) -> bool {
+        let says = self.says(n);
+        !says.is_empty() && self.saying.get(&says) == Some(&1)
+    }
+
+    /// What tells `n` from others like it.
+    fn tells(&self, n: &Node) -> Tells {
+        let like = |x: &Node| x.role == n.role && steady(&x.name) == steady(&n.name);
+        let inside = self
+            .inside
+            .get(&std::ptr::from_ref(n))
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let held = |at: &Node, says: Arc<str>, beside: bool| Held {
+            up: n.place.len().saturating_sub(at.place.len()),
+            what: at.role.clone(),
+            says,
+            beside,
+        };
+        let alone = self.named.get(&(n.role.as_str(), steady(&n.name))) == Some(&1);
+        let row = Some(n)
+            .filter(|n| n.role == "row")
+            .or_else(|| inside.iter().rev().find(|x| x.role == "row").copied());
+        let mut tells = Tells {
+            alone,
+            sure: true,
+            held: vec![],
+            about: inside
+                .iter()
+                .rev()
+                .find(|x| tells_something(x))
+                .map(|x| self.says(x))
+                .unwrap_or_default(),
+            all: self.all,
+        };
+        if let Some(row) = row {
+            tells.sure = self.only(row);
+            tells.held.push(held(row, self.says(row), false));
+        } else if !alone {
+            // The parts of the window that are its own, none of the others in them.
+            let own: Vec<&Node> = inside
+                .iter()
+                .rev()
+                .copied()
+                .take_while(|x| {
+                    let mut count = 0;
+                    !any(std::slice::from_ref(*x), &mut |x| {
+                        count += usize::from(like(x));
+                        count > 1
+                    })
+                })
+                .collect();
+            let telling = own.iter().copied().find(|x| self.only(x));
+            if let Some(at) = telling.or(own.last().copied()) {
+                tells.sure = telling.is_some();
+                tells.held.push(held(at, self.says(at), false));
+            } else if let (Some(up), Some(i)) = (inside.last(), n.place.last()) {
+                let says = says_beside(up, *i);
+                let same = up
+                    .children
+                    .iter()
+                    .filter(|x| like(x))
+                    .filter_map(|x| x.place.last())
+                    .filter(|i| says_beside(up, **i) == says)
+                    .count();
+                tells.sure = same == 1;
+                tells.held.push(held(up, says.into(), true));
+            }
+        }
+        if let Some(question) = inside
+            .iter()
+            .rev()
+            .find(|x| QUESTIONS.contains(&x.role.as_str()))
+        {
+            let question = held(question, self.says(question), false);
+            if !tells.held.contains(&question) {
+                tells.held.push(question);
+            }
+        }
+        tells
     }
 }
 
-/// Whether a row that said `was` says the same `now` (`words_in`). Not `strict`, a cell after the
-/// first that begins with a digit both times may differ: a size or a percentage that runs.
-fn same_row(was: &str, now: &str, strict: bool) -> bool {
-    let (was, now): (Vec<&str>, Vec<&str>) =
-        (was.split(BETWEEN).collect(), now.split(BETWEEN).collect());
-    let runs = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
-    was.len() == now.len()
-        && was
-            .iter()
-            .zip(&now)
-            .enumerate()
-            .all(|(i, (a, b))| steady(a) == steady(b) || (!strict && i > 0 && runs(a) && runs(b)))
+/// What tells an element from others like it, where a platform's objects are used again for
+/// something else (`Refs::wary`).
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Tells {
+    /// It was the only one of its role and name.
+    alone: bool,
+    /// Nothing else read as it did, with what it's in.
+    sure: bool,
+    held: Vec<Held>,
+    /// What's said around it, by the nearest thing it's in with words of its own.
+    about: Arc<str>,
+    /// All that was said in the window (`Around::all`).
+    all: u64,
+}
+
+/// Why `now` in `roots`, the same object as `was` in an earlier reading, may stand for something
+/// else: an app shows other things in the objects it has (a list's rows, a question's buttons).
+/// `None` where there's no doubt that it's the one that was read.
+fn doubt(was: &Seen, now: &Seen, roots: &[Node]) -> Option<String> {
+    if was.role != now.role || steady(&was.name) != steady(&now.name) {
+        return Some(format!("It's {} now.", now.describe()));
+    }
+    for held in &was.tells.held {
+        let at = now.place.len().checked_sub(held.up);
+        let holds = at.and_then(|at| placed(roots, &now.place[..at]));
+        if let Some(why) = held.changed(holds, &now.place) {
+            return Some(why);
+        }
+    }
+    let count = |s: &Seen, test: fn(&Held) -> bool| s.tells.held.iter().filter(|h| test(h)).count();
+    let row = |h: &Held| h.what == "row";
+    if count(was, row) != count(now, row) || count(was, Held::asks) != count(now, Held::asks) {
+        return Some("What it's in has changed, so it may be another one.".into());
+    }
+    let moved = was.place != now.place
+        || match (was.frame, now.frame) {
+            (Some(a), Some(b)) => moved(a, b),
+            (a, b) => a.is_some() != b.is_some(),
+        };
+    let (then, today) = (&was.tells, &now.tells);
+    // Those that read the same are told apart by where they are among the others.
+    if !(then.sure && today.sure) && (moved || then.all != today.all) {
+        return Some("Others read the same, so which one was meant can't be told.".into());
+    }
+    if !moved || !then.held.is_empty() {
+        return None;
+    }
+    if !today.alone {
+        return Some("There are others like it now, so which one was meant can't be told.".into());
+    }
+    (then.about != today.about)
+        .then(|| format!("What's around it reads {} now.", quoted(&today.about)))
+}
+
+/// Ref `r` (`e12`, or as an outline writes it, `[ref=e12]`) without what's around it, and its
+/// number.
+fn bare(r: &str) -> &str {
+    r.trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_start_matches("ref=")
+}
+
+fn numbered(r: &str) -> Option<u32> {
+    bare(r).strip_prefix('e')?.parse().ok()
 }
 
 fn quoted(s: &str) -> String {
@@ -380,14 +613,14 @@ fn quoted(s: &str) -> String {
 /// among all its rows: the rows that show come and go from those numbered before it.
 pub const UNSEEN: usize = 1 << 32;
 
-fn any(roots: &[Node], test: &dyn Fn(&Node) -> bool) -> bool {
+fn any(roots: &[Node], test: &mut dyn FnMut(&Node) -> bool) -> bool {
     roots.iter().any(|n| test(n) || any(&n.children, test))
 }
 
 /// Whether any element's name or value contains `text`, whatever its case.
 pub fn has_text(roots: &[Node], text: &str) -> bool {
     let needle = text.trim().to_lowercase();
-    any(roots, &|n| {
+    any(roots, &mut |n| {
         n.name.to_lowercase().contains(&needle)
             || n.value
                 .as_deref()
@@ -398,7 +631,7 @@ pub fn has_text(roots: &[Node], text: &str) -> bool {
 /// Whether any element's role or name contains `what`, as an outline's `filter` matches.
 pub fn has_element(roots: &[Node], what: &str) -> bool {
     let needle = what.trim().to_lowercase();
-    any(roots, &|n| n.matches(&needle))
+    any(roots, &mut |n| n.matches(&needle))
 }
 
 /// How an outline is written.
@@ -468,10 +701,9 @@ pub struct Seen {
     pub actions: Vec<Action>,
     /// Its neighbours' roles and names, where there's no `identity` to go by.
     around: Option<u64>,
-    /// Whether it was the only one of its role and name, and the row it was in: what says it's the
-    /// one meant when it's found somewhere else (`Refs::follow`).
-    alone: bool,
-    pub row: Option<Row>,
+    tells: Tells,
+    /// Why its object has another ref now (`Refs::give`): this one is good for nothing more.
+    spent: Option<String>,
     /// The part of the window it can show in: the scroll areas it's inside, where there are any.
     pub within: Option<Frame>,
     /// The outline that last listed it.
@@ -481,7 +713,7 @@ pub struct Seen {
 impl Seen {
     /// Its role and name; a row with none goes by the first of what it says.
     pub fn describe(&self) -> String {
-        match &self.row {
+        match self.tells.held.first() {
             Some(row) if self.role == "row" && self.name.is_empty() => described(
                 &self.role,
                 row.says.split(BETWEEN).next().unwrap_or_default(),
@@ -489,12 +721,19 @@ impl Seen {
             _ => described(&self.role, &self.name),
         }
     }
+
+    /// What it was in that says which one it is, nearest first.
+    pub fn held(&self) -> &[Held] {
+        &self.tells.held
+    }
 }
 
 /// The refs given out for one target (a window, a simulator), across its outlines.
 pub struct Refs {
     /// The tool that lists elements, for refusals: `elements`, `sim_elements`.
     tool: &'static str,
+    /// The objects read may stand for something else by the next reading (`wary`).
+    wary: bool,
     next: u32,
     round: u64,
     kept: HashMap<u32, Seen>,
@@ -516,13 +755,6 @@ struct Line<'a> {
     around: u64,
     /// Its identifier, where the platform gave one (`Ids`); else empty.
     id: &'a str,
-}
-
-/// The row an element was in (itself, for a row): its place, and what it said.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Row {
-    pub place: Vec<usize>,
-    pub says: String,
 }
 
 /// What's between two cells' words in what a row says.
@@ -553,23 +785,61 @@ fn words_in(n: &Node) -> String {
     out.join(BETWEEN)
 }
 
-/// What a row says, to know it again by (`Row`): its cells' words, and what its fields hold (never
-/// a secure one's).
+/// What a row says, to know it again by (`Held`): its name, its cells' words, and what its fields
+/// hold (never a secure one's).
 fn row_says(row: &Node) -> String {
-    fn walk<'a>(nodes: &'a [Node], out: &mut Vec<&'a str>) {
-        for n in nodes {
-            let value = n.value.as_deref().filter(|_| !n.secure);
-            for said in [Some(n.name.as_str()), value].into_iter().flatten() {
-                if !said.trim().is_empty() && out.last() != Some(&said.trim()) {
-                    out.push(said.trim());
-                }
+    fn walk<'a>(n: &'a Node, out: &mut Vec<&'a str>) {
+        let value = n.value.as_deref().filter(|_| !n.secure);
+        for said in [Some(n.name.as_str()), value].into_iter().flatten() {
+            if !said.trim().is_empty() && out.last() != Some(&said.trim()) {
+                out.push(said.trim());
             }
-            walk(&n.children, out);
+        }
+        for child in &n.children {
+            walk(child, out);
         }
     }
     let mut out = vec![];
-    walk(&row.children, &mut out);
+    walk(row, &mut out);
     out.join(BETWEEN)
+}
+
+/// What's said in `n`, a part of a window: the names of what's in it and its own. Not what a
+/// list's rows say, nor what its fields hold, which is for the agent to fill in.
+fn says_in(n: &Node) -> String {
+    fn walk<'a>(n: &'a Node, out: &mut Vec<&'a str>) {
+        if !n.name.trim().is_empty() && n.role != "scroll bar" {
+            out.push(n.name.trim());
+        }
+        for child in n.children.iter().filter(|c| c.role != "row") {
+            walk(child, out);
+        }
+    }
+    let mut out = vec![];
+    walk(n, &mut out);
+    out.join(BETWEEN)
+}
+
+/// What's said right before and right after the child of `n` numbered `i`.
+fn says_beside(n: &Node, i: usize) -> String {
+    let says = |x: &&Node| Some(says_in(x)).filter(|s| !s.is_empty());
+    let at = |x: &&Node| x.place.last().copied().unwrap_or_default();
+    let before = n.children.iter().rev().filter(|x| at(x) < i);
+    let after = n.children.iter().filter(|x| at(x) > i);
+    [
+        before.clone().find_map(|x| says(&x)),
+        after.clone().find_map(|x| says(&x)),
+    ]
+    .map(Option::unwrap_or_default)
+    .join(BETWEEN)
+}
+
+/// Whether there are words in `n` besides those of its controls.
+fn tells_something(n: &Node) -> bool {
+    !n.name.trim().is_empty() && n.role != "scroll bar"
+        || n.children
+            .iter()
+            .any(|c| !c.acts && c.role != "row" && tells_something(c))
 }
 
 /// The roles and names of `siblings`, as one number (a running clock in a name doesn't change
@@ -635,14 +905,16 @@ fn collect<'a>(
     parent: Option<&'a Node>,
     within: Option<Frame>,
     ids: &'a Ids,
+    wary: bool,
     lines: &mut Vec<Line<'a>>,
 ) {
     let around = around(nodes);
     for n in nodes {
         // An identifier is something said: what has one is listed, whatever else it lacks.
         let id = ids.of(n);
+        let shows = inside(n, within).filter(|_| wary);
         if n.is_plain() && id.is_empty() {
-            collect(&n.children, depth, parent, inside(n, within), ids, lines);
+            collect(&n.children, depth, parent, shows, ids, wary, lines);
             continue;
         }
         // Its parent's own label said again inside it (in whole, or for a control whose label
@@ -680,14 +952,7 @@ fn collect<'a>(
             id,
         });
         if lines[at].words.is_none() {
-            collect(
-                &n.children,
-                depth + 1,
-                Some(n),
-                inside(n, within),
-                ids,
-                lines,
-            );
+            collect(&n.children, depth + 1, Some(n), shows, ids, wary, lines);
             lines[at].parent = lines.len() > at + 1;
         }
     }
@@ -699,13 +964,15 @@ fn collect_flat<'a>(
     needle: Option<&str>,
     within: Option<Frame>,
     ids: &'a Ids,
+    wary: bool,
     lines: &mut Vec<Line<'a>>,
 ) {
     let around = around(nodes);
     for n in nodes {
         let id = ids.of(n);
+        let shows = inside(n, within).filter(|_| wary);
         // A row with no name goes by its words, on one line: that's what has the ref.
-        let words = (n.role == "row" && n.acts && n.name.is_empty())
+        let words = (wary && n.role == "row" && n.acts && n.name.is_empty())
             .then(|| words_in(n))
             .filter(|w| !w.is_empty());
         let row = words.is_some();
@@ -731,7 +998,7 @@ fn collect_flat<'a>(
             });
         }
         let first = lines.len();
-        collect_flat(&n.children, view, needle, inside(n, within), ids, lines);
+        collect_flat(&n.children, view, needle, shows, ids, wary, lines);
         // Its words are on its own line: only what can be acted on in it is listed besides.
         if row && wanted {
             let mut i = first;
@@ -750,6 +1017,7 @@ impl Refs {
     pub fn new(tool: &'static str) -> Self {
         Self {
             tool,
+            wary: false,
             next: 0,
             round: 0,
             kept: HashMap::new(),
@@ -760,6 +1028,14 @@ impl Refs {
 
     /// Forget every ref (the target changed). Numbering goes on, so an old ref never comes to
     /// name a new element.
+    /// With `on`, an object read again keeps its ref only where there's no doubt that it still
+    /// stands for the same thing (`doubt`): what macOS apps need, whose lists show other rows in
+    /// the objects they have.
+    pub fn wary(mut self, on: bool) -> Self {
+        self.wary = on;
+        self
+    }
+
     pub fn clear(&mut self) {
         self.kept.clear();
         self.by_identity.clear();
@@ -782,11 +1058,19 @@ impl Refs {
             .filter(|f| !f.is_empty());
         let mut lines = vec![];
         if needle.is_some() || view.interactive_only {
-            collect_flat(roots, view, needle.as_deref(), None, ids, &mut lines);
+            collect_flat(
+                roots,
+                view,
+                needle.as_deref(),
+                None,
+                ids,
+                self.wary,
+                &mut lines,
+            );
         } else {
-            collect(roots, 0, None, None, ids, &mut lines);
+            collect(roots, 0, None, None, ids, self.wary, &mut lines);
         }
-        let all = Around::of(roots);
+        let all = self.wary.then(|| Around::of(roots));
         let shown = lines.len().min(view.max.max(1));
         let more = lines.len() - shown;
         let mut text = String::new();
@@ -806,12 +1090,8 @@ impl Refs {
                 s.push_str(&format!(" {}", Value::from(clip(&n.name, NAME_MAX))));
             }
             let id = n.acts.then(|| {
-                let alone = all.named.get(&(n.role.as_str(), steady(&n.name))) == Some(&1);
-                let row = all.rows.get(&std::ptr::from_ref(n)).map(|row| Row {
-                    place: row.place.clone(),
-                    says: row_says(row),
-                });
-                self.give(n, line, alone, row)
+                let tells = all.as_ref().map(|all| all.tells(n)).unwrap_or_default();
+                self.give(n, line, tells, roots)
             });
             if let Some(id) = id {
                 s.push_str(&format!(" [ref=e{id}]"));
@@ -901,8 +1181,8 @@ impl Refs {
         }
     }
 
-    /// The ref of `n`: the one it had, brought up to date, or a new one.
-    fn give(&mut self, n: &Node, line: &Line, alone: bool, row: Option<Row>) -> u32 {
+    /// The ref of `n` in `roots`: the one it had, brought up to date, or a new one.
+    fn give(&mut self, n: &Node, line: &Line, tells: Tells, roots: &[Node]) -> u32 {
         let around = line.around;
         let key = || {
             (
@@ -912,10 +1192,21 @@ impl Refs {
                 around,
             )
         };
+        let seen = Seen {
+            around: n.identity.is_none().then_some(around),
+            ..self.seen(n, line.within, tells)
+        };
         let had = match n.identity {
             Some(identity) => self.by_identity.get(&identity).copied(),
             None => self.by_place.get(&key()).copied(),
         };
+        // The ref of what an object stood for before isn't moved on to what it stands for now.
+        let had = had.filter(|id| {
+            let was = self.kept.get_mut(id).filter(|_| self.wary);
+            let Some(was) = was else { return true };
+            was.spent = doubt(was, &seen, roots);
+            was.spent.is_none()
+        });
         let id = had.unwrap_or_else(|| {
             self.next += 1;
             self.next
@@ -928,24 +1219,26 @@ impl Refs {
                 self.by_place.insert(key(), id);
             }
         }
-        self.kept.insert(
-            id,
-            Seen {
-                role: n.role.clone(),
-                name: n.name.clone(),
-                place: n.place.clone(),
-                frame: n.frame,
-                identity: n.identity,
-                secure: n.secure,
-                actions: n.actions.clone(),
-                around: n.identity.is_none().then_some(around),
-                alone,
-                row,
-                within: line.within,
-                round: self.round,
-            },
-        );
+        self.kept.insert(id, seen);
         id
+    }
+
+    /// `n` as this reading has it.
+    fn seen(&self, n: &Node, within: Option<Frame>, tells: Tells) -> Seen {
+        Seen {
+            role: n.role.clone(),
+            name: n.name.clone(),
+            place: n.place.clone(),
+            frame: n.frame,
+            identity: n.identity,
+            secure: n.secure,
+            actions: n.actions.clone(),
+            around: None,
+            tells,
+            spent: None,
+            within,
+            round: self.round,
+        }
     }
 
     fn forget_old(&mut self) {
@@ -963,17 +1256,12 @@ impl Refs {
 
     /// What ref `r` (`e12`, or as an outline writes it, `[ref=e12]`) was when last listed.
     pub fn get(&self, r: &str) -> Result<&Seen, String> {
-        let bare = r
-            .trim()
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .trim_start_matches("ref=");
-        bare.strip_prefix('e')
-            .and_then(|n| n.parse::<u32>().ok())
+        numbered(r)
             .and_then(|id| self.kept.get(&id))
             .ok_or_else(|| {
                 format!(
-                    "No element with ref {bare:?} in what you've read here. Refs come from {}: read the elements again and use a ref from that.",
+                    "No element with ref {:?} in what you've read here. Refs come from {}: read the elements again and use a ref from that.",
+                    bare(r),
                     self.tool
                 )
             })
@@ -1018,26 +1306,31 @@ impl Refs {
 
     /// The element ref `r` names, looked for in the whole of `roots` (a fresh reading) when
     /// `prove` didn't find it at its place: it moved, or what's before it came or went. It's
-    /// followed only where there's no doubt which it is: the same object, with the same role and
-    /// name, and either in a row that says what its row said, or outside any row the only one of
-    /// that role and name, then and now. (A list uses one row's objects again for another row, and
-    /// a question's "Delete" can be made again for another question.) From then on the ref names
-    /// it where it is now. `None`: there's nothing of that role and name. `Err`: why it can't be
-    /// told.
+    /// followed only where there's no doubt which it is (`doubt`): the same object, in a row or a
+    /// question that says what it said, or the only one of its role and name with the same said
+    /// around it. From then on the ref names it where it is now. `None`: there's nothing of that
+    /// role and name. `Err`: why it can't be told.
     pub fn follow(&mut self, r: &str, roots: &[Node]) -> Result<Option<Node>, String> {
-        let seen = self.get(r)?.clone();
-        let name = steady(&seen.name).into_owned();
-        let mut like = 0;
-        let mut same = None;
-        each(roots, None, None, &mut |n, row, within| {
-            if n.role == seen.role && steady(&n.name) == name {
-                like += 1;
-                if seen.identity.is_some() && n.identity == seen.identity {
-                    same = Some((n, row, within));
+        fn find<'a>(
+            nodes: &'a [Node],
+            within: Option<Frame>,
+            is: &mut dyn FnMut(&Node) -> bool,
+        ) -> Option<(&'a Node, Option<Frame>)> {
+            nodes.iter().find_map(|n| {
+                if is(n) {
+                    return Some((n, within));
                 }
-            }
+                find(&n.children, inside(n, within), is)
+            })
+        }
+        let was = self.get(r)?.clone();
+        let mut like = 0;
+        let same = find(roots, None, &mut |n| {
+            let alike = n.role == was.role && steady(&n.name) == steady(&was.name);
+            like += usize::from(alike);
+            alike && was.identity.is_some() && n.identity == was.identity
         });
-        let Some((found, row, within)) = same else {
+        let Some((found, within)) = same else {
             return match like {
                 0 => Ok(None),
                 1 => Err("The one there now is another, so it may not be the one meant.".into()),
@@ -1046,62 +1339,40 @@ impl Refs {
                 )),
             };
         };
-        match (&seen.row, row) {
-            (Some(was), Some(row)) => {
-                let says = row_says(row);
-                if was.says.is_empty() || !same_row(&was.says, &says, true) {
-                    return Err(format!("The row it's in reads {} now.", quoted(&says)));
-                }
-            }
-            (None, None) if seen.alone && like == 1 => {}
-            (None, None) => {
-                return Err(format!(
-                    "There are {like} like it now, so which one was meant can't be told."
-                ));
-            }
-            _ => return Err("What it's in has changed, so it may be another one.".into()),
+        let now = self.seen(found, within, Around::of(roots).tells(found));
+        if let Some(why) = doubt(&was, &now, roots) {
+            return Err(why);
         }
-        let id = r
-            .trim_matches(|c: char| !c.is_ascii_digit())
-            .parse::<u32>()
-            .unwrap_or_default();
-        if let Some(kept) = self.kept.get_mut(&id) {
-            kept.place = found.place.clone();
-            kept.frame = found.frame;
-            kept.within = within;
-            if let (Some(was), Some(row)) = (&mut kept.row, row) {
-                was.place = row.place.clone();
-            }
+        if let Some(id) = numbered(r) {
+            self.kept.insert(id, now);
         }
         Ok(Some(found.clone()))
     }
 
-    /// Whether the row ref `r`'s element is in still says what it said, given that row as it is
-    /// now, with what's in it (`Seen::row`): a list can show another row's words in the same
-    /// objects, at the same place. Numbers that run (a size, a percentage) may differ in a row
-    /// that shows; one that doesn't (`UNSEEN`) has only its words to go by.
-    pub fn prove_row(&self, r: &str, row: Option<&Node>) -> Result<(), String> {
+    /// Whether `held`, what ref `r`'s element was in, still says what it said, given it as it is
+    /// now with what's in it: an app can show something else in the same objects, in place.
+    /// Everything counts, a number too: one row can differ from another by just that.
+    pub fn prove_held(&self, r: &str, held: &Held, now: Option<&Node>) -> Result<(), String> {
         let seen = self.get(r)?;
-        let Some(was) = &seen.row else {
-            return Ok(());
-        };
-        let says = row.map(row_says);
-        let strict = was.place.iter().any(|i| *i >= UNSEEN);
-        if says
-            .as_deref()
-            .is_some_and(|says| same_row(&was.says, says, strict))
-        {
-            return Ok(());
+        self.sure(seen, held.changed(now, &seen.place))
+    }
+
+    /// Whether ref `r` is still its object's: `Err` when that has come to stand for something
+    /// else, and been given another.
+    pub fn good(&self, r: &str) -> Result<(), String> {
+        let seen = self.get(r)?;
+        self.sure(seen, seen.spent.clone())
+    }
+
+    fn sure(&self, seen: &Seen, doubt: Option<String>) -> Result<(), String> {
+        match doubt {
+            None => Ok(()),
+            Some(why) => Err(format!(
+                "{} may not be the one you read. {why} Nothing was done. Read the elements again ({}) and use the ref it has now.",
+                seen.describe(),
+                self.tool
+            )),
         }
-        Err(format!(
-            "The row {} was in {}. Nothing was done. Read the elements again ({}) and use the ref it has now.",
-            seen.describe(),
-            match says {
-                Some(says) => format!("reads {} now", quoted(&says)),
-                None => "isn't there any more".into(),
-            },
-            self.tool
-        ))
     }
 
     /// The element ref `r` names in `roots`, a fresh reading of the whole tree numbered by
@@ -1132,7 +1403,7 @@ impl Refs {
     pub fn has(&self, r: &str, roots: &[Node]) -> Result<bool, String> {
         let seen = self.get(r)?;
         Ok(match seen.identity {
-            Some(identity) => any(roots, &|n| n.identity == Some(identity)),
+            Some(identity) => any(roots, &mut |n| n.identity == Some(identity)),
             None => at(roots, &seen.place).is_some_and(|now| {
                 now.role == seen.role
                     && steady(&now.name) == steady(&seen.name)
@@ -1279,7 +1550,7 @@ mod tests {
             )],
         )];
         number(&mut roots);
-        let mut refs = Refs::new("elements");
+        let mut refs = Refs::new("elements").wary(true);
         let view = View {
             filter: Some("reykjavik"),
             ..View::default()
@@ -1555,6 +1826,98 @@ mod tests {
         twin.identity = Some(78);
         let err = refs.prove("e6", Some(&twin)).unwrap_err();
         assert!(err.contains("Another button \"Signing in…\""), "{err}");
+    }
+
+    /// A button with an identity, and beside or around it what says which one it is.
+    fn delete(identity: u64) -> Node {
+        let mut n = control("button", "Delete", 200.0, 0.0, 60.0, 20.0);
+        n.identity = Some(identity);
+        n
+    }
+
+    #[test]
+    fn one_of_several_alike_goes_by_what_is_its_own_or_beside_it() {
+        // A web page's list: each item is a group with a link that says which one it is, and its
+        // buttons in a group of their own that says the same in each.
+        let item = |name: &str, id: u64| {
+            let edit = control("button", "Edit", 100.0, 0.0, 60.0, 20.0);
+            with(
+                node("group", ""),
+                vec![
+                    control("link", name, 0.0, 0.0, 90.0, 20.0),
+                    with(node("group", ""), vec![edit, delete(id)]),
+                ],
+            )
+        };
+        let page = |items: Vec<Node>| {
+            let mut roots = vec![with(node("window", "Drafts"), items)];
+            number(&mut roots);
+            roots
+        };
+        let grouped = page(vec![item("Ada", 1), item("Grace", 2)]);
+        let next = page(vec![item("Grace", 1), item("Alan", 2)]);
+        // The same with nothing but the order to tell whose is whose.
+        let flat = |names: [&str; 2]| {
+            page(vec![
+                node("text", names[0]),
+                delete(1),
+                node("text", names[1]),
+                delete(2),
+            ])
+        };
+        for (was, now, says) in [
+            (grouped, next, "Grace | Edit | Delete"),
+            (flat(["Ada", "Grace"]), flat(["Grace", "Alan"]), "Grace | "),
+        ] {
+            let mut refs = Refs::new("elements").wary(true);
+            let out = refs.outline(&was, &View::default());
+            let first = out.text.lines().find(|l| l.contains("Delete")).unwrap();
+            let r = &first[first.find("[ref=").unwrap()..first.find("] [frame").unwrap() + 1];
+            let (seen, held) = (refs.get(r).unwrap(), refs.get(r).unwrap().held().to_vec());
+            assert_eq!(held.len(), 1);
+            let whole = |roots: &[Node]| {
+                placed(roots, &seen.place[..seen.place.len() - held[0].up]).cloned()
+            };
+            // In place, as it was and then as it is.
+            assert_eq!(refs.prove_held(r, &held[0], whole(&was).as_ref()), Ok(()));
+            let err = refs.prove_held(r, &held[0], whole(&now).as_ref());
+            assert!(err.unwrap_err().contains(says));
+            // Read again, the same object gets another ref, and the old one is good no more.
+            let again = refs.outline(&now, &View::default());
+            assert!(!again.text.contains(r), "{}", again.text);
+            assert!(refs.good(r).unwrap_err().contains("Nothing was done."));
+            // One read twice with nothing changed keeps its ref.
+            assert_eq!(refs.outline(&now, &View::default()).text, again.text);
+        }
+    }
+
+    #[test]
+    fn an_only_ones_ref_outlives_what_changes_around_it_in_place() {
+        // A calculator's display changes with every key; its keys stay where they are.
+        let calculator = |shows: &str, down: f64| {
+            let mut five = control("button", "5", 0.0, 100.0 + down, 40.0, 40.0);
+            five.identity = Some(5);
+            let mut roots = vec![with(
+                node("window", "Calculator"),
+                vec![
+                    with(node("group", ""), vec![node("text", shows)]),
+                    with(node("group", ""), vec![five]),
+                ],
+            )];
+            number(&mut roots);
+            roots
+        };
+        let mut refs = Refs::new("elements").wary(true);
+        let refs = &mut refs;
+        let mut read = |shows, down| {
+            refs.outline(&calculator(shows, down), &View::default())
+                .text
+        };
+        assert!(read("0", 0.0).contains("\"5\" [ref=e1]"));
+        assert!(read("5", 0.0).contains("\"5\" [ref=e1]"));
+        // Moved with the same said around it, and then with something else said.
+        assert!(read("5", 60.0).contains("\"5\" [ref=e1]"));
+        assert!(read("55", 0.0).contains("\"5\" [ref=e2]"));
     }
 
     #[test]

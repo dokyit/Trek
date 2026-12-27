@@ -730,8 +730,8 @@ impl Desktop for Mac {
         self.ax.elements(w, reading, between)
     }
 
-    fn row_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
-        self.ax.row_at(w, place)
+    fn whole_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+        self.ax.whole_at(w, place)
     }
 
     fn element_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
@@ -754,6 +754,12 @@ impl Desktop for Mac {
         self.ax.listen(w)
     }
 
+    fn stop_listening(&self) {
+        self.ax.stop_listening();
+    }
+    fn hurry(&self, on: bool) -> bool {
+        self.ax.hurry(on)
+    }
     fn heard(&self) -> Option<Duration> {
         self.ax.heard()
     }

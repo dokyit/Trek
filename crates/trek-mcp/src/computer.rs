@@ -220,6 +220,11 @@ pub struct Computer {
     /// (`LAUNCH_SETTLE`, `SETTLE`); a test sets its own.
     launch_settle: Duration,
     window_settle: Duration,
+    /// How long an app is watched after each input (`AFTER_INPUT`); a test sets its own.
+    after_input: Duration,
+    /// Until when the app last acted in is looked at every `LOOK`, whatever else there is to do:
+    /// it may come in front of the user's window (`finish_looking`).
+    looking: Option<std::time::Instant>,
 }
 
 /// An input or action behind, until its reply is written.
@@ -451,6 +456,7 @@ fn sleep(time: Duration) {
 impl Default for Computer {
     fn default() -> Self {
         let desktop: Box<dyn Desktop> = Box::new(desktop::Native::default());
+        let refs = Refs::new("elements").wary(desktop.works_behind());
         let asked = std::env::var(trek_ipc::ENV_COMPUTER_MODE)
             .is_ok_and(|m| m == trek_ipc::COMPUTER_BACKGROUND);
         let mode = if asked && desktop.works_behind() {
@@ -472,7 +478,7 @@ impl Default for Computer {
             posted: None,
             clicked: None,
             front: None,
-            refs: Refs::new("elements"),
+            refs,
             listed: None,
             seen: None,
             unsettled: vec![],
@@ -482,6 +488,8 @@ impl Default for Computer {
             known: Default::default(),
             launch_settle: LAUNCH_SETTLE,
             window_settle: SETTLE,
+            after_input: AFTER_INPUT,
+            looking: None,
         }
     }
 }
@@ -1660,6 +1668,7 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
         clicks: bool,
         act: impl FnOnce(&dyn Desktop) -> Result<T, String>,
     ) -> Result<(T, String), String> {
+        self.finish_looking();
         let mut said = self.put_back_in_front();
         let front = self.desktop.key_window().ok().flatten();
         let before = self.user_idle();
@@ -1683,15 +1692,49 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
         if listening {
             // The rest of the watch goes on while the reply is written, and after it.
             if let Some(watch) = watch {
-                self.watch_on(watch, now, AFTER_INPUT);
+                self.watch_on(watch, now, self.after_input);
+                self.looking = Some(now + self.after_input);
             }
-            timing::part("watch", || self.quieten(started, now + AFTER_INPUT));
+            timing::part("watch", || self.quieten(started, now + self.after_input));
             said.push_str(&self.forward_finished());
             return Ok((done, said));
         }
-        timing::part("watch", || self.settle(watch.as_mut(), AFTER_INPUT));
+        timing::part("watch", || self.settle(watch.as_mut(), self.after_input));
         said.push_str(&watch.map(|x| x.said(&w.owner)).unwrap_or_default());
         Ok((done, said))
+    }
+
+    /// Look out for the app last acted in until `AFTER_INPUT` after it was: before anything that
+    /// takes a while with nothing looking (a picture, an app that's slow to answer).
+    fn finish_looking(&mut self) {
+        while self
+            .looking
+            .is_some_and(|until| std::time::Instant::now() < until)
+            && !self.unsettled.is_empty()
+        {
+            self.keep_watching(&mut || true);
+            sleep(LOOK);
+        }
+        self.looking = None;
+    }
+
+    /// Ask an app something that can be asked twice. While it's still to be looked out for, it
+    /// has only a moment to answer in; one that doesn't is asked again once it no longer is.
+    fn ask<T>(&mut self, mut ask: impl FnMut(&mut Self) -> T) -> T {
+        if self
+            .looking
+            .is_none_or(|until| std::time::Instant::now() >= until)
+            || self.unsettled.is_empty()
+        {
+            return ask(self);
+        }
+        self.desktop.hurry(true);
+        let said = ask(self);
+        if !self.desktop.hurry(false) {
+            return said;
+        }
+        self.finish_looking();
+        ask(self)
     }
 
     /// Keep `watch`, of an app acted in at `now`, for `least` from then, beside what else is done
@@ -2501,7 +2544,7 @@ impl Computer {
         {
             // The first of several changes, perhaps: the app was at it again while it was read, or
             // only the focus or the selection has moved, which comes before what a press does.
-            let latest = at + AFTER_INPUT;
+            let latest = at + self.after_input;
             let only_marked = before
                 .as_ref()
                 .is_some_and(|(was, lines)| was == id && unmarked(lines) == unmarked(body));
@@ -2716,8 +2759,9 @@ fn quoted(s: &str) -> String {
 /// another object with another name isn't it, renamed, but something that moved up there.
 /// `listed`: the reply goes on to list what changed in the window.
 fn after_action(before: &Node, after: Option<&Node>, listed: bool) -> String {
-    let after = after
-        .filter(|a| a.name == before.name || a.identity.is_none() || a.identity == before.identity);
+    let after = after.filter(|a| {
+        !listed || a.name == before.name || a.identity.is_none() || a.identity == before.identity
+    });
     let Some(after) = after.filter(|a| a.role == before.role) else {
         return if listed {
             " It's no longer where it was (the window changed).".into()
@@ -2843,16 +2887,18 @@ impl Computer {
             ..Reading::default()
         };
         // What came forward while a slow app is read still goes back at once.
-        let mut watching = std::mem::take(&mut self.unsettled);
-        let read = timing::part("read", || {
-            self.desktop.elements_with(&scope.w, &reading, &mut || {
-                for one in &mut watching {
-                    self.look(Some(&mut one.watch));
-                }
+        timing::part("read", || {
+            self.ask(|c| {
+                let mut watching = std::mem::take(&mut c.unsettled);
+                let read = c.desktop.elements_with(&scope.w, &reading, &mut || {
+                    for one in &mut watching {
+                        c.look(Some(&mut one.watch));
+                    }
+                });
+                c.unsettled = watching;
+                read
             })
-        });
-        self.unsettled = watching;
-        read
+        })
     }
 
     /// How `scope`'s elements are written: frames in the pixels x/y tools take.
@@ -2973,16 +3019,20 @@ impl Computer {
                 }
             ));
         }
+        self.refs.good(r)?;
         let place = self.refs.get(r)?.place.clone();
         let now = timing::part("find", || self.desktop.element_at(&scope.w, &place))?;
         let refused = match (self.refs.prove(r, now.as_ref()), now) {
             (Ok(_), Some(now)) => {
-                self.row_still_says(r, &scope, &now)?;
+                self.still_says(r, &scope, &now)?;
                 return Ok((scope, now));
             }
             (Ok(_), None) => "That element isn't there any more. Read the elements again.".into(),
             (Err(e), _) => e,
         };
+        if !self.desktop.works_behind() {
+            return Err(refused);
+        }
         // Its own place says it isn't that one: the whole window is looked through for it.
         let read = self.read(&scope, place.first() == Some(&1))?;
         if read.cut.is_some() {
@@ -2994,7 +3044,7 @@ impl Computer {
             // As it is now that it's about to be acted on, with the actions it says it has.
             Ok(Some(found)) => match self.desktop.element_at(&scope.w, &found.place)? {
                 Some(now) if self.refs.prove(r, Some(&now)).is_ok() => {
-                    self.row_still_says(r, &scope, &now)?;
+                    self.still_says(r, &scope, &now)?;
                     Ok((scope, now))
                 }
                 _ => Err(refused),
@@ -3002,20 +3052,21 @@ impl Computer {
         }
     }
 
-    /// Refuses when `now`, the element ref `r` names, is in a list's row that says something else
-    /// than it did (`Refs::prove_row`).
-    fn row_still_says(&self, r: &str, scope: &Scope, now: &Node) -> Result<(), String> {
-        let Some(row) = &self.refs.get(r)?.row else {
-            return Ok(());
-        };
-        if self.mode != Mode::Background || row.place.len() > now.place.len() {
+    /// Refuses when what `now`, the element ref `r` names, is in and goes by (a list's row, the
+    /// question it answers) says something else than it did (`Refs::prove_held`).
+    fn still_says(&self, r: &str, scope: &Scope, now: &Node) -> Result<(), String> {
+        if !self.desktop.works_behind() {
             return Ok(());
         }
-        // The element was just found at its place, so its row is what that place goes through.
-        let row = timing::part("find", || {
-            self.desktop.row_at(&scope.w, &now.place[..row.place.len()])
-        })?;
-        self.refs.prove_row(r, row.as_ref())
+        for held in self.refs.get(r)?.held() {
+            // The element was just found at its place, so what it's in is what that goes through.
+            let Some(at) = now.place.len().checked_sub(held.up) else {
+                continue;
+            };
+            let whole = timing::part("find", || self.desktop.whole_at(&scope.w, &now.place[..at]))?;
+            self.refs.prove_held(r, held, whole.as_ref())?;
+        }
+        Ok(())
     }
 
     /// How a reply names `now`, the element ref `r` names: a row by the first of its words.
@@ -3147,7 +3198,7 @@ impl Computer {
                     " Its menu has closed.".to_string()
                 } else {
                     // An app that doesn't answer has said nothing about it.
-                    match self.desktop.element_at(&w, &now.place) {
+                    match self.ask(|c| c.desktop.element_at(&w, &now.place)) {
                         Ok(after) => {
                             after_action(&now, after.as_ref(), self.mode == Mode::Background)
                         }
@@ -3190,7 +3241,7 @@ impl Computer {
                 let looked = std::time::Instant::now();
                 // Another object at its place is something else of the window. An app that doesn't
                 // answer hasn't said either way.
-                let closed = match self.desktop.element_at(w, &item.place) {
+                let closed = match self.ask(|c| c.desktop.element_at(w, &item.place)) {
                     Ok(None) => true,
                     Ok(Some(n)) => n.role != item.role || n.identity != item.identity,
                     Err(_) => false,
@@ -3273,7 +3324,7 @@ impl Computer {
             && let Some(identity) = now.identity
             && self.desktop.reveal(&w, identity) == Ok(true)
         {
-            std::thread::sleep(FOCUS_SETTLE);
+            self.pause(FOCUS_SETTLE);
             let again = self
                 .desktop
                 .element_at(&w, &now.place)?
@@ -3283,6 +3334,8 @@ impl Computer {
                     "{what} was out of view, so it was asked to scroll itself into view; it isn't where it was among the window's elements now, so nothing was clicked. Read the elements again and click it by the ref it has then."
                 ));
             };
+            // Scrolling can make a list show another row in the same objects.
+            self.still_says(r, &scope, &now)?;
             frame = shown;
             revealed = " (scrolled into view first)";
         }
@@ -3348,11 +3401,12 @@ impl Computer {
         }
         if !focused && let Some(centre) = self.centre_of(r, &w, now.frame) {
             raised = self.click_in(&w, centre, Button::Left, 1, &what)?;
-            std::thread::sleep(FOCUS_SETTLE);
+            self.pause(FOCUS_SETTLE);
             focused = self
-                .desktop
-                .element_at(&w, &now.place)?
-                .is_some_and(|n| n.focused);
+                .ask(|c| c.desktop.element_at(&w, &now.place))?
+                .is_some_and(|n| {
+                    n.focused && (!self.desktop.works_behind() || n.identity == now.identity)
+                });
             how = " (it took the focus from a click in it, not when asked)";
         }
         // A field that won't take the focus may still take the text as its own value, through
@@ -3360,6 +3414,7 @@ impl Computer {
         // secure field's, nor text with a Return or a Tab in it, which typing would press.
         let mut added = false;
         if !focused {
+            self.finish_looking();
             let tried = match now.identity {
                 Some(identity) if !now.secure && !s.chars().any(char::is_control) => {
                     self.desktop.add_text(&w, identity, s)
@@ -3392,7 +3447,10 @@ impl Computer {
                 }
             }
         }
-        let after = self.desktop.element_at(&w, &now.place).ok().flatten();
+        let after = self
+            .ask(|c| c.desktop.element_at(&w, &now.place))
+            .ok()
+            .flatten();
         let reads = match after.filter(|a| a.role == now.role && a.name == now.name) {
             _ if now.secure => ". It's a secure field, so what it holds isn't read.".to_string(),
             None => ". It's no longer where it was (the window changed), so what it holds now isn't known: read the elements again.".to_string(),
@@ -4033,6 +4091,8 @@ for finding your way.",
 
     fn call(&mut self, name: &str, args: &Value) -> ToolResult {
         self.noted.clear();
+        // Sent together with an input: that one's app is looked out for first, as ever.
+        self.finish_looking();
         let result = self.dispatch(name, args);
         let mut notes: Vec<String> = std::mem::take(&mut self.noted);
         // What the watch on an app just opened saw after `open_app` had answered: since the
@@ -4055,6 +4115,7 @@ for finding your way.",
     }
 
     fn after_reply(&mut self, waiting: &mut dyn FnMut() -> bool) {
+        self.desktop.stop_listening();
         self.keep_watching(waiting);
     }
 }
@@ -4200,7 +4261,7 @@ mod tests {
             posted: None,
             clicked: None,
             front: None,
-            refs: Refs::new("elements"),
+            refs: Refs::new("elements").wary(fake.behind),
             listed: None,
             seen: None,
             unsettled: vec![],
@@ -4210,6 +4271,8 @@ mod tests {
             known: Default::default(),
             launch_settle: LAUNCH_SETTLE,
             window_settle: SETTLE,
+            after_input: AFTER_INPUT,
+            looking: None,
         }
     }
 
@@ -7099,12 +7162,12 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
                 |roots| roots[0].children[2].frame.as_mut().unwrap().y -= 100.0,
                 (740.0, 472.0),
             ),
-            // Something came before it, so another element is at its place.
+            // Something that says nothing came before it, so another element is at its place.
             (
                 "pushed along",
                 |roots| {
-                    let banner = control("button", "Update", 50, (0.0, 0.0, 80.0, 24.0));
-                    roots[0].children.insert(0, banner);
+                    let busy = control("busy indicator", "", 50, (0.0, 0.0, 80.0, 24.0));
+                    roots[0].children.insert(0, busy);
                 },
                 (740.0, 572.0),
             ),
@@ -7172,30 +7235,29 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
         let fake = behind_the_users().with_elements(files(&before));
         let mut c = read(&fake);
         fake.redraw(|roots| *roots = files(&[("taxes.pdf", "2 MB", 1), ("will.pdf", "1 MB", 2)]));
-        for (tool, r, what) in [
-            ("press", "e4", "button \"Delete\""),
-            ("click", "e4", "button \"Delete\""),
-            ("press", "e3", "row \"taxes.pdf\""),
+        for (tool, r, what, it) in [
+            ("press", "e4", "button \"Delete\"", "The row it's in"),
+            ("click", "e4", "button \"Delete\"", "The row it's in"),
+            ("press", "e3", "row \"taxes.pdf\"", "It"),
         ] {
             assert_eq!(
                 c.call(tool, &json!({"ref": r})),
                 Err(format!(
-                    "The row {what} was in reads \"will.pdf | 1 MB | Delete\" now. Nothing was done. Read the elements again (elements) and use the ref it has now."
+                    "{what} may not be the one you read. {it} reads \"will.pdf | 1 MB | Delete\" now. Nothing was done. Read the elements again (elements) and use the ref it has now."
                 )),
             );
         }
         assert_eq!(acted(&fake), vec![]);
-        // The same file, whose size has gone on growing, further down since: it's followed.
+        // The same file, further down since: it's followed.
         let fake = behind_the_users().with_elements(files(&before));
         let mut c = read(&fake);
-        fake.redraw(|roots| *roots = files(&[("notes.txt", "4 KB", 1), ("taxes.pdf", "3 MB", 2)]));
         let said = reply(c.call("press", &json!({"ref": "e3"})));
         assert!(said.contains("row \"taxes.pdf\""), "{said}");
         fake.redraw(|roots| {
             *roots = files(&[
                 ("new.txt", "1 KB", 9),
                 ("notes.txt", "4 KB", 1),
-                ("taxes.pdf", "3 MB", 2),
+                ("taxes.pdf", "2 MB", 2),
             ]);
         });
         reply(c.call("press", &json!({"ref": "e4"})));
@@ -7224,6 +7286,339 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
             "{err}"
         );
         assert_eq!(acted(&fake), vec![]);
+    }
+
+    /// The files `before`, read behind the user's window: e1 and e2 are the first row and its
+    /// Delete, e3 and e4 the second's.
+    fn reading_files(before: &[(&str, &str, u64)]) -> (Recording, Computer) {
+        let fake = behind_the_users().with_elements(files(before));
+        let mut c = behind(&fake);
+        let said = reply(c.call("elements", &json!({"window_id": 7})));
+        assert!(said.contains("button \"Delete\" [ref=e4]"), "{said}");
+        (fake, c)
+    }
+
+    /// What was asked of an element, by its identity.
+    fn pressed(fake: &Recording) -> Vec<u64> {
+        acted(fake)
+            .iter()
+            .filter_map(|e| match e {
+                Event::Perform { identity, .. } => Some(*identity),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_ref_never_moves_on_to_what_its_object_shows_next() {
+        let before = [("notes.txt", "4 KB", 1), ("taxes.pdf", "2 MB", 2)];
+        let steps = [
+            ("scroll", json!({"x": 50, "y": 50, "dy": 1})),
+            (
+                "drag",
+                json!({"from": {"x": 50, "y": 50}, "to": {"x": 50, "y": 90}}),
+            ),
+            ("key", json!({"combo": "down"})),
+            ("type_text", json!({"text": "x"})),
+            ("click", json!({"x": 50, "y": 50})),
+            ("elements", json!({})),
+        ];
+        for (tool, args) in steps {
+            // Sent together with what comes before it: the list shows the next files in the same
+            // objects, and that step's reply reads them again.
+            let (fake, mut c) = reading_files(&before);
+            fake.redraw(|roots| {
+                *roots = files(&[("taxes.pdf", "2 MB", 1), ("will.pdf", "1 MB", 2)]);
+            });
+            let said = reply(c.call(tool, &args));
+            for act in ["press", "click"] {
+                let err = c.call(act, &json!({"ref": "e4"})).unwrap_err();
+                assert!(
+                    err.contains("will.pdf | 1 MB | Delete") && err.contains("Nothing was done."),
+                    "{tool}, {act}: {err}"
+                );
+            }
+            assert!(pressed(&fake).is_empty(), "{tool}");
+            // The reply has the ref that row's button has now.
+            let mut lines = said.lines().filter(|l| !l.starts_with("- "));
+            let line = lines.rfind(|l| l.contains("Delete")).expect(&said);
+            let now = &line[line.find("[ref=").unwrap() + 5..];
+            let now = now.split(']').next().unwrap();
+            assert_ne!(now, "e4", "{tool}: {said}");
+            reply(c.call("press", &json!({"ref": now})));
+            assert_eq!(pressed(&fake), vec![102], "{tool}");
+        }
+        // Rows that say the same are told apart by those around them.
+        let drafts = |names: [&'static str; 4]| {
+            files(&[
+                (names[0], "", 1),
+                (names[1], "", 2),
+                (names[2], "", 3),
+                (names[3], "", 4),
+            ])
+        };
+        let fake = behind_the_users().with_elements(drafts(["a", "Draft", "Draft", "b"]));
+        let mut c = behind(&fake);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        fake.redraw(|roots| *roots = drafts(["Draft", "Draft", "b", "c"]));
+        reply(c.call("scroll", &json!({"x": 50, "y": 50, "dy": 1})));
+        let err = c.call("press", &json!({"ref": "e4"})).unwrap_err();
+        assert!(err.contains("Nothing was done."), "{err}");
+        assert!(pressed(&fake).is_empty());
+    }
+
+    #[test]
+    fn a_ref_is_for_what_its_element_was_called() {
+        let (fake, mut c, _) = reading_the_form();
+        fake.redraw(|roots| roots[0].children[2].name = "Delete".into());
+        let said = reply(c.call("key", &json!({"combo": "tab"})));
+        assert!(said.contains("+ button \"Delete\" [ref=e7]"), "{said}");
+        let err = c.call("press", &json!({"ref": "e3"})).unwrap_err();
+        assert!(err.contains("Nothing was done."), "{err}");
+        assert!(pressed(&fake).is_empty());
+        reply(c.call("press", &json!({"ref": "e7"})));
+        assert_eq!(pressed(&fake), vec![3]);
+    }
+
+    #[test]
+    fn a_row_is_checked_in_front_as_it_is_behind() {
+        let before = [("notes.txt", "4 KB", 1), ("taxes.pdf", "2 MB", 2)];
+        let mut fake = behind_the_users().with_elements(files(&before));
+        if let Ok(ws) = &mut fake.windows {
+            ws.remove(0);
+        }
+        let mut c = on(&fake);
+        reply(c.call("elements", &json!({})));
+        fake.redraw(|roots| *roots = files(&[("taxes.pdf", "2 MB", 1), ("notes.txt", "4 KB", 2)]));
+        for tool in ["press", "click"] {
+            let err = c.call(tool, &json!({"ref": "e4"})).unwrap_err();
+            assert!(
+                err.contains("notes.txt | 4 KB | Delete") && err.contains("Nothing was done."),
+                "{tool}: {err}"
+            );
+        }
+        assert_eq!(acted(&fake), vec![]);
+    }
+
+    #[test]
+    fn a_row_scrolled_into_view_is_checked_again_before_its_clicked() {
+        let before = [("notes.txt", "4 KB", 1), ("taxes.pdf", "2 MB", 2)];
+        let mut fake = behind_the_users().with_elements(files(&before));
+        fake.redraw(|roots| {
+            let delete = &mut roots[0].children[0].children[1].children[2];
+            delete.frame.as_mut().unwrap().y = 900.0;
+        });
+        fake.reveals = Some(Frame {
+            x: 300.0,
+            y: 300.0,
+            w: 60.0,
+            h: 20.0,
+        });
+        // Scrolling makes the list show another file in that row.
+        fake.when_revealed = Some(|roots| {
+            roots[0].children[0].children[1].children[0].name = "will.pdf".into();
+        });
+        let mut c = behind(&fake);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        let err = c.call("click", &json!({"ref": "e4"})).unwrap_err();
+        assert!(err.contains("will.pdf | 2 MB | Delete"), "{err}");
+        assert_eq!(acted(&fake), vec![]);
+    }
+
+    #[test]
+    fn rows_that_differ_only_by_a_number_are_different_rows() {
+        for (was, now) in [
+            ("120.00", "9500.00"),
+            ("2 MB", "3 MB"),
+            ("30 days", "90 days"),
+        ] {
+            let (fake, mut c) = reading_files(&[("Rent", "1", 1), ("Transfer", was, 2)]);
+            fake.redraw(|roots| *roots = files(&[("Rent", "1", 1), ("Transfer", now, 2)]));
+            let err = c.call("press", &json!({"ref": "e4"})).unwrap_err();
+            assert!(
+                err.contains(&format!("Transfer | {now} | Delete"))
+                    && err.contains("Nothing was done."),
+                "{err}"
+            );
+            assert!(pressed(&fake).is_empty(), "{was}");
+        }
+    }
+
+    /// A question over the form, asked in a `role`: its words, and its Delete (e7) and Cancel.
+    fn asking(role: &str, question: &str, y: f64) -> Node {
+        Node {
+            role: role.into(),
+            children: vec![
+                Node {
+                    role: "text".into(),
+                    name: question.into(),
+                    ..Node::default()
+                },
+                control("button", "Delete", 70, (300.0, y, 80.0, 24.0)),
+                control("button", "Cancel", 71, (400.0, y, 80.0, 24.0)),
+            ],
+            ..Node::default()
+        }
+    }
+
+    #[test]
+    fn a_questions_button_is_only_for_the_question_that_was_read() {
+        for (role, y) in [("group", 330.0), ("sheet", 330.0), ("sheet", 300.0)] {
+            for again in [false, true] {
+                let ask = |question: &str, y: f64| {
+                    let mut roots = form();
+                    roots[0].children.push(asking(role, question, y));
+                    roots
+                };
+                let fake = behind_the_users().with_elements(ask("Delete draft?", 300.0));
+                let mut c = behind(&fake);
+                let read = reply(c.call("elements", &json!({"window_id": 7})));
+                assert!(read.contains("\"Delete\" [ref=e7]"), "{read}");
+                fake.redraw(|roots| *roots = ask("Delete 240 photos?", y));
+                if again {
+                    reply(c.call("key", &json!({"combo": "tab"})));
+                }
+                let err = c.call("press", &json!({"ref": "e7"})).unwrap_err();
+                assert!(
+                    err.contains("Delete 240 photos?") && err.contains("Nothing was done."),
+                    "{role}, {y}, {again}: {err}"
+                );
+                assert!(pressed(&fake).is_empty());
+            }
+        }
+        // Moved with its question: followed.
+        let fake = behind_the_users().with_elements({
+            let mut roots = form();
+            roots[0]
+                .children
+                .push(asking("group", "Delete draft?", 300.0));
+            roots
+        });
+        let mut c = behind(&fake);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        fake.redraw(|roots| {
+            roots[0].children.pop();
+            let moved = asking("group", "Delete draft?", 200.0);
+            roots[0].children.insert(0, moved);
+        });
+        reply(c.call("press", &json!({"ref": "e7"})));
+        assert_eq!(pressed(&fake), vec![70]);
+    }
+
+    #[test]
+    fn where_nothing_is_worked_in_behind_refs_and_lists_are_as_they_were() {
+        // Moved: refused as ever, with nothing looked for.
+        let mut fake = the_form_in_front();
+        fake.behind = false;
+        let mut c = on(&fake);
+        reply(c.call("elements", &json!({})));
+        fake.redraw(|roots| roots[0].children[2].frame.as_mut().unwrap().y -= 100.0);
+        assert_eq!(
+            c.call("click", &json!({"ref": "e3"})),
+            Err("button \"Save\" has moved since you read it. Nothing was done. Read the elements again (elements) and use the ref it has now.".into())
+        );
+        // A list's rows read as they did, and what's past a scroll area's edge is clicked.
+        let before = [("notes.txt", "4 KB", 1), ("taxes.pdf", "2 MB", 2)];
+        fake.redraw(|roots| {
+            *roots = files(&before);
+            let table = roots[0].children.remove(0);
+            roots[0].children.push(Node {
+                role: "scroll area".into(),
+                frame: Some(Frame {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 400.0,
+                    h: 50.0,
+                }),
+                children: vec![table],
+                ..Node::default()
+            });
+        });
+        let read = reply(c.call("elements", &json!({"filter": "taxes"})));
+        assert!(read.ends_with("- text \"taxes.pdf\""), "{read}");
+        let read = reply(c.call("elements", &json!({"interactive_only": true})));
+        assert!(
+            read.contains("- row [ref=e2] [frame=400,164,400,24]\n") && !read.contains("offscreen"),
+            "{read}"
+        );
+        // The row says something else in place: the same object, role and name are what counts.
+        fake.redraw(|roots| {
+            let row = &mut roots[0].children[0].children[0].children[1];
+            row.children[0].name = "will.pdf".into();
+        });
+        reply(c.call("click", &json!({"ref": "e8"})));
+        assert_eq!(acted(&fake).len(), 1);
+    }
+
+    /// Safari, listened to, whose window comes in front of the user's a while after a click in it.
+    fn jumping_up_after_a_click() -> Recording {
+        let mut popup = textedit_window(42, 70);
+        popup.owner = "Safari".into();
+        let fake = Recording {
+            jumps_forward: true,
+            comes_after: Some(60),
+            raises: true,
+            idle: Some(Duration::from_secs(300)),
+            listens: true,
+            ..behind_the_users()
+        }
+        .with_elements(form());
+        fake.opens.borrow_mut().push(popup);
+        fake
+    }
+
+    /// Whether the user's window was put back before the first event `is`.
+    fn put_back_before(fake: &Recording, is: fn(&Event) -> bool) -> bool {
+        let events = fake.events();
+        let at = events.iter().position(is).unwrap_or(events.len());
+        events[..at]
+            .iter()
+            .any(|e| matches!(e, Event::BringForward(1)))
+    }
+
+    #[test]
+    fn an_app_is_looked_for_after_each_input_before_anything_else_is_begun() {
+        let watched_for = |fake: &Recording| Computer {
+            after_input: Duration::from_millis(120),
+            ..behind(fake)
+        };
+        // The next call, sent with the click: a picture takes a while, and nothing looks then.
+        let fake = jumping_up_after_a_click();
+        let mut c = watched_for(&fake);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        reply(c.call("click", &json!({"ref": "e3"})));
+        assert_eq!(put_backs(&fake), 0, "it hasn't come forward yet");
+        c.call("screenshot", &json!({})).unwrap();
+        let picture = |e: &Event| matches!(e, Event::CaptureWindow { .. });
+        assert!(put_back_before(&fake, picture), "{:?}", fake.events());
+        // A field clicked for the focus, before it's typed in.
+        let mut fake = jumping_up_after_a_click();
+        (fake.focuses, fake.click_focuses) = (false, true);
+        let mut c = watched_for(&fake);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        reply(c.call("type_text", &json!({"ref": "e1", "text": "x"})));
+        let typed = |e: &Event| {
+            matches!(
+                e,
+                Event::Behind {
+                    input: Input::Type(_),
+                    ..
+                }
+            )
+        };
+        assert!(put_back_before(&fake, typed), "{:?}", fake.events());
+        // The app doesn't answer about the field just clicked: it isn't waited for with nothing
+        // looking, and is asked again.
+        let mut fake = jumping_up_after_a_click();
+        (fake.focuses, fake.click_focuses) = (false, true);
+        let mut c = watched_for(&fake);
+        reply(c.call("elements", &json!({"window_id": 7})));
+        *fake.stuck.borrow_mut() = 1;
+        reply(c.call("type_text", &json!({"ref": "e1", "text": "x"})));
+        assert_eq!(*fake.stuck.borrow(), 0);
+        let stuck = |e: &Event| matches!(e, Event::Stuck);
+        assert!(!fake.events().iter().any(stuck));
+        assert!(put_back_before(&fake, typed), "{:?}", fake.events());
     }
 
     #[test]
@@ -7297,6 +7692,10 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
             said.contains("checked") && !said.contains("Nothing in"),
             "{said}"
         );
+        // Listened to only while a reply is written.
+        assert!(*fake.listening.borrow());
+        c.after_reply(&mut || true);
+        assert!(!*fake.listening.borrow());
         // An app that jumps in front is still put back, though the reply didn't wait for it.
         assert!(c.unsettled.len() <= 1, "one watch on one app");
     }

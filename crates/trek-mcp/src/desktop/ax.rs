@@ -80,6 +80,11 @@ unsafe extern "C" {
         notification: CFStringRef,
         told: *mut c_void,
     ) -> i32;
+    fn AXObserverRemoveNotification(
+        observer: CFTypeRef,
+        element: CFTypeRef,
+        notification: CFStringRef,
+    ) -> i32;
     fn AXObserverGetRunLoopSource(observer: CFTypeRef) -> CFRunLoopSourceRef;
 }
 
@@ -112,7 +117,8 @@ struct Listener {
     last: Rc<Cell<Option<Instant>>>,
     source: CFRunLoopSource,
     /// Held for as long as it's listened with: `told` in its callback points into `last`.
-    _observer: CFType,
+    observer: CFType,
+    app: CFType,
 }
 
 impl Listener {
@@ -164,7 +170,8 @@ impl Listener {
             pid,
             last,
             source,
-            _observer: observer,
+            observer,
+            app: app.clone(),
         })
     }
 }
@@ -173,6 +180,23 @@ impl Drop for Listener {
     fn drop(&mut self) {
         let mode = CFString::from_static_string(LISTENING);
         CFRunLoop::get_current().remove_source(&self.source, mode.as_concrete_TypeRef());
+        // Told one by one: an app whose listener only goes away works on as if it still had one.
+        // SAFETY: live elements and names, here and below.
+        unsafe { AXUIElementSetMessagingTimeout(self.app.as_CFTypeRef(), HURRIED) };
+        for name in CHANGES {
+            let name = CFString::from_static_string(name);
+            let removed = unsafe {
+                AXObserverRemoveNotification(
+                    self.observer.as_CFTypeRef(),
+                    self.app.as_CFTypeRef(),
+                    name.as_concrete_TypeRef(),
+                )
+            };
+            // It doesn't answer: the rest would take as long each.
+            if removed == CANNOT_COMPLETE {
+                break;
+            }
+        }
     }
 }
 
@@ -188,8 +212,10 @@ const POINT: u32 = 1;
 const SIZE: u32 = 2;
 const AX_ERROR: u32 = 5;
 
-/// How long an app has to answer one request.
+/// How long an app has to answer one request, and while the user's window may have to be put back
+/// at any moment (`Ax::hurry`).
 const TIMEOUT: f32 = 2.0;
+const HURRIED: f32 = 0.06;
 /// How many objects are kept by identity before they're all let go (their refs then need a
 /// fresh reading).
 const KEPT_MAX: usize = 20_000;
@@ -247,6 +273,7 @@ struct State {
     /// Apps already asked for their tree, by pid: whether one is Chromium's.
     asked: HashSet<i32>,
     timeout_set: bool,
+    hurried: bool,
 }
 
 #[derive(Default)]
@@ -318,6 +345,7 @@ fn count(el: &CFType, name: &str) -> Option<usize> {
     let err = unsafe {
         AXUIElementGetAttributeValueCount(el.as_CFTypeRef(), name.as_concrete_TypeRef(), &mut n)
     };
+    unanswered(err);
     (err == 0).then(|| usize::try_from(n).ok()).flatten()
 }
 
@@ -332,7 +360,32 @@ fn attribute(el: &CFType, name: &str) -> Result<CFType, i32> {
     if err == 0 && !value.is_null() {
         Ok(unsafe { CFType::wrap_under_create_rule(value) })
     } else {
+        unanswered(err);
         Err(err)
+    }
+}
+
+thread_local! {
+    /// An app was asked something it didn't answer in time, since `Ax::hurry` was last called.
+    static UNANSWERED: Cell<bool> = const { Cell::new(false) };
+}
+
+fn unanswered(err: i32) {
+    if err == CANNOT_COMPLETE {
+        UNANSWERED.with(|ran_out| ran_out.set(true));
+    }
+}
+
+/// How long any app has to answer a request, in seconds.
+fn answer_within(seconds: f32) {
+    // SAFETY: the system-wide element, +1 and released by the wrapper: its timeout is this
+    // process's default for every element.
+    unsafe {
+        let all = AXUIElementCreateSystemWide();
+        if !all.is_null() {
+            let all = CFType::wrap_under_create_rule(all);
+            AXUIElementSetMessagingTimeout(all.as_CFTypeRef(), seconds);
+        }
     }
 }
 
@@ -373,6 +426,7 @@ fn read(el: &CFType) -> Result<Raw, i32> {
         )
     });
     if err != 0 || values.is_null() {
+        unanswered(err);
         return Err(if err == 0 { INVALID_ELEMENT } else { err });
     }
     let values: CFArray<CFType> = unsafe { CFArray::wrap_under_create_rule(values) };
@@ -438,6 +492,7 @@ fn actions(el: &CFType) -> Vec<Action> {
     // SAFETY: a live element; on success `names` is a +1 array of strings.
     let err = unsafe { AXUIElementCopyActionNames(el.as_CFTypeRef(), &mut names) };
     if err != 0 || names.is_null() {
+        unanswered(err);
         return vec![];
     }
     let names: CFArray<CFType> = unsafe { CFArray::wrap_under_create_rule(names) };
@@ -472,6 +527,9 @@ fn role_words(role: &str, subrole: &str) -> String {
         ("AXComboBox", _) => "combo box",
         ("AXIncrementor", _) => "stepper",
         ("AXMenuBarItem", _) => "menu",
+        // A web page's own.
+        ("AXGroup", "AXApplicationDialog") => "dialog",
+        ("AXGroup", "AXApplicationAlertDialog") => "alert dialog",
         // A menu is only what holds its items.
         ("AXMenu", _)
         | ("AXGroup", _)
@@ -723,16 +781,9 @@ impl Ax {
         let mut state = self.state.borrow_mut();
         if !state.timeout_set {
             state.timeout_set = true;
-            // SAFETY: the system-wide element, +1 and released by the wrapper: its timeout is
-            // this process's default for every element.
-            unsafe {
-                let all = AXUIElementCreateSystemWide();
-                if !all.is_null() {
-                    let all = CFType::wrap_under_create_rule(all);
-                    AXUIElementSetMessagingTimeout(all.as_CFTypeRef(), TIMEOUT);
-                }
-            }
+            answer_within(TIMEOUT);
         }
+        let timeout = if state.hurried { HURRIED } else { TIMEOUT };
         // SAFETY: a +1 AX element for the process, released by the wrapper; null when there's none.
         let app = unsafe { AXUIElementCreateApplication(pid) };
         if app.is_null() {
@@ -740,8 +791,18 @@ impl Ax {
         }
         let app = unsafe { CFType::wrap_under_create_rule(app) };
         // SAFETY: a live AX element.
-        unsafe { AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), TIMEOUT) };
+        unsafe { AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), timeout) };
         Ok(app)
+    }
+
+    /// Give apps `HURRIED` to answer (`on`), or `TIMEOUT` again: whether one ran out of the short
+    /// time meanwhile.
+    pub fn hurry(&self, on: bool) -> bool {
+        let mut state = self.state.borrow_mut();
+        state.hurried = on;
+        state.timeout_set = true;
+        answer_within(if on { HURRIED } else { TIMEOUT });
+        UNANSWERED.with(|ran_out| ran_out.replace(false))
     }
 
     /// Ask `w`'s app to build its accessibility tree, the first time its elements are wanted.
@@ -835,6 +896,7 @@ impl Ax {
                 find: reading.find.as_deref().map(|f| f.trim().to_lowercase()),
                 between: &mut *between,
                 called: Instant::now(),
+                rows: true,
             };
             let mut roots = vec![];
             roots.extend(scan.walk(&window, &mut vec![0]));
@@ -882,9 +944,10 @@ impl Ax {
         Ok(found.map(|(el, raw, origin)| self.node(&el, &raw, origin, place, true)))
     }
 
-    /// The element at `place` with what's in it: a list's row.
-    pub fn row_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
-        let Some((el, _, origin)) = self.at(w, place)? else {
+    /// The element at `place` with what's in it; of anything but a list's row, without the rows of
+    /// lists in it.
+    pub fn whole_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+        let Some((el, raw, origin)) = self.at(w, place)? else {
             return Ok(None);
         };
         let reading = Reading::default();
@@ -899,12 +962,13 @@ impl Ax {
             find: None,
             between: &mut || {},
             called: Instant::now(),
+            rows: raw.role == "AXRow",
         };
-        let row = scan.walk(&el, &mut place.to_vec());
+        let whole = scan.walk(&el, &mut place.to_vec());
         if scan.stopped {
             return Err(slow(w));
         }
-        Ok(row)
+        Ok(whole)
     }
 
     /// The element at `place`, what it says of itself, and where its frame is measured from.
@@ -965,6 +1029,12 @@ impl Ax {
             }
             None => false,
         }
+    }
+
+    /// Listen no more. An app that changes thousands of times a second has work to do for each it
+    /// says, heard or not, and what isn't heard waits to be taken for new.
+    pub fn stop_listening(&self) {
+        *self.listener.borrow_mut() = None;
     }
 
     /// How long ago the app listened to last said something changed, since `listen`.
@@ -1074,27 +1144,15 @@ impl Ax {
         let err =
             unsafe { AXUIElementPerformAction(el.as_CFTypeRef(), name.as_concrete_TypeRef()) };
         // A list's row has nothing to press: it's selected, as a click on it would.
-        if action == Action::Press
+        let selected = (action == Action::Press
             && matches!(err, ACTION_UNSUPPORTED | ATTRIBUTE_UNSUPPORTED)
             && attribute(&el, "AXRole")
                 .ok()
                 .and_then(|v| string(&v))
                 .as_deref()
-                == Some("AXRow")
-            && set_flag(&el, "AXSelected", true) == 0
-        {
-            return Ok(Performed::Done);
-        }
-        match err {
-            0 => Ok(Performed::Done),
-            CANNOT_COMPLETE => Ok(Performed::Unknown("its app didn't answer in time".into())),
-            ACTION_UNSUPPORTED | ATTRIBUTE_UNSUPPORTED => {
-                Err(format!("It has no {} action of its own.", action.name()))
-            }
-            INVALID_ELEMENT => Err("It's gone from its window.".into()),
-            API_DISABLED => Err("Accessibility permission is missing.".into()),
-            other => Err(format!("Accessibility refused it (error {other}).")),
-        }
+                == Some("AXRow"))
+        .then(|| set_flag(&el, "AXSelected", true));
+        performed(action, err, selected)
     }
 
     pub fn focus(&self, identity: u64) -> Result<bool, String> {
@@ -1249,6 +1307,25 @@ fn window_by_token(pid: i32, wid: u32) -> Option<CFType> {
     None
 }
 
+/// What an element's answer to `action` comes to, and for a list's row with no such action the
+/// answer to being selected instead.
+fn performed(action: Action, err: i32, selected: Option<i32>) -> Result<Performed, String> {
+    // "Can't be selected" leaves the first answer: it has no such action.
+    let err = selected
+        .filter(|e| *e != ATTRIBUTE_UNSUPPORTED)
+        .unwrap_or(err);
+    match err {
+        0 => Ok(Performed::Done),
+        CANNOT_COMPLETE => Ok(Performed::Unknown("its app didn't answer in time".into())),
+        ACTION_UNSUPPORTED | ATTRIBUTE_UNSUPPORTED => {
+            Err(format!("It has no {} action of its own.", action.name()))
+        }
+        INVALID_ELEMENT => Err("It's gone from its window.".into()),
+        API_DISABLED => Err("Accessibility permission is missing.".into()),
+        other => Err(format!("Accessibility refused it (error {other}).")),
+    }
+}
+
 /// How often a reading calls `Scan::between`.
 const BETWEEN: Duration = Duration::from_millis(6);
 
@@ -1285,6 +1362,8 @@ struct Scan<'a> {
     /// Called every `BETWEEN` or so while it reads, and when.
     between: &'a mut dyn FnMut(),
     called: Instant,
+    /// Lists' rows are read too.
+    rows: bool,
 }
 
 impl Scan<'_> {
@@ -1320,6 +1399,7 @@ impl Scan<'_> {
         if matches!(raw.role.as_str(), "AXScrollBar" if raw.enabled == Some(false))
             || raw.role == "AXRulerMarker"
             || (raw.role == "AXMenuItem" && raw.title.is_empty())
+            || (raw.role == "AXRow" && !self.rows)
         {
             return None;
         }
@@ -1341,7 +1421,7 @@ impl Scan<'_> {
             node.children.extend(self.walk(child, place));
             place.pop();
         }
-        if list {
+        if list && self.rows {
             self.unseen_rows(el, &mut node, place);
         }
         Some(node)
@@ -1441,6 +1521,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_row_that_didnt_answer_when_selected_may_have_been() {
+        let row = |selected| performed(Action::Press, ACTION_UNSUPPORTED, Some(selected));
+        assert_eq!(row(0), Ok(Performed::Done));
+        assert_eq!(
+            row(CANNOT_COMPLETE),
+            Ok(Performed::Unknown("its app didn't answer in time".into()))
+        );
+        assert_eq!(
+            row(ATTRIBUTE_UNSUPPORTED),
+            Err("It has no press action of its own.".into())
+        );
+        assert_eq!(
+            row(INVALID_ELEMENT),
+            Err("It's gone from its window.".into())
+        );
+        assert!(matches!(
+            performed(Action::Press, CANNOT_COMPLETE, None),
+            Ok(Performed::Unknown(_))
+        ));
+    }
+
+    #[test]
     fn roles_read_in_plain_words() {
         for (role, subrole, words) in [
             ("AXButton", "", "button"),
@@ -1459,6 +1561,7 @@ mod tests {
             ("AXMenuItem", "", "menu item"),
             ("AXMenu", "", "group"),
             ("AXGroup", "AXLandmarkMain", "group"),
+            ("AXGroup", "AXApplicationDialog", "dialog"),
             ("AXWebArea", "", "web area"),
             ("AXScrollArea", "", "scroll area"),
             ("AXDisclosureTriangle", "", "disclosure triangle"),
