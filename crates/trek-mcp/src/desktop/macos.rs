@@ -730,6 +730,13 @@ impl Desktop for Mac {
         self.ax.elements(w, reading, between)
     }
 
+    fn shown_in(
+        &self,
+        w: &WindowInfo,
+        place: &[usize],
+    ) -> Result<Option<crate::outline::Frame>, String> {
+        self.ax.shown_in(w, place)
+    }
     fn whole_at(
         &self,
         w: &WindowInfo,

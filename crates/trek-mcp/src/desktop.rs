@@ -396,6 +396,15 @@ pub trait Desktop {
     ) -> Result<Option<Node>, String> {
         Err(NO_ELEMENTS.into())
     }
+    /// The part of `w` that the element at `place` can show in now: what the scroll areas it's in
+    /// have room for (`outline::inside`); `None` where it's in none.
+    fn shown_in(
+        &self,
+        _w: &WindowInfo,
+        _place: &[usize],
+    ) -> Result<Option<crate::outline::Frame>, String> {
+        Ok(None)
+    }
     /// The element at `place` in `w`'s tree as it is now, without its children; `None` when
     /// nothing is there any more.
     fn element_at(&self, _w: &WindowInfo, _place: &[usize]) -> Result<Option<Node>, String> {
@@ -627,6 +636,8 @@ pub mod fake {
         /// …and this window has the keys from then on.
         pub comes_meanwhile: Rc<RefCell<Option<WindowInfo>>>,
         pub came_meanwhile: Rc<RefCell<Option<WindowInfo>>>,
+        /// …and its app's other windows appear by themselves.
+        pub opens_meanwhile: bool,
         /// This happens to what the windows read as when something is typed.
         pub when_typed: Option<fn(&mut Vec<Node>)>,
         /// An element asked to scroll into view doesn't answer.
@@ -705,6 +716,7 @@ pub mod fake {
                 meanwhile: Rc::default(),
                 comes_meanwhile: Rc::default(),
                 came_meanwhile: Rc::default(),
+                opens_meanwhile: false,
                 when_typed: None,
                 reveal_hangs: false,
                 listens: false,
@@ -753,6 +765,9 @@ pub mod fake {
             }
             if let Some(w) = self.comes_meanwhile.borrow_mut().take() {
                 *self.came_meanwhile.borrow_mut() = Some(w);
+            }
+            if self.opens_meanwhile {
+                *self.opened.borrow_mut() = true;
             }
         }
 
@@ -882,6 +897,9 @@ pub mod fake {
             self.record(Event::Scroll { x, y, dx, dy })
         }
         fn type_text(&self, text: &str) -> Result<(), String> {
+            if let Some(happens) = self.when_typed {
+                self.redraw(happens);
+            }
             self.record(Event::Type(text.into()))
         }
         fn key(&self, combo: &Combo) -> Result<(), String> {
@@ -1128,6 +1146,13 @@ pub mod fake {
             let tree = self.tree.borrow();
             let roots = tree.as_ref().ok_or(NO_ELEMENTS)?;
             Ok(crate::outline::at(roots, place).cloned())
+        }
+        fn shown_in(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Frame>, String> {
+            let tree = self.tree.borrow();
+            let roots = tree.as_ref().ok_or(NO_ELEMENTS)?;
+            Ok((1..place.len())
+                .filter_map(|i| crate::outline::at(roots, &place[..i]))
+                .fold(None, |within, n| crate::outline::inside(n, within)))
         }
         fn element_at(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
             if *self.muted.borrow() {

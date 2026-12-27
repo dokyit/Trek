@@ -989,12 +989,44 @@ impl Ax {
         Ok(whole)
     }
 
+    /// What the scroll areas on the way to `place` have room for, in one walk down.
+    pub fn shown_in(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Frame>, String> {
+        let mut within = None;
+        self.at_through(w, place, &mut |raw| {
+            if raw.role == "AXScrollArea" {
+                let area = Node {
+                    role: role_words(&raw.role, &raw.subrole),
+                    frame: raw.position.zip(raw.size).map(|((x, y), (ww, h))| Frame {
+                        x: x - w.x,
+                        y: y - w.y,
+                        w: ww,
+                        h,
+                    }),
+                    ..Node::default()
+                };
+                within = crate::outline::inside(&area, within);
+            }
+        })?;
+        Ok(within)
+    }
+
     /// The element at `place`, what it says of itself, and where its frame is measured from.
     #[allow(clippy::type_complexity)]
     fn at(
         &self,
         w: &WindowInfo,
         place: &[usize],
+    ) -> Result<Option<(CFType, Raw, Option<(f64, f64)>)>, String> {
+        self.at_through(w, place, &mut |_| {})
+    }
+
+    /// `at`, telling `through` what each element on the way there says of itself.
+    #[allow(clippy::type_complexity)]
+    fn at_through(
+        &self,
+        w: &WindowInfo,
+        place: &[usize],
+        through: &mut dyn FnMut(&Raw),
     ) -> Result<Option<(CFType, Raw, Option<(f64, f64)>)>, String> {
         let Some((root, rest)) = place.split_first() else {
             return Ok(None);
@@ -1022,6 +1054,7 @@ impl Ax {
                 Err(CANNOT_COMPLETE) => return Err(slow(w)),
                 Err(_) => return Ok(None),
             };
+            through(&raw);
             let Some(child) = child_at(&el, raw, *i) else {
                 return Ok(None);
             };

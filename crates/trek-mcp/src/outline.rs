@@ -983,7 +983,7 @@ fn says_in(n: &Node) -> String {
 /// along something is.
 fn asked_in(n: &Node, lists: bool) -> String {
     fn walk<'a>(n: &'a Node, lists: bool, out: &mut Vec<&'a str>) {
-        const MOVES: [&str; 8] = [
+        const MOVES: [&str; 10] = [
             "text field",
             "text area",
             "search field",
@@ -992,6 +992,8 @@ fn asked_in(n: &Node, lists: bool) -> String {
             "progress indicator",
             "busy indicator",
             "value indicator",
+            "stepper",
+            "slider",
         ];
         let still = !MOVES.contains(&n.role.as_str());
         let name = Some(n.name.as_str()).filter(|_| n.role != "scroll bar");
@@ -1562,27 +1564,38 @@ impl Refs {
         self.sure(seen, seen.spent.clone())
     }
 
-    /// Text was typed in ref `r`'s field, which held `before`. The row it's in says something else
-    /// for that, and is the same row: where nothing else in it has changed, what's in it is held
-    /// to what it says now. `look` reads the element at a place, with what's in it.
+    /// `text` was typed in ref `r`'s field, which held `before`. The row it's in says something else
+    /// for that, and is the same row: where that text is all that has changed in it, and no other
+    /// row of its list says the same now, what's in it is held to what it says now. `look` reads the
+    /// element at a place, with what's in it.
     pub fn typed(
         &mut self,
         r: &str,
         before: Option<&str>,
+        text: &str,
         look: &mut dyn FnMut(&[usize]) -> Option<Node>,
     ) {
-        fn put(n: &mut Node, identity: Option<u64>, value: Option<&str>) {
+        /// Put `value` back in the field, answering what it held.
+        fn put(n: &mut Node, identity: Option<u64>, value: Option<&str>) -> Option<String> {
             if n.identity == identity {
-                n.value = value.map(str::to_string);
+                return std::mem::replace(&mut n.value, value.map(str::to_string));
             }
-            for child in &mut n.children {
-                put(child, identity, value);
-            }
+            let mut within = n.children.iter_mut();
+            within.find_map(|child| put(child, identity, value))
         }
+        let old = before.unwrap_or_default();
+        let typed_in = |now: &str| {
+            let at = |i: usize| now[..i].len() + now[i + text.len()..].len() == old.len();
+            now == text
+                || now.match_indices(text).any(|(i, _)| {
+                    at(i) && old.starts_with(&now[..i]) && old.ends_with(&now[i + text.len()..])
+                })
+        };
         let Ok(seen) = self.get(r).cloned() else {
             return;
         };
-        if !self.wary || seen.identity.is_none() {
+        // A Return or a Tab does more than type: it can put the list in another order.
+        if !self.wary || seen.identity.is_none() || text.chars().any(char::is_control) {
             return;
         }
         for held in seen.tells.held.iter().filter(|h| h.what == "row") {
@@ -1591,11 +1604,21 @@ impl Refs {
                 continue;
             };
             let mut was = now.clone();
-            put(&mut was, seen.identity, before);
-            if row_says(&was) != *held.says {
+            let holds = put(&mut was, seen.identity, before);
+            if !holds.is_some_and(|now| typed_in(&now)) || row_says(&was) != *held.says {
                 continue;
             }
             let says: Arc<str> = row_says(&now).into();
+            let list = at.split_last().and_then(|(_, list)| look(list));
+            let mut alike = 0;
+            let mut count = |n: &Node| {
+                alike += usize::from(n.role == "row" && row_says(n) == *says);
+                false
+            };
+            any(list.as_ref().map_or(&[], std::slice::from_ref), &mut count);
+            if alike != 1 {
+                continue;
+            }
             for other in self.kept.values_mut().filter(|s| s.place.starts_with(at)) {
                 let up = other.place.len() - at.len();
                 for h in &mut other.tells.held {

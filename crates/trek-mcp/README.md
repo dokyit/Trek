@@ -74,14 +74,15 @@ something else, it gets a new ref and the old one is refused from then on (`Refs
 (`Refs::follow`: the same object, in what says the same, or the only one of its role and name with
 the same said around it). One that reads just as another does is looked for in the whole window each
 time, and is good only while nothing in it has moved or changed; a scroll ends it. Every refusal says
-why and that nothing was done, and the steps sent in the same message after a step that failed aren't
-done either. None of this applies where nothing is worked in behind (Windows, Linux). The Mac reads a long list as the rows that show; `elements` with a
-`filter` also searches the ones that don't, and pressing a row
-selects it. The outline and its refs are `src/outline.rs`,
-shared with the Simulator and the iPhone (`sim_elements`, `phone_elements`: one format, one set of
-checks); reading a Mac window's tree is `src/desktop/ax.rs`, and a Windows window's is
-`src/desktop/uia.rs` (what UI Automation's properties read as, and which pattern an action takes:
-plain data, tested on every platform) with `src/desktop/uia/com.rs` (the COM, on a thread of its own).
+why and that nothing was done. A step that comes within 0.6 s of the answer to one that failed, or
+may have, counts as sent along with it and isn't done either. None of this applies where nothing is
+worked in behind (Windows, Linux). The Mac reads a long list as the rows that show; `elements` with
+a `filter` also searches the ones that don't, and pressing a row selects it. The outline and its
+refs are `src/outline.rs`, shared with the Simulator and the iPhone (`sim_elements`,
+`phone_elements`: one format, one set of checks); reading a Mac window's tree is
+`src/desktop/ax.rs`, and a Windows window's is `src/desktop/uia.rs` (what UI Automation's properties
+read as, and which pattern an action takes: plain data, tested on every platform) with
+`src/desktop/uia/com.rs` (the COM, on a thread of its own).
 
 Permissions belong to the process that launched trek-mcp (Trek, or the terminal running the agent):
 
