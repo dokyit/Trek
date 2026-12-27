@@ -16,8 +16,8 @@
 //! a strip: it's fitted to the width instead, starts at its top and scrolls, by the wheel, a drag
 //! or the keys.
 
-use crate::fluent::{self, PillExt as _};
-use crate::picture_size::{expect, known};
+use crate::fluent::{self, ControlExt as _};
+use crate::picture_size::{Known, drawn_from, expect, known};
 use crate::scale::{radius, text};
 use crate::ui;
 use crate::ui::Tip as _;
@@ -68,6 +68,13 @@ pub fn showable(path: &Path) -> bool {
     crate::mentions::is_image(path) && path.is_file()
 }
 
+/// `showable`, for one that wasn't clicked itself: the disk is asked on a thread of its own, and
+/// one that doesn't answer at once (a network drive that went away) says no.
+pub fn at_hand(path: &Path, cx: &App) -> bool {
+    crate::mentions::is_image(path)
+        && matches!(known(path, cx), Known::Picture(_) | Known::NotAPicture)
+}
+
 fn show(
     paths: Vec<PathBuf>,
     index: usize,
@@ -82,8 +89,12 @@ fn show(
         quick_look(&clicked, cx);
         return;
     }
-    // Only what it can draw comes along to step through.
-    let items: Vec<PathBuf> = paths.into_iter().filter(|p| showable(p)).collect();
+    // Only what it can draw comes along to step through. All of them are being read before the
+    // first is waited for.
+    paths.iter().for_each(|p| expect(p));
+    let items: Vec<PathBuf> = (paths.into_iter())
+        .filter(|p| *p == clicked || at_hand(p, cx))
+        .collect();
     let index = items.iter().position(|p| *p == clicked).unwrap_or(0);
     let from = thumb_bounds(&clicked, window, cx);
     match in_window(window, cx) {
@@ -298,8 +309,8 @@ struct Shown {
 impl Shown {
     fn new(path: PathBuf, cx: &App) -> Self {
         expect(&path);
-        let pixels = known(&path, cx).pixels();
-        let bytes = std::fs::metadata(&path).ok().map(|m| m.len());
+        let (known, stamp) = drawn_from(&path, cx);
+        let (pixels, bytes) = (known.pixels(), stamp.bytes());
         Shown {
             path,
             pixels,
@@ -738,7 +749,7 @@ pub fn file_size(bytes: u64) -> String {
         b if b >= 1_000_000_000 => format!("{:.1} GB", b as f64 / 1e9),
         b if b >= 1_000_000 => format!("{:.1} MB", b as f64 / 1e6),
         b if b >= 1_000 => format!("{} KB", (b as f64 / 1e3).round() as u64),
-        b => format!("{b} bytes"),
+        b => t!("attachment-bytes", count = b),
     }
 }
 
@@ -955,7 +966,7 @@ impl ImagePreview {
             .invisible()
             .group_hover("preview", |s| s.visible())
             .size(px(36.))
-            .rounded_pill()
+            .rounded_control()
             .flex()
             .items_center()
             .justify_center()
@@ -987,14 +998,14 @@ impl ImagePreview {
             .flex_none()
             // Clear of the traffic lights, and of the caption buttons.
             .pl(px(crate::chrome::left_inset() + 6.))
-            .pr(px(10. + crate::chrome::RIGHT_RESERVE))
+            .pr(px(8. + crate::chrome::RIGHT_RESERVE))
             .gap(px(12.))
             .items_center()
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .child(
                         div()
                             .id("preview-name")

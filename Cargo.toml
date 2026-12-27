@@ -85,7 +85,9 @@ debug = false
 # long as its document lived: 450 MB after eight long threads). See "Trek:" in text/inline.rs.
 # And where the rows of a very long line end is found in one walk of the line. And plain selectable
 # text copies in the order it's drawn in, among documents too, can go on in the next run without a
-# line break, and says where a byte of it was laid out. See "Trek:" in selectable_text.rs.
+# line break, and says where a byte of it was laid out. See "Trek:" in selectable_text.rs. And bold
+# and italic words beside an image, a chip or inline code wrap by their own font's width. See
+# `push_text_wrap_fragments` in text/inline_flow.rs.
 [patch.crates-io]
 gpui-base = { path = "vendor/gpui-base" }
 # And to gpui-component: a Button's tooltip names it for a screen reader when it has no label
@@ -104,7 +106,9 @@ gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
 # And to gpui-pre-apple: the window's Metal layer keeps a third drawable only while frames come
 # close together (a stream, a scroll, an animation), and a second after the last frame lets its
 # spare drawables go (they stayed for good: 24 MB each at 1600 x 1000, more on a larger window).
-# See "Trek:" in vendor/gpui-pre-apple/src/{metal_renderer.rs,drawables.rs}.
+# And a frame that only moves something small (gpui-pre's `Window::paint_live`) is drawn from a
+# picture kept of the rest and the few pieces that moved, not whole. See "Trek:" in
+# vendor/gpui-pre-apple/src/{metal_renderer.rs,drawables.rs,shaders.metal} and kept.rs there.
 gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # And to gpui-pre: a visible tooltip checks the mouse against its element's hitbox in the frame
 # being drawn, not the bounds it had when it appeared, so one whose element moved out from under a
@@ -123,7 +127,8 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # And a line wrapped under a line clamp isn't kept in the wrapped-line cache, whose key doesn't
 # hold the clamp: the cut layout answered the same text asked for unclamped a frame later (a long
 # message opened with "Show more" stayed cut). See "Trek:" in vendor/gpui-pre/src/text_system/
-# line_layout.rs. And screen readers can read the window (`window/a11y.rs`, `element.rs`,
+# line_layout.rs. And a word after a space that didn't fit its line isn't split (line_wrapper.rs).
+# And screen readers can read the window (`window/a11y.rs`, `element.rs`,
 # `elements/{div,text}.rs`, `view.rs`): an element with a click handler is a button and one with
 # words for assistive technology a group, text is readable without an id (a node placed by where
 # it sits), a tooltip names what has no words of its own (`aria_tooltip`), a live region announces
@@ -134,7 +139,9 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # (`App::set_clickables_keyboard_reachable`), so the keyboard reaches every control. And something
 # small that moves steadily (a spinner, a shimmer, the hiker) is painted again by itself over the
 # frame on show (`Window::paint_live`), where a notified view has every view around it built and
-# laid out again for each of its frames. See vendor/gpui-pre/src/window/live.rs and "Trek:" in
+# laid out again for each of its frames; a renderer that keeps the rest's picture is given only
+# the pieces it moved in (`PlatformWindow::draw_patched`, vendor/gpui-pre/src/scene/patches.rs).
+# See vendor/gpui-pre/src/window/live.rs and "Trek:" in
 # vendor/gpui-pre/src/{scene.rs,view.rs,window.rs}. And an image that fills a corner of a rounded
 # box that hides its overflow is rounded with the box, where the plain rectangle a box clips to
 # let the image's square corner show past the round border (`RoundedClip`, in "Trek:" in
@@ -158,8 +165,10 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # built inside a window that's already there no longer brings Trek to the front on macOS. Upstream
 # activates the app for every web view it builds, so an agent opening a page while the user worked
 # in another app took the keys from them. See "Trek:" in vendor/lb-wry/src/wkwebview/mod.rs.
+# On Windows a request for a new window also says which frame asked and whether the user's click or
+# key led to it (`NewWindowOpener`'s `frame` and `user_initiated`, set in vendor/lb-wry/src/webview2/mod.rs).
 lb-wry = { path = "vendor/lb-wry" }
-# And to whisper-rs-sys (dictation on Windows, through whisper-rs), whose build script compiles
+# And to whisper-rs-sys (dictation on Windows and Linux, through whisper-rs), whose build script compiles
 # whisper.cpp: it adds only the folders the libraries are installed in to the link path (upstream
 # adds every folder of CMake's build tree, which Cargo then puts on PATH for every test and
 # `cargo run` on Windows, past what cmd.exe can search); MSVC builds get the static runtime (/MT),
@@ -195,3 +204,8 @@ markdown = { path = "vendor/markdown" }
 # its output took seconds. 0.18 has the first fixed, with other changes to what a resize does. See
 # "Trek:" in vendor/vt100/src/{row.rs,grid.rs}.
 vt100 = { path = "vendor/vt100" }
+# And to minidumper, the crash reporter's half of the socket: its loop looked for a crash every 10 ms
+# for as long as Trek ran, and looks once a second now until Trek speaks to it (a crash does, first
+# thing). minidumper-child's own look at whether Trek still runs, every 100 ms on macOS and Linux, is
+# as it was. See "Trek:" in vendor/minidumper/src/ipc/server.rs.
+minidumper = { path = "vendor/minidumper" }

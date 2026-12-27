@@ -13,6 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::{Cell, RefCell};
 use trek_core::RunState;
+use trek_i18n::t;
 
 pub const HEIGHT: f32 = 38.;
 /// No tab narrower: past this the strip scrolls, rather than cutting titles to a letter or two.
@@ -23,8 +24,9 @@ thread_local! {
     /// The strip is drawn afresh each frame and there's one (in the main window): where it's
     /// scrolled to lives here.
     static SCROLL: ScrollHandle = ScrollHandle::new();
-    /// The tab last brought into view, so a new front tab is scrolled to once, not every frame.
-    static SHOWN_FRONT: RefCell<Option<(String, usize)>> = const { RefCell::new(None) };
+    /// The tab last brought into view, with its title (a thread is named after its first message,
+    /// which makes its tab wider), so the front tab is scrolled to once, not every frame.
+    static SHOWN_FRONT: RefCell<Option<(String, SharedString, usize, bool, i32)>> = const { RefCell::new(None) };
     /// What the strip was last drawn with: whether it overflowed, and was scrolled off its start
     /// or its end. Measured after layout; a change draws it again (`watch_overflow`).
     static DRAWN: Cell<(bool, bool, bool)> = const { Cell::new((false, false, false)) };
@@ -49,7 +51,7 @@ impl Render for DraggedTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         div()
-            .px(px(10.))
+            .px(px(8.))
             .h(px(28.))
             .flex()
             .items_center()
@@ -118,7 +120,7 @@ fn glyph(
     sub_asking: bool,
     unread: bool,
     cx: &App,
-) -> (AnyElement, &'static str) {
+) -> (AnyElement, String) {
     use crate::assets::Lucide;
     let theme = cx.theme();
     let icon = |icon: Lucide, color: Hsla| {
@@ -129,18 +131,22 @@ fn glyph(
     };
     let ember = palette::needs_you(cx);
     match (kind, state) {
-        (Kind::Asking(Some(AskKind::Plan)), _) => {
-            (icon(Lucide::ListChecks, ember), "Plan to review")
-        }
+        (Kind::Asking(Some(AskKind::Plan)), _) => (
+            icon(Lucide::ListChecks, ember),
+            t!("composer-awaiting-plan"),
+        ),
         (Kind::Asking(Some(AskKind::Questions)), _) => (
             icon(Lucide::MessageCircleQuestionMark, ember),
-            "Question for you",
+            t!("composer-awaiting-question"),
         ),
-        (Kind::Asking(Some(AskKind::Secret)), _) => {
-            (icon(Lucide::KeyRound, ember), "Secret asked for")
+        (Kind::Asking(Some(AskKind::Secret)), _) => (
+            icon(Lucide::KeyRound, ember),
+            t!("composer-awaiting-secret"),
+        ),
+        (Kind::Asking(None), _) => (icon(Lucide::Hand, ember), t!("tab-awaiting-approval")),
+        (_, RunState::Idle) if sub_asking => {
+            (icon(Lucide::Hand, ember), t!("tab-sub-agent-asking"))
         }
-        (Kind::Asking(None), _) => (icon(Lucide::Hand, ember), "Waiting for approval"),
-        (_, RunState::Idle) if sub_asking => (icon(Lucide::Hand, ember), "A sub-agent is asking"),
         // Still: a turning loader would redraw the whole window every frame.
         (_, RunState::Working) => (
             Icon::new(Lucide::LoaderCircle)
@@ -148,32 +154,41 @@ fn glyph(
                 .rotate(radians(crate::sidebar::look::loader_step()))
                 .text_color(palette::working(cx))
                 .into_any_element(),
-            "Working",
+            t!("mark-working"),
         ),
-        (_, RunState::NeedsYou) => (icon(Lucide::Hand, ember), "Needs you"),
-        (_, RunState::Failed) => (icon(Lucide::CircleX, palette::failed(cx)), "Failed"),
-        (_, RunState::Idle) if unread => {
-            (icon(Lucide::CircleCheck, palette::emerald(cx)), "Finished")
-        }
-        (Kind::Study, _) => (icon(Lucide::GraduationCap, theme.muted_foreground), "Study"),
+        (_, RunState::NeedsYou) => (icon(Lucide::Hand, ember), t!("mark-needs-you")),
+        (_, RunState::Failed) => (
+            icon(Lucide::CircleX, palette::failed(cx)),
+            t!("mark-failed"),
+        ),
+        (_, RunState::Idle) if unread => (
+            icon(Lucide::CircleCheck, palette::emerald(cx)),
+            t!("thread-finished"),
+        ),
+        (Kind::Study, _) => (
+            icon(Lucide::GraduationCap, theme.muted_foreground),
+            t!("mark-study"),
+        ),
         (Kind::SubAgent, _) => (
             icon(Lucide::CornerDownRight, theme.muted_foreground),
-            "Sub-agent",
+            t!("workers-one"),
         ),
-        (Kind::Worktree, _) => (icon(Lucide::GitBranch, theme.muted_foreground), "Worktree"),
+        (Kind::Worktree, _) => (
+            icon(Lucide::GitBranch, theme.muted_foreground),
+            t!("composer-worktree"),
+        ),
         (Kind::Agent(agent), _) => (
             crate::ui::agent_logo(agent, px(13.), cx).into_any_element(),
-            "Thread",
+            t!("menu-thread"),
         ),
     }
 }
 
 /// The strip for the main window, or `None` where there's none (off threads and drafts, or a
 /// draft with no tabs open in its project).
-pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<AnyElement> {
+pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
     let ws = workspace.read(cx);
-    // On Windows' glass the strip sits on a solid pane, so it's drawn as it is without glass.
-    let glass = glass && !crate::ui::solid_panes(ws.glass());
+    let chosen = crate::ui::chosen_place(cx);
     let tabs = ws.tabs_here();
     let draft = matches!(ws.route, Route::Draft { .. });
     if tabs.is_empty() {
@@ -214,19 +229,22 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
         .collect();
     let count = items.len();
     let scroll = SCROLL.with(|s| s.clone());
-    // A tab newly in front (or the draft's) is scrolled into view, once.
+    let (over, cut_start, cut_end) = overflow(&scroll);
+    // A tab newly in front (or the draft's) is scrolled into view, once, and again when the strip
+    // gets wider or narrower or the menu of them all comes or goes.
     let front_ix = match &front {
         Some(id) => items.iter().position(|t| &t.0 == id),
         None => draft.then_some(count),
     };
     if let Some(ix) = front_ix {
-        let key = (front.clone().unwrap_or_default(), count);
+        let title = items.get(ix).map(|t| t.1.clone()).unwrap_or_default();
+        let wide = scroll.bounds().size.width.as_f32().round() as i32;
+        let key = (front.clone().unwrap_or_default(), title, count, over, wide);
         if SHOWN_FRONT.with(|s| s.borrow().as_ref() != Some(&key)) {
             SHOWN_FRONT.with(|s| *s.borrow_mut() = Some(key));
             scroll.scroll_to_item(ix);
         }
     }
-    let (over, cut_start, cut_end) = overflow(&scroll);
     DRAWN.with(|d| d.set((over, cut_start, cut_end)));
     // Every tab, for the overflow menu.
     let all: Vec<(String, SharedString, bool)> = items
@@ -262,35 +280,16 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
             id: id.clone(),
             title: title.clone(),
         };
-        let tab = h_flex()
-            .id(SharedString::from(format!("tab-{id}")))
+        let tab = h_flex().id(SharedString::from(format!("tab-{id}")));
+        let tab = crate::ui::tab(tab, active, cx)
             .test_support()
             .group(SharedString::from(format!("tab-{id}")))
-            .flex_none()
             .max_w(px(220.))
             .min_w(px(TAB_MIN_WIDTH))
-            .h(px(28.))
-            .pl(px(9.))
+            .pl(px(8.))
             .pr(px(4.))
-            .gap(px(7.))
-            .rounded(px(fluent::control(radius::BUTTON)))
-            .text_size(px(text::BODY))
-            .cursor_pointer()
-            .when(active, |el| {
-                el.bg(if glass {
-                    theme.foreground.opacity(0.1)
-                } else {
-                    theme.foreground.opacity(0.075)
-                })
-                .text_color(theme.foreground)
-                .font_weight(FontWeight::MEDIUM)
-            })
-            .when(!active, |el| {
-                el.text_color(theme.muted_foreground).hover(|s| {
-                    s.bg(theme.foreground.opacity(0.04))
-                        .text_color(theme.foreground)
-                })
-            })
+            .gap(px(6.))
+            .when(active, |el| el.font_weight(FontWeight::MEDIUM))
             .child(
                 div()
                     .id(SharedString::from(format!("tab-glyph-{id}")))
@@ -321,7 +320,7 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
                             .text_color(theme.muted_foreground),
                     )
                     .tip(crate::keys::shared(
-                        "Close tab (⌘W)", // keys::shared
+                        &t!("tab-close-tip"), // keys::shared
                     ))
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();
@@ -355,13 +354,13 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
                 };
                 let close = {
                     let (ws, id) = (ws_menu.clone(), menu_id.clone());
-                    PopupMenuItem::new("Close tab").on_click(move |_, _, cx| {
+                    PopupMenuItem::new(t!("browser-tab-close")).on_click(move |_, _, cx| {
                         let _ = ws.update(cx, |ws, cx| ws.close_tab(&id, cx));
                     })
                 };
                 let close_others = {
                     let (ws, id) = (ws_menu.clone(), menu_id.clone());
-                    PopupMenuItem::new("Close other tabs")
+                    PopupMenuItem::new(t!("tab-close-others"))
                         .disabled(count < 2)
                         .on_click(move |_, _, cx| {
                             let _ = ws.update(cx, |ws, cx| ws.close_other_tabs(&id, cx));
@@ -386,19 +385,19 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
                 .test_support()
                 .flex_none()
                 .h(px(28.))
-                .px(px(10.))
-                .gap(px(7.))
+                .px(px(8.))
+                .gap(px(6.))
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .text_size(px(text::BODY))
                 .font_weight(FontWeight::MEDIUM)
-                .bg(theme.foreground.opacity(if glass { 0.1 } else { 0.075 }))
+                .bg(chosen)
                 .text_color(theme.foreground)
                 .child(
                     Icon::new(crate::icons::Mark::NewThread)
                         .size(px(12.))
                         .text_color(theme.muted_foreground),
                 )
-                .child("New thread"),
+                .child(t!("palette-new-thread")),
         );
     }
     let ws_new = workspace.clone();
@@ -436,7 +435,7 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
         .child(watch_overflow(scroll));
     let menu = over.then(|| {
         let ws = workspace.clone();
-        crate::ui::icon_button("tab-overflow", IconName::ChevronDown, "All tabs")
+        crate::ui::icon_button("tab-overflow", IconName::ChevronDown, t!("tools-all-tabs"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 menu = menu
                     .min_w(px(220.))
@@ -473,9 +472,9 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
                     "tab-new",
                     crate::icons::Mark::NewThread,
                     if count > 0 {
-                        "New thread in this project"
+                        t!("tab-new-here")
                     } else {
-                        "New thread"
+                        t!("palette-new-thread")
                     },
                 )
                 .on_click(move |_, _, cx| {

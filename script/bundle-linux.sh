@@ -14,7 +14,8 @@
 #   Trek-<v>-linux-<arch>.AppImage   one file to download and run; updates itself (the update
 #                                    manifest points at it). Mounted by the static type2 runtime:
 #                                    no libfuse2 needed.
-#   trek_<v>_<amd64|arm64>.deb       apt installs it with what it needs; apt updates it
+#   trek_<v>_<amd64|arm64>.deb       apt installs it with what it needs; Trek says when a new
+#                                    one is out (there's no apt repository to update it from)
 #   Trek-<v>-linux-<arch>.tar.gz     the binaries, desktop file and icon, to put anywhere
 #
 # What Trek needs from the system, in every format: glibc 2.35 or later (Ubuntu 22.04, Debian 12,
@@ -112,9 +113,10 @@ render() { # render <svg> <px> <png>
   else die "needs resvg or rsvg-convert (apt install librsvg2-bin) to draw the icons"
   fi
 }
-# Night, the app icon on every platform; 16 and 32 px from the art drawn for those sizes.
+# Night, the app icon on every platform, its tile filling the box as on Windows; 16 and 32 px from
+# the art drawn for those sizes.
 for px in 16 32 48 64 128 256 512; do
-  art=assets/brand/trek-icon-night.svg
+  art=assets/brand/trek-icon-night-full.svg
   [[ -f assets/brand/trek-icon-night-$px.svg ]] && art=assets/brand/trek-icon-night-$px.svg
   render "$art" "$px" "$icons/$px.png"
 done
@@ -146,7 +148,7 @@ install_share() {
   for px in 16 32 48 64 128 256 512; do
     install -Dm644 "$icons/$px.png" "$share/icons/hicolor/${px}x${px}/apps/$app_id.png"
   done
-  install -Dm644 assets/brand/trek-icon-night.svg "$share/icons/hicolor/scalable/apps/$app_id.svg"
+  install -Dm644 assets/brand/trek-icon-night-full.svg "$share/icons/hicolor/scalable/apps/$app_id.svg"
 }
 
 if command -v desktop-file-validate >/dev/null; then
@@ -199,6 +201,8 @@ if [[ ,$formats, == *,deb,* ]]; then
   mkdir -p "$pkg/usr/bin"
   ln -s ../lib/trek/trek "$pkg/usr/bin/trek"
   install_share "$pkg/usr" /usr/bin/trek
+  # How Trek asks that it's the user, through polkit (`trek_passkeys::polkit`).
+  install -Dm644 script/linux/$app_id.policy "$pkg/usr/share/polkit-1/actions/$app_id.policy"
   # Debian's place for a package's licence (copyright), and the notices beside it.
   install -Dm644 LICENSE "$pkg/usr/share/doc/trek/copyright"
   install -Dm644 NOTICE "$pkg/usr/share/doc/trek/NOTICE"
@@ -210,9 +214,9 @@ Version: $deb_version
 Architecture: $deb_arch
 Maintainer: Trek <support@trekdesktop.com>
 Installed-Size: $size
-Depends: libc6 (>= 2.35), libgtk-3-0, libwebkit2gtk-4.1-0, libsoup-3.0-0, libxkbcommon-x11-0, libxcb1, libfontconfig1, libdbus-1-3, git
-Recommends: libayatana-appindicator3-1, xdg-utils, ca-certificates
-Suggests: gnome-keyring
+Depends: libc6 (>= 2.35), libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0, libsoup-3.0-0, libxkbcommon-x11-0, libxcb1, libfontconfig1, libdbus-1-3, git
+Recommends: polkitd | policykit-1, libayatana-appindicator3-1, libpulse0, xdg-utils, ca-certificates
+Suggests: avahi-daemon, gnome-keyring
 Section: devel
 Priority: optional
 Homepage: https://trekdesktop.com
@@ -250,8 +254,8 @@ Trek needs glibc 2.35 or later, GTK 3, WebKitGTK 4.1 and git:
 
 To have it in your app menu, and open trek:// links: copy $app_id.desktop to
 ~/.local/share/applications/ with Exec= set to this folder's trek, and $app_id.png to
-~/.local/share/icons/hicolor/256x256/apps/. This copy doesn't update itself: the AppImage does,
-and apt updates the .deb. https://trekdesktop.com
+~/.local/share/icons/hicolor/256x256/apps/. This copy doesn't update itself: it says in
+Settings > Updates when a new version is out. The AppImage updates itself. https://trekdesktop.com
 EOF
   name="Trek-$version-linux-$arch.tar.gz"
   tar -C "$work/tar" --owner=0 --group=0 --numeric-owner -czf "$out/$name" "trek-$version"

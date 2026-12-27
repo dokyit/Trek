@@ -31,6 +31,7 @@ use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 pub fn tool_icon(tool: PanelTool) -> Icon {
     match tool {
@@ -46,18 +47,33 @@ pub fn tool_icon(tool: PanelTool) -> Icon {
     }
 }
 
-/// What a tool is for, in a line: the empty panel's grid says it under the tool's name.
-pub fn tool_blurb(tool: PanelTool) -> &'static str {
+/// A tool's name as the panel shows it; `PanelTool::label` is its stable English one.
+pub fn tool_name(tool: PanelTool) -> String {
     match tool {
-        PanelTool::Terminal => "A shell in the project's folder",
-        PanelTool::Browser => "Preview the app or any page",
-        PanelTool::Simulator => "Run and drive an iOS simulator",
-        PanelTool::Android => "Run and drive an Android emulator or phone",
-        PanelTool::Phone => "Your real iPhone, live, for you and agents",
-        PanelTool::Explorer => "Browse the project's files",
-        PanelTool::SideChat => "Ask on the side, off the thread",
-        PanelTool::Git => "Changes, commits and branches",
-        PanelTool::Plugin => "A plugin's panel",
+        PanelTool::Terminal => t!("palette-terminal"),
+        PanelTool::Simulator => t!("palette-simulator"),
+        PanelTool::Explorer => t!("palette-explorer"),
+        PanelTool::SideChat => t!("palette-side-chat"),
+        PanelTool::Browser
+        | PanelTool::Android
+        | PanelTool::Phone
+        | PanelTool::Git
+        | PanelTool::Plugin => tool.label().to_string(),
+    }
+}
+
+/// What a tool is for, in a line: the empty panel's grid says it under the tool's name.
+pub fn tool_blurb(tool: PanelTool) -> String {
+    match tool {
+        PanelTool::Terminal => t!("tool-terminal-note"),
+        PanelTool::Browser => t!("tool-browser-note"),
+        PanelTool::Simulator => t!("tool-simulator-note"),
+        PanelTool::Android => t!("tool-android-note"),
+        PanelTool::Phone => t!("tool-phone-note"),
+        PanelTool::Explorer => t!("tool-explorer-note"),
+        PanelTool::SideChat => t!("tool-side-chat-note"),
+        PanelTool::Git => t!("tool-git-note"),
+        PanelTool::Plugin => t!("tool-plugin-note"),
     }
 }
 
@@ -704,14 +720,14 @@ impl RightPanel {
                 h_flex()
                     .id(SharedString::from(format!("launch-{}", tool.label())))
                     .gap(px(12.))
-                    .px(px(14.))
+                    .px(px(12.))
                     .h(px(34.))
                     .rounded(px(fluent::control(radius::BUTTON)))
                     .cursor_pointer()
                     .text_size(to_rems(text::LABEL))
                     .hover(|s| s.bg(theme.foreground.opacity(0.08)))
                     .child(tool_icon(tool).small().text_color(theme.muted_foreground))
-                    .child(tool.label())
+                    .child(tool_name(tool))
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.open_tool(tool, window, cx)),
                     )
@@ -731,9 +747,9 @@ impl RightPanel {
                 .test_support()
                 .min_w_0()
                 .items_start()
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(9.))
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(8.))
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.foreground.opacity(0.06)))
@@ -751,13 +767,13 @@ impl RightPanel {
                 .child(
                     v_flex()
                         .min_w_0()
-                        .gap(px(1.))
+                        .gap(px(2.))
                         .child(
                             div()
                                 .text_size(to_rems(text::LABEL))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.foreground)
-                                .child(tool.label()),
+                                .child(tool_name(tool)),
                         )
                         .child(
                             div()
@@ -779,13 +795,13 @@ impl RightPanel {
                 v_flex()
                     .w_full()
                     .max_w(px(if cols == 2 { 520. } else { 300. }))
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(
                         div()
-                            .px(px(10.))
+                            .px(px(12.))
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
-                            .child("Open a tool"),
+                            .child(t!("tools-open")),
                     )
                     .child(div().grid().grid_cols(cols).gap(px(4.)).children(tiles)),
             )
@@ -809,7 +825,7 @@ impl Render for RightPanel {
         let labelled: f32 = self
             .tabs
             .iter()
-            .map(|t| TAB_CHROME + TAB_CHAR * t.tool.label().len() as f32 + 4.)
+            .map(|t| TAB_CHROME + TAB_CHAR * tool_name(t.tool).chars().count() as f32 + 4.)
             .sum();
         let compact = labelled > room;
         if active != self.scrolled_to {
@@ -833,25 +849,14 @@ impl Render for RightPanel {
                 let icon_only = compact && !is_active;
                 let label: SharedString = match &t.view {
                     View::Plugin(host) => host.read(cx).title().into(),
-                    _ => t.tool.label().into(),
+                    _ => tool_name(t.tool).into(),
                 };
-                h_flex()
-                    .id(("panel-tab", id as usize))
+                crate::ui::tab(h_flex().id(("panel-tab", id as usize)), is_active, cx)
                     .test_support()
                     .group("panel-tab")
-                    .h(px(28.))
-                    .pl(px(if icon_only { 8. } else { 10. }))
+                    .pl(px(8.))
                     .pr(px(if icon_only { 8. } else { 4. }))
                     .gap(px(6.))
-                    .rounded(px(fluent::control(radius::BUTTON)))
-                    .flex_none()
-                    .cursor_pointer()
-                    .text_size(to_rems(text::LABEL))
-                    .when(is_active, |el| el.bg(theme.foreground.opacity(0.08)))
-                    .when(!is_active, |el| {
-                        el.text_color(theme.muted_foreground)
-                            .hover(|s| s.bg(theme.foreground.opacity(0.05)))
-                    })
                     .when(icon_only, {
                         let label = label.clone();
                         move |el| el.tip(label.clone())
@@ -936,31 +941,35 @@ impl Render for RightPanel {
                 .collect();
             let panel = cx.entity().downgrade();
             let tabs_panel = panel.clone();
-            ui::icon_button("panel-tabs-all", IconName::ChevronDown, "All tabs")
-                .dropdown_menu_with_anchor(anchor, move |mut menu, _, _| {
-                    menu = menu.min_w(px(180.));
-                    for (id, tool, on) in &items {
-                        let (panel, id) = (panel.clone(), *id);
-                        menu = menu.item(
-                            PopupMenuItem::new(tool.label())
-                                .icon(tool_icon(*tool))
-                                .checked(*on)
-                                .on_click(move |_, window, cx| {
-                                    let _ = panel.update(cx, |p, cx| {
-                                        p.active = Some(id);
-                                        p.after_activate(window, cx);
-                                    });
-                                }),
-                        );
-                    }
-                    menu
-                })
-                .on_open_change(move |open, _, cx| {
-                    let _ = tabs_panel.update(cx, |p, cx| {
-                        p.tabs_menu_open = *open;
-                        p.sync_native(cx);
-                    });
-                })
+            ui::icon_button(
+                "panel-tabs-all",
+                IconName::ChevronDown,
+                t!("tools-all-tabs"),
+            )
+            .dropdown_menu_with_anchor(anchor, move |mut menu, _, _| {
+                menu = menu.min_w(px(180.));
+                for (id, tool, on) in &items {
+                    let (panel, id) = (panel.clone(), *id);
+                    menu = menu.item(
+                        PopupMenuItem::new(tool_name(*tool))
+                            .icon(tool_icon(*tool))
+                            .checked(*on)
+                            .on_click(move |_, window, cx| {
+                                let _ = panel.update(cx, |p, cx| {
+                                    p.active = Some(id);
+                                    p.after_activate(window, cx);
+                                });
+                            }),
+                    );
+                }
+                menu
+            })
+            .on_open_change(move |open, _, cx| {
+                let _ = tabs_panel.update(cx, |p, cx| {
+                    p.tabs_menu_open = *open;
+                    p.sync_native(cx);
+                });
+            })
         });
 
         let launcher_open = self.launcher_open;
@@ -974,7 +983,11 @@ impl Render for RightPanel {
                 this.sync_native(cx);
                 cx.notify();
             }))
-            .trigger(ui::icon_button("panel-add", IconName::Plus, "Open a tool"))
+            .trigger(ui::icon_button(
+                "panel-add",
+                IconName::Plus,
+                t!("tools-open"),
+            ))
             .content(move |_, _, cx| {
                 let rows = entity.update(cx, |p, cx| p.launcher_rows(cx));
                 ui::menu_surface(cx).w(px(220.)).children(rows)
@@ -991,9 +1004,9 @@ impl Render for RightPanel {
                     IconName::Maximize
                 },
                 if full {
-                    "Back to the side"
+                    t!("tools-to-side")
                 } else {
-                    "Fill the window"
+                    t!("tools-fill-window")
                 },
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1022,7 +1035,7 @@ impl Render for RightPanel {
                 .child(launcher)
                 .child(wide)
                 .child(
-                    ui::icon_button("panel-close", IconName::PanelRightClose, "Hide panel (⌘J)")
+                    ui::icon_button("panel-close", IconName::PanelRightClose, t!("tools-hide"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.glide = true;
                             this.toggle(cx)

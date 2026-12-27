@@ -203,9 +203,11 @@ impl BrowserPanel {
                 continue;
             }
             let view = t.view.read(cx);
-            let _ = match host_of(&t.page.url) {
+            // A popup still on its opener's blank document has nothing to load again.
+            let blank = t.on_openers_blank();
+            let _ = match host_of(&t.page.url).filter(|_| !blank) {
                 Some(_) => view.raw().reload(),
-                None if t.page.url == "about:blank" => view.raw().load_url("about:blank"),
+                None if blank || t.page.url == "about:blank" => view.raw().load_url("about:blank"),
                 None => Ok(()),
             };
         }

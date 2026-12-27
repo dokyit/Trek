@@ -1,30 +1,37 @@
 //! The Extensions page's starter list: well-known extensions from the Chrome Web Store, each with
 //! how it fares in this Browser. Nothing of them ships with Trek: Install downloads the store's
-//! own package. What's said of each was seen (macOS 27.2, WebKit's WKWebExtension with Trek's
+//! own package. What's said of each was seen (macOS 27, WebKit's WKWebExtension with Trek's
 //! shim and channel for the APIs it lacks, `compat` and `bridge`; the store's packages of
-//! 27 November 2026, loaded with every permission they ask for): Privacy Badger counted 60
+//! November and December 2026, loaded with every permission they ask for): Privacy Badger counted 60
 //! trackers on forbes.com and blocked the ad networks among them; React Developer Tools'
 //! Components panel showed react.dev's component tree (its panels open from the Browser's menu
-//! in a window of Trek's); the password managers and Grammarly ran up to where a real account
-//! is needed, which wasn't used. WebView2 runs what Chromium runs,
+//! in a window of Trek's); Bitwarden signed in to a made-up vault on a local server, showed its
+//! suggestions on a login field and filled it; Grammarly underlined mistakes signed out (its
+//! corrections need an account, which wasn't used); 1Password opened its setup page, up to the
+//! sign-in there. WebView2 runs what Chromium runs,
 //! but shows no extension's popup, toolbar button or options page: one whose job is done in its
 //! popup (a password manager's vault) can't do it there, and one set up in it keeps its defaults.
 
-/// How an extension fares here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use trek_i18n::t;
+
+/// A text of the list, in the language in use.
+type Words = fn() -> String;
+
+/// How an extension fares here, with why when it isn't whole.
+#[derive(Debug, Clone, Copy)]
 pub enum Fit {
     /// Its background runs and it does its job.
     Works,
     /// It loads, but part of it needs something this Browser lacks (a sign-in, an API).
-    Limited(&'static str),
+    Limited(Words),
     /// Its background stops at an API WebKit lacks: it can't do its job.
-    Broken(&'static str),
+    Broken(Words),
 }
 
 pub struct Entry {
     pub id: &'static str,
     pub name: &'static str,
-    pub blurb: &'static str,
+    pub blurb: Words,
     /// On macOS (WebKit).
     pub webkit: Fit,
     /// On Windows (WebView2): Chromium's own, without the popup.
@@ -35,68 +42,56 @@ pub const STARTERS: &[Entry] = &[
     Entry {
         id: "ddkjiahejlhfcafbddmgiahcphecmpfh",
         name: "uBlock Origin Lite",
-        blurb: "Blocks ads and trackers with declarativeNetRequest rules.",
+        blurb: || t!("browser-starter-ublock"),
         webkit: Fit::Works,
-        webview2: Fit::Limited(
-            "blocks ads and trackers, but its popup (a site's own setting) can't open: WebView2 shows no extension popups",
-        ),
+        webview2: Fit::Limited(|| t!("browser-starter-ublock-webview2")),
     },
     Entry {
         id: "eimadpbcbfnmbkopoojfekhnkhdbieeh",
         name: "Dark Reader",
-        blurb: "A dark theme for every website.",
+        blurb: || t!("browser-starter-dark"),
         webkit: Fit::Works,
-        webview2: Fit::Limited(
-            "darkens pages, but its popup (its settings) can't open: WebView2 shows no extension popups",
-        ),
+        webview2: Fit::Limited(|| t!("browser-starter-dark-webview2")),
     },
     Entry {
         id: "kbfnbcaeplbcioakkpcpgfkobkghlhen",
         name: "Grammarly",
-        blurb: "Grammar and writing help in text fields.",
-        webkit: Fit::Limited(
-            "runs, and its Sign in opens Grammarly's sign-in page in a Browser tab; it does nothing until you sign in (not tried here with a real account)",
-        ),
-        webview2: Fit::Limited("needs a sign-in through its popup, which WebView2 doesn't show"),
+        blurb: || t!("browser-starter-grammarly"),
+        webkit: Fit::Works,
+        webview2: Fit::Limited(|| t!("browser-starter-grammarly-webview2")),
     },
     Entry {
         id: "nngceckbapebfimnlniiiahkandclblb",
         name: "Bitwarden",
-        blurb: "Password manager.",
-        webkit: Fit::Limited(
-            "runs, and its popup signs in as far as the master password (a vault wasn't unlocked here: that needs a real account); unlocking with Touch ID needs Bitwarden's desktop app",
-        ),
-        webview2: Fit::Broken("its vault opens in its popup, which WebView2 doesn't show"),
+        blurb: || t!("browser-starter-passwords"),
+        webkit: Fit::Works,
+        webview2: Fit::Broken(|| t!("browser-starter-bitwarden-webview2")),
     },
     Entry {
         id: "aeblfdkhhhdcdjpifhhbdiojplfjncoa",
         name: "1Password",
-        blurb: "Password manager.",
-        webkit: Fit::Limited(
-            "runs and opens its setup page; signing in wasn't tried (it needs a real account), and the 1Password app may refuse Trek: it pairs only with browsers it knows or that are code-signed by Apple",
-        ),
-        webview2: Fit::Broken(
-            "needs its popup and native messaging to the 1Password app, which WebView2 has neither of",
-        ),
+        blurb: || t!("browser-starter-passwords"),
+        webkit: Fit::Limited(|| t!("browser-starter-1password-webkit")),
+        webview2: Fit::Broken(|| t!("browser-starter-1password-webview2")),
     },
     Entry {
         id: "dbepggeogbaibhgnhhndojpepiihcmeb",
         name: "Vimium",
-        blurb: "Keyboard shortcuts for browsing, Vim style.",
+        blurb: || t!("browser-starter-vimium"),
         webkit: Fit::Works,
         webview2: Fit::Works,
     },
     Entry {
         id: "pkehgijcmpdhfbdbbnkijodmdjhbjlgp",
         name: "Privacy Badger",
-        blurb: "Learns to block invisible trackers.",
+        blurb: || t!("browser-starter-badger"),
         webkit: Fit::Works,
         webview2: Fit::Works,
     },
     Entry {
         id: "fmkadmapgofadopljbjfkapdkoienihi",
         name: "React Developer Tools",
-        blurb: "Inspect React components.",
+        blurb: || t!("browser-starter-react"),
         webkit: Fit::Works,
         webview2: Fit::Works,
     },
@@ -156,7 +151,7 @@ pub fn search(query: &str) -> Vec<&'static Entry> {
     STARTERS
         .iter()
         .filter(|e| {
-            let hay = format!("{} {}", e.name, e.blurb).to_lowercase();
+            let hay = format!("{} {}", e.name, (e.blurb)()).to_lowercase();
             words.iter().all(|w| hay.contains(w.as_str()))
         })
         .collect()
@@ -206,20 +201,21 @@ mod tests {
     #[test]
     fn windows_says_which_starters_need_the_popup_it_lacks() {
         let fit = |name: &str| STARTERS.iter().find(|e| e.name == name).unwrap().webview2;
-        assert!(matches!(fit("Bitwarden"), Fit::Broken(why) if why.contains("popup")));
-        assert!(matches!(fit("1Password"), Fit::Broken(why) if why.contains("popup")));
+        assert!(matches!(fit("Bitwarden"), Fit::Broken(why) if why().contains("popup")));
+        assert!(matches!(fit("1Password"), Fit::Broken(why) if why().contains("popup")));
         for name in ["Dark Reader", "Grammarly", "uBlock Origin Lite"] {
             assert!(
-                matches!(fit(name), Fit::Limited(why) if why.contains("popup")),
+                matches!(fit(name), Fit::Limited(why) if why().contains("popup")),
                 "{name}"
             );
         }
-        assert_eq!(fit("Vimium"), Fit::Works);
+        assert!(matches!(fit("Vimium"), Fit::Works));
     }
 
     /// What was seen running under WebKit with Trek's shim and channel (`compat`, `bridge`):
     /// the popup and the page for Dark Reader, link hints for Vimium, Privacy Badger's trackers,
-    /// React Developer Tools' panels; the others run up to where a real account is needed.
+    /// React Developer Tools' panels, Bitwarden's suggestions on a login field, Grammarly's
+    /// underlines. 1Password was seen as far as the sign-in on its setup page.
     #[test]
     fn webkit_verdicts_are_the_measured_ones() {
         let fit = |name: &str| STARTERS.iter().find(|e| e.name == name).unwrap().webkit;
@@ -229,15 +225,12 @@ mod tests {
             "Vimium",
             "Privacy Badger",
             "React Developer Tools",
+            "Bitwarden",
+            "Grammarly",
         ] {
-            assert_eq!(fit(name), Fit::Works, "{name}");
+            assert!(matches!(fit(name), Fit::Works), "{name}");
         }
-        for name in ["Grammarly", "Bitwarden", "1Password"] {
-            assert!(
-                matches!(fit(name), Fit::Limited(why) if why.contains("real account")),
-                "{name}"
-            );
-        }
+        assert!(matches!(fit("1Password"), Fit::Limited(why) if why().contains("1Password app")));
         // Nothing in the list stops here any more.
         assert!(STARTERS.iter().all(|e| !matches!(e.webkit, Fit::Broken(_))));
     }
@@ -264,7 +257,7 @@ mod tests {
         assert_eq!(ad_offer([(AD_BLOCKER, true)]), AdOffer::Blocking);
         // The one offered is the starter list's first, which works here.
         assert_eq!(STARTERS[0].id, AD_BLOCKER);
-        assert_eq!(STARTERS[0].webkit, Fit::Works);
+        assert!(matches!(STARTERS[0].webkit, Fit::Works));
     }
 
     #[test]

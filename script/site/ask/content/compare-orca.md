@@ -8,11 +8,10 @@ about: "Orca = https://orca.dev"
 agents: "Claude Code, Codex, OpenCode, Gemini CLI and any CLI agent"
 platforms: "macOS, Windows, Linux, with a mobile companion in beta"
 licence: "MIT"
-price: "Free"
 date: "2026-12-04"
 checked: "2026-12-16"
 checked_version: "0.4.81"
-title: "Trek vs Orca: open-source apps for parallel coding agents (2026)"
+title: "Trek vs Orca: open-source apps for parallel coding agents"
 description: "How Trek and Orca differ in agents, platforms, permissions, worktrees, review and undo. Facts from each product’s own pages, checked 16 December 2026."
 slug: /compare/orca/
 ---
@@ -25,9 +24,8 @@ Orca is a free, open-source agent IDE from Stably AI for macOS, Windows and Linu
 
 | | Trek | Orca |
 | --- | --- | --- |
-| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Any CLI agent](https://orca.dev/docs/agents/supported), with [34 named in its README](https://github.com/stablyai/orca). [A chat view for 19 agents](https://orca.dev/docs/agents/supported), among them Claude, Codex, Gemini CLI and GitHub Copilot. Local models come through [a community plugin](https://orca.dev/plugins) |
+| Agents it runs | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Any CLI agent](https://orca.dev/docs/agents/supported), with [34 named in its README](https://github.com/stablyai/orca). [A chat view for 19 agents](https://orca.dev/docs/agents/supported), among them Claude, Codex, Gemini CLI and GitHub Copilot. Local models come through [a community plugin](https://orca.dev/plugins) |
 | Made by | Toby Dokyi, one developer | [Stably AI, the trading name of Lovecast Inc.](https://orca.dev) |
-| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free and open source](https://orca.dev). [Cloud VMs bill to your own provider account](https://orca.dev/docs/ways-to-run). [Enterprise](https://orca.dev/enterprise) lists no price |
 | Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/stablyai/orca/blob/main/LICENSE) |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS 13.4 or later, and Linux as AppImage, .deb or .rpm](https://orca.dev/docs/install). [Windows 10 and 11 x64, Windows 11 ARM64](https://orca.dev/download). [A mobile companion for iOS and Android, in beta](https://orca.dev/docs/mobile) |
 | Account needed | No Trek account. Each agent uses its own login | None stated for the desktop app. [Agents run on your own subscriptions](https://orca.dev/llms.txt). An Orca sign-in for [bots in Slack, GitHub or Linear](https://orca.dev/docs/bots) and for [pairing a phone through Orca Relay](https://orca.dev/docs/mobile) |

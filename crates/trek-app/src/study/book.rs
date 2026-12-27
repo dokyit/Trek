@@ -13,6 +13,7 @@ use gpui_kit::*;
 use std::path::PathBuf;
 use trek_core::study::books::{self, Book};
 use trek_core::study::{self, Kind};
+use trek_i18n::t;
 
 use crate::assets::Lucide as L;
 use crate::ui::Tip as _;
@@ -141,10 +142,10 @@ impl BookPage {
                 let read = b.chapters.iter().filter(|c| c.read).count();
                 (
                     b.title.clone(),
-                    format!("{read} of {} chapters read", b.chapters.len()),
+                    t!("study-book-progress", read = read, total = b.chapters.len()),
                 )
             }
-            None => ("Book".to_string(), String::new()),
+            None => (t!("study-kind-book"), String::new()),
         };
         let progress = self.book.as_ref().map(|b| {
             let n = b.chapters.len().max(1) as f32;
@@ -155,7 +156,7 @@ impl BookPage {
             .w_full()
             .gap(px(12.))
             .px(px(24.))
-            .pt(px(20.))
+            .pt(px(24.))
             .pb(px(12.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
@@ -164,7 +165,7 @@ impl BookPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::ArrowLeft))
-                    .tooltip("Back to Study (Esc)")
+                    .tooltip(t!("study-back-tip"))
                     .on_click(move |_, _, cx| {
                         ws.update(cx, |ws, cx| ws.navigate(Route::Study, cx))
                     }),
@@ -212,7 +213,7 @@ impl BookPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::MessageSquare))
-                    .label("Ask about this chapter")
+                    .label(t!("study-book-ask"))
                     .on_click(cx.listener(|this, _, _, cx| this.ask(cx))),
             )
             .child(
@@ -220,7 +221,7 @@ impl BookPage {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::FolderOpen))
-                    .tooltip("Open the book's folder")
+                    .tooltip(t!("study-book-open-folder"))
                     .on_click(move |_, _, cx| cx.open_with_system(&dir)),
             )
             .into_any_element()
@@ -253,19 +254,18 @@ impl BookPage {
                 .test_support()
                 .w_full()
                 .min_h(px(36.))
-                .px(px(10.))
+                .px(px(12.))
                 .py(px(6.))
-                .gap(px(10.))
+                .gap(px(8.))
                 .rounded(px(crate::fluent::control(crate::scale::radius::CONTROL)))
                 .text_size(px(text::BODY))
-                .when(on, |el| el.bg(theme.foreground.opacity(0.06)))
+                .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
                 .when(!exists, |el| {
-                    el.opacity(0.45)
-                        .tip("Not written yet: ask the book's session to write this chapter")
+                    el.opacity(0.45).tip(t!("study-book-chapter-unwritten"))
                 })
                 .when(exists, |el| {
                     el.cursor_pointer()
-                        .hover(|s| s.bg(theme.list_hover))
+                        .when(!on, |el| el.hover(|s| s.bg(theme.list_hover)))
                         .on_click(cx.listener(move |this, _, _, cx| this.open_chapter(i, cx)))
                 })
                 .child(
@@ -279,7 +279,7 @@ impl BookPage {
                         .border_color(if read {
                             theme.foreground.opacity(0.7)
                         } else {
-                            theme.foreground.opacity(0.25)
+                            gpui_kit::component::face::mark(cx).rest.edge
                         })
                         .when(read, |el| el.bg(theme.foreground.opacity(0.7)))
                         .flex()
@@ -323,8 +323,8 @@ impl BookPage {
             .when(!book.description.is_empty(), |el| {
                 el.child(
                     div()
-                        .px(px(10.))
-                        .pb(px(10.))
+                        .px(px(12.))
+                        .pb(px(12.))
                         .text_size(px(text::LABEL))
                         .text_color(theme.muted_foreground)
                         .child(book.description.clone()),
@@ -343,7 +343,7 @@ impl BookPage {
                 .flex_1()
                 .p(px(32.))
                 .text_color(theme.muted_foreground)
-                .child("No chapter is written yet. The Book session writes them one at a time.")
+                .child(t!("study-book-empty"))
                 .into_any_element();
         };
         let chapter = &book.chapters[i];
@@ -364,9 +364,9 @@ impl BookPage {
                         .small()
                         .icon(Icon::new(L::Check))
                         .label(if next.is_some() {
-                            "Read · next chapter"
+                            t!("study-book-read-next")
                         } else {
-                            "Mark as read"
+                            t!("study-book-mark-read")
                         })
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.set_read(i, true, true, cx)),
@@ -379,7 +379,7 @@ impl BookPage {
                     Button::new("study-book-next")
                         .ghost()
                         .small()
-                        .label("Next chapter")
+                        .label(t!("study-book-next"))
                         .on_click(cx.listener(move |this, _, _, cx| this.open_chapter(j, cx))),
                 )
             });
@@ -397,7 +397,7 @@ impl BookPage {
                     .max_w(px(PAGE))
                     .mx_auto()
                     .px(px(32.))
-                    .py(px(28.))
+                    .py(px(24.))
                     .child(crate::md::keyed(
                         SharedString::from(format!("study-book-{i}")),
                         body,
@@ -431,7 +431,7 @@ impl BookPage {
                 .test_support()
                 .p(px(32.))
                 .text_color(cx.theme().muted_foreground)
-                .child("This book isn't in the study folder any more.")
+                .child(t!("study-book-missing"))
                 .into_any_element(),
         };
         v_flex()
@@ -505,6 +505,13 @@ pub fn expand_flip_cards(text: &str) -> String {
     out
 }
 
+/// `s` as a string of a page's script: quoted, and with no `<` that could end the script.
+fn js_string(s: &str) -> String {
+    serde_json::Value::from(s)
+        .to_string()
+        .replace('<', "\\u003c")
+}
+
 /// A page of recall cards: each shows its question and turns over to its answer when clicked
 /// (or with Space / Enter). Plain and quiet: the ink and paper of the page it sits in.
 pub fn flip_cards_html(cards: &[(String, String)]) -> String {
@@ -514,12 +521,13 @@ pub fn flip_cards_html(cards: &[(String, String)]) -> String {
             .replace('>', "&gt;")
             .replace('"', "&quot;")
     }
+    let (front, back) = (t!("study-card-question"), t!("study-card-answer"));
     let items: String = cards
         .iter()
         .enumerate()
         .map(|(i, (q, a))| {
             format!(
-                "<button class=\"c\" aria-pressed=\"false\" data-i=\"{i}\"><span class=\"k\">Q</span>\
+                "<button class=\"c\" aria-pressed=\"false\" data-i=\"{i}\"><span class=\"k\">{front}</span>\
                  <span class=\"q\">{}</span><span class=\"a\">{}</span></button>",
                 esc(q),
                 esc(a)
@@ -538,17 +546,19 @@ border:1px solid var(--line);border-radius:10px;cursor:pointer;text-align:left}}
 .k{{font-size:11px;color:var(--muted);letter-spacing:.04em}}.a{{display:none;color:var(--muted)}}\
 .c[aria-pressed=true] .q{{display:none}}.c[aria-pressed=true] .a{{display:block;color:var(--ink)}}\
 .n{{font-size:12px;color:var(--muted);padding:8px 2px 0}}\
-</style><div class=\"g\">{items}</div><div class=\"n\">{n} cards · click one to turn it over</div>\
+</style><div class=\"g\">{items}</div><div class=\"n\">{note}</div>\
 <script>document.querySelectorAll('.c').forEach(function(b){{b.addEventListener('click',function(){{\
 var on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);\
-b.querySelector('.k').textContent=on?'A':'Q';}});}});</script>",
-        n = cards.len()
+b.querySelector('.k').textContent=on?{js_back}:{js_front};}});}});</script>",
+        js_back = js_string(&back),
+        js_front = js_string(&front),
+        note = t!("study-book-cards-note", count = cards.len())
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_flip_cards, flip_cards_html};
+    use super::{expand_flip_cards, flip_cards_html, js_string};
 
     #[test]
     fn cards_blocks_become_pages_and_the_rest_stays() {
@@ -566,5 +576,15 @@ mod tests {
     fn card_text_is_escaped() {
         let html = flip_cards_html(&[("<b>x</b>".into(), "a & b".into())]);
         assert!(html.contains("&lt;b&gt;x&lt;/b&gt;") && html.contains("a &amp; b"));
+    }
+
+    #[test]
+    fn a_cards_words_are_strings_of_its_script() {
+        let html = flip_cards_html(&[("q".into(), "a".into())]);
+        assert!(html.contains(r#"textContent=on?"A":"Q";"#), "{html}");
+        let words = "l'altra \"faccia\" \\ </script>\n";
+        let js = js_string(words);
+        assert_eq!(js, r#""l'altra \"faccia\" \\ \u003c/script>\n""#);
+        assert_eq!(serde_json::from_str::<String>(&js).unwrap(), words);
     }
 }

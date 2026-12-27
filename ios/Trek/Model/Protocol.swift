@@ -810,6 +810,8 @@ nonisolated struct Snapshot: Decodable {
     var release: TrekRelease? = nil
     /// How the Mac looks, for "Match your Mac" (none from a Mac before themes).
     var look: MacLook? = nil
+    /// What its sleep does to Trek there (none where it doesn't matter, and from an older Trek).
+    var power: HostPower? = nil
 }
 
 nonisolated enum ErrorCode: String, LenientEnum {
@@ -930,6 +932,9 @@ nonisolated enum ServerMessage {
     case uploadProgress(re: String?, UploadProgress)
     /// How an iPhone update the Mac runs is going (to every phone, asked or not).
     case phoneUpdate(PhoneUpdate)
+    /// The computer is about to sleep: its connection goes quiet because of that.
+    /// `power` as in the snapshot, as it is now.
+    case goingToSleep(HostPower?)
     /// The side chat beside a thread (`side_chat`): the one found or just started, or none.
     case sideChat(re: String?, SideChatReply)
     /// What one of the agent's own sub-agents has done (`sub_agent`, `sub_agent_action`).
@@ -956,8 +961,6 @@ nonisolated enum ServerMessage {
     case phoneSignIn(re: String?, PhoneSignInReply)
     /// The ids of the computers it could wake now (`wake_peers`).
     case wakePeers(re: String?, can: [String])
-    /// It's about to sleep.
-    case goingToSleep
     case unknown(String)
 
     private struct Raw: Decodable {
@@ -989,6 +992,7 @@ nonisolated enum ServerMessage {
         var more: Bool?
         var release: TrekRelease?
         var look: MacLook.Lenient?
+        var power: HostPower?
     }
 
     static let decoder: JSONDecoder = {
@@ -1009,7 +1013,7 @@ nonisolated enum ServerMessage {
         case "snapshot":
             return .snapshot(Snapshot(threads: r.threads?.elements ?? [], projects: r.projects?.elements ?? [],
                                       agents: r.agents?.elements ?? [], fullAccess: r.fullAccess,
-                                      unlisted: r.unlisted?.elements ?? [], release: r.release, look: r.look?.value))
+                                      unlisted: r.unlisted?.elements ?? [], release: r.release, look: r.look?.value, power: r.power))
         case "thread":
             guard let t = r.thread else { throw ProtocolError.missing("thread") }
             return .thread(t)
@@ -1050,6 +1054,7 @@ nonisolated enum ServerMessage {
         case "note_image": return .noteImage(re: r.re, try decoder.decode(NoteImage.self, from: data))
         case "note_file_chunk": return .noteFileChunk(re: r.re, try decoder.decode(NoteFileChunk.self, from: data))
         case "phone_update": return .phoneUpdate(try decoder.decode(PhoneUpdate.self, from: data))
+        case "going_to_sleep": return .goingToSleep(r.power)
         case "media": return .media(re: r.re, try decoder.decode(MediaChunk.self, from: data))
         case "context_card": return .contextCard(re: r.re, try decoder.decode(ContextCard.self, from: data))
         case "turn_preview": return .turnPreview(re: r.re, try decoder.decode(TurnPreview.self, from: data))
@@ -1070,7 +1075,6 @@ nonisolated enum ServerMessage {
         case "wake_peers":
             nonisolated struct Can: Decodable { var can: [String]? }
             return .wakePeers(re: r.re, can: try decoder.decode(Can.self, from: data).can ?? [])
-        case "going_to_sleep": return .goingToSleep
         default: return .unknown(r.type)
         }
     }

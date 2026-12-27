@@ -205,6 +205,50 @@ fn the_context_ring_waits_and_plan_is_always_there() {
     });
 }
 
+/// The agent's last context report outlasts its session: a thread not run since launch shows
+/// what the store kept of it.
+#[test]
+fn a_threads_last_context_shows_before_its_agent_runs() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "mock:say Done.");
+        trek.wait_done(cx, &id, trek_core::RunState::Idle).await;
+        let (live, kept) = trek.read(cx, |ws, _| {
+            (
+                ws.live.get(&id).and_then(|l| l.context),
+                ws.store.context(&id).unwrap(),
+            )
+        });
+        assert!(live.is_some_and(|(used, _)| used > 0));
+        assert_eq!(kept, live, "each report is kept");
+
+        let quiet = trek.update(cx, |ws, _| {
+            let t = (ws.store)
+                .create_thread(
+                    Some(&trek.project),
+                    mock(),
+                    None,
+                    trek_core::Effort::Medium,
+                    trek_core::HandHolding::Auto,
+                )
+                .expect("thread");
+            ws.store.set_context(&t.id, 100_000, 200_000).unwrap();
+            t.id
+        });
+        trek.update(cx, |ws, cx| {
+            ws.reload(cx);
+            ws.navigate(Route::Thread(quiet.clone()), cx);
+        });
+        cx.run_until_parked();
+        trek.render(cx);
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.live.get(&quiet).and_then(|l| l.context)),
+            Some((100_000, 200_000))
+        );
+        assert!(trek.visible(cx, "context-ring"));
+    });
+}
+
 /// After a toast offering an undo, there's time to reach it.
 #[test]
 fn undo_toasts_stay_long_enough_to_reach() {
@@ -1161,6 +1205,40 @@ fn the_voice_toolbar_moves_through_its_states() {
     );
     assert_eq!(v.phase, Phase::Listening);
 
+    // A model to say yes to first (Linux): the row asks, ✕ says no and nothing was started, the
+    // button (and only that) agrees and asks anew, and an answer to the first ask is stale.
+    let mut v = Voice::default();
+    v.step(Event::Mic);
+    assert_eq!(v.step(Event::Offer(147_951_465)), Effect::default());
+    assert!(v.phase == Phase::Offering && v.row() && !v.active());
+    let (says, button) = v.offering().expect("what it asks");
+    assert!(says.starts_with("Dictation needs a speech model on this "));
+    assert_eq!(button, "Download 141 MB");
+    assert_eq!(v.step(Event::Background), Effect::default(), "it waits");
+    assert_eq!(
+        v.step(Event::Cancel),
+        Effect {
+            end: true,
+            ..Default::default()
+        },
+        "nothing to abandon"
+    );
+    assert!(v.phase == Phase::Idle && v.offering().is_none());
+    v.step(Event::Mic);
+    v.step(Event::Offer(147_951_465));
+    let first = v.take;
+    assert_eq!(v.step(Event::Mic), Effect::default(), "not a yes");
+    assert_eq!(v.phase, Phase::Offering);
+    assert_eq!(
+        v.step(Event::Confirm),
+        Effect {
+            agree: true,
+            ask: true,
+            ..Default::default()
+        }
+    );
+    assert!(v.phase == Phase::Asking && v.take > first);
+
     // The preview splices at the caret with a space either side as needed, on a char boundary.
     let mut v = Voice::default();
     v.step(Event::Started {
@@ -1890,6 +1968,50 @@ fn a_take_waiting_for_its_speech_model_shows_the_download() {
     });
 }
 
+/// Where dictation needs a download the user has to say yes to (Windows, Linux), the first click of
+/// the mic asks in the voice row, with its size: no leaves everything as it was, yes downloads and listens.
+#[test]
+fn a_speech_model_is_asked_about_before_it_downloads() {
+    use trek_app::composer::voice::Phase;
+    use trek_app::dictate::{Heard, fake};
+    run(async |cx| {
+        let dictation = fake::install();
+        dictation.offer_model(147_951_465);
+        let trek = open(cx);
+        trek.type_text(cx, "Note:");
+        trek.click(cx, "dictate");
+        trek.render(cx);
+        assert_eq!(voice_phase(&trek, cx), Phase::Offering);
+        assert!(
+            trek.visible(cx, "voice-row")
+                && trek.visible(cx, "voice-offering")
+                && trek.visible(cx, "voice-cancel")
+                && trek.visible(cx, "voice-confirm")
+        );
+        let asks = cx.read(|cx| trek.root.read(cx).composer.read(cx).voice_offering_text());
+        assert_eq!(asks.expect("a question").1, "Download 141 MB");
+        assert!(!dictation.agreed() && !dictation.mic_open());
+        assert_eq!(dictation.waiting(), 0, "nothing was asked of the system");
+
+        // Esc is ✕: not now. The text is as it was, and the next click asks again.
+        trek.press(cx, "escape");
+        trek.render(cx);
+        assert_eq!(voice_phase(&trek, cx), Phase::Idle);
+        assert!(!dictation.agreed() && trek.visible(cx, "dictate"));
+        assert_eq!(trek.composer_text(cx), "Note:");
+
+        trek.click(cx, "dictate");
+        trek.render(cx);
+        trek.click(cx, "voice-confirm");
+        trek.render(cx);
+        assert!(dictation.agreed());
+        assert_eq!(voice_phase(&trek, cx), Phase::Listening);
+        dictation.hear(Heard::Partial("make it so".into()));
+        trek.render(cx);
+        assert_eq!(voice_preview(&trek, cx).0, "Note: Make it so");
+    });
+}
+
 /// Study's Talk chip is there where Trek can dictate, and opens a take in the composer above it.
 #[test]
 fn studys_talk_chip_dictates_where_trek_can() {
@@ -2089,6 +2211,34 @@ fn arrows_in_a_wrapped_line_out_of_view_dont_reach_the_ends() {
     });
 }
 
+/// The messages and the composer end at the same place on both sides, in a pane too narrow for
+/// their column and in one with room to spare.
+#[test]
+fn the_messages_edges_are_the_composers() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "mock:say Done.");
+        trek.wait_done(cx, &id, trek_core::RunState::Idle).await;
+        let ix = trek.item_ix(cx, &id, |i| {
+            matches!(i, trek_core::store::Item::User { .. })
+        });
+        for width in [760., 1900.] {
+            cx.simulate_window_resize(
+                trek.window,
+                gpui_kit::size(gpui_kit::px(width), gpui_kit::px(800.)),
+            );
+            trek.render(cx);
+            let message = trek.bounds(cx, ("user-msg", ix)).expect("the message");
+            let card = trek.bounds(cx, "composer-card").expect("the composer");
+            assert_eq!(
+                (message.left(), message.right()),
+                (card.left(), card.right()),
+                "{width}"
+            );
+        }
+    });
+}
+
 /// The Photos picker's side of "Photos & videos…" (Mac), played by hand: what it says arrives on
 /// `take_photos`'s channel as the picker sends it.
 fn take_photos(
@@ -2243,6 +2393,75 @@ fn open_model_list(trek: &Trek, cx: &mut gpui_kit::TestAppContext) {
 
 fn chosen_model(trek: &Trek, cx: &mut gpui_kit::TestAppContext) -> Option<String> {
     trek.read(cx, |ws, _| ws.prefs().model)
+}
+
+/// With "Last selected", what's picked in the composer is what new threads start with: from a
+/// thread too, and in a draft in no project after one whose project has its own. A change of
+/// access alone, or a pick with it off, leaves the default as it was.
+#[test]
+fn new_threads_start_with_the_last_selected() {
+    use trek_core::{Effort, HandHolding};
+    run(async |cx| {
+        let trek = open(cx);
+        let defaults = |cx: &gpui_kit::TestAppContext| {
+            trek.read(cx, |ws, _| {
+                let g = &ws.settings.general;
+                (g.default_model.clone(), g.default_effort)
+            })
+        };
+        let before = defaults(cx);
+        open_model_list(&trek, cx);
+        trek.click(cx, "m-direct:mock-mock-swift");
+        assert_eq!(defaults(cx), before, "a fixed default stays");
+
+        trek.update(cx, |ws, cx| {
+            ws.settings.general.last_selected = true;
+            ws.save_settings(cx);
+        });
+        let id = trek.quiet_thread(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+        open_model_list(&trek, cx);
+        trek.click(cx, "m-direct:mock-mock-deep");
+        trek.render(cx);
+        trek.click(cx, "model-pill");
+        trek.render(cx);
+        trek.click(cx, "mm-effort");
+        trek.render(cx);
+        trek.click(cx, "eff-low");
+        let picked = (Some("mock-deep".to_string()), Effort::Low);
+        assert_eq!(defaults(cx), picked);
+        assert_eq!(
+            trek_core::settings::Settings::load().general.default_model,
+            picked.0,
+            "saved for the next launch"
+        );
+
+        let project = trek.project.clone();
+        trek.update(cx, |ws, cx| {
+            ws.update_project_prefs(
+                &project,
+                |p| {
+                    p.model = Some("mock-swift".into());
+                    p.effort = Some(Effort::High);
+                },
+                cx,
+            );
+            ws.navigate(
+                Route::Draft {
+                    project: Some(project.clone()),
+                },
+                cx,
+            );
+        });
+        assert_eq!(chosen_model(&trek, cx).as_deref(), Some("mock-swift"));
+        trek.update(cx, |ws, cx| {
+            ws.set_hand_holding(None, HandHolding::Auto, cx).unwrap();
+        });
+        assert_eq!(defaults(cx), picked, "the project's own isn't a pick");
+        trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project: None }, cx));
+        let prefs = trek.read(cx, |ws, _| ws.prefs());
+        assert_eq!((prefs.model, prefs.effort), picked);
+    });
 }
 
 /// The model menu works without the mouse once its Model panel is up: typing narrows the list,
@@ -2691,7 +2910,7 @@ fn a_new_threads_chips_have_a_ground_of_their_own_over_art() {
                 });
             };
         assert_eq!(grounds(&trek, cx), [false; 2], "no picture");
-        let bare = trek.bounds(cx, "agent-label").expect("the agent");
+        let bare = trek.bounds(cx, "open-terminal").expect("Terminal");
 
         for place in [Place::NewThread, Place::Chat] {
             show(&trek, cx, Some("builtin:night"), place);
@@ -2704,16 +2923,19 @@ fn a_new_threads_chips_have_a_ground_of_their_own_over_art() {
                 let chip = trek.bounds(cx, chip).expect("the chip");
                 assert_eq!(ground, chip, "{place:?}: the ground has the chip's shape");
             }
-            // The line's two ends have room round their words, and stay in the strip.
+            // The line has room round its words, and both its ends stay in the strip.
             let strip = trek.bounds(cx, "composer-status").expect("the strip");
-            let agent = trek.bounds(cx, "agent-label").expect("the agent");
+            let lead = trek.bounds(cx, "composer-lead").expect("where it runs");
             let terminal = trek.bounds(cx, "open-terminal").expect("Terminal");
-            assert!(agent.size.width > bare.size.width, "{agent:?} {bare:?}");
             assert!(
-                strip.left() <= agent.left()
-                    && agent.right() < terminal.left()
+                terminal.size.width > bare.size.width,
+                "{terminal:?} {bare:?}"
+            );
+            assert!(
+                strip.left() <= lead.left()
+                    && lead.right() < terminal.left()
                     && terminal.right() <= strip.right(),
-                "{agent:?} {terminal:?} in {strip:?}"
+                "{lead:?} {terminal:?} in {strip:?}"
             );
         }
 
@@ -2725,8 +2947,8 @@ fn a_new_threads_chips_have_a_ground_of_their_own_over_art() {
         trek.quiet_thread(cx);
         trek.render(cx);
         assert_eq!(
-            trek.bounds(cx, "agent-label")
-                .expect("the agent")
+            trek.bounds(cx, "open-terminal")
+                .expect("Terminal")
                 .size
                 .height,
             bare.size.height

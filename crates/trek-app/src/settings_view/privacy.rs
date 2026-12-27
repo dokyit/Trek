@@ -10,6 +10,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex};
 use gpui_kit::*;
 use std::sync::atomic::{AtomicBool, Ordering};
+use trek_i18n::t;
 use trek_telemetry::{Blocked, Consent};
 
 /// What was last sent is on show.
@@ -24,15 +25,15 @@ impl SettingsView {
         let keyless = status.as_ref().is_none_or(|s| s.key.is_none());
         let share_line = match (blocked, keyless) {
             (Some(Blocked::DoNotTrack), _) => {
-                "Off: DO_NOT_TRACK is set, so nothing is shared.".to_string()
+                t!("settings-privacy-share-do-not-track")
             }
             (Some(Blocked::Isolated), _) => {
-                "This is a test profile, so nothing is sent whatever this says.".to_string()
+                t!("settings-privacy-share-test-profile")
             }
             (None, true) => {
-                "This build has nowhere to send it yet, so nothing is sent.".to_string()
+                t!("settings-privacy-share-nowhere")
             }
-            (None, false) => "Sent in the background, a few events a day.".to_string(),
+            (None, false) => t!("settings-privacy-share-note"),
         };
         let consent = Switch::new("privacy-consent")
             .checked(on && blocked != Some(Blocked::DoNotTrack))
@@ -52,9 +53,9 @@ impl SettingsView {
         // An earlier yes covers what it did then: say that, and what's new, by the switch.
         let grew = totals_on && status.as_ref().is_some_and(|s| s.totals_grew);
         let covered = if grew {
-            crate::privacy::TOTALS_BEFORE
+            t!("privacy-totals-before")
         } else {
-            crate::privacy::TOTALS
+            t!("privacy-totals")
         };
         let new = grew.then(|| {
             div()
@@ -62,92 +63,106 @@ impl SettingsView {
                 .test_support()
                 .text_size(px(text::BODY))
                 .line_height(relative(1.45))
-                .child(crate::privacy::TOTALS_NEW)
+                .child(t!("privacy-totals-new"))
                 .into_any_element()
         });
         let mut out = vec![ui::group(
             vec![
-                Self::row("Share anonymous usage data", share_line, consent, cx),
-                Self::row("What's shared", crate::privacy::SHARED, div(), cx),
-                Self::row_with("Share usage totals", covered, new, totals, cx),
-                Self::row("What never is", crate::privacy::NEVER, div(), cx),
+                Self::row(t!("settings-privacy-share"), share_line, consent, cx),
+                Self::row(
+                    t!("settings-privacy-shared"),
+                    t!("privacy-shared"),
+                    div(),
+                    cx,
+                ),
+                Self::row_with(t!("settings-privacy-totals"), covered, new, totals, cx),
+                Self::row(t!("settings-privacy-never"), t!("privacy-never"), div(), cx),
             ],
             cx,
         )];
 
-        out.push(Self::heading("This install", cx));
+        out.push(Self::heading(&t!("settings-privacy-install"), cx));
         let id = status.as_ref().and_then(|s| s.install_id.clone());
         let id_line = match &id {
-            Some(id) => format!(
-                "{id}. Random, and nothing else is known of this install. Reset makes a new one."
-            ),
-            None => "None yet: it's made when you say yes.".to_string(),
+            Some(id) => t!("settings-privacy-install-id-note", id = id),
+            None => t!("settings-privacy-install-id-none"),
         };
         let reset = Button::new("privacy-reset")
             .small()
             .outline()
-            .label("Reset")
+            .label(t!("settings-reset"))
             .disabled(id.is_none())
             .on_click(|_, _, cx| {
                 trek_telemetry::reset_install_id();
                 cx.refresh_windows();
             });
         let destination = match status.as_ref().and_then(|s| s.key.as_ref()) {
-            Some(key) => {
-                let from = key
-                    .file
-                    .as_ref()
-                    .map(|f| format!(", with the key in {}", trek_core::paths::tildify(f)))
-                    .unwrap_or_default();
-                format!("PostHog ({}){from}.", key.host_name())
-            }
-            None => "Nowhere yet: this build has no PostHog key.".to_string(),
+            Some(key) => match &key.file {
+                Some(file) => t!(
+                    "settings-privacy-destination-key",
+                    host = key.host_name(),
+                    path = trek_core::paths::tildify(file)
+                ),
+                None => t!("settings-privacy-destination", host = key.host_name()),
+            },
+            None => t!("settings-privacy-destination-none"),
         };
         let mut rows = vec![
-            Self::row("Install ID", id_line, reset, cx),
-            Self::row("Where it goes", destination, div(), cx),
+            Self::row(t!("settings-privacy-install-id"), id_line, reset, cx),
             Self::row(
-                "Crash and error reports",
-                "Sentry (ingest.us.sentry.io), under the same answer: errors scrubbed as the rest are, crashes as stack addresses only.",
+                t!("settings-privacy-destination-title"),
+                destination,
+                div(),
+                cx,
+            ),
+            Self::row(
+                t!("settings-privacy-crashes"),
+                t!("settings-privacy-crashes-note"),
                 div(),
                 cx,
             ),
         ];
         if let Some(s) = status.as_ref().filter(|s| s.waiting > 0) {
-            let mut line = match s.waiting {
-                1 => "1 event, sent when Trek can reach PostHog.".to_string(),
-                n => format!("{n} events, sent when Trek can reach PostHog."),
-            };
+            let mut line = t!("settings-privacy-waiting-count", count = s.waiting);
             if let Some(why) = &s.last_error {
-                line.push_str(&format!(" The last try failed: {why}."));
+                line.push(' ');
+                line.push_str(&t!("settings-privacy-waiting-failed", why = why));
             }
-            rows.push(Self::row("Waiting to send", line, div(), cx));
+            rows.push(Self::row(t!("settings-privacy-waiting"), line, div(), cx));
         }
         out.push(ui::group(rows, cx));
 
-        out.push(Self::heading("What was sent", cx));
+        out.push(Self::heading(&t!("settings-privacy-sent"), cx));
         let sent = status.as_ref().and_then(|s| s.last_sent.clone());
         let showing = SHOWING_SENT.load(Ordering::Relaxed) && sent.is_some();
         let sent_line = match &sent {
-            Some(s) => format!(
-                "{}, {} {}, as it went (Trek's project key shortened).",
-                super::relative_ago(s.at * 1000),
-                s.events,
-                if s.events == 1 { "event" } else { "events" }
+            Some(s) => t!(
+                "settings-privacy-last-sent-what",
+                when = crate::time::in_a_sentence(s.at * 1000),
+                count = s.events
             ),
-            None => "Nothing has been sent from here.".to_string(),
+            None => t!("settings-privacy-last-sent-none"),
         };
         let show = Button::new("privacy-show-sent")
             .small()
             .outline()
-            .label(if showing { "Hide" } else { "Show" })
+            .label(if showing {
+                t!("connections-hide")
+            } else {
+                t!("connections-show")
+            })
             .disabled(sent.is_none())
             .on_click(|_, _, cx| {
                 SHOWING_SENT.fetch_xor(true, Ordering::Relaxed);
                 cx.refresh_windows();
             });
         out.push(ui::group(
-            vec![Self::row("Last sent", sent_line, show, cx)],
+            vec![Self::row(
+                t!("settings-privacy-last-sent"),
+                sent_line,
+                show,
+                cx,
+            )],
             cx,
         ));
         if let Some(sent) = sent.filter(|_| showing) {
@@ -155,7 +170,7 @@ impl SettingsView {
             let copied = body.clone();
             out.push(
                 div()
-                    .pt(px(10.))
+                    .pt(px(12.))
                     .child(
                         div()
                             .id("privacy-sent-body")
@@ -180,12 +195,16 @@ impl SettingsView {
                                     .small()
                                     .ghost()
                                     .icon(IconName::Copy)
-                                    .label("Copy")
+                                    .label(t!("connections-copy"))
                                     .on_click(move |_, window, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
                                             copied.clone(),
                                         ));
-                                        crate::toast::push(window, "Copied what was sent", cx);
+                                        crate::toast::push(
+                                            window,
+                                            t!("settings-privacy-copied"),
+                                            cx,
+                                        );
                                     }),
                             )
                             .child(
@@ -197,7 +216,7 @@ impl SettingsView {
                                     .min_w_0()
                                     .text_size(px(text::LABEL))
                                     .text_color(theme.muted_foreground)
-                                    .child(KEY_NOTE),
+                                    .child(t!("settings-privacy-key-note")),
                             ),
                     )
                     .into_any_element(),
@@ -206,13 +225,13 @@ impl SettingsView {
 
         out.push(
             h_flex()
-                .pt(px(14.))
+                .pt(px(12.))
                 .child(
                     Button::new("privacy-details")
                         .small()
-                        .ghost()
+                        .outline()
                         .icon(IconName::ExternalLink)
-                        .label("Every event and what it carries")
+                        .label(t!("settings-privacy-details"))
                         .on_click(|_, _, cx| cx.open_url(crate::privacy::DETAILS)),
                 )
                 .into_any_element(),
@@ -220,10 +239,6 @@ impl SettingsView {
         out
     }
 }
-
-/// What the note under what was sent says of its `api_key`.
-pub const KEY_NOTE: &str = "api_key is Trek's public project key: it's in every copy of Trek \
-and can only add events to Trek's PostHog project, never read them.";
 
 /// What was sent, for the screen: as it went, but with the project key cut to its ends
 /// (`phc_qLaK…3urq`). It's public, being in every copy of Trek, yet a long key in plain sight

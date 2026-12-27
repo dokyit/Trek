@@ -10,6 +10,7 @@ use gpui_kit::{Context, Task};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use trek_core::store::now_ms;
+use trek_i18n::{Said, said, t};
 use trek_remote as tr;
 use trek_remote::client::Client;
 
@@ -53,7 +54,7 @@ pub struct Wake {
     /// Being woken now.
     waking: Option<Task<()>>,
     /// Why the last try didn't wake it, until it's back or tried again.
-    pub failed: Option<String>,
+    pub failed: Option<Said>,
     /// The computers it says it could wake, by host id: for asking it while it's connected.
     can: Vec<String>,
     /// Its threads and projects came since it connected: a message can start there.
@@ -101,22 +102,32 @@ impl Machine {
         (self.entry.wake.as_ref()).is_some_and(|w| w.can == tr::WakeCan::No)
     }
 
-    /// What to turn on there so that it can be woken, as said from here.
+    /// What to turn on there so that it can be woken, as said from here. Nothing helps one that
+    /// Windows pauses (it may have said more before it did).
     pub fn wake_advice(&self) -> Option<String> {
+        if self.pauses() {
+            return None;
+        }
         let line = self.entry.wake.as_ref()?.turn_on.as_deref()?;
         let mut rest = line.chars();
         let first = rest.next()?.to_lowercase();
-        Some(format!("On {}, {first}{}", self.entry.name, rest.as_str()))
+        let line = format!("{first}{}", rest.as_str());
+        Some(t!(
+            "wake-advice",
+            computer = self.entry.name.as_str(),
+            line = line
+        ))
     }
 }
 
 impl Workspace {
     /// Whether machine `host` is out of reach and somebody could send the packet that wakes it.
-    /// Whether it's asleep, only it could say.
+    /// Whether it's asleep, only it could say. One that Windows pauses as it sleeps (`asleep`) no
+    /// packet brings back.
     pub fn can_wake(&self, host: &str) -> bool {
         self.machines
             .get(host)
-            .is_some_and(|m| m.away() && !m.waking())
+            .is_some_and(|m| m.away() && !m.waking() && !m.pauses())
             && (self.wakes_from_here(host).is_some() || !self.wakers(host).is_empty())
     }
 
@@ -170,10 +181,10 @@ impl Workspace {
                     async move {
                         match tokio::time::timeout(ASK, waker.wake(&id)).await {
                             Ok(asked) => asked.map_err(|e| match e {
-                                tr::client::ClientError::Server { message, .. } => message,
-                                e => e.to_string(),
+                                tr::client::ClientError::Server { message, .. } => message.into(),
+                                e => Said::from(e.to_string()),
                             }),
-                            Err(_) => Err("the computer that could didn't answer".into()),
+                            Err(_) => Err(said!("wake-why-no-word")),
                         }
                     },
                     rt,
@@ -200,12 +211,10 @@ impl Workspace {
                     let left = WAIT.saturating_sub(started.elapsed());
                     cx.background_executor().timer(REDIAL.min(left)).await;
                 }
-                format!(
-                    "{name} didn't answer in 90 seconds. It may be off, not set to wake, or Trek may be closed there."
-                )
+                said!("wake-no-answer", computer = name)
             } else {
-                let why = why.unwrap_or_else(|| "nobody could send to it".into());
-                format!("Couldn't wake {name}: {why}.")
+                let why = why.unwrap_or_else(|| said!("wake-why-nobody"));
+                said!("wake-not-sent", computer = name, why = why)
             };
             let _ = this.update(cx, |ws, cx| ws.machine_not_woken(&host_id, failed, cx));
         }));
@@ -255,14 +264,18 @@ impl Workspace {
         Ok(())
     }
 
-    fn machine_not_woken(&mut self, host: &str, failed: String, cx: &mut Context<Self>) {
+    fn machine_not_woken(&mut self, host: &str, failed: Said, cx: &mut Context<Self>) {
         let Some(m) = self.machines.get_mut(host) else {
             return;
         };
-        tracing::info!(name = m.entry.name, failed, "wake: it isn't awake");
+        tracing::info!(
+            name = m.entry.name,
+            failed = failed.as_str(),
+            "wake: it isn't awake"
+        );
         m.wake.waking = None;
         m.wake.failed = Some(match m.wake_advice() {
-            Some(advice) => format!("{failed} {advice}"),
+            Some(advice) => failed.and(" ", advice),
             None => failed,
         });
         cx.notify();
@@ -312,9 +325,9 @@ impl Workspace {
         .detach();
     }
 
-    /// Machine `host`'s system is about to sleep. Its connection goes quiet, not away, so in a
-    /// moment it's asked whether it's there.
-    pub(super) fn machine_sleeps(&mut self, host: &str, cx: &mut Context<Self>) {
+    /// Machine `host`, which Windows doesn't pause (`asleep`), said its system is about to sleep.
+    /// Its connection goes quiet, not away, so in a moment it's asked whether it's there.
+    pub(super) fn machine_may_sleep(&mut self, host: &str, cx: &mut Context<Self>) {
         let Some(m) = self.machines.get_mut(host) else {
             return;
         };

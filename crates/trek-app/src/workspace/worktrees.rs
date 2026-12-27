@@ -2,7 +2,7 @@
 //! one that disappeared, the actions that end it (merging into the base, removing it), and the
 //! warning for threads that share a folder instead.
 
-use super::{GitJob, Route, Workspace, WorkspaceEvent};
+use super::{GitJob, Prefs, Route, Workspace, WorkspaceEvent};
 use anyhow::Result;
 use gpui_kit::{Context, Task};
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ use trek_agents::Command;
 use trek_core::RunState;
 use trek_core::store::{Item, Thread, now_ms};
 use trek_core::worktree::{self, MergeBlock, Removal, Worktree};
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 
 impl Workspace {
     /// The project folder `t` belongs to: for a thread in a worktree, the main checkout.
@@ -234,16 +234,15 @@ impl Workspace {
                             t.last_seen_at = t.updated_at.max(t.last_seen_at);
                         }
                     });
-                    let message = format!(
-                        "Merged {} into {}{}",
-                        wt.branch,
-                        wt.base,
-                        if settle {
-                            " and settled the thread"
-                        } else {
-                            ""
-                        }
-                    );
+                    let message = if settle {
+                        t!(
+                            "worktree-merged-settled",
+                            branch = wt.branch,
+                            base = wt.base
+                        )
+                    } else {
+                        t!("worktree-merged", branch = wt.branch, base = wt.base)
+                    };
                     cx.emit(WorkspaceEvent::Toast {
                         message,
                         undo: settle.then(|| super::UndoAction::Unsettle(id.clone())),
@@ -265,7 +264,7 @@ impl Workspace {
 
     /// End `id`'s agent session. The task finishes once the session has (its events stop), or
     /// after a few seconds if it doesn't say.
-    fn end_session(&mut self, id: &str, cx: &mut Context<Self>) -> Task<()> {
+    pub(super) fn end_session(&mut self, id: &str, cx: &mut Context<Self>) -> Task<()> {
         let Some(live) = self.live.get_mut(id) else {
             return Task::ready(());
         };
@@ -308,6 +307,9 @@ impl Workspace {
         let Some((project, wt)) = self.worktree_of(id).or_else(|| self.stored_worktree(id)) else {
             return Task::ready(Err(anyhow::anyhow!("This thread has no worktree.")));
         };
+        if let Some(why) = self.carry_placing_in(id, &wt.path) {
+            return Task::ready(Err(anyhow::anyhow!(why)));
+        }
         // Brought over from another app, which goes on using it: Trek never deletes it, whichever
         // way this was reached.
         if let Some(app) = self.worktree_apps.owner(&wt.path) {
@@ -362,9 +364,9 @@ impl Workspace {
                             this.leave_worktree(t, said!("notice-worktree-removed"), cx);
                         }
                         let message = if *branch_deleted {
-                            format!("Removed the worktree and {}", wt.branch)
+                            t!("worktree-removed-branch", branch = wt.branch)
                         } else {
-                            format!("Removed the worktree; {} is kept", wt.branch)
+                            t!("worktree-removed-only", branch = wt.branch)
                         };
                         cx.emit(WorkspaceEvent::Toast {
                             message,
@@ -372,7 +374,7 @@ impl Workspace {
                         });
                     }
                     Err(e) => cx.emit(WorkspaceEvent::Failure {
-                        message: format!("Couldn't remove the worktree: {e}"),
+                        message: t!("worktree-remove-failed", error = e.to_string()),
                     }),
                 }
                 // What waited goes out: in the project folder, or the worktree that stayed.
@@ -496,7 +498,10 @@ impl Workspace {
             },
             cx,
         );
-        self.draft_prefs.worktree = true;
+        self.pick_for_draft(Prefs {
+            worktree: true,
+            ..self.draft_prefs.clone()
+        });
         cx.notify();
     }
 }

@@ -417,6 +417,36 @@ fn a_screen_reader_can_name_the_controls_and_read_the_text() {
 }
 
 /// An icon-only button is named by its tooltip, without the shortcut in it.
+/// The welcome's small Trek is a picture: one image with one sentence, with none of the words
+/// drawn in it read out and nothing in it to press.
+#[test]
+fn the_welcome_picture_is_read_as_one_sentence() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.open_onboarding(None, cx));
+        trek.render(cx);
+        assert!(trek.visible(cx, "ob-picture"));
+        let tree = tree(&trek, cx);
+        let picture = find(&tree, |n| {
+            n.role() == Role::Image && name(n).is_some_and(|l| l.starts_with("A picture of Trek"))
+        })
+        .expect("the picture");
+        let mut inside = vec![];
+        shown(picture, &mut inside);
+        assert_eq!(inside.len(), 0, "nothing in it is read");
+        for drawn in ["Fix the checkout timeout", "Waiting for you", "Codex"] {
+            assert!(
+                find(&tree, |n| {
+                    n.label().as_deref() == Some(drawn) || n.value().as_deref() == Some(drawn)
+                })
+                .is_none(),
+                "{drawn}"
+            );
+        }
+        assert!(find(&tree, |n| name(n).as_deref() == Some("Get started")).is_some());
+    });
+}
+
 #[test]
 fn icon_buttons_are_named_by_their_tooltips() {
     assert_eq!(trek_app::ui::spoken("Settings (⌘,)"), "Settings");

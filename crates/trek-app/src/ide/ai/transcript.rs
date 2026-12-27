@@ -325,6 +325,7 @@ enum View {
     },
     /// `live`: still streaming in.
     Assistant {
+        ix: usize,
         key: String,
         text: String,
         live: bool,
@@ -820,6 +821,7 @@ impl AiTranscript {
                     }
                     Block::Assistant(ix) => match &live.items[*ix] {
                         Item::Assistant { text } => View::Assistant {
+                            ix: *ix,
                             key,
                             text: text.clone(),
                             live: live.streaming == Some(*ix),
@@ -1072,8 +1074,8 @@ impl AiTranscript {
                     )
                     .child(
                         v_flex()
-                            .pl(px(22.))
-                            .gap(px(1.))
+                            .pl(px(22.)) // scale: ok, under the words, past the mark
+                            .gap(px(2.))
                             .when(!c.restore, |el| el.opacity(0.5))
                             .children(shown.iter().map(|f| {
                                 h_flex()
@@ -1122,9 +1124,9 @@ impl AiTranscript {
                 .id("ai-confirm")
                 .test_support()
                 .w_full()
-                .p(px(10.))
+                .p(px(12.))
                 .gap(px(8.))
-                .rounded(px(radius::BUTTON))
+                .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.12))
                 .bg(theme.foreground.opacity(0.03))
@@ -1209,7 +1211,7 @@ impl AiTranscript {
                 h_flex()
                     .id(id)
                     .test_support()
-                    .gap(px(3.))
+                    .gap(px(4.))
                     .px(px(4.))
                     .h(px(18.))
                     .items_center()
@@ -1253,7 +1255,7 @@ impl AiTranscript {
                     let current = model
                         .clone()
                         .flatten()
-                        .or_else(|| crate::composer::default_model(&models).map(|m| m.id.clone()));
+                        .or_else(|| ws.read(cx).default_model_for(&agent).map(|m| m.id));
                     for m in models
                         .iter()
                         .filter(|m| {
@@ -1292,7 +1294,7 @@ impl AiTranscript {
                     .test_support()
                     .gap(px(2.))
                     .text_size(px(text::META))
-                    .text_color(muted.opacity(0.85))
+                    .text_color(muted)
                     .when(!shown, |el| {
                         el.invisible().group_hover(group.clone(), |s| s.visible())
                     })
@@ -1637,7 +1639,7 @@ impl AiTranscript {
                 .gap(px(4.))
                 .child(
                     h_flex()
-                        .gap(px(7.))
+                        .gap(px(6.))
                         .text_size(px(text::LABEL))
                         .text_color(muted)
                         .child(Spinner::new().xsmall().color(palette::working(cx)))
@@ -1658,7 +1660,7 @@ impl AiTranscript {
                         .test_support()
                         .group("ai-queued")
                         .gap(px(6.))
-                        .pl(px(19.))
+                        .pl(px(19.)) // scale: ok, under the words, past the mark
                         .text_size(px(text::LABEL))
                         .text_color(muted)
                         .child(div().flex_none().child("Queued"))
@@ -1760,7 +1762,7 @@ impl Render for AiTranscript {
                 .test_support()
                 .flex_none()
                 .h(px(19.))
-                .px(px(5.))
+                .px(px(6.))
                 .gap(px(4.))
                 .items_center()
                 .rounded(px(radius::TAG))
@@ -1847,7 +1849,7 @@ impl Render for AiTranscript {
                         h_flex()
                             .id((id, n))
                             .test_support()
-                            .gap(px(3.))
+                            .gap(px(4.))
                             .cursor_pointer()
                             .hover(|s| s.text_color(theme.foreground))
                             .child(icon.size(px(11.)))
@@ -1879,7 +1881,7 @@ impl Render for AiTranscript {
                                     (_, true) => "You (aside)",
                                     _ => "You",
                                 }))
-                                .children(at.map(|at| div().text_size(px(text::META)).text_color(muted.opacity(0.7)).child(crate::time::clock(at)))),
+                                .children(at.map(|at| div().text_size(px(text::META)).text_color(muted).child(crate::time::clock(at)))),
                         )
                         // Cut by height, as the thread view cuts a long message (a line clamp left the
                         // paragraphs past its lines on show, unwrapped).
@@ -1904,8 +1906,8 @@ impl Render for AiTranscript {
                                 .flex_wrap()
                                 .text_size(px(text::META))
                                 .text_color(muted)
-                                .when(ask, |el| el.child(h_flex().gap(px(3.)).text_color(palette::sky(cx)).child(Icon::new(crate::assets::Lucide::MessageCircleQuestionMark).size(px(11.))).child("Ask")))
-                                .children(chips.into_iter().map(|c| h_flex().gap(px(3.)).child(crate::file_icon::badge(c.split(':').next().unwrap_or(&c), px(10.), cx)).child(c)))
+                                .when(ask, |el| el.child(h_flex().gap(px(4.)).text_color(palette::sky(cx)).child(Icon::new(crate::assets::Lucide::MessageCircleQuestionMark).size(px(11.))).child("Ask")))
+                                .children(chips.into_iter().map(|c| h_flex().gap(px(4.)).child(crate::file_icon::badge(c.split(':').next().unwrap_or(&c), px(10.), cx)).child(c)))
                                 // What it carried: a click previews the images.
                                 .when(!images.is_empty(), |el| {
                                     let count = images.len();
@@ -1913,7 +1915,7 @@ impl Render for AiTranscript {
                                         h_flex()
                                             .id(("ai-user-images", n))
                                             .test_support()
-                                            .gap(px(3.))
+                                            .gap(px(4.))
                                             .cursor_pointer()
                                             .hover(|s| s.text_color(theme.foreground))
                                             .child(Icon::new(crate::assets::Lucide::Image).size(px(11.)))
@@ -1924,7 +1926,7 @@ impl Render for AiTranscript {
                                 .child(
                                     h_flex()
                                         .gap(px(8.))
-                                        .text_color(muted.opacity(0.85))
+                                        .text_color(muted)
                                         .invisible()
                                         .group_hover(group, |s| s.visible())
                                         .when(!aside && !busy, |el| {
@@ -1972,7 +1974,7 @@ impl Render for AiTranscript {
                     .when(open, |el| {
                         el.child(
                             div()
-                                .pl(px(17.))
+                                .pl(px(17.)) // scale: ok, under the words, past the mark
                                 .text_size(px(text::LABEL))
                                 .text_color(muted)
                                 .child(text),
@@ -1991,7 +1993,7 @@ impl Render for AiTranscript {
                             h_flex()
                                 .id(("ai-thought", n))
                                 .test_support()
-                                .gap(px(5.))
+                                .gap(px(6.))
                                 .text_size(px(text::LABEL))
                                 .text_color(muted)
                                 .cursor_pointer()
@@ -2006,8 +2008,8 @@ impl Render for AiTranscript {
                         .when_some(doc, |el, doc| {
                             el.child(
                                 div()
-                                    .ml(px(5.))
-                                    .pl(px(10.))
+                                    .ml(px(5.)) // scale: ok, the rule stands under the mark's middle
+                                    .pl(px(12.))
                                     .border_l_1()
                                     .border_color(theme.foreground.opacity(0.1))
                                     .child(crate::md::thought(
@@ -2032,7 +2034,7 @@ impl Render for AiTranscript {
                         h_flex()
                             .id(("ai-explore", n))
                             .test_support()
-                            .gap(px(5.))
+                            .gap(px(6.))
                             .flex_wrap()
                             .text_size(px(text::LABEL))
                             .text_color(muted)
@@ -2058,10 +2060,10 @@ impl Render for AiTranscript {
                     .when(open && !running, |el| {
                         el.child(
                             h_flex()
-                                .ml(px(5.))
-                                .pl(px(10.))
+                                .ml(px(5.)) // scale: ok, the rule stands under the mark's middle
+                                .pl(px(12.))
                                 .pt(px(2.))
-                                .gap(px(5.))
+                                .gap(px(6.))
                                 .flex_wrap()
                                 .text_size(px(text::LABEL))
                                 .text_color(muted)
@@ -2071,8 +2073,8 @@ impl Render for AiTranscript {
                     .when(open, |el| {
                         el.child(
                             v_flex()
-                                .ml(px(5.))
-                                .pl(px(10.))
+                                .ml(px(5.)) // scale: ok, the rule stands under the mark's middle
+                                .pl(px(12.))
                                 .border_l_1()
                                 .border_color(theme.foreground.opacity(0.1))
                                 .gap(px(2.))
@@ -2103,7 +2105,7 @@ impl Render for AiTranscript {
                 View::Edits { files, running } => h_flex()
                     .id(("ai-edits", n))
                     .test_support()
-                    .gap(px(5.))
+                    .gap(px(6.))
                     .flex_wrap()
                     .text_size(px(text::LABEL))
                     .text_color(muted)
@@ -2162,7 +2164,7 @@ impl Render for AiTranscript {
                         .id(("ai-command", n))
                         .test_support()
                         .w_full()
-                        .gap(px(3.))
+                        .gap(px(2.))
                         .text_size(px(text::LABEL))
                         .child(
                             h_flex()
@@ -2181,7 +2183,7 @@ impl Render for AiTranscript {
                                     div()
                                         .min_w_0()
                                         .truncate()
-                                        .px(px(5.))
+                                        .px(px(6.))
                                         .rounded(px(radius::TAG))
                                         .bg(theme.foreground.opacity(0.06))
                                         .font_family(theme.mono_font_family.clone())
@@ -2195,7 +2197,7 @@ impl Render for AiTranscript {
                         .when(has_tail || open, |el| {
                             el.child(
                                 v_flex()
-                                    .ml(px(17.))
+                                    .ml(px(17.)) // scale: ok, under the words, past the mark
                                     .px(px(8.))
                                     .py(px(4.))
                                     .rounded(px(fluent::control(radius::CONTROL)))
@@ -2226,7 +2228,7 @@ impl Render for AiTranscript {
                                             .gap(px(4.))
                                             .font_family(theme.font_family.clone())
                                             .text_size(px(text::META))
-                                            .text_color(muted.opacity(0.8))
+                                            .text_color(muted)
                                             .cursor_pointer()
                                             .hover(|s| s.text_color(theme.foreground))
                                             .child("Open in Terminal")
@@ -2318,13 +2320,20 @@ impl Render for AiTranscript {
                         })
                         .into_any_element()
                 }
-                View::Assistant { key, text, live } => {
+                View::Assistant {
+                    ix,
+                    key,
+                    text,
+                    live,
+                } => {
                     let doc = self.doc(&key, &text, cx);
+                    let reply =
+                        crate::thread_view::reply_at(&self.workspace, &thread, cwd.clone(), ix);
                     div()
                         .id(("ai-answer", n))
                         .test_support()
                         .child(
-                            crate::md::answer(&doc, cwd.clone(), folder, ui, live, cx)
+                            crate::md::answer(&doc, cwd.clone(), folder, ui, live, reply, cx)
                                 .motion(crate::md::streaming()),
                         )
                         .into_any_element()
@@ -2360,7 +2369,7 @@ impl Render for AiTranscript {
                     .into_any_element(),
                 View::Error(text) => div()
                     .px(px(8.))
-                    .py(px(5.))
+                    .py(px(6.))
                     .rounded(px(fluent::control(radius::CONTROL)))
                     .border_1()
                     .border_color(palette::red(cx).opacity(0.45))
@@ -2406,10 +2415,10 @@ impl Render for AiTranscript {
                     .child(
                         v_flex()
                             .w_full()
-                            .px(px(14.))
+                            .px(px(12.))
                             .pt(px(12.))
-                            .pb(px(14.))
-                            .gap(px(10.))
+                            .pb(px(12.))
+                            .gap(px(8.))
                             .children(rows),
                     )
                     .when(empty && loading, |el| {

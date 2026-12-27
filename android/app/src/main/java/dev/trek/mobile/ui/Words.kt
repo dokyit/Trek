@@ -1,12 +1,13 @@
 package dev.trek.mobile.ui
 
 import dev.trek.mobile.model.HostUi
+import dev.trek.mobile.model.asleepWords
 import dev.trek.mobile.model.wakeWords
 import dev.trek.mobile.model.words
 import dev.trek.mobile.net.ConnectionState
 
 /** A computer's connection in words, as the iPhone's Settings and Threads list say it. */
-fun HostUi.stateWords(): String = when (val s = state) {
+fun HostUi.stateWords(): String = asleepWords() ?: when (val s = state) {
     is ConnectionState.Connected -> s.words
     is ConnectionState.Searching -> wakeWords ?: s.detail
     is ConnectionState.Unauthorized -> s.text

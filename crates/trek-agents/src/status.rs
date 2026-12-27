@@ -21,8 +21,8 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// How long Claude Code's plan usage may take: it asks Anthropic's servers, measured at 14 to 33
 /// seconds on a busy day.
 const USAGE_TIMEOUT: Duration = Duration::from_secs(75);
-/// What a usage read that ran out of time says. The app keeps the last reading it had (`USAGE_LATE`
-/// is how it knows).
+/// What a usage read says that ran out of time, or came back with none of the plan's limits. The app
+/// keeps the last reading it had (`USAGE_LATE` is how it knows).
 pub const USAGE_LATE: &str = "Claude Code's usage didn't arrive in time";
 /// How long Codex's skills wait for it to learn the account's plugins.
 const PLUGINS_TIMEOUT: Duration = Duration::from_secs(10);
@@ -248,6 +248,10 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
             .map(|s| format!("Claude {}", capitalize(s)));
     }
     status.limits = claude_limits(usage);
+    if status.limits.is_empty() && usage["rate_limits_available"] == true && status.error.is_none()
+    {
+        status.add_error(USAGE_LATE);
+    }
     Ok(status)
 }
 
@@ -382,7 +386,16 @@ fn claude_tier(id: &str) -> u8 {
     }
 }
 
-/// `get_usage` → `rate_limits.limits[]`.
+/// The plan's windows that `rate_limits` has beside its `limits`, with their label and length.
+const CLAUDE_WINDOWS: &[(&str, &str, &str)] = &[
+    ("five_hour", "5-hour limit", "5h"),
+    ("seven_day", "Weekly limit", "7d"),
+    ("seven_day_opus", "Weekly · Opus", "7d"),
+    ("seven_day_sonnet", "Weekly · Sonnet", "7d"),
+];
+
+/// `get_usage` → `rate_limits.limits[]`, or its windows one by one in an answer without that list,
+/// as some are.
 fn claude_limits(usage: &Value) -> Vec<UsageLimit> {
     let mut out = Vec::new();
     for l in usage["rate_limits"]["limits"]
@@ -417,14 +430,28 @@ fn claude_limits(usage: &Value) -> Vec<UsageLimit> {
         out.push(UsageLimit {
             label,
             percent: l["percent"].as_f64().unwrap_or(0.0) as f32,
-            resets_at: l["resets_at"]
-                .as_str()
-                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                .map(|d| d.timestamp_millis()),
+            resets_at: unix_ms(&l["resets_at"]),
             window: window.to_string(),
         });
     }
+    if out.is_empty() {
+        out.extend(CLAUDE_WINDOWS.iter().filter_map(|(key, label, window)| {
+            let w = &usage["rate_limits"][key];
+            Some(UsageLimit {
+                label: label.to_string(),
+                percent: w["utilization"].as_f64()? as f32,
+                resets_at: unix_ms(&w["resets_at"]),
+                window: window.to_string(),
+            })
+        }));
+    }
     out
+}
+
+/// The moment a date of Claude's names.
+fn unix_ms(date: &Value) -> Option<i64> {
+    let date = chrono::DateTime::parse_from_rfc3339(date.as_str()?).ok()?;
+    Some(date.timestamp_millis())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1730,6 +1757,20 @@ mod tests {
         );
     }
 
+    /// Some answers have no `limits`, only the windows (Claude Code, December 2026).
+    #[test]
+    fn claude_limits_are_read_from_the_windows_when_not_listed() {
+        let l = claude_limits(&json!({"rate_limits_available":true,"rate_limits":{
+            "five_hour":{"utilization":22,"resets_at":"2026-10-02T07:59:59.568705+00:00"},
+            "seven_day":{"utilization":47,"resets_at":null},
+            "seven_day_opus":null}}));
+        let said: Vec<_> = (l.iter())
+            .map(|l| (l.label.as_str(), l.percent, l.resets_at, l.window.as_str()))
+            .collect();
+        let five_hour = ("5-hour limit", 22.0, Some(1790927999568), "5h");
+        assert_eq!(said, [five_hour, ("Weekly limit", 47.0, None, "7d")]);
+    }
+
     #[test]
     fn claude_init_parses_account_commands_models() {
         let init = json!({
@@ -2043,7 +2084,7 @@ mod tests {
     }
 
     // Devin CLI 3000.11.3, as `devin auth status` printed it (identifiers removed).
-    const DEVIN_AUTH: &str = "Logged in (via Devin).\n\nCredentials:\n  File:              /Users/me/.local/share/devin/credentials.toml\n  API server:        https://server.codeium.com\n\nUser:\n  Name:              Toby\n  Email:             toby@example.com\n  User ID:           user-0000\n\nAccount:\n  Tier:              Devin Pro\n  Plan:              Pro\n  Enterprise:        no\n";
+    const DEVIN_AUTH: &str = "Logged in (via Devin).\n\nCredentials:\n  File:              /Users/me/.local/share/devin/credentials.toml\n  API server:        https://server.codeium.com\n\nUser:\n  Name:              Alex\n  Email:             alex@example.com\n  User ID:           user-0000\n\nAccount:\n  Tier:              Devin Pro\n  Plan:              Pro\n  Enterprise:        no\n";
 
     // The screen after `/usage` (Devin CLI 3000.11.3), as the terminal emulator reads it.
     const DEVIN_USAGE: &str = " ⠀⣴⣾⣶⡄⠀⠀⠀⠀\n ⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI\n Pro · 100% remaining (resets in 5h 10m)\n❭ /usage\n Daily   ■■■■■■■■■■■■■■■■■■■■  0% used  · resets in 5h 10m\n Weekly  ■■■■■■■■■■■■■■■■■■■■  0% used  · resets Oct 4, 4:00 AM (UTC-4)\n No quota consumed yet in this session.\n──────\n❭ Ask Devin to build features, fix bugs, or work on your code\nSWE-2 Max";
@@ -2058,7 +2099,7 @@ mod tests {
         assert!(st.logged_in);
         assert_eq!(
             (st.account.as_deref(), st.plan.as_deref()),
-            (Some("toby@example.com"), Some("Devin Pro"))
+            (Some("alex@example.com"), Some("Devin Pro"))
         );
         assert_eq!(
             st.billing,

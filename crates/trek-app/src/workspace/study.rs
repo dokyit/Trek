@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use trek_core::store::now_ms;
 use trek_core::study::{self, Kind};
 use trek_core::{AgentId, skills};
+use trek_i18n::{Said, said, t};
 
 /// What the Study screen's composer starts: the kind of session, and which files already in
 /// `sources/` go with it. Kept here so the composer's send sees the screen's choices.
@@ -96,7 +97,7 @@ impl Workspace {
         {
             // What was typed goes back to the composer when the session can't start.
             cx.emit(WorkspaceEvent::Toast {
-                message,
+                message: message.shown().into_owned(),
                 undo: None,
             });
             cx.emit(WorkspaceEvent::InsertIntoComposer(text));
@@ -121,24 +122,21 @@ impl Workspace {
         prefs: super::Prefs,
         open: bool,
         cx: &mut Context<Self>,
-    ) -> Result<String, String> {
+    ) -> Result<String, Said> {
         let text = text.trim().to_string();
         if text.is_empty() && images.is_empty() && picked.is_empty() {
-            return Err("Say what you want to study.".to_string());
+            return Err(said!("study-say-what"));
         }
         // The tutor asks in cards: with them off the learner would see their HTML and couldn't
         // answer, so nothing starts, and what was typed stays.
         if !self.settings.general.interactive_artifacts {
-            return Err("Study asks its questions in cards. Turn on Interactive artifacts in Settings › General to start a session.".to_string());
+            return Err(said!("study-needs-artifacts"));
         }
         // A session reads the learner's files, which needs an agent that is signed in and works
         // with a folder: without one it would open a thread that fails on its first turn, and be
         // listed as a session that never ran.
         if !self.study_agent_ready_for(&prefs.agent) {
-            return Err(
-                "Study needs an agent that can read files. Sign in to one in Settings › Agents."
-                    .to_string(),
-            );
+            return Err(said!("study-needs-agent"));
         }
         crate::privacy::count_action(match kind {
             Kind::Learn => "study-learn",
@@ -154,7 +152,7 @@ impl Workspace {
         let guide = study::ensure(&dir)
             .map_err(anyhow::Error::from)
             .and_then(|_| skills::shipped(skills::STUDY))
-            .map_err(|e| format!("Couldn't set up the study folder: {e}"))?;
+            .map_err(|e| said!("bot-study-folder-failed", error = e.to_string()))?;
         // The topic, for the title and the sources' folder: the text without the files, folders
         // and pages it names.
         let mentioned = trek_core::media::mentioned_files(&text, Some(&dir));
@@ -187,10 +185,7 @@ impl Workspace {
                 .map(|n| n.to_string_lossy().to_string())
                 .collect();
             cx.emit(WorkspaceEvent::Toast {
-                message: format!(
-                    "Couldn't add {} to the session's sources.",
-                    names.join(", ")
-                ),
+                message: t!("study-sources-failed", files = names.join(", ")),
                 undo: None,
             });
         }
@@ -227,7 +222,7 @@ impl Workspace {
                 },
                 cx,
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Said::from(e.to_string()))?;
         let _ = study::record(
             &dir,
             study::Session {
@@ -315,8 +310,8 @@ impl Workspace {
         });
         crate::privacy::count_action("study-save-notebook");
         let message = match saved {
-            Ok(_) => format!("Saved to your notebook: {title}"),
-            Err(e) => format!("Couldn't save it to the notebook: {e}"),
+            Ok(_) => t!("study-saved", title = title),
+            Err(e) => t!("study-save-failed", error = e.to_string()),
         };
         cx.emit(WorkspaceEvent::Toast {
             message,

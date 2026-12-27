@@ -10,6 +10,9 @@ import java.security.Signature
 import java.security.interfaces.RSAPublicKey
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -252,6 +255,71 @@ class ChatGPTTest {
                 assertEquals(refresh, revoke["token"])
                 assertEquals(a.id, revoke["client_id"])
             }
+        }
+    }
+
+    /** Signed out of while a sign-in to the same account ends: it stays out, and what came is ended. */
+    @Test fun aSignOutWhileASignInEndsHolds() = timed {
+        for (told in listOf(true, false)) {
+            val vault = vault()
+            val issuer = Issuer()
+            val a = account()
+            assertTrue(vault.save(a))
+            val refresh = made("refresh")
+            val asked = CompletableDeferred<Unit>()
+            val goOn = CountDownLatch(1)
+            Web { says("", 500) }.use { web ->
+                val service = service(web, vault)
+                val attempt = ChatGPTSignIn(a, null, "x")
+                attempt.url(endpoints(web.base), 9)
+                val id = issuer.token(claims(mapOf("aud" to a.id, "nonce" to attempt.nonce), web.base))
+                val tokens = json("access_token" to made("access"), "refresh_token" to refresh, "id_token" to id, "expires_in" to 3600)
+                web.answer = { when (it.path) {
+                    "/jwks" -> says(issuer.keys)
+                    "/revoke" -> says("", if (told || it.form["token"] != refresh) 200 else 400)
+                    else -> {
+                        asked.complete(Unit)
+                        goOn.await(10, TimeUnit.SECONDS)
+                        says(tokens.toString())
+                    }
+                } }
+                val ending = async(Dispatchers.IO) {
+                    fails<PhoneProviderError> { service.finish(attempt, "${attempt.redirect}?code=c&state=${attempt.state}".toHttpUrl()) }
+                }
+                asked.await()
+                assertTrue(service.signOut(a.id))
+                goOn.countDown()
+                val said = "You signed out of that account, so it stays signed out."
+                assertEquals(if (told) said else "$said ChatGPT couldn't be told, so also disconnect Trek in ChatGPT's settings.", ending.await().message)
+                assertFalse(vault.account(a.id)!!.signedIn)
+                assertEquals(listOf(a.refreshToken, refresh), web.asked.filter { it.path == "/revoke" }.map { it.form["token"] })
+                // Signing in once more is the user's own doing: that one holds.
+                val again = ChatGPTSignIn(vault.account(a.id), null, "x")
+                again.url(endpoints(web.base), 9)
+                val fresh = issuer.token(claims(mapOf("aud" to a.id, "nonce" to again.nonce), web.base))
+                web.answer = { if (it.path == "/jwks") says(issuer.keys) else says(json("access_token" to made("access"), "id_token" to fresh, "expires_in" to 60).toString()) }
+                assertTrue(service.finish(again, "${again.redirect}?code=c&state=${again.state}".toHttpUrl()).signedIn)
+            }
+        }
+    }
+
+    @Test fun anAccountThePhoneDidntLetGoOfKeepsItsName() {
+        val prefs = MapPrefs()
+        val sealer = Balky()
+        val vault = ChatGPTVault(SealedBox(java.io.File(folder(), "vault"), sealer), prefs)
+        val a = account().withoutTokens()
+        assertTrue(vault.save(a))
+        Web { says("") }.use { web ->
+            val accounts = ChatGPTAccounts(service(web, vault), prefs, PhoneModelLists(prefs), AccountLabels(prefs), PhoneLimits(prefs), PhoneTally(prefs)) {}
+            accounts.rename(a, "Work")
+            sealer.failing = true
+            accounts.forget(a)
+            assertEquals("This phone kept Work. Try again.", accounts.state.value.note)
+            assertEquals("Work", accounts.state.value.label(accounts.state.value.all.single()))
+            sealer.failing = false
+            accounts.forget(a)
+            assertNull(accounts.state.value.note)
+            assertTrue(accounts.state.value.all.isEmpty() && accounts.state.value.labels.isEmpty())
         }
     }
 

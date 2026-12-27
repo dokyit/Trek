@@ -48,13 +48,12 @@ pub fn type_colour(path: &str) -> Option<u32> {
     })
 }
 
-/// A file chip's colours, from its type: a wash of the type's colour behind the name, a rim of
-/// it, and the name in a shade of it that reads on either theme. Plain files and lockfiles
+/// A file name's colours, from its type: the name in a shade of the type's colour that reads on
+/// either theme, and a wash of it behind the name under the pointer. Plain files and lockfiles
 /// stay neutral.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tint {
     pub fill: Hsla,
-    pub edge: Hsla,
     pub ink: Hsla,
 }
 
@@ -66,7 +65,6 @@ pub fn tint(path: &str, cx: &App) -> Tint {
             let theme = cx.theme();
             Tint {
                 fill: theme.foreground.opacity(0.06),
-                edge: theme.foreground.opacity(0.14),
                 ink: theme.foreground.opacity(0.9),
             }
         }
@@ -99,21 +97,13 @@ pub fn tint_in(color: Hsla, dark: bool) -> Tint {
             a: if dark { 0.16 } else { 0.11 },
             ..color
         },
-        edge: Hsla {
-            a: if dark { 0.38 } else { 0.3 },
-            ..color
-        },
         ink,
     }
 }
 
-/// A chip's corner radius on the Mac, as a share of its text size. Windows' chips have 4 px
-/// corners, apart from the ones in a thread's tool rows, which are drawn the Mac's way everywhere.
-pub const CHIP_CORNER: f32 = 0.42;
-
-/// A file's name in a chip of its type's colour, with its badge: what tool rows, live rows and
-/// path chips show for a file. `label` is what's written (a name, or a path); `path` picks the
-/// type.
+/// A file's name in its type's colour, after its badge, with no box round it: what tool rows,
+/// live rows and sent files show for a file. `label` is what's written (a name, or a path);
+/// `path` picks the type.
 pub fn chip(
     id: impl Into<ElementId>,
     path: &str,
@@ -131,16 +121,7 @@ pub fn chip(
         .min_w_0()
         .max_w_full()
         .h(size * 1.62)
-        .px(size * 0.42)
         .gap(size * 0.34)
-        .rounded(if cfg!(windows) {
-            px(4.)
-        } else {
-            size * CHIP_CORNER
-        })
-        .border_1()
-        .border_color(t.edge)
-        .bg(t.fill)
         .text_color(t.ink)
         .text_size(size)
         .font_family(cx.theme().mono_font_family.clone())

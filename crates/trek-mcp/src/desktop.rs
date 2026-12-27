@@ -147,9 +147,12 @@ pub enum Whereabouts {
 
 /// How far `Desktop::elements` reads a window's accessibility tree: it's bounded, so a huge or
 /// slow one costs a known amount.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct Reading {
+    /// Also a list's rows that don't show, where one's words contain this (macOS: a table or an
+    /// outline is read as the rows that show, whatever it holds).
+    pub find: Option<String>,
     /// The app's menu bar as well (its menus and their items), as a second root. On Windows,
     /// a classic app's (its Win32 menu), read without opening anything; the menu bar titles that
     /// UI Automation sees are part of the window either way.
@@ -162,6 +165,7 @@ pub struct Reading {
 impl Default for Reading {
     fn default() -> Self {
         Self {
+            find: None,
             menu_bar: false,
             max_nodes: 3000,
             max_depth: 60,
@@ -350,10 +354,56 @@ pub trait Desktop {
     fn has_elements(&self) -> bool {
         false
     }
+    /// Listen from now on for `w`'s app saying that something in it changed; whether it can be.
+    fn listen(&self, _w: &WindowInfo) -> bool {
+        false
+    }
+    /// Listen no more: an app goes on saying what changes for as long as it's listened to.
+    fn stop_listening(&self) {}
+    /// How long ago the app listened to last said so (`None`: not since `listen`).
+    fn heard(&self) -> Option<std::time::Duration> {
+        None
+    }
+    /// Have apps answer sooner or not at all (`on`), while something else can't wait for one that
+    /// doesn't; or give them the usual time again, answering whether one ran out of the short
+    /// time meanwhile.
+    fn hurry(&self, _on: bool) -> bool {
+        false
+    }
     /// The accessibility tree of `w`, read as far as `reading` allows. An app that builds its
     /// tree only when asked (Chromium, Electron) is asked, here and nowhere else.
     fn elements(&self, _w: &WindowInfo, _reading: &Reading) -> Result<Elements, String> {
         Err(NO_ELEMENTS.into())
+    }
+    /// `elements`, calling `between` every moment or so while it reads, for what can't wait until
+    /// a slow app has answered. A platform with nothing to keep an eye on meanwhile just reads.
+    fn elements_with(
+        &self,
+        w: &WindowInfo,
+        reading: &Reading,
+        _between: &mut dyn FnMut(),
+    ) -> Result<Elements, String> {
+        self.elements(w, reading)
+    }
+    /// The element at `place` with what's in it, as it is now, to see that it still says the same:
+    /// a list's row, or a question or a part of the window, with the rows of lists in it only where
+    /// `lists` (`outline::Held`). Only where apps are worked in behind (`works_behind`).
+    fn whole_at(
+        &self,
+        _w: &WindowInfo,
+        _place: &[usize],
+        _lists: bool,
+    ) -> Result<Option<Node>, String> {
+        Err(NO_ELEMENTS.into())
+    }
+    /// The part of `w` that the element at `place` can show in now: what the scroll areas it's in
+    /// have room for (`outline::inside`); `None` where it's in none.
+    fn shown_in(
+        &self,
+        _w: &WindowInfo,
+        _place: &[usize],
+    ) -> Result<Option<crate::outline::Frame>, String> {
+        Ok(None)
     }
     /// The element at `place` in `w`'s tree as it is now, without its children; `None` when
     /// nothing is there any more.
@@ -458,6 +508,8 @@ pub mod fake {
             identity: u64,
             text: String,
         },
+        /// `element_at` with an app that doesn't answer (`stuck`), given the usual time to.
+        Stuck,
         /// `reveal`, by the element's identity, where it moves the element (`reveals`).
         Reveal {
             window: i64,
@@ -530,6 +582,8 @@ pub mod fake {
         /// A slow window server: a `bring_forward` shows only this many looks at the windows
         /// later.
         pub slow: u32,
+        /// How long each look at the windows takes.
+        pub look_takes: std::time::Duration,
         /// The app that's active, by pid. `None`: a platform that can't say.
         pub active: Rc<RefCell<Option<i64>>>,
         /// How long since the user's last click, and where the pointer is.
@@ -575,6 +629,37 @@ pub mod fake {
         pub adds_text: bool,
         /// An element asked to scroll into view (`reveal`) moves there.
         pub reveals: Option<Frame>,
+        /// …and this happens to what the windows read as.
+        pub when_revealed: Option<fn(&mut Vec<Node>)>,
+        /// This happens to what the windows read as once, just before something is next done:
+        /// when what it's done to had been looked at already.
+        #[allow(clippy::type_complexity)]
+        pub meanwhile: Rc<RefCell<Option<fn(&mut Vec<Node>)>>>,
+        /// …and this window has the keys from then on.
+        pub comes_meanwhile: Rc<RefCell<Option<WindowInfo>>>,
+        pub came_meanwhile: Rc<RefCell<Option<WindowInfo>>>,
+        /// …and its app's other windows appear by themselves.
+        pub opens_meanwhile: bool,
+        /// This happens to what the windows read as when something is typed.
+        pub when_typed: Option<fn(&mut Vec<Node>)>,
+        /// An element asked to scroll into view doesn't answer.
+        pub reveal_hangs: bool,
+        /// Its apps say when something in them changes (macOS): always just now, here.
+        pub listens: bool,
+        pub listening: Rc<RefCell<bool>>,
+        /// A menu item pressed takes its menu's items away with it, as one that closes does.
+        pub closes_menu: bool,
+        /// What happens while the elements are read, given what `elements_with` calls meanwhile.
+        #[allow(clippy::type_complexity)]
+        pub while_reading: Option<Rc<dyn Fn(&Recording, &mut dyn FnMut())>>,
+        /// Once an element has done its action, the app doesn't answer when asked about one.
+        pub mutes: bool,
+        pub muted: Rc<RefCell<bool>>,
+        /// The app doesn't answer the next this-many times it's asked about an element after an
+        /// input: at once when hurried, else after a long time (`Event::Stuck`).
+        pub stuck: Rc<RefCell<u32>>,
+        /// `hurry`, and whether something ran out of time since.
+        pub hurried: Rc<RefCell<(bool, bool)>>,
     }
 
     impl Recording {
@@ -608,6 +693,7 @@ pub mod fake {
                 comes_after: None,
                 lands_after: None,
                 slow: 0,
+                look_takes: std::time::Duration::ZERO,
                 active: Rc::default(),
                 last_click: None,
                 on_dock: false,
@@ -629,6 +715,21 @@ pub mod fake {
                 shows_later: Rc::default(),
                 adds_text: false,
                 reveals: None,
+                when_revealed: None,
+                meanwhile: Rc::default(),
+                comes_meanwhile: Rc::default(),
+                came_meanwhile: Rc::default(),
+                opens_meanwhile: false,
+                when_typed: None,
+                reveal_hangs: false,
+                listens: false,
+                listening: Rc::default(),
+                closes_menu: false,
+                while_reading: None,
+                mutes: false,
+                muted: Rc::default(),
+                stuck: Rc::default(),
+                hurried: Rc::default(),
             }
         }
 
@@ -658,6 +759,19 @@ pub mod fake {
             let roots = tree.get_or_insert_with(Vec::new);
             change(roots);
             crate::outline::number(roots);
+        }
+
+        fn happens_meanwhile(&self) {
+            let happens = self.meanwhile.borrow_mut().take();
+            if let Some(happens) = happens {
+                self.redraw(happens);
+            }
+            if let Some(w) = self.comes_meanwhile.borrow_mut().take() {
+                *self.came_meanwhile.borrow_mut() = Some(w);
+            }
+            if self.opens_meanwhile {
+                *self.opened.borrow_mut() = true;
+            }
         }
 
         pub fn events(&self) -> Vec<Event> {
@@ -742,12 +856,16 @@ pub mod fake {
             self.display
         }
         fn key_window(&self) -> Result<Option<WindowInfo>, String> {
+            if let Some(w) = self.came_meanwhile.borrow().clone() {
+                return Ok(Some(w));
+            }
             match &self.key_window {
                 Some(front) => front.clone(),
                 None => Ok(self.windows()?.into_iter().next()),
             }
         }
         fn owner_at(&self, _x: f64, _y: f64) -> Option<String> {
+            self.happens_meanwhile();
             self.owner_at.clone()
         }
         /// A capture the display's size fitted to `max_side` (or the region's), with no pixels.
@@ -782,6 +900,9 @@ pub mod fake {
             self.record(Event::Scroll { x, y, dx, dy })
         }
         fn type_text(&self, text: &str) -> Result<(), String> {
+            if let Some(happens) = self.when_typed {
+                self.redraw(happens);
+            }
             self.record(Event::Type(text.into()))
         }
         fn key(&self, combo: &Combo) -> Result<(), String> {
@@ -797,6 +918,7 @@ pub mod fake {
         /// an app that `jumps_forward` until a window is brought forward again). Each call is a
         /// look: what such an app does next, and what a slow window server shows, go by looks.
         fn windows(&self) -> Result<Vec<WindowInfo>, String> {
+            std::thread::sleep(self.look_takes);
             let mut all = self.windows.clone()?;
             if !*self.opened.borrow() {
                 return Ok(all);
@@ -863,6 +985,9 @@ pub mod fake {
                     n.focused = n.acts && n.frame.is_some_and(|f| f.holds((*x, *y)));
                 }),
                 _ => {}
+            }
+            if let (Input::Type(_), Some(happens)) = (input, self.when_typed) {
+                self.redraw(happens);
             }
             *self.last_post.borrow_mut() = Some(std::time::Instant::now());
             self.record(Event::Behind {
@@ -965,6 +1090,22 @@ pub mod fake {
         fn has_elements(&self) -> bool {
             self.tree.borrow().is_some()
         }
+        fn hurry(&self, on: bool) -> bool {
+            let ran_out = self.hurried.borrow().1;
+            *self.hurried.borrow_mut() = (on, false);
+            ran_out
+        }
+        fn listen(&self, _w: &WindowInfo) -> bool {
+            self.happens_meanwhile();
+            *self.listening.borrow_mut() = self.listens;
+            self.listens
+        }
+        fn stop_listening(&self) {
+            *self.listening.borrow_mut() = false;
+        }
+        fn heard(&self) -> Option<std::time::Duration> {
+            self.listens.then_some(std::time::Duration::ZERO)
+        }
         fn elements(&self, w: &WindowInfo, reading: &Reading) -> Result<Elements, String> {
             if *self.busy.borrow() > 0 {
                 *self.busy.borrow_mut() -= 1;
@@ -989,7 +1130,47 @@ pub mod fake {
                 cut: self.cut,
             })
         }
+        fn elements_with(
+            &self,
+            w: &WindowInfo,
+            reading: &Reading,
+            between: &mut dyn FnMut(),
+        ) -> Result<Elements, String> {
+            if let Some(happens) = &self.while_reading {
+                happens(self, between);
+            }
+            self.elements(w, reading)
+        }
+        fn whole_at(
+            &self,
+            _w: &WindowInfo,
+            place: &[usize],
+            _lists: bool,
+        ) -> Result<Option<Node>, String> {
+            let tree = self.tree.borrow();
+            let roots = tree.as_ref().ok_or(NO_ELEMENTS)?;
+            Ok(crate::outline::at(roots, place).cloned())
+        }
+        fn shown_in(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Frame>, String> {
+            let tree = self.tree.borrow();
+            let roots = tree.as_ref().ok_or(NO_ELEMENTS)?;
+            Ok((1..place.len())
+                .filter_map(|i| crate::outline::at(roots, &place[..i]))
+                .fold(None, |within, n| crate::outline::inside(n, within)))
+        }
         fn element_at(&self, _w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
+            if *self.muted.borrow() {
+                return Err("It didn't answer in time.".into());
+            }
+            if *self.stuck.borrow() > 0 && self.last_post.borrow().is_some() {
+                *self.stuck.borrow_mut() -= 1;
+                if self.hurried.borrow().0 {
+                    self.hurried.borrow_mut().1 = true;
+                } else {
+                    self.record(Event::Stuck)?;
+                }
+                return Err("It didn't answer in time.".into());
+            }
             let tree = self.tree.borrow();
             let roots = tree.as_ref().ok_or(NO_ELEMENTS)?;
             Ok(crate::outline::at(roots, place).map(|n| Node {
@@ -1017,7 +1198,13 @@ pub mod fake {
                         });
                     }
                 });
+                if self.closes_menu {
+                    self.redraw(|roots| {
+                        roots[0].children.retain(|n| n.role != "menu item");
+                    });
+                }
             }
+            *self.muted.borrow_mut() = self.mutes;
             self.performs.clone()
         }
         /// The element takes the focus from whichever had it, when `focuses`.
@@ -1026,6 +1213,7 @@ pub mod fake {
                 window: w.id,
                 identity,
             })?;
+            *self.opened.borrow_mut() |= self.raises;
             if self.focuses {
                 self.each_node(|n| n.focused = n.identity == Some(identity));
             }
@@ -1050,6 +1238,9 @@ pub mod fake {
         }
         /// The element moves to `reveals`, when there's one.
         fn reveal(&self, w: &WindowInfo, identity: u64) -> Result<bool, String> {
+            if self.reveal_hangs {
+                return Err("it didn't answer in time, so it may have scrolled or may yet.".into());
+            }
             let Some(frame) = self.reveals else {
                 return Ok(false);
             };
@@ -1062,6 +1253,9 @@ pub mod fake {
                     n.frame = Some(frame);
                 }
             });
+            if let Some(happens) = self.when_revealed {
+                self.redraw(happens);
+            }
             Ok(true)
         }
     }

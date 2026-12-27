@@ -4,7 +4,8 @@
 //! Mutate through these methods, not by index juggling: removing items shifts positions, and the
 //! ids are what keeps rows, search hits and views pointing at the right message.
 
-use crate::store::Item;
+use crate::rewind::ends_turn;
+use crate::store::{Item, ToolStatus};
 use std::collections::HashSet;
 
 #[derive(Debug, Clone)]
@@ -172,6 +173,57 @@ impl Transcript {
         self.own = own_of(&self.items);
     }
 
+    /// Nothing here is still to be written to the store.
+    pub fn is_saved(&self) -> bool {
+        self.unsaved.is_empty() && self.changed.is_empty() && self.removed.is_empty()
+    }
+
+    /// None of it is in the store (history read from another agent's files).
+    pub fn is_all_unsaved(&self) -> bool {
+        !self.items.is_empty() && self.unsaved.len() == self.items.len()
+    }
+
+    /// Put what `arrived` before this history was read after it: the rows the store doesn't have
+    /// yet. Those saved meanwhile were read with the history, and one that says a sub-agent in the
+    /// history is at work again is that row's: how many of `arrived` got no row of their own.
+    pub fn follow(&mut self, arrived: Transcript) -> usize {
+        let mut read = 0;
+        for (id, item) in arrived.ids.into_iter().zip(arrived.items) {
+            if !arrived.unsaved.contains(&id) || self.works_again(&item) {
+                read += 1;
+            } else {
+                self.push(item);
+            }
+        }
+        read
+    }
+
+    /// `item` is the bare row an agent's report of what it has running gets when its call isn't in
+    /// the transcript, and here it is: that row is at work.
+    fn works_again(&mut self, item: &Item) -> bool {
+        let Item::Tool {
+            id: call,
+            title: kind,
+            output,
+            status: ToolStatus::Running,
+            ..
+        } = item
+        else {
+            return false;
+        };
+        if kind != "Subagent" || !output.is_empty() {
+            return false;
+        }
+        let row = self.rfind_mut(
+            |i| matches!(i, Item::Tool { id, title, .. } if id == call && title == kind),
+        );
+        let Some(Item::Tool { status, .. }) = row else {
+            return false;
+        };
+        *status = ToolStatus::Running;
+        true
+    }
+
     /// Append an item; returns its index.
     pub fn push(&mut self, item: Item) -> usize {
         self.settle();
@@ -184,6 +236,58 @@ impl Transcript {
         self.ids.push(id);
         self.items.push(item);
         self.items.len() - 1
+    }
+
+    /// Put an item at `ix`, ahead of the ones there. A new row is saved behind the stored ones, so
+    /// those it goes ahead of become new rows too.
+    pub fn insert(&mut self, ix: usize, item: Item) {
+        self.insert_as(new_id(), ix, item);
+    }
+
+    /// [`Self::insert`], as the row `id` (`new_id`), which isn't in it yet.
+    pub fn insert_as(&mut self, id: String, ix: usize, item: Item) {
+        self.settle();
+        self.edited(ix);
+        let later = self.ids.split_off(ix);
+        self.unsaved.insert(id.clone());
+        self.ids.push(id);
+        for id in later {
+            let id = match self.unsaved.contains(&id) {
+                true => id,
+                false => {
+                    self.forget(id);
+                    new_id()
+                }
+            };
+            self.unsaved.insert(id.clone());
+            self.ids.push(id);
+        }
+        self.items.insert(ix, item);
+        self.own = own_of(&self.items);
+    }
+
+    /// Where a message goes that its turn ended without reading: ahead of what the turn ended on
+    /// (its footer, a failure, a usage limit, a stop, and what Trek says of it), which stays last,
+    /// and after `after`, the last row as it was sent.
+    pub fn before_end(&self, after: Option<&str>) -> usize {
+        let first = after
+            .and_then(|id| self.position(id))
+            .map_or(0, |ix| ix + 1);
+        let mut ix = self.items.len();
+        let mut passed = false;
+        while ix > first {
+            let item = &self.items[ix - 1];
+            let end = ends_turn(item);
+            // Past one end, a footer is the turn before's: this one had nothing to show.
+            if matches!(item, Item::TurnEnd { .. }) && passed
+                || !(end || matches!(item, Item::Notice { .. }))
+            {
+                break;
+            }
+            passed |= end;
+            ix -= 1;
+        }
+        ix
     }
 
     fn edited(&mut self, ix: usize) {
@@ -352,7 +456,7 @@ mod tests {
             title: "Read".into(),
             detail: String::new(),
             output: String::new(),
-            status: crate::store::ToolStatus::Done,
+            status: ToolStatus::Done,
         }
     }
 
@@ -363,6 +467,67 @@ mod tests {
         let mut back: Vec<_> = t.own_rows().rev().collect();
         back.reverse();
         assert_eq!(back, all);
+    }
+
+    #[test]
+    fn an_item_put_ahead_of_stored_ones_is_saved_ahead_of_them() {
+        let mut t = Transcript::stored(vec![
+            ("a".into(), text("first")),
+            ("b".into(), tool("trek-pr:1")),
+        ]);
+        t.push(text("last"));
+        t.take_edited_from();
+        t.insert(1, text("between"));
+        let between = [text("between"), tool("trek-pr:1"), text("last")];
+        assert_eq!(t.iter().skip(1).cloned().collect::<Vec<_>>(), between);
+        assert_eq!(appended(&t), between);
+        assert_eq!(t.take_edited_from(), Some(1));
+        own_rows_agree(&t);
+        // The row it went ahead of leaves the store: it's a new one now.
+        assert_eq!(t.changes().removed, ["b"]);
+    }
+
+    #[test]
+    fn an_unread_message_goes_ahead_of_what_its_turn_ended_on() {
+        let user = |t: &str| Item::User {
+            text: t.into(),
+            images: vec![],
+            at: None,
+            resume: None,
+            aside: false,
+        };
+        let error = || Item::Error { text: "x".into() };
+        let notice = |t: &str| Item::Notice { text: t.into() };
+        let end = Item::TurnEnd {
+            at: 1,
+            took_secs: 1,
+        };
+        let stop = || Item::Notice {
+            text: crate::store::interrupted(),
+        };
+        for (items, at) in [
+            (vec![], 0),
+            (vec![user("a"), text("b")], 2),
+            (vec![user("a"), text("b"), end.clone()], 2),
+            (
+                vec![user("a"), text("b"), error(), notice("Trying again")],
+                2,
+            ),
+            (vec![user("a"), text("b"), error(), stop()], 2),
+            // The turn had nothing to show: the footer is the one before's.
+            (vec![user("a"), text("b"), end.clone(), stop()], 3),
+        ] {
+            assert_eq!(
+                Transcript::unsaved(items.clone()).before_end(None),
+                at,
+                "{items:?}"
+            );
+        }
+        // And never ahead of what was there as it was sent.
+        let mut t = Transcript::unsaved(vec![user("a"), text("b"), error()]);
+        let last = t.id_at(2).unwrap().to_string();
+        t.push(stop());
+        assert_eq!((t.before_end(Some(&last)), t.before_end(Some("?"))), (3, 2));
     }
 
     #[test]
@@ -532,6 +697,37 @@ mod tests {
         assert_eq!(t.ids().len(), 2);
         assert_ne!(t.ids()[0], t.ids()[1]);
         assert_eq!(appended(&t), vec![text("1"), text("2")]);
+    }
+
+    #[test]
+    fn what_arrived_before_the_history_was_read_follows_it() {
+        let row = |id: &str, title: &str, output: &str, status: ToolStatus| Item::Tool {
+            id: id.into(),
+            title: title.into(),
+            detail: "look around".into(),
+            output: output.into(),
+            status,
+        };
+        let done = row("s", "Subagent", "Round one.", ToolStatus::Done);
+        let ran = row("1", "Run command", "ok", ToolStatus::Done);
+        let ids = ["a", "b", "c"].map(String::from);
+        let history = ids.into_iter().zip([text("hi"), done, ran]).collect();
+        let mut t = Transcript::stored(history);
+        let mut arrived = Transcript::default();
+        arrived.push(row("s", "Subagent", "", ToolStatus::Running));
+        // Agents number their calls again in each session: this one isn't the history's.
+        arrived.push(row("1", "Run command", "", ToolStatus::Running));
+        arrived.push(text("more"));
+        assert_eq!(t.follow(arrived), 1);
+        let want = [
+            text("hi"),
+            row("s", "Subagent", "Round one.", ToolStatus::Running),
+            row("1", "Run command", "ok", ToolStatus::Done),
+            row("1", "Run command", "", ToolStatus::Running),
+            text("more"),
+        ];
+        assert_eq!(t.to_vec(), want);
+        assert_eq!(appended(&t), want[3..]);
     }
 
     #[test]

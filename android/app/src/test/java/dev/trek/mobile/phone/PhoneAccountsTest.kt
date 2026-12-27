@@ -10,6 +10,7 @@ import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.HomeMessage
 import dev.trek.mobile.proto.ModelOption
 import dev.trek.mobile.proto.wireJson
+import dev.trek.mobile.store.Sealer
 import dev.trek.mobile.ui.AgentGroup
 import dev.trek.mobile.ui.AgentLogos
 import java.io.File
@@ -68,9 +69,8 @@ class PhoneAccountsTest {
     }.build().forProviders()
 
     /** A phone's accounts, whose services are all at `web`. */
-    private inner class Kit(base: String = "http://127.0.0.1:1", pause: suspend (Double) -> Unit = {}) {
+    private inner class Kit(base: String = "http://127.0.0.1:1", pause: suspend (Double) -> Unit = {}, val box: SealedBox = box()) {
         val prefs = MapPrefs()
-        val box = box()
         val keys = PhoneKeys(box) {}
         val lists = PhoneModelLists(prefs)
         val kilo = KiloSignIn(base, base, pause = pause)
@@ -311,6 +311,54 @@ class PhoneAccountsTest {
             assertTrue(kit.book.all().isEmpty())
             assertEquals(key, web.asked.single { it.path == "/oauth/revoke" }.form["token"])
         }
+    }
+
+    @Test fun aLateSignInTheServiceCouldntBeToldOfSaysWhereToEndIt() = timed {
+        Web { if (it.path == "/oauth/revoke") says("", 400) else says(json("key" to made("new"), "client_id" to "issued").toString()) }.use { web ->
+            val kit = Kit(web.base)
+            assertTrue(kit.keys.save(made("old"), "nanogpt#first"))
+            val attempt = SignInAttempt(kit.nano)
+            attempt.url(9)
+            kit.book.remove(kit.book.all().single())
+            val callback = "${attempt.redirect}?code=c&state=${attempt.state}".toHttpUrl()
+            val error = fails<PhoneProviderError> { kit.signIns.finish(attempt, callback, http, "nanogpt#first") }
+            assertEquals("That account was removed, so nothing was changed. To end the sign-in at NanoGPT too, remove Trek in your account there.", error.message)
+        }
+    }
+
+    /** A removal the phone can't write leaves the key and the record, so the next try still ends the sign-in. */
+    @Test fun aRemovalThePhoneDidntKeepCanBeTriedAgain() = timed {
+        val sealer = Balky()
+        Web { says("{}") }.use { web ->
+            val kit = Kit(web.base, box = SealedBox(File(folder(), "box"), sealer))
+            val token = made("key")
+            kit.put(SignInRecord("ada", token), "nanogpt#first")
+            kit.book.rename("nanogpt#first", "Mine")
+            val a = kit.book.all().single()
+            sealer.failing = true
+            kit.book.remove(a)
+            assertEquals("This phone kept Mine. Try again.", kit.book.state.value.notes["nanogpt"])
+            assertTrue(kit.keys.key(a.name) == token && kit.signIns.record(a.name)?.token == token && web.asked.isEmpty())
+            sealer.failing = false
+            kit.book.remove(a)
+            assertTrue(kit.book.all().isEmpty() && kit.signIns.record(a.name) == null && !kit.keys.has(a.name))
+            assertEquals(token, web.asked.single { it.path == "/oauth/revoke" }.form["token"])
+        }
+    }
+
+    /** One write, not two: there's no moment when only one of them is gone. */
+    @Test fun aRemovalIsOneWrite() = timed {
+        var writes = 0
+        val counts = object : Sealer {
+            override fun seal(plain: ByteArray) = plain.also { writes++ }
+            override fun open(sealed: ByteArray) = sealed
+        }
+        val kit = Kit(box = SealedBox(File(folder(), "box"), counts))
+        kit.put(SignInRecord("ada", made("key")), "groq#first")
+        writes = 0
+        kit.book.remove(kit.book.all().single())
+        assertEquals(1, writes)
+        assertTrue(kit.book.all().isEmpty())
     }
 
     @Test fun aLateOpenRouterSignInExplainsWhereTheKeyStays() = timed {

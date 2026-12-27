@@ -9,7 +9,7 @@
 
 use super::IdeWorkbench;
 use super::diff_view::DiffSource;
-use crate::fluent::PillExt as _;
+use crate::fluent::ControlExt as _;
 use crate::palette;
 use crate::scale::{text, to_rems};
 use crate::workspace::Workspace;
@@ -28,6 +28,32 @@ use trek_i18n::t;
 
 /// The largest untracked file whose lines are counted.
 const COUNT_LIMIT: u64 = 4 << 20;
+
+/// What git is asked to do here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ScmOp {
+    Stage,
+    Unstage,
+    Discard,
+    Commit,
+    Push,
+    Init,
+}
+
+impl ScmOp {
+    /// What a toast says when it failed and git gave no reason of its own.
+    pub(super) fn failed(self) -> String {
+        let action = match self {
+            ScmOp::Stage => "stage",
+            ScmOp::Unstage => "unstage",
+            ScmOp::Discard => "discard",
+            ScmOp::Commit => "commit",
+            ScmOp::Push => "push",
+            ScmOp::Init => "init",
+        };
+        t!("scm-failed", action = action)
+    }
+}
 
 /// A changed file, in one of the two lists.
 #[derive(Debug, Clone, PartialEq)]
@@ -234,7 +260,7 @@ pub struct ScmView {
     pub state: ScmState,
     loading: bool,
     /// Git at work: what's running (its button spins).
-    busy: Option<&'static str>,
+    busy: Option<ScmOp>,
     message: Entity<InputState>,
     /// The file whose diff is open, by (list, path).
     selected: Option<(bool, String)>,
@@ -253,8 +279,7 @@ impl ScmView {
         cx: &mut Context<Self>,
     ) -> Self {
         let message = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(crate::keys::localize("Message (⌘↩ to commit)").into_owned())
+            InputState::new(window, cx).placeholder(crate::keys::shared(&t!("scm-message")))
         });
         let subscriptions = vec![
             cx.observe(&workspace, |this, ws, cx| {
@@ -332,7 +357,7 @@ impl ScmView {
     /// shows git's state reads it again, at once.
     fn run_op(
         &mut self,
-        label: &'static str,
+        label: ScmOp,
         op: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -343,7 +368,7 @@ impl ScmView {
     /// `run_op`, then `done` when it worked.
     fn run_then(
         &mut self,
-        label: &'static str,
+        label: ScmOp,
         op: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
         done: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
@@ -364,7 +389,7 @@ impl ScmView {
                     // What git said, in a line, and a click for all of it.
                     Err(e) => crate::toast::push(
                         window,
-                        crate::panels::git::failure_toast(&e, &format!("{label} failed.")),
+                        crate::panels::git::failure_toast(&e, &label.failed()),
                         cx,
                     ),
                 }
@@ -394,7 +419,7 @@ impl ScmView {
             return;
         }
         self.run_op(
-            "Stage",
+            ScmOp::Stage,
             move |top| {
                 let mut args = vec!["add", "-A", "--"];
                 args.extend(rels.iter().map(String::as_str));
@@ -410,7 +435,7 @@ impl ScmView {
             return;
         }
         self.run_op(
-            "Unstage",
+            ScmOp::Unstage,
             move |top| {
                 let moved = renamed_from(top, &rels);
                 let paths: Vec<&str> = rels.iter().chain(&moved).map(String::as_str).collect();
@@ -437,24 +462,27 @@ impl ScmView {
         }
         let new = files.iter().filter(|f| f.status == 'U').count();
         let title = match files.as_slice() {
-            [f] if f.status == 'U' => format!("Move {} to the Trash?", name(&f.rel)),
-            [f] => format!("Discard your changes to {}?", name(&f.rel)),
-            _ => format!("Discard the changes to {} files?", files.len()),
+            [f] if f.status == 'U' => t!("scm-trash-title", file = name(&f.rel)),
+            [f] => t!("scm-discard-title", file = name(&f.rel)),
+            _ => t!("scm-discard-files-title", count = files.len()),
         };
         let detail = match (new, files.len()) {
-            (0, _) => "They go back to how they are in the index. This can't be undone.",
+            (0, _) => t!("scm-discard-note"),
             (n, total) if n == total => {
-                "They're new to git, so there's nothing to go back to: they go to the Trash."
+                t!("scm-discard-new-note")
             }
             _ => {
-                "Changed files go back to how they are in the index (this can't be undone); new ones go to the Trash."
+                t!("scm-discard-mixed-note")
             }
         };
         let answer = window.prompt(
             PromptLevel::Warning,
             &title,
-            Some(detail),
-            &["Discard", "Cancel"],
+            Some(&detail),
+            &[
+                PromptButton::new(t!("scm-discard")),
+                PromptButton::cancel(t!("connections-cancel")),
+            ],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -463,7 +491,7 @@ impl ScmView {
             }
             let _ = this.update_in(cx, |this, window, cx| {
                 this.run_op(
-                    "Discard",
+                    ScmOp::Discard,
                     move |top| {
                         let (untracked, tracked): (Vec<ScmFile>, Vec<ScmFile>) =
                             files.into_iter().partition(|f| f.status == 'U');
@@ -492,7 +520,7 @@ impl ScmView {
         if msg.is_empty() {
             self.workspace.update(cx, |_, cx| {
                 cx.emit(crate::workspace::WorkspaceEvent::Toast {
-                    message: "Write a commit message first.".into(),
+                    message: t!("git-message-needed"),
                     undo: None,
                 })
             });
@@ -504,7 +532,7 @@ impl ScmView {
         let all = self.state.staged.is_empty();
         let sent = msg.clone();
         self.run_then(
-            "Commit",
+            ScmOp::Commit,
             move |top| {
                 if all {
                     super::git::run(top, &["add", "-A"])?;
@@ -525,7 +553,7 @@ impl ScmView {
     fn push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let upstream = self.state.upstream.is_some();
         self.run_op(
-            "Push",
+            ScmOp::Push,
             move |top| {
                 super::git::run(
                     top,
@@ -607,7 +635,7 @@ impl ScmView {
         let key = format!("{}-{}", if staged { "staged" } else { "changes" }, file.rel);
         let group = SharedString::from(format!("scm-row-{key}"));
         let busy = self.busy.is_some();
-        let action = |id: String, icon: Icon, tip: &'static str| {
+        let action = |id: String, icon: Icon, tip: String| {
             crate::ui::icon_button(SharedString::from(id), icon, tip)
                 .xsmall()
                 .disabled(busy)
@@ -621,7 +649,7 @@ impl ScmView {
             .test_support()
             .group(group.clone())
             .h(px(22.))
-            .pl(px(18.))
+            .pl(px(16.))
             .pr(px(8.))
             .gap(px(6.))
             .text_size(px(text::BODY))
@@ -662,14 +690,14 @@ impl ScmView {
             .child(
                 h_flex()
                     .flex_none()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .invisible()
                     .group_hover(group, |s| s.visible())
                     .child(
                         action(
                             format!("scm-open-{key}"),
                             Icon::new(IconName::File),
-                            "Open File",
+                            t!("open-file"),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -681,7 +709,7 @@ impl ScmView {
                             action(
                                 format!("scm-discard-{key}"),
                                 Icon::new(crate::assets::Lucide::Undo2),
-                                "Discard Changes",
+                                t!("scm-discard-changes"),
                             )
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
@@ -695,7 +723,7 @@ impl ScmView {
                         action(
                             format!("scm-unstage-{key}"),
                             Icon::new(IconName::Minus),
-                            "Unstage Changes",
+                            t!("scm-unstage-changes"),
                         )
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
@@ -707,7 +735,7 @@ impl ScmView {
                         action(
                             format!("scm-stage-{key}"),
                             Icon::new(IconName::Plus),
-                            "Stage Changes",
+                            t!("scm-stage-changes"),
                         )
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
@@ -731,7 +759,7 @@ impl ScmView {
             }))
             .context_menu(move |menu, _, _| {
                 let me1 = me.clone();
-                let act = move |label: &'static str,
+                let act = move |label: String,
                                 f: Box<
                     dyn Fn(&mut ScmView, &mut Window, &mut Context<ScmView>),
                 >| {
@@ -747,11 +775,11 @@ impl ScmView {
                 let menu = menu
                     .min_w(px(200.))
                     .item(act(
-                        "Open File",
+                        t!("open-file"),
                         Box::new(move |this, _, cx| this.open_file(&open.rel, cx)),
                     ))
                     .item(act(
-                        "Open Changes",
+                        t!("scm-open-changes"),
                         Box::new(move |this, window, cx| {
                             this.open_changes(&changes, staged, false, window, cx)
                         }),
@@ -759,29 +787,31 @@ impl ScmView {
                     .separator();
                 let menu = if staged {
                     menu.item(act(
-                        "Unstage Changes",
+                        t!("scm-unstage-changes"),
                         Box::new(move |this, window, cx| {
                             this.unstage(vec![stage.rel.clone()], window, cx)
                         }),
                     ))
                 } else {
                     menu.item(act(
-                        "Stage Changes",
+                        t!("scm-stage-changes"),
                         Box::new(move |this, window, cx| {
                             this.stage(vec![stage.rel.clone()], window, cx)
                         }),
                     ))
                     .item(act(
-                        "Discard Changes",
+                        t!("scm-discard-changes"),
                         Box::new(move |this, window, cx| {
                             this.discard(vec![discard.clone()], window, cx)
                         }),
                     ))
                 };
                 menu.separator()
-                    .item(PopupMenuItem::new("Copy Path").on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
-                    }))
+                    .item(
+                        PopupMenuItem::new(t!("explorer-copy-path")).on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
+                        }),
+                    )
                     .item(
                         PopupMenuItem::new(t!("platform-reveal-in-file-manager"))
                             .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
@@ -800,8 +830,8 @@ impl ScmView {
         let theme = cx.theme().clone();
         let busy = self.busy.is_some();
         let title = match list {
-            List::Staged => "Staged Changes",
-            List::Changes => "Changes",
+            List::Staged => t!("scm-staged"),
+            List::Changes => t!("hub-changes"),
         };
         let id = match list {
             List::Staged => "staged",
@@ -816,14 +846,14 @@ impl ScmView {
             .h(px(24.))
             .px(px(8.))
             .gap(px(4.))
-            .text_size(px(text::META))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(px(text::LABEL))
+            .font_weight(FontWeight::MEDIUM)
             .text_color(theme.muted_foreground)
             .child(Icon::new(IconName::ChevronDown).size(px(11.)))
-            .child(div().flex_1().child(title.to_uppercase()))
+            .child(div().flex_1().child(title.to_string()))
             .child(
                 h_flex()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .invisible()
                     .group_hover(SharedString::from(format!("scm-section-{id}")), |s| {
                         s.visible()
@@ -833,7 +863,7 @@ impl ScmView {
                             crate::ui::icon_button(
                                 "scm-discard-all",
                                 crate::assets::Lucide::Undo2,
-                                "Discard All Changes",
+                                t!("scm-discard-all"),
                             )
                             .xsmall()
                             .disabled(busy)
@@ -845,7 +875,7 @@ impl ScmView {
                             crate::ui::icon_button(
                                 "scm-stage-all",
                                 IconName::Plus,
-                                "Stage All Changes",
+                                t!("scm-stage-all"),
                             )
                             .xsmall()
                             .disabled(busy)
@@ -860,7 +890,7 @@ impl ScmView {
                             crate::ui::icon_button(
                                 "scm-unstage-all",
                                 IconName::Minus,
-                                "Unstage All Changes",
+                                t!("scm-unstage-all"),
                             )
                             .xsmall()
                             .disabled(busy)
@@ -873,8 +903,8 @@ impl ScmView {
             )
             .child(
                 div()
-                    .px(px(5.))
-                    .rounded_pill()
+                    .px(px(6.))
+                    .rounded_control()
                     .bg(theme.foreground.opacity(0.1))
                     .text_size(px(text::META))
                     .child(files.len().to_string()),
@@ -892,12 +922,17 @@ fn name(rel: &str) -> &str {
 }
 
 impl Render for ScmView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::keep_placeholder(
+            &self.message,
+            crate::keys::shared(&t!("scm-message")).to_string(),
+            window,
+            cx,
+        );
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         if self.root.is_none() {
-            return crate::panels::empty("Open a folder to see its changes.", cx)
-                .into_any_element();
+            return crate::panels::empty(t!("scm-no-folder"), cx).into_any_element();
         }
         if !self.state.repo {
             if self.loading {
@@ -912,20 +947,20 @@ impl Render for ScmView {
                     div()
                         .text_size(to_rems(text::LABEL))
                         .text_color(muted)
-                        .child("This folder isn't a Git repository."),
+                        .child(t!("git-no-repository")),
                 )
                 .child(
                     Button::new("scm-init")
                         .small()
                         .outline()
-                        .label("Initialize Repository")
+                        .label(t!("scm-init"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let Some(root) = this.root.clone() else {
                                 return;
                             };
                             this.state.top = Some(root);
                             this.run_op(
-                                "Initialize",
+                                ScmOp::Init,
                                 |top| super::git::run(top, &["init", "-q"]).map(|_| ()),
                                 window,
                                 cx,
@@ -939,11 +974,15 @@ impl Render for ScmView {
         let busy = self.busy;
         let (behind, ahead) = self.state.upstream.unwrap_or((0, 0));
         let branch = if self.state.branch.is_empty() {
-            "detached".to_string()
+            t!("ide-detached")
         } else {
             self.state.branch.clone()
         };
-        let commit_label = if staged { "Commit" } else { "Commit All" };
+        let commit_label = if staged {
+            "Commit".into()
+        } else {
+            t!("scm-commit-all")
+        };
         let head = h_flex()
             .h(px(28.))
             .px(px(12.))
@@ -966,12 +1005,12 @@ impl Render for ScmView {
                 el.child(Spinner::new().xsmall().color(muted))
             })
             .child(
-                crate::ui::icon_button("scm-refresh", IconName::RefreshCw, "Refresh")
+                crate::ui::icon_button("scm-refresh", IconName::RefreshCw, t!("git-refresh"))
                     .xsmall()
                     .on_click(cx.listener(|this, _, window, cx| this.git_moved(window, cx))),
             );
         let commit = v_flex()
-            .px(px(10.))
+            .px(px(12.))
             .pb(px(8.))
             .gap(px(6.))
             .child(
@@ -990,7 +1029,7 @@ impl Render for ScmView {
                             .flex_1()
                             .icon(IconName::Check)
                             .label(commit_label)
-                            .loading(busy == Some("Commit"))
+                            .loading(busy == Some(ScmOp::Commit))
                             .disabled(nothing || busy.is_some())
                             .on_click(cx.listener(|this, _, window, cx| this.commit(window, cx))),
                     )
@@ -1004,7 +1043,7 @@ impl Render for ScmView {
                             } else {
                                 "Push".into()
                             })
-                            .loading(busy == Some("Push"))
+                            .loading(busy == Some(ScmOp::Push))
                             .disabled(busy.is_some())
                             .on_click(cx.listener(|this, _, window, cx| this.push(window, cx))),
                     ),
@@ -1029,11 +1068,11 @@ impl Render for ScmView {
                     .when(nothing && !self.loading, |el| {
                         el.child(
                             div()
-                                .px(px(18.))
+                                .px(px(16.))
                                 .py(px(6.))
                                 .text_size(px(text::LABEL))
                                 .text_color(muted)
-                                .child("No changes. The working tree is clean."),
+                                .child(t!("git-clean")),
                         )
                     }),
             )

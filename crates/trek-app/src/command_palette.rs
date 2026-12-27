@@ -336,23 +336,12 @@ fn footer_keys(jump: bool) -> Vec<(String, String)> {
     out
 }
 
-/// A key as the footer and the rows show it: small, in a hairline box.
+/// A key as the footer and the rows show it: its letters, in ink beside grey words.
 fn keycap(text: impl Into<SharedString>, cx: &App) -> Div {
-    let theme = cx.theme();
     div()
         .flex_none()
-        .h(px(18.))
-        .min_w(px(18.))
-        .px(px(5.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(radius::TAG))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
-        .bg(theme.foreground.opacity(0.03))
-        .text_size(px(text::META))
-        .text_color(theme.muted_foreground)
+        .text_size(px(text::LABEL))
+        .text_color(cx.theme().foreground)
         .child(text.into())
 }
 
@@ -1801,7 +1790,7 @@ impl CommandPalette {
             Glyph::Project(name, look) => ui::project_badge(&name, &look, cx),
             Glyph::Icon(i) => i
                 .size(px(14.))
-                .text_color(theme.muted_foreground)
+                .text_color(ui::muted_in(selected, cx))
                 .into_any_element(),
         };
         // Matched words in full colour against a quieter rest, so they read at a glance.
@@ -1818,14 +1807,14 @@ impl CommandPalette {
                 .flex_1()
                 .min_w_0()
                 .py(px(6.))
-                .gap(px(1.))
+                .gap(px(2.))
                 .child(label)
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
                         .text_size(px(text::LABEL))
-                        .text_color(theme.muted_foreground)
+                        .text_color(ui::muted_in(selected, cx))
                         .child(ui::match_text(&snippet, &ranges, cx)),
                 )
                 .into_any_element(),
@@ -1839,7 +1828,7 @@ impl CommandPalette {
                         div()
                             .flex_none()
                             .text_size(px(text::LABEL))
-                            .text_color(theme.muted_foreground.opacity(0.8))
+                            .text_color(ui::muted_in(selected, cx))
                             .child(age),
                     )
                 })
@@ -1852,7 +1841,7 @@ impl CommandPalette {
                 .max_w(px(200.))
                 .gap(px(6.))
                 .text_size(px(text::LABEL))
-                .text_color(theme.muted_foreground)
+                .text_color(ui::muted_in(selected, cx))
                 .child(ui::project_badge(&name, &look, cx))
                 .child(div().min_w_0().truncate().child(name))
                 .when_some(branch, |el, b| {
@@ -1860,7 +1849,7 @@ impl CommandPalette {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_color(theme.muted_foreground.opacity(0.7))
+                            .text_color(ui::muted_in(selected, cx))
                             .child(format!("· {b}")),
                     )
                 })
@@ -1871,26 +1860,14 @@ impl CommandPalette {
             .test_support()
             .relative()
             .flex_shrink_0()
-            .mx(px(5.))
-            .px(px(10.))
+            .mx(px(4.))
+            .px(px(8.))
             .min_h(px(32.))
-            .gap(px(10.))
+            .gap(px(8.))
             .rounded(px(crate::fluent::control(radius::BUTTON)))
             .text_size(px(text::BODY))
             .cursor_pointer()
-            .when(selected, |el| el.bg(theme.list_active))
-            .when(selected && !crate::fluent::WINDOWS, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(8.))
-                        .bottom(px(8.))
-                        .w(px(2.))
-                        .rounded_full()
-                        .bg(crate::palette::accent(cx)),
-                )
-            })
+            .when(selected, |el| el.bg(crate::ui::chosen_place(cx)))
             .children(crate::fluent::selection_bar(selected, cx))
             .child(
                 div()
@@ -1908,7 +1885,7 @@ impl CommandPalette {
                         .max_w(px(200.))
                         .truncate()
                         .text_size(px(text::LABEL))
-                        .text_color(theme.muted_foreground)
+                        .text_color(ui::muted_in(selected, cx))
                         .child(h),
                 )
             })
@@ -1919,7 +1896,7 @@ impl CommandPalette {
                     div()
                         .flex_none()
                         .text_size(px(text::LABEL))
-                        .text_color(theme.muted_foreground.opacity(0.8))
+                        .text_color(ui::muted_in(selected, cx))
                         .child(age),
                 )
             })
@@ -1966,7 +1943,7 @@ impl Render for CommandPalette {
             .max_h(px(400.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .pb(px(5.));
+            .pb(px(4.));
         let mut group = None;
         let empty = entries.is_empty();
         let jump = entries.iter().any(|e| e.jump.is_some());
@@ -1976,12 +1953,12 @@ impl Render for CommandPalette {
                 list = list.child(
                     div()
                         .flex_shrink_0()
-                        .px(px(15.))
-                        .pt(px(10.))
+                        .px(px(12.))
+                        .pt(px(12.))
                         .pb(px(4.))
                         .text_size(px(text::LABEL))
                         .font_medium()
-                        .text_color(theme.muted_foreground.opacity(0.8))
+                        .text_color(theme.muted_foreground)
                         .child(e.group.label(searching)),
                 );
             }
@@ -1990,7 +1967,7 @@ impl Render for CommandPalette {
         if empty {
             list = list.child(
                 div()
-                    .px(px(15.))
+                    .px(px(12.))
                     .py(px(12.))
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
@@ -2013,12 +1990,12 @@ impl Render for CommandPalette {
                 .flex()
                 .justify_center()
                 .items_start()
-                .pt(px(76.))
+                .pt(px(76.)) // scale: ok, how far down the window it opens
                 .child(
                     ui::menu_surface(cx)
                         .id("palette")
                         .test_support()
-                        .when(t < 1., |el| el.opacity(t).mt(px(-8. * (1. - t))))
+                        .when(t < 1., |el| el.opacity(t).mt(px(-8. * (1. - t)))) // scale: ok, eased into place
                         .w(px(WIDTH))
                         .max_w(relative(0.9))
                         .p_0()
@@ -2095,12 +2072,12 @@ impl Render for CommandPalette {
                                 .test_support()
                                 .px(px(12.))
                                 .h(px(34.))
-                                .gap(px(14.))
+                                .gap(px(12.))
                                 .justify_end()
                                 .border_t_1()
                                 .border_color(theme.foreground.opacity(0.07))
                                 .text_size(px(text::LABEL))
-                                .text_color(theme.muted_foreground.opacity(0.8))
+                                .text_color(theme.muted_foreground)
                                 .children(footer_keys(jump).into_iter().map(|(key, what)| {
                                     h_flex().gap(px(6.)).child(keycap(key, cx)).child(what)
                                 })),
@@ -2269,7 +2246,7 @@ mod tests {
         assert!(!cut.starts_with("/…"));
         assert_eq!(path_tail("~/Code/trek", 30), "~/Code/trek");
         assert_eq!(
-            path_tail("~/Documents/Documents - Toby's MacBook Air/Direct", 30),
+            path_tail("~/Documents/Documents - Alex's MacBook Air/Direct", 30),
             "…/Direct"
         );
         assert_eq!(

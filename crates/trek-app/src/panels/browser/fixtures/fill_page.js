@@ -121,10 +121,19 @@ const sandbox = {
   } },
   el: (id) => all.find((e) => e.id === id),
   fire,
+  setImmediate,
 };
+// Linux's line from a frame: what the script said down it, and Trek's reply to the last.
+if (flags.includes('with-a-line')) {
+  const line = { said: [], reply: null };
+  sandbox.line = line;
+  sandbox.webkit.messageHandlers.trekPasswordsLine = {
+    postMessage: (m) => { line.said.push(JSON.parse(m)); return new Promise((ok) => { line.reply = ok; }); },
+  };
+}
 sandbox.window = sandbox; sandbox.self = sandbox;
 sandbox.top = flags.includes('in-a-frame') ? {} : sandbox;
 const ctx = vm.createContext(sandbox);
 vm.runInContext(script, ctx);
 const out = vm.runInContext(steps, ctx);
-process.stdout.write(JSON.stringify(out === undefined ? null : out));
+Promise.resolve(out).then((v) => process.stdout.write(JSON.stringify(v === undefined ? null : v)));

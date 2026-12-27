@@ -708,6 +708,29 @@ fn a_thread_window_redraws_its_folders_in_a_new_colour() {
     });
 }
 
+/// Beside the tools the bar can reach past the pane: its buttons answer there too.
+#[test]
+fn selection_actions_answer_where_the_bar_reaches_past_the_pane() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "hi");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        let panel = cx.read(|cx| trek.root.read(cx).right_panel.clone());
+        trek.window(cx, |window, cx| {
+            panel.update(cx, |p, cx| p.open_tool(PanelTool::SideChat, window, cx))
+        });
+        trek.render(cx);
+        select_message(&trek, cx, &id);
+        let bar = trek.bounds(cx, "selection-actions").unwrap();
+        let pane = trek.bounds(cx, "transcript-scroll").unwrap();
+        let at = gpui_kit::point(bar.right() - px(12.), bar.center().y);
+        assert!(at.x > pane.right(), "{bar:?} in {pane:?}");
+        press(&trek, cx, gpui_kit::MouseButton::Left, at, at);
+        assert!(trek.visible(cx, ("draft-quote", 0usize)));
+        assert!(!trek.visible(cx, "selection-actions"));
+    });
+}
+
 #[test]
 fn selection_actions_leave_the_draft_free_and_undo_restores_the_removed_quote() {
     run(async |cx| {

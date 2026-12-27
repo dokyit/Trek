@@ -92,7 +92,11 @@ struct ServiceView: View {
             }
         }
         .onChange(of: accounts.map(\.name)) { old, new in
-            if new.count > old.count { done() }
+            if Self.formOver(was: old, now: new, replacing: replacing) { done() }
+        }
+        .onChange(of: replacing) { _, name in
+            let now = accounts.map(\.name)
+            if Self.formOver(was: now, now: now, replacing: name) { done() }
         }
         // What's to be filled in opens under the accounts: bring it up from behind the tab bar.
         .onChange(of: adding || replacing != nil) { _, open in
@@ -107,6 +111,12 @@ struct ServiceView: View {
     }
 
     private static let form = "add-form"
+
+    /// What's being typed has nowhere to go any more: an account was added, or the one getting a
+    /// new key is gone.
+    nonisolated static func formOver(was: [String], now: [String], replacing: String?) -> Bool {
+        now.count > was.count || replacing.map { !now.contains($0) } ?? false
+    }
 
     private func done() {
         withAnimation {

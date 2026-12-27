@@ -136,10 +136,10 @@ fn git_bin() -> &'static Path {
 }
 
 /// An index file of Trek's own, deleted when dropped.
-struct TempIndex(PathBuf);
+pub(crate) struct TempIndex(PathBuf);
 
 impl TempIndex {
-    fn new() -> TempIndex {
+    pub(crate) fn new() -> TempIndex {
         static N: AtomicU64 = AtomicU64::new(0);
         let name = format!(
             "trek-index-{}-{}",
@@ -147,6 +147,10 @@ impl TempIndex {
             N.fetch_add(1, Ordering::Relaxed)
         );
         TempIndex(std::env::temp_dir().join(name))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
     }
 }
 
@@ -221,6 +225,11 @@ impl Repo {
         Repo { limit, ..self }
     }
 
+    /// The user's index file.
+    pub(crate) fn index_file(&self) -> &Path {
+        &self.index
+    }
+
     fn git(&self, index: Option<&TempIndex>) -> Command {
         let mut c = base_command(&self.top);
         if let Some(i) = index {
@@ -229,7 +238,7 @@ impl Repo {
         c
     }
 
-    fn run(
+    pub(crate) fn run(
         &self,
         index: Option<&TempIndex>,
         args: &[&str],
@@ -241,7 +250,7 @@ impl Repo {
 
     /// `run`, its output as git wrote it: a patch's last lines may be blank context, or end in
     /// spaces, and trimming them would make it another patch.
-    fn run_raw(
+    pub(crate) fn run_raw(
         &self,
         index: Option<&TempIndex>,
         args: &[&str],
@@ -341,6 +350,81 @@ impl Repo {
     /// and so are untracked files over `UNTRACKED_MAX`.
     pub fn tree_now(&self) -> Result<String> {
         let index = TempIndex::new();
+        Ok(self.tree_into(&index, None, |_| false)?.0)
+    }
+
+    /// `tree_now`, without the untracked files `leave` names, made in `index`: what's left out is
+    /// what that index still calls untracked. An untracked file `seed` (a commit) has is taken as
+    /// one of that kind there, executable or a link: Windows can't say so itself. One of `seed`'s
+    /// that's ignored here or left out stays: the tree has it as `seed` does. Those are named.
+    pub(crate) fn tree_into(
+        &self,
+        index: &TempIndex,
+        seed: Option<&str>,
+        leave: impl Fn(&str) -> bool,
+    ) -> Result<(String, Vec<String>)> {
+        self.copy_index(index)?;
+        let started = Instant::now();
+        let untracked = self.untracked(index)?;
+        let big: Vec<&String> = (untracked.iter())
+            .filter(|p| {
+                leave(p)
+                    || std::fs::symlink_metadata(self.top.join(p))
+                        .is_ok_and(|m| m.is_file() && m.len() > UNTRACKED_MAX)
+            })
+            .collect();
+        let mut stay = vec![];
+        if let Some(seed) = seed {
+            let seeded = self.only_in(seed, index)?;
+            let ignored = self.ignored(index, seeded.iter().map(|(p, _)| p.as_str()))?;
+            let known;
+            (stay, known) = (seeded.into_iter()).partition(|(p, _)| {
+                big.contains(&p) || ignored.contains(p) && !untracked.contains(p)
+            });
+            self.put_in(index, &known)?;
+        }
+        // Sizing the untracked files may have spent it all: say so by the whole limit, rather than
+        // start git with none of it left ("took longer than 0.0ns").
+        let left = self.limit.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            bail!("reading the files took longer than {:.1?}", self.limit);
+        }
+        let limit = Some(left);
+        let spec: String = std::iter::once(".".to_string())
+            .chain(big.iter().map(|p| format!(":(exclude,literal){p}")))
+            .map(|p| p + "\0")
+            .collect();
+        let add = |more: &[&str]| {
+            let args = [&["add", "-A", "--ignore-errors"], more].concat();
+            if big.is_empty() {
+                return self.output(Some(index), &args, None, limit);
+            }
+            let from = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+            let args = [&args[..], &from].concat();
+            self.output(Some(index), &args, Some(spec.as_bytes()), limit)
+        };
+        // Where a project shows only some of its folders, git passes over files that are in the
+        // others all the same, unless it's told not to.
+        let sparse = (self.index.parent()).is_some_and(|g| g.join("info/sparse-checkout").exists());
+        let mut out = add(if sparse { &["--sparse"] } else { &[] })?;
+        if sparse && out.status.code() == Some(129) {
+            // Git before 2.34 doesn't know the option, and doesn't pass over them.
+            out = add(&[])?;
+        }
+        // 1: some files were left out (see above); anything else is git failing outright.
+        if !matches!(out.status.code(), Some(0 | 1)) {
+            bail!(
+                "git add failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        self.put_in(index, &stay)?;
+        let tree = self.run(Some(index), &["write-tree"], None)?;
+        Ok((tree, stay.into_iter().map(|(p, _)| p).collect()))
+    }
+
+    /// Start `index` from the user's.
+    pub(crate) fn copy_index(&self, index: &TempIndex) -> Result<()> {
         // Starting from the user's index keeps its stat data: only files that changed are read.
         // The copy keeps the index's own modification time too, which git's racy-clean check
         // reads: a file changed in the same second the index recorded it, to the same size, is
@@ -356,47 +440,85 @@ impl Repo {
                     .and_then(|f| f.set_modified(modified));
             }
         }
-        let started = Instant::now();
-        let big = self.big_untracked(&index)?;
-        // Sizing the untracked files may have spent it all: say so by the whole limit, rather than
-        // start git with none of it left ("took longer than 0.0ns").
-        let left = self.limit.saturating_sub(started.elapsed());
-        if left.is_zero() {
-            bail!("reading the files took longer than {:.1?}", self.limit);
+        Ok(())
+    }
+
+    /// What `seed` (a commit) has and `index` hasn't: each path, and the line that puts it in.
+    fn only_in(&self, seed: &str, index: &TempIndex) -> Result<Vec<(String, String)>> {
+        // ":<mode in seed> <mode in index> <object in seed> <object in index> D", then the path.
+        let out = self.run_raw(
+            Some(index),
+            &[
+                "diff-index",
+                "--cached",
+                "--no-renames",
+                "--diff-filter=D",
+                "-z",
+                seed,
+            ],
+            None,
+        )?;
+        let mut fields = out.split('\0').filter(|f| !f.is_empty());
+        let mut all = vec![];
+        while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
+            let meta: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
+            if let (Some(mode), Some(object)) = (meta.first(), meta.get(2)) {
+                all.push((path.to_string(), format!("{mode} {object}\t{path}\0")));
+            }
         }
-        let limit = Some(left);
-        let out = if big.is_empty() {
-            self.output(Some(&index), &["add", "-A", "--ignore-errors"], None, limit)?
-        } else {
-            let spec: String = std::iter::once(".".to_string())
-                .chain(big.iter().map(|p| format!(":(exclude,literal){p}")))
-                .map(|p| p + "\0")
-                .collect();
-            self.output(
-                Some(&index),
-                &[
-                    "add",
-                    "-A",
-                    "--ignore-errors",
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                ],
-                Some(spec.as_bytes()),
-                limit,
-            )?
+        Ok(all)
+    }
+
+    /// Put `files` ([`Self::only_in`]) into `index`.
+    fn put_in(&self, index: &TempIndex, files: &[(String, String)]) -> Result<()> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let info: String = files.iter().map(|(_, line)| line.as_str()).collect();
+        let args = ["update-index", "-z", "--index-info"];
+        self.run(Some(index), &args, Some(info.as_bytes()))?;
+        Ok(())
+    }
+
+    /// Those of `paths` that are files here, not in `index`, and ignored.
+    fn ignored<'a>(
+        &self,
+        index: &TempIndex,
+        paths: impl Iterator<Item = &'a str>,
+    ) -> Result<HashSet<String>> {
+        // Git fails outright over one behind a link or in a repository inside this one.
+        let here = |p: &&str| {
+            let path = Path::new(p);
+            let is = |p: &Path| std::fs::symlink_metadata(self.top.join(p));
+            is(path).is_ok_and(|m| !m.is_dir())
+                && (path.ancestors().skip(1))
+                    .filter(|a| !a.as_os_str().is_empty())
+                    .all(|a| is(a).is_ok_and(|m| m.is_dir()) && is(&a.join(".git")).is_err())
         };
-        // 1: some files were left out (see above); anything else is git failing outright.
+        // One that starts with a colon would be a pattern; this command knows no
+        // `--literal-pathspecs`.
+        let asked: String = paths.filter(here).map(|p| format!("./{p}\0")).collect();
+        if asked.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let args = ["check-ignore", "-z", "--stdin"];
+        let out = self.output(Some(index), &args, Some(asked.as_bytes()), Some(self.limit))?;
+        // 1: none of them is.
         if !matches!(out.status.code(), Some(0 | 1)) {
             bail!(
-                "git add failed: {}",
+                "git check-ignore failed: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             );
         }
-        self.run(Some(&index), &["write-tree"], None)
+        let said = String::from_utf8_lossy(&out.stdout);
+        Ok((said.split('\0'))
+            .filter_map(|p| p.strip_prefix("./"))
+            .map(str::to_string)
+            .collect())
     }
 
-    /// Untracked files (not ignored) over `UNTRACKED_MAX`, relative to the top folder.
-    fn big_untracked(&self, index: &TempIndex) -> Result<Vec<String>> {
+    /// Untracked files that aren't ignored, relative to the top folder.
+    fn untracked(&self, index: &TempIndex) -> Result<HashSet<String>> {
         let out = self.output(
             Some(index),
             &["ls-files", "-z", "--others", "--exclude-standard"],
@@ -412,20 +534,16 @@ impl Repo {
         let listed = String::from_utf8_lossy(&out.stdout);
         Ok(listed
             .split('\0')
-            .filter(|p| {
-                !p.is_empty()
-                    && std::fs::symlink_metadata(self.top.join(p))
-                        .is_ok_and(|m| m.is_file() && m.len() > UNTRACKED_MAX)
-            })
+            .filter(|p| !p.is_empty())
             .map(str::to_string)
             .collect())
     }
 
     /// The branch checked out, `None` on a detached HEAD.
-    fn branch(&self) -> Option<String> {
-        self.run(None, &["symbolic-ref", "--short", "-q", "HEAD"], None)
-            .ok()
-            .filter(|b| !b.is_empty())
+    pub(crate) fn branch(&self) -> Option<String> {
+        // Not `--short`: with a tag of the same name that says "heads/<branch>".
+        let head = self.run(None, &["symbolic-ref", "-q", "HEAD"], None).ok()?;
+        head.strip_prefix("refs/heads/").map(str::to_string)
     }
 
     /// The branch checkpoint `sha` was taken on, as its message records it (older ones don't).
@@ -448,12 +566,23 @@ impl Repo {
             Some(sha) => self.branch_of(sha),
             None => self.branch(),
         };
-        !matches!((then, now), (Some(a), Some(b)) if a != b)
+        !matches!((then, now), (Some(a), Some(b)) if !self.one_branch(&a, &b))
+    }
+
+    /// Whether checkpoints that say `a` and `b` are of one branch. Older ones say "heads/<branch>"
+    /// where a tag had the branch's name.
+    fn one_branch(&self, a: &str, b: &str) -> bool {
+        let older = |long: &str, short: &str| {
+            let name = format!("refs/heads/{long}");
+            long.strip_prefix("heads/") == Some(short)
+                && (self.run(None, &["rev-parse", "--verify", "-q", &name], None)).is_err()
+        };
+        a == b || older(a, b) || older(b, a)
     }
 
     /// A commit of `tree`, hung on HEAD when there is one. Its message names the branch checked
     /// out, so a restore can tell when another one is now (`restore`).
-    fn commit(&self, tree: &str) -> Result<String> {
+    pub(crate) fn commit(&self, tree: &str) -> Result<String> {
         let message = match self.branch() {
             Some(b) => format!("Trek checkpoint\n\n{BRANCH_TRAILER}{b}"),
             None => "Trek checkpoint".to_string(),
@@ -500,7 +629,7 @@ impl Repo {
         // Another branch checked out since: putting this one's files back would rewrite every
         // file the branches differ in, with HEAD left where it is.
         if let (Some(then), Some(now)) = (self.branch_of(sha), self.branch()) {
-            if then != now {
+            if !self.one_branch(&then, &now) {
                 bail!(
                     "the checkpoint was taken on {then}, and {now} is checked out now. Switch back to {then} to put its files back"
                 );
@@ -1027,7 +1156,7 @@ impl Repo {
     }
 
     /// The entries `tree` has for `paths` (files, taken literally): path → (mode, object).
-    fn ls_tree(
+    pub(crate) fn ls_tree(
         &self,
         tree: &str,
         paths: &[&str],
@@ -1234,6 +1363,15 @@ fn command_name<'a>(args: &[&'a str]) -> &'a str {
     "?"
 }
 
+/// The setting that has git look for hooks in a folder that isn't there.
+fn no_hooks() -> &'static str {
+    static NONE: OnceLock<String> = OnceLock::new();
+    NONE.get_or_init(|| {
+        let none = crate::paths::data_dir().join("no-git-hooks");
+        format!("core.hooksPath={}", none.display())
+    })
+}
+
 /// git in `dir`, never reading from the terminal, never taking optional locks (the user's own git
 /// commands in that repo mustn't find it locked), and deaf to git variables Trek may have
 /// inherited.
@@ -1257,6 +1395,9 @@ fn base_command(dir: &Path) -> Command {
         .env_remove("GIT_CEILING_DIRECTORIES")
         .env_remove("GIT_CONFIG_PARAMETERS")
         .env_remove("GIT_CONFIG_COUNT")
+        // Everything here is Trek's own bookkeeping, never a commit or push of the user's: it
+        // runs none of the repository's hooks.
+        .args(["-c", no_hooks()])
         // A split index would leave a new `sharedindex.*` in `.git` for every temporary index.
         .args(["-c", "core.splitIndex=false"])
         // Patches Trek builds go back through `git apply`: the paths in them keep their `a/` and
@@ -1441,6 +1582,31 @@ mod tests {
             "Trek checkpoint",
         ]);
         assert!(repo.same_branch(&old, None));
+    }
+
+    #[test]
+    fn an_older_checkpoint_of_a_branch_named_like_a_tag_is_restored() {
+        let s = Scratch::new(true);
+        let repo = s.repo();
+        s.write("a.txt", "then\n");
+        let sha = repo.snapshot("t1", "u1").unwrap();
+        let old = s.git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit-tree",
+            &format!("{sha}^{{tree}}"),
+            "-m",
+            &format!("Trek checkpoint\n\n{BRANCH_TRAILER}heads/main"),
+        ]);
+        s.write("a.txt", "now\n");
+        assert!(repo.same_branch(&old, None) && repo.same_branch(&sha, Some(&old)));
+        repo.restore(&old, "t1").unwrap();
+        assert_eq!(s.read("a.txt").as_deref(), Some("then\n"));
+        // A branch may have that very name.
+        s.git(&["branch", "heads/main"]);
+        assert!(!repo.same_branch(&old, None));
     }
 
     #[test]

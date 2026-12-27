@@ -1,0 +1,64 @@
+{"slug": "run-claude-code-and-codex-on-windows-and-linux", "order": 6.5, "date": "2026-12-24", "title": "Run Claude Code and Codex on Windows and Linux · Trek ADE", "h1": "Run Claude Code and Codex on Windows and Linux", "link": "Claude Code and Codex on Windows and Linux", "description": "Trek ADE runs Claude Code and Codex side by side on Windows 11 and, as a preview, on Linux. How to install it, how to do it by hand, and which other apps do it.", "lede": "Trek ADE runs Claude Code and Codex side by side on Windows 11 and, as a preview, on Linux (Ubuntu 22.04, Debian 12, Fedora 36 or later). Each thread can have its own git worktree. You can also run both in a plain terminal, or in another app. We make Trek, so check what we say.", "question": "Can I run Claude Code and Codex side by side on Windows or Linux?", "keywords": ["Claude Code and Codex on Windows", "Claude Code and Codex on Linux", "GUI for Claude Code and Codex Windows", "coding agent desktop app Linux", "parallel coding agents Windows"], "faq": [["Do I need WSL to run Claude Code and Codex on Windows?", "No. Both run on Windows itself. WSL 2 helps when your project lives in the Linux file system, or when you want Claude Code’s sandbox, which Windows alone doesn’t have."], ["Does Trek run agents inside WSL?", "No. It runs the agents installed on Windows. If your project lives in WSL, use Orca, Pane or T3 Code, or both CLIs in a WSL terminal."], ["Which Linux distributions does Trek run on?", "Any with glibc 2.35 or later, which Ubuntu 22.04, Debian 12 and Fedora 36 have, on x86_64 or Arm. There is an AppImage and a .deb. It is a preview."], ["Does Trek run on Windows 10?", "Windows 10 22H2 works, but we build and test for Windows 11, so we can’t promise it. On an Arm PC, Trek runs through Windows 11’s emulation."], ["Can both agents work on one project at the same time?", "Yes. Give each one its own git worktree, so neither runs tests on the other’s half-made change."]], "sources": [["Set up Claude Code", "https://code.claude.com/docs/en/setup"], ["Claude Desktop on Linux", "https://code.claude.com/docs/en/desktop-linux"], ["Codex CLI", "https://learn.chatgpt.com/docs/codex/cli"], ["Windows sandbox, Codex docs", "https://learn.chatgpt.com/docs/windows/windows-sandbox"], ["ChatGPT desktop app for Linux", "https://learn.chatgpt.com/docs/linux/linux-app"], ["Panes, Windows Terminal docs", "https://learn.microsoft.com/en-us/windows/terminal/panes"], ["Download Orca", "https://orca.dev/download"], ["WSL hosts, Orca docs", "https://orca.dev/docs/wsl-hosts"], ["Emdash README", "https://github.com/generalaction/emdash"], ["Pane README", "https://github.com/greenfield-inc/Pane"], ["Download Paseo", "https://paseo.sh/download"], ["Download T3 Code", "https://t3.codes/download"], ["Install T3 Code", "https://t3.codes/docs/install"], ["Install, Conductor docs", "https://www.conductor.build/docs/installation"], ["Install, Paradev docs", "https://docs.paradev.com/install"], ["Trek README", "https://github.com/dokyit/Trek"], ["Every Trek feature by platform (docs/PARITY.md)", "https://github.com/dokyit/Trek/blob/main/docs/PARITY.md"]], "related": ["/guides/claude-code-and-codex-side-by-side/", "/guides/conductor-alternatives/", "/guides/claude-code-desktop-app-windows/", "/guides/claude-code-desktop-app-linux/", "/guides/parallel-coding-agents-git-worktrees/", "/features/worktrees/"]}
+<h2 id="with-trek">With Trek</h2>
+<p>Trek is a free, open-source desktop app. It runs the <code>claude</code> and <code>codex</code> on your computer, signed in as they already are, and puts whatever waits on you in one inbox.</p>
+<h3 id="trek-on-windows">On Windows</h3>
+<p>Run this in PowerShell.</p>
+<pre><code>irm https://trekdesktop.com/install.ps1 | iex</code></pre>
+<p>Or download <a href="https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe"><code>Trek-Setup-x86_64.exe</code></a>. The installer isn’t signed with a Windows certificate, so SmartScreen asks once. Click More info, then Run anyway.</p>
+<h3 id="trek-on-linux">On Linux</h3>
+<p>This installs the AppImage, which updates itself. It needs GTK 3 and WebKitGTK 4.1, and names them if they’re missing.</p>
+<pre><code>curl -fsSL https://trekdesktop.com/install.sh | sh</code></pre>
+<p>On Ubuntu or Debian you can have the .deb instead. It doesn’t update itself. Trek tells you when a new version is out, and you download that.</p>
+<pre><code>curl -fsSL https://trekdesktop.com/install.sh | sh -s -- --deb</code></pre>
+<h3 id="start-both">Start both agents</h3>
+<ol>
+<li>Open your project and pick a Claude Code model for the new thread. If you have no agent yet, Trek offers to install Claude Code and sign you in.</li>
+<li>If both agents will edit files, click the Local chip under the message box and choose New worktree before you send. The thread then works on a branch of its own.</li>
+<li>If Codex isn’t installed yet, open Settings › Agents &amp; Subscriptions, click Install next to it and sign in.</li>
+<li>Press Ctrl+\ to open a second thread beside it, pick a Codex model and do the same there.</li>
+</ol>
+<!--pic:w-a-split|Claude Code and Codex in two panes of one Trek window.-->
+
+<h2 id="what-differs">What differs on each system</h2>
+<p>Threads, approvals, worktrees, diffs and the terminal are in Trek on both. These parts differ.</p>
+<div class="table"><table><thead><tr><th scope="col">In Trek</th><th scope="col">Windows 11</th><th scope="col">Linux, a preview</th></tr></thead><tbody>
+<tr><th scope="row">Dictation</th><td>Yes, on the PC itself</td><td>No</td></tr>
+<tr><th scope="row">Computer use</th><td>In front, with your real pointer</td><td>In front, in an X11 session only</td></tr>
+<tr><th scope="row">Browser</th><td>Yes, with some extensions, and uBlock Origin if you import it</td><td>Yes, without the ad blocker and extensions</td></tr>
+<tr><th scope="row">iPhone tool</th><td>Yes, without the live screen</td><td>No</td></tr>
+<tr><th scope="row">iOS Simulator</th><td>No, it needs a Mac</td><td>No, it needs a Mac</td></tr>
+<tr><th scope="row">Where API keys are kept</th><td>Windows Credential Manager</td><td>GNOME Keyring or KWallet, which has to be running</td></tr>
+</tbody></table></div>
+<p><a href="https://github.com/dokyit/Trek/blob/main/docs/PARITY.md">The full list</a> goes feature by feature.</p>
+
+<h2 id="by-hand">By hand, in two terminals</h2>
+<p>You don’t need an app for two agents. Install both CLIs first. On Windows, in PowerShell:</p>
+<pre><code>irm https://claude.ai/install.ps1 | iex
+powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code></pre>
+<p>On Linux:</p>
+<pre><code>curl -fsSL https://claude.ai/install.sh | bash
+curl -fsSL https://chatgpt.com/codex/install.sh | sh</code></pre>
+<p>Then make a worktree for each agent from your project folder. These commands are the same on both systems.</p>
+<pre><code>git worktree add ../myapp-claude -b claude-task
+git worktree add ../myapp-codex -b codex-task</code></pre>
+<p>Open two terminals, go into one folder in each, and run <code>claude</code> in the first and <code>codex</code> in the second. Windows Terminal <a href="https://learn.microsoft.com/en-us/windows/terminal/panes">splits a window</a> with <code>Alt+Shift++</code>, and tmux does with <code>Ctrl-b %</code>.</p>
+<p>A new worktree has no <code>.env</code> and no installed packages. <a href="/guides/parallel-coding-agents-git-worktrees/#what-breaks">What breaks, and the fix for each</a> covers those.</p>
+
+<h2 id="native-or-wsl">Windows itself or WSL</h2>
+<p>Go by where your project lives. For a Windows project, run both agents on Windows. Codex has <a href="https://learn.chatgpt.com/docs/windows/windows-sandbox">a sandbox there</a>, and <a href="https://code.claude.com/docs/en/setup">Claude Code doesn’t</a>.</p>
+<p>If the project is inside WSL 2, or needs Linux tools, open the WSL terminal and use the Linux commands above. Trek doesn’t run agents inside WSL. The apps that do are below.</p>
+
+<h2 id="other-apps">Other apps that run both</h2>
+<p>From each maker’s own pages, checked on 24 December 2026. All of these are open source.</p>
+<div class="table"><table><thead><tr><th scope="col">App</th><th scope="col">Windows</th><th scope="col">Linux</th><th scope="col">Agents inside WSL</th></tr></thead><tbody>
+<tr><th scope="row"><a href="https://github.com/generalaction/emdash">Emdash Classic</a></th><td>Yes</td><td>AppImage, .deb, RPM</td><td>Not stated</td></tr>
+<tr><th scope="row"><a href="https://orca.dev/download">Orca</a></th><td>x64 and Arm</td><td>x64 and Arm</td><td><a href="https://orca.dev/docs/wsl-hosts">Yes</a></td></tr>
+<tr><th scope="row"><a href="https://github.com/greenfield-inc/Pane">Pane</a></th><td>x64 and Arm</td><td>x64 and Arm</td><td>Yes</td></tr>
+<tr><th scope="row"><a href="https://paseo.sh/download">Paseo</a></th><td>x64 and Arm</td><td>AppImage, RPM and more</td><td>Not stated</td></tr>
+<tr><th scope="row"><a href="https://t3.codes/download">T3 Code</a></th><td>Windows 10 and 11</td><td>AppImage, .deb</td><td><a href="https://t3.codes/docs/install">Yes</a></td></tr>
+<tr><th scope="row"><a href="#with-trek">Trek</a></th><td>Windows 11</td><td>AppImage, .deb (preview)</td><td>No</td></tr>
+</tbody></table></div>
+<p>Conductor <a href="https://www.conductor.build/docs/installation">isn’t available for Windows or Linux yet</a>. Paradev has <a href="https://docs.paradev.com/install">an experimental Linux build</a> and none for Windows. <a href="/guides/conductor-alternatives/">Conductor alternatives</a> compares licences, worktrees and phone apps too.</p>
+
+<h2 id="one-agent">If you use only one of them</h2>
+<p>Each maker has an app for its own agent. The Claude app has Claude Code on Windows, and on Ubuntu and Debian <a href="https://code.claude.com/docs/en/desktop-linux">as a beta</a>. The ChatGPT app has Codex on Windows, and on Linux <a href="https://learn.chatgpt.com/docs/linux/linux-app">as a preview</a>. Our guides to <a href="/guides/claude-code-desktop-app-windows/">Claude Code on Windows</a> and <a href="/guides/claude-code-desktop-app-linux/">Claude Code on Linux</a> go through installing it and the errors you may meet.</p>

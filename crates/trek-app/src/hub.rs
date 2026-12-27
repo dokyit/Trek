@@ -53,9 +53,10 @@ pub fn button(ws: Entity<Workspace>, scope: Scope) -> Hub {
 }
 
 /// Whether `scope` has anything for the hub: a thread, or a draft (and the main window's editor
-/// route, which has a folder to open and actions to run, as the title bar always offered).
+/// route, which has a folder to open and actions to run, as the title bar always offered). Not
+/// before there's an agent to work anywhere: the new-thread screen is about setting one up.
 pub fn shown(ws: &Workspace, scope: &Scope) -> bool {
-    subject(ws, scope).is_some()
+    subject(ws, scope).is_some() && !ws.no_agent_yet(scope)
 }
 
 #[derive(IntoElement)]
@@ -346,7 +347,8 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
         .and_then(|c| ws.git_info.get(c))
         .filter(|g| g.is_repo)
         .cloned();
-    let switch_blocked = git_cwd.as_deref().and_then(|c| ws.switch_blocked(c));
+    let switch_blocked =
+        (git_cwd.as_deref().and_then(|c| ws.switch_blocked(c))).map(|why| why.shown().into_owned());
     let live = thread.as_ref().and_then(|t| ws.live.get(&t.id));
     let pr = live
         .and_then(crate::pr_card::latest_pull_request)
@@ -459,7 +461,7 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
     })
 }
 
-/// This computer's name ("Tobias's MacBook Pro"), read once off the main thread; "this Mac"
+/// This computer's name ("Jordan's MacBook Pro"), read once off the main thread; "this Mac"
 /// until it's in.
 fn this_computer() -> String {
     use std::sync::OnceLock;
@@ -986,9 +988,9 @@ fn close(pop: &Closer, window: &mut Window, cx: &mut App) {
 
 fn header(text: &'static str, cx: &App) -> Div {
     div()
-        .px(px(9.))
-        .pt(px(7.))
-        .pb(px(3.))
+        .px(px(8.))
+        .pt(px(8.))
+        .pb(px(4.))
         .text_size(px(text::LABEL))
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
@@ -996,7 +998,7 @@ fn header(text: &'static str, cx: &App) -> Div {
 }
 
 fn rule(cx: &App) -> Div {
-    div().h(px(1.)).mx(px(5.)).my(px(4.)).bg(look::hairline(cx))
+    div().h(px(1.)).mx(px(4.)).my(px(4.)).bg(look::hairline(cx))
 }
 
 fn icon(icon: impl Into<Icon>, cx: &App) -> Icon {
@@ -1025,7 +1027,7 @@ fn caret(id: impl Into<ElementId>, name: &'static str, open: bool, cx: &App) -> 
         .aria_label(name)
         .aria_expanded(open)
         .flex_none()
-        .px(px(7.))
+        .px(px(8.))
         .justify_center()
         .child(
             Icon::new(Lucide::ChevronDown)
@@ -1050,7 +1052,7 @@ fn split(main: impl IntoElement, caret: impl IntoElement, cx: &App) -> Div {
 fn plain_row(id: impl Into<ElementId>) -> Stateful<Div> {
     h_flex()
         .id(id)
-        .px(px(9.))
+        .px(px(8.))
         .min_h(px(28.))
         .gap(px(8.))
         .rounded(px(crate::fluent::control(radius::BUTTON)))
@@ -1059,7 +1061,7 @@ fn plain_row(id: impl Into<ElementId>) -> Stateful<Div> {
 
 /// A row in an unfolded menu, set in under its row.
 fn sub_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Div> {
-    look::picked_row(id, active, cx).pl(px(31.))
+    look::picked_row(id, active, cx).pl(px(30.)) // scale: ok, under the words, past the mark
 }
 
 fn card(
@@ -1304,8 +1306,8 @@ fn card(
                     if let Some(why) = m.switch_blocked.clone() {
                         git = git.child(
                             div()
-                                .pl(px(31.))
-                                .pr(px(9.))
+                                .pl(px(30.)) // scale: ok, under the words, past the mark
+                                .pr(px(8.))
                                 .py(px(4.))
                                 .text_size(px(text::LABEL))
                                 .text_color(theme.muted_foreground)
@@ -1537,7 +1539,7 @@ fn card(
                     (Some(p), Some(m)) => el.child(
                         h_flex()
                             .flex_none()
-                            .gap(px(5.))
+                            .gap(px(6.))
                             .text_size(px(text::LABEL))
                             .child(div().text_color(crate::palette::emerald(cx)).child(p))
                             .child(div().text_color(crate::palette::red(cx)).child(m)),
@@ -1621,10 +1623,13 @@ fn card(
                             .justify_center()
                             .child(crate::ui::agent_logo(&agent, px(12.), cx)),
                     )
-                    .child(label("Usage"))
+                    // The value gives way before its name does.
+                    .child(div().flex_none().child("Usage"))
+                    .child(div().flex_1())
                     .child(
                         div()
-                            .flex_none()
+                            .min_w_0()
+                            .truncate()
                             .text_size(px(text::LABEL))
                             .text_color(tint)
                             .child(format!("{left:.0}% left{resets}")),
@@ -1810,7 +1815,7 @@ fn card(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .py(px(3.))
+                            .py(px(4.))
                             .child(
                                 div()
                                     .text_size(px(text::LABEL))

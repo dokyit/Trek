@@ -21,7 +21,6 @@ Mac
 macOS
 Windows
 Linux
-Tab
 Esc
 Apple Intelligence
 Siri

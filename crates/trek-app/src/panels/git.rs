@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use trek_core::file_kind::LineBreakdown;
 use trek_core::worktree::{self, Change, MergeBlock, Review, Worktree};
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 #[derive(Clone, Debug)]
 pub struct FileChange {
@@ -72,7 +72,7 @@ pub fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
         .map_err(|e| {
             // No git to run is the user's to fix, and says how.
             if trek_core::git::git_binary().is_err() {
-                trek_core::git::GitMissing::MESSAGE.to_string()
+                trek_core::git::GitMissing::said().into()
             } else {
                 e.to_string()
             }
@@ -105,10 +105,10 @@ const FAILURE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(12)
 /// more (`None` when the line is all of it).
 pub(crate) fn failure_text(raw: &str, fallback: &str) -> (String, Option<String>) {
     let raw = raw.trim();
-    let line = trek_core::git::explain_failure(raw)
-        .map(str::to_string)
+    let said = trek_core::git::explain_failure(raw)
         .unwrap_or_else(|| crate::workspace::git_error(raw, fallback));
-    let detail = (!raw.is_empty() && raw != line).then(|| {
+    let line = said.shown().into_owned();
+    let detail = (!raw.is_empty() && raw != line && said != raw).then(|| {
         // The end is what matters (git prints its verdict last); long hook output is cut.
         const MAX: usize = 1_500;
         match raw.char_indices().rev().nth(MAX) {
@@ -126,12 +126,12 @@ pub(crate) fn failure_toast(raw: &str, fallback: &str) -> crate::toast::Toast {
     let Some(detail) = detail else {
         return crate::toast::Toast::error(line).lifetime(FAILURE_LIFETIME);
     };
-    crate::toast::Toast::error(format!("{line} Click for what git said."))
+    crate::toast::Toast::error(t!("git-failure-more", line = line))
         .lifetime(FAILURE_LIFETIME)
         .on_click(move |_, window, cx| {
             let detail = detail.clone();
             window.open_alert_dialog(cx, move |alert, _, _| {
-                alert.title("What git said").description(detail.clone())
+                alert.title(t!("git-answer")).description(detail.clone())
             });
         })
 }
@@ -146,7 +146,7 @@ pub fn open_new_branch_dialog(
 ) {
     use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
     use gpui_kit::component::input::InputEvent;
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Branch name"));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("git-branch-name")));
     {
         let (ws, cwd) = (ws.clone(), cwd.clone());
         window
@@ -167,21 +167,26 @@ pub fn open_new_branch_dialog(
     window.open_dialog(cx, move |dialog, _, _| {
         let (input2, ws, cwd) = (input.clone(), ws.clone(), cwd.clone());
         dialog
-            .title("New branch")
+            .title(t!("git-branch-new"))
             .w(px(440.))
-            .child(Input::new(&input))
+            .child(Input::new(&input).small())
             .footer(
                 DialogFooter::new()
                     .gap_2()
                     .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel-new-branch").outline().label("Cancel")),
+                        DialogClose::new().child(
+                            Button::new("cancel-new-branch")
+                                .small()
+                                .ghost()
+                                .label(t!("connections-cancel")),
+                        ),
                     )
                     .child(
                         DialogAction::new().child(
                             Button::new("do-new-branch")
+                                .small()
                                 .primary()
-                                .label("Create")
+                                .label(t!("git-branch-create"))
                                 .on_click(move |_, window, cx| {
                                     let name = input2.read(cx).value().to_string();
                                     create_branch(ws.clone(), cwd.clone(), &name, window, cx);
@@ -208,11 +213,11 @@ fn create_branch(
     cx: &mut App,
 ) -> bool {
     let Some(name) = branch_name(typed) else {
-        crate::toast::push(window, "Give the branch a name first", cx);
+        crate::toast::push(window, t!("git-branch-name-first"), cx);
         return false;
     };
     if let Some(why) = ws.read(cx).switch_blocked(&cwd) {
-        crate::toast::push(window, why, cx);
+        crate::toast::push(window, why.shown().into_owned(), cx);
         return false;
     }
     let (dir, branch) = (cwd.clone(), name.clone());
@@ -224,12 +229,10 @@ fn create_branch(
             let result = work.await;
             let _ = cx.update(|window, cx| {
                 match result {
-                    Ok(_) => crate::toast::push(window, format!("On a new branch, {name}"), cx),
-                    Err(e) => crate::toast::push(
-                        window,
-                        failure_toast(&e, "Couldn't make the branch"),
-                        cx,
-                    ),
+                    Ok(_) => crate::toast::push(window, t!("git-branch-made", name = name), cx),
+                    Err(e) => {
+                        crate::toast::push(window, failure_toast(&e, &t!("git-branch-failed")), cx)
+                    }
                 }
                 ws.update(cx, |ws, cx| ws.refresh_checkout(cwd, cx));
             });
@@ -313,16 +316,68 @@ fn pr_note(
         return None;
     }
     match block {
-        Some(block) => Some(block.explain().to_string()),
-        None if uncommitted > 0 => Some(format!(
-            "{} not committed, so not in the pull request.",
-            if uncommitted == 1 {
-                "1 change is".to_string()
-            } else {
-                format!("{uncommitted} changes are")
-            }
-        )),
+        Some(block) => Some(block.explain().shown().into_owned()),
+        None if uncommitted > 0 => Some(t!("git-pr-leaves-out", count = uncommitted)),
         None => None,
+    }
+}
+
+/// What the panel's buttons do; the one under way is the panel's `busy`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Commit,
+    Push,
+    Pull,
+    Merge,
+    PullRequest,
+    Revert,
+    Initialize,
+    /// Writing a commit message.
+    Generate,
+}
+
+impl Op {
+    /// The git command's name, for the ones that are just that.
+    fn command(self) -> &'static str {
+        match self {
+            Op::Commit => "Commit",
+            Op::Push => "Push",
+            Op::Pull => "Pull",
+            Op::Merge => "Merge",
+            Op::PullRequest => "Pull request",
+            Op::Revert => "Revert",
+            Op::Initialize => "Initialize",
+            Op::Generate => "Generate",
+        }
+    }
+
+    fn done(self) -> String {
+        match self {
+            Op::PullRequest => t!("git-pr-done"),
+            Op::Revert => t!("git-revert-done"),
+            Op::Initialize => t!("git-init-done"),
+            _ => t!("hub-git-done", command = self.command()),
+        }
+    }
+
+    fn failed(self) -> String {
+        match self {
+            Op::PullRequest => t!("git-pr-failed"),
+            Op::Revert => t!("git-revert-failed"),
+            Op::Initialize => t!("git-init-failed"),
+            _ => t!("hub-git-failed", command = self.command()),
+        }
+    }
+
+    /// What a worktree's card says while it's under way.
+    fn under_way(self, base: &str) -> String {
+        match self {
+            Op::Merge => t!("git-merging", base = base),
+            Op::PullRequest => t!("git-pr-creating"),
+            Op::Revert => t!("git-reverting"),
+            Op::Generate => t!("git-generating"),
+            _ => format!("{}…", self.command()),
+        }
     }
 }
 
@@ -331,7 +386,7 @@ fn pr_note(
 pub(crate) struct PushState {
     pub label: String,
     pub enabled: bool,
-    pub note: Option<&'static str>,
+    pub note: Option<String>,
 }
 
 pub(crate) fn push_state(snap: &Snapshot) -> PushState {
@@ -341,24 +396,16 @@ pub(crate) fn push_state(snap: &Snapshot) -> PushState {
         note,
     };
     if !snap.has_remote {
-        state(
-            "Push",
-            false,
-            Some("No remote yet. Add one with git remote add origin <url> to push."),
-        )
+        state("Push", false, Some(t!("git-push-no-remote")))
     } else if snap.branch.is_empty() {
-        state(
-            "Push",
-            false,
-            Some("Not on a branch: switch to one to push."),
-        )
+        state("Push", false, Some(t!("git-push-no-branch")))
     } else {
         match snap.upstream {
             // On the remote already: only what's ahead of it is left to push.
             Some((_, ahead)) if ahead > 0 => state(&format!("Push {ahead}"), true, None),
             Some(_) => state("Push", false, None),
             // The remote hasn't seen this branch: the first push starts it tracking.
-            None => state("Publish branch", true, None),
+            None => state(&t!("hub-publish"), true, None),
         }
     }
 }
@@ -439,15 +486,18 @@ fn review_files(review: &Review) -> Vec<FileChange> {
         .collect()
 }
 
-fn diff_lines(text: &str) -> Vec<(LineKind, String)> {
+/// A line of a diff, or a word of Trek's in its place. The viewed marks are kept by its English.
+type Line = (LineKind, Said);
+
+fn diff_lines(text: &Said) -> Vec<Line> {
     diff_body(text, false)
 }
 
 /// `diff_lines`; `in_hunk` when `text` starts inside a hunk (no file header before it). The
 /// `---` and `+++` lines are a file's header only before its first hunk: inside one they are a
 /// removed line starting `--` or an added line starting `++`.
-fn diff_body(text: &str, mut in_hunk: bool) -> Vec<(LineKind, String)> {
-    let mut lines: Vec<(LineKind, String)> = text
+fn diff_body(text: &Said, mut in_hunk: bool) -> Vec<Line> {
+    let mut lines: Vec<Line> = text
         .lines()
         .take(DIFF_LINES)
         .map(|l| {
@@ -472,7 +522,7 @@ fn diff_body(text: &str, mut in_hunk: bool) -> Vec<(LineKind, String)> {
             } else {
                 LineKind::Ctx
             };
-            (kind, l.to_string())
+            (kind, l.into())
         })
         .filter(|(k, _)| *k != LineKind::Meta)
         .collect();
@@ -481,8 +531,14 @@ fn diff_body(text: &str, mut in_hunk: bool) -> Vec<(LineKind, String)> {
     if total > DIFF_LINES {
         lines.push((
             LineKind::Note,
-            format!("Showing the first {DIFF_LINES} of {total} lines."),
+            said!("git-diff-cut", shown = DIFF_LINES, total = total),
         ));
+    }
+    // One line is the whole text: a note of Trek's stays the message it is.
+    if let ([(_, line)], 1) = (&mut lines[..], total)
+        && *line == text.as_str()
+    {
+        *line = text.clone();
     }
     lines
 }
@@ -512,7 +568,7 @@ enum DiffRow {
 /// What the lines of one file's diff are, to move around on (`diff_review::Nav`): numbered from
 /// each `@@` head. An untracked file's lines have no head and count from 1; what comes before the
 /// first head otherwise is no line of the file (a mode, "Binary file", an error).
-fn line_nav(lines: &[(LineKind, String)]) -> Vec<Nav> {
+fn line_nav(lines: &[Line]) -> Vec<Nav> {
     let (mut old, mut new) = (1u32, 1u32);
     let mut hunk: Option<usize> = None;
     let mut nav = Vec::with_capacity(lines.len());
@@ -585,7 +641,7 @@ fn untracked_text(path: &Path) -> Option<String> {
     trek_core::worktree::read_untracked(path).ok()
 }
 
-fn file_diff(cwd: &Path, file: &FileChange) -> Vec<(LineKind, String)> {
+fn file_diff(cwd: &Path, file: &FileChange) -> Vec<Line> {
     // The paths are the repository's, whatever folder `cwd` is in.
     let top = repo_top(cwd);
     let text = if file.status == "??" {
@@ -594,8 +650,9 @@ fn file_diff(cwd: &Path, file: &FileChange) -> Vec<(LineKind, String)> {
                 .lines()
                 .map(|l| format!("+{l}"))
                 .collect::<Vec<_>>()
-                .join("\n"),
-            Err(why) => why.into(),
+                .join("\n")
+                .into(),
+            Err(why) => why,
         }
     } else {
         // With only the new path in the pathspec git can't see a rename: the whole file reads as
@@ -613,9 +670,9 @@ fn file_diff(cwd: &Path, file: &FileChange) -> Vec<(LineKind, String)> {
             .unwrap_or_default();
         // A tracked binary is git's one line about it: said as the other paths say it.
         if diff.lines().any(|l| l.starts_with("Binary files ")) {
-            "Binary file".into()
+            said!("git-file-binary")
         } else {
-            diff
+            diff.into()
         }
     };
     // An untracked file's lines are all added ones, with no header: a `++i` is `+++i`.
@@ -646,11 +703,11 @@ pub(crate) fn viewed_sig(cwd: &Path, file: &FileChange) -> String {
 }
 
 /// `viewed_sig` for a worktree's file against its base, from `worktree::file_diff`'s text.
-pub(crate) fn viewed_sig_of_text(text: &str) -> String {
+pub(crate) fn viewed_sig_of_text(text: &Said) -> String {
     sig_of_lines(&diff_lines(text))
 }
 
-fn sig_of_lines(lines: &[(LineKind, String)]) -> String {
+fn sig_of_lines(lines: &[Line]) -> String {
     diff_review::sig_of(lines.iter().map(|(_, t)| t.as_str()))
 }
 
@@ -769,12 +826,12 @@ pub struct GitPanel {
     snap: Snapshot,
     /// Set for a thread in a worktree; `review` then holds what it changed (or why that failed).
     target: Option<Target>,
-    review: Option<Result<ReviewState, String>>,
+    review: Option<Result<ReviewState, Said>>,
     /// Open pull requests by branch, looked up once each (`None`: none open).
     prs: HashMap<String, Option<String>>,
     loading: bool,
     selected: Option<String>,
-    diff: Vec<(LineKind, String)>,
+    diff: Vec<Line>,
     /// The file `diff` is of.
     diff_path: Option<String>,
     /// What the diff list draws, with comments' cards among the lines, and what each row is.
@@ -791,7 +848,7 @@ pub struct GitPanel {
     /// The diff pane's scroll position (both axes); a new selection starts at the top left.
     diff_scroll: UniformListScrollHandle,
     message: Entity<InputState>,
-    busy: Option<&'static str>,
+    busy: Option<Op>,
     /// (branch, when) the branch card started drawing on; a change of branch or a new merge
     /// starts the draw-in over.
     graph_at: Option<(String, std::time::Instant)>,
@@ -822,7 +879,7 @@ impl GitPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let message = cx.new(|cx| InputState::new(window, cx).placeholder("Commit message"));
+        let message = cx.new(|cx| InputState::new(window, cx).placeholder(t!("git-message")));
         let sub = cx.observe(&workspace, |this, ws, cx| {
             if ws.read(cx).review_notes_epoch != this.diff_review.seen_epoch {
                 this.rebuild_diff_rows(cx);
@@ -1086,9 +1143,9 @@ impl GitPanel {
                 .background_executor()
                 .spawn(async move {
                     if t.wt.is_missing() {
-                        return Err("missing".to_string());
+                        return Err("missing".into());
                     }
-                    let review = worktree::review(&t.wt).map_err(|e| e.to_string())?;
+                    let review = worktree::review(&t.wt).map_err(|e| Said::of(e.as_ref()))?;
                     let pr_block = if pr_ready {
                         None
                     } else {
@@ -1225,24 +1282,28 @@ impl GitPanel {
         let old = turn.renamed.get(&path).cloned();
         let from = turn.from.clone();
         let p = path.clone();
-        let said = |line: String| vec![(LineKind::Ctx, line)];
-        let shown = move |text: &str| match text.lines().any(|l| l.starts_with("Binary files ")) {
-            true => said("Binary file".into()),
-            false => diff_lines(text),
+        let word = |line: Said| vec![(LineKind::Ctx, line)];
+        let shown = move |text: String| match text.lines().any(|l| l.starts_with("Binary files ")) {
+            true => word(said!("git-file-binary")),
+            false => diff_lines(&text.into()),
         };
         let read = match from {
             TurnFrom::Here(range) => cx.background_spawn(async move {
                 let repo = trek_core::checkpoint::Repo::find(&range.repo)
-                    .ok_or_else(|| anyhow::anyhow!("not a git repository any more"));
+                    .ok_or_else(|| anyhow::anyhow!(said!("git-gone")));
                 match repo.and_then(|r| r.diff_patch(&range.from, &range.to, &p, old.as_deref())) {
-                    Ok(text) => shown(&text),
-                    Err(e) => said(format!("Couldn't read the diff: {e:#}")),
+                    Ok(text) => shown(text),
+                    Err(e) => word(said!("git-diff-failed", error = Said::of(e.as_ref()))),
                 }
             }),
             TurnFrom::There { end, name, .. } => {
                 // It may take a while to come: the last file's diff isn't this one's.
                 let arrive = self.diff_review.arrive.take();
-                self.set_diff(path.clone(), said(format!("Reading it from {name}…")), cx);
+                self.set_diff(
+                    path.clone(),
+                    word(said!("git-turn-reading", name = &name)),
+                    cx,
+                );
                 self.diff_review.arrive = arrive;
                 let diff = self
                     .workspace
@@ -1250,15 +1311,13 @@ impl GitPanel {
                 cx.background_spawn(async move {
                     match diff.await {
                         Ok((text, cut)) => {
-                            let mut lines = shown(&text);
+                            let mut lines = shown(text);
                             if cut {
-                                let line =
-                                    format!("The rest is too long to show here. It's on {name}.");
-                                lines.extend(said(line));
+                                lines.extend(word(said!("git-turn-cut", name = name)));
                             }
                             lines
                         }
-                        Err(why) => said(why),
+                        Err(why) => word(why.into()),
                     }
                 })
             }
@@ -1278,18 +1337,18 @@ impl GitPanel {
 
     fn run(
         &mut self,
-        label: &'static str,
+        op: Op,
         steps: Vec<Vec<String>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_then(label, steps, |_, _, _, _| {}, window, cx);
+        self.run_then(op, steps, |_, _, _, _| {}, window, cx);
     }
 
     /// `run`, then `done` if every step succeeded.
     fn run_then(
         &mut self,
-        label: &'static str,
+        op: Op,
         steps: Vec<Vec<String>>,
         done: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
@@ -1297,7 +1356,7 @@ impl GitPanel {
     ) {
         let Some(cwd) = self.cwd.clone() else { return };
         self.run_op(
-            label,
+            op,
             move || {
                 let mut last = String::new();
                 for step in steps {
@@ -1312,30 +1371,30 @@ impl GitPanel {
         );
     }
 
-    /// Run `op` off the UI thread with `label`'s button spinning; say how it went, then
+    /// Run `work` off the UI thread with `op`'s button spinning; say how it went, then
     /// refresh. `done` gets what it returned.
     fn run_op<T: Send + 'static>(
         &mut self,
-        label: &'static str,
-        op: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+        op: Op,
+        work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
         done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.busy = Some(label);
+        self.busy = Some(op);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { op() }).await;
+            let result = cx.background_executor().spawn(async move { work() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = None;
                 match result {
                     Ok(v) => {
-                        crate::toast::push(window, format!("{label} done"), cx);
+                        crate::toast::push(window, op.done(), cx);
                         done(this, v, window, cx);
                     }
                     Err(e) => crate::toast::push(
                         window,
-                        failure_toast(&format!("{e:#}"), &format!("{label} failed")),
+                        failure_toast(&Said::of(e.as_ref()).shown(), &op.failed()),
                         cx,
                     ),
                 }
@@ -1354,7 +1413,7 @@ impl GitPanel {
     fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let msg = self.message.read(cx).value().trim().to_string();
         if msg.is_empty() {
-            crate::toast::push(window, "Write a commit message first", cx);
+            crate::toast::push(window, t!("git-message-first"), cx);
             return;
         }
         // The message goes once the commit is made: if a hook or signing turns it down, it's
@@ -1362,7 +1421,7 @@ impl GitPanel {
         let sent = msg.clone();
         if let Some(t) = self.target.clone() {
             self.run_op(
-                "Commit",
+                Op::Commit,
                 move || worktree::commit(&t.wt.path, &msg),
                 move |this, _, window, cx| this.committed(&sent, window, cx),
                 window,
@@ -1375,7 +1434,7 @@ impl GitPanel {
             vec!["commit".into(), "-m".into(), msg],
         ];
         self.run_then(
-            "Commit",
+            Op::Commit,
             steps,
             move |this, _, window, cx| this.committed(&sent, window, cx),
             window,
@@ -1398,7 +1457,7 @@ impl GitPanel {
     fn push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(t) = self.target.clone() {
             self.run_op(
-                "Push",
+                Op::Push,
                 move || worktree::push(&t.wt),
                 |_, _, _, _| {},
                 window,
@@ -1411,7 +1470,7 @@ impl GitPanel {
         } else {
             vec!["push".into(), "-u".into(), "origin".into(), "HEAD".into()]
         };
-        self.run("Push", vec![step], window, cx);
+        self.run(Op::Push, vec![step], window, cx);
     }
 
     /// Fast-forward to the upstream; one that would need a merge says so (`failure_text`).
@@ -1423,15 +1482,11 @@ impl GitPanel {
                 .is_some()
         });
         if busy_elsewhere {
-            crate::toast::push(
-                window,
-                "A thread is working in this folder: pull once it's done.",
-                cx,
-            );
+            crate::toast::push(window, t!("hub-pull-blocked"), cx);
             return;
         }
         self.run(
-            "Pull",
+            Op::Pull,
             vec![vec!["pull".into(), "--ff-only".into()]],
             window,
             cx,
@@ -1441,7 +1496,7 @@ impl GitPanel {
     /// Write a commit message from the worktree's diff with a small model.
     fn generate_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dir) = self.cwd.clone() else { return };
-        self.busy = Some("Generate");
+        self.busy = Some(Op::Generate);
         cx.notify();
         let (tx, rx) = async_channel::bounded(1);
         trek_core::runtime().spawn(async move {
@@ -1467,7 +1522,7 @@ impl GitPanel {
                         .update(cx, |s, cx| s.set_value(msg, window, cx)),
                     Err(e) => crate::toast::push(
                         window,
-                        crate::toast::Toast::error(format!("Couldn't write a message: {e}")),
+                        crate::toast::Toast::error(t!("git-message-failed", error = e)),
                         cx,
                     ),
                 }
@@ -1488,7 +1543,7 @@ impl GitPanel {
         let branch = t.wt.branch.clone();
         let (thread, dir, pr_title) = (t.thread.clone(), t.wt.path.clone(), title.clone());
         self.run_op(
-            "Pull request",
+            Op::PullRequest,
             move || {
                 let body = pr_body(summary.as_deref(), &worktree::commit_subjects(&t.wt));
                 worktree::create_pr(&t.wt, &title, &body)
@@ -1509,7 +1564,7 @@ impl GitPanel {
     fn merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = self.target.clone() else { return };
         self.graph_at = Some((t.wt.branch.clone(), std::time::Instant::now()));
-        self.busy = Some("Merge");
+        self.busy = Some(Op::Merge);
         cx.notify();
         let task = self
             .workspace
@@ -1520,10 +1575,16 @@ impl GitPanel {
                 this.busy = None;
                 match result {
                     Ok(Ok(())) => {}
-                    Ok(Err(block)) => crate::toast::push(window, block.explain(&t.wt.base), cx),
-                    Err(e) => {
-                        crate::toast::push(window, crate::toast::Toast::error(format!("{e:#}")), cx)
-                    }
+                    Ok(Err(block)) => crate::toast::push(
+                        window,
+                        block.explain(&t.wt.base).shown().into_owned(),
+                        cx,
+                    ),
+                    Err(e) => crate::toast::push(
+                        window,
+                        crate::toast::Toast::error(Said::of(e.as_ref()).shown().into_owned()),
+                        cx,
+                    ),
                 }
                 this.refresh(cx);
                 // The branch chip, the changed count and the IDE's status bar read the same
@@ -1546,29 +1607,23 @@ impl GitPanel {
         };
         let me = cx.entity().downgrade();
         let what = match change.status {
-            'U' | 'A' => "The thread added it; reverting deletes it.".to_string(),
-            'D' => format!(
-                "The thread deleted it; reverting brings back the version on {}.",
-                t.wt.base
-            ),
-            _ => format!(
-                "Its changes since {} are undone, committed ones included.",
-                t.wt.base
-            ),
+            'U' | 'A' => t!("git-revert-added"),
+            'D' => t!("git-revert-deleted", base = &t.wt.base),
+            _ => t!("git-revert-changed", base = &t.wt.base),
         };
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (me, t, base, change) = (me.clone(), t.clone(), base.clone(), change.clone());
             alert
-                .title(format!("Revert {}?", change.path))
-                .description(format!("{what} This can't be undone."))
+                .title(t!("git-revert-title", path = &change.path))
+                .description(what.clone())
                 .confirm()
-                .ok_text("Revert")
+                .ok_text(t!("git-revert"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     let (t, base, change) = (t.clone(), base.clone(), change.clone());
                     let _ = me.update(cx, |this, cx| {
                         this.run_op(
-                            "Revert",
+                            Op::Revert,
                             move || worktree::revert_file(&t.wt, &base, &change),
                             |_, _, _, _| {},
                             window,
@@ -1610,7 +1665,7 @@ impl GitPanel {
                     .truncate()
                     .font_medium()
                     .child(if self.snap.branch.is_empty() {
-                        "Detached HEAD".to_string()
+                        t!("git-detached-head")
                     } else {
                         self.snap.branch.clone()
                     }),
@@ -1621,7 +1676,7 @@ impl GitPanel {
                         .flex_none()
                         .text_size(to_rems(text::META))
                         .text_color(muted)
-                        .child(format!("off {}", t.wt.base)),
+                        .child(t!("composer-worktree-base", base = &t.wt.base)),
                 )
             })
             .when(ahead > 0, |el| {
@@ -1641,10 +1696,7 @@ impl GitPanel {
                 )
             })
             .when_some(base_ahead, |el, (n, base)| {
-                let tip = format!(
-                    "{base} has {n} {} this branch doesn't",
-                    if n == 1 { "commit" } else { "commits" }
-                );
+                let tip = t!("git-base-ahead", base = &base, count = n);
                 el.child(
                     div()
                         .id("git-base-ahead")
@@ -1661,7 +1713,7 @@ impl GitPanel {
                 el.child(Spinner::new().xsmall().color(muted))
             })
             .child(
-                crate::ui::icon_button("git-refresh", IconName::RefreshCw, "Refresh")
+                crate::ui::icon_button("git-refresh", IconName::RefreshCw, t!("git-refresh"))
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
     }
@@ -1828,11 +1880,11 @@ impl GitPanel {
                                     Icon::new(crate::assets::Lucide::Check)
                                         .when(viewed, |i| i.text_color(palette::emerald(cx))),
                                     if viewed {
-                                        "Viewed".to_string()
+                                        t!("git-viewed")
                                     } else {
-                                        format!(
-                                            "Mark viewed ({})",
-                                            crate::keys::hint(crate::keys::Id::DiffViewed)
+                                        t!(
+                                            "git-mark-viewed",
+                                            keys = crate::keys::hint(crate::keys::Id::DiffViewed)
                                         )
                                     },
                                 )
@@ -1854,7 +1906,7 @@ impl GitPanel {
                                     crate::ui::icon_button(
                                         SharedString::from(format!("gf-revert-{}", f.path)),
                                         IconName::Undo2,
-                                        "Revert to the base version",
+                                        t!("git-revert-tip"),
                                     )
                                     .xsmall()
                                     .on_click(cx.listener(
@@ -1875,7 +1927,7 @@ impl GitPanel {
 
     fn diff_view(
         &mut self,
-        empty: &'static str,
+        empty: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1892,13 +1944,9 @@ impl GitPanel {
             let text: SharedString = if listed == 0 {
                 empty.into()
             } else if viewed == listed {
-                format!(
-                    "All {listed} file{} viewed.",
-                    if listed == 1 { "" } else { "s" }
-                )
-                .into()
+                t!("git-all-viewed", count = listed).into()
             } else {
-                "Select a file to view its diff.".into()
+                t!("git-pick-file").into()
             };
             super::empty(text, cx).into_any_element()
         } else {
@@ -1982,7 +2030,7 @@ impl GitPanel {
                         .when(matches!(kind, LineKind::Hunk | LineKind::Note), |el| {
                             el.text_color(theme.muted_foreground).bg(theme.muted)
                         })
-                        .child(text.clone());
+                        .child(text.shown().into_owned());
                     match self.diff_nav.get(ix) {
                         Some(Nav::Line { .. }) => {
                             diff_review::line_chrome(el, ix, marks, PLUS_LEFT, DIFF_ROW, cx)
@@ -2012,7 +2060,7 @@ impl GitPanel {
     }
 
     /// `diff`, as just read, is `path`'s.
-    fn set_diff(&mut self, path: String, lines: Vec<(LineKind, String)>, cx: &mut Context<Self>) {
+    fn set_diff(&mut self, path: String, lines: Vec<Line>, cx: &mut Context<Self>) {
         let same = self.diff_path.as_deref() == Some(path.as_str());
         self.diff = lines;
         self.diff_path = Some(path);
@@ -2095,7 +2143,7 @@ impl GitPanel {
             let path = self.diff_path.clone();
             let path_of = move |_: usize| path.clone();
             let lines = &self.diff;
-            let text_of = |ix: usize| vec![lines[ix].1.clone()];
+            let text_of = |ix: usize| vec![lines[ix].1.to_string()];
             diff_review::place_cards(
                 &nav,
                 &path_of,
@@ -2174,10 +2222,7 @@ impl GitPanel {
     }
 
     /// What reads `path`'s diff, as the file list shows it (off the main thread).
-    fn diff_reader(
-        &self,
-        path: &str,
-    ) -> Option<Box<dyn FnOnce() -> Vec<(LineKind, String)> + Send>> {
+    fn diff_reader(&self, path: &str) -> Option<Box<dyn FnOnce() -> Vec<Line> + Send>> {
         if let Some(turn) = &self.turn {
             // Another machine's isn't read again for a mark: a turn's diff never changes.
             let TurnFrom::Here(range) = turn.from.clone() else {
@@ -2191,7 +2236,7 @@ impl GitPanel {
                         r.diff_patch(&range.from, &range.to, &p, old.as_deref())
                             .ok()
                     })
-                    .map(|text| diff_lines(&text))
+                    .map(|text| diff_lines(&text.into()))
                     .unwrap_or_default()
             }));
         }
@@ -2307,7 +2352,7 @@ impl GitPanel {
         self.diff_rows
             .iter()
             .map(|r| match r {
-                DiffRow::Line(l) => self.diff[*l].1.clone(),
+                DiffRow::Line(l) => self.diff[*l].1.clone().into(),
                 DiffRow::Card { .. } => "card".into(),
             })
             .collect()
@@ -2317,7 +2362,7 @@ impl GitPanel {
     #[cfg(any(test, feature = "test-support"))]
     pub fn cursor_line(&self) -> Option<String> {
         match self.diff_rows.get(self.diff_review.cursor?)? {
-            DiffRow::Line(l) => Some(self.diff[*l].1.clone()),
+            DiffRow::Line(l) => Some(self.diff[*l].1.clone().into()),
             DiffRow::Card { .. } => None,
         }
     }
@@ -2357,7 +2402,7 @@ impl GitPanel {
                     .min_w_0()
                     .truncate()
                     .font_medium()
-                    .child("Changes in this turn"),
+                    .child(t!("git-turn-title")),
             )
             .child(div().flex_1())
             .child(
@@ -2366,16 +2411,12 @@ impl GitPanel {
                     .ghost()
                     .icon(IconName::ArrowLeft)
                     .label(match there {
-                        true => "Close",
-                        false => "Working tree",
+                        true => t!("palette-close"),
+                        false => t!("git-turn-close"),
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.close_turn(cx))),
             );
-        let summary = if n == 1 {
-            "1 file changed".to_string()
-        } else {
-            format!("{n} files changed")
-        };
+        let summary = t!("git-turn-files", count = n);
         v_flex()
             .id("git-turn")
             .test_support()
@@ -2388,7 +2429,7 @@ impl GitPanel {
                     .min_h_0()
                     .border_t_1()
                     .border_color(theme.border)
-                    .child(self.diff_view("This turn changed no files.", window, cx)),
+                    .child(self.diff_view(t!("git-turn-none"), window, cx)),
             )
             .into_any_element()
     }
@@ -2408,20 +2449,47 @@ impl GitPanel {
             .px_6()
             .gap_3()
             .text_center()
-            .child(div().text_size(to_rems(text::LABEL)).font_medium().child("Worktree missing"))
-            .child(div().text_size(to_rems(text::LABEL)).text_color(cx.theme().muted_foreground).child(format!("The folder for {} is gone. Bring it back from its branch, or move the thread to the project folder.", t.wt.branch)))
+            .child(
+                div()
+                    .text_size(to_rems(text::LABEL))
+                    .font_medium()
+                    .child(t!("composer-worktree-missing")),
+            )
+            .child(
+                div()
+                    .text_size(to_rems(text::LABEL))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t!("git-worktree-gone", branch = &t.wt.branch)),
+            )
             .child(
                 h_flex()
                     .gap_2()
                     // Where another app's worktree was is that app's to fill again.
-                    .when(self.workspace.read(cx).worktree_owner(&t.thread).is_none(), |el| el.child(Button::new("git-wt-recreate").small().outline().label("Recreate from branch").on_click(move |_, _, cx| {
-                        let id = id1.clone();
-                        ws1.update(cx, |ws, cx| ws.recreate_worktree(&id, cx))
-                    })))
-                    .child(Button::new("git-wt-local").small().ghost().label("Run in project folder").on_click(move |_, _, cx| {
-                        let id = id2.clone();
-                        ws2.update(cx, |ws, cx| ws.run_in_project_folder(&id, cx))
-                    })),
+                    .when(
+                        self.workspace.read(cx).worktree_owner(&t.thread).is_none(),
+                        |el| {
+                            el.child(
+                                Button::new("git-wt-recreate")
+                                    .small()
+                                    .outline()
+                                    .label(t!("composer-worktree-recreate"))
+                                    .on_click(move |_, _, cx| {
+                                        let id = id1.clone();
+                                        ws1.update(cx, |ws, cx| ws.recreate_worktree(&id, cx))
+                                    }),
+                            )
+                        },
+                    )
+                    .child(
+                        Button::new("git-wt-local")
+                            .small()
+                            .ghost()
+                            .label(t!("composer-worktree-run-local"))
+                            .on_click(move |_, _, cx| {
+                                let id = id2.clone();
+                                ws2.update(cx, |ws, cx| ws.run_in_project_folder(&id, cx))
+                            }),
+                    ),
             )
             .into_any_element()
     }
@@ -2448,7 +2516,7 @@ impl GitPanel {
                     div()
                         .text_size(to_rems(text::LABEL))
                         .text_color(theme.muted_foreground)
-                        .child(format!("Making the worktree for {}…", t.wt.branch)),
+                        .child(t!("git-worktree-making", branch = t.wt.branch)),
                 )
                 .into_any_element();
         }
@@ -2458,7 +2526,7 @@ impl GitPanel {
                 return v_flex()
                     .size_full()
                     .child(self.header(cx))
-                    .child(super::empty(e, cx))
+                    .child(super::empty(e.shown().into_owned(), cx))
                     .into_any_element();
             }
             Some(Ok(s)) => Some(s),
@@ -2467,21 +2535,13 @@ impl GitPanel {
         let review = state.as_ref().map(|s| s.review.clone()).unwrap_or_default();
         let mut parts = Vec::new();
         if !review.files.is_empty() {
-            parts.push(format!("{} changed", review.files.len()));
+            parts.push(t!("composer-branch-changed", changed = review.files.len()));
         }
         if review.ahead > 0 {
-            parts.push(format!(
-                "{} {}",
-                review.ahead,
-                if review.ahead == 1 {
-                    "commit"
-                } else {
-                    "commits"
-                }
-            ));
+            parts.push(t!("pr-commits", count = review.ahead));
         }
         if review.uncommitted > 0 {
-            parts.push(format!("{} uncommitted", review.uncommitted));
+            parts.push(t!("git-uncommitted", count = review.uncommitted));
         }
         let pr = self.prs.get(&t.wt.branch).cloned().flatten();
         let pr_block = state.as_ref().and_then(|s| s.pr_block);
@@ -2495,11 +2555,7 @@ impl GitPanel {
         let graph = {
             let end = super::branch_graph::end_state(review.ahead, block.as_ref(), busy.is_some());
             let label = match busy {
-                Some(l) => match l {
-                    "Merge" => format!("Merging into {base}…"),
-                    "Pull request" => "Creating pull request…".to_string(),
-                    other => format!("{other}…"),
-                },
+                Some(op) => op.under_way(&base),
                 None => super::branch_graph::end_label(end, &base),
             };
             let since = match &self.graph_at {
@@ -2550,9 +2606,9 @@ impl GitPanel {
                             crate::ui::icon_button(
                                 "git-generate",
                                 crate::assets::Lucide::Sparkles,
-                                "Write a message from the changes",
+                                t!("git-message-write"),
                             )
-                            .loading(busy == Some("Generate"))
+                            .loading(busy == Some(Op::Generate))
                             .disabled(review.uncommitted == 0)
                             .on_click(
                                 cx.listener(|this, _, window, cx| {
@@ -2570,16 +2626,16 @@ impl GitPanel {
                             .small()
                             .primary()
                             .flex_1()
-                            .loading(busy == Some("Commit"))
+                            .loading(busy == Some(Op::Commit))
                             .disabled(review.uncommitted == 0)
-                            .label("Commit all")
+                            .label(t!("git-commit-all"))
                             .on_click(cx.listener(|this, _, window, cx| this.commit(window, cx))),
                     )
                     .child(
                         Button::new("git-push")
                             .small()
                             .outline()
-                            .loading(busy == Some("Push"))
+                            .loading(busy == Some(Op::Push))
                             .disabled(review.ahead == 0 || review.unpushed == Some(0))
                             .icon(IconName::ArrowUp)
                             .label(match review.unpushed {
@@ -2598,10 +2654,10 @@ impl GitPanel {
                                 .small()
                                 .outline()
                                 .flex_1()
-                                .loading(busy == Some("Pull request"))
+                                .loading(busy == Some(Op::PullRequest))
                                 .disabled(review.ahead == 0 || pr_block.is_some())
                                 .icon(crate::assets::Lucide::GitPullRequestCreate)
-                                .label("Create pull request")
+                                .label(t!("git-pr-create"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.create_pr(window, cx)),
                                 ),
@@ -2612,10 +2668,10 @@ impl GitPanel {
                             .small()
                             .outline()
                             .flex_1()
-                            .loading(busy == Some("Merge"))
+                            .loading(busy == Some(Op::Merge))
                             .disabled(nothing_to_merge)
                             .icon(crate::assets::Lucide::GitMerge)
-                            .label(format!("Merge into {base}"))
+                            .label(t!("git-merge-into", base = &base))
                             .on_click(cx.listener(|this, _, window, cx| this.merge(window, cx))),
                     ),
             )
@@ -2639,7 +2695,7 @@ impl GitPanel {
                         div()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
-                            .child(b.explain(&base)),
+                            .child(b.explain(&base).shown().into_owned()),
                     )
                 },
             )
@@ -2694,7 +2750,7 @@ impl GitPanel {
                                     .small()
                                     .ghost()
                                     .icon(crate::assets::Lucide::Trash)
-                                    .label("Remove worktree…")
+                                    .label(t!("git-worktree-remove"))
                                     .on_click(move |_, window, cx| {
                                         crate::worktree_ui::confirm_remove(
                                             ws.clone(),
@@ -2714,7 +2770,7 @@ impl GitPanel {
             .child(graph)
             .child(self.file_list(
                 if parts.is_empty() {
-                    "No changes".to_string()
+                    t!("git-no-changes")
                 } else {
                     parts.join(" · ")
                 },
@@ -2726,7 +2782,7 @@ impl GitPanel {
                     .min_h_0()
                     .border_t_1()
                     .border_color(theme.border)
-                    .child(self.diff_view("No changes yet against the base branch.", window, cx)),
+                    .child(self.diff_view(t!("git-no-changes-base"), window, cx)),
             )
             .child(commit)
             .into_any_element()
@@ -2775,7 +2831,7 @@ impl ReviewHost for GitPanel {
 
     fn text_of(&self, ix: usize) -> Vec<String> {
         match self.diff_rows.get(ix) {
-            Some(DiffRow::Line(l)) => vec![self.diff[*l].1.clone()],
+            Some(DiffRow::Line(l)) => vec![self.diff[*l].1.clone().into()],
             _ => vec![],
         }
     }
@@ -2872,6 +2928,7 @@ impl ReviewHost for GitPanel {
 
 impl Render for GitPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::keep_placeholder(&self.message, t!("git-message"), window, cx);
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         if self.turn.is_some() {
@@ -2882,10 +2939,8 @@ impl Render for GitPanel {
             // computer's. Said as it is, rather than as if no project were open.
             let ws = self.workspace.read(cx);
             let hint = match ws.on_machine_in(&ws.harness_scope()) {
-                Some(name) => format!(
-                    "This thread's files are on {name}. To see what a turn changed, press Review under its answer."
-                ),
-                None => "Open a project to see its changes.".to_string(),
+                Some(name) => t!("git-elsewhere", name = name),
+                None => t!("git-no-project"),
             };
             return super::empty(hint, cx).into_any_element();
         }
@@ -2893,7 +2948,8 @@ impl Render for GitPanel {
             return self.render_review(t, window, cx);
         }
         if !self.snap.is_repo && !self.loading && trek_core::git::git_binary().is_err() {
-            return super::empty(trek_core::git::GitMissing::MESSAGE, cx).into_any_element();
+            return super::empty(trek_core::git::GitMissing::said().shown().into_owned(), cx)
+                .into_any_element();
         }
         if !self.snap.is_repo && !self.loading {
             return v_flex()
@@ -2905,26 +2961,26 @@ impl Render for GitPanel {
                     div()
                         .text_size(to_rems(text::LABEL))
                         .text_color(muted)
-                        .child("This folder isn't a Git repository."),
+                        .child(t!("git-no-repository")),
                 )
                 .child(
                     Button::new("git-init")
                         .small()
                         .outline()
-                        .label("Initialize repository")
+                        .label(t!("git-init"))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.run("Initialize", vec![vec!["init".into()]], window, cx)
+                            this.run(Op::Initialize, vec![vec!["init".into()]], window, cx)
                         })),
                 )
                 .into_any_element();
         }
         let header = self.header(cx);
         let summary = match self.snap.files.len() {
-            0 => "No changes".to_string(),
-            n => format!("{n} changed"),
+            0 => t!("git-no-changes"),
+            n => t!("composer-branch-changed", changed = n),
         };
         let files = self.file_list(summary, cx);
-        let diff = self.diff_view("No changes. The working tree is clean.", window, cx);
+        let diff = self.diff_view(t!("git-clean"), window, cx);
 
         let chat = self
             .cwd
@@ -2946,16 +3002,16 @@ impl Render for GitPanel {
                             .small()
                             .primary()
                             .flex_1()
-                            .loading(self.busy == Some("Commit"))
+                            .loading(self.busy == Some(Op::Commit))
                             .disabled(self.snap.files.is_empty())
-                            .label("Commit all")
+                            .label(t!("git-commit-all"))
                             .on_click(cx.listener(|this, _, window, cx| this.commit(window, cx))),
                     )
                     .child(
                         Button::new("git-push")
                             .small()
                             .outline()
-                            .loading(self.busy == Some("Push"))
+                            .loading(self.busy == Some(Op::Push))
                             .disabled(!push.enabled)
                             .icon(IconName::ArrowUp)
                             .label(push.label.clone())
@@ -2967,7 +3023,7 @@ impl Render for GitPanel {
                             Button::new("git-pull")
                                 .small()
                                 .outline()
-                                .loading(self.busy == Some("Pull"))
+                                .loading(self.busy == Some(Op::Pull))
                                 .icon(IconName::ArrowDown)
                                 .label(format!("Pull {behind}"))
                                 .on_click(cx.listener(|this, _, window, cx| this.pull(window, cx))),
@@ -3039,7 +3095,8 @@ mod tests {
     #[test]
     fn a_diffs_lines_are_numbered_from_their_hunks() {
         let lines = diff_lines(
-            "diff --git a/f b/f\nnew file mode 100644\n--- a/f\n+++ b/f\n@@ -2,3 +2,3 @@\n ctx\n-old\n+new\n ctx\n\\ No newline at end of file\n@@ -40 +40,2 @@\n same\n+more\n",
+            &"diff --git a/f b/f\nnew file mode 100644\n--- a/f\n+++ b/f\n@@ -2,3 +2,3 @@\n ctx\n-old\n+new\n ctx\n\\ No newline at end of file\n@@ -40 +40,2 @@\n same\n+more\n"
+                .into(),
         );
         let nav = line_nav(&lines);
         let numbers: Vec<String> = nav
@@ -3072,10 +3129,7 @@ mod tests {
 
     #[test]
     fn an_untracked_files_lines_count_from_one_and_a_note_is_no_line() {
-        let lines = vec![
-            (LineKind::Add, "+a".to_string()),
-            (LineKind::Add, "+b".to_string()),
-        ];
+        let lines = vec![(LineKind::Add, "+a".into()), (LineKind::Add, "+b".into())];
         assert!(matches!(
             line_nav(&lines)[1],
             Nav::Line {
@@ -3084,7 +3138,7 @@ mod tests {
                 ..
             }
         ));
-        let note = vec![(LineKind::Ctx, "Binary file".to_string())];
+        let note = vec![(LineKind::Ctx, "Binary file".into())];
         assert_eq!(line_nav(&note), [Nav::Skip]);
     }
 
@@ -3338,7 +3392,7 @@ mod tests {
         for i in 0..6000 {
             text.push_str(&format!("\n+line {i}"));
         }
-        let lines = diff_lines(&text);
+        let lines = diff_lines(&text.into());
         assert_eq!(
             lines.len(),
             5001,
@@ -3346,11 +3400,11 @@ mod tests {
         );
         let (kind, note) = lines.last().unwrap();
         assert_eq!(*kind, LineKind::Note);
-        assert_eq!(note, "Showing the first 5000 of 6001 lines.");
+        assert_eq!(*note, "Showing the first 5000 of 6001 lines.");
         assert_eq!(*line_nav(&lines).last().unwrap(), Nav::Skip);
         // A short one has no note.
         assert!(
-            diff_lines("@@ -1 +1 @@\n-a\n+b")
+            diff_lines(&"@@ -1 +1 @@\n-a\n+b".into())
                 .iter()
                 .all(|(k, _)| *k != LineKind::Note)
         );
@@ -3359,7 +3413,7 @@ mod tests {
     #[test]
     fn removed_lines_starting_dashes_and_added_ones_starting_pluses_show_in_a_diff() {
         let patch = "diff --git a/q.sql b/q.sql\nindex 1..2 100644\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- legacy\n+++counter;\n ctx\ndiff --git a/r b/r\n--- a/r\n+++ b/r\n@@ -1 +1 @@\n-x\n+y\n";
-        let kinds: Vec<(LineKind, String)> = diff_lines(patch);
+        let kinds = diff_lines(&patch.into());
         let lines: Vec<(bool, &str)> = kinds
             .iter()
             .map(|(k, l)| (matches!(k, LineKind::Del | LineKind::Add), l.as_str()))

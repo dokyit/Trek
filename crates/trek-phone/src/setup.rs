@@ -3,6 +3,8 @@
 //! on every platform; the Mac's tool shows them (`route`), and a PC says through
 //! [`Missing::Mac`] why the driver is installed from a Mac.
 
+use trek_i18n::{Said, said};
+
 /// Installing Trek Driver from the iPhone tool: what this computer lacks first, then the phone
 /// updater's steps as it builds Trek's iPhone app with the driver inside and installs it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -18,7 +20,7 @@ pub enum Setup {
     /// Installed: the driver is read again.
     Installed,
     /// In the updater's words.
-    Failed(String),
+    Failed(Said),
 }
 
 impl Setup {
@@ -39,19 +41,19 @@ pub enum Missing {
 }
 
 impl Missing {
-    pub fn line(self) -> &'static str {
+    pub fn line(self) -> Said {
         match self {
             Missing::Mac => {
-                "Trek Driver is built and installed with Xcode, on a Mac. On a PC the iPhone tool shows the apps and files, and the screen once its developer disk image is mounted."
+                said!("iphone-driver-needs-mac")
             }
             Missing::Xcode => {
-                "Building Trek's iPhone app with its driver takes Xcode, which isn't on this Mac."
+                said!("iphone-driver-needs-xcode")
             }
             Missing::AppleId => {
-                "Xcode needs your Apple ID to sign Trek's iPhone app: add it in Xcode › Settings › Accounts."
+                said!("iphone-driver-needs-apple-id")
             }
             Missing::Source => {
-                "Trek builds its iPhone app from its source code, which isn't on this Mac yet."
+                said!("iphone-driver-needs-source")
             }
         }
     }

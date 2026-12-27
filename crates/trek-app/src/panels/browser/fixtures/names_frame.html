@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A frame that goes to an app by itself</title>
+<style> #blank { position: fixed; inset: 40px 0 0 0; } </style>
+<a id="top" target="_top" href="trek-test-top-link://frame">top</a>
+<a id="blank" target="_blank" href="trek-test-blank-link://frame">blank</a>
+<script>
+  const go = new URLSearchParams(location.search).get('go');
+  const click = (id) => document.getElementById(id).click();
+  // names_check.py asks what was tried (`__check.tried`), and whether a window came of it.
+  const tried = (opened) => parent.postMessage({ tried: go, opened }, '*');
+  setTimeout(() => { tried(null); ({
+    self: () => { location.href = 'trek-test-self://frame'; },
+    top: () => { top.location.href = 'trek-test-top://frame'; },
+    open: () => { window.open('trek-test-open://frame'); },
+    'top-link': () => click('top'),
+    'blank-link': () => click('blank'),
+    popup: () => { const w = window.open('/silent', 'p', 'width=500,height=600'); w.document.title = 'Written'; w.document.body.innerHTML = '<h1>Written by a frame</h1>'; },
+    'popup-app': () => { tried(!!window.open('/to-app', 'p', 'width=500,height=600')); },
+    // For the check's own click: a link to a new tab that ends at an app's address.
+    redirect: () => { document.getElementById('blank').href = '/to-app'; },
+  })[go]?.(); }, 500);
+</script>

@@ -12,10 +12,13 @@
 //! processes that ask without declaring).
 //!
 //! On Windows it's Whisper on the PC itself (whisper.cpp over the microphone as WASAPI records
-//! it), its speech model downloaded the first time dictation is used; a Trek with package
-//! identity uses Windows' own online speech recognition instead, which Windows answers only
-//! there (`windows`). Where neither can run, the mic offers Windows' voice typing (Win+H).
-//! Elsewhere there's no dictation, and no mic.
+//! it); a Trek with package identity uses Windows' own online speech recognition instead, which
+//! Windows answers only there (`windows`). Where neither can run, the mic offers Windows' voice
+//! typing (Win+H).
+//!
+//! On Linux it's the same Whisper on the computer itself (`local`), over the desktop's default
+//! microphone as PipeWire or PulseAudio records it (`linux`). On both, its speech model is
+//! downloaded only once the user has said yes to that (`offer`, `agree`).
 //!
 //! What any of them hears is the raw words. `written` makes of them what the speaker would have
 //! typed, with the project's `names`.
@@ -32,17 +35,32 @@ use std::time::Duration;
 #[cfg(feature = "test-support")]
 pub mod fake;
 pub mod fuse;
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod listen;
+#[cfg(any(windows, target_os = "linux", test))]
+#[doc(hidden)]
+pub mod local;
 pub mod names;
+#[cfg(any(windows, target_os = "linux", test))]
+#[doc(hidden)]
+pub mod problem;
 pub mod said;
 pub mod segments;
 #[cfg(any(windows, test))]
 #[doc(hidden)]
 pub mod windows;
 pub mod written;
-#[cfg(all(windows, not(feature = "test-support")))]
-use self::windows as imp;
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "test-support")))]
+use self::host as imp;
+/// The platform's side of the on-device engine (`local`): its microphone (`capture`), the model's
+/// request (`http`), and what a problem says and calls for.
+#[cfg(target_os = "linux")]
+pub(crate) use self::linux as host;
+#[cfg(windows)]
+pub(crate) use self::windows as host;
 
 /// Under `test-support` each call goes to the fake, otherwise to the platform's backend.
 macro_rules! backend {
@@ -71,7 +89,8 @@ const DICTATE: &str = "Dictate";
 
 /// Where Trek keeps what it can download again (the app passes `trek_core::paths::local_data_dir`
 /// at launch: `%LOCALAPPDATA%`'s data folder on Windows, not the roaming one). Dictation that
-/// needs a speech model of its own (Windows' on-device engine) keeps it in `dictation/` there.
+/// needs a speech model of its own (the on-device engine of Windows and Linux) keeps it in
+/// `dictation/` there.
 pub fn keep_data_in(dir: fn() -> PathBuf) {
     let _ = DATA.set(dir);
 }
@@ -79,7 +98,7 @@ pub fn keep_data_in(dir: fn() -> PathBuf) {
 static DATA: OnceLock<fn() -> PathBuf> = OnceLock::new();
 
 /// Trek's local data folder, once the app has said where it is.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub(crate) fn data_dir() -> Option<PathBuf> {
     DATA.get().map(|dir| dir())
 }
@@ -90,8 +109,8 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
 pub const MIC_REFUSED: &str = "Trek needs microphone access to dictate.";
 pub const SPEECH_REFUSED: &str = "Trek needs speech recognition to dictate.";
 
-/// Dictation's one-time setup while it's under way (Windows' on-device engine downloading its
-/// speech model, which the first ask waits for): how far it has got. `None` when there's nothing
+/// Dictation's one-time setup while it's under way (the on-device engine downloading its speech
+/// model, which the first ask waits for): how far it has got. `None` when there's nothing
 /// to wait for.
 pub fn getting_ready() -> Option<Progress> {
     backend!(getting_ready())
@@ -135,8 +154,8 @@ pub fn megabytes(bytes: u64, done: bool) -> u64 {
     }
 }
 
-/// The speech model dictation runs on this PC, where it needs one of its own (Windows'
-/// on-device engine; `None` on a Mac, or where Windows' own recognizer listens).
+/// The speech model dictation runs on this computer, where it needs one of its own (Windows' and
+/// Linux's on-device engine; `None` on a Mac, or where Windows' own recognizer listens).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Model {
     /// What it's called: "Whisper base (multilingual)".
@@ -151,6 +170,18 @@ pub struct Model {
 /// The speech model, as it stands now.
 pub fn model() -> Option<Model> {
     backend!(model())
+}
+
+/// The speech model the user has to say yes to before a take can start: dictation here needs one
+/// (Windows, Linux), and it isn't on disk. `None` where nothing has to be asked. Until
+/// [`agree`], an ask ([`ensure_permission`]) is answered with what's missing and downloads nothing.
+pub fn offer() -> Option<Model> {
+    backend!(offer())
+}
+
+/// The user said yes to the download [`offer`] named: the next ask starts it.
+pub fn agree() {
+    backend!(agree())
 }
 
 /// Delete the downloaded speech model (and any half-finished download of it); the next take
@@ -172,14 +203,14 @@ pub struct Phrase {
 }
 
 /// The folder dictation's own speech model is kept in, given Trek's local data folder, where
-/// dictation has an engine of its own (Whisper on a Windows PC); `None` elsewhere. Trek tells
+/// dictation has an engine of its own (Whisper, on Windows and Linux); `None` on a Mac. Trek tells
 /// `watch_video` (trek-mcp) about it, so a video's audio is transcribed with the same model.
 pub fn model_dir_in(local_data: &Path) -> Option<PathBuf> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        Some(local_data.join(windows::model::FOLDER))
+        Some(local_data.join(local::model::FOLDER))
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = local_data;
         None
@@ -189,11 +220,11 @@ pub fn model_dir_in(local_data: &Path) -> Option<PathBuf> {
 /// Whether a recording can be transcribed here with the speech model in `models`: why not if it
 /// can't (no engine on this computer, the model not downloaded yet). Nothing is downloaded for it.
 pub fn can_transcribe(models: &Path) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        windows::local::ready(models).map(|_| ())
+        local::engine::ready(models).map(|_| ())
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = models;
         Err("Trek has no speech engine of its own on this computer".into())
@@ -204,11 +235,11 @@ pub fn can_transcribe(models: &Path) -> Result<(), String> {
 /// model in `models` (for `watch_video`): its phrases, in order. Nothing is downloaded; `Err` says
 /// why there's no transcript.
 pub fn transcribe_wav(models: &Path, wav: &Path) -> Result<Vec<Phrase>, String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        windows::local::transcribe_wav(models, wav)
+        local::engine::transcribe_wav(models, wav)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (models, wav);
         Err("Trek has no speech engine of its own on this computer".into())
@@ -216,7 +247,8 @@ pub fn transcribe_wav(models: &Path, wav: &Path) -> Result<Vec<Phrase>, String> 
 }
 
 /// Where Trek can't take dictation but the system's own dictation can (Windows' Win+H): what a
-/// dimmed mic says instead. `None` where Trek can, or where there's nothing to point to.
+/// dimmed mic says instead; or that it can't here (a Linux computer whose processor is too old for
+/// the engine). `None` where Trek can, or where there's nothing to say.
 pub fn fallback() -> Option<&'static str> {
     backend!(fallback())
 }
@@ -426,6 +458,12 @@ mod imp {
     pub fn model() -> Option<Model> {
         None
     }
+
+    pub fn offer() -> Option<Model> {
+        None
+    }
+
+    pub fn agree() {}
 
     pub fn remove_model() -> Result<(), String> {
         Ok(())
@@ -1204,114 +1242,6 @@ mod imp {
     }
 }
 
-/// Neither macOS nor Windows: no recognizer, so no mic.
-#[cfg(not(any(target_os = "macos", windows)))]
-// Under `test-support` the fake answers every call instead.
-#[cfg_attr(feature = "test-support", allow(dead_code))]
-mod imp {
-    use super::*;
-
-    pub struct Dictation;
-
-    /// What a dictation asked for says.
-    fn unavailable() -> String {
-        "Dictation is on macOS and Windows only for now.".into()
-    }
-
-    impl Dictation {
-        pub fn live(&self) -> bool {
-            false
-        }
-        pub fn level(&self) -> f32 {
-            0.
-        }
-        pub fn finish(&mut self) {}
-        pub fn grace(&self) -> std::time::Duration {
-            GRACE
-        }
-    }
-
-    #[cfg(feature = "shots")]
-    pub fn transcribe_file(_: std::path::PathBuf, _: Sender<Heard>) -> Result<Dictation, String> {
-        Err(unavailable())
-    }
-
-    pub fn available() -> bool {
-        false
-    }
-
-    pub fn fallback() -> Option<&'static str> {
-        None
-    }
-
-    pub fn tip() -> &'static str {
-        crate::DICTATE
-    }
-
-    pub fn getting_ready() -> Option<Progress> {
-        None
-    }
-
-    pub fn model() -> Option<Model> {
-        None
-    }
-
-    pub fn remove_model() -> Result<(), String> {
-        Ok(())
-    }
-
-    pub fn open_system_dictation() -> bool {
-        false
-    }
-
-    pub fn ensure_permission(reply: Sender<Result<(), String>>) {
-        let _ = reply.try_send(Err(unavailable()));
-    }
-
-    pub fn abandon() {}
-
-    pub fn warm() {}
-
-    pub fn mic_access() -> Access {
-        Access::Unavailable
-    }
-
-    pub fn speech_access() -> Access {
-        Access::Unavailable
-    }
-
-    pub fn ask_mic(done: impl Fn(bool) + Send + Sync + 'static) {
-        done(false)
-    }
-
-    pub fn ask_speech(done: impl Fn(bool) + Send + Sync + 'static) {
-        done(false)
-    }
-
-    pub fn start(_: Sender<Heard>, _: Arc<names::Names>) -> Result<Dictation, String> {
-        Err(unavailable())
-    }
-
-    #[cfg(test)]
-    mod tests {
-        #[test]
-        fn there_is_no_dictation_here() {
-            let said = super::unavailable();
-            assert_eq!(said, "Dictation is on macOS and Windows only for now.");
-            let (tx, _rx) = async_channel::unbounded();
-            assert_eq!(
-                super::start(tx, Default::default()).err(),
-                Some(said.clone())
-            );
-            let (reply, answer) = async_channel::bounded(1);
-            super::ensure_permission(reply);
-            assert_eq!(answer.try_recv().ok(), Some(Err(said)));
-            assert!(!super::available(), "no mic button here");
-            assert_eq!(super::fallback(), None);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     /// Windows' backend, as Trek calls it, without opening anything: a test runs without package
@@ -1324,7 +1254,7 @@ mod tests {
         use crate::Access;
         use crate::windows as backend;
         assert!(!backend::packaged(), "a test runs without package identity");
-        let ours = backend::local::can_run();
+        let ours = crate::local::engine::can_run();
         let engine = if ours {
             backend::Engine::Local
         } else {
@@ -1344,7 +1274,9 @@ mod tests {
             );
             assert_eq!(backend::speech_access(), Access::Granted);
             let model = backend::model().expect("the engine's model");
-            assert_eq!(model.bytes, backend::model::BASE.bytes);
+            assert_eq!(model.bytes, crate::local::model::BASE.bytes);
+            // Until the model is there it's asked about, unless the microphone's switch is off.
+            assert!(backend::offer().is_none_or(|m| m.bytes == model.bytes));
         }
     }
 

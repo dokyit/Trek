@@ -38,6 +38,12 @@ fn add_fonts() {
 /// tests run on worker threads, so it's made before `main`.
 static TEXT: OnceLock<Arc<dyn PlatformTextSystem>> = OnceLock::new();
 
+/// This system's text, for a test that makes an app context of its own.
+#[allow(dead_code)]
+pub fn text_system() -> Arc<dyn PlatformTextSystem> {
+    TEXT.get().cloned().expect("text system")
+}
+
 #[cfg(target_os = "macos")]
 #[ctor::ctor(unsafe)]
 fn load_text_system() {
@@ -93,6 +99,16 @@ fn isolate_process() {
     let _ = std::fs::create_dir_all(&home);
     // SAFETY: before `main`, so before any other thread could be reading the environment.
     unsafe { std::env::set_var("HOME", &home) };
+    // These name OpenCode's config wherever it is, home or not (Linux runners set the first).
+    for var in [
+        "XDG_CONFIG_HOME",
+        "OPENCODE_CONFIG",
+        "OPENCODE_CONFIG_DIR",
+        "OPENCODE_CONFIG_CONTENT",
+    ] {
+        // SAFETY: as above.
+        unsafe { std::env::remove_var(var) };
+    }
     // On Windows the user's folders come from these, not HOME: an agent CLI, a git subprocess or a
     // shell would otherwise find the real `.claude`, `.codex`, `AppData\Roaming` and the rest.
     #[cfg(windows)]

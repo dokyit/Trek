@@ -45,18 +45,15 @@ pub struct QueuedMessage {
     pub from: Option<String>,
 }
 
-/// A message the person sent into the running turn that its agent hasn't read yet, or read just
-/// now. It's in the transcript already; this says what it waits on.
+/// A message the person sent into the running turn that its agent hasn't read yet, with what it
+/// waits on. Sent from a phone, it's in the transcript too; else it goes there once it's read.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Steer {
     pub text: String,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub images: u32,
-    /// In words: "Waiting for gh pr checks 12 --watch to finish", "Read".
+    /// In words: "Waiting for gh pr checks 12 --watch to finish".
     pub says: String,
-    /// The agent has it: the row goes in a moment.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub read: bool,
     /// [`QueueAction::ReadNow`] would have it read now.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub send_now: bool,

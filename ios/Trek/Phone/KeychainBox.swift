@@ -1,6 +1,12 @@
 import Foundation
 import Security
 
+/// Keychain services that take no change, as a test has it: what's said and kept when the Keychain
+/// refuses can't be seen otherwise.
+nonisolated enum KeychainRefusal {
+    @TaskLocal static var services: Set<String> = []
+}
+
 /// Small records with tokens in them, one Keychain item each, on this device only: never synced,
 /// never in a backup that another device could read.
 nonisolated struct KeychainBox: Sendable {
@@ -35,7 +41,7 @@ nonisolated struct KeychainBox: Sendable {
     /// the Keychain didn't take it.
     @discardableResult
     func write(_ value: some Encodable, _ account: String) -> Bool {
-        guard let data = try? JSONEncoder().encode(value) else { return false }
+        guard !KeychainRefusal.services.contains(service), let data = try? JSONEncoder().encode(value) else { return false }
         let updated = SecItemUpdate(base(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if updated == errSecSuccess { return true }
         guard updated == errSecItemNotFound else { return false }
@@ -48,6 +54,7 @@ nonisolated struct KeychainBox: Sendable {
     /// False when the Keychain kept it.
     @discardableResult
     func remove(_ account: String) -> Bool {
+        guard !KeychainRefusal.services.contains(service) else { return false }
         let s = SecItemDelete(base(account) as CFDictionary)
         return s == errSecSuccess || s == errSecItemNotFound
     }

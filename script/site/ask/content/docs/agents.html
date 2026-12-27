@@ -1,0 +1,18 @@
+{"slug":"agents","order":2,"group":"Get started","date":"2026-12-22","h1":"Agents and accounts","description":"Use an agent’s own sign-in, a provider key or a local model. Choose the model below the message box before you send."}
+<h2 id="accounts">Check your sign-in</h2>
+<p>Open <strong>Settings › Agents &amp; Subscriptions</strong>. Find the agent you want to run on this computer. Installing the command and signing in are separate steps. If you already use the command, check which account it opens before starting work.</p>
+<p>For a quick check, open a new terminal on the computer that will run the thread. Use the command for your agent below.</p>
+
+<h2 id="claude-code">Claude Code</h2>
+<p>If you need the command, follow the <a href="https://code.claude.com/docs/en/setup">Claude Code setup instructions</a>. Start Claude Code in the terminal.</p>
+<pre><code>claude</code></pre>
+<p>Follow the sign-in prompt. If Claude asks you to log in again, enter <code>/login</code> inside Claude Code and finish in your browser. Return to Trek and select Claude Code in a new thread.</p>
+
+<h2 id="codex">Codex</h2>
+<p>After installing the <a href="https://developers.openai.com/codex/cli/">Codex CLI</a>, check whether it already has a login.</p>
+<pre><code>codex login status</code></pre>
+<p>If you’re signed out, run <code>codex</code> and follow the sign-in steps. Choose Codex below the message box in Trek and send a short question to confirm the account works.</p>
+
+<h2 id="models">API keys and local models</h2>
+<p>Open <strong>Settings › Models</strong>. For a hosted model, find the provider, using <strong>Show all</strong> if needed, and enter its key there. Keep keys out of messages and project files.</p>
+<p>For a local model, start your model server, such as Ollama, and make sure it has a model installed. Check its status in Models. Once the server is running, choose the model in a new thread.</p>

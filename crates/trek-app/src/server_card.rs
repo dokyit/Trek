@@ -314,7 +314,7 @@ impl ServerCard {
             };
             out = out.child(
                 v_flex()
-                    .gap(px(5.))
+                    .gap(px(4.))
                     .child(
                         div()
                             .text_size(to_rems(text::LABEL))
@@ -348,7 +348,6 @@ impl ServerCard {
         cx: &mut Context<Self>,
     ) -> impl Styled + IntoElement + use<> {
         let theme = cx.theme().clone();
-        let accent = palette::accent(cx);
         let several = matches!(field.kind, Kind::Several { .. });
         let on = match self.picked.get(&field.key) {
             Some(Value::Array(all)) => all.contains(&value),
@@ -356,31 +355,7 @@ impl ServerCard {
             None => false,
         };
         let key = field.key.clone();
-        let mark = div()
-            .size(px(14.))
-            .flex_none()
-            .map(|el| match several {
-                true => el.rounded(px(radius::TAG)),
-                false => el.rounded_full(),
-            })
-            .border_1()
-            .border_color(match on {
-                true => accent,
-                false => theme.foreground.opacity(0.3),
-            })
-            .flex()
-            .items_center()
-            .justify_center()
-            .when(on, |el| {
-                el.child(
-                    div()
-                        .size(px(7.))
-                        .when(!several, |d| d.rounded_full())
-                        // scale: ok, the box's mark, a glyph
-                        .when(several, |d| d.rounded(px(1.)))
-                        .bg(accent),
-                )
-            });
+        let mark = crate::ui::pick_mark(on, several, cx);
         h_flex()
             .id(SharedString::from(format!("server-pick-{n}-{at}")))
             .test_support()
@@ -393,16 +368,11 @@ impl ServerCard {
                 true => gpui_kit::accesskit::Toggled::True,
                 false => gpui_kit::accesskit::Toggled::False,
             })
-            .px(px(10.))
-            .py(px(6.))
-            .gap(px(10.))
+            .px(px(8.))
+            .py(px(4.))
+            .gap(px(8.))
             .rounded(px(fluent::control(radius::BUTTON)))
-            .border_1()
-            .border_color(match on {
-                true => accent.opacity(0.7),
-                false => theme.foreground.opacity(0.1),
-            })
-            .when(on, |el| el.bg(accent.opacity(0.08)))
+            .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
             .child(mark)
             .child(
                 div()
@@ -439,10 +409,10 @@ impl ServerCard {
     }
 }
 
-/// A button in a card is as tall as a Windows control there.
+/// A button in a card has a Windows control's corners there.
 fn card_button(button: Button) -> Button {
     match fluent::WINDOWS {
-        true => button.rounded(px(fluent::CONTROL_RADIUS)).h(px(28.)),
+        true => button.rounded(px(fluent::CONTROL_RADIUS)),
         false => button,
     }
 }
@@ -480,7 +450,6 @@ impl Render for ServerCard {
                 .text_color(theme.muted_foreground)
                 .child(words)
         };
-        let tone = palette::needs_you(cx);
         let tall = self.tall(window);
         let tight = tall < px(TIGHT);
         let buttons = self.buttons(lasting, cx);
@@ -565,7 +534,7 @@ impl Render for ServerCard {
                         .overflow_y_scroll()
                         .track_scroll(&seen.scroll)
                 })
-                .px(px(10.))
+                .px(px(12.))
                 .py(px(8.))
                 .rounded(px(fluent::control(theme.radius.as_f32())))
                 .bg(theme.muted)
@@ -616,11 +585,9 @@ impl Render for ServerCard {
             .when(!self.compact(), |el| el.max_w(width))
             .max_h(tall)
             .gap(gap)
-            .p(px(if self.compact() { 10. } else { 12. }))
+            .p(px(if self.compact() { 8. } else { 12. }))
             .rounded(px(fluent::surface(theme.radius_lg.as_f32())))
-            .border_1()
-            .border_color(fluent::stroke(tone.opacity(0.6), cx))
-            .bg(tone.opacity(0.07))
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -628,14 +595,14 @@ impl Render for ServerCard {
                     .child(
                         Icon::new(crate::assets::Lucide::ShieldCheck)
                             .small()
-                            .mt(px(1.))
+                            .mt(px(2.))
                             .text_color(palette::needs_you_text(cx)),
                     )
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(1.))
+                            .gap(px(2.))
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -643,10 +610,8 @@ impl Render for ServerCard {
                                     .child({
                                         // The tool by its own name, for who wants to know.
                                         let tool = SharedString::from(form.tool.clone());
-                                        div()
+                                        crate::ui::card_heading()
                                             .id("server-title")
-                                            .min_w_0()
-                                            .font_semibold()
                                             .child(form.title())
                                             .tooltip(move |window, cx| {
                                                 Tooltip::new(tool.clone()).build(window, cx)

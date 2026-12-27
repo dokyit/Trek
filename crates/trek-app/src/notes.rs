@@ -11,10 +11,11 @@
 //! them as tiles under the text, and a click opens the image viewer or Quick Look (see
 //! `note_images`).
 
-use crate::fluent::{self, PillExt as _};
-use crate::scale::{radius, text, to_rems};
+use crate::fluent;
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::ui::Tip as _;
 use crate::workspace::Workspace;
+use gpui_kit::component::face;
 use gpui_kit::component::input::{
     Input, InputEvent, InputState, Redo, Textarea, TextareaState, Undo,
 };
@@ -29,6 +30,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use trek_core::notes::{self, Block, Edit, Note};
+use trek_i18n::t;
 
 actions!(
     notes,
@@ -57,15 +59,15 @@ pub fn key_bindings() -> Vec<KeyBinding> {
 }
 
 /// Text colours and highlights a note can use: a name, the text colour, the highlight.
-const COLORS: &[(&str, &str, &str)] = &[
-    ("Red", "#ef4444", "#ef444440"),
-    ("Orange", "#f97316", "#f9731640"),
-    ("Yellow", "#eab308", "#facc1550"),
-    ("Green", "#22c55e", "#22c55e40"),
-    ("Teal", "#14b8a6", "#14b8a640"),
-    ("Blue", "#3b82f6", "#3b82f640"),
-    ("Purple", "#a855f7", "#a855f740"),
-    ("Pink", "#ec4899", "#ec489940"),
+const COLORS: &[(fn() -> String, &str, &str)] = &[
+    (|| t!("note-color-red"), "#ef4444", "#ef444440"),
+    (|| t!("note-color-orange"), "#f97316", "#f9731640"),
+    (|| t!("note-color-yellow"), "#eab308", "#facc1550"),
+    (|| t!("settings-color-green"), "#22c55e", "#22c55e40"),
+    (|| t!("settings-color-teal"), "#14b8a6", "#14b8a640"),
+    (|| t!("settings-color-blue"), "#3b82f6", "#3b82f640"),
+    (|| t!("note-color-purple"), "#a855f7", "#a855f740"),
+    (|| t!("note-color-pink"), "#ec4899", "#ec489940"),
 ];
 
 /// Typing with pauses shorter than this is one step to undo.
@@ -159,19 +161,17 @@ const TOOLBAR_FEW: f32 = 400.;
 struct Format {
     id: &'static str,
     icon: crate::assets::Lucide,
-    tip: &'static str,
+    tip: fn() -> SharedString,
     act: fn(&mut NotesView, &mut Window, &mut Context<NotesView>),
     tier: u8,
     group: u8,
 }
 
-// The tips are written for a Mac; `tool` and the "More formatting" menu localize them.
-// keys: localized where used
 const FORMATS: [Format; 11] = [
     Format {
         id: "note-bold",
         icon: crate::assets::Lucide::Bold,
-        tip: "Bold (⌘B)",
+        tip: || crate::keys::shared(&t!("note-bold-tip")),
         act: |t, w, cx| t.wrap("**", "**", w, cx),
         tier: 0,
         group: 0,
@@ -179,7 +179,7 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-italic",
         icon: crate::assets::Lucide::Italic,
-        tip: "Italic (⌘I)",
+        tip: || crate::keys::shared(&t!("note-italic-tip")),
         act: |t, w, cx| t.wrap("*", "*", w, cx),
         tier: 0,
         group: 0,
@@ -187,7 +187,7 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-underline",
         icon: crate::assets::Lucide::Underline,
-        tip: "Underline (⌘U)",
+        tip: || crate::keys::shared(&t!("note-underline-tip")),
         act: |t, w, cx| t.wrap("<u>", "</u>", w, cx),
         tier: 2,
         group: 0,
@@ -195,7 +195,7 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-strike",
         icon: crate::assets::Lucide::Strikethrough,
-        tip: "Strikethrough (⌘⇧X)",
+        tip: || crate::keys::shared(&t!("note-strike-tip")),
         act: |t, w, cx| t.wrap("~~", "~~", w, cx),
         tier: 2,
         group: 0,
@@ -203,7 +203,7 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-h1",
         icon: crate::assets::Lucide::Heading1,
-        tip: "Heading (⌘⌥1)",
+        tip: || crate::keys::shared(&t!("note-heading-tip")),
         act: |t, w, cx| t.block(Block::Heading(1), w, cx),
         tier: 1,
         group: 1,
@@ -211,7 +211,7 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-h2",
         icon: crate::assets::Lucide::Heading2,
-        tip: "Subheading (⌘⌥2)",
+        tip: || crate::keys::shared(&t!("note-subheading-tip")),
         act: |t, w, cx| t.block(Block::Heading(2), w, cx),
         tier: 2,
         group: 1,
@@ -219,7 +219,7 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-bullets",
         icon: crate::assets::Lucide::List,
-        tip: "Bullet list (⌘⇧8)",
+        tip: || crate::keys::shared(&t!("note-bullets-tip")),
         act: |t, w, cx| t.block(Block::Bullets, w, cx),
         tier: 1,
         group: 2,
@@ -227,7 +227,7 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-numbers",
         icon: crate::assets::Lucide::ListOrdered,
-        tip: "Numbered list (⌘⇧7)",
+        tip: || crate::keys::shared(&t!("note-numbers-tip")),
         act: |t, w, cx| t.block(Block::Numbers, w, cx),
         tier: 2,
         group: 2,
@@ -235,7 +235,7 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-checks",
         icon: crate::assets::Lucide::ListTodo,
-        tip: "Checklist (⌘⇧9) · tick with ⌘↩",
+        tip: || crate::keys::shared(&t!("note-checklist-tip")),
         act: |t, w, cx| t.block(Block::Checklist, w, cx),
         tier: 1,
         group: 2,
@@ -243,7 +243,7 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-quote",
         icon: crate::assets::Lucide::Quote,
-        tip: "Quote (⌘⇧.)",
+        tip: || crate::keys::shared(&t!("note-quote-tip")),
         act: |t, w, cx| t.block(Block::Quote, w, cx),
         tier: 2,
         group: 2,
@@ -251,13 +251,12 @@ const FORMATS: [Format; 11] = [
     Format {
         id: "note-code",
         icon: crate::assets::Lucide::Code,
-        tip: "Code (⌘E)",
+        tip: || crate::keys::shared(&t!("note-code-tip")),
         act: |t, w, cx| t.wrap("`", "`", w, cx),
         tier: 2,
         group: 2,
     },
 ];
-// keys: end
 
 pub struct NotesView {
     workspace: Entity<Workspace>,
@@ -290,11 +289,10 @@ impl NotesView {
     pub fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let editor = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Jot something down… Markdown works")
                 // Return is ours: it carries a list on (see `newline`); ⇧Return is a plain new line.
                 .submit_on_enter(true)
         });
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search notes"));
+        let filter = cx.new(|cx| InputState::new(window, cx));
         // What's typed in the moment before quitting is kept.
         cx.on_app_quit(|this: &mut Self, _| {
             this.flush();
@@ -398,9 +396,7 @@ impl NotesView {
             if self.current.as_deref() != Some(id) {
                 self.workspace.update(cx, |_, cx| {
                     cx.emit(crate::workspace::WorkspaceEvent::Toast {
-                        message: format!(
-                            "Couldn't save the note: {e}. It stays open until it saves."
-                        ),
+                        message: t!("note-not-saved-open", error = e.to_string()),
                         undo: None,
                     })
                 });
@@ -482,7 +478,7 @@ impl NotesView {
                 }
                 Err(e) => self.workspace.update(cx, |_, cx| {
                     cx.emit(crate::workspace::WorkspaceEvent::Toast {
-                        message: format!("Couldn't make a note: {e}"),
+                        message: t!("note-not-made", error = e.to_string()),
                         undo: None,
                     })
                 }),
@@ -514,7 +510,7 @@ impl NotesView {
             self.notes.insert(at, note);
             self.workspace.update(cx, |_, cx| {
                 cx.emit(crate::workspace::WorkspaceEvent::Toast {
-                    message: format!("Couldn't delete the note: {e}"),
+                    message: t!("note-not-deleted", error = e.to_string()),
                     undo: None,
                 })
             });
@@ -533,10 +529,10 @@ impl NotesView {
                 cx.notify();
             }
         }
-        let title = note.title();
+        let title = title(&note);
         self.workspace.update(cx, |_, cx| {
             cx.emit(crate::workspace::WorkspaceEvent::Toast {
-                message: format!("Deleted “{title}”"),
+                message: t!("note-deleted", title = title),
                 undo: Some(crate::workspace::UndoAction::RestoreNote(note)),
             })
         });
@@ -560,7 +556,7 @@ impl NotesView {
                     if !std::mem::replace(&mut self.told_no_note, true) {
                         self.workspace.update(cx, |_, cx| {
                             cx.emit(crate::workspace::WorkspaceEvent::Toast {
-                                message: format!("Couldn't make a note: {e}"),
+                                message: t!("note-not-made", error = e.to_string()),
                                 undo: None,
                             })
                         });
@@ -605,7 +601,7 @@ impl NotesView {
                         if !std::mem::replace(&mut told, true) {
                             this.workspace.update(cx, |_, cx| {
                                 cx.emit(crate::workspace::WorkspaceEvent::Toast {
-                                    message: format!("Couldn't save the note: {e}. Trying again."),
+                                    message: t!("note-not-saved-again", error = e.to_string()),
                                     undo: None,
                                 })
                             });
@@ -762,7 +758,11 @@ impl NotesView {
                 for (label, result) in added {
                     match result {
                         Ok(markdown) => lines.push(markdown),
-                        Err(e) => _ = failed.get_or_insert(format!("Couldn't add {label}: {e}")),
+                        Err(e) => {
+                            _ = failed.get_or_insert_with(|| {
+                                t!("note-not-added", file = label, error = e.to_string())
+                            })
+                        }
                     }
                 }
                 if !lines.is_empty() {
@@ -812,7 +812,7 @@ impl NotesView {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Add".into()),
+            prompt: Some(t!("connections-add").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
@@ -891,11 +891,11 @@ impl NotesView {
         &self,
         id: &'static str,
         icon: impl Into<Icon>,
-        tip: &'static str,
+        tip: impl Into<SharedString>,
         cx: &mut Context<Self>,
         f: fn(&mut Self, &mut Window, &mut Context<Self>),
     ) -> AnyElement {
-        crate::ui::icon_button(id, icon, crate::keys::shared(tip))
+        crate::ui::icon_button(id, icon, tip)
             .on_click(cx.listener(move |this, _, window, cx| f(this, window, cx)))
             .into_any_element()
     }
@@ -912,75 +912,72 @@ impl NotesView {
     fn colors(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let me = cx.entity();
-        let swatch = |row: &'static str,
-                      i: usize,
-                      name: &'static str,
-                      css: &'static str,
-                      background: bool| {
-            let me = me.clone();
-            let color: Hsla = Rgba::try_from(css)
-                .map(Into::into)
-                .unwrap_or(theme.foreground);
-            div()
-                .id(SharedString::from(format!("swatch-{row}-{i}")))
-                .size(px(22.))
-                .rounded_pill()
-                .cursor_pointer()
-                .border_1()
-                .border_color(theme.foreground.opacity(0.15))
-                .bg(if background { color } else { color.opacity(1.) })
-                .when(!background, |el| {
-                    el.flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(gpui_kit::transparent_black())
-                        .child(
-                            div()
-                                .text_size(px(text::BODY))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(color)
-                                .child("A"),
-                        )
-                })
-                .hover(|s| s.border_color(theme.foreground.opacity(0.5)))
-                .tip(name)
-                .on_click(move |_, window, cx| {
-                    me.update(cx, |this, cx| {
-                        this.colors_open = false;
-                        this.format(|t, s| notes::color(t, s, css, background), window, cx);
+        let swatch =
+            |row: &'static str, i: usize, name: String, css: &'static str, background: bool| {
+                let me = me.clone();
+                let color: Hsla = Rgba::try_from(css)
+                    .map(Into::into)
+                    .unwrap_or(theme.foreground);
+                div()
+                    .id(SharedString::from(format!("swatch-{row}-{i}")))
+                    .size(px(22.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(theme.foreground.opacity(0.15))
+                    .bg(if background { color } else { color.opacity(1.) })
+                    .when(!background, |el| {
+                        el.flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(gpui_kit::transparent_black())
+                            .child(
+                                div()
+                                    .text_size(px(text::BODY))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(color)
+                                    .child("A"),
+                            )
                     })
-                })
-        };
+                    .hover(|s| s.border_color(theme.foreground.opacity(0.5)))
+                    .tip(name)
+                    .on_click(move |_, window, cx| {
+                        me.update(cx, |this, cx| {
+                            this.colors_open = false;
+                            this.format(|t, s| notes::color(t, s, css, background), window, cx);
+                        })
+                    })
+            };
         crate::ui::menu_surface(cx)
             .w(px(250.))
-            .p(px(10.))
+            .p(px(12.))
             .gap(px(8.))
             .child(
                 div()
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
-                    .child("Text colour"),
+                    .child(t!("note-text-color")),
             )
             .child(
                 h_flex().gap(px(6.)).children(
                     COLORS
                         .iter()
                         .enumerate()
-                        .map(|(i, (n, c, _))| swatch("text", i, n, c, false)),
+                        .map(|(i, (n, c, _))| swatch("text", i, n(), c, false)),
                 ),
             )
             .child(
                 div()
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
-                    .child("Highlight"),
+                    .child(t!("note-highlight")),
             )
             .child(
                 h_flex().gap(px(6.)).children(
                     COLORS
                         .iter()
                         .enumerate()
-                        .map(|(i, (n, _, h))| swatch("mark", i, n, h, true)),
+                        .map(|(i, (n, _, h))| swatch("mark", i, n(), h, true)),
                 ),
             )
             .into_any_element()
@@ -1013,7 +1010,7 @@ impl NotesView {
             .trigger(crate::ui::icon_button(
                 "note-color",
                 crate::assets::Lucide::Palette,
-                "Colour and highlight",
+                t!("note-colors-tip"),
             ))
             .content(move |_, _, cx| this.update(cx, |this, cx| this.colors(cx)));
         let mode = self.mode;
@@ -1024,15 +1021,15 @@ impl NotesView {
             .overflow_hidden()
             .flex_none()
             .h(px(44.))
-            .px(px(10.))
-            .gap(px(1.))
+            .px(px(12.))
+            .gap(px(2.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
             .child(
                 crate::ui::icon_button(
                     "note-undo",
                     crate::assets::Lucide::Undo2,
-                    crate::keys::shared("Undo (⌘Z)"),
+                    crate::keys::shared(&t!("note-undo-tip")),
                 )
                 .disabled(self.history.past.is_empty())
                 .on_click(cx.listener(|this, _, window, cx| this.undo(window, cx))),
@@ -1041,7 +1038,7 @@ impl NotesView {
                 crate::ui::icon_button(
                     "note-redo",
                     crate::assets::Lucide::Redo2,
-                    crate::keys::shared("Redo (⇧⌘Z)"),
+                    crate::keys::shared(&t!("note-redo-tip")),
                 )
                 .disabled(self.history.future.is_empty())
                 .on_click(cx.listener(|this, _, window, cx| this.redo(window, cx))),
@@ -1051,7 +1048,7 @@ impl NotesView {
                 let starts_group = i == 0 || FORMATS[i - 1].group != f.group;
                 let group_shown = FORMATS.iter().any(|g| g.group == f.group && shown(g.tier));
                 let divider = (starts_group && group_shown).then(|| Self::divider(cx));
-                let tool = shown(f.tier).then(|| self.tool(f.id, f.icon, f.tip, cx, f.act));
+                let tool = shown(f.tier).then(|| self.tool(f.id, f.icon, (f.tip)(), cx, f.act));
                 divider.into_iter().chain(tool)
             }))
             .when(tier < 2, |el| {
@@ -1062,7 +1059,7 @@ impl NotesView {
                     crate::ui::icon_button(
                         "note-more",
                         gpui_kit::component::IconName::Ellipsis,
-                        "More formatting",
+                        t!("note-more-tip"),
                     )
                     .dropdown_menu_with_anchor(
                         Anchor::TopLeft,
@@ -1071,7 +1068,7 @@ impl NotesView {
                             for f in &hidden {
                                 let (me, act) = (me.clone(), f.act);
                                 menu = menu.item(
-                                    PopupMenuItem::new(crate::keys::shared(f.tip))
+                                    PopupMenuItem::new((f.tip)())
                                         .icon(Icon::new(f.icon))
                                         .on_click(move |_, window, cx| {
                                             let _ = me.update(cx, |this, cx| act(this, window, cx));
@@ -1088,7 +1085,7 @@ impl NotesView {
             .child(self.tool(
                 "note-attach",
                 crate::assets::Lucide::Paperclip,
-                "Attach photos, videos or files… (or paste or drop them on the note)",
+                t!("note-attach-tip"),
                 cx,
                 |t, w, cx| t.pick_files(w, cx),
             ))
@@ -1108,7 +1105,7 @@ impl NotesView {
                     .child(div().id("note-delete-zone").test_support().child(self.tool(
                         "note-delete",
                         crate::assets::Lucide::Trash,
-                        "Delete note",
+                        t!("note-delete-tip"),
                         cx,
                         |t, w, cx| t.delete_current(w, cx),
                     )))
@@ -1156,9 +1153,9 @@ impl NotesView {
             return crate::ui::segmented(
                 "note-mode",
                 vec![
-                    (Mode::Write, "Write"),
-                    (Mode::Split, "Split"),
-                    (Mode::Preview, "Preview"),
+                    (Mode::Write, t!("note-mode-write")),
+                    (Mode::Split, t!("note-mode-split")),
+                    (Mode::Preview, t!("note-mode-preview")),
                 ],
                 mode,
                 pick,
@@ -1166,32 +1163,32 @@ impl NotesView {
             );
         }
         let theme = cx.theme().clone();
-        let options: [(Mode, Icon, &'static str); 3] = [
+        let (track, thumb) = (face::track(cx), face::thumb(theme.foreground, cx));
+        let options: [(Mode, Icon, String); 3] = [
             (
                 Mode::Write,
                 Icon::new(crate::assets::Lucide::Pencil),
-                "Write",
+                t!("note-mode-write"),
             ),
             (
                 Mode::Split,
                 Icon::new(gpui_kit::component::IconName::PanelRight),
-                "Split: writing beside how it reads",
+                t!("note-mode-split-tip"),
             ),
             (
                 Mode::Preview,
                 Icon::new(gpui_kit::component::IconName::Eye),
-                "Preview",
+                t!("note-mode-preview"),
             ),
         ];
         h_flex()
             .flex_none()
-            .h(px(30.))
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(px(fluent::control(radius::BUTTON)))
-            .bg(theme.foreground.opacity(0.05))
-            .border_1()
-            .border_color(theme.foreground.opacity(0.06))
+            .h(px(height::SMALL))
+            .p(px(space::HAIR))
+            .gap(px(space::HAIR))
+            .rounded(px(fluent::control(radius::CONTROL)))
+            .bg(track.fill)
+            .shadow(track.ring())
             .children(
                 options
                     .into_iter()
@@ -1207,9 +1204,9 @@ impl NotesView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)))
+                            .rounded(px(radius::TAG))
                             .cursor_pointer()
-                            .when(selected, |el| el.bg(theme.foreground.opacity(0.12)))
+                            .when(selected, |el| el.bg(thumb.fill))
                             .child(icon.small().text_color(if selected {
                                 theme.foreground
                             } else {
@@ -1250,13 +1247,13 @@ impl NotesView {
                             .flex_1()
                             .text_size(px(text::TITLE))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Notes"),
+                            .child(t!("sidebar-notes")),
                     )
                     .child(
                         crate::ui::icon_button(
                             "note-folder",
                             crate::assets::Lucide::FolderOpen,
-                            "Show the notes folder",
+                            t!("note-folder-tip"),
                         )
                         .on_click(|_, _, cx| {
                             let dir = notes::notes_dir();
@@ -1268,7 +1265,7 @@ impl NotesView {
                         crate::ui::icon_button(
                             "note-new",
                             IconName::Plus,
-                            crate::keys::shared("New note (⌘N)"),
+                            crate::keys::shared(&t!("note-new-tip")),
                         )
                         .on_click(cx.listener(|this, _, window, cx| this.new_note(window, cx))),
                     ),
@@ -1278,20 +1275,13 @@ impl NotesView {
                     .id("note-search")
                     .test_support()
                     .flex_none()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .border_b_1()
-                    .border_color(theme.foreground.opacity(0.06))
+                    .p(px(8.))
                     .child(
-                        Input::new(&self.filter)
-                            .small()
-                            .appearance(false)
-                            .cleanable(true)
-                            .prefix(
-                                Icon::new(IconName::Search)
-                                    .small()
-                                    .text_color(theme.muted_foreground),
-                            ),
+                        Input::new(&self.filter).small().cleanable(true).prefix(
+                            Icon::new(IconName::Search)
+                                .small()
+                                .text_color(theme.muted_foreground),
+                        ),
                     ),
             )
             .child(
@@ -1310,7 +1300,7 @@ impl NotesView {
                                 .text_size(to_rems(text::META))
                                 .text_color(theme.muted_foreground)
                                 .child(crate::keys::shared(
-                                    "No notes yet. Start typing, or press ⌘N.", // keys::shared
+                                    &t!("note-list-empty"), // keys::shared
                                 )),
                         )
                     })
@@ -1322,7 +1312,7 @@ impl NotesView {
                                 .p(px(12.))
                                 .text_size(to_rems(text::META))
                                 .text_color(theme.muted_foreground)
-                                .child(format!("No note has “{query}”.")),
+                                .child(t!("note-search-none", query = query)),
                         )
                     })
                     .children(shown.iter().map(|n| {
@@ -1333,12 +1323,12 @@ impl NotesView {
                             .id(SharedString::from(format!("note-{}", n.id)))
                             .test_support()
                             .relative()
-                            .px(px(10.))
+                            .px(px(12.))
                             .py(px(8.))
                             .gap(px(2.))
                             .rounded(px(fluent::control(radius::BUTTON)))
                             .cursor_pointer()
-                            .when(active, |el| el.bg(theme.foreground.opacity(0.075)))
+                            .when(active, |el| el.bg(crate::ui::chosen_place(cx)))
                             .when(!active, |el| {
                                 el.hover(|s| s.bg(theme.foreground.opacity(0.04)))
                             })
@@ -1353,13 +1343,13 @@ impl NotesView {
                                             .truncate()
                                             .text_size(px(text::BODY))
                                             .font_weight(FontWeight::MEDIUM)
-                                            .child(n.title()),
+                                            .child(title(n)),
                                     )
                                     .child(
                                         div()
                                             .flex_none()
                                             .text_size(to_rems(text::META))
-                                            .text_color(theme.muted_foreground)
+                                            .text_color(crate::ui::muted_in(active, cx))
                                             .child(crate::time::relative(n.modified)),
                                     ),
                             )
@@ -1368,7 +1358,7 @@ impl NotesView {
                                     div()
                                         .truncate()
                                         .text_size(to_rems(text::META))
-                                        .text_color(theme.muted_foreground)
+                                        .text_color(crate::ui::muted_in(active, cx))
                                         .child(preview),
                                 )
                             })
@@ -1381,8 +1371,24 @@ impl NotesView {
     }
 }
 
+/// How the list names a note: its title, or that it has none yet.
+fn title(note: &Note) -> String {
+    if note.body.trim().is_empty() {
+        t!("note-untitled")
+    } else {
+        note.title()
+    }
+}
+
 impl Render for NotesView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Both fields outlive a change of language.
+        let hint = t!("note-placeholder");
+        if self.editor.read(cx).presentation().placeholder().as_ref() != hint {
+            self.editor
+                .update(cx, |s, cx| s.set_placeholder(hint, window, cx));
+        }
+        crate::ui::keep_placeholder(&self.filter, t!("note-search"), window, cx);
         let theme = cx.theme().clone();
         let size = px(self
             .workspace
@@ -1395,7 +1401,7 @@ impl Render for NotesView {
         let dir = notes::notes_dir();
         let me = cx.entity().downgrade();
         let textarea = Textarea::new(&self.editor)
-            .aria_label("Note")
+            .aria_label(t!("note-editor-label"))
             .appearance(false)
             .h_full()
             .on_paste(move |item, window, cx| {
@@ -1420,8 +1426,8 @@ impl Render for NotesView {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px(px(28.))
-                    .py(px(20.))
+                    .px(px(24.))
+                    .py(px(16.))
                     .child(textarea),
             )
             .children(strip);
@@ -1447,12 +1453,12 @@ impl Render for NotesView {
             .h_full()
             .overflow_y_scroll()
             .px(px(PAD))
-            .py(px(22.))
+            .py(px(24.))
             .child(if body.trim().is_empty() {
                 div()
                     .text_color(theme.muted_foreground)
                     .text_size(size)
-                    .child("Nothing to show yet.")
+                    .child(t!("note-preview-empty"))
                     .into_any_element()
             } else {
                 crate::md::note(
@@ -1573,7 +1579,7 @@ impl Picture {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| p.display().to_string()),
-            Picture::Data(_) => "the pasted image".into(),
+            Picture::Data(_) => t!("attachment-pasted-image"),
         }
     }
 

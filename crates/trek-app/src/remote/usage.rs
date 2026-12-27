@@ -50,7 +50,7 @@ impl Workspace {
             .map(|u| {
                 // As the card says it: only for a provider with no limits to show.
                 let today = u.limits.is_empty().then(|| match &u.today {
-                    Some((n, spend)) if spend.priced() => Some(format!(
+                    Some((n, spend)) if spend.usd() > 0.0 => Some(format!(
                         "Today in Trek: {} tokens with cache · ≈ {}",
                         crate::cost::fmt_tokens(*n),
                         crate::cost::usd(spend.usd())

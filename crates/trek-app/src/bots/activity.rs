@@ -49,7 +49,7 @@ impl BotsView {
             v_flex()
                 .id("bot-activity")
                 .test_support()
-                .gap(px(5.))
+                .gap(px(4.))
                 .when(rows.is_empty(), |el| el.child(caption("Nothing yet.", cx)))
                 .children(rows)
                 .into_any_element(),
@@ -80,7 +80,7 @@ fn looks(
         .test_support()
         .role(Role::Button)
         .aria_expanded(open)
-        .gap(px(10.))
+        .gap(px(8.))
         .cursor_pointer()
         .text_color(theme.muted_foreground)
         .hover(|s| s.text_color(theme.foreground))
@@ -110,7 +110,7 @@ fn looks(
 
 fn entry(n: usize, e: &LogEntry, cx: &mut Context<BotsView>) -> AnyElement {
     h_flex()
-        .gap(px(10.))
+        .gap(px(8.))
         .items_start()
         .child(when(e.at, cx))
         .child(

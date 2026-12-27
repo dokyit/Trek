@@ -27,7 +27,7 @@ fn other(e: impl std::fmt::Display) -> tr::HostError {
 
 /// What git said went wrong (`workspace::git_error`), else all of it.
 fn git_error(e: &str) -> String {
-    crate::workspace::git_error(e, e.trim())
+    crate::workspace::git_error(e, e.trim()).into()
 }
 
 fn status_of(code: &str) -> tr::FileStatus {
@@ -170,7 +170,8 @@ fn read_status(place: &Place, switch_blocked: Option<String>) -> tr::HostResult<
                 status.has_upstream = review.unpushed.is_some();
                 w.uncommitted = review.uncommitted as u32;
                 w.unpushed = review.unpushed.map(|n| n as u32);
-                w.merge_blocked = worktree::merge_check(project, wt).map(|b| b.explain(&wt.base));
+                w.merge_blocked =
+                    worktree::merge_check(project, wt).map(|b| b.explain(&wt.base).into());
             }
             status.worktree = Some(w);
         }
@@ -215,7 +216,7 @@ fn read_diff(place: &Place, path: &str) -> tr::HostResult<tr::GitDiff> {
                 .iter()
                 .find(|c| c.path == path)
                 .ok_or_else(not_changed)?;
-            worktree::file_diff(wt, &review.merge_base, change)
+            worktree::file_diff(wt, &review.merge_base, change).into()
         }
         None => {
             let snap = panel::snapshot(&place.cwd);
@@ -340,7 +341,7 @@ impl Workspace {
                 wt.branch, wt.base
             ));
         }
-        self.switch_blocked(&place.cwd)
+        self.switch_blocked(&place.cwd).map(String::from)
     }
 
     /// Run `work` on `place` off the main thread and reply with it; the folder's git state is

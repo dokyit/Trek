@@ -3,6 +3,7 @@
 //! the composer adds to a message. The live part (threads, sessions, the socket) is the app's.
 
 use crate::catalog::ModelInfo;
+use crate::rewind::answer_start;
 use crate::store::Item;
 use crate::types::{AgentId, Effort};
 
@@ -19,6 +20,10 @@ pub const MAX_PER_REQUEST: usize = MAX_RUNNING * DISCUSS_ROUNDS;
 pub const CUT_OFF: &str = "Trek quit before it finished.";
 /// The longest answer `task_result` returns (and `delegate_task` with `wait`).
 pub const RESULT_CAP: usize = 16_000;
+
+/// Told to an agent that sends work to OpenCode without naming a model when there's none it's safe
+/// to start on (`Workspace::default_model_for`).
+pub const ASK_WHICH_MODEL: &str = "OpenCode has no model to start on by itself here: the user hasn't chosen one, and the free ones Trek starts on aren't there. Don't choose for them, as a model may cost money. Ask the user which to use (list_models with agent \"opencode\" names them), then pass it as model.";
 
 /// The models `list_models` shows of an agent that has more than this, unless it's asked for them:
 /// a router offers hundreds, and an agent reads the whole answer each time.
@@ -138,10 +143,7 @@ pub fn child_prompt(mode: Mode, prompt: &str) -> String {
 /// A sub-agent's answer: its last message in its last turn, after the plan it offered (advising
 /// in plan mode, an agent's plan is its advice). `None` when it said nothing.
 pub fn final_answer(items: &[Item], plan: Option<&str>) -> Option<String> {
-    let start = items
-        .iter()
-        .rposition(|i| matches!(i, Item::User { aside: false, .. }))
-        .map_or(0, |i| i + 1);
+    let start = answer_start(items, |i| matches!(i, Item::User { aside: false, .. }));
     let last = items[start..].iter().rev().find_map(|i| match i {
         Item::Assistant { text } if !text.trim().is_empty() => Some(text.trim()),
         _ => None,
@@ -155,10 +157,7 @@ pub fn final_answer(items: &[Item], plan: Option<&str>) -> Option<String> {
 
 /// The error a sub-agent's last turn ended with.
 pub fn last_error(items: &[Item]) -> Option<String> {
-    let start = items
-        .iter()
-        .rposition(|i| matches!(i, Item::User { aside: false, .. }))
-        .map_or(0, |i| i + 1);
+    let start = answer_start(items, |i| matches!(i, Item::User { aside: false, .. }));
     items[start..].iter().rev().find_map(|i| {
         if let Item::Error { text } = i {
             Some(text.trim().to_string())
@@ -1020,6 +1019,16 @@ mod tests {
             final_answer(&[user("go")], Some("plan")).as_deref(),
             Some("plan")
         );
+        // A message its turn ended without reading isn't what it answered.
+        let mut unread = items.clone();
+        unread.extend([
+            user("and the docs"),
+            Item::TurnEnd {
+                at: 1,
+                took_secs: 1,
+            },
+        ]);
+        assert_eq!(final_answer(&unread, None).as_deref(), Some("Use a cache."));
         let failed = vec![
             user("go"),
             Item::Error {

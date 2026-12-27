@@ -25,7 +25,8 @@ macro_rules! job {
             "\nHow to finish:\n",
             "- Make one small change that's easy to review. If there's nothing to put right, change nothing and say so.\n",
             "- Run the project's own tests and checks, and say what they said. Never say something passed that you didn't run.\n",
-            "- Commit on your branch. If the project has a remote, push that branch and open one draft pull request that says what was wrong, what you changed and how you checked it. If you can't open one, say why.\n",
+            "- Commit on your branch. If the project has a remote, push that branch with `git push -u origin HEAD` (any longer form is refused) and open one draft pull request that says what was wrong, what you changed and how you checked it.\n",
+            "- Open it with the command line tool of the place the project is on, such as `gh` or `glab`, as it's signed in now. If that isn't there or isn't signed in, don't open one another way: not in a browser, and not with a token or sign-in you find. Say so, and give the name of your branch.\n",
             "- If the project has no remote, end with a report instead: what was wrong, what you changed, how you checked it, and the name of your branch.\n",
             "- Never merge, release, publish, tag or comment, never push to any other branch, and leave the pull request a draft."
         )
@@ -149,6 +150,8 @@ mod tests {
                 "one draft pull request",
                 "no remote, end with a report",
                 "Never merge, release, publish, tag or comment",
+                "`git push -u origin HEAD`",
+                "don't open one another way: not in a browser",
             ] {
                 assert!(text.contains(said), "{said}: {text}");
             }

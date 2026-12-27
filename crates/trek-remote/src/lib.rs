@@ -89,7 +89,7 @@
 //!   [`host::CloneProgress`] it's given, then a new project; [`HostError::clone_failed`] when git
 //!   fails); `put_files` (write the checked [`FileUpload`]s under the project's folder).
 //! - **Waking** (feature `wake`, [`mod@wake`]): `wake_info` (its adapters), `wake_peers` and `wake`
-//!   (computers a paired device introduced, woken when it asks), and `HostEvent::GoingToSleep`.
+//!   (computers a paired device introduced, woken when it asks).
 
 pub mod client;
 pub mod host;

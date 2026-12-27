@@ -19,9 +19,10 @@
 //! - `upgradeScheme`, `modifyHeaders`, and conditions WebKit has no word for (`requestMethods`,
 //!   `tabIds`, `responseHeaders`) are skipped.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use trek_i18n::t;
 
 /// WebKit's limit on the rules in one compiled list.
 pub const WEBKIT_MAX_RULES: usize = 150_000;
@@ -29,46 +30,63 @@ pub const WEBKIT_MAX_RULES: usize = 150_000;
 /// Element-hiding rules taken at most (one per selector), so a huge list stays cheap to compile.
 pub const MAX_COSMETIC: usize = 25_000;
 
-/// Why a rule was skipped. Kept as counts, by kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// Why a rule was skipped. Kept as counts, by kind, under the names given here
+/// (`adblock/state.json`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Skip {
     /// `upgradeScheme`: WebKit can't change a URL.
+    #[serde(rename = "upgradeScheme")]
     UpgradeScheme,
     /// `modifyHeaders`: WebKit can't change headers.
+    #[serde(rename = "modifyHeaders")]
     ModifyHeaders,
     /// A redirect that rewrites the URL (`transform`, `url`, `regexSubstitution`).
+    #[serde(rename = "URL-rewriting redirects")]
     RedirectRewrite,
     /// `requestMethods` / `excludedRequestMethods`: WebKit matches every method.
+    #[serde(rename = "request methods")]
     RequestMethods,
     /// `tabIds`, `responseHeaders` and other conditions WebKit has no word for.
+    #[serde(rename = "other conditions")]
     Condition,
     /// A `regexFilter` outside WebKit's regex subset.
+    #[serde(rename = "regexes")]
     Regex,
     /// A `urlFilter` that can't be written as a WebKit regex (not ASCII, or anchored with
     /// `requestDomains` beside it).
+    #[serde(rename = "patterns")]
     Pattern,
     /// Its domains weren't plain ASCII (WebKit wants them lowercase, punycode).
+    #[serde(rename = "domains")]
     Domains,
     /// An `allowAllRequests` for sub-frames only, or with domains beside a page pattern.
+    #[serde(rename = "allowAllRequests")]
     AllowAllRequests,
     /// An action this doesn't know.
+    #[serde(rename = "unknown actions")]
     Unknown,
+    /// Not a rule as Chromium writes one.
+    #[serde(rename = "unreadable")]
+    Unreadable,
 }
 
-impl Skip {
-    pub fn label(self) -> &'static str {
-        match self {
-            Skip::UpgradeScheme => "upgradeScheme",
-            Skip::ModifyHeaders => "modifyHeaders",
-            Skip::RedirectRewrite => "URL-rewriting redirects",
-            Skip::RequestMethods => "request methods",
-            Skip::Condition => "other conditions",
-            Skip::Regex => "regexes",
-            Skip::Pattern => "patterns",
-            Skip::Domains => "domains",
-            Skip::AllowAllRequests => "allowAllRequests",
-            Skip::Unknown => "unknown actions",
-        }
+/// As Settings lists it, after its count.
+impl std::fmt::Display for Skip {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let words = match self {
+            Skip::UpgradeScheme => "upgradeScheme".to_string(),
+            Skip::ModifyHeaders => "modifyHeaders".to_string(),
+            Skip::RedirectRewrite => t!("browser-skip-redirects"),
+            Skip::RequestMethods => t!("browser-skip-methods"),
+            Skip::Condition => t!("browser-skip-conditions"),
+            Skip::Regex => t!("browser-skip-regexes"),
+            Skip::Pattern => t!("browser-skip-patterns"),
+            Skip::Domains => t!("browser-skip-domains"),
+            Skip::AllowAllRequests => "allowAllRequests".to_string(),
+            Skip::Unknown => t!("browser-skip-actions"),
+            Skip::Unreadable => t!("browser-skip-unreadable"),
+        };
+        f.pad(&words)
     }
 }
 

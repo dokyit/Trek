@@ -8,15 +8,17 @@
 //! old one goes back.
 //!
 //! A `.deb` install (`packaged-by` beside the binary, written by script/bundle-linux.sh) belongs to
-//! apt, which updates it with the rest of the system: Trek never writes there. The tarball, or
-//! a build cargo left in its target folder, doesn't update itself either; each says so.
+//! the package manager: Trek never writes there. Nothing else updates it either (there's no apt
+//! repository), so it says when a new version is out and opens its download page, as the tarball
+//! does (`Blocker::notify_only`). A build cargo left in its target folder only says what it is.
 
 use super::{
     Blocker, Installed, LOCAL_UPDATES_ENV, PREVIOUS_DIR, RELAUNCH_KEEPS, SKIP_MARKER,
-    UPDATED_MARKER, download_dir_of, is_cargo_output, writable,
+    UPDATED_MARKER, because, download_dir_of, is_cargo_output, writable,
 };
 use anyhow::{Context as _, Result, bail};
 use std::path::{Path, PathBuf};
+use trek_i18n::said;
 
 /// The file beside the binary that says a package manager installed it (its name inside: `deb`).
 pub const PACKAGED_MARKER: &str = "packaged-by";
@@ -31,7 +33,7 @@ const RELEASE_MARKER: &str = "../share/trek/release";
 pub enum Install {
     /// The AppImage at this path (its runtime's `APPIMAGE`), which an update replaces whole.
     AppImage(PathBuf),
-    /// A package manager's, which updates it (the `.deb`).
+    /// A package manager's (the `.deb`): updated by installing the next one.
     Packaged,
     /// The folder of anything else: the tarball, or a build cargo left in its target folder.
     Plain(PathBuf),
@@ -131,7 +133,7 @@ pub fn install(staged: &Path, updates: &Path) -> Result<Installed> {
 
 fn install_over(staged: &Path, target: &Path, updates: &Path, from: &str) -> Result<Installed> {
     if !staged.is_file() {
-        bail!("the downloaded update is gone; check again");
+        bail!(said!("update-error-gone"));
     }
     let dir = target.parent().context("the AppImage has no folder")?;
     let name = target.file_name().context("the AppImage has no name")?;
@@ -147,10 +149,13 @@ fn install_over(staged: &Path, target: &Path, updates: &Path, from: &str) -> Res
     // Beside it, so the swap is one rename on one file system.
     let incoming = dir.join(format!(".{}.update", name.to_string_lossy()));
     let result = (|| {
-        std::fs::copy(staged, &incoming).with_context(|| {
-            format!(
-                "Trek can't write to {}; move the AppImage to a folder you own",
-                dir.display()
+        std::fs::copy(staged, &incoming).map_err(|e| {
+            because(
+                said!(
+                    "update-error-cant-write-appimage",
+                    folder = dir.display().to_string()
+                ),
+                e,
             )
         })?;
         std::fs::rename(&incoming, target).context("couldn't put the update in place")
@@ -246,7 +251,9 @@ pub fn relaunch(installed: &Installed, foreground: bool, updates: &Path) -> Resu
 pub fn restart(foreground: bool, updates: &Path) -> Result<()> {
     let bundle = match install_kind() {
         Some(Install::AppImage(path)) => path,
-        _ => std::env::current_exe().context("Trek can't tell where it runs from")?,
+        _ => {
+            std::env::current_exe().map_err(|e| because(said!("update-error-unknown-place"), e))?
+        }
     };
     relaunch(
         &Installed {

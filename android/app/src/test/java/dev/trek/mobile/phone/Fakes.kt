@@ -34,6 +34,13 @@ internal object Unsealed : Sealer {
     override fun open(sealed: ByteArray) = sealed
 }
 
+/** Seals nothing either, and can't while it's `failing`: nothing is written then. */
+internal class Balky : Sealer {
+    @Volatile var failing = false
+    override fun seal(plain: ByteArray) = if (failing) error("not now") else plain
+    override fun open(sealed: ByteArray) = sealed
+}
+
 internal fun box(file: File = File(folder(), "box")) = SealedBox(file, Unsealed)
 
 /** A file of the repository's, from its top. */

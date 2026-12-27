@@ -215,8 +215,7 @@ impl Workspace {
             .filter(|t| t.resumed_by.is_none() && !t.closed_with_turn)
             .filter_map(|t| t.done);
         let trek = live
-            .items
-            .iter()
+            .known()
             .rev()
             .take_while(|i| !matches!(i, Item::User { .. }))
             .filter_map(|i| match i {
@@ -244,8 +243,8 @@ impl Workspace {
 
     /// What thread `id` asks the user, in a few words ("Run cargo test?"), while it does.
     pub fn asks(&self, id: &str) -> Option<String> {
-        let words = super::attention::Why::of_request(self.pending_request(id)?).words();
-        let asks = words.strip_prefix("Waiting: ").unwrap_or(&words);
+        let asks = super::attention::Why::of_request(self.pending_request(id)?).asks()?;
+        let asks = asks.shown();
         let mut chars = asks.chars();
         let first = chars.next()?;
         Some(first.to_uppercase().chain(chars).collect())

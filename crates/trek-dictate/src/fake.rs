@@ -50,6 +50,9 @@ struct State {
     level: f32,
     /// A download the asks wait for, and how far it has got.
     progress: Option<Progress>,
+    /// A model to say yes to first, and whether the test's user has.
+    offer: Option<crate::Model>,
+    agreed: bool,
 }
 
 /// The fake for this thread, while it lives.
@@ -77,6 +80,8 @@ pub fn install() -> Fake {
         warmed: 0,
         level: 0.,
         progress: None,
+        offer: None,
+        agreed: false,
     }));
     FAKE.with(|f| *f.borrow_mut() = Some(state.clone()));
     Fake(state)
@@ -107,6 +112,22 @@ impl Fake {
         s.available = false;
         s.fallback = true;
         s.refusal = Some(why.into());
+    }
+
+    /// Dictation needs a speech model of `bytes` that has to be said yes to first, as on
+    /// Windows and Linux.
+    pub fn offer_model(&self, bytes: u64) {
+        self.0.borrow_mut().offer = Some(crate::Model {
+            name: "Whisper base (multilingual)",
+            bytes,
+            on_disk: false,
+            folder: None,
+        });
+    }
+
+    /// The model's download was said yes to.
+    pub fn agreed(&self) -> bool {
+        self.0.borrow().agreed
     }
 
     /// Asks wait, as the system's prompt (or Windows readying its recognizer) does, until `answer`.
@@ -306,6 +327,18 @@ pub(crate) fn getting_ready() -> Option<Progress> {
 
 pub(crate) fn model() -> Option<crate::Model> {
     None
+}
+
+pub(crate) fn offer() -> Option<crate::Model> {
+    let state = installed()?;
+    let s = state.borrow();
+    s.offer.clone().filter(|_| !s.agreed)
+}
+
+pub(crate) fn agree() {
+    if let Some(state) = installed() {
+        state.borrow_mut().agreed = true;
+    }
 }
 
 pub(crate) fn remove_model() -> Result<(), String> {

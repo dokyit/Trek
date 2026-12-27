@@ -60,6 +60,9 @@ time-yesterday = Yesterday
 time-just-now = Just now
 # $time is `time-minutes`, `time-hours` or `time-days`.
 time-ago = { $time } ago
+# In the middle of a sentence, as `time-ago` is.
+time-when-now = just now
+time-when-on = on { $date }
 # $month is `time-month`.
 time-short-date = { $month } { $day }
 

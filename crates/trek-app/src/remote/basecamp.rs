@@ -185,7 +185,7 @@ impl Workspace {
                         tr::ReviewStatus::Failed,
                         Some(self.pr_checks_offer(&t.id).map_or_else(
                             || Waiting::Checks.label().to_string(),
-                            |o| o.row_words(),
+                            |o| o.row_words().as_str().to_string(),
                         )),
                     ),
                     (RunState::Idle, _) if t.paused.is_some() => {

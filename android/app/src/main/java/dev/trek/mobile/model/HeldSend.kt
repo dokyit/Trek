@@ -41,9 +41,12 @@ data class HeldSend(
     fun words(h: HostUi): Words = when (stage) {
         Stage.Asked -> {
             val kept = "Your message hasn't been sent. It's still in the box."
-            // Asleep only when it said so itself.
-            if (h.sleptAt != null) Words("${h.name} is asleep", "It went to sleep ${Clock.at(h.sleptAt)}. $kept")
-            else Words("${h.name} isn't answering", h.offlineSince?.let { "Offline since ${Clock.day(it)}. " }.orEmpty() + kept)
+            // Asleep only when it said so itself. One that pauses only somebody at it brings back.
+            if (h.sleptAt != null) Words("${h.name} is asleep", "It went to sleep ${Clock.at(h.sleptAt)}. ${if (h.pauses) "Press a key on it to go on. " else ""}$kept")
+            else Words(
+                "${h.name} isn't answering",
+                h.offlineSince?.let { "Offline since ${Clock.day(it)}. " }.orEmpty() + (if (h.pauses) "If it's asleep, press a key on it. " else "") + kept,
+            )
         }
         is Stage.Waking -> Words("Waking ${h.name}", "This can take up to 90 seconds. Your message is safe and sends by itself when ${h.name} wakes.")
         is Stage.Failed ->

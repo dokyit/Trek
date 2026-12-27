@@ -1,5 +1,5 @@
 //! Windows: input via `SendInput`, windows via `EnumWindows` and DWM, screenshots via GDI, apps via
-//! `ShellExecuteW`, a window's elements via UI Automation (`uia`). trek-mcp is per-monitor DPI
+//! `ShellExecuteExW`, a window's elements via UI Automation (`uia`). trek-mcp is per-monitor DPI
 //! aware, so every coordinate here is a physical pixel with the primary display's top-left at
 //! (0, 0), UI Automation's included.
 //!
@@ -37,7 +37,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW,
     SendInput,
 };
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::Shell::{
+    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetClassNameW,
     GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect, GetWindowTextW,
@@ -272,7 +274,7 @@ fn listed(r: &Raw) -> bool {
         && r.h >= 2.0
 }
 
-/// What to hand `ShellExecuteW` for an app `name`: a path or URI as given; else a Start menu
+/// What to hand `ShellExecuteExW` for an app `name`: a path or URI as given; else a Start menu
 /// shortcut named like it ("Visual Studio Code"); else the program App Paths registers for it
 /// ("chrome" → chrome.exe's path); else the name itself, for Windows to find on PATH.
 fn resolve_app(
@@ -301,7 +303,7 @@ fn resolve_app(
     app_path(&exe).unwrap_or_else(|| name.to_string())
 }
 
-/// Why `ShellExecuteW` didn't open something, from what it returned (≤ 32).
+/// Why `ShellExecuteExW` didn't open something, from what it left in `hInstApp` (≤ 32).
 fn shell_error(code: isize) -> String {
     match code {
         0 | 8 => "Windows is out of memory".into(),
@@ -534,20 +536,19 @@ impl Desktop for Win {
         let target = resolve_app(name, start_menu_shortcut, app_path);
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let (verb, file) = (wide("open"), wide(&target));
+        // SAFETY: all zeroes is a valid SHELLEXECUTEINFOW (integers, null pointers and handles).
+        let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        // NOASYNC: nothing here runs a message loop, which the shell needs to finish an opening it
+        // does in its own time. NO_UI: what went wrong goes to the agent, not into a dialog.
+        info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = file.as_ptr();
+        info.nShow = SW_SHOWNORMAL;
         // SAFETY: `verb` and `file` are NUL-terminated and outlive the call; the other pointers are
-        // null (no window, parameters or directory), all of which `ShellExecuteW` allows.
-        let code = unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                verb.as_ptr(),
-                file.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                SW_SHOWNORMAL,
-            )
-        } as isize;
-        if code <= 32 {
-            return Err(shell_error(code));
+        // null (no window, parameters or directory), all of which it allows.
+        if unsafe { ShellExecuteExW(&mut info) } == 0 {
+            return Err(shell_error(info.hInstApp as isize));
         }
         Ok(())
     }

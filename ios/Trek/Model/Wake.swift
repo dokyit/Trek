@@ -67,7 +67,8 @@ extension HostLink {
 
     /// Something came from it: it isn't asleep.
     func heard(_ message: ServerMessage) {
-        if sleptAt != nil { sleptAt = nil }
+        // One that pauses may say something from the middle of its sleep (`Asleep`).
+        if sleptAt != nil, !pauses { sleptAt = nil }
         if case .goingToSleep = message {
             sleepSaid = now()
         } else if let said = sleepSaid, now() - said > Self.sleepsWithin {
@@ -89,7 +90,7 @@ extension HostLink {
             if watched, wokeAt.map({ now() - $0 > Self.holdFor }) ?? true { offlineSince = Self.ms(now()) }
             canWake = []
             introduced += 1
-            if let said = sleepSaid { sleptAt = Self.ms(said) }
+            if let said = sleepSaid, !pauses { sleptAt = Self.ms(said) }
             sleepSaid = nil
         }
     }
@@ -101,11 +102,11 @@ extension HostLink {
         lost = false
         offlineSince = nil
         wakeFailed = nil
-        sleptAt = nil
+        if !pauses { sleptAt = nil }
         sleepSaid = nil
     }
 
-    private static func ms(_ at: TimeInterval) -> Int64 { Int64((at + Date.timeIntervalBetween1970AndReferenceDate) * 1000) }
+    static func ms(_ at: TimeInterval) -> Int64 { Int64((at + Date.timeIntervalBetween1970AndReferenceDate) * 1000) }
 
     /// Its connection as its banner shows it: being woken it's being looked for, however the search
     /// stands; and once waking it has failed it can't be reached.
@@ -127,7 +128,7 @@ extension HostLink {
         case .idle, .connected, .unauthorized, .identityChanged: return nil
         case .connecting, .offline:
             if waking != nil { return "Waking \(name)…" }
-            return wakeFailed ?? sleptAt.map { "Went to sleep \(When.at($0))" }
+            return wakeFailed ?? (pauses ? nil : sleptAt).map { "Went to sleep \(When.at($0))" }
         }
     }
 }
@@ -168,9 +169,12 @@ extension AppModel {
 
     // MARK: Waking
 
-    /// The connected computers that can wake `link`.
+    /// The connected computers that can wake `link`: none can one that Windows pauses as it sleeps,
+    /// nor can one that's paused itself, though its connection still looks up.
     private func wakers(of link: HostLink) -> [HostLink] {
-        links.filter { $0 !== link && $0.connection == .connected && $0.canWake.contains(link.id) }
+        link.pauses ? [] : links.filter {
+            $0 !== link && $0.connection == .connected && !($0.pauses && $0.sleptAt != nil) && $0.canWake.contains(link.id)
+        }
     }
 
     /// It isn't something else that's in the way, and a connected computer can wake it.

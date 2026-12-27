@@ -14,9 +14,10 @@
 //! memory until it quits. Apple's Passwords app has no way in for other apps, so it has no row.
 
 use super::connections::Tone;
-use super::{Probe, SettingsView, relative_ago};
+use super::{Probe, SettingsView};
 use crate::icons::Mark;
 use crate::scale::text;
+use crate::time::in_a_sentence;
 use crate::workspace::{SettingsSection, Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -34,6 +35,7 @@ use trek_core::secrets::grants::Grant;
 use trek_core::secrets::infisical::{self, Infisical};
 use trek_core::secrets::providers::{self, Bitwarden, BitwardenSecrets, OnePassword};
 use trek_core::secrets::{Provider, audit, bws};
+use trek_i18n::t;
 use zeroize::Zeroizing;
 
 /// Where each provider's CLI is explained and downloaded (its own docs).
@@ -476,8 +478,12 @@ fn about_key(name: &str, grants: &[Grant], events: Option<&[audit::Event]>) -> S
         .map(|e| e.at)
         .max();
     match used {
-        Some(at) => format!("{allowed} · used {}", relative_ago(at)),
-        None => format!("{allowed} · not used yet"),
+        Some(at) => t!(
+            "managers-key-used",
+            allowed = allowed,
+            when = in_a_sentence(at)
+        ),
+        None => t!("managers-key-unused", allowed = allowed),
     }
 }
 
@@ -710,12 +716,11 @@ impl SettingsView {
         self.probe_password_managers(cx);
         let mut out = self.managers_section(cx);
         out.extend(self.saved_in_trek_section(cx));
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        out.extend(self.website_passwords_section(s, cx));
         #[cfg(target_os = "macos")]
-        {
-            out.extend(self.website_passwords_section(s, cx));
-            out.extend(self.passkeys_section(cx));
-        }
-        #[cfg(not(target_os = "macos"))]
+        out.extend(self.passkeys_section(cx));
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let _ = s;
         out.extend(self.secrets_activity_section(cx));
         out
@@ -789,10 +794,14 @@ impl SettingsView {
         rows.push(Self::plain_row(
             Self::icon_mark(IconName::Plus, cx),
             "Add a key",
-            format!(
-                "Kept in {}, for Trek only",
-                crate::words::words().your_credential_store
-            ),
+            if cfg!(target_os = "linux") {
+                t!("managers-key-place-keyring")
+            } else {
+                format!(
+                    "Kept in {}, for Trek only",
+                    crate::words::words().your_credential_store
+                )
+            },
             Button::new("secrets-keychain-setup")
                 .small()
                 .outline()
@@ -906,6 +915,7 @@ impl SettingsView {
                 .footer(
                     gpui_kit::component::dialog::DialogFooter::new().child(
                         Button::new("secrets-managers-done")
+                            .small()
                             .primary()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -959,6 +969,7 @@ impl SettingsView {
                 .gap_2()
                 .child(
                     Button::new("secrets-sheet-docs")
+                        .small()
                         .ghost()
                         .label("Its CLI's docs")
                         .on_click(move |_, _, cx| cx.open_url(install_page(provider))),
@@ -970,6 +981,7 @@ impl SettingsView {
                 .footer(
                     footer.child(
                         Button::new("secrets-sheet-done")
+                            .small()
                             .primary()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -994,12 +1006,14 @@ impl SettingsView {
                         .gap_2()
                         .child(
                             Button::new("secrets-activity-export")
+                                .small()
                                 .ghost()
                                 .label("Export CSV…")
                                 .on_click(move |_, _, cx| csv.update(cx, |s, cx| s.export(cx))),
                         )
                         .child(
                             Button::new("secrets-activity-done")
+                                .small()
                                 .primary()
                                 .label("Done")
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -1030,13 +1044,15 @@ fn confirm_remove_key(
                     .child(
                         DialogClose::new().child(
                             Button::new("secrets-keychain-remove-cancel")
-                                .outline()
+                                .small()
+                                .ghost()
                                 .label("Cancel"),
                         ),
                     )
                     .child(
                         DialogAction::new().child(
                             Button::new("secrets-keychain-remove-ok")
+                                .small()
                                 .with_variant(gpui_kit::component::button::ButtonVariant::Danger)
                                 .label("Remove")
                                 .on_click(move |_, _, cx| {
@@ -1191,12 +1207,14 @@ impl KeySheet {
             .gap_2()
             .child(
                 Button::new("secrets-sheet-cancel")
-                    .outline()
+                    .small()
+                    .ghost()
                     .label("Cancel")
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .child(
                 Button::new("secrets-sheet-save")
+                    .small()
                     .primary()
                     .label("Save")
                     .loading(self.saving)
@@ -1230,7 +1248,7 @@ impl Render for KeySheet {
         v_flex()
             .id("secrets-sheet")
             .test_support()
-            .gap(px(14.))
+            .gap(px(12.))
             .when(self.replacing.is_none(), |el| {
                 el.child(field(
                     "Name",
@@ -2141,7 +2159,7 @@ impl Render for ActivitySheet {
                 h_flex()
                     .w_full()
                     .gap_2()
-                    .py(px(3.))
+                    .py(px(4.))
                     .child(
                         div()
                             .flex_1()
@@ -2183,7 +2201,7 @@ impl Render for ActivitySheet {
                 v_flex()
                     .id(SharedString::from(format!("secrets-event-{i}")))
                     .w_full()
-                    .py(px(5.))
+                    .py(px(6.))
                     .border_b_1()
                     .border_color(theme.foreground.opacity(0.06))
                     .child(
@@ -2215,7 +2233,7 @@ impl Render for ActivitySheet {
                     .when(!more.is_empty() || !e.command.is_empty(), |el| {
                         el.child(
                             div()
-                                .pl(px(188.))
+                                .pl(px(188.)) // scale: ok, under the words, past the mark
                                 .text_size(px(text::META))
                                 .text_color(muted)
                                 .child(

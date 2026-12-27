@@ -8,9 +8,15 @@
 //! workspace answering (Trek paired with itself, as the verify driver does it); the clone test
 //! scripts it, to say exactly what B was asked.
 
+#[path = "machines/asleep.rs"]
+mod asleep;
+#[path = "machines/carrying.rs"]
+mod carrying;
 mod common;
 #[path = "machines/components.rs"]
 mod components;
+#[path = "machines/schedules.rs"]
+mod schedules;
 
 use common::{REAL_TIME_LIMIT, Trek, new_project, open, run};
 use gpui_kit::TestAppContext;
@@ -115,6 +121,58 @@ fn serve_as_machine_b(trek: &Trek, cx: &mut TestAppContext) -> PairLink {
         Some(&fingerprint),
     );
     PairLink::parse(&url).expect("the server's own link")
+}
+
+/// The way to a machine, which can be cut and mended, as when that one is off and on again.
+struct Road {
+    open: Arc<std::sync::atomic::AtomicBool>,
+    under_way: Arc<Mutex<Vec<std::net::TcpStream>>>,
+}
+
+impl Road {
+    /// Have `link` go by a road of its own.
+    fn to(link: &mut PairLink) -> Road {
+        use std::net::{Shutdown, TcpListener, TcpStream};
+        let to = link.routes[0].clone();
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        link.routes = vec![door.local_addr().unwrap().to_string()];
+        let road = Road {
+            open: Arc::new(true.into()),
+            under_way: Default::default(),
+        };
+        let (open, under_way) = (road.open.clone(), road.under_way.clone());
+        std::thread::spawn(move || {
+            for near in door.incoming().flatten() {
+                // Held until it's among them: cut meanwhile, it goes with the others.
+                let mut under_way = under_way.lock().unwrap();
+                if !open.load(std::sync::atomic::Ordering::SeqCst) {
+                    continue;
+                }
+                let far = TcpStream::connect(&to).unwrap();
+                for (from, onto) in [(&near, &far), (&far, &near)] {
+                    let (mut from, mut onto) =
+                        (from.try_clone().unwrap(), onto.try_clone().unwrap());
+                    std::thread::spawn(move || {
+                        let _ = std::io::copy(&mut from, &mut onto);
+                        let _ = onto.shutdown(Shutdown::Both);
+                    });
+                }
+                under_way.extend([near, far]);
+            }
+        });
+        road
+    }
+
+    fn cut(&self) {
+        self.open.store(false, std::sync::atomic::Ordering::SeqCst);
+        for s in self.under_way.lock().unwrap().drain(..) {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    fn mend(&self) {
+        self.open.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// Pair `trek` with machine B and wait for B's snapshot.
@@ -262,6 +320,37 @@ fn b_message(
         Item::User { text, images, .. } if has(text) => Some((text.clone(), images.clone())),
         _ => None,
     })
+}
+
+/// No agent here, but the new thread starts on a paired machine, with that one's agents: nothing
+/// has to be set up first. Back on this computer, there is, and the chip that says where a thread
+/// starts stays in reach.
+#[test]
+fn a_new_thread_on_a_paired_machine_needs_no_agent_here() {
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        let project = trek.project.clone();
+        trek.update(cx, |ws, cx| {
+            ws.mock_agent = false;
+            ws.agents.clear();
+            ws.navigate(
+                Route::Draft {
+                    project: Some(project.clone()),
+                },
+                cx,
+            );
+            ws.set_draft_machine(Some(&project), Some("machine-b".into()), cx);
+        });
+        trek.render(cx);
+        assert!(!trek.visible(cx, "no-agent") && !trek.visible(cx, "connect-agent"));
+        assert!(trek.visible(cx, "machine-chip"));
+        trek.update(cx, |ws, cx| ws.set_draft_machine(Some(&project), None, cx));
+        trek.render(cx);
+        assert!(trek.visible(cx, "no-agent") && trek.visible(cx, "connect-agent"));
+        assert!(trek.visible(cx, "machine-chip"));
+    });
 }
 
 /// His case (0.4.60 refused it): a 2.6 MB .mov from this Mac and a picture, attached to a new
@@ -559,7 +648,7 @@ fn said(items: &[Item], text: &str) -> bool {
 #[test]
 fn pairing_links_and_typed_addresses_read_as_the_client_dials_them() {
     let fp = "AB".repeat(32);
-    let link = PairLink::parse(&format!("  trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Tobias%E2%80%99s%20Studio&hid=7f3c&alt=100.101.1.2:7420,[fd7a::1]:7420&fp={fp}\n")).unwrap();
+    let link = PairLink::parse(&format!("  trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Jordan%E2%80%99s%20Studio&hid=7f3c&alt=100.101.1.2:7420,[fd7a::1]:7420&fp={fp}\n")).unwrap();
     assert_eq!(
         link.routes,
         ["192.168.1.20:7420", "100.101.1.2:7420", "[fd7a::1]:7420"]
@@ -570,7 +659,7 @@ fn pairing_links_and_typed_addresses_read_as_the_client_dials_them() {
             link.name.as_deref(),
             link.host_id.as_deref()
         ),
-        ("K7Q2-9XMV", Some("Tobias’s Studio"), Some("7f3c"))
+        ("K7Q2-9XMV", Some("Jordan’s Studio"), Some("7f3c"))
     );
     assert_eq!(
         link.fingerprint,
@@ -648,6 +737,7 @@ fn machines_json_keeps_what_reconnecting_needs_and_survives_a_bad_entry() {
                 can: tr::WakeCan::PluggedIn,
                 turn_on: Some("Keep it plugged in.".into()),
             }),
+            power: None,
         };
         machines::save("this-mac", &[entry("a"), entry("b")]).unwrap();
         let (device, read) = machines::load();
@@ -692,6 +782,7 @@ fn trek_opens_with_its_machines_listed_whatever_their_addresses_hold() {
             sent: vec![],
             started: Default::default(),
             wake: None,
+            power: None,
         };
         // Names of machines in other scripts, with the letter at each place near the start. The
         // port is one nobody answers on.
@@ -1175,7 +1266,20 @@ fn scripted_having(
     features: &[&str],
     projects: Vec<tr::ProjectSummary>,
     rows: Rows,
+    answer: impl FnMut(tr::HostRequest, &tr::RemoteHandle) + Send + 'static,
+) -> (PairLink, tr::RemoteHandle) {
+    scripted_saying(name, features, answer, move |reply| {
+        reply.projects = projects.clone();
+        reply.threads = rows.lock().unwrap().clone();
+    })
+}
+
+/// `scripted_with`, whose snapshots `say` fills in.
+fn scripted_saying(
+    name: &'static str,
+    features: &[&str],
     mut answer: impl FnMut(tr::HostRequest, &tr::RemoteHandle) + Send + 'static,
+    say: impl Fn(&mut tr::Snapshot) + Send + 'static,
 ) -> (PairLink, tr::RemoteHandle) {
     let rt = trek_core::runtime();
     let id = name.to_lowercase().replace(' ', "-");
@@ -1209,12 +1313,12 @@ fn scripted_having(
         while let Ok(req) = requests.recv().await {
             match req {
                 tr::HostRequest::Snapshot { reply } => {
-                    let _ = reply.send(Ok(tr::Snapshot {
+                    let mut snapshot = tr::Snapshot {
                         agents: vec![agent.clone()],
-                        projects: projects.clone(),
-                        threads: rows.lock().unwrap().clone(),
                         ..Default::default()
-                    }));
+                    };
+                    say(&mut snapshot);
+                    let _ = reply.send(Ok(snapshot));
                 }
                 tr::HostRequest::MachineInfo { reply } => {
                     let _ = reply.send(Ok(tr::MachineInfo {

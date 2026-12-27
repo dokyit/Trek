@@ -86,7 +86,10 @@ pub(super) fn open(
         page
     });
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog.w(px(WIDTH)).p(px(20.)).child(page.clone())
+        dialog
+            .w(px(WIDTH))
+            .p(px(crate::scale::space::XL))
+            .child(page.clone())
     });
 }
 
@@ -491,13 +494,14 @@ impl Render for FamilyPage {
             .child(
                 h_flex()
                     .w_full()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .when(has_trek, |el| el.child(words("Sign in as".into())))
                     .children(choice)
                     .children(edit)
                     .child(div().flex_1())
                     .child(
                         Button::new("mkt-detail-add")
+                            .small()
                             .map(|b| if some { b.outline() } else { b.primary() })
                             .label(match some {
                                 true => "Add account".to_string(),

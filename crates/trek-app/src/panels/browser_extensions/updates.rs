@@ -9,9 +9,10 @@
 //! lists, which arrive only with its updates, grew stale while sites changed their ads.
 
 use super::manifest::{self, Manifest};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use trek_i18n::{Said, said, t};
 
 /// How often the store is asked.
 pub const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -31,7 +32,25 @@ pub struct State {
 pub struct Waiting {
     pub id: String,
     pub version: String,
-    pub asks: Vec<String>,
+    #[serde(deserialize_with = "asks")]
+    pub asks: Vec<Said>,
+}
+
+/// What an update asks, saved as plain English by earlier builds.
+fn asks<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Said>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Ask {
+        Said(Said),
+        Text(String),
+    }
+    let asks = Vec::<Ask>::deserialize(d)?
+        .into_iter()
+        .map(|ask| match ask {
+            Ask::Said(said) => said,
+            Ask::Text(text) => text.into(),
+        });
+    Ok(asks.collect())
 }
 
 fn file(dir: &Path) -> PathBuf {
@@ -159,7 +178,7 @@ pub fn manifest_changes(old: &serde_json::Value, new: &serde_json::Value) -> Vec
 }
 
 /// What an update waiting for the user changes, in words.
-fn changes_in_words(keys: &[String], old: &Manifest, new: &Manifest) -> Vec<String> {
+fn changes_in_words(keys: &[String], old: &Manifest, new: &Manifest) -> Vec<Said> {
     let mut words = asks_more(old, new);
     let rest: Vec<&str> = keys
         .iter()
@@ -172,20 +191,37 @@ fn changes_in_words(keys: &[String], old: &Manifest, new: &Manifest) -> Vec<Stri
         })
         .collect();
     if !rest.is_empty() {
-        words.push(format!("its manifest changes: {}", rest.join(", ")));
+        words.push(said!(
+            "browser-extension-manifest-changes",
+            keys = rest.join(", ")
+        ));
     }
     if words.is_empty() {
-        words.push(format!("its manifest changes: {}", keys.join(", ")));
+        words.push(said!(
+            "browser-extension-manifest-changes",
+            keys = keys.join(", ")
+        ));
     }
     words
 }
 
-/// The file that marks an extension Trek installed from the Chrome Web Store (the only ones it
-/// updates: one from a file or folder is the user's to update, whatever its id).
+/// The file that marks an extension Trek installed from a store: empty for the Chrome Web Store
+/// (the only ones Trek updates: one from a file or folder is the user's to update, whatever its
+/// id), else with a word in it.
 pub const STORE_MARK: &str = ".trek-store";
 
-pub fn from_store(folder: &Path) -> bool {
+/// Mark the extension in `folder` as a store's (the Chrome Web Store's: `chrome`).
+pub fn mark(folder: &Path, chrome: bool) {
+    let _ = std::fs::write(folder.join(STORE_MARK), if chrome { "" } else { "other" });
+}
+
+pub fn from_a_store(folder: &Path) -> bool {
     folder.join(STORE_MARK).is_file()
+}
+
+/// Whether the extension in `folder` is the Chrome Web Store's.
+pub fn from_store(folder: &Path) -> bool {
+    std::fs::read(folder.join(STORE_MARK)).is_ok_and(|word| word.is_empty())
 }
 
 /// Whether version `a` is newer than `b` (dotted numbers, as Chrome compares them).
@@ -206,7 +242,7 @@ pub fn newer(a: &str, b: &str) -> bool {
 
 /// What `new` asks for that `old` didn't (permissions and sites, in words): an update that asks
 /// for any of it waits for the user.
-pub fn asks_more(old: &Manifest, new: &Manifest) -> Vec<String> {
+pub fn asks_more(old: &Manifest, new: &Manifest) -> Vec<Said> {
     let more = Manifest {
         permissions: new
             .permissions
@@ -227,7 +263,9 @@ pub fn asks_more(old: &Manifest, new: &Manifest) -> Vec<String> {
     }
     let words = manifest::describe(&more);
     if words.is_empty() {
-        more.permissions.into_iter().chain(more.hosts).collect()
+        (more.permissions.into_iter().chain(more.hosts))
+            .map(Said::from)
+            .collect()
     } else {
         words
     }
@@ -239,12 +277,12 @@ pub const MAX_PACKAGE: usize = 64 << 20;
 /// `response`'s body, at most `max` bytes, refused as it arrives past that.
 pub async fn read_capped(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
     if response.content_length().is_some_and(|n| n > max as u64) {
-        return Err("it is too large".into());
+        return Err(t!("browser-store-too-large"));
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
         if body.len() + chunk.len() > max {
-            return Err("it is too large".into());
+            return Err(t!("browser-store-too-large"));
         }
         body.extend_from_slice(&chunk);
     }
@@ -354,7 +392,7 @@ pub async fn check(
             tracing::warn!("browser extensions: {id}: update {new_version}: {e}");
             continue;
         }
-        let _ = std::fs::write(dest.join(STORE_MARK), "");
+        mark(&dest, true);
         let read = |f: &Path| -> Option<(Manifest, serde_json::Value)> {
             let text = std::fs::read_to_string(f.join("manifest.json")).ok()?;
             let json = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
@@ -452,6 +490,41 @@ mod tests {
         assert!(!asks_more(&old, &everywhere).is_empty());
     }
 
+    /// `updates.json` is read again in whatever language Trek is in by then.
+    #[test]
+    fn what_a_waiting_update_asks_is_kept_as_messages() {
+        let more = Manifest {
+            permissions: vec!["history".into()],
+            ..Default::default()
+        };
+        let keys = ["background".to_string(), "permissions".to_string()];
+        let state = State {
+            waiting: vec![Waiting {
+                asks: changes_in_words(&keys, &Manifest::default(), &more),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let read: State = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        assert_eq!(
+            read.waiting[0].asks,
+            [
+                said!("browser-can-history"),
+                said!("browser-extension-manifest-changes", keys = "background"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_waiting_update_saved_as_plain_text_is_still_read() {
+        let read: State = serde_json::from_str(
+            r#"{"checked":7,"waiting":[{"id":"a","version":"2","asks":["Read your history"]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(read.checked, 7);
+        assert_eq!(read.waiting[0].asks, [Said::from("Read your history")]);
+    }
+
     #[test]
     fn any_manifest_change_but_the_version_waits() {
         use serde_json::json;
@@ -505,9 +578,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("trek-store-mark-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(!from_store(&dir));
-        std::fs::write(dir.join(STORE_MARK), "").unwrap();
-        assert!(from_store(&dir));
+        assert!(!from_store(&dir) && !from_a_store(&dir));
+        mark(&dir, true);
+        assert!(from_store(&dir) && from_a_store(&dir));
+        // Another store's isn't updated from Chrome's.
+        mark(&dir, false);
+        assert!(!from_store(&dir) && from_a_store(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -70,6 +70,7 @@ Noto Devanagari installed). Layout is left to right; Fluent's bidi isolation mar
 - every `t!` key in the code is in English, given the arguments its English text uses;
 - every English key is used somewhere;
 - a translation has no key English lacks, and the same placeholders as English;
+- a message or term another one names (`{ settings-page-models }`) is in the same language;
 - the three platform files have the same terms;
 - a listed language has every key;
 - names from `NAMES.txt`, and key glyphs, come through a translation unchanged.

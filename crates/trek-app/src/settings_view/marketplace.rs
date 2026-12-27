@@ -33,7 +33,7 @@ use trek_core::settings::McpServerConfig;
 /// The sheet's size: filtering never resizes it.
 const WIDTH: f32 = 920.;
 const HEIGHT: f32 = 640.;
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 const SIDEBAR: f32 = 196.;
 
 /// The host of an `https://` address, as a person reads it.
@@ -324,10 +324,10 @@ pub(crate) fn plain_tile(
                 .test_support()
                 .w_full()
                 .h(px(44.))
-                .pl(px(10.))
+                .pl(px(12.))
                 .pr(px(4.))
                 .gap(px(8.))
-                .rounded(px(radius::CARD))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.08))
                 .hover(|el| el.bg(theme.foreground.opacity(0.04)))
@@ -443,9 +443,9 @@ pub(crate) fn card(
         .flex_1()
         .min_w_0()
         .h(px(78.))
-        .px(px(14.))
+        .px(px(12.))
         .gap(px(12.))
-        .rounded(px(radius::CARD))
+        .rounded(px(crate::fluent::surface(radius::CARD)))
         .border_1()
         .border_color(border)
         .when(selected, |el| el.bg(theme.foreground.opacity(0.03)))
@@ -464,7 +464,7 @@ pub(crate) fn card(
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(text::TITLE))
+                        .text_size(px(text::BODY))
                         .font_medium()
                         .text_ellipsis()
                         .whitespace_nowrap()
@@ -490,7 +490,7 @@ pub(crate) fn card_spacer() -> AnyElement {
     div()
         .flex_1()
         .min_w_0()
-        .px(px(14.))
+        .px(px(12.))
         .border_1()
         .border_color(transparent_black())
         .into_any_element()
@@ -565,9 +565,9 @@ fn manager_card(
         .flex_1()
         .min_w_0()
         .h(px(78.))
-        .px(px(14.))
+        .px(px(12.))
         .gap(px(12.))
-        .rounded(px(radius::CARD))
+        .rounded(px(crate::fluent::surface(radius::CARD)))
         .border_1()
         .border_color(theme.foreground.opacity(0.08))
         .hover(|el| el.bg(theme.foreground.opacity(0.04)))
@@ -582,7 +582,7 @@ fn manager_card(
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(text::TITLE))
+                        .text_size(px(text::BODY))
                         .font_medium()
                         .text_ellipsis()
                         .whitespace_nowrap()
@@ -1121,8 +1121,8 @@ impl IntegrationsSheet {
         v_flex()
             .flex_none()
             .px(px(PAD))
-            .pt(px(18.))
-            .pb(px(14.))
+            .pt(px(16.))
+            .pb(px(12.))
             .gap(px(4.))
             .child(
                 div()
@@ -1186,14 +1186,16 @@ impl IntegrationsSheet {
                 .id(id)
                 .test_support()
                 .w_full()
-                .h(px(30.))
-                .px(px(10.))
+                .h(px(28.))
+                .px(px(8.))
                 .gap_2()
-                .rounded(px(radius::CONTROL))
+                .rounded(px(crate::fluent::control(radius::CONTROL)))
                 .text_size(px(text::BODY))
                 .cursor_pointer()
-                .when(on, |el| el.bg(theme.foreground.opacity(0.07)).font_medium())
-                .hover(|el| el.bg(theme.foreground.opacity(0.05)))
+                .when(on, |el| el.bg(crate::ui::chosen_place(cx)).font_medium())
+                .when(!on, |el| {
+                    el.hover(|el| el.bg(theme.foreground.opacity(0.05)))
+                })
                 .on_click(cx.listener(move |this, _, window, cx| this.set_scope(scope, window, cx)))
                 .child(
                     div()
@@ -1208,7 +1210,7 @@ impl IntegrationsSheet {
                     div()
                         .flex_none()
                         .text_size(px(text::LABEL))
-                        .text_color(theme.muted_foreground)
+                        .text_color(crate::ui::muted_in(on, cx))
                         .child(n.to_string()),
                 )
                 .into_any_element()
@@ -1221,7 +1223,7 @@ impl IntegrationsSheet {
             .flex_none()
             .w(px(SIDEBAR))
             .h_full()
-            .px(px(10.))
+            .px(px(12.))
             .py(px(12.))
             .gap(px(2.))
             .border_r_1()
@@ -1230,13 +1232,13 @@ impl IntegrationsSheet {
             .children(top)
             .child(
                 div()
-                    .px(px(10.))
-                    .pt(px(14.))
+                    .px(px(8.))
+                    .pt(px(12.))
                     .pb(px(6.))
                     .text_size(px(text::META))
                     .font_medium()
                     .text_color(theme.muted_foreground)
-                    .child("CATEGORIES"),
+                    .child("Categories"),
             )
             .children(rest)
             .into_any_element()
@@ -1295,7 +1297,7 @@ impl IntegrationsSheet {
                         .into_any_element()
                 }
                 Line::Managers(these) => {
-                    let mut row = h_flex().w_full().gap(px(10.)).pb(px(10.));
+                    let mut row = h_flex().w_full().gap(px(8.)).pb(px(8.));
                     let n = these.len();
                     for provider in these {
                         let settings = self.settings.clone();
@@ -1323,7 +1325,7 @@ impl IntegrationsSheet {
                     row.into_any_element()
                 }
                 Line::Row(entries) => {
-                    let mut row = h_flex().w_full().gap(px(10.)).pb(px(10.));
+                    let mut row = h_flex().w_full().gap(px(8.)).pb(px(8.));
                     let n = entries.len();
                     for entry in entries {
                         let selected =
@@ -1542,9 +1544,9 @@ impl IntegrationsSheet {
             .min_h_0()
             .overflow_y_scroll()
             .px(px(PAD))
-            .pt(px(10.))
+            .pt(px(12.))
             .pb(px(16.))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(self.back_button(cx))
             .child(page)
             .into_any_element()
@@ -1640,6 +1642,7 @@ impl IntegrationsSheet {
             Standing::Available => {
                 let ws = self.workspace.clone();
                 Button::new("mkt-detail-add")
+                    .small()
                     .primary()
                     .icon(IconName::Plus)
                     .label(format!("Add {}", entry.name))
@@ -1649,6 +1652,7 @@ impl IntegrationsSheet {
             Standing::Failed { .. } => {
                 let ws = self.workspace.clone();
                 Button::new("mkt-detail-retry")
+                    .small()
                     .outline()
                     .icon(IconName::RefreshCw)
                     .label("Try again")
@@ -1664,6 +1668,7 @@ impl IntegrationsSheet {
                         NextStep::SignIn => {
                             controls = controls.child(
                                 Button::new("mkt-detail-sign-in")
+                                    .small()
                                     .outline()
                                     .label("Sign in")
                                     .on_click(move |_, _, cx| {
@@ -1674,6 +1679,7 @@ impl IntegrationsSheet {
                         NextStep::Cancel => {
                             controls = controls.child(
                                 Button::new("mkt-detail-cancel")
+                                    .small()
                                     .ghost()
                                     .label("Cancel")
                                     .on_click(move |_, _, cx| {
@@ -1684,6 +1690,7 @@ impl IntegrationsSheet {
                         NextStep::AddToken { from } => {
                             controls = controls.child(
                                 Button::new("mkt-detail-token")
+                                    .small()
                                     .outline()
                                     .label("Get a token")
                                     .on_click(move |_, _, cx| cx.open_url(from)),
@@ -1700,7 +1707,7 @@ impl IntegrationsSheet {
                             .h(px(32.))
                             .px(px(12.))
                             .gap(px(6.))
-                            .rounded(px(radius::BUTTON))
+                            .rounded(px(crate::fluent::control(radius::BUTTON)))
                             .bg(theme.foreground.opacity(0.06))
                             .text_size(px(text::BODY))
                             .child(
@@ -1726,7 +1733,7 @@ impl IntegrationsSheet {
                 .w_full()
                 .items_start()
                 .gap(px(16.))
-                .py(px(10.))
+                .py(px(8.))
                 .border_t_1()
                 .border_color(theme.foreground.opacity(0.07))
                 .child(
@@ -1751,7 +1758,7 @@ impl IntegrationsSheet {
         let docs = h_flex()
             .id("mkt-detail-docs")
             .test_support()
-            .gap(px(5.))
+            .gap(px(6.))
             .cursor_pointer()
             .hover(|el| el.underline())
             .on_click(move |_, _, cx| cx.open_url(entry.docs))
@@ -1833,12 +1840,12 @@ impl IntegrationsSheet {
             .min_h_0()
             .overflow_y_scroll()
             .px(px(PAD))
-            .pt(px(10.))
+            .pt(px(12.))
             .pb(px(16.))
             .child(self.back_button(cx))
             .child(
                 h_flex()
-                    .pt(px(14.))
+                    .pt(px(12.))
                     .pb(px(16.))
                     .gap(px(16.))
                     .items_center()
@@ -1847,7 +1854,7 @@ impl IntegrationsSheet {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(3.))
+                            .gap(px(2.))
                             .child(
                                 div()
                                     .text_size(px(text::DISPLAY_S))

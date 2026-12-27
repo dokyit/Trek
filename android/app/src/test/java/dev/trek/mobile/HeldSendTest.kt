@@ -81,7 +81,7 @@ class HeldSendTest {
 
         init {
             connect()
-            if (sleeping) waking.heard("studio", ServerMessage.GoingToSleep)
+            if (sleeping) waking.heard("studio", ServerMessage.GoingToSleep())
             gone()
         }
     }

@@ -5,14 +5,13 @@ who: "Paradev, formerly Superset"
 line: "Superset is now Paradev, an open-source Mac app with a worktree for every task. Trek runs on Windows too."
 product: "Paradev (was Superset)"
 about: "Paradev = https://paradev.com/"
-agents: "Claude Code, Codex, OpenCode, Gemini CLI, Copilot, Cursor Agent and others, 22 built in, plus custom CLI agents"
+agents: "Claude Code, Codex, OpenCode, Gemini CLI, Copilot, Grok Build and others, 22 built in, plus custom CLI agents"
 platforms: "macOS. Linux AppImage experimental. No Windows yet"
 licence: "MIT, since 4 November 2026"
-price: "Free for one user. Pro $20, Team $60 and Ultra $200 a user a month"
 date: "2026-12-04"
 checked: "2026-12-16"
 checked_version: "0.4.81"
-title: "Trek vs Paradev (formerly Superset): coding agents compared (2026)"
+title: "Trek vs Paradev (formerly Superset) for coding agents"
 description: "Trek and Paradev, formerly Superset, compared on agents, platforms, price, worktrees and review. Facts from each product’s own pages, checked 16 December 2026."
 slug: /compare/superset/
 ---
@@ -25,9 +24,8 @@ slug: /compare/superset/
 
 | | Trek | Paradev |
 | --- | --- | --- |
-| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [22 built-in CLI agents, including Claude Code, Codex, OpenCode, Gemini CLI, Copilot and Cursor Agent](https://docs.paradev.com/agent-integration), plus [custom ones](https://docs.paradev.com/supported-agents). [A chat view for Claude Code, Codex, OpenCode, Antigravity and Pi](https://docs.paradev.com/chat), and [a terminal for the rest](https://paradev.com/) |
+| Agents it runs | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [22 built-in CLI agents, including Claude Code, Codex, OpenCode, Gemini CLI, Copilot and Grok Build](https://docs.paradev.com/agent-integration), plus [custom ones](https://docs.paradev.com/supported-agents). [A chat view for Claude Code, Codex, OpenCode, Antigravity and Pi](https://docs.paradev.com/chat), and [a terminal for the rest](https://paradev.com/) |
 | Made by | Toby Dokyi, one developer | [Superset Inc., the company behind Paradev](https://paradev.com/) |
-| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free for one user with local workspaces. Pro is $20 a user a month for up to 5 members, and adds cloud workspaces, remote access, automations and the phone apps. Team at $60 and Ultra at $200 have no member limit and more cloud hours](https://paradev.com/pricing) |
 | Licence | Open source, Apache-2.0 | [Open source, MIT, since 4 November 2026. Before that, Elastic License 2.0](https://paradev.com/blog/paradev-is-now-mit). [Source on GitHub](https://github.com/ParadevAI/Paradev) |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Apple Silicon or Intel](https://docs.paradev.com/install). [A Linux x64 AppImage that is experimental and untested. Windows is planned with no date](https://docs.paradev.com/faq). [iPhone, iPad and Android apps on Pro](https://paradev.com/) |
 | Account needed | No Trek account. Each agent uses its own login | [Its first-launch steps list no Paradev sign-in](https://docs.paradev.com/install). [A Paradev account for remote hosts and the phone apps](https://docs.paradev.com/remote-access). [Your own agent subscriptions and API keys](https://paradev.com/) |

@@ -24,6 +24,12 @@ impl HandHolding {
         HandHolding::FullAccess,
     ];
 
+    /// Whether this lets an agent do more by itself than `other`.
+    pub fn more_than(self, other: HandHolding) -> bool {
+        let at = |h| Self::ALL.iter().position(|a| *a == h);
+        at(self) > at(other)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             HandHolding::Supervised => "Supervised",

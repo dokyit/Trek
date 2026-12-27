@@ -11,6 +11,8 @@ struct Applied {
     /// Holds off idle sleep while held: macOS's power assertion for the process, released when
     /// dropped (and by the system when Trek quits or dies).
     awake: Option<Task<Result<ActivityGuard>>>,
+    /// Until when a command left running holds it, and what looks again then.
+    awake_until: Option<(std::time::Instant, Task<()>)>,
     badge: usize,
     /// The window the badge is on, where it belongs to one (a taskbar button; the Dock tile is the app's).
     badge_window: Option<AnyWindowHandle>,
@@ -39,6 +41,7 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
     let ws = workspace.read(cx);
     let mut applied = Applied {
         awake: None,
+        awake_until: None,
         badge: 0,
         badge_window: None,
         badge_retry: None,
@@ -52,7 +55,7 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
         language: None,
     };
     follow_reduce_motion(&workspace, cx);
-    // The other computers and phones connected hear of a sleep before the connection drops.
+    // The computers and phones connected hear of a sleep before the connection goes quiet.
     let sleeps = workspace.downgrade();
     cx.on_system_sleep(move |cx| {
         let _ = sleeps.update(cx, |ws, _| ws.system_sleeps());
@@ -60,7 +63,7 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
     .detach();
     let wakes = workspace.downgrade();
     cx.on_system_wake(move |cx| {
-        let _ = wakes.update(cx, |ws, cx| ws.system_woke(cx));
+        let _ = wakes.update(cx, |ws, cx| ws.system_wakes(cx));
     })
     .detach();
     sync(&workspace, &mut applied, cx);
@@ -147,8 +150,14 @@ fn sync(workspace: &Entity<Workspace>, applied: &mut Applied, cx: &mut App) {
     if crate::motion::pace() != pace {
         crate::motion::set_pace(pace);
     }
-    let awake = (ws.settings.general.prevent_sleep_while_running && ws.any_turn_running())
-        || ws.stays_for_devices();
+    let keep_awake = ws.settings.general.prevent_sleep_while_running;
+    let turn = keep_awake && ws.any_turn_running();
+    // A build or a test run an agent left running holds it too, up to a limit.
+    let until = (keep_awake && !turn)
+        .then(|| ws.awake_for_commands())
+        .flatten();
+    // And a device it woke for, whatever that setting says (`remote::wake`).
+    let awake = turn || until.is_some() || ws.stays_for_devices();
     let badge = if ws.settings.notifications.dock_badge {
         ws.needs_you_count()
     } else {
@@ -159,9 +168,25 @@ fn sync(workspace: &Entity<Workspace>, applied: &mut Applied, cx: &mut App) {
     let app_icon = ws.settings.appearance.app_icon;
     let main = ws.main_window;
 
+    // Beside it, "Stay reachable while plugged in" (`power`): each lets go by itself.
+    if ws.stays_reachable() != ws.staying.is_some() {
+        workspace.update(cx, |ws, cx| ws.keep_reachable(false, cx));
+    }
     if awake != applied.awake.is_some() {
         applied.awake = awake.then(|| cx.prevent_idle_sleep("Agents are working in Trek"));
         tracing::debug!("keep awake: {awake}");
+    }
+    // Nothing else may happen in Trek until then, so the limit is looked at again by itself.
+    if until != applied.awake_until.as_ref().map(|(at, _)| *at) {
+        applied.awake_until = until.map(|at| {
+            let workspace = workspace.downgrade();
+            let wait = at.saturating_duration_since(std::time::Instant::now());
+            let task = cx.spawn(async move |cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = workspace.update(cx, |_, cx| cx.notify());
+            });
+            (at, task)
+        });
     }
     // A taskbar badge sits on a window's button, so a window opened after the count rose (or
     // reopened) needs it put up again; the Dock tile belongs to the app.

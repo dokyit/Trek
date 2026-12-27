@@ -1209,6 +1209,8 @@ fn an_inbox_helper_is_made_with_the_inbox_it_looks_in() {
         trek.render(cx);
         trek.click(cx, "hire-role-inbox");
         trek.render(cx);
+        trek.click(cx, "hire-make");
+        trek.render(cx);
         let down = |cx: &mut TestAppContext| {
             use gpui_kit::test::TestWindowExt as _;
             use gpui_kit::{ScrollDelta, point, px};

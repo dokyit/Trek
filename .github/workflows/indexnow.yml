@@ -1,0 +1,31 @@
+# Tells Bing, Yandex and the other IndexNow engines which pages of trekdesktop.com changed, once the
+# deploy of a push to main is live. It needs no account and no secret: the key is a public file in
+# site/, and script/site/indexnow.py says how it works.
+name: IndexNow
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**"]
+
+permissions:
+  contents: read
+
+# Each push sends its own pages: one that a later push replaced is left to that push.
+concurrency:
+  group: indexnow-${{ github.sha }}
+
+jobs:
+  send:
+    if: github.repository == 'dokyit/Trek'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Send the pages that changed
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 script/site/indexnow.py --changed "$BEFORE" --wait 1200

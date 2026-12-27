@@ -1,7 +1,8 @@
 //! Dictation on Windows, by one of two engines (`Engine`):
 //!
-//! - **On this PC** (`local`): Whisper over the microphone, as WASAPI records it, its speech
-//!   model downloaded the first time the mic is clicked. It's what a Trek without package
+//! - **On this PC** (`crate::local`, which Linux dictates with too): Whisper over the microphone,
+//!   as WASAPI records it (`capture`), its speech model downloaded (`http`) once the user has said
+//!   yes to that, which the mic's first click asks. It's what a Trek without package
 //!   identity dictates with (Trek as unpacked, or installed by its setup): Windows' own
 //!   recognizer listens for such a process but never answers it (seen live on Windows 11: the
 //!   microphone's level moving for half a minute with no word back and no end to the session,
@@ -20,20 +21,15 @@
 //! model's download), so every way of failing to start is said before the waveform shows;
 //! `start` takes the open recording.
 //!
-//! What's decided from what Windows and Whisper say (`logic`, `hints`, `audio`, `transcript`,
-//! `model`'s decisions) is plain code every platform's tests run.
+//! What's decided from what Windows says (`logic`, `hints`) is plain code every platform's tests
+//! run, as `crate::local`'s decisions are.
 
-pub mod audio;
 #[cfg(windows)]
 pub mod capture;
 pub mod hints;
 #[cfg(windows)]
-pub mod local;
+pub mod http;
 pub mod logic;
-pub mod model;
-pub mod transcript;
-#[cfg(windows)]
-pub mod whisper;
 #[cfg(windows)]
 pub mod winrt;
 
@@ -43,7 +39,8 @@ pub use self::live::*;
 #[cfg(windows)]
 mod live {
     use super::logic::{MICROPHONE_PAGE, Problem, SPEECH_PAGE};
-    use super::{hints, local, winrt};
+    use super::{hints, winrt};
+    use crate::local::engine as local;
     use crate::names::Names;
     use crate::{Access, Heard, Progress};
     use async_channel::Sender;
@@ -161,10 +158,15 @@ mod live {
         Problem::CantRun.sentence()
     }
 
+    /// What the composer says of a problem here.
+    pub(crate) fn say(problem: &Problem) -> String {
+        problem.sentence()
+    }
+
     /// What a problem calls for beyond its sentence: one that lasts sets Windows' recognizer
     /// aside for the rest of the session, and a privacy switch that's off opens its page in
     /// Settings, the first time in a session it's in the way.
-    pub(super) fn settle(problem: &Problem) {
+    pub(crate) fn settle(problem: &Problem) {
         if problem.lasting()
             && let Ok(mut gone) = GONE.lock()
         {
@@ -187,7 +189,8 @@ mod live {
 
     /// `reply` hears `Ok` once the engine is ready and the mic open, or why not: a switch
     /// that's off (read first, so nothing is loaded for nothing), then whatever the engine says
-    /// as it gets ready. The on-device engine downloads its model first, the first time.
+    /// as it gets ready. The on-device engine downloads its model first, the first time, once
+    /// that's agreed to (`offer`, `agree`).
     pub fn ensure_permission(reply: Sender<Result<(), String>>) {
         let engine = engine();
         if engine == Engine::None {
@@ -256,6 +259,18 @@ mod live {
     /// The on-device engine's speech model, where it's the engine.
     pub fn model() -> Option<crate::Model> {
         (engine() == Engine::Local).then(local::model)
+    }
+
+    /// The model to ask about: only where the on-device engine is the one that would use it, and
+    /// not while the microphone's switch is off, which is said first (nothing is worth
+    /// downloading for a mic that can't be heard).
+    pub fn offer() -> Option<crate::Model> {
+        local::offer()
+            .filter(|_| engine() == Engine::Local && hints::Hints::read().microphone().is_ok())
+    }
+
+    pub fn agree() {
+        local::agree()
     }
 
     pub fn remove_model() -> Result<(), String> {
@@ -371,4 +386,36 @@ mod live {
 }
 
 #[cfg(windows)]
-use self::live::settle;
+pub(crate) use self::live::{say, settle};
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::logic::Problem;
+    use super::*;
+
+    /// Windows' backend as Trek calls it, before the model is there: the model is offered with its
+    /// size, and until it's agreed to an ask is told what's missing and downloads nothing. With the
+    /// microphone's switch off there's nothing to offer yet.
+    #[test]
+    fn the_model_is_asked_about_before_it_is_downloaded() {
+        let folder =
+            || std::env::temp_dir().join(format!("trek-dictate-ask-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(folder());
+        crate::keep_data_in(folder);
+        if engine() != Engine::Local || hints::Hints::read().microphone().is_err() {
+            assert!(offer().is_none());
+            return;
+        }
+        let offered = offer().expect("the model to ask about");
+        assert_eq!(offered.bytes, crate::local::model::BASE.bytes);
+        assert!(!offered.on_disk);
+        let (reply, answer) = async_channel::bounded(1);
+        ensure_permission(reply);
+        assert_eq!(
+            answer.recv_blocking().expect("an answer"),
+            Err(say(&Problem::NotAgreed))
+        );
+        assert_eq!(getting_ready(), None);
+        assert!(!folder().exists(), "nothing was downloaded, or made for it");
+    }
+}

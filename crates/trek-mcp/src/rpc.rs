@@ -225,15 +225,39 @@ impl Server {
 
 /// How long each tool call took, for measuring (`bench/computer-use`): with `TREK_MCP_TIMING`
 /// naming a file, every call adds a line of JSON to it (when it ended, the family and tool, the
-/// milliseconds it took, whether it failed, and how much text and image it answered with).
+/// milliseconds it took, whether it failed, how much text and image it answered with, and how
+/// long the parts of it that a family times took: `part`).
 /// Nothing of what was asked or answered is written, and without the variable nothing is.
 pub mod timing {
     use super::ToolResult;
     use serde_json::{Value, json};
+    use std::cell::RefCell;
     use std::io::Write as _;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     pub const ENV: &str = "TREK_MCP_TIMING";
+
+    thread_local! {
+        /// The parts timed since the last call's line: what, how long in all, how many times.
+        static PARTS: RefCell<Vec<(&'static str, Duration, u32)>> = const { RefCell::new(vec![]) };
+    }
+
+    /// Does `work`, a part of the call called `what` ("read", "picture"), and adds its time to
+    /// the call's line. Parts don't hold one another, so what they add up to is time the call
+    /// spent, and the rest of it is everything else.
+    pub fn part<T>(what: &'static str, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let done = work();
+        let took = started.elapsed();
+        PARTS.with_borrow_mut(|parts| match parts.iter_mut().find(|p| p.0 == what) {
+            Some(p) => {
+                p.1 += took;
+                p.2 += 1;
+            }
+            None => parts.push((what, took, 1)),
+        });
+        done
+    }
 
     /// The line for one call.
     pub fn line(family: &str, tool: &str, took: Duration, outcome: &ToolResult) -> Value {
@@ -264,10 +288,20 @@ pub mod timing {
     }
 
     pub fn note(family: &str, tool: &str, took: Duration, outcome: &ToolResult) {
+        let parts = PARTS.take();
         let Some(path) = std::env::var_os(ENV).filter(|p| !p.is_empty()) else {
             return;
         };
         let mut line = line(family, tool, took, outcome);
+        if !parts.is_empty() {
+            line["parts"] = parts
+                .iter()
+                .map(|(what, took, times)| {
+                    let ms = (took.as_secs_f64() * 1000.0).round();
+                    (what.to_string(), json!([ms, times]))
+                })
+                .collect();
+        }
         line["ended_unix_ms"] = json!(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

@@ -92,7 +92,7 @@ platform-package-manager = { -os.kind ->
     [windows] WinGet
    *[other] your package manager
 }
-platform-local-servers = { -os.kind ->
+-local-servers = { -os.kind ->
     [mac] Ollama, LM Studio, and llama.cpp or MLX
     [windows] Ollama, LM Studio, and llama.cpp
    *[other] Ollama, LM Studio and llama.cpp
@@ -104,6 +104,17 @@ platform-browser-unavailable = { -os.kind ->
 }
 platform-video-watcher-note = { -os.kind ->
     [mac] Agents can watch a video file or link: they get its frames and a transcript of its audio, and you get a player with the frames they saw. YouTube and X links use yt-dlp; Trek downloads ffmpeg and yt-dlp the first time they are needed if they are not installed. Transcripts use whisper when it's installed, else the Mac's speech recognition. Applies to new sessions.
-    [windows] Agents can watch a video file or link: they get its frames and a transcript of its audio, and you get a player with the frames they saw. YouTube and X links use yt-dlp; Trek downloads ffmpeg and yt-dlp the first time they are needed if they are not installed. Transcripts use whisper when it's installed, else Trek's own speech model, which the composer's mic downloads the first time it's clicked. Applies to new sessions.
-   *[other] Agents can watch a video file or link: they get its frames and a transcript of its audio, and you get a player with the frames they saw. YouTube and X links use yt-dlp; Trek downloads ffmpeg and yt-dlp the first time they are needed if they are not installed. Transcripts need whisper installed (pipx install openai-whisper): without it agents get the frames alone. Applies to new sessions.
+    [windows] Agents can watch a video file or link: they get its frames and a transcript of its audio, and you get a player with the frames they saw. YouTube and X links use yt-dlp; Trek downloads ffmpeg and yt-dlp the first time they are needed if they are not installed. Transcripts use whisper when it's installed, else Trek's own speech model, which the composer's mic offers to download. Applies to new sessions.
+   *[other] Agents can watch a video file or link: they get its frames and a transcript of its audio, and you get a player with the frames they saw. YouTube and X links use yt-dlp; Trek downloads ffmpeg and yt-dlp the first time they are needed if they are not installed. Transcripts use whisper if it is installed, else Trek's own speech model, which the composer's mic offers to download. Applies to new sessions.
 }
+platform-screen-recording = Screen Recording
+platform-screen-recording-note = macOS asks once; snapshots of other apps need it.
+platform-computer-use-note = { -os.kind ->
+    [windows] Windows asks for no permission: once computer use is on, agents can see the screen, read apps' controls, click and type. They can't reach apps running as administrator.
+   *[other] Linux asks for no permission: once computer use is on, agents can see the screen, read apps' controls, click and type. It works on X11 sessions.
+}
+
+## Snapshots
+
+platform-window-shadow-note = Keep macOS's drop shadow around window snapshots.
+platform-snipping-tool-note = Snipping Tool decides whether a snapshot takes a window, an area or the screen, and Trek saves it as a PNG. Windows asks for no permission to capture the screen.

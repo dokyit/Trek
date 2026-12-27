@@ -69,7 +69,9 @@ fn end_turn(trek: &Trek, cx: &mut TestAppContext, id: &str, error: Option<&str>)
 }
 
 fn why(trek: &Trek, cx: &TestAppContext, id: &str) -> Option<String> {
-    trek.read(cx, |ws, _| ws.why_needs_you(id).map(|w| w.words()))
+    trek.read(cx, |ws, _| {
+        ws.why_needs_you(id).map(|w| w.words().to_string())
+    })
 }
 
 fn y_of(trek: &Trek, cx: &mut TestAppContext, id: &str) -> gpui_kit::Pixels {

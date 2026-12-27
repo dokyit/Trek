@@ -12,6 +12,8 @@
 //! to the machine as protocol messages (`send`, `interrupt`, `answer`, `set_prefs`, `thread_action`).
 //! Nothing of theirs is ever written to the local store; the machine owns the thread.
 
+pub mod asleep;
+pub mod carry_sheet;
 pub mod clone;
 pub mod earlier;
 pub mod files;
@@ -36,7 +38,7 @@ use trek_core::store::{Item, Thread, ToolStatus, now_ms};
 use trek_core::transcript::Transcript;
 use trek_core::unread_file;
 use trek_core::{AgentId, Effort, HandHolding, RunState, ThreadSource};
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 use trek_remote as tr;
 use trek_remote::client::{Auth, Client, Event, Paired, State};
 
@@ -264,6 +266,9 @@ pub struct MachineEntry {
     /// How it said it can be woken, last time it was awake (`wake`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake: Option<tr::WakeInfo>,
+    /// What its sleep does to Trek there, as it last said (`asleep`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<tr::Power>,
 }
 
 /// A thread on a machine that an agent here started: whose agent, whether it hears how the
@@ -387,7 +392,8 @@ pub fn row_alert(
             .map(|n| n.text.clone())
     };
     if let Some(text) = asks(now) {
-        return (asks(was).as_deref() != Some(text.as_str())).then_some(Why::Waiting(Some(text)));
+        return (asks(was).as_deref() != Some(text.as_str()))
+            .then(|| Why::Waiting(Some(text.into())));
     }
     if was.run_state != tr::RunState::Working {
         return None;
@@ -428,6 +434,8 @@ pub struct Machine {
     /// When the connection that was up was lost: its threads show as they last were, none of
     /// them running, until it's back. `None` while connected, and before it ever was.
     pub offline_since: Option<i64>,
+    /// Whether it said it's going to sleep, and hasn't been heard awake since.
+    asleep: asleep::Asleep,
     /// Where this computer's Tailscale says the machine is (`tailnet_routes`), as last given to
     /// the client.
     hints: Vec<String>,
@@ -439,6 +447,8 @@ pub struct Machine {
     /// Its projects and agents, as its last snapshot listed them.
     pub projects: Vec<tr::ProjectSummary>,
     pub agents: Vec<tr::AgentOption>,
+    /// They came since it connected: what it has now, not what it had.
+    pub listed: bool,
     /// It lets threads run with Full access (unlocked in its own Permissions settings). Only it
     /// can change that: the lock is there so nothing reaching it over a network can lift it.
     pub full_access: bool,
@@ -458,7 +468,7 @@ impl Machine {
     }
 
     pub fn reachable(&self) -> bool {
-        self.reach == Reach::Connected
+        self.reach == Reach::Connected && !self.asleep.is()
     }
 
     /// Its rows as Trek's threads. A machine that can't be reached can't say what its threads
@@ -1352,6 +1362,8 @@ pub fn background_of(
                 started,
                 output,
                 output_rev,
+                // For keeping the computer awake, which is that machine's to do.
+                serves: false,
                 stopping: t.stopping,
                 muse: false,
             }
@@ -1628,16 +1640,19 @@ pub fn reach_advice(
 /// connecting), then why and what to do when Trek can tell (`reach_advice`). `None` while it's
 /// connected.
 pub fn offline_note(m: &Machine, here: &crate::remote::Addresses, this: &str) -> Option<String> {
+    if let Some(note) = m.paused_note() {
+        return Some(note);
+    }
     if m.reach == Reach::Connecting {
         if m.waking() {
-            return Some(format!("Waking {}…", m.entry.name));
+            return Some(t!("wake-waking", computer = m.entry.name.as_str()));
         }
         if let Some(failed) = &m.wake.failed {
-            return Some(failed.clone());
+            return Some(failed.shown().into_owned());
         }
         // The one time Trek knows it's asleep: it said so.
         if let Some(at) = m.wake.slept_at {
-            return Some(format!("Went to sleep at {}", crate::time::clock(at)));
+            return Some(t!("wake-slept-at", time = crate::time::clock(at)));
         }
     }
     let since = match (&m.reach, m.offline_since.or(m.entry.last_seen)) {
@@ -1666,8 +1681,16 @@ fn follow_network(cx: &mut Context<Workspace>) -> Task<()> {
         loop {
             let now = cx
                 .background_executor()
-                .spawn(async { crate::remote::AddressInputs::read() })
+                .spawn(async { crate::remote::AddressInputs::look() })
                 .await;
+            // What can't be told just now hasn't changed.
+            let Some(now) = now else {
+                cx.background_executor().timer(NETWORK_EVERY).await;
+                if this.upgrade().is_none() {
+                    break;
+                }
+                continue;
+            };
             let changed = seen.as_ref() != Some(&now);
             let Ok(waiting) = this.update(cx, |ws, _| {
                 ws.machines
@@ -1820,6 +1843,8 @@ impl Workspace {
             info: None,
             projects: vec![],
             agents: vec![],
+            listed: false,
+            asleep: Default::default(),
             full_access: false,
             rows: vec![],
             threads: vec![],
@@ -1841,7 +1866,10 @@ impl Workspace {
         }
         self.machines.list.push(machine);
         match connected {
-            true => self.machine_awake(&host, cx),
+            true => {
+                self.machine_awake(&host, cx);
+                self.carry_settle(&host, cx);
+            }
             false => self.machine_away(&host, cx),
         }
         for tid in reopen {
@@ -1904,6 +1932,8 @@ impl Workspace {
                     self.fetch_machine_info(host, client, cx);
                 }
                 self.machine_awake(host, cx);
+                self.machine_back(host, cx);
+                self.carry_settle(host, cx);
             }
             Event::Disconnected { .. } => {
                 let Some(m) = self.machines.get_mut(host) else {
@@ -1916,9 +1946,11 @@ impl Workspace {
                 }
                 if let Some(m) = self.machines.get_mut(host) {
                     m.reach = Reach::Connecting;
+                    m.listed = false;
                     m.refresh_threads();
                 }
                 self.machine_threads_changed(host, cx);
+                self.machine_not_back(host);
                 // Agents waiting on its threads hear that it went.
                 self.machine_agents_lost(host, cx);
                 self.machine_away(host, cx);
@@ -1939,6 +1971,8 @@ impl Workspace {
                 _ => Reach::Stopped("closed".into()),
             };
             m.wake = wake::Wake::default();
+            m.listed = false;
+            m.asleep = Default::default();
             m.refresh_threads();
             self.machine_threads_changed(host, cx);
             self.machine_agents_lost(host, cx);
@@ -1947,6 +1981,7 @@ impl Workspace {
                 && !matches!(reason, tr::client::StopReason::Closed)
             {
                 self.machine_agents_shut_out(host, &reason.to_string(), cx);
+                self.schedules_shut_out(host, cx);
             }
             cx.notify();
         }
@@ -1967,12 +2002,12 @@ impl Workspace {
     }
 
     fn machine_message(&mut self, host: &str, msg: tr::ServerMessage, cx: &mut Context<Self>) {
+        if let tr::ServerMessage::GoingToSleep { power } = msg {
+            return self.machine_sleeps(host, power, cx);
+        }
         let Some(m) = self.machines.get_mut(host) else {
             return;
         };
-        if matches!(msg, tr::ServerMessage::GoingToSleep) {
-            return self.machine_sleeps(host, cx);
-        }
         m.wake.heard();
         let mut touched: Vec<String> = vec![];
         // What to tell the user of: (thread, the alert's words).
@@ -1987,6 +2022,9 @@ impl Workspace {
         // The rows of threads agents here started, as they were: how they moved is news to those
         // agents (`machine_rows_moved`).
         let snapshot = matches!(msg, tr::ServerMessage::Snapshot(_));
+        let mut power_changed = false;
+        // What it has is known from here on.
+        let first = snapshot && !m.listed;
         let before: Option<Vec<(String, Option<tr::ThreadSummary>)>> = match &msg {
             tr::ServerMessage::Snapshot(_) => Some(
                 m.entry
@@ -2026,6 +2064,9 @@ impl Workspace {
                 m.agents = s.agents;
                 m.full_access = s.full_access;
                 m.wake.ready = true;
+                m.listed = true;
+                power_changed = m.entry.power != s.power;
+                m.entry.power = s.power;
                 touched.extend(m.followed.keys().cloned());
             }
             tr::ServerMessage::Thread { thread } | tr::ServerMessage::Unlisted { thread } => {
@@ -2168,6 +2209,15 @@ impl Workspace {
         }
         if snapshot {
             self.machine_sends_settled(host);
+        }
+        if power_changed {
+            self.machines.save();
+        }
+        if first {
+            self.schedules_settle(host, cx);
+        }
+        if snapshot {
+            self.machine_back(host, cx);
         }
         // Calls waiting on a transcript that's come, and turns over whose last words are in.
         self.machine_agents_heard(host, cx);
@@ -2575,6 +2625,7 @@ impl Workspace {
             images,
             consult: None,
             files,
+            shows_steers: true,
         });
         cx.spawn(async move |this, cx| {
             let reply = client.request(req).await;
@@ -2921,6 +2972,12 @@ impl Workspace {
         if text.is_empty() && images.is_empty() {
             return;
         }
+        // The draft's choices go with it; one that doesn't start leaves them with the draft.
+        let picked = project.clone().filter(|_| give_back);
+        let picks = picked
+            .as_ref()
+            .and_then(|p| self.draft_picks.get(p))
+            .cloned();
         let give_back = move |ws: &mut Self,
                               why: String,
                               text: String,
@@ -3024,6 +3081,11 @@ impl Workspace {
                     thread_id: Some(tid),
                     ..
                 }) => {
+                    if let (Some(project), Some(sent)) = (&picked, &picks)
+                        && let Some(now) = ws.draft_picks.get_mut(project)
+                    {
+                        now.started(sent);
+                    }
                     // Its row may come after the reply: one to show until it does.
                     if let Some(m) = ws.machines.get_mut(&host)
                         && !m.rows.iter().any(|r| r.id == tid)
@@ -3131,7 +3193,7 @@ impl Workspace {
                         // And the threads agents here started there, which they still follow.
                         let started = ws.machines.get(&paired.host.id).map(|m| m.entry.started.clone()).unwrap_or_default();
                         let wake = ws.machines.get(&paired.host.id).and_then(|m| m.entry.wake.clone());
-                        let entry = MachineEntry { paired, name: name.clone(), last_seen: Some(now_ms()), projects, sent, started, wake };
+                        let entry = MachineEntry { paired, name: name.clone(), last_seen: Some(now_ms()), projects, sent, started, wake, power: None };
                         ws.add_machine(entry, Some((client, events)), cx);
                         ws.machines.save();
                         ws.machines.pairing = Some(Pairing::Done(name.clone()));
@@ -3172,6 +3234,7 @@ impl Workspace {
         if let Some(c) = &m.client {
             c.close();
         }
+        self.schedules_shut_out(host, cx);
         let prefix = local_id(host, "");
         self.live.retain(|id, _| !id.starts_with(&prefix));
         media::forget_machine(host, cx);

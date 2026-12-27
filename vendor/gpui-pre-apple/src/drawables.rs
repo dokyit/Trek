@@ -6,7 +6,12 @@
 //! Kept out of metal_renderer.rs, whose items cbindgen reads into the shaders' header.
 
 use objc::{msg_send, sel, sel_impl};
-use std::{cell::Cell, ffi::c_void};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::c_void,
+};
+
+use crate::kept::Kept;
 
 /// Trek: how long after its last frame a window that drew with three drawables goes back to two.
 pub(crate) const IDLE_TRIM_NS: i64 = 1_000_000_000;
@@ -20,6 +25,8 @@ pub(crate) struct Drawables {
     pub(crate) count: Cell<u64>,
     /// An idle check is waiting to run.
     pub(crate) pending: Cell<bool>,
+    /// The window's picture, while frames are drawn from it (kept.rs).
+    pub(crate) kept: RefCell<Option<Kept>>,
 }
 
 /// Trek: one idle check: the layer (retained) and the frame it was set after.
@@ -54,7 +61,7 @@ pub(crate) fn schedule_idle_check(check: IdleCheck) {
 }
 
 /// Trek: on the main queue. No frame since the check was set: two drawables, which lets the layer
-/// free its third. Still drawing: look again later.
+/// free its third, and no picture kept to draw from. Still drawing: look again later.
 extern "C" fn idle_check(context: *mut c_void) {
     let check = unsafe { Box::from_raw(context as *mut IdleCheck) };
     let frames = check.shared.frames.get();
@@ -71,9 +78,13 @@ extern "C" fn idle_check(context: *mut c_void) {
             let _: () = msg_send![check.layer, setDrawableSize: size];
             let _: () = msg_send![check.layer, release];
         }
+        check.shared.kept.borrow_mut().take();
         check.shared.count.set(2);
         check.shared.pending.set(false);
     } else {
-        schedule_idle_check(IdleCheck { frame: frames, ..*check });
+        schedule_idle_check(IdleCheck {
+            frame: frames,
+            ..*check
+        });
     }
 }

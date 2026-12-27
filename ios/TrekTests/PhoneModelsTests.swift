@@ -7,7 +7,7 @@ import Testing
 /// models' catalogue, fit and storage.
 @MainActor
 struct PhoneModelsTests {
-    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let root = RepoFiles.root
 
     /// A key-shaped string made at run time (never a literal: secret scanning).
     private static func fakeKey() -> String { ["test", UUID().uuidString.lowercased()].joined(separator: "-") }

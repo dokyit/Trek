@@ -128,6 +128,36 @@ fn what_came_with_a_thread_from_another_computer_stays_known() {
     assert_eq!(s.machine_start("b").unwrap(), Some(String::new()));
 }
 
+/// A thread whose work is on another computer isn't opened here for want of a readable row.
+#[test]
+fn a_thread_another_computer_has_stays_known() {
+    let disk = Disk::new();
+    let s = disk.store();
+    s.set_carried("a", Some("{}")).unwrap();
+    disk.damage("UPDATE carried SET data = x'ff' WHERE thread_id = ?1", "a");
+    assert_eq!(s.carried().unwrap(), [("a".into(), String::new())]);
+    s.set_carried("a", None).unwrap();
+    assert!(s.carried().unwrap().is_empty());
+}
+
+/// A schedule another computer has doesn't run here for want of a readable row.
+#[test]
+fn a_schedule_another_computer_has_stays_known() {
+    let disk = Disk::new();
+    let s = disk.store();
+    s.set_schedule("sent:quill:1", Some("{}")).unwrap();
+    disk.damage(
+        "UPDATE schedules SET data = x'ff' WHERE key = ?1",
+        "sent:quill:1",
+    );
+    assert_eq!(
+        s.schedules().unwrap(),
+        [("sent:quill:1".into(), String::new())]
+    );
+    s.set_schedule("sent:quill:1", None).unwrap();
+    assert!(s.schedules().unwrap().is_empty());
+}
+
 fn unsent(key: &str, text: &str) -> Unsent {
     Unsent {
         key: key.into(),

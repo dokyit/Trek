@@ -146,7 +146,7 @@ jobs:
   # release gate's judgement (script/ci-gate.py) and this workflow's plan (script/ci-plan.py). The
   # phone updater's words, against stand-ins. The build lock, the pre-push hook and Claude Code's Stop
   # hook (script/tests/hooks.sh), on all three: the lock is lockf's on a Mac, flock's on Linux, and
-  # not taken on Windows. The capture manifests against the commands this
+  # a file of script/lib/cargo-lock.ps1's on Windows. The capture manifests against the commands this
   # driver knows, so a suite can't use one it would refuse (media/README.md). The web remote's
   # plain code (its framing, pairing link and headers) and the site's headers, in Node.
   # (On a full run these run in Test (macOS) instead: one macOS runner fewer.)
@@ -177,6 +177,7 @@ jobs:
           python3 script/tests/ci-cache.py
           python3 script/tests/trek-dev.py
           python3 script/tests/sweep-builds.py
+          python3 script/tests/demo-names.py
           python3 -I bin/agent-cli --selftest --offline
           zsh ios/scripts/tests/phone-update.sh
           zsh ios/scripts/tests/app-version.sh
@@ -238,6 +239,7 @@ jobs:
           python3 script/tests/ci-cache.py
           python3 script/tests/trek-dev.py
           python3 script/tests/sweep-builds.py
+          python3 script/tests/demo-names.py
           node script/site/test/run.mjs
 
   # Every crate but the app that the change reaches: trek-remote (the phone server's protocol, TLS
@@ -273,6 +275,7 @@ jobs:
           python3 script/tests/ci-cache.py
           python3 script/tests/trek-dev.py
           python3 script/tests/sweep-builds.py
+          python3 script/tests/demo-names.py
           python3 -I bin/agent-cli --selftest --offline
           zsh ios/scripts/tests/phone-update.sh
           zsh ios/scripts/tests/app-version.sh
@@ -472,11 +475,12 @@ jobs:
         run: cargo nextest run --config "$CI_PROFILE" --locked --profile ci --no-tests=warn ${{ needs.plan.outputs.full == 'true' && '--workspace --exclude trek-app' || needs.plan.outputs.others }}
 
       # Not workspace members either (see Windows above): what brings an input method's text to a
-      # window under X11, where one it couldn't read once ended the app. No X server needed.
-      - name: Test (vendored X11 input method crates)
+      # window under X11, where one it couldn't read once ended the app. No X server needed. And the
+      # crash reporter's socket, whose waits are Trek's own.
+      - name: Test (vendored X11 input method crates, minidumper)
         if: needs.plan.outputs.full == 'true'
         run: |
-          cargo test --config "$CI_PROFILE" --locked -p xim-ctext -p xim-parser -p zed-xim --lib
+          cargo test --config "$CI_PROFILE" --locked -p xim-ctext -p xim-parser -p zed-xim -p minidumper --lib
           cargo test --config "$CI_PROFILE" --locked -p gpui-pre-linux --lib -- x11::xim_handler
 
       # Nor is the text view and the controls every window is made of. Where Trek's copy differs from

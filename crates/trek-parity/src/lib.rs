@@ -420,7 +420,7 @@ pub fn checks(step: &str) -> bool {
         "phone-server" => words.next() == Some("reach"),
         "toasts" => words.next().is_some_and(|w| w != "clear"),
         "freeze" => words.next() == Some("told"),
-        "opencode-history" => true,
+        "opencode-history" | "reading" => true,
         "update-task" => true,
         _ => false,
     }

@@ -14,12 +14,15 @@
 //! `ToolStatus` stays `Done` — it stands for the pull request, not for the call that made it —
 //! and `phase` inside says where the PR itself stands.
 
-use crate::scale::{radius, text};
+use crate::scale::{height, radius, text};
 use crate::ui::Tip as _;
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -452,6 +455,150 @@ fn latest_pr(live: &crate::workspace::LiveThread) -> Option<(usize, String, Card
     cards(live).rfind(|(_, _, c)| c.kind == Kind::Pr)
 }
 
+/// The pull request cards GitHub may still have news for, latest first: (row id, card).
+pub fn open_prs(live: &crate::workspace::LiveThread) -> impl Iterator<Item = (String, Card)> + '_ {
+    cards(live)
+        .rev()
+        .filter(|(_, _, c)| can_have_news(c))
+        .map(|(_, row, c)| (row, c))
+}
+
+/// A pull request that's there and not over: another look at GitHub can find it changed.
+pub fn can_have_news(card: &Card) -> bool {
+    card.kind == Kind::Pr && !card.phase.terminal() && followable(card)
+}
+
+/// The rows of the cards a call that just ended may have merged, or otherwise moved: whatever ran
+/// it, `gh`, a script of the project's or an MCP server's tool, and whether or not it says it
+/// worked. That's the pull request it names; the latest one still open when all it says is that it
+/// merges something; and one its output calls merged.
+pub fn may_have_moved(
+    live: &crate::workspace::LiveThread,
+    title: &str,
+    detail: &str,
+    output: &str,
+) -> Vec<String> {
+    let command = crate::activity::tool_kind(title) == crate::activity::ToolKind::Command;
+    let runs: Vec<Vec<String>> = if command {
+        segments(detail).iter().map(|s| shell_words(s)).collect()
+    } else {
+        vec![]
+    };
+    let merges = if command {
+        runs.iter().flatten().any(|w| says_merge(w))
+    } else {
+        title.to_lowercase().contains("merge")
+    };
+    if !command && !merges {
+        return vec![];
+    }
+    let merged = output.contains("erged");
+    let mut latest = true;
+    open_prs(live)
+        .filter(|(_, card)| {
+            let latest = std::mem::take(&mut latest);
+            merges && latest
+                || runs.iter().any(|run| names_pr(run, card))
+                || !command && mentions(detail, card)
+                || merged && mentions(output, card)
+        })
+        .map(|(row, _)| row)
+        .collect()
+}
+
+/// A word of a command line that merges: `merge`, `merge-pr`, `script/merge.sh`, `--auto-merge`.
+/// Not one that only asks about merges (`git merge-base`, `--json mergeable`, `--merged`), nor a
+/// message that speaks of one.
+fn says_merge(word: &str) -> bool {
+    let w = word.to_lowercase();
+    w.contains("merge")
+        && !w.contains(char::is_whitespace)
+        && ![
+            "merge-base",
+            "merge-tree",
+            "mergeable",
+            "merged",
+            "merges",
+            "mergestate",
+        ]
+        .iter()
+        .any(|asks| w.contains(asks))
+}
+
+/// `run`, one program with what it's given, names `card`'s pull request: its address, `#12`, or
+/// `12` on its own (`land 12`, `--pr 12`, `--pr=12`), but not a short option's number (`head -n 12`).
+fn names_pr(run: &[String], card: &Card) -> bool {
+    let number = card.number.map(|n| n.to_string());
+    run.iter().enumerate().any(|(ix, word)| {
+        if card.url.as_deref().is_some_and(|url| names_url(word, url)) {
+            return true;
+        }
+        let Some(number) = number.as_deref() else {
+            return false;
+        };
+        let value = word
+            .strip_prefix("--")
+            .and_then(|w| w.split_once('='))
+            .map_or(word.as_str(), |(_, v)| v);
+        let option = ix.checked_sub(1).and_then(|i| run.get(i));
+        let counted = option.is_some_and(|o| o.starts_with('-') && !o.starts_with("--"));
+        ix > 0 && (value.strip_prefix('#') == Some(number) || value == number && !counted)
+    })
+}
+
+/// `text` holds `url`, and not that of another pull request that starts the same (`…/pull/12` in
+/// `…/pull/128`).
+fn names_url(text: &str, url: &str) -> bool {
+    !url.is_empty()
+        && text
+            .match_indices(url)
+            .any(|(at, _)| !text[at + url.len()..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// `text`, an output or an MCP call's JSON, speaks of `card`'s pull request.
+fn mentions(text: &str, card: &Card) -> bool {
+    if card.url.as_deref().is_some_and(|url| names_url(text, url)) {
+        return true;
+    }
+    card.number
+        .is_some_and(|n| names_url(text, &format!("#{n}")))
+}
+
+/// What a look before a merge says: whether it can go on. Checks still running, or red, or a
+/// conflict, are news since the button was drawn; GitHub not having worked out yet whether it
+/// merges cleanly (it does that again whenever the base moves) isn't, and `gh` will say.
+pub fn may_merge(now: &Card) -> bool {
+    match now.phase {
+        Phase::Ready => true,
+        Phase::Checking => now
+            .checks
+            .iter()
+            .all(|c| !c.state.pending() && c.state != CheckState::Fail && !c.cancelled),
+        _ => false,
+    }
+}
+
+/// The step of a card whose merge didn't go through.
+const MERGE_FAILED: &str = "Merge failed";
+
+/// The card says why its merge failed: a look that finds it still open leaves that to be read.
+pub fn says_merge_failed(card: &Card) -> bool {
+    card.phase == Phase::Open && card.step.starts_with(MERGE_FAILED)
+}
+
+/// Why `card`'s merge failed was said just now, and `next`, what GitHub says since, is only that it's
+/// as ready as before: the reason stays long enough to be read.
+pub fn failure_stays(card: &Card, next: &Card, now_ms: i64) -> bool {
+    says_merge_failed(card) && next.phase == Phase::Ready && now_ms - card.phase_at_ms < 60_000
+}
+
+/// The merge of `card` failed, for `why`.
+pub fn merge_failed(card: &mut Card, why: &str) {
+    card.merging = false;
+    enter_phase(card, Phase::Open);
+    card.step = format!("{MERGE_FAILED}: {why}");
+}
+
 /// The thread's latest pull request card (not a release's or a run's): the title bar's hub
 /// names it under Git.
 pub fn latest_pull_request(live: &crate::workspace::LiveThread) -> Option<Card> {
@@ -482,8 +629,23 @@ pub fn chip_busy(card: &Card) -> bool {
         || (card.kind == Kind::Run && !card.phase.terminal())
 }
 
-/// The composer's status chip, as the reference draws it: a 31 px pill of the page's own colour
-/// with a hairline and a faint shadow; a mark (a spinner while it works, a dot while it waits or
+/// A chip over the composer's edge, on the transcript: on a ground of the page's own colour, so
+/// what scrolls under it doesn't show through, with a hairline.
+pub fn over_page(el: Stateful<Div>, cx: &App) -> Stateful<Div> {
+    el.flex()
+        .flex_none()
+        .items_center()
+        .h(px(height::REGULAR))
+        .px(px(8.))
+        .gap(px(6.))
+        .rounded_control()
+        .bg(chip_fill(cx))
+        .border_1()
+        .border_color(chip_border(cx))
+        .text_size(px(text::BODY))
+}
+
+/// The composer's status chip: a mark (a spinner while it works, a dot while it waits or
 /// once it's done, the merge glyph once merged), the name in ink, and the state, in its colour
 /// only when it's a verdict.
 pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
@@ -504,22 +666,10 @@ pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
             .bg(hue.map_or(theme.muted_foreground, |h| h.mark))
             .into_any_element()
     };
-    h_flex()
-        .id("pr-chip")
+    over_page(h_flex().id("pr-chip"), cx)
         .test_support()
         .aria_label(format!("{what} {state}"))
-        .flex_none()
-        .h(px(31.))
-        .px(px(12.))
-        .gap(px(6.))
-        .items_center()
-        .rounded_pill()
-        .bg(chip_fill(cx))
-        .border_1()
-        .border_color(chip_border(cx))
-        .shadow(chip_shadow())
         .opacity(opacity)
-        .text_size(px(text::BODY))
         .child(mark)
         .child(div().text_color(theme.foreground).child(what))
         .child(
@@ -541,7 +691,7 @@ pub fn chip_border(cx: &App) -> Hsla {
     )
 }
 
-/// The chips' fill: the page's own colour, a touch lifted on a dark page so the pill reads.
+/// The chips' fill: the page's own colour, a touch lifted on a dark page so the chip reads.
 pub fn chip_fill(cx: &App) -> Hsla {
     let theme = cx.theme();
     if theme.background.l < 0.5 {
@@ -549,17 +699,6 @@ pub fn chip_fill(cx: &App) -> Hsla {
     } else {
         theme.background
     }
-}
-
-/// The chips' shadow: faint and low, as the reference's 0 1 2 rgba(0,0,0,.04).
-pub fn chip_shadow() -> Vec<BoxShadow> {
-    fluent::card_shadow(vec![BoxShadow {
-        color: hsla(0., 0., 0., 0.05),
-        offset: point(px(0.), px(1.)),
-        blur_radius: px(2.),
-        spread_radius: px(0.),
-        inset: false,
-    }])
 }
 
 /// Whether the composer's chip shows `card` at `now_ms`.
@@ -2144,7 +2283,7 @@ pub fn tool_finished(
             }
         }
         Kind::Pr => {
-            card.merging = !ok;
+            card.merging = false;
             if ok {
                 enter_phase(&mut card, Phase::Merging);
                 fx.watch.push(row);
@@ -3232,7 +3371,7 @@ pub fn card(ix: usize, card: &Card, actions: Actions, clock: f32, cx: &App) -> A
             .with_animation(
                 SharedString::from(format!("pr-card-enter-{ix}-{}", card.created_ms)),
                 crate::motion::timed(crate::motion::ENTER),
-                |el, t| el.opacity(t).mt(px(2. + crate::motion::RISE * (1. - t))),
+                |el, t| el.opacity(t).mt(px(2. + crate::motion::RISE * (1. - t))), // scale: ok, eased into place
             )
             .into_any_element()
     } else {
@@ -3245,7 +3384,7 @@ fn tile(icon: Icon, fill: Hsla, color: Hsla) -> AnyElement {
     div()
         .size(px(22.))
         .flex_none()
-        .rounded_pill()
+        .rounded_control()
         .bg(fill)
         .flex()
         .items_center()
@@ -3279,7 +3418,7 @@ fn pill_of(text: &str, ink: &Ink, cx: &App) -> Div {
         .max_w(px(200.))
         .truncate()
         .h(px(15.))
-        .px(px(5.))
+        .px(px(6.))
         .rounded(px(radius::TAG))
         .bg(ink.pill)
         .flex()
@@ -3417,16 +3556,16 @@ fn header(
     let title = h_flex()
         .h(px(20.))
         .min_w_0()
-        .gap(px(5.))
+        .gap(px(6.))
         .items_baseline()
-        .text_size(px(text::HEADING))
+        .text_size(px(text::TITLE))
         .line_height(px(20.))
         .overflow_hidden()
         .child(
             div()
                 .min_w_0()
                 .truncate()
-                .font_medium()
+                .font_semibold()
                 .text_color(ink.fg)
                 .child(name),
         )
@@ -3473,7 +3612,7 @@ fn header(
                     div()
                         .id(("pr-commits", ix))
                         .test_support()
-                        .ml(px(11.))
+                        .ml(px(12.))
                         .min_w_0()
                         .truncate()
                         .flex_shrink(META_NEXT)
@@ -3486,8 +3625,8 @@ fn header(
                     h_flex()
                         .id(("pr-stats", ix))
                         .test_support()
-                        .ml(px(10.))
-                        .gap(px(5.))
+                        .ml(px(12.))
+                        .gap(px(6.))
                         .flex_none()
                         .child(div().text_color(hue.green.text).child(format!("+{a}")))
                         .child(div().text_color(hue.red.text).child(format!("−{r}"))),
@@ -3562,7 +3701,7 @@ fn header(
             .px(px(8.))
             .gap(px(4.))
             .items_center()
-            .rounded_pill()
+            .rounded_control()
             .bg(fill)
             .text_size(px(text::BODY))
             .text_color(color)
@@ -3583,11 +3722,11 @@ fn header(
         .test_support()
         .w_full()
         .items_start()
-        .pl(px(15.))
+        .pl(px(16.))
         .pr(px(16.))
-        .pt(px(18.))
+        .pt(px(16.))
         .pb(px(4.))
-        .gap(px(13.))
+        .gap(px(12.))
         .child(div().mt(px(2.)).child(tile))
         .child(
             v_flex()
@@ -3599,7 +3738,7 @@ fn header(
                     h_flex()
                         .min_w_0()
                         .items_start()
-                        .gap(px(13.))
+                        .gap(px(12.))
                         .child(div().flex_1().min_w_0().child(title))
                         .children(badge.map(|b| div().mt(px(2.)).flex_none().child(b))),
                 )
@@ -4669,7 +4808,7 @@ fn graph(card: &Card, clock: f32, motion: bool, cx: &App) -> AnyElement {
             .right(px(25.))
             .top(px(11.))
             .bottom(px(12.))
-            .rounded(px(radius::CONTROL))
+            .rounded(px(fluent::control(radius::CONTROL)))
             .shadow(vec![BoxShadow {
                 color: ink.band,
                 offset: point(px(0.), px(0.)),
@@ -4834,7 +4973,7 @@ fn paint_scene(
                         FontWeight::MEDIUM,
                         9.,
                         18.,
-                        fluent::control(radius::FULL),
+                        fluent::control(radius::CONTROL),
                     ),
                 };
                 let run = TextRun {
@@ -4938,15 +5077,13 @@ fn footer(
                     );
                 }
                 if card.resolving {
-                    buttons.push(busy_pill(("pr-resolve", ix), "Resolving", ink, cx));
+                    buttons.push(busy_line(("pr-resolve", ix), "Resolving", ink, cx));
                 } else if let Some(f) = actions.resolve.clone() {
-                    buttons.push(dark_button(
+                    buttons.push(main_button(
                         ("pr-resolve", ix),
                         None,
                         "Resolve conflicts",
                         f,
-                        ink,
-                        cx,
                     ));
                 }
                 (
@@ -4957,15 +5094,13 @@ fn footer(
             }
             Phase::Ready | Phase::Merging => {
                 if card.phase == Phase::Merging {
-                    buttons.push(busy_pill(("pr-merge", ix), "Merging", ink, cx));
+                    buttons.push(busy_line(("pr-merge", ix), "Merging", ink, cx));
                 } else if let Some(f) = actions.merge.clone() {
-                    buttons.push(dark_button(
+                    buttons.push(main_button(
                         ("pr-merge", ix),
                         Some(crate::assets::Lucide::GitMerge),
                         "Merge",
                         f,
-                        ink,
-                        cx,
                     ));
                 }
                 (
@@ -5028,16 +5163,14 @@ fn footer(
                     .map(|(a, b)| (a.to_string(), b.to_string()))
                     .unwrap_or((card.step.clone(), String::new()));
                 if let Some(f) = actions.open.clone() {
-                    buttons.push(light_button(("pr-view", ix), "View on GitHub", f, ink));
+                    buttons.push(plain_button(("pr-view", ix), "View on GitHub", f));
                 }
                 if let Some(f) = actions.send_failure.clone() {
-                    buttons.push(dark_button(
+                    buttons.push(main_button(
                         ("pr-send-failure", ix),
                         None,
                         "Send to agent",
                         f,
-                        ink,
-                        cx,
                     ));
                 }
                 (lead(warn(), hue.red), head, sub_text(rest))
@@ -5050,10 +5183,10 @@ fn footer(
                     .filter(|c| c.state == CheckState::Pass)
                     .count();
                 if let Some(f) = actions.rerun.clone() {
-                    buttons.push(dark_button(("pr-rerun", ix), None, "Run again", f, ink, cx));
+                    buttons.push(main_button(("pr-rerun", ix), None, "Run again", f));
                 }
                 if let Some(f) = actions.open.clone() {
-                    buttons.push(light_button(("pr-view", ix), "View on GitHub", f, ink));
+                    buttons.push(plain_button(("pr-view", ix), "View on GitHub", f));
                 }
                 (
                     tile_neutral(Icon::new(IconName::CircleX), ink),
@@ -5108,7 +5241,7 @@ fn footer(
                     actions.open.clone().map(|f| ("Open run", f))
                 };
                 if let Some((text, f)) = link {
-                    buttons.push(link_pill(("pr-link", ix), text, hue.green, f));
+                    buttons.push(plain_button(("pr-link", ix), text, f));
                 }
                 (
                     lead(Icon::new(IconName::Check), hue.green),
@@ -5128,10 +5261,10 @@ fn footer(
                     }
                 }
                 if let Some(f) = actions.rerun.clone() {
-                    buttons.push(light_button(("pr-rerun", ix), "Re-run", f, ink));
+                    buttons.push(plain_button(("pr-rerun", ix), "Re-run", f));
                 }
                 if let Some(f) = actions.open.clone() {
-                    buttons.push(dark_button(("pr-logs", ix), None, "View log", f, ink, cx));
+                    buttons.push(main_button(("pr-logs", ix), None, "View log", f));
                 }
                 (
                     lead(warn(), hue.red),
@@ -5147,10 +5280,10 @@ fn footer(
         v_flex()
             .id(("pr-state-row", ix))
             .test_support()
-            .pl(px(15.))
+            .pl(px(16.))
             .pr(px(16.))
-            .pt(px(23.))
-            .pb(px(if chips.is_empty() { 11. } else { 15. }))
+            .pt(px(24.))
+            .pb(px(if chips.is_empty() { 12. } else { 16. }))
             .child(
                 h_flex()
                     .w_full()
@@ -5160,7 +5293,7 @@ fn footer(
                         h_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(13.))
+                            .gap(px(12.))
                             .items_start()
                             .child(div().mt(px(2.)).child(tile))
                             .child(
@@ -5173,7 +5306,7 @@ fn footer(
                                             .truncate()
                                             .text_size(px(text::TITLE))
                                             .line_height(px(18.))
-                                            .font_medium()
+                                            .font_semibold()
                                             .text_color(theme.foreground)
                                             .child(title),
                                     )
@@ -5204,9 +5337,9 @@ fn footer(
             .when(!chips.is_empty(), |el| {
                 el.child(
                     h_flex()
-                        .pl(px(35.))
+                        .pl(px(34.)) // scale: ok, under the words, past the mark
                         .mt(px(6.))
-                        .gap(px(4.))
+                        .gap(px(12.))
                         .flex_wrap()
                         .items_center()
                         .children(chips),
@@ -5264,14 +5397,9 @@ fn file_chip(path: &str, resolved: Option<bool>, hue: &Hues, ink: &Ink, cx: &App
     h_flex()
         .id(SharedString::from(format!("pr-file-{path}")))
         .flex_none()
-        .h(px(21.))
-        .px(px(9.))
+        .h(px(20.))
         .gap(px(6.))
         .items_center()
-        .rounded_pill()
-        .border_1()
-        .border_color(ink.hair.opacity(fluent::pick(1., 0.8)))
-        .bg(ink.card)
         .text_size(px(text::BODY))
         .when(!tag.is_empty(), |el| {
             el.child(
@@ -5314,14 +5442,9 @@ fn step_chip(stage: &Stage, hue: &Hues, ink: &Ink) -> AnyElement {
     };
     h_flex()
         .flex_none()
-        .h(px(21.))
-        .px(px(9.))
+        .h(px(20.))
         .gap(px(6.))
         .items_center()
-        .rounded_pill()
-        .border_1()
-        .border_color(ink.hair.opacity(fluent::pick(1., 0.8)))
-        .bg(ink.card)
         .text_size(px(text::BODY))
         .child(
             div()
@@ -5343,111 +5466,34 @@ fn lang_tag(path: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The footer's one action while it asks for a click: the page's ink as its fill, or on Windows
-/// the accent, white in both themes.
-fn dark_button(
+/// The footer's one action while it asks for a click.
+fn main_button(
     id: impl Into<ElementId>,
     icon: Option<crate::assets::Lucide>,
     label: &'static str,
     on_click: Act,
-    ink: &Ink,
-    cx: &App,
 ) -> AnyElement {
-    let (bg, fg) = (ink.fg, cx.theme().background);
-    h_flex()
-        .id(id.into())
-        .test_support()
-        .aria_label(label)
-        .flex_none()
-        .h(px(if icon.is_some() {
-            fluent::pick(28., 26.)
-        } else {
-            28.
-        }))
-        .px(px(14.))
-        .gap(px(6.))
-        .items_center()
-        .rounded_pill()
-        .bg(bg.opacity(fluent::pick(1., 0.92)))
-        .hover(move |s| s.bg(bg.opacity(fluent::pick(0.9, 0.8))))
-        .active(move |s| s.bg(bg.opacity(fluent::pick(0.8, 1.))))
-        .cursor_pointer()
-        .text_size(px(text::BODY))
-        .font_medium()
-        .text_color(fg)
-        .when_some(icon, |el, icon| {
-            el.child(Icon::new(icon).size(px(12.)).text_color(fg))
-        })
-        .child(label)
+    Button::new(id)
+        .small()
+        .primary()
+        .when_some(icon, |b, icon| b.icon(icon))
+        .label(label)
         .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()
 }
 
-/// A second, quieter action beside the dark one (Re-run).
-fn light_button(
-    id: impl Into<ElementId>,
-    label: &'static str,
-    on_click: Act,
-    ink: &Ink,
-) -> AnyElement {
-    let (bg, fg) = (ink.pill, ink.fg);
-    h_flex()
-        .id(id.into())
-        .test_support()
-        .aria_label(label)
-        .flex_none()
-        .h(px(28.))
-        .px(px(12.))
-        .items_center()
-        .rounded_pill()
-        .bg(bg)
-        .when(fluent::WINDOWS, |el| el.border_1().border_color(ink.hair))
-        .hover(move |s| s.bg(fg.opacity(0.08)))
-        .active(move |s| s.bg(fg.opacity(0.11)))
-        .cursor_pointer()
-        .text_size(px(text::BODY))
-        .text_color(fg.opacity(0.85))
-        .child(label)
+/// A second, quieter action beside it (Re-run, View on GitHub).
+fn plain_button(id: impl Into<ElementId>, label: &'static str, on_click: Act) -> AnyElement {
+    Button::new(id)
+        .small()
+        .outline()
+        .label(label)
         .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()
 }
 
-/// What's left to do with something that finished well: open it on GitHub. A quiet link on its
-/// verdict's tint, with the arrow that says it leaves Trek.
-fn link_pill(id: impl Into<ElementId>, label: &'static str, hue: Hue, on_click: Act) -> AnyElement {
-    let (rest, hover) = if fluent::WINDOWS {
-        (hue.fill(), hue.fill().blend(hue.mark.opacity(0.1)))
-    } else {
-        (hue.mark.opacity(0.09), hue.mark.opacity(0.15))
-    };
-    h_flex()
-        .id(id.into())
-        .test_support()
-        .aria_label(label)
-        .flex_none()
-        .h(px(fluent::pick(28., 26.)))
-        .px(px(10.))
-        .gap(px(3.))
-        .items_center()
-        .rounded_pill()
-        .bg(rest)
-        .hover(move |s| s.bg(hover))
-        .cursor_pointer()
-        .text_size(px(text::BODY))
-        .font_medium()
-        .text_color(hue.text)
-        .child(label)
-        .child(
-            Icon::new(crate::assets::Lucide::ArrowUpRight)
-                .size(px(11.))
-                .text_color(hue.text),
-        )
-        .on_click(move |_, window, cx| on_click(window, cx))
-        .into_any_element()
-}
-
-/// The same place once clicked: a quiet grey pill with a small spinner.
-fn busy_pill(id: impl Into<ElementId>, label: &'static str, ink: &Ink, cx: &App) -> AnyElement {
+/// The same place once clicked: what's happening, with a small spinner and no shape.
+fn busy_line(id: impl Into<ElementId>, label: &'static str, ink: &Ink, cx: &App) -> AnyElement {
     h_flex()
         .id(id.into())
         .test_support()
@@ -5455,12 +5501,9 @@ fn busy_pill(id: impl Into<ElementId>, label: &'static str, ink: &Ink, cx: &App)
         .flex_none()
         .gap(px(6.))
         .items_center()
-        .h(px(28.))
-        .px(px(12.))
-        .rounded_pill()
-        .bg(ink.pill)
-        .when(fluent::WINDOWS, |el| el.border_1().border_color(ink.hair))
-        .text_size(px(text::BODY))
+        .h(px(height::SMALL))
+        .px(px(8.))
+        .text_size(px(text::LABEL))
         .text_color(ink.muted)
         .child(ring_spinner(12., ink.muted, cx))
         .child(label)
@@ -6084,6 +6127,50 @@ mod tests {
     /// A watch the command line runs after `cd`-ing elsewhere asks `gh` there, not in the
     /// thread's folder (a chat outside any project: a repository with no remote, where `gh`
     /// finds no run and the card never left "Starting").
+    #[test]
+    fn a_command_names_a_pull_request_or_says_it_merges() {
+        use super::{names_pr, says_merge, segments, shell_words};
+        let card = Card {
+            number: Some(12),
+            url: Some("https://github.com/acme/web/pull/12".into()),
+            ..Default::default()
+        };
+        let names = |line: &str| {
+            segments(line)
+                .iter()
+                .any(|s| names_pr(&shell_words(s), &card))
+        };
+        for line in [
+            "./land.sh 12",
+            "cd web && ship --pr 12",
+            "ship --pr=12",
+            "ship '#12' --now",
+            "ship https://github.com/acme/web/pull/12",
+        ] {
+            assert!(names(line), "{line}");
+        }
+        for line in [
+            "head -n 12 log",
+            "sed -n 12p log",
+            "ship 128",
+            "ship https://github.com/acme/web/pull/128",
+            "12",
+        ] {
+            assert!(!names(line), "{line}");
+        }
+        for word in ["merge", "script/merge-pr", "--auto-merge", "MergeIt"] {
+            assert!(says_merge(word), "{word}");
+        }
+        for word in [
+            "merge-base",
+            "number,mergeable",
+            "--merged",
+            "fix the merge button",
+        ] {
+            assert!(!says_merge(word), "{word}");
+        }
+    }
+
     #[test]
     fn a_watch_after_a_cd_asks_gh_where_the_cd_went() {
         use super::command_dir;
@@ -6950,7 +7037,7 @@ mod tests {
                     "messageHeadline": "Refresh sessions near expiry",
                     "oid": "c70a928812345678",
                     "committedDate": "2026-10-24T12:00:00Z",
-                    "authors": [{"login": "tobias", "name": "Tobias"}]
+                    "authors": [{"login": "jordan", "name": "Jordan"}]
                 }],
                 "statusCheckRollup": []
             }"#,
@@ -6961,7 +7048,7 @@ mod tests {
         assert_eq!(rendered.history.len(), 1);
         assert_eq!(rendered.history[0].title, "Refresh sessions near expiry");
         assert_eq!(rendered.history[0].oid, "c70a928");
-        assert_eq!(rendered.history[0].author, "tobias");
+        assert_eq!(rendered.history[0].author, "jordan");
         assert!(rendered.history[0].committed_ms > 0);
     }
 

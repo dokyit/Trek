@@ -82,6 +82,10 @@ class SettingsGlanceTest {
         assertEquals("Sonnet 5", ModelNaming.current("claude-sonnet-5-20260101", claude)?.label)
         assertEquals("GPT-6", ModelNaming.current("gpt-6", claude)?.label)
         assertEquals("One", ModelNaming.defaultModel(AgentOption("x", "X", "gone", listOf(ModelOption("one", "One"))))?.label)
+        // OpenCode's is the one the computer names, and never simply the first it lists.
+        val listed = listOf(ModelOption("opencode/gpt-5", "GPT-5"), ModelOption("opencode/hy4-flash-free", "Hy4 flash Free"))
+        assertNull(ModelNaming.defaultModel(AgentOption("opencode", "OpenCode", null, listed)))
+        assertEquals("Hy4 flash Free", ModelNaming.defaultModel(AgentOption("opencode", "OpenCode", listed[1].id, listed))?.label)
         assertNull(ModelNaming.current(null, null))
     }
 }

@@ -53,9 +53,13 @@ struct HeldSend {
         switch stage {
         case .asked:
             let kept = "Your message hasn't been sent. It's still in the box."
-            // Asleep only when it said so itself.
-            if let at = link.sleptAt { return Words(title: "\(name) is asleep", text: "It went to sleep \(When.at(at)). \(kept)") }
-            return Words(title: "\(name) isn't answering", text: (link.offlineSince.map { "Offline since \(When.clock($0)). " } ?? "") + kept)
+            // Asleep only when it said so itself. One that pauses only somebody at it brings back.
+            if let at = link.sleptAt {
+                let key = link.pauses ? "Press a key on it to go on. " : ""
+                return Words(title: "\(name) is asleep", text: "It went to sleep \(When.at(at)). \(key)\(kept)")
+            }
+            let key = link.pauses ? "If it's asleep, press a key on it. " : ""
+            return Words(title: "\(name) isn't answering", text: (link.offlineSince.map { "Offline since \(When.clock($0)). " } ?? "") + key + kept)
         case .waking:
             return Words(title: "Waking \(name)", text: "This can take up to 90 seconds. Your message is safe and sends by itself when \(name) wakes.")
         case .failed(let why?):

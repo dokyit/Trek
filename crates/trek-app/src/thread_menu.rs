@@ -11,7 +11,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, IconName, h_flex};
+use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -74,7 +74,7 @@ impl Facts {
                 .snoozed_until
                 .is_some_and(|u| u > trek_core::store::now_ms()),
             imported: t.source != trek_core::ThreadSource::Trek,
-            delete_note: ws.sub_agents_note(&t.id, "deleted"),
+            delete_note: ws.leave_note(&t.id, "deleted"),
         })
     }
 }
@@ -658,16 +658,20 @@ pub fn open_rename_dialog(
                     .gap_2()
                     .child(
                         gpui_kit::component::dialog::DialogClose::new()
-                            .child(Button::new("cancel-rename").outline().label("Cancel")),
+                            .child(Button::new("cancel-rename").small().ghost().label("Cancel")),
                     )
-                    .child(gpui_kit::component::dialog::DialogAction::new().child(
-                        Button::new("do-rename").primary().label("Rename").on_click(
-                            move |_, _, cx| {
-                                let title = input2.read(cx).value().to_string();
-                                ws.update(cx, |ws, cx| ws.rename(&id, title, cx));
-                            },
+                    .child(
+                        gpui_kit::component::dialog::DialogAction::new().child(
+                            Button::new("do-rename")
+                                .small()
+                                .primary()
+                                .label("Rename")
+                                .on_click(move |_, _, cx| {
+                                    let title = input2.read(cx).value().to_string();
+                                    ws.update(cx, |ws, cx| ws.rename(&id, title, cx));
+                                }),
                         ),
-                    )),
+                    ),
             )
     });
 }
@@ -738,21 +742,53 @@ fn build(
             }),
     );
     let on = crate::machines::split_id(&f.id).map(|(host, _)| host.to_string());
-    let machines: Vec<(String, String, bool)> = ws
-        .read(cx)
+    let here = ws.read(cx);
+    // Sent there from here: the way back is this thread's own.
+    if let Some(home) = here.carry_home_of(&f.id) {
+        let ws = ws.clone();
+        let label = format!("Bring back to {}", crate::words::words().this_computer);
+        menu = menu.item(
+            entry("thread-bring-back", label, None)
+                .icon(crate::assets::Lucide::ArrowLeftRight)
+                .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.carry_bring_back(&home, cx))),
+        );
+    }
+    // One that another computer has already goes on nowhere else.
+    let closed = here.carry_closed(&f.id);
+    let whole = here.can_carry(&f.id);
+    let machines: Vec<(String, String, bool, bool)> = here
         .machines
         .list
         .iter()
-        .filter(|m| on.as_deref() != Some(m.id()))
-        .map(|m| (m.id().to_string(), m.entry.name.clone(), m.reachable()))
+        .filter(|m| !closed && on.as_deref() != Some(m.id()))
+        .map(|m| {
+            let carries =
+                whole && (here.machines).serves(m.id(), trek_remote::protocol::feature::CARRY);
+            let (id, name) = (m.id().to_string(), m.entry.name.clone());
+            (id, name, m.reachable(), carries)
+        })
         .collect();
-    for (host, name, reachable) in machines {
+    for (host, name, reachable, carries) in machines {
         let item_id = SharedString::from(format!("thread-to-machine-{host}"));
         let (ws, id) = (ws.clone(), f.id.clone());
+        let label = match carries {
+            true => format!("Continue on {name}…"),
+            false => format!("Continue on {name}"),
+        };
         menu = menu.item(
-            entry(item_id, format!("Continue on {name}"), None)
+            entry(item_id, label, None)
                 .icon(reach_icon(reachable, cx))
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
+                    // Its files go along; a computer with an older Trek gets the conversation.
+                    if carries {
+                        return crate::machines::carry_sheet::open(
+                            ws.clone(),
+                            &id,
+                            &host,
+                            window,
+                            cx,
+                        );
+                    }
                     let markdown = ws.read(cx).transcript_markdown(&id);
                     ws.update(cx, |ws, cx| {
                         ws.continue_on_machine(&host, &id, &markdown, cx)

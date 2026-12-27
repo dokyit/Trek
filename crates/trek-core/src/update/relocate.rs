@@ -18,11 +18,12 @@
 //!    button on the toast and on the Updates page.
 
 use super::{
-    HELPER_EXE, INSTALL_FAILED, TREK_EXE, TREK_FILES, current_version, exe_version, helper_command,
-    inside, install_root, is_link, own_folder, spawn_detached,
+    HELPER_EXE, INSTALL_FAILED, TREK_EXE, TREK_FILES, because, current_version, exe_version,
+    helper_command, inside, install_root, is_link, own_folder, spawn_detached,
 };
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// Where to move Trek instead of the programs folder (testing; never the user's own).
 pub const MOVE_TO_ENV: &str = "TREK_RELOCATE_TO";
@@ -69,11 +70,8 @@ pub fn destination_hint() -> String {
 }
 
 /// What the Updates page says under why Trek can't update itself.
-pub fn moves_line() -> String {
-    format!(
-        "Trek will move itself to {} and start from there.",
-        destination_hint()
-    )
+pub fn moves_line() -> Said {
+    said!("move-will", folder = destination_hint())
 }
 
 /// The folder Trek runs from.
@@ -94,8 +92,8 @@ pub fn copy_out() -> Result<Prepared> {
     if !cfg!(windows) {
         bail!("moving Trek is for Windows");
     }
-    let from = install_root().context("Trek can't tell which folder it runs from")?;
-    let wanted = destination().context("Trek can't tell where your programs folder is")?;
+    let from = install_root().ok_or_else(|| said!("update-error-unknown-folder"))?;
+    let wanted = destination().ok_or_else(|| said!("move-error-no-programs"))?;
     // Trek that already runs from the folder it would move to (and can't update there: it holds
     // more than Trek's files, or the folder is read-only) moves to a free name beside it.
     let beside = same_folder(&wanted, &from);
@@ -126,23 +124,35 @@ fn copy_out_with(
     // `trek-update.exe` is what starts the copy once this Trek has quit.
     for needed in [TREK_EXE, HELPER_EXE] {
         if !from.join(needed).is_file() {
-            bail!("{needed} isn't in {}", from.display());
+            bail!(said!(
+                "move-error-missing",
+                file = needed,
+                folder = from.display().to_string()
+            ));
         }
     }
     let running_there = same_folder(wanted, from);
     if running_there && !beside {
-        bail!("Trek runs from {} already", from.display());
+        bail!(said!(
+            "move-error-there",
+            folder = from.display().to_string()
+        ));
     }
     if !running_there && (inside(wanted, from) || inside(from, wanted)) {
-        bail!(
-            "{} and {} are one inside the other",
-            wanted.display(),
-            from.display()
-        );
+        bail!(said!(
+            "move-error-inside",
+            one = wanted.display().to_string(),
+            other = from.display().to_string()
+        ));
     }
     let to = choose_destination(wanted, if running_there { 2 } else { 1 }, keep)?;
     let fresh = !to.exists();
-    std::fs::create_dir_all(&to).with_context(|| format!("couldn't make {}", to.display()))?;
+    std::fs::create_dir_all(&to).map_err(|e| {
+        because(
+            said!("move-error-make", folder = to.display().to_string()),
+            e,
+        )
+    })?;
     if let Err(e) = copy_files(from, &to) {
         clear_parts(&to);
         // A folder this made holds nothing but what was copied into it.
@@ -175,7 +185,7 @@ fn choose_destination(wanted: &Path, first: u32, keep: &dyn Fn(&Path) -> bool) -
             return Ok(candidate);
         }
     }
-    bail!("every folder from {name} to {name}-{NAMES_TRIED} next to it is taken")
+    bail!(said!("move-error-taken", name = name, last = NAMES_TRIED))
 }
 
 fn usable(dir: &Path, keep: &dyn Fn(&Path) -> bool) -> bool {
@@ -229,16 +239,21 @@ fn copy_files(from: &Path, to: &Path) -> Result<()> {
         .copied()
         .filter(|f| from.join(f).is_file())
         .collect();
-    for name in &names {
+    let folder = to.display().to_string();
+    for name in names.iter().copied() {
         let (src, part) = (from.join(name), to.join(format!("{name}{PART}")));
         std::fs::copy(&src, &part)
-            .with_context(|| format!("couldn't copy {name} to {}", to.display()))?;
-        verify_copy(&src, &part)
-            .with_context(|| format!("the copy of {name} in {} isn't right", to.display()))?;
+            .map_err(|e| because(said!("move-error-copy", file = name, folder = &folder), e))?;
+        verify_copy(&src, &part).map_err(|e| {
+            because(
+                said!("move-error-copy-wrong", file = name, folder = &folder),
+                format!("{e:#}"),
+            )
+        })?;
     }
-    for name in &names {
+    for name in names.iter().copied() {
         std::fs::rename(to.join(format!("{name}{PART}")), to.join(name))
-            .with_context(|| format!("couldn't put {name} in place in {}", to.display()))?;
+            .map_err(|e| because(said!("move-error-place", file = name, folder = &folder), e))?;
     }
     Ok(())
 }
@@ -304,11 +319,17 @@ fn start_copy_in(
         &marker,
         format!("{}\n{}\n", prepared.from.display(), prepared.to.display()),
     )
-    .context("couldn't leave a note for the copy")?;
+    .map_err(|e| because(said!("move-error-note"), e))?;
     let mut cmd = mover_command(prepared, std::process::id(), updates, foreground, vars);
     if let Err(e) = spawn(&mut cmd) {
         let _ = std::fs::remove_file(&marker);
-        return Err(e).with_context(|| format!("couldn't start {}", helper.display()));
+        return Err(because(
+            said!(
+                "update-error-cant-start",
+                program = helper.display().to_string()
+            ),
+            e,
+        ));
     }
     // What the last update said went wrong is about the folder Trek has left.
     let _ = std::fs::remove_file(updates.join(INSTALL_FAILED));
@@ -459,11 +480,29 @@ pub fn exe_in(folder: &Path) -> PathBuf {
 /// A folder where a user's shortcuts to Trek may be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShortcutFolder {
-    /// Where it is, as a sentence says it ("on your Desktop").
-    pub place: &'static str,
+    pub place: ShortcutPlace,
     pub dir: PathBuf,
     /// How many levels of folders inside it hold shortcuts too.
     pub depth: u32,
+}
+
+/// Where Windows keeps a shortcut of the user's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShortcutPlace {
+    StartMenu,
+    Taskbar,
+    Desktop,
+}
+
+impl ShortcutPlace {
+    /// The shortcut `name` and where it is, as a sentence says it: "\"Trek\" on your Desktop".
+    pub fn holding(self, name: &str) -> Said {
+        match self {
+            ShortcutPlace::StartMenu => said!("shortcut-start-menu", name = name),
+            ShortcutPlace::Taskbar => said!("shortcut-taskbar", name = name),
+            ShortcutPlace::Desktop => said!("shortcut-desktop", name = name),
+        }
+    }
 }
 
 /// The user's own Start menu, Desktop and taskbar pins, where Windows says they are. (Not the
@@ -480,7 +519,7 @@ fn shortcut_folders_in(roaming: Option<PathBuf>, desktop: Option<PathBuf>) -> Ve
     if let Some(roaming) = roaming.filter(|p| p.is_absolute()) {
         let microsoft = roaming.join("Microsoft");
         folders.push(ShortcutFolder {
-            place: "in your Start menu",
+            place: ShortcutPlace::StartMenu,
             dir: microsoft
                 .join("Windows")
                 .join("Start Menu")
@@ -488,7 +527,7 @@ fn shortcut_folders_in(roaming: Option<PathBuf>, desktop: Option<PathBuf>) -> Ve
             depth: 2,
         });
         folders.push(ShortcutFolder {
-            place: "pinned to your taskbar",
+            place: ShortcutPlace::Taskbar,
             dir: microsoft
                 .join("Internet Explorer")
                 .join("Quick Launch")
@@ -499,7 +538,7 @@ fn shortcut_folders_in(roaming: Option<PathBuf>, desktop: Option<PathBuf>) -> Ve
     }
     if let Some(desktop) = desktop.filter(|p| p.is_absolute()) {
         folders.push(ShortcutFolder {
-            place: "on your Desktop",
+            place: ShortcutPlace::Desktop,
             dir: desktop,
             depth: 1,
         });
@@ -514,7 +553,7 @@ pub enum Removal {
     /// Not there any more.
     Gone,
     /// Not Trek's any more, or where Trek runs now: left alone, and why.
-    Kept(String),
+    Kept(Said),
     /// Windows wouldn't delete it (its ransomware protection, a program holding a file).
     Refused,
 }
@@ -532,18 +571,15 @@ pub fn remove_old_copy(old: &Path, here: &Path) -> Removal {
         || inside(&here_real, &old_real)
         || inside(&old_real, &here_real)
     {
-        return Removal::Kept(format!(
-            "{} is where Trek runs from now, so Trek left it alone.",
-            old.display()
-        ));
+        return Removal::Kept(said!("old-copy-in-use", folder = old.display().to_string()));
     }
     if std::fs::symlink_metadata(old).is_err() {
         return Removal::Gone;
     }
     if is_link(old) || !old.join(TREK_EXE).is_file() {
-        return Removal::Kept(format!(
-            "{} isn't a folder of Trek's any more, so Trek left it alone.",
-            old.display()
+        return Removal::Kept(said!(
+            "old-copy-not-trek",
+            folder = old.display().to_string()
         ));
     }
     let removed = if own_folder(old) {
@@ -1238,9 +1274,9 @@ mod tests {
         assert_eq!(
             found,
             [
-                ("in your Start menu", start, 2),
-                ("pinned to your taskbar", pinned, 0),
-                ("on your Desktop", desktop, 1)
+                (ShortcutPlace::StartMenu, start, 2),
+                (ShortcutPlace::Taskbar, pinned, 0),
+                (ShortcutPlace::Desktop, desktop, 1)
             ]
         );
         // What Windows doesn't say, or says without a full path, isn't searched.

@@ -7,7 +7,7 @@ use crate::fluent;
 use crate::onboarding::Onboarding;
 use crate::panels::RightPanel;
 use crate::panels::terminal::Job;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::settings_view::{SettingsNav, SettingsView};
 use crate::sidebar::Sidebar;
 use crate::thread_view::{CardKey, ThreadView};
@@ -535,7 +535,7 @@ impl TrekWindow {
                                 Some(editor) => editor.update(cx, |e, cx| e.format(window, cx)),
                                 None => this.workspace.update(cx, |_, cx| {
                                     cx.emit(WorkspaceEvent::Toast {
-                                        message: "Open a file to format it".into(),
+                                        message: t!("window-format-nothing"),
                                         undo: None,
                                     })
                                 }),
@@ -930,37 +930,30 @@ impl WindowTitle {
 /// The title bar's switch between the two layouts: `[💬 Agents | </> Editor]` (⌥⌘E).
 fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
     use crate::workspace::Mode;
-    use gpui_kit::component::tactile;
+    use gpui_kit::component::face;
     let theme = cx.theme().clone();
     let ring = crate::ui::focus_ring(cx);
-    let lit = theme.shadow;
-    let well = tactile::well(cx).rest;
-    let key = tactile::thumb(theme.foreground, cx);
-    let quiet = tactile::quiet(theme.muted_foreground, theme.foreground, cx);
+    // Places, as the tabs under it and the side bar's rows are: the one shown is filled, with no
+    // track round the two.
+    let quiet = face::quiet(theme.muted_foreground, theme.foreground, cx);
+    let chosen = crate::ui::chosen_place(cx);
     h_flex()
         .id("mode-switch")
         .test_support()
         .flex_none()
-        .h(px(26.))
-        .p(px(2.))
-        .gap(px(2.))
-        .rounded(px(fluent::control(radius::BUTTON)))
-        // A well with the layout on show as a raised key in it, as `ui::segmented` has them.
-        .bg(well.background())
-        .border_1()
-        .border_color(well.border)
-        .when(lit, |el| el.shadow(well.shadows()))
+        .h(px(height::SMALL))
+        .gap(px(space::HAIR))
         .children(
             [
                 (
                     Mode::Agents,
-                    "Agents",
+                    t!("settings-group-agents"),
                     Icon::new(crate::assets::Lucide::MessageSquare),
                     "mode-agents",
                 ),
                 (
                     Mode::Editor,
-                    "Editor",
+                    t!("window-editor"),
                     Icon::new(crate::assets::Lucide::CodeXml),
                     "mode-editor",
                 ),
@@ -973,29 +966,28 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
                     .reachable_with(ring.clone())
                     .test_support()
                     .h_full()
-                    .px(px(9.))
-                    .gap(px(5.))
+                    .px(px(space::M))
+                    .gap(px(space::S))
                     .items_center()
-                    .rounded(px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)))
+                    .rounded(px(fluent::control(radius::CONTROL)))
                     .text_size(px(text::LABEL))
                     .cursor_pointer()
                     .when(on, |el| {
-                        el.bg(key.background())
+                        el.bg(chosen)
                             .text_color(theme.foreground)
                             .font_weight(FontWeight::MEDIUM)
-                            .when(lit, |el| el.shadow(key.ringed()))
                     })
                     .when(!on, |el| {
                         el.text_color(theme.muted_foreground)
-                            .hover(|s| s.text_color(theme.foreground).bg(quiet.hover.background()))
-                            .active(|s| s.bg(quiet.pressed.background()))
+                            .hover(|s| s.text_color(theme.foreground).bg(quiet.hover.fill))
+                            .active(|s| s.bg(quiet.pressed.fill))
                     })
                     .child(icon.size(px(13.)))
                     .child(label)
-                    .tip(crate::keys::shared(if m == Mode::Agents {
-                        "Agents (⌥⌘E)" // keys::shared
+                    .tip(crate::keys::shared(&if m == Mode::Agents {
+                        t!("window-agents-tip") // keys::shared
                     } else {
-                        "Editor (⌥⌘E)" // keys::shared
+                        t!("window-editor-tip") // keys::shared
                     }))
                     .on_click(move |_, _, cx| {
                         let ws = crate::workspace::workspace_global(cx);
@@ -1019,15 +1011,12 @@ impl WindowTitle {
                 .unwrap_or_else(|| r.display().to_string())
         });
         let transparent = ws.see_through();
-        let toggle = |id: &'static str,
-                      icon: IconName,
-                      tip: &'static str,
-                      on: bool,
-                      action: Box<dyn Action>| {
-            crate::ui::icon_button(id, icon, tip)
-                .when(on, |b| b.selected(true))
-                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
-        };
+        let toggle =
+            |id: &'static str, icon: IconName, tip: String, on: bool, action: Box<dyn Action>| {
+                crate::ui::icon_button(id, icon, tip)
+                    .when(on, |b| b.selected(true))
+                    .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+            };
         crate::chrome::title_bar(transparent, cx)
             .child(
                 h_flex()
@@ -1068,8 +1057,8 @@ impl WindowTitle {
                                             .id("command-center")
                                             .test_support()
                                             .w_full()
-                                            .h(px(26.))
-                                            .px(px(10.))
+                                            .h(px(24.))
+                                            .px(px(8.))
                                             .gap(px(8.))
                                             .items_center()
                                             .justify_center()
@@ -1095,11 +1084,11 @@ impl WindowTitle {
                                                 div()
                                                     .min_w_0()
                                                     .truncate()
-                                                    .child("Go to file, command…"),
+                                                    .child(t!("window-go-to")),
                                             )
                                             .child(
                                                 div()
-                                                    .text_color(theme.muted_foreground.opacity(0.7))
+                                                    .text_color(theme.muted_foreground)
                                                     .child(crate::keys::shared("⌘P")),
                                             )
                                             .on_click(|_, window, cx| {
@@ -1125,21 +1114,21 @@ impl WindowTitle {
                             .child(toggle(
                                 "toggle-primary",
                                 IconName::PanelLeft,
-                                "Primary side bar (⌘B)", // icon_button( localizes
+                                t!("window-primary-bar-tip"), // icon_button( localizes
                                 layout.primary_open,
                                 Box::new(ToggleSidebar),
                             ))
                             .child(toggle(
                                 "toggle-panel",
                                 IconName::PanelBottom,
-                                "Panel (⌘J)", // icon_button( localizes
+                                t!("window-panel-tip"), // icon_button( localizes
                                 layout.panel_open,
                                 Box::new(ToggleRightPanel),
                             ))
                             .child(toggle(
                                 "toggle-ai",
                                 IconName::PanelRight,
-                                "AI side bar (⌥⌘B)", // icon_button( localizes
+                                t!("window-ai-bar-tip"), // icon_button( localizes
                                 layout.ai_open,
                                 Box::new(crate::ToggleAiBar),
                             ))
@@ -1147,7 +1136,7 @@ impl WindowTitle {
                                 crate::ui::icon_button(
                                     "ide-settings",
                                     IconName::Settings,
-                                    "Settings (⌘,)", // icon_button( localizes
+                                    t!("settings-open-tooltip"), // icon_button( localizes
                                 )
                                 .on_click(|_, window, cx| {
                                     window.dispatch_action(Box::new(OpenSettings), cx)
@@ -1221,8 +1210,8 @@ impl Render for WindowTitle {
                 ),
                 Route::Settings(_) => (None, trek_i18n::t!("settings-title").into(), None),
                 Route::Basecamp => (None, "Basecamp".into(), None),
-                Route::Notes => (None, "Notes".into(), None),
-                Route::Study => (None, "Study".into(), None),
+                Route::Notes => (None, trek_i18n::t!("palette-notes").into(), None),
+                Route::Study => (None, trek_i18n::t!("palette-study").into(), None),
                 Route::StudyPage(page) => (None, crate::study::page_title(page).into(), None),
                 Route::Bots => (None, "Bots".into(), None),
                 Route::Page { plugin, page } => (
@@ -1818,20 +1807,20 @@ pub fn main_window_should_close(window: &mut Window, cx: &mut App) -> bool {
 
 /// The question a quit asks with edits not saved in `names` (one file's name, or several): the
 /// title and the buttons, as closing an editor tab asks it.
-pub fn unsaved_question(names: &[String]) -> (String, &'static [&'static str]) {
-    match names {
-        [one] => (
-            format!("Do you want to save the changes you made to {one}?"),
-            &["Save", "Don't Save", "Cancel"],
-        ),
+pub fn unsaved_question(names: &[String]) -> (String, [PromptButton; 3]) {
+    let (title, save) = match names {
+        [one] => (t!("window-save-file", file = one), t!("connections-save")),
         many => (
-            format!(
-                "Do you want to save the changes you made to {} files?",
-                many.len()
-            ),
-            &["Save All", "Don't Save", "Cancel"],
+            t!("window-save-files", count = many.len()),
+            t!("window-save-all"),
         ),
-    }
+    };
+    let buttons = [
+        PromptButton::new(save),
+        PromptButton::new(t!("window-save-not")),
+        PromptButton::cancel(t!("connections-cancel")),
+    ];
+    (title, buttons)
 }
 
 /// Before Trek quits or its editor closes with the window: with files that have unsaved edits,
@@ -1859,8 +1848,8 @@ pub fn settle_unsaved(window: &mut Window, cx: &mut App, then: impl FnOnce(&mut 
     let answer = window.prompt(
         PromptLevel::Warning,
         &title,
-        Some("Your changes will be lost if you don't save them."),
-        buttons,
+        Some(&t!("window-save-note")),
+        &buttons,
         cx,
     );
     cx.spawn(async move |cx| {
@@ -3300,7 +3289,7 @@ impl TrekWindow {
         // The heavy views are cached: a frame that only moves the working bar reuses them as
         // drawn. Each re-renders when it's notified.
         let fill = || StyleRefinement::default().size_full();
-        let tabs = crate::tabs::strip(&self.workspace, glass.is_some(), cx);
+        let tabs = crate::tabs::strip(&self.workspace, cx);
         // The hub, pinned at the right edge under the tabs while it's shown (its button hides it).
         // Only with room for it beside the transcript: what's left of the window once the sidebar
         // and a docked tools panel have theirs. A narrower window keeps the transcript whole.
@@ -3376,8 +3365,8 @@ impl TrekWindow {
                                     .max_w(column)
                                     .px(px(4.))
                                     .gap(px(16.))
-                                    .when(below, |el| el.pt(px(28.)))
-                                    .when(!below, |el| el.pb(px(28.)))
+                                    .when(below, |el| el.pt(px(32.)))
+                                    .when(!below, |el| el.pb(px(32.)))
                                     .children(items),
                             )
                             .into_any_element()
@@ -3406,6 +3395,7 @@ impl TrekWindow {
         };
         // Trek's own over and under the new-thread composer: an agent to set up when none is
         // ready, a feature's permissions to allow, and the rest of setup (`setup`).
+        let mut setting_up = false;
         let (setup_above, setup_below) = match &route {
             Route::Draft { .. } => {
                 let column = self.workspace.read(cx).column();
@@ -3418,16 +3408,35 @@ impl TrekWindow {
                             v_flex()
                                 .w_full()
                                 .max_w(column)
-                                .px(px(4.))
-                                .when(below, |el| el.pt(px(14.)))
+                                .when(below, |el| el.pt(px(12.)))
                                 .when(!below, |el| el.pb(px(16.)))
                                 .child(el),
                         )
                         .into_any_element()
                 };
+                // The panel gives way in a short window (it scrolls inside its own card), so the
+                // composer under it stays on screen.
+                let shrinks = |el: AnyElement| {
+                    v_flex()
+                        .w_full()
+                        .min_h_0()
+                        .items_center()
+                        .px_6()
+                        .child(
+                            v_flex()
+                                .w_full()
+                                .min_h_0()
+                                .max_w(column)
+                                .pb(px(16.))
+                                .child(el),
+                        )
+                        .into_any_element()
+                };
+                let panel = crate::setup::connect_panel(&self.workspace, cx);
+                setting_up = panel.is_some();
                 (
-                    crate::setup::connect_panel(&self.workspace, cx)
-                        .map(|el| band(el, false))
+                    panel
+                        .map(shrinks)
                         .or_else(|| crate::setup::ask_card(&self.workspace, cx)),
                     crate::setup::setup_card(&self.workspace, cx).map(|el| band(el, true)),
                 )
@@ -3485,9 +3494,9 @@ impl TrekWindow {
                                 crate::ui::icon_button(
                                     "editor-close",
                                     IconName::Close,
-                                    format!(
-                                        "Close ({})",
-                                        crate::keys::hint(crate::keys::Id::CloseTab)
+                                    t!(
+                                        "window-editor-close-tip",
+                                        keys = crate::keys::hint(crate::keys::Id::CloseTab)
                                     ),
                                 )
                                 .on_click(cx.listener(
@@ -3537,7 +3546,9 @@ impl TrekWindow {
                                             .left_0()
                                             .size_full()
                                             .justify_center()
-                                            .pb(px(40.))
+                                            .pb(px(32.))
+                                            // Its card may take the whole height: not its edge.
+                                            .when(setting_up, |el| el.pt(px(16.)).pb(px(16.)))
                                             // The new-thread screen: Trek's own (the composer,
                                             // with what plugins put over and under it), or a
                                             // plugin's in its place.
@@ -3545,12 +3556,17 @@ impl TrekWindow {
                                                 trek_core::plugins::Surface::NewThread,
                                                 v_flex()
                                                     .w_full()
+                                                    .when(setting_up, |el| {
+                                                        el.min_h_0().max_h_full()
+                                                    })
                                                     .children(setup_above)
                                                     .children(draft_above)
-                                                    .child(Composer::element(
-                                                        &self.composer,
-                                                        &mut self.composer_changed,
-                                                        cx,
+                                                    .child(div().w_full().flex_none().child(
+                                                        Composer::element(
+                                                            &self.composer,
+                                                            &mut self.composer_changed,
+                                                            cx,
+                                                        ),
                                                     ))
                                                     .children(setup_below)
                                                     .children(draft_below)
@@ -3674,7 +3690,7 @@ impl TrekWindow {
                             div()
                                 .w(px(sidebar_width))
                                 .h_full()
-                                .ml(px(-sidebar_width * (1. - shown)))
+                                .ml(px(-sidebar_width * (1. - shown))) // scale: ok, eased into place
                                 .child(sidebar),
                         )
                         .into_any_element()
@@ -3688,7 +3704,7 @@ impl TrekWindow {
                     .h_full()
                     .pr_2()
                     .pb_2()
-                    .when(shown < 1., |el| el.pl(px(8. * (1. - shown))))
+                    .when(shown < 1., |el| el.pl(px(8. * (1. - shown)))) // scale: ok, eased into place
                     .child(
                         div()
                             .size_full()

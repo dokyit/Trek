@@ -37,7 +37,8 @@ function Get-Trek {
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
     if ($env:BUILD -ne '0') {
         Say 'building trek (release, --features shots)'
-        & cargo build --release -p trek-app --features shots --locked -q | Out-Host
+        # Under this PC's build lock, one cargo at a time (exit 75: another build has it).
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\lib\cargo-lock.ps1" cargo build --release -p trek-app --features shots --locked -q | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
     }
     # Copied out: another build on a shared target dir may overwrite it mid-run.
@@ -55,7 +56,7 @@ function New-Seed {
     $env:TREK_DATA_DIR = $seed
     try {
         if ($env:SEED_BIN) { & $env:SEED_BIN | Out-Host }
-        else { & cargo run --release -p trek-core --example perf_seed --locked -q | Out-Host }
+        else { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\lib\cargo-lock.ps1" cargo run --release -p trek-core --example perf_seed --locked -q | Out-Host }
         if ($LASTEXITCODE -ne 0) { throw 'perf_seed failed' }
     } finally { Remove-Item Env:TREK_DATA_DIR }
     $seed
@@ -164,8 +165,9 @@ function Measure-Startup($Bin, [int]$Run, [switch]$Seeded) {
         # The wall clock of the first paint, less the process's own start: the loader's time too.
         $launched = [DateTimeOffset]::new($t.Proc.StartTime).ToUnixTimeMilliseconds()
         $v = @{ from_process_start_ms = ([double]$s.at - $launched) }
-        # Each phase is when it ended, in ms after `main` began (see main.rs).
-        foreach ($p in $s.PSObject.Properties) { if ($p.Name -notin 'Kind', 'at') { $v["$($p.Name)_ms"] = $p.Value } }
+        # Each phase is when it ended, in ms after `main` began (see main.rs); the line's last word is
+        # which Trek it was.
+        foreach ($p in $s.PSObject.Properties) { if ($p.Name -notin 'Kind', 'at', 'version') { $v["$($p.Name)_ms"] = $p.Value } }
         Add-Result $name $Run $v
     } finally { $null = Stop-Trek $t }
 }

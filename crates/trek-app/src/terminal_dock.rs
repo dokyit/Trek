@@ -14,6 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashMap;
 use trek_core::settings::{DEFAULT_TERMINAL_HEIGHT, MIN_TERMINAL_HEIGHT};
+use trek_i18n::t;
 
 /// The dock takes at most this much of the window.
 const MAX_SHARE: f32 = 0.6;
@@ -361,7 +362,6 @@ impl Render for TerminalDock {
         let height = fit_height(self.height, window.viewport_size().height.as_f32());
         let shell =
             crate::panels::terminal::shell_name(&self.workspace.read(cx).settings.terminal.shell);
-        let accent = crate::palette::accent(cx);
         let fill = StyleRefinement::default().size_full();
         let (count, active) = self
             .dock(cx)
@@ -380,8 +380,8 @@ impl Render for TerminalDock {
                         .is_some();
                     let title = t.title().map(str::to_string);
                     match (title, done) {
-                        (Some(title), true) => Some(format!("{title} · Signed in")),
-                        (None, true) => Some("Signed in".to_string()),
+                        (Some(title), true) => Some(t!("terminal-signed-in", title = title)),
+                        (None, true) => Some(t!("settings-signed-in")),
                         (title, false) => title,
                     }
                 })
@@ -396,29 +396,15 @@ impl Render for TerminalDock {
         let header = h_flex()
             .h(px(HEADER))
             .flex_none()
-            .px(px(10.))
+            .px(px(12.))
             .gap(px(4.))
             .items_center()
             .child(
-                h_flex()
-                    .relative()
-                    .h_full()
+                div()
                     .px(px(8.))
-                    .items_center()
-                    .text_size(px(text::META))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("TERMINAL")
-                    .when(!many, |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .bottom(px(4.))
-                                .left(px(8.))
-                                .right(px(8.))
-                                .h(px(1.5))
-                                .bg(accent),
-                        )
-                    }),
+                    .text_size(px(text::LABEL))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(t!("palette-terminal")),
             )
             .when(!many, |el| {
                 el.children(titles.first().cloned().flatten().map(|title| {
@@ -434,25 +420,15 @@ impl Render for TerminalDock {
                 }))
             })
             .when(many, |el| {
-                // More than one shell: a tab each, the one in front underlined.
+                // More than one shell: a tab each, the one in front filled.
                 el.children((0..count).map(|ix| {
                     let on = ix == active;
-                    h_flex()
-                        .id(("terminal-dock-tab", ix))
+                    crate::ui::tab(h_flex().id(("terminal-dock-tab", ix)), on, cx)
                         .test_support()
-                        .relative()
-                        .h_full()
+                        .h(px(crate::scale::height::SMALL))
                         .px(px(8.))
-                        .gap(px(5.))
-                        .items_center()
-                        .cursor_pointer()
+                        .gap(px(6.))
                         .text_size(px(text::LABEL))
-                        .text_color(if on {
-                            theme.foreground
-                        } else {
-                            theme.muted_foreground
-                        })
-                        .when(!on, |el| el.hover(|s| s.text_color(theme.foreground)))
                         .child(Icon::new(IconName::SquareTerminal).xsmall())
                         .child(
                             div().max_w(px(180.)).truncate().child(
@@ -463,17 +439,6 @@ impl Render for TerminalDock {
                                     .unwrap_or_else(|| format!("{shell} {}", ix + 1)),
                             ),
                         )
-                        .when(on, |el| {
-                            el.child(
-                                div()
-                                    .absolute()
-                                    .bottom(px(4.))
-                                    .left(px(8.))
-                                    .right(px(8.))
-                                    .h(px(1.5))
-                                    .bg(accent),
-                            )
-                        })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.dock_mut(cx).active = ix;
                             if let Some(t) = this.front(cx) {
@@ -485,7 +450,7 @@ impl Render for TerminalDock {
             })
             .child(div().flex_1())
             .child(
-                crate::ui::icon_button("terminal-dock-new", IconName::Plus, "New terminal")
+                crate::ui::icon_button("terminal-dock-new", IconName::Plus, t!("terminal-new"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.new_terminal(cx);
                         this.show(window, cx);
@@ -495,7 +460,7 @@ impl Render for TerminalDock {
                 crate::ui::icon_button(
                     "terminal-dock-kill",
                     crate::assets::Lucide::Trash,
-                    "Kill terminal",
+                    t!("terminal-kill"),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.kill_terminal(window, cx))),
             )
@@ -503,9 +468,9 @@ impl Render for TerminalDock {
                 crate::ui::icon_button(
                     "terminal-dock-close",
                     IconName::Close,
-                    format!(
-                        "Hide terminal ({})",
-                        crate::keys::hint(crate::keys::Id::ToggleTerminal)
+                    t!(
+                        "terminal-hide",
+                        keys = crate::keys::hint(crate::keys::Id::ToggleTerminal)
                     ),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.hide(cx))),
@@ -520,8 +485,8 @@ impl Render for TerminalDock {
                         .test_support()
                         .flex_none()
                         .h(px(28.))
-                        .px(px(14.))
-                        .gap(px(10.))
+                        .px(px(12.))
+                        .gap(px(8.))
                         .items_center()
                         .text_size(px(text::LABEL))
                         .text_color(crate::palette::emerald(cx))
@@ -531,7 +496,7 @@ impl Render for TerminalDock {
                             crate::ui::icon_button(
                                 "terminal-login-close",
                                 IconName::Close,
-                                "Close this terminal",
+                                t!("terminal-close"),
                             )
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.kill_terminal(window, cx)),
@@ -543,12 +508,11 @@ impl Render for TerminalDock {
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .pl(px(10.))
+                        .pl(px(12.))
                         .child(t.cached(fill)),
                 )
                 .into_any_element(),
-            None => crate::panels::empty("No terminal. + starts one in this folder.", cx)
-                .into_any_element(),
+            None => crate::panels::empty(t!("terminal-none"), cx).into_any_element(),
         };
 
         v_flex()

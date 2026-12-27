@@ -1,0 +1,158 @@
+<section class="handoff" id="more" aria-labelledby="handoff-title">
+  <h2 id="handoff-title">A second pair of eyes.</h2>
+  <p>Ask Claude Code to build a music player and have Codex review it. The review comes back to the same thread.</p>
+  <ol class="relay">
+    <li>
+      <span class="agent-tile"><!--claude--></span>
+      <strong>Claude Code</strong>
+      <p>“I added keyboard controls. Can you check them?”</p>
+    </li>
+    <li>
+      <span class="agent-tile"><!--codex--></span>
+      <strong>Codex</strong>
+      <p>“Space pauses the song, but it scrolls the page too.”</p>
+    </li>
+    <li>
+      <span class="agent-tile"><!--claude--></span>
+      <strong>Claude Code</strong>
+      <p>“Fixed. Now Space only pauses the song.”</p>
+    </li>
+  </ol>
+  <a href="/features/delegation/">How agents work together →</a>
+</section>
+
+<section class="example branches" aria-labelledby="branches-title">
+  <div>
+    <h2 id="branches-title">One project. Two takes.</h2>
+    <p>Give each agent a Git worktree. They can edit the same files without overwriting each other’s work.</p>
+    <p>Switch between Claude Code’s record and Codex’s cassette. Which would you ship?</p>
+  </div>
+  <fieldset class="music" data-animate>
+    <legend class="vh">Compare music player designs</legend>
+    <label><input type="radio" name="design" value="vinyl" checked><span><!--claude-->Vinyl</span></label>
+    <label><input type="radio" name="design" value="tape"><span><!--codex-->Cassette</span></label>
+    <div class="pressing" aria-hidden="true">
+      <div class="record"><i></i></div>
+      <div class="sleeve">
+        <svg viewBox="0 0 240 240" fill="none">
+          <rect width="240" height="240" fill="#ffcf5f"/>
+          <circle cx="160" cy="120" r="59" fill="#ff643c"/>
+          <path fill="#15192d" d="M0 142Q48 90 111 139T240 132V240H0Z"/>
+          <path stroke="#ffcf5f" stroke-width="5" d="M-5 159Q48 107 111 156T245 149M-5 176Q48 124 111 173T245 166M-5 193Q48 141 111 190T245 183M-5 210Q48 158 111 207T245 200M-5 227Q48 175 111 224T245 217M-5 244Q48 192 111 241T245 234"/>
+        </svg>
+        <b>Side B</b>
+      </div>
+    </div>
+    <div class="cassette" aria-hidden="true">
+      <div class="tape-label"><b>Side B</b><div class="spools"><i></i><i></i></div></div>
+      <div class="tape-foot"></div>
+    </div>
+  </fieldset>
+  <a href="/docs/worktrees/">Set up worktrees →</a>
+</section>
+
+<section class="example picker" aria-labelledby="pick-title">
+  <div>
+    <h2 id="pick-title">Point to the part you mean.</h2>
+    <p>Pick an element in Trek’s Browser and send it to the agent. It can edit the code and check the result on the page.</p>
+    <p class="try-pick">Try it here. Pick the cat to give it sunglasses.</p>
+  </div>
+  <div class="cat-page">
+    <div class="cat-bar" aria-hidden="true"><i></i><i></i><i></i><span>localhost / mascot</span></div>
+    <button type="button" class="mascot" aria-label="Give the cat sunglasses" aria-pressed="false" disabled>
+      <svg viewBox="0 0 260 224" aria-hidden="true">
+        <path fill="#252034" d="M31 106 24 24Q23 9 38 16L96 49Q132 40 164 49L222 16Q237 9 236 24L229 106C253 176 201 209 130 209S7 176 31 106"/>
+        <path fill="#fda4b1" d="M44 74 40 39 71 58ZM216 74 220 39 189 58Z"/>
+        <g fill="#fff9db">
+          <ellipse cx="84" cy="116" rx="28" ry="34"/><ellipse cx="176" cy="116" rx="28" ry="34"/>
+        </g>
+        <g fill="#252034" class="pupils">
+          <ellipse cx="90" cy="117" rx="11" ry="21"/><ellipse cx="182" cy="117" rx="11" ry="21"/>
+        </g>
+        <g stroke="#fff9db" stroke-linecap="round" fill="none" stroke-width="4">
+          <path d="M130 158q-8 16-20 6m20-6q8 16 20 6"/>
+          <path d="M52 147 6 137m46 21-44 6m200-17 46-10m-46 21 44 6"/>
+        </g>
+        <path fill="#fda4b1" d="M121 148q9-3 18 0l-9 11Z"/>
+        <g class="shades">
+          <path fill="#10101a" stroke="#f9d864" stroke-width="7" stroke-linejoin="round" d="M33 91H119V106Q130 98 141 106V91H227L219 125C215 153 149 151 144 126L141 106Q130 98 119 106L116 126C111 151 45 153 41 125Z"/>
+          <path stroke="#aca0d6" stroke-width="6" d="m63 121 18-18m-3 25 25-25m63 18 18-18m-3 25 25-25"/>
+        </g>
+      </svg>
+      <span class="select-corner" aria-hidden="true"></span>
+    </button>
+    <span class="pick-result" aria-live="polite">Select mascot.svg</span>
+  </div>
+  <a href="/features/browser/">Explore the Browser →</a>
+</section>
+
+<section class="machines" aria-labelledby="machine-title">
+  <h2 id="machine-title">Put your other computer to work.</h2>
+  <p>Start a thread from your laptop and run it on a paired computer. The files and tools stay on that machine.<!--remote--></p>
+  <div class="bench complete">
+    <div class="laptop" aria-hidden="true">
+      <div class="glass"><span>Run the tests</span><span class="receipt">✓ Tests passed</span></div>
+      <span class="device-name">Your laptop</span>
+    </div>
+    <div class="cable" aria-hidden="true"><i></i></div>
+    <div class="mini" aria-hidden="true"><div></div><span class="device-name">Paired computer</span></div>
+  </div>
+  <a href="/docs/machines/">Pair a computer →</a>
+</section>
+
+<section id="inbox" aria-labelledby="inbox-title">
+  <h2 id="inbox-title">Four agents. One Inbox.</h2>
+  <p>Questions and approvals from every project land here.<span class="try-inbox"> Watch the example or open a slip yourself.</span></p>
+  <div class="dispatch" data-animate>
+    <div class="tray">
+      <div class="slips">
+        <button type="button" aria-controls="player-thread" disabled>
+          <span>Player · Claude Code</span>
+          What plays after the album?
+        </button>
+        <button type="button" aria-controls="store-thread" disabled>
+          <span>Store · Codex</span>
+          Run <code>cargo test</code>?
+        </button>
+      </div>
+      <form class="slip" id="player-thread" aria-label="Player thread" hidden>
+        <button type="button">← Inbox</button>
+        <fieldset>
+          <legend>What plays after the album?</legend>
+          <label><input type="radio" name="play" value="Repeat" required>Repeat album</label>
+          <label><input type="radio" name="play" value="Stop">Stop playback</label>
+        </fieldset>
+        <button type="submit">Answer</button>
+      </form>
+      <form class="slip" id="store-thread" aria-label="Store thread" hidden>
+        <button type="button">← Inbox</button>
+        <strong>Codex wants to run</strong>
+        <code>cargo test</code>
+        <div>
+          <button type="submit" value="Denied">Deny</button>
+          <button type="submit" value="Allowed">Allow</button>
+        </div>
+      </form>
+      <div class="all-clear" hidden>
+        <svg viewBox="0 0 144 94" aria-hidden="true">
+          <path d="M3 83C53 88 65 55 44 56S31 99 76 66" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 5"/>
+          <path d="M33 29 141 3 87 81 75 57 53 69 55 45Z" fill="#fffefa"/>
+          <path d="M55 45 141 3 68 49 53 69Z" fill="#beb6fe"/>
+          <path d="M53 69 68 49 75 57Z" fill="#6656b4"/>
+          <path d="M68 49 141 3 87 81Z" fill="#e3deff"/>
+        </svg>
+        <strong tabindex="-1">You’re caught up.</strong>
+        <span>Maps and Studio kept working.</span>
+      </div>
+      <div class="tray-front">Inbox <span class="vh">Needs you</span><span class="waiting">2</span></div>
+    </div>
+    <ul class="desks" aria-label="Example projects">
+      <li><span class="agent-tile"><!--claude--></span><strong>Player</strong><span class="vh">Claude Code</span><span id="player-state">Question</span></li>
+      <li><span class="agent-tile"><!--codex--></span><strong>Store</strong><span class="vh">Codex</span><span id="store-state">Approval</span></li>
+      <li><span class="agent-tile"><!--opencode--></span><strong>Maps</strong><span class="vh">OpenCode</span><span class="working">Working</span></li>
+      <li><span class="agent-tile"><!--goose--></span><strong>Studio</strong><span class="vh">Goose</span><span class="working">Working</span></li>
+    </ul>
+    <span class="vh" role="status"></span>
+  </div>
+  <a href="/features/inbox/">How the Inbox works →</a>
+</section>

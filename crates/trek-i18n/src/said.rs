@@ -36,10 +36,11 @@ pub enum Value {
 }
 
 /// A `said` of a shape this build doesn't know (a later one's), given twice, or that doesn't make
-/// the English text beside it leaves that text alone, rather than losing or replacing it.
+/// the English text beside it leaves that text alone, rather than losing or replacing it. A plain
+/// string, as an earlier build wrote a field that wasn't a `Said` yet, is that text.
 impl<'de> Deserialize<'de> for Said {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Said, D::Error> {
-        d.deserialize_struct("Said", &["text", "said"], SaidVisitor)
+        d.deserialize_any(SaidVisitor)
     }
 }
 
@@ -66,6 +67,10 @@ impl<'de> Visitor<'de> for SaidVisitor {
 
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("a text of Trek's")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Said, E> {
+        Ok(text.into())
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Said, A::Error> {
@@ -143,16 +148,20 @@ impl Said {
     }
 
     /// What `error` says: its message when it is one ([`said!`](crate::said) given to `anyhow!`),
-    /// else its words with those of its causes, as `{:#}` puts them.
+    /// else its words with those of its causes, as `{:#}` puts them, but for a cause it ends with
+    /// already (the Windows keyring's do).
     pub fn of(error: &(dyn std::error::Error + 'static)) -> Said {
         if let Some(said) = error.downcast_ref::<Said>() {
             return said.clone();
         }
-        std::iter::successors(Some(error), |e| e.source())
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(": ")
-            .into()
+        let mut text = error.to_string();
+        for cause in std::iter::successors(error.source(), |e| e.source()) {
+            let cause = cause.to_string();
+            if !text.ends_with(&cause) {
+                text = format!("{text}: {cause}");
+            }
+        }
+        text.into()
     }
 
     /// This, `between`, then `more`: "\n" for a line of its own, " " for another sentence.

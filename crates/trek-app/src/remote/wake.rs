@@ -1,8 +1,8 @@
 //! This computer's half of waking (docs/MULTI-MACHINE.md, "Waking a computer"), as another Trek or
 //! a phone asks: how this one can be woken (`wake_info`), the computers a paired device introduces
 //! (`wake_peers`, each met once on the local network and kept in `mobile/wake.json`), and the
-//! packet sent for one of them (`wake`). And what the network waking this one asks of it: to say
-//! it's going to sleep, and to stay up while a device it woke for is connected.
+//! packet sent for one of them (`wake`). And what the network waking this one asks of it: to stay up
+//! while a device it woke for is connected.
 
 use crate::wake;
 use crate::workspace::Workspace;
@@ -294,7 +294,9 @@ impl Workspace {
                 .spawn(async move { tr::wake::reaches(&to, &wake::here()) })
                 .await;
             let sent = match near {
-                true => wake::send(adapters).await.map_err(tr::HostError::other),
+                true => {
+                    (wake::send(adapters).await).map_err(|why| tr::HostError::other(why.as_str()))
+                }
                 false => Err(tr::HostError::conflict("not on its network now")),
             };
             tracing::info!(
@@ -315,13 +317,6 @@ impl Workspace {
         .detach();
     }
 
-    /// The system is going to sleep: the devices connected hear it before the connection drops.
-    pub fn system_sleeps(&mut self) {
-        if let Some(remote) = &self.remote {
-            remote.handle.push(tr::HostEvent::GoingToSleep);
-        }
-    }
-
     /// The system says it woke (macOS stays silent when it wakes with the screen off, and Windows
     /// may in Modern Standby, which `naps` notices).
     pub fn system_woke(&mut self, cx: &mut Context<Self>) {
@@ -337,12 +332,16 @@ impl Workspace {
     }
 
     fn stay_for_devices(&mut self, slept: bool, cx: &mut Context<Self>) {
+        // No packet wakes one that Windows pauses, and it may run for a moment in its sleep (`power`).
+        let slept = slept && !self.power.is_some_and(|p| p.pauses);
         let running = self.settings.general.prevent_sleep_while_running && self.any_turn_running();
         let Some(remote) = self.remote.as_mut() else {
             return;
         };
         if slept {
             tracing::info!("wake: this computer slept and is awake again");
+            // A Mac the network woke isn't told that it did.
+            self.asleep = false;
         }
         if remote.wake.stay(slept, running, Instant::now()) {
             tracing::info!(staying = remote.wake.staying, "wake: up for a device");

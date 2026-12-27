@@ -4,6 +4,7 @@
 
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant, SystemTime};
+use trek_i18n::{Said, said};
 use trek_remote as tr;
 use trek_remote::WakeCan;
 use trek_remote::wake::{Here, Mac};
@@ -41,6 +42,14 @@ pub fn here() -> Vec<Here> {
 
 /// How this computer can be woken. Asks the system: off the main thread.
 pub fn info() -> tr::WakeInfo {
+    // Windows pauses Trek there until somebody is at the PC (`power`): a packet may light its
+    // network up, and Trek still answers nobody. With no adapters, nobody offers to wake it.
+    if !cfg!(any(test, feature = "test-support")) && crate::power::pauses() {
+        return tr::WakeInfo {
+            can: WakeCan::No,
+            ..Default::default()
+        };
+    }
     let mut mine: Vec<Adapter> = adapters();
     #[cfg(all(target_os = "macos", not(any(test, feature = "test-support"))))]
     {
@@ -80,7 +89,7 @@ pub fn info() -> tr::WakeInfo {
 
 /// Send the packet that wakes the computer with `adapters`, now and twice more in the next
 /// seconds. An error is a clause for the user, said when none of the first went out.
-pub async fn send(adapters: Vec<tr::WakeAdapter>) -> Result<(), String> {
+pub async fn send(adapters: Vec<tr::WakeAdapter>) -> Result<(), Said> {
     let sending = trek_core::runtime().spawn(async move {
         let here = tokio::task::spawn_blocking(here).await.unwrap_or_default();
         tr::wake::send(&adapters, &here)
@@ -94,18 +103,18 @@ pub async fn send(adapters: Vec<tr::WakeAdapter>) -> Result<(), String> {
         });
         Ok(())
     });
-    sending.await.unwrap_or_else(|e| Err(e.to_string()))
+    sending.await.unwrap_or_else(|e| Err(e.to_string().into()))
 }
 
-fn why(e: &std::io::Error) -> String {
+fn why(e: &std::io::Error) -> Said {
     use std::io::ErrorKind::{AddrNotAvailable, HostUnreachable, PermissionDenied};
     match e.kind() {
-        AddrNotAvailable => "not on its network now".into(),
+        AddrNotAvailable => said!("wake-why-not-here"),
         // What macOS answers while Local Network is off for Trek.
         HostUnreachable | PermissionDenied if cfg!(target_os = "macos") => {
-            "macOS didn't let Trek send. Allow Trek in System Settings › Privacy & Security › Local Network".into()
+            said!("wake-why-local-network")
         }
-        _ => format!("it couldn't be sent ({e})"),
+        _ => said!("wake-why-error", error = e.to_string()),
     }
 }
 
@@ -393,7 +402,8 @@ fn asked(program: &str, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out?).into_owned()).filter(|_| done)
 }
 
-/// Each line is asked of the person on that computer, said by another as "On Studio, …".
+/// Each line is asked of the person on that computer, said by another as "On Studio, …": it goes
+/// over the wire, so in English.
 type Setup = (WakeCan, Option<&'static str>);
 
 const USE_A_CABLE: &str = "Use a network cable: on Wi-Fi it may not wake.";
@@ -416,13 +426,6 @@ fn setup(adapter: &Adapter) -> Setup {
 
 #[cfg(all(windows, not(any(test, feature = "test-support"))))]
 fn setup(adapter: &Adapter) -> Setup {
-    use windows_sys::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
-    // SAFETY: plain flags and numbers, for which zero is a value.
-    let mut power: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
-    // SAFETY: the call fills the structure it's given.
-    if unsafe { GetPwrCapabilities(&mut power) } && power.AoAc {
-        return modern_standby_setup(adapter.wired, power.SystemBatteriesPresent);
-    }
     windows_setup(
         asked("powercfg", &["/devicequery", "wake_armed"]).as_deref(),
         &adapter.described,
@@ -485,20 +488,6 @@ fn mac_setup(pmset: &str, wired: bool) -> Setup {
         ),
         (Some(true), true) => (WakeCan::Yes, None),
     }
-}
-
-/// A PC with Modern Standby (S0 low power idle) in place of S3 sleep. Its network adapter may not be
-/// among the devices `powercfg` lists as allowed to wake it, nor have a box to tick in Device
-/// Manager, and a packet may wake it all the same: on a cable and mains power, as Microsoft has it
-/// for its own PCs. Nothing says for sure.
-#[cfg_attr(any(not(windows), feature = "test-support"), allow(dead_code))]
-fn modern_standby_setup(wired: bool, battery: bool) -> Setup {
-    let line = match (wired, battery) {
-        (false, _) => Some(USE_A_CABLE),
-        (true, true) => Some("Keep it plugged in: on battery it may not wake."),
-        (true, false) => None,
-    };
-    (WakeCan::Unsure, line)
 }
 
 /// `powercfg /devicequery wake_armed`: the devices allowed to wake a PC with S3 sleep, a line each.
@@ -686,17 +675,6 @@ mod tests {
             WakeCan::Unsure,
             "the console lost its letters"
         );
-    }
-
-    #[test]
-    fn a_pc_with_modern_standby_is_unsure_and_isnt_sent_to_device_manager() {
-        let (can, line) = modern_standby_setup(true, true);
-        assert_eq!(can, WakeCan::Unsure);
-        assert!(line.unwrap().starts_with("Keep it plugged in"));
-        let wifi = modern_standby_setup(false, true);
-        assert_eq!(wifi, (WakeCan::Unsure, Some(USE_A_CABLE)));
-        let desktop = modern_standby_setup(true, false);
-        assert_eq!(desktop, (WakeCan::Unsure, None), "always plugged in");
     }
 
     #[test]

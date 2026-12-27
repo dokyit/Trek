@@ -13,6 +13,7 @@
 
 use super::lenient::{self, Node, Reading, trim};
 use super::*;
+use trek_i18n::{Said, said};
 
 /// Most notes shown under one picture.
 const MAX_NOTES: usize = 6;
@@ -26,7 +27,7 @@ use VisualizationContent as Content;
 
 pub(super) struct Salvaged {
     pub visualization: Visualization,
-    pub notes: Vec<String>,
+    pub notes: Vec<Said>,
     pub whole: Vec<(String, String)>,
     pub as_asked: bool,
 }
@@ -366,7 +367,7 @@ struct Pair {
 
 #[derive(Default)]
 struct Salvage {
-    notes: Vec<String>,
+    notes: Vec<Said>,
     whole: Vec<(String, String)>,
     /// Keys that were read by nothing, in order.
     unused: Vec<String>,
@@ -374,13 +375,13 @@ struct Salvage {
     changed: bool,
 }
 
-fn quoted(text: &str) -> String {
+fn brief(text: &str) -> String {
     let text = trim(text);
     if text.chars().count() > 40 {
         let cut: String = text.chars().take(39).collect();
-        format!("“{}…”", cut.trim_end())
+        format!("{}…", cut.trim_end())
     } else {
-        format!("“{text}”")
+        text.to_string()
     }
 }
 
@@ -463,7 +464,7 @@ fn items(node: &Node) -> &[Node] {
 }
 
 impl Salvage {
-    fn note(&mut self, note: impl Into<String>) {
+    fn note(&mut self, note: impl Into<Said>) {
         let note = note.into();
         if !self.notes.contains(&note) {
             self.notes.push(note);
@@ -569,23 +570,32 @@ impl Salvage {
         match marks {
             [] => {}
             [mark] if !mark.label.is_empty() => {
-                let label = quoted(&mark.label);
+                let name = brief(&mark.label);
                 match &mark.value.text {
-                    Some(text) => {
-                        let text = quoted(text);
-                        self.note(format!("{label} isn’t a number: {text}"));
-                    }
-                    None => self.note(format!("{label} had no value")),
+                    Some(text) => self.note(said!(
+                        "viz-note-not-a-number",
+                        name = name,
+                        text = brief(text)
+                    )),
+                    None => self.note(said!("viz-note-no-value", name = name)),
                 }
             }
-            [_] => self.note(format!("1 {} had no usable value", one(what))),
-            _ => self.note(format!("{} {what} had no usable value", marks.len())),
+            _ => self.note(match what {
+                "parts" => said!("viz-note-unusable-parts", count = marks.len()),
+                "items" => said!("viz-note-unusable-items", count = marks.len()),
+                _ => said!("viz-note-unusable-bars", count = marks.len()),
+            }),
         }
     }
 
     fn showing(&mut self, shown: usize, of: usize, what: &str) {
         if shown < of {
-            self.note(format!("Showing {shown} of {of} {what}"));
+            self.note(said!(
+                "viz-note-showing",
+                shown = shown,
+                total = of,
+                what = what
+            ));
         }
     }
 
@@ -760,7 +770,7 @@ impl Salvage {
         let unit = match units(&unit, pairs.iter().map(|pair| &pair.value)) {
             Units::One(unit) => unit.map(|unit| self.fit(&unit, MAX_SHORT_CHARS)),
             Units::Mixed => {
-                self.note("Listed, because the values are in different units");
+                self.note(said!("viz-note-listed-units"));
                 return Some(self.listed(pairs, total, heads));
             }
         };
@@ -783,8 +793,8 @@ impl Salvage {
         let zeros: Vec<&Pair> = pairs.iter().filter(|pair| value(pair) == 0.0).collect();
         if kind == "treemap" && !zeros.is_empty() {
             match zeros.as_slice() {
-                [zero] => self.note(format!("{} is 0, so it has no tile", quoted(&zero.label))),
-                _ => self.note(format!("{} items are 0, so they have no tile", zeros.len())),
+                [zero] => self.note(said!("viz-note-zero", name = brief(&zero.label))),
+                _ => self.note(said!("viz-note-zeros", count = zeros.len())),
             }
         }
         let shown: Vec<&Pair> = pairs
@@ -912,9 +922,10 @@ impl Salvage {
         }
         match blank.as_slice() {
             [] => {}
-            [label] if !label.is_empty() => self.note(format!("{} had no value", quoted(label))),
-            [_] => self.note("1 figure had no value"),
-            more => self.note(format!("{} figures had no value", more.len())),
+            [label] if !label.is_empty() => {
+                self.note(said!("viz-note-no-value", name = brief(label)));
+            }
+            more => self.note(said!("viz-note-figures-no-value", count = more.len())),
         }
         self.showing(tiles.len(), given.len(), "figures");
         Some(Content::Stats { tiles })
@@ -929,10 +940,10 @@ impl Salvage {
         let whole = given.len() >= 2
             && given.iter().all(|given| given.number.is_some())
             && matches!(units(&None, given.iter()), Units::One(_));
-        let label = quoted(label);
+        let name = brief(label);
         if !whole {
             if !given.is_empty() {
-                self.note(format!("The trend of {label} couldn’t be drawn"));
+                self.note(said!("viz-note-trend-not-drawn", name = name));
             }
             return None;
         }
@@ -942,8 +953,10 @@ impl Salvage {
             .collect();
         if values.len() > MAX_TREND_POINTS {
             // The latest say where it is now.
-            self.note(format!(
-                "The trend of {label} shows its last {MAX_TREND_POINTS} values"
+            self.note(said!(
+                "viz-note-trend-last",
+                name = name,
+                count = MAX_TREND_POINTS
             ));
             return Some(values[values.len() - MAX_TREND_POINTS..].to_vec());
         }
@@ -1097,8 +1110,7 @@ impl Salvage {
         if given > 0 {
             match rows.iter().filter(|(cells, _)| cells.len() < given).count() {
                 0 => {}
-                1 => self.note("1 row had fewer cells than there are columns"),
-                n => self.note(format!("{n} rows had fewer cells than there are columns")),
+                n => self.note(said!("viz-note-short-rows", count = n)),
             }
             self.changed |= widest > given;
         }
@@ -1272,7 +1284,7 @@ impl Salvage {
             Ok(unit) => unit.map(|unit| self.fit(&unit, MAX_SHORT_CHARS)),
             Err(mixed) => {
                 if mixed {
-                    self.note("Listed, because the values are in different units");
+                    self.note(said!("viz-note-listed-units"));
                 }
                 let series = y_labels
                     .into_iter()
@@ -1307,8 +1319,7 @@ impl Salvage {
         {
             0 => {}
             n if n == across * down => return None,
-            1 => self.note("1 cell had no value"),
-            n => self.note(format!("{n} cells had no value")),
+            n => self.note(said!("viz-note-cells-no-value", count = n)),
         }
         Some(Content::Heatmap {
             x_labels,
@@ -1446,10 +1457,7 @@ impl Salvage {
         }
         match crowded {
             0 => {}
-            1 => self.note("1 point shares its place with another and isn’t shown"),
-            n => self.note(format!(
-                "{n} points share their place with others and aren’t shown"
-            )),
+            n => self.note(said!("viz-note-points-share-place", count = n)),
         }
         if !one && x.is_none() {
             // Lines that start at different places: their axis in its own order, where it
@@ -1483,7 +1491,7 @@ impl Salvage {
             return Some(self.line_table(line));
         }
         let Units::One(unit) = units(&line.unit, cells()) else {
-            self.note("Listed, because the values are in different units");
+            self.note(said!("viz-note-listed-units"));
             return Some(self.line_table(line));
         };
         let unit = unit.map(|unit| self.fit(&unit, MAX_SHORT_CHARS));
@@ -1494,10 +1502,9 @@ impl Salvage {
         match empty.as_slice() {
             [] => {}
             [(label, _, _)] if !label.is_empty() => {
-                self.note(format!("{} had no values", quoted(label)));
+                self.note(said!("viz-note-no-values", name = brief(label)));
             }
-            [_] => self.note("1 line had no values"),
-            more => self.note(format!("{} lines had no values", more.len())),
+            more => self.note(said!("viz-note-lines-no-values", count = more.len())),
         }
         if n == 1 {
             // One point makes no line: its figures.
@@ -1534,8 +1541,7 @@ impl Salvage {
         }
         if n > line.x_labels.len() && !line.x_labels.is_empty() {
             match n - line.x_labels.len() {
-                1 => self.note("1 point had no x label"),
-                more => self.note(format!("{more} points had no x label")),
+                more => self.note(said!("viz-note-points-no-label", count = more)),
             }
         }
         self.changed |= n > line.x_labels.len();
@@ -1562,8 +1568,7 @@ impl Salvage {
             .count()
         {
             0 => {}
-            1 => self.note("1 point had no value"),
-            gaps => self.note(format!("{gaps} points had no value")),
+            gaps => self.note(said!("viz-note-points-no-value", count = gaps)),
         }
         if series
             .iter()
@@ -1588,7 +1593,7 @@ impl Salvage {
         if let Some(values) = line.y_label.take() {
             match line.series.as_mut_slice() {
                 [(label, _, _)] if label.is_empty() => *label = values,
-                _ => self.note(format!("Values: {values}")),
+                _ => self.note(said!("viz-note-values", what = values)),
             }
         }
         let n = line.width();
@@ -1752,12 +1757,9 @@ impl Salvage {
         match lost.as_slice() {
             [] => {}
             [event] if !event.label.is_empty() => {
-                self.note(format!(
-                    "{} had no start, so it isn’t shown",
-                    quoted(&event.label)
-                ));
+                self.note(said!("viz-note-event-no-start", name = brief(&event.label)));
             }
-            more => self.note(format!("{} had no start", count(more.len(), "event"))),
+            more => self.note(said!("viz-note-events-no-start", count = more.len())),
         }
         self.showing(events.len().min(MAX_EVENTS), total - lost.len(), "events");
         events.truncate(MAX_EVENTS);
@@ -1768,7 +1770,7 @@ impl Salvage {
             }
         }
         if lanes.len() > MAX_LANES {
-            self.note(format!("Its {} lanes aren’t shown", lanes.len()));
+            self.note(said!("viz-note-lanes", count = lanes.len()));
             for event in &mut events {
                 event.lane = None;
             }
@@ -1848,7 +1850,7 @@ impl Salvage {
                 self.unused.push("ticks".into());
             }
             let Units::One(unit) = units(&unit, points()) else {
-                self.note("Listed, because the times are in different units");
+                self.note(said!("viz-note-listed-times"));
                 return Some(listed(self, events, None));
             };
             let unit = unit.map(|unit| self.fit(&unit, MAX_SHORT_CHARS));
@@ -1960,12 +1962,12 @@ impl Salvage {
         }
         match off.as_slice() {
             [] => {}
-            [(label, name)] => self.note(format!(
-                "{} isn’t shown: {} isn’t on its axis",
-                quoted(label),
-                quoted(name)
+            [(label, name)] => self.note(said!(
+                "viz-note-event-off-axis",
+                name = brief(label),
+                time = brief(name)
             )),
-            more => self.note(format!("{} events aren’t on the axis", more.len())),
+            more => self.note(said!("viz-note-events-off-axis", count = more.len())),
         }
         Some(Content::Timeline {
             events: out,
@@ -1978,7 +1980,7 @@ impl Salvage {
     fn in_order<T: PartialOrd>(&mut self, label: &str, start: T, end: Option<T>) -> (T, Option<T>) {
         match end {
             Some(end) if end < start => {
-                self.note(format!("{} was written end first", quoted(label)));
+                self.note(said!("viz-note-end-first", name = brief(label)));
                 (end, Some(start))
             }
             end => (start, end),
@@ -2011,10 +2013,10 @@ impl Salvage {
                 if twin.node.label == node.label && twin.node.detail == node.detail {
                     return;
                 }
-                let label = quoted(&twin.node.label);
-                let name = quoted(&name);
-                s.note(format!(
-                    "Two boxes are called {name}; its arrows are drawn to {label}"
+                s.note(said!(
+                    "viz-note-same-name",
+                    name = brief(&name),
+                    label = brief(&twin.node.label)
                 ));
             }
             boxes.push(Box_ { name, node });
@@ -2134,12 +2136,9 @@ impl Salvage {
         match loose.as_slice() {
             [] => {}
             [end] if !end.is_empty() => {
-                self.note(format!("An arrow names only one end: {}", quoted(end)));
+                self.note(said!("viz-note-arrow-one-end", name = brief(end)));
             }
-            more => self.note(format!(
-                "{} didn’t name both ends",
-                count(more.len(), "arrow")
-            )),
+            more => self.note(said!("viz-note-arrows-one-end", count = more.len())),
         }
         arrows.truncate(MAX_READ);
         let mut joined: Vec<(usize, usize, Option<String>)> = Vec::new();
@@ -2165,8 +2164,8 @@ impl Salvage {
             };
             let (from, to) = (find(self, &from), find(self, &to));
             if from == to {
-                let name = quoted(&boxes[from].node.label);
-                self.note(format!("{name} also leads to itself"));
+                let name = brief(&boxes[from].node.label);
+                self.note(said!("viz-note-to-itself", name = name));
                 continue;
             }
             if from.max(to) >= MAX_FLOW_NODES {
@@ -2297,10 +2296,11 @@ impl Salvage {
                     layer.items.push(self.fit(&text, MAX_SHORT_CHARS));
                 }
                 if given.len() > MAX_LAYER_ITEMS {
-                    self.note(format!(
-                        "Showing {MAX_LAYER_ITEMS} of {} items in {}",
-                        given.len(),
-                        quoted(&layer.label)
+                    self.note(said!(
+                        "viz-note-showing-in",
+                        shown = MAX_LAYER_ITEMS,
+                        total = given.len(),
+                        name = brief(&layer.label)
                     ));
                 }
             }
@@ -2332,7 +2332,7 @@ impl Salvage {
         }
         self.showing(mock.drawn, mock.drawn + mock.over, "pieces");
         if mock.flat {
-            self.note("Boxes nested too deep are drawn flat");
+            self.note(said!("viz-note-flat"));
         }
         Some(Content::Mockup { nodes })
     }
@@ -2484,7 +2484,7 @@ impl Salvage {
                     .filter_map(|tab| tab.text.clone())
                     .find(|tab| *tab == active || squash(tab) == squash(&active));
                 if made.value.is_none() {
-                    self.note(format!("{} isn’t one of its tabs", quoted(&active)));
+                    self.note(said!("viz-note-no-such-tab", name = brief(&active)));
                 }
             }
             let n = made.children.len();
@@ -2576,8 +2576,8 @@ impl Salvage {
             K::Metric => {
                 made.text.get_or_insert_default();
                 if made.value.is_none() {
-                    let label = quoted(made.text.as_deref().unwrap_or_default());
-                    self.note(format!("{label} had no value"));
+                    let name = brief(made.text.as_deref().unwrap_or_default());
+                    self.note(said!("viz-note-no-value", name = name));
                     made.value = Some("—".into());
                 }
             }
@@ -2590,8 +2590,8 @@ impl Salvage {
                             Some("off".into())
                         }
                         _ => {
-                            let text = quoted(made.text.as_deref().unwrap_or_default());
-                            self.note(format!("{text} is neither on nor off: {}", quoted(&value)));
+                            let name = brief(made.text.as_deref().unwrap_or_default());
+                            self.note(said!("viz-note-toggle", name = name, text = brief(&value)));
                             None
                         }
                     };
@@ -2603,7 +2603,7 @@ impl Salvage {
                     .into_iter()
                     .flatten()
                     .collect();
-                self.note("A progress bar had no percentage");
+                self.note(said!("viz-note-progress"));
                 made.kind = K::Text;
                 made.text = Some(self.fit(&words.join(": "), MAX_TEXT_CHARS));
             }
@@ -2614,7 +2614,7 @@ impl Salvage {
                         .find(|shape| **shape == squash(&value))
                         .map(|shape| (*shape).to_string());
                     if made.value.is_none() {
-                        self.note("Pictures in a mockup are placeholders");
+                        self.note(said!("viz-note-placeholders"));
                     }
                 }
             }
@@ -2738,7 +2738,7 @@ impl Salvage {
         let mut out = lines[..lines.len().min(MAX_PLAIN_LINES)].join("\n");
         if lines.len() > MAX_PLAIN_LINES || out.chars().count() > MAX_PLAIN_CHARS {
             out = out.chars().take(MAX_PLAIN_CHARS).collect();
-            self.note("Only the beginning is shown");
+            self.note(said!("viz-note-beginning"));
         }
         Content::Plain { text: out }
     }
@@ -2789,18 +2789,6 @@ fn row(cells: Vec<TableCell>, tone: Option<SemanticTone>) -> TableRow {
     match tone {
         Some(_) => TableRow::Toned(TonedRow { cells, tone }),
         None => TableRow::Cells(cells),
-    }
-}
-
-fn one(what: &str) -> &str {
-    what.strip_suffix('s').unwrap_or(what)
-}
-
-fn count(n: usize, what: &str) -> String {
-    if n == 1 {
-        format!("1 {what}")
-    } else {
-        format!("{n} {what}s")
     }
 }
 
@@ -3022,25 +3010,26 @@ pub(super) fn salvage(payload: &str, reading: Reading) -> Salvaged {
     let (mut title, mut summary) = (String::new(), String::new());
     let content = draw(&mut s, &reading, payload, &mut title, &mut summary);
     if reading.cut {
-        s.note("Cut off partway, so the end is missing");
+        s.note(said!("viz-note-cut-off"));
     }
     if reading.deep {
-        s.note("What was nested too deep isn’t shown");
+        s.note(said!("viz-note-too-deep"));
     }
     if reading.extra && !matches!(content, Content::Plain { .. }) {
-        s.note("There was more text around it");
+        s.note(said!("viz-note-more-text"));
     }
-    if !s.unused.is_empty() {
-        let mut names: Vec<String> = s.unused.iter().take(4).map(|key| quoted(key)).collect();
+    let names = s.unused.iter().take(4);
+    let names = names.map(|key| said!("viz-note-name", name = brief(key)));
+    if let Some(mut names) = names.reduce(|names, name| names.and(", ", name)) {
         if s.unused.len() > 4 {
-            names.push(format!("{} more", s.unused.len() - 4));
+            names = names.and(", ", said!("viz-note-more", count = s.unused.len() - 4));
         }
-        s.note(format!("Not shown: {}", names.join(", ")));
+        s.note(said!("viz-note-not-shown", names = names));
     }
     if s.notes.len() > MAX_NOTES {
         let more = s.notes.len() - (MAX_NOTES - 1);
         s.notes.truncate(MAX_NOTES - 1);
-        s.note(format!("{more} other things were left out"));
+        s.note(said!("viz-note-left-out", count = more));
     }
     Salvaged {
         visualization: Visualization {
@@ -3105,7 +3094,7 @@ fn draw(
         }
         _ => {
             if trim(payload).is_empty() {
-                s.note("This block is empty");
+                s.note(said!("viz-note-empty"));
             }
             return s.plain(payload);
         }
@@ -3116,7 +3105,7 @@ fn draw(
             return s.plain(payload);
         }
         if !reading.cut {
-            s.note("This block has no data");
+            s.note(said!("viz-note-no-data"));
         }
         return s.plain("");
     }
@@ -3188,8 +3177,7 @@ fn draw(
         .collect();
     if let Some(content) = s.outline(&rest) {
         if let (Some(name), None) = (&asked, kind) {
-            let name = quoted(name);
-            s.note(format!("Listed, because there’s no {name} picture"));
+            s.note(said!("viz-note-no-such-kind", name = brief(name)));
         }
         return content;
     }
@@ -3197,7 +3185,7 @@ fn draw(
         return s.plain(payload);
     }
     if !reading.cut {
-        s.note("This block has no data");
+        s.note(said!("viz-note-no-data"));
     }
     s.plain("")
 }

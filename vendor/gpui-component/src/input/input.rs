@@ -554,8 +554,10 @@ impl RenderOnce for Input {
                 },
                 highlight_styles: cx.theme().highlight_theme.clone(),
                 editor_invisible: cx.theme().highlight_theme.style.editor_invisible,
-                editor_active_line: cx.theme().highlight_theme.style.editor_active_line,
-                editor_gutter_background: cx.theme().highlight_theme.style.editor_gutter_background,
+                // The page's own colours, whichever theme it wears: the syntax palette's are
+                // another app's greys.
+                editor_active_line: Some(cx.theme().foreground.opacity(0.05)),
+                editor_gutter_background: Some(cx.theme().background),
                 fold_icon_renderer: Some(Rc::new(|ix, is_folded| {
                     Button::new(("fold-icon", ix))
                         .ghost()
@@ -722,20 +724,18 @@ impl RenderOnce for Input {
         let id = self
             .id
             .unwrap_or_else(|| ("input", state.entity_id()).into());
-        // Trek: a field is a well (`crate::tactile`): a touch darker than what it's cut into,
-        // shade inside its top edge, and an edge that comes up under the pointer.
-        let (well, set_hover) =
+        // Trek: a field's one face (`crate::face`), which comes up under the pointer.
+        let (face, set_hover) =
             if self.appearance && self.bordered && !presentation.is_code_editor() {
-                let (hovered, set_hover) = crate::tactile::hover(&id, window, cx);
-                let t = crate::tactile::eased(&id, hovered && !disabled && !focused, window, cx);
+                let (hovered, set_hover) = crate::face::hover(&id, window, cx);
+                let t = crate::face::eased(&id, hovered && !disabled && !focused, window, cx);
                 (
-                    Some(crate::tactile::field(cx).at(false, t)),
+                    Some(crate::face::field(cx).at(false, t)),
                     Some(set_hover),
                 )
             } else {
                 (None, None)
             };
-        let lit = cx.theme().shadow;
         BaseInput::new(id)
             .when_some(set_hover, |this, set_hover| {
                 this.on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
@@ -789,14 +789,10 @@ impl RenderOnce for Input {
                     .when(self.bordered, |this| {
                         this.border_1().border_color(cx.theme().input)
                     })
-                    .when_some(well, |this, well| {
-                        this.bg(if disabled {
-                            well.background().opacity(0.5)
-                        } else {
-                            well.background()
-                        })
-                        .border_color(well.border)
-                        .when(lit && !disabled, |this| this.shadow(well.shadows()))
+                    .when_some(face, |this, face| {
+                        let off = if disabled { 0.5 } else { 1. };
+                        this.bg(face.fill.opacity(off))
+                            .border_color(face.edge.opacity(off))
                     })
             })
             .items_center()

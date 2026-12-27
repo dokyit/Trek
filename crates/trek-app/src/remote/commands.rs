@@ -5,7 +5,7 @@
 
 use super::is_trek_command;
 use crate::composer::{
-    consult_split, consultant, default_model, find_model, model_name, restate_command, same_model,
+    arena_own_picks, consult_split, consultant, find_model, model_name, restate_command, same_model,
 };
 use crate::workspace::{BUILTIN_COMMANDS, Scope, Workspace};
 use trek_core::orchestrate::{Consult, Style};
@@ -163,7 +163,6 @@ impl Workspace {
             }
             consult.consultants.push(consultant(agent, &model, effort));
         }
-        let options = crate::composer::arena_options(self);
         if consult.style == Style::Arena {
             let most = trek_core::orchestrate::MAX_RUNNING;
             if consult.consultants.len() > most {
@@ -172,19 +171,21 @@ impl Workspace {
                 )));
             }
             if consult.consultants.is_empty() {
-                consult.consultants = trek_core::orchestrate::arena_defaults(&options);
+                consult.consultants =
+                    trek_core::orchestrate::arena_defaults(&arena_own_picks(self, &[]));
             }
             // Judged by another model than the thread's own.
             let models = self.models_for(agent);
             let main = model
                 .map(str::to_string)
-                .or_else(|| default_model(&models).map(|m| m.id.clone()))
+                .or_else(|| self.default_model_for(agent).map(|m| m.id))
                 .unwrap_or_default();
             let main = models
                 .iter()
                 .find(|m| same_model(&main, &m.id))
                 .map(|m| m.id.clone())
                 .unwrap_or(main);
+            let options = arena_own_picks(self, &consult.consultants);
             consult.judge =
                 trek_core::orchestrate::pick_judge((agent, &main), &consult.consultants, &options);
             if let Some(why) = trek_core::orchestrate::arena_problem(&consult) {

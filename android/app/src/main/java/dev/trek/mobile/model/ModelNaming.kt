@@ -13,9 +13,13 @@ object ModelNaming {
         return date.length == 8 && date.all { it.isDigit() }
     }
 
-    /** The agent's model when the thread hasn't picked one: Opus 5.6 for Claude, or 5.5, else the first. */
+    /**
+     * The agent's model when the thread hasn't picked one: Opus 5.6 for Claude, or 5.5, else the first.
+     * OpenCode's is only the one the computer names: the first it lists may cost money.
+     */
     fun defaultModel(agent: AgentOption?): ModelOption? = agent?.models?.let { models ->
-        PREFERRED.firstNotNullOfOrNull { p -> models.firstOrNull { it.id == p } } ?: models.firstOrNull { it.id == agent.default_model } ?: models.firstOrNull()
+        PREFERRED.firstNotNullOfOrNull { p -> models.firstOrNull { it.id == p } } ?: models.firstOrNull { it.id == agent.default_model }
+            ?: models.firstOrNull()?.takeIf { agent.key != "opencode" }
     }
 
     /** Claude's models a thread starts on, best first, when it hasn't picked one. */

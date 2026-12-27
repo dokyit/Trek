@@ -430,17 +430,22 @@ impl BackgroundStrip {
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .text_size(px(text::BODY))
                 .cursor_pointer()
-                .when(open, |el| el.bg(theme.foreground.opacity(0.07)))
-                .hover(|s| s.bg(theme.foreground.opacity(0.05)))
-                .child(kind_icon(r.kind).size(px(14.)).text_color(muted))
+                .when(open, |el| el.bg(crate::ui::chosen_place(cx)))
+                .when(!open, |el| {
+                    el.hover(|s| s.bg(theme.foreground.opacity(0.05)))
+                })
                 .child(
-                    div()
+                    kind_icon(r.kind)
+                        .size(px(14.))
+                        .text_color(crate::ui::muted_in(open, cx)),
+                )
+                .child(
+                    crate::ui::cut_text(("bg-name", ix), r.title.clone())
+                        .test_support()
                         .flex_none()
                         .max_w(relative(0.42))
-                        .truncate()
                         .font_family(theme.mono_font_family.clone())
-                        .text_color(theme.foreground.opacity(0.85))
-                        .child(r.title.clone()),
+                        .text_color(theme.foreground.opacity(0.85)),
                 )
                 .child(
                     div()
@@ -449,14 +454,14 @@ impl BackgroundStrip {
                         .truncate()
                         .font_family(theme.mono_font_family.clone())
                         .text_size(to_rems(text::META))
-                        .text_color(muted)
+                        .text_color(crate::ui::muted_in(open, cx))
                         .child(line),
                 )
                 .child(
                     div()
                         .flex_none()
                         .text_size(to_rems(text::META))
-                        .text_color(muted)
+                        .text_color(crate::ui::muted_in(open, cx))
                         .child(crate::time::elapsed(r.started.elapsed())),
                 )
                 .child(div().flex_none().w(px(STOP_W)).children(stop))
@@ -549,19 +554,16 @@ impl BackgroundStrip {
             .test_support()
             .w(px(560.))
             .p(px(12.))
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 h_flex()
                     .gap(px(8.))
                     .text_size(px(text::BODY))
                     .child(kind_icon(r.kind).size(px(15.)).text_color(muted))
                     .child(
-                        div()
-                            .min_w_0()
+                        crate::ui::cut_text("bg-output-name", r.title.clone())
                             .flex_1()
-                            .truncate()
-                            .font_family(theme.mono_font_family.clone())
-                            .child(r.title.clone()),
+                            .font_family(theme.mono_font_family.clone()),
                     )
                     .child(
                         div()
@@ -584,8 +586,8 @@ impl BackgroundStrip {
                         .test_support()
                         .max_h(px(300.))
                         .overflow_y_scroll()
-                        .p(px(10.))
-                        .rounded(px(radius::BUTTON))
+                        .p(px(12.))
+                        .rounded(px(fluent::control(radius::BUTTON)))
                         .bg(theme.foreground.opacity(0.045))
                         .font_family(theme.mono_font_family.clone())
                         .text_size(to_rems(text::META))
@@ -621,7 +623,7 @@ fn open_in_text_editor(file: &std::path::Path) {
                     CoUninitialize,
                 };
                 use windows_sys::Win32::UI::Shell::{
-                    SEE_MASK_CLASSNAME, SHELLEXECUTEINFOW, ShellExecuteExW,
+                    SEE_MASK_CLASSNAME, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
                 };
                 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
                 // SAFETY: the first COM call on this new thread (the shell's extensions want a
@@ -640,7 +642,9 @@ fn open_in_text_editor(file: &std::path::Path) {
                 // handles).
                 let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
                 info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-                info.fMask = SEE_MASK_CLASSNAME;
+                // NOASYNC: this thread has no message loop and ends right after, which would cut the
+                // opening short where the shell hands the file over in its own time.
+                info.fMask = SEE_MASK_CLASSNAME | SEE_MASK_NOASYNC;
                 info.lpVerb = verb.as_ptr();
                 info.lpFile = path.as_ptr();
                 info.lpClass = class.as_ptr();
@@ -675,7 +679,7 @@ fn output_file(result: &str) -> Option<std::path::PathBuf> {
 
 /// The path the sentence "Output is being written to[:] <path>[.|;…]" names. It runs to a `;` or
 /// the end of the line; the path itself ends at the first space, except that a Windows one
-/// (`C:\Users\Toby J\…`, `\\server\share\…`) may hold spaces and ends where the sentence does,
+/// (`C:\Users\Alex J\…`, `\\server\share\…`) may hold spaces and ends where the sentence does,
 /// at its closing ". " or the end. `windows` is whether to read paths that way.
 fn output_path(result: &str, windows: bool) -> Option<&str> {
     const MARK: &str = "Output is being written to";
@@ -843,10 +847,10 @@ mod tests {
 
     #[test]
     fn a_windows_path_keeps_its_spaces() {
-        let said = r"Command running in background with ID: b1x2. Output is being written to: C:\Users\Toby J\AppData\Local\Temp\claude\tasks\b1x2.output.";
+        let said = r"Command running in background with ID: b1x2. Output is being written to: C:\Users\Alex J\AppData\Local\Temp\claude\tasks\b1x2.output.";
         assert_eq!(
             output_path(said, true),
-            Some(r"C:\Users\Toby J\AppData\Local\Temp\claude\tasks\b1x2.output")
+            Some(r"C:\Users\Alex J\AppData\Local\Temp\claude\tasks\b1x2.output")
         );
         let monitor = r"Monitor started. Output is being written to D:/My Tasks/m7.output; use Read on that path for interim output.";
         assert_eq!(output_path(monitor, true), Some("D:/My Tasks/m7.output"));
@@ -890,10 +894,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn on_windows_a_spaced_path_comes_back_whole() {
-        let said = r"Output is being written to: C:\Users\Toby J\Temp\b1x2.output.";
+        let said = r"Output is being written to: C:\Users\Alex J\Temp\b1x2.output.";
         assert_eq!(
             output_file(said),
-            Some(PathBuf::from(r"C:\Users\Toby J\Temp\b1x2.output"))
+            Some(PathBuf::from(r"C:\Users\Alex J\Temp\b1x2.output"))
         );
     }
 }

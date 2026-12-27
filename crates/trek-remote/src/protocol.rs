@@ -10,6 +10,7 @@ use trek_i18n::Said;
 mod agent_threads;
 mod bot_chats;
 mod cards;
+mod carry;
 mod composer_bars;
 mod from_here;
 mod integrations;
@@ -20,6 +21,7 @@ mod parity;
 mod phone_sign_in;
 mod phone_update;
 mod rules;
+mod schedules;
 mod side_chat;
 mod sub_agent_view;
 mod thread_parity;
@@ -30,6 +32,7 @@ mod wake;
 pub use agent_threads::*;
 pub use bot_chats::*;
 pub use cards::*;
+pub use carry::*;
 pub use composer_bars::*;
 pub use from_here::*;
 pub use integrations::*;
@@ -40,6 +43,7 @@ pub use parity::*;
 pub use phone_sign_in::*;
 pub use phone_update::*;
 pub use rules::*;
+pub use schedules::*;
 pub use side_chat::*;
 pub use sub_agent_view::*;
 pub use thread_parity::*;
@@ -360,6 +364,31 @@ pub enum ClientMessage {
     WakePeers(WakePeersRequest),
     /// Wake one of them (feature `wake`).
     Wake(WakeRequest),
+    // A thread carried here from another of the user's computers, and back (`carry.rs`; feature
+    // `carry`).
+    /// Which of these commits a project has (answered with `carry_ready`).
+    CarryAsk(CarryAsk),
+    /// Take a thread over (answered with `ack {thread_id}`).
+    CarryTake(CarryTake),
+    /// Whether a thread was taken, when the answer to `carry_take` was lost (answered with
+    /// `ack {thread_id}`; `not_found`: it wasn't, and now won't be; `conflict`: it's being taken).
+    CarryState(CarryMove),
+    /// Stop the thread here and pack what it did (answered with `carry_pack`).
+    CarryBack(CarryMove),
+    /// A piece of what was packed (answered with `carry_bytes`).
+    CarryPiece(CarryPiece),
+    /// It's in place on the other computer, which has the thread now (answered with `ack`;
+    /// `conflict`: the person had this one keep it meanwhile).
+    CarryDone(CarryMove),
+    /// It couldn't be put in place there: the thread goes on here (answered with `ack`).
+    CarryStay(CarryMove),
+    /// The thread goes on at the other computer without this one's work: it's closed here until
+    /// the person has it go on here too (answered with `ack`; `not_found`: it isn't here, and
+    /// won't be; `conflict`: it's being taken now, ask again).
+    CarryApart(CarryMove),
+    /// A bot's schedule from another of the user's computers (answered with `schedule`;
+    /// `schedules.rs`, feature `schedules`).
+    Schedule(ScheduleRequest),
     /// Start an agent's own sign-in on this computer, where its page or terminal opens and where
     /// what it gives stays (answered with `ack`; feature `agent_sign_in`).
     AgentSignIn {
@@ -477,6 +506,15 @@ impl ClientMessage {
             Self::WakeInfo => "wake_info",
             Self::WakePeers(_) => "wake_peers",
             Self::Wake(_) => "wake",
+            Self::CarryAsk(_) => "carry_ask",
+            Self::CarryTake(_) => "carry_take",
+            Self::CarryState(_) => "carry_state",
+            Self::CarryBack(_) => "carry_back",
+            Self::CarryPiece(_) => "carry_piece",
+            Self::CarryDone(_) => "carry_done",
+            Self::CarryStay(_) => "carry_stay",
+            Self::CarryApart(_) => "carry_apart",
+            Self::Schedule(_) => "schedule",
             Self::AgentSignIn { .. } => "agent_sign_in",
         }
     }
@@ -520,6 +558,8 @@ impl ClientMessage {
                 | Self::WakeInfo
                 // Meeting computers that don't answer takes seconds.
                 | Self::WakePeers(_)
+                | Self::CarryAsk(_)
+                | Self::CarryPiece(_)
         )
     }
 }
@@ -589,6 +629,10 @@ pub struct SendRequest {
     /// mentions each after the text (`@path`), as its composer mentions a file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// Whoever sends this shows what waits in the row's `steers`, from the start: a message sent
+    /// into a running turn is only there until it's read. Else it's in the transcript at once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shows_steers: bool,
 }
 
 /// A photo sent from the phone: JPEG or PNG, base64. The Mac saves it with its snapshots and
@@ -906,9 +950,15 @@ pub mod feature {
     /// `tool_output`, and a tool item's `output_len`: a call's output beyond the end its item
     /// carries (`thread_truth.rs`).
     pub const TOOL_OUTPUT: &str = "tool_output";
-    /// `wake_info`, `wake_peers`, `wake`, `wake_card` and the push `going_to_sleep`: waking a
-    /// computer that's asleep over its local network (`wake.rs`).
+    /// `wake_info`, `wake_peers`, `wake` and `wake_card`: waking a computer that's asleep over its
+    /// local network (`wake.rs`).
     pub const WAKE: &str = "wake";
+    /// `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`,
+    /// `carry_stay` and `carry_apart`: another Trek's thread goes on here, files and all, and back
+    /// (`carry.rs`).
+    pub const CARRY: &str = "carry";
+    /// `schedule`: another Trek's bot runs on its schedule here (`schedules.rs`).
+    pub const SCHEDULES: &str = "schedules";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -959,6 +1009,8 @@ pub mod feature {
         TURN_DIFF,
         TOOL_OUTPUT,
         WAKE,
+        CARRY,
+        SCHEDULES,
     ];
 }
 
@@ -1358,6 +1410,12 @@ pub enum ServerMessage {
     CloneProgress { folder: String, line: String },
     /// How an iPhone update is going (`update_phone`), to every phone. Older phones ignore it.
     PhoneUpdate(PhoneUpdate),
+    /// The system is about to sleep: the connection goes quiet because of that, not a network.
+    /// `power` as in the snapshot, as it is now.
+    GoingToSleep {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        power: Option<Power>,
+    },
     /// The reply to `media`.
     Media(Media),
     /// The reply to `context_card`.
@@ -1403,8 +1461,14 @@ pub enum ServerMessage {
     },
     /// The reply to `wake_peers`: the ids of the computers this one could wake now.
     WakePeers { can: Vec<String> },
-    /// The system is about to sleep: the connection goes quiet because of that, not a network.
-    GoingToSleep,
+    /// The reply to `carry_ask`: those of the commits the project has, all their history with them.
+    CarryReady { known: Vec<String> },
+    /// The reply to `carry_back`.
+    CarryPack(CarryPack),
+    /// The reply to `carry_piece`.
+    CarryBytes(CarryBytes),
+    /// The reply to `schedule`.
+    Schedule(ScheduleReply),
 }
 
 /// The reply to `search`: title matches first (best first), then message matches.
@@ -1513,6 +1577,20 @@ pub struct Snapshot {
     /// from an older Mac: the phone draws Trek's own look.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<MacLook>,
+    /// What this computer's sleep does to Trek, from one where it matters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<Power>,
+}
+
+/// What a computer's sleep does to Trek there. The others know it from before it sleeps: asleep, it
+/// may say nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct Power {
+    /// The system pauses Trek until somebody is at the computer (Windows' Modern Standby).
+    #[serde(default)]
+    pub pauses: bool,
+    #[serde(default)]
+    pub on_battery: bool,
 }
 
 /// One thread's row.

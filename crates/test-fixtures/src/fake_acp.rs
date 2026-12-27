@@ -96,9 +96,10 @@ pub fn run() {
             if method == "session/new" {
                 sessions += 1;
                 result = json!({ "sessionId": format!("fake-{sessions}") });
-                if let Some(c) = &config {
-                    result["configOptions"] = config_options(c, effort.as_ref());
-                }
+            }
+            // Reopened too, as OpenCode does (1.19.6).
+            if let Some(c) = &config {
+                result["configOptions"] = config_options(c, effort.as_ref());
             }
         } else if method == "session/set_config_option" && config.is_some() {
             let c = config.as_mut().unwrap();

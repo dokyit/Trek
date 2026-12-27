@@ -115,13 +115,16 @@ fn deleting_removes_trek_threads_and_hides_imported_ones() {
         let trek = open(cx);
         let id = trek.send(cx, "to delete");
         trek.wait_done(cx, &id, RunState::Idle).await;
+        let folder = trek.read(cx, |ws, _| ws.thread(&id).and_then(|t| t.cwd.clone()));
+        assert!(folder.is_some());
         trek.update(cx, |ws, cx| ws.delete_thread(&id, cx));
         assert!(trek.read(cx, |ws, _| ws.thread(&id).is_none()
             && ws.store.thread(&id).unwrap().is_none()
             && ws.live.get(&id).is_none()));
-        assert!(
-            matches!(trek.read(cx, |ws, _| ws.route.clone()), Route::Draft { .. }),
-            "left the deleted thread"
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.route.clone()),
+            Route::Draft { project: folder },
+            "left the deleted thread for a draft in its project"
         );
 
         // An imported thread lives on in its agent's history: Trek keeps its row, for imports to

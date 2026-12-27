@@ -10,6 +10,7 @@ use crate::permissions::Permission;
 use crate::scale::{radius, text};
 use gpui_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 use gpui_kit::*;
+use trek_i18n::t;
 
 const WIDTH: f32 = 360.;
 const HEIGHT: f32 = 92.;
@@ -75,8 +76,8 @@ impl Render for DragHelper {
         h_flex()
             .id("ob-helper")
             .size_full()
-            .p(px(14.))
-            .gap(px(14.))
+            .p(px(12.))
+            .gap(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
             .bg(look::card_fill(cx))
             .border_1()
@@ -87,21 +88,21 @@ impl Render for DragHelper {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(3.))
+                    .gap(px(2.))
                     .child(
                         div()
                             .text_size(px(text::TITLE))
                             .font_weight(FontWeight::MEDIUM)
-                            .child("Drag Trek into the list"),
+                            .child(t!("onboarding-drag-title")),
                     )
                     .child(
                         div()
                             .text_size(px(text::LABEL))
                             .line_height(relative(1.4))
                             .text_color(theme.muted_foreground)
-                            .child(format!(
-                                "Under {}, drop the icon on the list (or click + and pick Trek), then turn it on.",
-                                self.permission.title()
+                            .child(t!(
+                                "onboarding-drag-how",
+                                permission = self.permission.title()
                             )),
                     ),
             )

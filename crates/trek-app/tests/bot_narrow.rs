@@ -68,6 +68,15 @@ fn reach(trek: &Trek, cx: &mut TestAppContext, page: &'static str, id: &'static 
     panic!("{id} isn't in {page}");
 }
 
+/// `page` scrolled back to its start.
+fn top(trek: &Trek, cx: &mut TestAppContext, page: &'static str) {
+    trek.window(cx, |window, cx| {
+        let up = gpui_kit::point(px(0.), px(9000.));
+        window.scroll(page, gpui_kit::ScrollDelta::Pixels(up), cx)
+    });
+    settle(trek, cx);
+}
+
 /// Back to the list, as a person gets there.
 fn list(trek: &Trek, cx: &mut TestAppContext) {
     click(trek, cx, "bot-list-open");
@@ -207,7 +216,20 @@ fn every_page_fits_beside_a_docked_tool() {
         list(&trek, cx);
         click(&trek, cx, "bot-add");
         fits(&trek, cx, "bots-hire");
+        // The kinds alone, then the one pressed in their place.
+        reach(&trek, cx, "hire-kinds-page", "hire-connect");
+        assert!(!trek.visible(cx, "hire-preview"));
+        top(&trek, cx, "hire-kinds-page");
+        reach(&trek, cx, "hire-kinds-page", "hire-role-docs");
         click(&trek, cx, "hire-role-docs");
+        fits(&trek, cx, "bots-hire");
+        assert!(trek.visible(cx, "hire-preview") && !trek.visible(cx, "hire-kinds"));
+        click(&trek, cx, "hire-kinds-back");
+        fits(&trek, cx, "bots-hire");
+        assert!(!trek.visible(cx, "hire-preview"));
+        click(&trek, cx, "hire-role-docs");
+        reach(&trek, cx, "hire-preview", "hire-make");
+        click(&trek, cx, "hire-make");
         fits(&trek, cx, "bots-hire");
         reach(&trek, cx, "bots-hire", "hire-connect");
         click(&trek, cx, "hire-connect");
@@ -328,6 +350,15 @@ fn with_room_the_list_and_the_page_are_side_by_side() {
         list(&trek, cx);
         trek.update(cx, |ws, cx| ws.open_bot(&wren, cx));
         opened(&trek, cx, "bot-chat");
+        // And its message box has the keys.
+        trek.type_text(cx, "mock:say Hello.");
+        trek.press(cx, "enter");
+        settle(&trek, cx);
+        let sent = trek.read(cx, |ws, _| {
+            let made = ws.bot(&wren).and_then(|b| b.trek.clone());
+            made.is_some_and(|t| !t.threads.is_empty())
+        });
+        assert!(sent, "typed in its chat");
     });
 }
 

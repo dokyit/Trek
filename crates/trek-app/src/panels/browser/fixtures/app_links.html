@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Sign in</title>
+<style> body { margin: 0; } button, a { position: fixed; left: 0; top: 0; width: 300px; height: 200px; font: 16px system-ui; } </style>
+<body></body>
+<script>
+  // One big control, for app_links_check.py's own click: what a sign-in's button does on its way to
+  // an app's address (`?do=…`).
+  const app = 'trek-test-app://signed-in?code=1';
+  const control = (tag, more) => document.body.append(Object.assign(document.createElement(tag), { textContent: 'Sign in' }, more));
+  ({
+    link: () => control('a', { href: app }),
+    redirect: () => control('a', { href: '/to-app' }),
+    'hand-over': () => control('a', { href: '/hand-over' }),
+    form: () => {
+      const f = Object.assign(document.createElement('form'), { method: 'post', action: '/to-app' });
+      f.append(Object.assign(document.createElement('button'), { textContent: 'Sign in' }));
+      document.body.append(f);
+    },
+    script: () => control('button', { onclick: () => { location.href = app; } }),
+    fetch: () => control('button', { onclick: () => fetch('/no-frames').then(() => { location.href = app; }) }),
+    slow: () => control('button', { onclick: () => fetch('/slow').then(() => { location.href = app; }) }),
+    popup: () => control('button', { onclick: () => window.open('/to-app', 'p', 'width=500,height=600') }),
+    'popup-hand-over': () => control('button', { onclick: () => window.open('/hand-over', 'p', 'width=500,height=600') }),
+  })[new URLSearchParams(location.search).get('do')]?.();
+</script>

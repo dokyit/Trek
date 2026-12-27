@@ -2,12 +2,13 @@
 //! 48 px rail), and the view they pick: Explorer, Search or Source Control.
 
 use super::IdeWorkbench;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::scale::{radius, text};
 use crate::ui::Tip as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SideView {
@@ -27,11 +28,11 @@ impl SideView {
         }
     }
 
-    fn tooltip(self) -> std::borrow::Cow<'static, str> {
+    fn tooltip(self) -> SharedString {
         match self {
-            SideView::Explorer => crate::keys::localize("Explorer (⌘⇧E)"),
-            SideView::Search => crate::keys::localize("Search (⌘⇧F)"),
-            SideView::Scm => crate::keys::localize("Source Control (⌃⇧G)"),
+            SideView::Explorer => crate::keys::shared(&t!("ide-view-explorer")),
+            SideView::Search => crate::keys::shared(&t!("ide-view-search")),
+            SideView::Scm => crate::keys::shared(&t!("ide-view-scm")),
         }
     }
 
@@ -44,7 +45,7 @@ impl SideView {
     }
 }
 
-/// A side bar section's heading: small caps text with its actions on the right.
+/// A side bar section's heading: its words with its actions on the right.
 pub(super) fn section_header(title: impl Into<SharedString>, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
@@ -52,16 +53,10 @@ pub(super) fn section_header(title: impl Into<SharedString>, cx: &App) -> Div {
         .flex_none()
         .px(px(12.))
         .gap(px(4.))
-        .text_size(px(text::META))
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(text::LABEL))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(theme.muted_foreground)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(title.into().to_uppercase()),
-        )
+        .child(div().flex_1().min_w_0().truncate().child(title.into()))
 }
 
 impl IdeWorkbench {
@@ -98,7 +93,7 @@ impl IdeWorkbench {
                     .justify_center()
                     .rounded(px(fluent::control(radius::CONTROL)))
                     .cursor_pointer()
-                    .when(on, |el| el.bg(theme.foreground.opacity(0.08)))
+                    .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
                     .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.05))))
                     .child(v.icon().size(px(16.)).text_color(if on {
                         theme.foreground
@@ -113,8 +108,8 @@ impl IdeWorkbench {
                                 .right(px(0.))
                                 .min_w(px(14.))
                                 .h(px(13.))
-                                .px(px(3.))
-                                .rounded_pill()
+                                .px(px(4.))
+                                .rounded_control()
                                 .bg(fill)
                                 .flex()
                                 .items_center()
@@ -129,7 +124,7 @@ impl IdeWorkbench {
                                 }),
                         )
                     })
-                    .tip(v.tooltip().into_owned())
+                    .tip(v.tooltip())
                     .on_click(cx.listener(move |this, _, window, cx| this.show_view(v, window, cx)))
             }))
     }
@@ -145,7 +140,7 @@ impl IdeWorkbench {
             SideView::Search => v_flex()
                 .flex_1()
                 .min_h_0()
-                .child(section_header("Search", cx))
+                .child(section_header(t!("sidebar-search"), cx))
                 .child(
                     self.search
                         .clone()
@@ -155,7 +150,7 @@ impl IdeWorkbench {
             SideView::Scm => v_flex()
                 .flex_1()
                 .min_h_0()
-                .child(section_header("Source Control", cx))
+                .child(section_header(t!("ide-scm"), cx))
                 .children(
                     self.scm
                         .clone()
@@ -185,8 +180,8 @@ impl IdeWorkbench {
             .child(
                 section_header(
                     match &name {
-                        Some(n) => format!("Explorer · {n}"),
-                        None => "Explorer".into(),
+                        Some(n) => t!("ide-explorer-of", folder = n),
+                        None => t!("palette-explorer"),
                     },
                     cx,
                 )
@@ -195,7 +190,7 @@ impl IdeWorkbench {
                         crate::ui::icon_button(
                             "ide-explorer-new-file",
                             crate::assets::Lucide::FilePlus,
-                            "New File…",
+                            t!("explorer-new-file"),
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.explorer.update(cx, |e, cx| {
@@ -209,7 +204,7 @@ impl IdeWorkbench {
                         crate::ui::icon_button(
                             "ide-explorer-new-folder",
                             crate::assets::Lucide::FolderPlus,
-                            "New Folder…",
+                            t!("explorer-new-folder"),
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.explorer.update(cx, |e, cx| {
@@ -223,7 +218,7 @@ impl IdeWorkbench {
                         crate::ui::icon_button(
                             "ide-explorer-refresh",
                             IconName::RefreshCw,
-                            "Refresh",
+                            t!("git-refresh"),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.explorer.update(cx, |e, cx| e.refresh(cx))
@@ -233,7 +228,7 @@ impl IdeWorkbench {
                         crate::ui::icon_button(
                             "ide-explorer-collapse",
                             crate::assets::Lucide::ChevronsDownUp,
-                            "Collapse folders",
+                            t!("explorer-collapse"),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.explorer.update(cx, |e, cx| e.collapse_all(cx))
@@ -245,7 +240,7 @@ impl IdeWorkbench {
                         crate::ui::icon_button(
                             "ide-explorer-open",
                             IconName::FolderOpen,
-                            "Open folder",
+                            t!("ide-open-folder"),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.workspace.update(cx, |ws, cx| ws.open_ide_folder(cx))

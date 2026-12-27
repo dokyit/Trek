@@ -140,6 +140,112 @@ pub fn load_snapshots() -> HashMap<String, Snapshot> {
         .unwrap_or_default()
 }
 
+/// `limits`, read some time ago, as they are at `now`: windows that have reset since are empty.
+fn read_before(limits: &[UsageLimit], now: i64) -> Vec<UsageLimit> {
+    let limits = limits.iter().map(|l| match l.resets_at {
+        Some(at) if at <= now => UsageLimit {
+            percent: 0.,
+            resets_at: None,
+            ..l.clone()
+        },
+        _ => l.clone(),
+    });
+    limits.collect()
+}
+
+/// Whether `now` is of another login than `old` was.
+fn other_login(old: &AgentStatus, now: &AgentStatus) -> bool {
+    old.account.is_some() && old.account != now.account
+}
+
+/// `st` with the limits its login gave last, marked as such, when the plan's didn't come this time:
+/// meters don't go blank on a slow answer. They're `old`'s, of the same account, or before any
+/// reading of this run `cached`'s. The answer as it is, `Err`, when they came.
+pub(super) fn with_last_limits(
+    st: AgentStatus,
+    old: Option<&AgentStatus>,
+    cached: Option<&Snapshot>,
+    now: i64,
+) -> Result<AgentStatus, AgentStatus> {
+    if !st.limits.is_empty() || st.error.as_deref() != Some(trek_agents::USAGE_LATE) {
+        return Err(st);
+    }
+    // (A snapshot doesn't say whose it is: after a change of login in this run it's the other's.)
+    let cached = cached.filter(|c| !c.limits.is_empty() && c.plan == st.plan);
+    let cached = cached.filter(|_| !old.is_some_and(|o| other_login(o, &st)));
+    let old = old.filter(|o| !o.limits.is_empty() && o.account == st.account);
+    let (limits, note) = match (old, cached) {
+        (Some(o), _) => (&o.limits[..], &o.note),
+        (None, Some(c)) => (&c.limits[..], &c.note),
+        (None, None) => (&[][..], &None),
+    };
+    let error = match limits {
+        [] => "Its usage didn't arrive in time. Trek will ask again shortly.",
+        _ => "Couldn't refresh this just now. These are from the last reading.",
+    };
+    Ok(AgentStatus {
+        limits: read_before(limits, now),
+        resets: old.map(|o| o.resets.clone()).unwrap_or_default(),
+        note: note.clone(),
+        error: Some(error.to_string()),
+        ..st
+    })
+}
+
+#[cfg(test)]
+mod last_limits_tests {
+    use super::*;
+
+    fn weekly(percent: f32, resets_at: Option<i64>) -> UsageLimit {
+        UsageLimit {
+            label: "Weekly limit".into(),
+            percent,
+            resets_at,
+            window: "7d".into(),
+        }
+    }
+
+    fn said(account: &str, limits: Vec<UsageLimit>) -> AgentStatus {
+        AgentStatus {
+            account: Some(account.into()),
+            plan: Some("Plan".into()),
+            error: limits
+                .is_empty()
+                .then(|| trek_agents::USAGE_LATE.to_string()),
+            limits,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn limits_that_dont_come_are_the_last_ones_of_the_same_login() {
+        let late = || said("a@example.com", vec![]);
+        let old = said("a@example.com", vec![weekly(40., Some(10))]);
+        let kept = with_last_limits(late(), Some(&old), None, 5).expect("late");
+        assert_eq!(kept.limits, old.limits);
+        let reset = with_last_limits(late(), Some(&old), None, 10).expect("late");
+        assert_eq!(reset.limits, [weekly(0., None)], "reset since");
+
+        let other = said("b@example.com", vec![weekly(40., None)]);
+        let none = with_last_limits(late(), Some(&other), None, 5).expect("late");
+        assert!(none.limits.is_empty(), "another account's aren't its");
+
+        let mut cached = Snapshot::of(&old, 1);
+        let none = with_last_limits(late(), Some(&other), Some(&cached), 5).expect("late");
+        assert!(none.limits.is_empty(), "nor what was kept of it");
+
+        // Nothing read in this run: what an earlier one kept.
+        let kept = with_last_limits(late(), None, Some(&cached), 5).expect("late");
+        assert_eq!(kept.limits, old.limits);
+        assert!(kept.error.is_some_and(|e| e.contains("last reading")));
+        cached.plan = Some("Another plan".into());
+        let none = with_last_limits(late(), None, Some(&cached), 5).expect("late");
+        assert!(none.limits.is_empty());
+
+        assert!(with_last_limits(old.clone(), Some(&other), None, 5).is_err());
+    }
+}
+
 /// One provider's row on the Usage card, as it's drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UsageRow {
@@ -187,22 +293,10 @@ impl UsageRow {
         now: i64,
         today: Option<(u64, Spend)>,
     ) -> UsageRow {
-        let limits = s
-            .limits
-            .iter()
-            .map(|l| match l.resets_at {
-                Some(at) if at <= now => UsageLimit {
-                    percent: 0.,
-                    resets_at: None,
-                    ..l.clone()
-                },
-                _ => l.clone(),
-            })
-            .collect();
         UsageRow {
             no_limits: s.limits.is_empty(),
             plan: s.plan.clone(),
-            limits,
+            limits: read_before(&s.limits, now),
             error: None,
             note: s.note.clone(),
             resets: vec![],
@@ -401,9 +495,7 @@ impl Workspace {
     ) -> Option<(AgentId, UsageLimit)> {
         let rows = self.usage_rows();
         let model = model
-            .or_else(|| {
-                crate::composer::default_model(&self.models_for(&agent)).map(|m| m.id.clone())
-            })
+            .or_else(|| self.default_model_for(&agent).map(|m| m.id))
             .unwrap_or_default()
             .to_lowercase();
         let applies = |l: &UsageLimit| match l.label.split_once(" · ") {
@@ -644,47 +736,36 @@ impl Workspace {
                 // Its commands include the folder's own (project commands, skills).
                 self.agent_commands
                     .insert((key.clone(), folder), st.commands.clone());
-                // The plan's usage didn't come this time: what it said last stays on the card,
-                // marked as such, rather than meters going blank on a slow answer.
-                let late = with_usage
-                    && st.limits.is_empty()
-                    && st.error.as_deref() == Some(trek_agents::USAGE_LATE);
-                if late {
-                    let old = self.agent_status.get(&key).filter(|o| !o.limits.is_empty());
-                    let st = match old {
-                        Some(old) => AgentStatus {
-                            limits: old.limits.clone(),
-                            resets: old.resets.clone(),
-                            note: old.note.clone(),
-                            error: Some(
-                                "Couldn't refresh this just now. These are from the last reading."
-                                    .to_string(),
-                            ),
-                            ..st
-                        },
-                        None => AgentStatus {
-                            error: Some(
-                                "Its usage didn't arrive in time. Trek will ask again shortly."
-                                    .to_string(),
-                            ),
-                            ..st
-                        },
-                    };
-                    self.agent_status.insert(key.clone(), st);
-                // Not when another reading, asked for later, got here first.
-                } else if with_usage && !self.read_since(&agent, None, asked) {
-                    self.keep_snapshot(&key, Snapshot::of(&st, now), cx);
-                    self.agent_status.insert(key.clone(), st);
-                    self.limits_read(&agent, None, asked, cx);
-                } else if let Some(old) = self.agent_status.get_mut(&key).filter(|_| had_usage) {
-                    *old = AgentStatus {
-                        limits: std::mem::take(&mut old.limits),
-                        resets: std::mem::take(&mut old.resets),
-                        note: old.note.take(),
-                        ..st
-                    };
-                } else {
-                    self.agent_status.insert(key.clone(), st);
+                let (old, cached) = (self.agent_status.get(&key), self.usage_cached.get(&key));
+                match with_last_limits(st, old, cached, now) {
+                    Ok(late) => {
+                        // What's kept is the login's before it: gone, or the next late answer
+                        // would take it for its own.
+                        if old.is_some_and(|o| other_login(o, &late)) {
+                            self.usage_cached.remove(&key);
+                            self.keep_snapshot(&key, Snapshot::of(&late, now), cx);
+                        }
+                        self.agent_status.insert(key.clone(), late);
+                    }
+                    // Not when another reading, asked for later, got here first.
+                    Err(st) if with_usage && !self.read_since(&agent, None, asked) => {
+                        self.keep_snapshot(&key, Snapshot::of(&st, now), cx);
+                        self.agent_status.insert(key.clone(), st);
+                        self.limits_read(&agent, None, asked, cx);
+                    }
+                    Err(st) => match self.agent_status.get_mut(&key).filter(|_| had_usage) {
+                        Some(old) => {
+                            *old = AgentStatus {
+                                limits: std::mem::take(&mut old.limits),
+                                resets: std::mem::take(&mut old.resets),
+                                note: old.note.take(),
+                                ..st
+                            }
+                        }
+                        None => {
+                            self.agent_status.insert(key.clone(), st);
+                        }
+                    },
                 }
             }
             Err(e) => {

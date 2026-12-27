@@ -136,7 +136,7 @@ impl Workspace {
             look: page::look(b, status, self),
             lead: trek.is_some_and(|t| t.lead)
                 || self.staff().lead.as_deref() == Some(b.id.as_str()),
-            schedule: trek.and_then(|t| t.schedule).map(|s| s.said()),
+            schedule: self.schedule_times(b).0,
             next_run: self.bot_next_run(b),
             doing: doing.map(|d| page::preview(&d, 80)),
             since,
@@ -145,8 +145,7 @@ impl Workspace {
 
     /// When `b` runs by itself next, while it isn't paused.
     fn bot_next_run(&self, b: &Bot) -> Option<i64> {
-        let t = b.trek.as_ref().filter(|_| !self.bot_halted(b))?;
-        t.schedule?.next_ms(t.last_run.unwrap_or(b.created))
+        (!self.bot_halted(b)).then(|| self.schedule_times(b).1)?
     }
 
     /// Bot `id`, which a phone may read and write to (Muse has a page of its own).
@@ -314,9 +313,9 @@ impl Workspace {
                     )),
                 };
             };
-            self.bot_apply_prefs(&b, &thread, cx);
-            let refused =
-                (self.thread(&thread)).and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()));
+            let refused = self.bot_apply_prefs(&b, &thread, cx).or_else(|| {
+                (self.thread(&thread)).and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()))
+            });
             if let Some(why) = refused {
                 return Err(tr::HostError::conflict(why));
             }
@@ -328,6 +327,7 @@ impl Workspace {
                     images: vec![],
                     consult: None,
                     files: vec![],
+                    shows_steers: false,
                 },
                 cx,
             )?;
@@ -433,7 +433,7 @@ impl Workspace {
         let Some(t) = &b.trek else { return Ok(out) };
         out.instructions = cut(&t.instructions, TEXT).0;
         out.routine = cut(&t.routine, TEXT).0;
-        out.schedule = t.schedule.map(|s| s.said());
+        out.schedule = self.schedule_times(&b).0;
         out.last_run = t.last_run;
         out.threads = (t.threads.iter().rev())
             .filter_map(|id| self.thread(id))

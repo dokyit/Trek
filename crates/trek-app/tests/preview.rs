@@ -356,6 +356,49 @@ fn a_long_picture_is_its_top_in_an_answer_and_scrolls_when_opened() {
 }
 
 #[test]
+fn an_answers_picture_opens_among_the_others_of_its_reply() {
+    run(async |cx| {
+        let trek = open(cx);
+        let [_, one, two, linked, named] = [
+            ("earlier.png", 50),
+            ("one.png", 60),
+            ("two.png", 70),
+            ("linked.png", 80),
+            ("named.png", 90),
+        ]
+        .map(|(name, w)| png(&trek, name, w, 40));
+        let id = trek.send(cx, "show me them");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        let say = |text: &str| Item::Assistant { text: text.into() };
+        trek.update(cx, |ws, cx| {
+            let live = ws.live.get_mut(&id).unwrap();
+            // A picture of the reply before: its turn ended, so it isn't one of these.
+            live.items.insert(1, say("![Earlier](earlier.png)"));
+            // Two answers of one reply, with a picture twice, one that isn't there, one that's
+            // only code, a link to one and the path of one.
+            live.items
+                .push(say("![One](one.png)\n\n```\n![no](earlier.png)\n```"));
+            live.items.push(say(
+                "![Two](two.png)\n\n![Gone](gone.png)\n\n![One again](one.png)\n\n\
+                 [the third](linked.png) and `named.png`",
+            ));
+            live.revision += 1;
+            cx.notify();
+        });
+        trek.render(cx);
+        let at = |path: &Path| gpui_kit::SharedString::from(format!("md-image-{}", path.display()));
+        trek.click(cx, at(&two));
+        assert_eq!(shown(&trek, cx), Some(two.clone()));
+        for next in [&linked, &named, &one, &two] {
+            trek.press(cx, "right");
+            assert_eq!(shown(&trek, cx).as_ref(), Some(next));
+        }
+        trek.press(cx, "left");
+        assert_eq!(shown(&trek, cx), Some(one));
+    });
+}
+
+#[test]
 fn stepping_to_a_long_picture_starts_at_its_top() {
     run(async |cx| {
         let trek = open(cx);
@@ -786,8 +829,8 @@ fn a_path_named_before_its_file_is_written_is_looked_for_again() {
             assert_eq!(wide(cx, name), muted);
             muted
         };
-        // One that's there has a rim, and room for it: 5 points on either side.
-        let rim = px(8.);
+        // One that's there has room for the wash under the pointer: 2 points on either side.
+        let rim = px(3.);
 
         let muted = write(cx, "one.txt");
         turn(cx, RunState::Idle);
@@ -829,7 +872,7 @@ fn a_disk_that_does_not_answer_holds_nothing_up() {
         // The first is being asked about, and each of the others is in line once.
         assert_eq!(held_up(Path::new(&gone[0])), (1, 2));
 
-        // It answers: there are no such files, and the room kept for a rim goes.
+        // It answers: there are no such files, and the room kept for its wash goes.
         let settle = |cx: &mut TestAppContext| {
             for _ in 0..30 {
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -839,7 +882,7 @@ fn a_disk_that_does_not_answer_holds_nothing_up() {
         release();
         settle(cx);
         for (path, waiting) in gone.iter().zip(waiting) {
-            assert!(wide(cx, path) < waiting - px(8.), "{path}");
+            assert!(wide(cx, path) < waiting - px(3.), "{path}");
         }
 
         // Asked again, it says the same.

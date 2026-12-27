@@ -16,6 +16,7 @@
 //! accent colour is kept for the primary button, the progress and the selected choice.
 
 mod helper;
+mod picture;
 mod steps;
 
 pub(crate) use steps::node_setup_card;
@@ -36,6 +37,7 @@ use trek_core::AgentId;
 use trek_core::catalog::DIRECT_PROVIDERS;
 use trek_core::detect::{Availability, DetectedAgent};
 use trek_core::settings::Settings;
+use trek_i18n::t;
 
 /// The column steps are laid out in.
 const COLUMN: f32 = 600.;
@@ -87,17 +89,17 @@ impl Step {
     }
 
     /// What the progress says it is.
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Step::Welcome => "Welcome",
-            Step::Appearance => "Appearance",
-            Step::Permissions => "Permissions",
-            Step::Agents => "Agents",
-            Step::Providers => "API keys",
-            Step::LocalModels => "Local models",
-            Step::Approvals => "Approvals",
-            Step::Phone => "Phone & machines",
-            Step::Finish => "Finish",
+            Step::Welcome => t!("onboarding-step-welcome"),
+            Step::Appearance => t!("settings-page-appearance"),
+            Step::Permissions => t!("settings-page-permissions"),
+            Step::Agents => t!("settings-group-agents"),
+            Step::Providers => t!("settings-keys"),
+            Step::LocalModels => t!("onboarding-step-local-models"),
+            Step::Approvals => t!("onboarding-step-approvals"),
+            Step::Phone => t!("onboarding-step-phone"),
+            Step::Finish => t!("onboarding-step-finish"),
         }
     }
 }
@@ -170,9 +172,9 @@ impl Login {
     pub fn badge(&self) -> Option<String> {
         match self {
             Login::Subscription(Some(plan)) => Some(plan.clone()),
-            Login::Subscription(None) => Some("Subscription".into()),
-            Login::ApiKey => Some("API key".into()),
-            Login::Local => Some("Local".into()),
+            Login::Subscription(None) => Some(t!("onboarding-login-subscription")),
+            Login::ApiKey => Some(t!("asc-step-key")),
+            Login::Local => Some(t!("composer-place-local")),
             Login::Unknown => None,
         }
     }
@@ -274,16 +276,17 @@ pub fn scan_agents(
             .version
             .as_deref()
             .and_then(clean_version)
-            .map(|v| format!("Version {v}"));
+            .map(|v| t!("onboarding-agent-version", version = v));
         let detail = match (st, info) {
             (Some(st), _) if st.account.is_some() => st.account.clone().unwrap_or_default(),
-            (_, Some(Ok(i))) if !i.needs_auth && !i.models.is_empty() => {
-                [Some(format!("{} models", i.models.len())), version]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            }
+            (_, Some(Ok(i))) if !i.needs_auth && !i.models.is_empty() => [
+                Some(t!("onboarding-models-count", count = i.models.len())),
+                version,
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · "),
             (_, Some(Err(e))) => e.lines().next().unwrap_or_default().to_string(),
             _ => version.unwrap_or_default(),
         };
@@ -340,15 +343,15 @@ impl LocalServer {
     /// What a server that's running with no model yet says: how to get one in this server
     /// (Ollama's `pull` was said of LM Studio and llama.cpp too).
     pub fn no_models_yet(&self) -> String {
-        format!("Running, with no models yet. {}", self.get_a_model())
+        t!("onboarding-local-no-models", how = self.get_a_model())
     }
 
     /// How to get a model in this server.
     pub fn get_a_model(&self) -> String {
         match self.id {
-            "ollama" => "Pull one, e.g. ollama pull qwen3-coder".into(),
-            "lmstudio" => format!("Download one in {} and load it.", self.name),
-            _ => format!("Start {} with a model file.", self.name),
+            "ollama" => t!("onboarding-local-get-ollama"),
+            "lmstudio" => t!("onboarding-local-get-lmstudio", server = self.name),
+            _ => t!("onboarding-local-get-other", server = self.name),
         }
     }
 }
@@ -500,7 +503,7 @@ impl Onboarding {
                 cx.new(|cx| {
                     InputState::new(window, cx)
                         .masked(true)
-                        .placeholder("Paste key")
+                        .placeholder(t!("settings-keys-paste"))
                 }),
             );
         }
@@ -801,7 +804,7 @@ impl Onboarding {
         let accent = crate::palette::accent(cx);
         v_flex()
             .w(px(COLUMN))
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 h_flex()
                     .gap(px(4.))
@@ -828,24 +831,19 @@ impl Onboarding {
             .child(
                 h_flex()
                     .text_size(px(text::BODY))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_color(theme.muted_foreground)
-                            .child(format!(
-                                "{} · {} of {}",
-                                self.step.label(),
-                                at + 1,
-                                shown.len()
-                            )),
-                    )
+                    .child(div().flex_1().text_color(theme.muted_foreground).child(t!(
+                        "onboarding-progress",
+                        step = self.step.label(),
+                        index = at + 1,
+                        count = shown.len()
+                    )))
                     .when(self.step != Step::Finish, |el| {
                         el.child(
                             Button::new("ob-skip")
                                 .ghost()
                                 .xsmall()
-                                .label("Skip setup")
-                                .tooltip("Finish now; everything here is in Settings too")
+                                .label(t!("onboarding-skip"))
+                                .tooltip(t!("onboarding-skip-tip"))
                                 .on_click(cx.listener(|this, _, _, cx| this.finish(cx))),
                         )
                     }),
@@ -865,7 +863,7 @@ impl Onboarding {
                 .child(
                     Button::new("ob-next")
                         .map(|b| crate::ui::ember_button(b, cx))
-                        .label("Done")
+                        .label(t!("settings-setup-done"))
                         .on_click(cx.listener(|this, _, _, cx| this.finish(cx))),
                 )
                 .into_any_element();
@@ -882,7 +880,7 @@ impl Onboarding {
                     el.child(
                         Button::new("ob-back")
                             .ghost()
-                            .label("Back")
+                            .label(t!("browser-nav-back"))
                             .on_click(cx.listener(move |this, _, _, cx| this.go(prev, cx))),
                     )
                 },
@@ -890,7 +888,11 @@ impl Onboarding {
             .child(
                 Button::new("ob-next")
                     .map(|b| crate::ui::ember_button(b, cx))
-                    .label(if last { "Start a thread" } else { "Continue" })
+                    .label(if last {
+                        t!("onboarding-start-thread")
+                    } else {
+                        t!("server-continue")
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if last {
                             this.finish(cx)
@@ -944,7 +946,7 @@ impl Render for Onboarding {
                 if reduce {
                     el.opacity(t)
                 } else {
-                    el.opacity(t).mt(px(10. * (1. - t)))
+                    el.opacity(t).mt(px(10. * (1. - t))) // scale: ok, eased into place
                 }
             },
         );
@@ -959,7 +961,7 @@ impl Render for Onboarding {
                     .flex_none()
                     .w_full()
                     .justify_center()
-                    .pt(px(28.))
+                    .pt(px(32.))
                     .when(!self.single(cx), |el| el.child(self.progress(cx))),
             )
             .child(
@@ -972,7 +974,7 @@ impl Render for Onboarding {
                         h_flex().w_full().justify_center().child(
                             v_flex()
                                 .w(px(COLUMN))
-                                .pt(px(36.))
+                                .pt(px(32.))
                                 .pb(px(32.))
                                 .child(animated),
                         ),

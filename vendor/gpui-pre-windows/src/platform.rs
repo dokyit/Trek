@@ -1337,25 +1337,18 @@ fn has_package_identity() -> bool {
 }
 
 fn open_target(target: impl AsRef<OsStr>) -> Result<()> {
-    let target = target.as_ref();
-    let ret = unsafe {
-        ShellExecuteW(
-            None,
-            windows::core::w!("open"),
-            &HSTRING::from(target),
-            None,
-            None,
-            SW_SHOWDEFAULT,
-        )
+    let target = HSTRING::from(target.as_ref());
+    // Trek: with SEE_MASK_NOASYNC. This runs on a pool's thread, which has no message loop, and the
+    // shell needs one to finish an opening it does in its own time.
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: windows::core::w!("open"),
+        lpFile: windows::core::PCWSTR(target.as_ptr()),
+        nShow: SW_SHOWDEFAULT.0,
+        ..Default::default()
     };
-    if ret.0 as isize <= 32 {
-        Err(anyhow::anyhow!(
-            "Unable to open target: {}",
-            std::io::Error::last_os_error()
-        ))
-    } else {
-        Ok(())
-    }
+    unsafe { ShellExecuteExW(&mut info) }.context("Unable to open target")
 }
 
 fn open_target_in_explorer(target: &Path) -> Result<()> {

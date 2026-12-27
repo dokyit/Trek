@@ -10,8 +10,10 @@
   if (globalThis.__trekFrameKey) return;
   const key = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, '0')).join('');
   Object.defineProperty(globalThis, '__trekFrameKey', { value: key });
+  // An extension's own, at some depth: WebKit names no origin for one shown without its rights.
+  const within = Array.from(location.ancestorOrigins || []).some((o) => /-extension:/i.test(o));
   const post = (what) => { try { webkit.messageHandlers.trekFrames.postMessage(what); } catch (_) {} };
-  const say = () => post(key);
+  const say = () => post(within ? '+' + key : key);
   const framed = window.top !== window;
   say();
   // A frame's document that's going for good (not into the back/forward cache) says so: a page

@@ -13,6 +13,7 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use trek_core::AgentId;
 use trek_core::accounts::Account;
+use trek_i18n::t;
 
 /// An account being renamed: which, its field, and what ends the edit.
 pub(super) struct Renaming {
@@ -37,7 +38,7 @@ impl SettingsView {
                 .ghost()
                 .small()
                 .icon(Icon::new(IconName::Plus).text_color(muted))
-                .tooltip("Add another account")
+                .tooltip(t!("settings-accounts-add"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let id = this
                         .workspace
@@ -105,11 +106,11 @@ impl SettingsView {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" · "),
-            _ if ws.account_checking(&id) => "Checking account…".to_string(),
-            _ => "Not signed in".to_string(),
+            _ if ws.account_checking(&id) => t!("settings-accounts-checking"),
+            _ => t!("settings-not-signed-in"),
         };
         let line = if line.is_empty() {
-            "Signed in".to_string()
+            t!("settings-signed-in")
         } else {
             line
         };
@@ -127,7 +128,7 @@ impl SettingsView {
                 )
                 .into_any_element(),
             None => div()
-                .text_size(px(text::TITLE))
+                .text_size(px(text::BODY))
                 .font_medium()
                 .child(account.label.clone())
                 .into_any_element(),
@@ -151,7 +152,11 @@ impl SettingsView {
                 .small()
                 .outline()
                 .loading(signing)
-                .label(if signing { "Signing in…" } else { "Sign in" })
+                .label(if signing {
+                    t!("settings-signing-in")
+                } else {
+                    t!("settings-sign-in")
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.workspace.update(cx, |ws, cx| {
                         ws.login_opened(&id, cx);
@@ -171,30 +176,37 @@ impl SettingsView {
                 let (ws_in, login_id) = (ws.clone(), id.clone());
                 let (ws_out, remove_id, label) = (ws.clone(), id.clone(), label.clone());
                 menu.min_w(px(180.))
-                    .item(PopupMenuItem::new("Rename").on_click(move |_, window, cx| {
-                        let _ = me.update(cx, |this, cx| {
-                            this.rename_account(&rename_id, window, cx)
-                        });
-                    }))
-                    .item(PopupMenuItem::new("Sign in again").on_click(move |_, _, cx| {
-                        ws_in.update(cx, |ws, cx| ws.sign_in_account(&login_id, cx));
-                    }))
-                    .item(PopupMenuItem::new("Remove…").on_click(move |_, window, cx| {
-                        let (ws, id) = (ws_out.clone(), remove_id.clone());
-                        let label = label.clone();
-                        window.open_alert_dialog(cx, move |alert, _, _| {
-                            let (ws, id) = (ws.clone(), id.clone());
-                            alert
-                                .title(format!("Remove “{label}”?"))
-                                .description("Trek signs it out and deletes its folder, with the agent's sessions in it. Its threads stay, and go on with your default login from a recap. Your default login isn't touched.")
-                                .confirm()
-                                .ok_text("Remove")
-                                .on_ok(move |_, _, cx| {
-                                    ws.update(cx, |ws, cx| ws.remove_account(&id, cx));
-                                    true
-                                })
-                        });
-                    }))
+                    .item(PopupMenuItem::new(t!("settings-accounts-rename")).on_click(
+                        move |_, window, cx| {
+                            let _ = me
+                                .update(cx, |this, cx| this.rename_account(&rename_id, window, cx));
+                        },
+                    ))
+                    .item(
+                        PopupMenuItem::new(t!("settings-accounts-sign-in-again")).on_click(
+                            move |_, _, cx| {
+                                ws_in.update(cx, |ws, cx| ws.sign_in_account(&login_id, cx));
+                            },
+                        ),
+                    )
+                    .item(PopupMenuItem::new(t!("plugins-remove-more")).on_click(
+                        move |_, window, cx| {
+                            let (ws, id) = (ws_out.clone(), remove_id.clone());
+                            let label = label.clone();
+                            window.open_alert_dialog(cx, move |alert, _, _| {
+                                let (ws, id) = (ws.clone(), id.clone());
+                                alert
+                                    .title(t!("settings-accounts-remove-title", label = &label))
+                                    .description(t!("settings-accounts-remove-note"))
+                                    .confirm()
+                                    .ok_text(t!("settings-remove"))
+                                    .on_ok(move |_, _, cx| {
+                                        ws.update(cx, |ws, cx| ws.remove_account(&id, cx));
+                                        true
+                                    })
+                            });
+                        },
+                    ))
             });
         // The agent's row ends in its on/off switch: the same room here (empty), so this row's
         // ⋯ and Sign in stand under the agent's own.

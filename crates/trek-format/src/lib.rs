@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// How long a formatter gets before it's given up on.
 pub const LIMIT: Duration = Duration::from_secs(30);
@@ -159,7 +160,7 @@ pub async fn run(
     cwd: &Path,
     input: String,
     limit: Duration,
-) -> Result<String, String> {
+) -> Result<String, Said> {
     use std::process::Stdio;
     use tokio::io::AsyncWriteExt as _;
     let name = program
@@ -167,7 +168,7 @@ pub async fn run(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| program.display().to_string());
     if let Some(problem) = trek_core::detect::batch_args_problem(program, args) {
-        return Err(format!("Can't run {name}: {problem}"));
+        return Err(said!("format-cannot-run", program = name, why = problem));
     }
     let mut command = command(program, args, cwd);
     command
@@ -178,7 +179,7 @@ pub async fn run(
         .kill_on_drop(true);
     let mut child = command
         .spawn()
-        .map_err(|e| format!("Couldn't run {name}: {e}"))?;
+        .map_err(|e| said!("format-not-run", program = &name, error = e.to_string()))?;
     // On Windows `prettier` is `prettier.cmd`: cmd.exe running node. Dropping the wait ends
     // cmd.exe only; the job, dropped with this, ends node too. One that can't be had (Trek runs
     // in a job that forbids it) leaves the formatter to be ended alone.
@@ -198,31 +199,32 @@ pub async fn run(
     }
     let output = match tokio::time::timeout(limit, child.wait_with_output()).await {
         Err(_) => {
-            return Err(format!(
-                "{name} took too long, so the file was left as it is"
+            return Err(said!("format-too-long", program = name));
+        }
+        Ok(Err(e)) => {
+            return Err(said!(
+                "format-not-run",
+                program = name,
+                error = e.to_string()
             ));
         }
-        Ok(Err(e)) => return Err(format!("Couldn't run {name}: {e}")),
         Ok(Ok(output)) => output,
     };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let line = stderr.lines().map(str::trim).find(|l| !l.is_empty());
         return Err(match (line, output.status.code()) {
-            (Some(line), _) => format!("{name} couldn't format it: {line}"),
+            (Some(line), _) => said!("format-refused", program = name, line = line),
             (None, Some(code)) => {
-                format!("{name} couldn't format it (it stopped with code {code})")
+                said!("format-refused-code", program = name, code = code)
             }
-            (None, None) => format!("{name} couldn't format it"),
+            (None, None) => said!("format-refused-silent", program = name),
         });
     }
-    let text = String::from_utf8(output.stdout).map_err(|_| {
-        format!("{name} printed something that isn't text, so the file was left as it is")
-    })?;
+    let text =
+        String::from_utf8(output.stdout).map_err(|_| said!("format-not-text", program = &name))?;
     if text.trim().is_empty() {
-        return Err(format!(
-            "{name} printed nothing, so the file was left as it is"
-        ));
+        return Err(said!("format-nothing", program = name));
     }
     Ok(text)
 }
@@ -415,7 +417,7 @@ pub mod tests {
         )
     }
 
-    pub fn run_it(args: &[&str], input: &str, limit: Duration) -> Result<String, String> {
+    pub fn run_it(args: &[&str], input: &str, limit: Duration) -> Result<String, Said> {
         let (program, args) = fixture(args);
         trek_core::runtime().block_on(run(
             &program,

@@ -25,6 +25,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use trek_i18n::t;
 
 #[link(name = "PhotosUI", kind = "framework")]
 unsafe extern "C" {}
@@ -336,14 +337,13 @@ fn copy_out(results: &[Retained<AnyObject>], tx: async_channel::Sender<Picked>, 
         let registered: Vec<String> = registered.iter().map(|t| t.to_string()).collect();
         let label = name.clone().unwrap_or_else(|| {
             if movie && !image {
-                "a video"
+                t!("photos-a-video")
             } else {
-                "a photo"
+                t!("photos-a-photo")
             }
-            .into()
         });
         let Some((ty, photo)) = super::load_type(&registered, image, movie) else {
-            let why = format!("Photos offered it as {}", registered.join(", "));
+            let why = t!("photos-offered-as", types = registered.join(", "));
             copies
                 .lock()
                 .unwrap()
@@ -381,7 +381,7 @@ fn copy_out(results: &[Retained<AnyObject>], tx: async_channel::Sender<Picked>, 
                     name: label.clone(),
                     why: error
                         .map(|e| e.localizedDescription().to_string())
-                        .unwrap_or_else(|| "Photos didn't hand it over".into()),
+                        .unwrap_or_else(|| t!("photos-not-handed")),
                 }),
             };
             if let Err(f) = &result {

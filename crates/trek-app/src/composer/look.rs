@@ -1,30 +1,42 @@
-//! The composer's look (the approved "02 Composer" design): a near-white card with a hairline
-//! and a soft shadow, 30 px round chips on a quiet fill, a blue send, and menus that float as
+//! The composer's look: a near-white card with a hairline and a soft shadow, one quiet row of
+//! controls that show no shape until they're used or on, an ember send, and menus that float as
 //! cards of their own. Every colour comes from the theme (or `palette`), so Night follows Paper.
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::palette;
-use crate::scale::{radius, text};
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use crate::scale::{height, radius, space, text, to_rems};
+use gpui_kit::component::{ActiveTheme as _, face, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use trek_core::Effort;
 
 /// A toolbar control's height (chips, `+`, mic, send).
-pub const CONTROL: f32 = 30.;
-/// The card's padding, all round.
-pub const PAD: f32 = 13.;
+pub const CONTROL: f32 = height::REGULAR;
+/// The room beside the words, in the card and in the user's bubble over it.
+pub const PAD: f32 = space::XL;
+/// The room over the words, in the card and in the bubble, and under them in the bubble.
+pub const PAD_Y: f32 = space::L;
 /// The card's corner radius.
 pub const RADIUS: f32 = fluent::surface(radius::CARD);
-/// Between toolbar controls.
-pub const GAP: f32 = 5.;
+/// Between toolbar controls: their own sides keep their words apart.
+pub const GAP: f32 = space::HAIR;
+/// Where a row of controls starts, so its first icon stands under the text's first letter.
+pub const ROW_START: f32 = row_start(PAD);
+
+const fn row_start(pad: f32) -> f32 {
+    pad - (CONTROL - ICON) / 2.
+}
 /// A chip's label, in px.
 pub const LABEL: f32 = text::LABEL;
 /// A chip's icon, in px.
 pub const ICON: f32 = 14.;
+/// The glyph alone on a square of the row: Send's arrow.
+pub const CONTROL_GLYPH: f32 = 16.;
 /// The kit's multi-line input pads its text by this much on each side; the composer takes it
 /// off its own padding, so the text lines up with the `+` under it.
 pub const INPUT_INSET: f32 = 10.;
+/// The room over the textarea with nothing above it in the card: the input has 4 px of its own.
+pub const ABOVE_TEXT: f32 = PAD_Y - 4.;
 /// Room a Trek theme's prompt mark takes before the text (`[composer] prompt`).
 pub const PROMPT: f32 = 16.;
 
@@ -49,25 +61,18 @@ fn dark(cx: &App) -> bool {
     cx.theme().mode.is_dark()
 }
 
-/// A chip's resting fill (`#F4F4F4` on Paper).
+/// A menu's row under the pointer.
 pub fn chip_fill(cx: &App) -> Hsla {
-    cx.theme()
-        .foreground
-        .opacity(if dark(cx) { 0.07 } else { 0.045 })
+    quiet(cx).hover.fill
 }
 
-/// A chip under the pointer (`#F2F2F2` to `#EDEDED`).
-pub fn chip_hover(cx: &App) -> Hsla {
-    cx.theme()
-        .foreground
-        .opacity(if dark(cx) { 0.11 } else { 0.075 })
-}
-
-/// A chip that's on, or whose menu is open (`#EDEDED`).
+/// A control that's on, or whose menu is open.
 pub fn pressed(cx: &App) -> Hsla {
-    cx.theme()
-        .foreground
-        .opacity(if dark(cx) { 0.14 } else { 0.085 })
+    quiet(cx).chosen.fill
+}
+
+fn quiet(cx: &App) -> face::Faces {
+    face::quiet(cx.theme().muted_foreground, cx.theme().foreground, cx)
 }
 
 /// The card and its menus (`#FDFDFD`).
@@ -126,15 +131,18 @@ pub fn menu_shadow(cx: &App) -> Vec<BoxShadow> {
 /// thread's chips and the line under its card, when the user's art is behind them
 /// (`Workspace::draft_on_art`).
 pub fn ground<E: Styled>(el: E, cx: &App) -> E {
-    el.rounded_pill().bg(card_fill(cx))
+    el.rounded_control().bg(card_fill(cx))
 }
+
+/// What [`ground_line`] takes beside its text: its padding and its ring.
+pub const GROUND_LINE: f32 = 2. * space::M + 2.;
 
 /// [`ground`] for bare text, with room round it and the card's ring.
 pub fn ground_line<E: Styled + FluentBuilder>(el: E, on_art: bool, cx: &App) -> E {
     el.when(on_art, |el| {
         ground(el, cx)
-            .px(px(9.))
-            .py(px(3.))
+            .px(px(space::M))
+            .py(px(space::HAIR))
             .border_1()
             .border_color(ring(cx))
     })
@@ -160,7 +168,7 @@ pub fn row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Div> {
     h_flex()
         .id(id)
         .keyboard_reachable(cx)
-        .px(px(9.))
+        .px(px(space::M))
         .min_h(px(28.))
         .gap(px(8.))
         .rounded(px(fluent::control(radius::BUTTON)))
@@ -170,8 +178,8 @@ pub fn row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Div> {
         .hover(move |s| s.bg(fill))
 }
 
-/// Where a [`picked_row`]'s content starts: Windows' further in than a [`row`]'s 9, for its bar.
-pub const PICKED_ROW_START: f32 = if fluent::WINDOWS { 12. } else { 9. };
+/// Where a [`picked_row`]'s content starts: Windows' further in than a [`row`]'s, for its bar.
+pub const PICKED_ROW_START: f32 = if fluent::WINDOWS { space::L } else { space::M };
 
 /// A [`row`] that can be the one chosen. Not for a row lit because its side menu is open: that's
 /// [`row`]'s `active`, and Windows' accent bar would say it was picked. Windows starts these rows
@@ -199,102 +207,70 @@ pub fn row_icon(icon: impl IntoElement) -> AnyElement {
     }
 }
 
-/// A kit button with no chrome of its own, for a chip, with the chips' hover and pressed fills: the
-/// kit's ghost hover is a wash of accent that in Night sits darker than a chip's fill, and all but
-/// vanishes on the bare card.
-pub fn quiet_button(
-    button: gpui_kit::component::button::Button,
-    cx: &App,
-) -> gpui_kit::component::button::Button {
-    use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariants as _};
-    button.custom(
-        ButtonCustomVariant::new(cx)
-            .hover(chip_hover(cx))
-            .active(pressed(cx)),
-    )
-}
-
-/// A kit button (a menu's trigger) as a toolbar chip: 30 px round pill on the chips' fill,
-/// 12 px label. `content`: its icon and label, side by side.
+/// A kit button (a menu's trigger) as a control of the row, drawn as `ui::Pill` is. `content`:
+/// its icon and label, side by side.
 pub fn chip_button(
     button: gpui_kit::component::button::Button,
     content: Vec<AnyElement>,
     cx: &App,
 ) -> gpui_kit::component::button::Button {
     use gpui_kit::component::Sizable as _;
-    // The chips' face, as `ui::Pill` wears it: a quiet fill with a hairline and a lip.
-    let face = gpui_kit::component::tactile::chip(cx.theme().foreground, cx).rest;
-    quiet_button(button, cx)
+    use gpui_kit::component::button::ButtonVariants as _;
+    button
+        .ghost()
         .small()
         .h(px(CONTROL))
-        .px(px(11.))
-        .rounded(px(fluent::control(radius::FULL)))
-        .bg(face.background())
-        .when(cx.theme().shadow, |el| el.shadow(face.ringed()))
+        .px(px(space::M))
+        .rounded(px(fluent::control(radius::CONTROL)))
         .child(
             h_flex()
-                .gap(px(6.))
-                .text_size(px(LABEL))
+                .min_w_0()
+                .gap(px(space::S))
+                .text_size(to_rems(LABEL))
                 .text_color(cx.theme().muted_foreground)
                 .children(content),
         )
 }
 
-/// The send / ✓ blue circle, or a quiet one (✕, mic) with `fill`.
-pub fn circle(id: impl Into<ElementId>) -> Stateful<Div> {
+/// A menu's trigger that shortens when its row runs out of room. The menu wraps the control in a
+/// box of its own, and that box is what has to give way.
+pub fn gives_way(control: impl IntoElement) -> AnyElement {
+    div().min_w_0().child(control).into_any_element()
+}
+
+/// The room beside the words of a message to a bot, as its bubble has.
+const BOT_PAD: f32 = space::L;
+
+/// The box a message to a bot is written in: the composer's own fill, line and shadow.
+pub fn message_box(cx: &App) -> Div {
+    v_flex()
+        .w_full()
+        .p(px(row_start(BOT_PAD)))
+        .gap(px(space::XS))
+        .rounded(px(RADIUS))
+        .border_1()
+        .border_color(ring(cx))
+        .bg(card_fill(cx))
+        .shadow(card_shadow(cx))
+}
+
+/// The field in a [`message_box`]: its text starts over the first icon under it.
+pub fn message_field() -> Div {
+    div()
+        .mx(px(BOT_PAD - INPUT_INSET - row_start(BOT_PAD)))
+        .text_size(px(text::BODY))
+}
+
+/// Send, Stop, the mic, ✕ and ✓: a control's square, for the caller to fill.
+pub fn square(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .size(px(CONTROL))
         .flex_none()
-        .rounded_pill()
+        .rounded_control()
         .flex()
         .items_center()
         .justify_center()
-}
-
-/// The composer's and the sheets' segmented control, at the chips' height: a well track, the
-/// chosen option a raised thumb with a medium label, the others muted.
-pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
-    id: &'static str,
-    options: Vec<(T, L)>,
-    current: T,
-    on_pick: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
-    cx: &App,
-) -> AnyElement {
-    // The track is a well and the chosen option a raised key in it, as `ui::segmented` has them.
-    let well = gpui_kit::component::tactile::well(cx).rest;
-    h_flex()
-        // Not `id` itself: a look for `id*` finds the options alone.
-        .id(SharedString::from(format!("track-{id}")))
-        .test_support()
-        .flex_none()
-        .max_w_full()
-        .flex_wrap()
-        .p(px(2.))
-        .gap(px(2.))
-        // One shape for every segmented control: `ui::segmented`'s.
-        .rounded(px(fluent::control(radius::BUTTON)))
-        .bg(well.background())
-        .when(cx.theme().shadow, |el| el.shadow(well.ringed()))
-        .children(
-            options
-                .into_iter()
-                .enumerate()
-                .map(move |(i, (value, label))| {
-                    let on_pick = on_pick.clone();
-                    crate::ui::Segment {
-                        id: (id, i).into(),
-                        label: label.into(),
-                        selected: value == current,
-                        radius: px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)),
-                        text: LABEL,
-                        height: px(CONTROL - 4.),
-                        ring: None,
-                        on_pick: std::rc::Rc::new(move |window, cx| on_pick(value, window, cx)),
-                    }
-                }),
-        )
-        .into_any_element()
 }
 
 /// How many of the five bars an effort fills.
@@ -324,7 +300,7 @@ pub fn effort_bars(effort: Effort, cx: &App) -> Div {
         .flex_none()
         .h(px(12.))
         .items_end()
-        .gap(px(1.5))
+        .gap(px(1.5)) // scale: ok, a glyph's bars
         .children(
             [4.5f32, 6.5, 8.5, 10.5, 12.]
                 .into_iter()

@@ -233,6 +233,7 @@ internal class DemoData(val now: Long) {
                     BackgroundTask("bg-watch", "shell", "cargo watch -x 'test -p trek-core'", "test result: ok. 214 passed; 0 failed",
                         now - 18 * 60_000, readable = true, stoppable = true),
                 ),
+                steers = DemoSwitches.steers,
                 queued = listOf(
                     Queued("Once the tests pass, write a short note in CHANGELOG.md under Unreleased."),
                     Queued("Leave the release script as it is.", from = "Plan the release"),

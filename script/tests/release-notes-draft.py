@@ -72,6 +72,23 @@ class Notes(unittest.TestCase):
         self.assertEqual(rn.notes(["- New: Bots reply", "  in the thread you started."]),
                          [("New", "Bots reply in the thread you started.")])
 
+    def test_lines_without_a_dash_are_notes_of_their_own(self):
+        # As six pull requests wrote them (script/tests/fixtures/notes/undashed-<number>.md).
+        for number, kinds in {
+            487: ["New", "New", "Fixed"], 495: ["New", "New"], 496: ["New", "Improved", "Improved", "Fixed"],
+            498: ["Fixed"] * 3, 499: ["New", "New", "Improved", "Fixed"], 504: ["New"],
+        }.items():
+            body = (ROOT / "script" / "tests" / "fixtures" / "notes" / f"undashed-{number}.md").read_text()
+            got = rn.notes(rn.section(body))
+            self.assertEqual([kind for kind, _ in got], kinds, number)
+            for _, text in got:
+                self.assertNotRegex(text, r"(New|Improved|Fixed): ", number)
+
+    def test_a_wrapped_line_still_goes_on_without_dashes(self):
+        got = rn.notes(["New: Bots reply", "in the thread you started.", "**Fixed:** A crash", "- Improved: One", "fixed: not a note"])
+        self.assertEqual(got, [("New", "Bots reply in the thread you started."), ("Fixed", "A crash"),
+                               ("Improved", "One fixed: not a note")])
+
 
 class Entries(unittest.TestCase):
     def test_merges_squashes_and_loose_commits(self):

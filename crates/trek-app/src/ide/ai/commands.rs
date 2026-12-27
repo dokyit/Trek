@@ -4,7 +4,7 @@
 //! `/clear` start a new chat here. The rest go to the agent as typed.
 
 use crate::composer::{
-    arena_options, consult_split, consultant, default_model, find_model, model_name, same_model,
+    arena_own_picks, consult_split, consultant, find_model, model_name, same_model,
 };
 use crate::workspace::{Scope, Workspace};
 use trek_core::Effort;
@@ -95,7 +95,7 @@ pub fn consult_command(
     if consult.style == Style::Arena {
         consult.consultants.truncate(most);
         if consult.consultants.is_empty() {
-            consult.consultants = trek_core::orchestrate::arena_defaults(&arena_options(ws));
+            consult.consultants = trek_core::orchestrate::arena_defaults(&arena_own_picks(ws, &[]));
         }
     }
     if consult.consultants.is_empty() {
@@ -129,7 +129,7 @@ pub fn consult_prompt(
         let model = prefs
             .model
             .clone()
-            .or_else(|| default_model(&models).map(|m| m.id.clone()))
+            .or_else(|| ws.default_model_for(&prefs.agent).map(|m| m.id))
             .unwrap_or_default();
         let model = models
             .iter()
@@ -139,7 +139,7 @@ pub fn consult_prompt(
         consult.judge = trek_core::orchestrate::pick_judge(
             (&prefs.agent, &model),
             &consult.consultants,
-            &arena_options(ws),
+            &arena_own_picks(ws, &consult.consultants),
         );
     }
     if let Some(why) = trek_core::orchestrate::arena_problem(&consult) {

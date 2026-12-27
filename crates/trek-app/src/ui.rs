@@ -1,9 +1,9 @@
 //! Shared visual primitives so every surface uses the same quiet, consistent styling.
 
-use crate::fluent::{self, PillExt as _};
-use crate::scale::{radius, text, to_rems};
+use crate::fluent::{self, ControlExt as _};
+use crate::scale::{height, radius, space, text, to_rems};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::tactile;
+use gpui_kit::component::face;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -456,6 +456,67 @@ pub trait Tip: StatefulInteractiveElement + Sized {
 
 impl<E: StatefulInteractiveElement> Tip for E {}
 
+/// One line of `text`, cut short with an ellipsis where it doesn't fit, and only then with its
+/// whole text in a tooltip. Text of several lines (a script Codex runs) is drawn on the one, and
+/// is in the tooltip as written.
+pub fn cut_text(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    let text: SharedString = text.into();
+    // A line is all `shape_line` measures.
+    let line: SharedString = match text.contains(['\n', '\r']) {
+        true => (text.split(['\n', '\r']).map(str::trim))
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .into(),
+        false => text.clone(),
+    };
+    let cut = std::rc::Rc::new(std::cell::Cell::new(false));
+    let (measured, seen) = (line.clone(), cut.clone());
+    div()
+        .id(id)
+        .relative()
+        .min_w_0()
+        .truncate()
+        .child(line)
+        // Over the text, as wide as it's given: what the text would take, set in its own style.
+        .child(
+            canvas(
+                move |bounds, window, _| {
+                    let style = window.text_style();
+                    let size = style.font_size.to_pixels(window.rem_size());
+                    let run = style.to_run(measured.len());
+                    let line =
+                        window
+                            .text_system()
+                            .shape_line(measured.clone(), size, &[run], None);
+                    cut.set(line.width > bounds.size.width + px(0.5));
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+        .tooltip(move |window, cx| {
+            if !seen.get() {
+                return cx.new(|_| EmptyView).into();
+            }
+            let text = text.clone();
+            gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+                // (A tooltip is as wide as what's in it, and a command can be very long.)
+                div()
+                    .id("whole-text")
+                    .test_support()
+                    .max_w(px(480.))
+                    .child(text.clone())
+            })
+            .build(window, cx)
+        })
+}
+
+/// A [`nav_row`]'s sides, and between its icon and its words: with the 15 px icon its words start
+/// where a thread's title does (`sidebar::look::TEXT_INSET`).
+pub const NAV_INSET: f32 = 10.;
+
 /// A plain sidebar row: icon, label, optional shortcut hint.
 pub fn nav_row(
     id: impl Into<ElementId>,
@@ -469,17 +530,16 @@ pub fn nav_row(
     h_flex()
         .id(id)
         .relative()
-        .px(px(10.))
-        .h(px(30.))
-        .gap(px(10.))
+        .px(px(NAV_INSET))
+        .h(px(28.))
+        .gap(px(NAV_INSET))
         .rounded(px(fluent::control(radius::BUTTON)))
         .cursor_pointer()
         .keyboard_reachable(cx)
         .arrow_walk()
         .text_size(px(text::BODY))
         .when(active, |el| {
-            el.bg(theme.foreground.opacity(0.08))
-                .font_weight(FontWeight::MEDIUM)
+            el.bg(chosen_place(cx)).font_weight(FontWeight::MEDIUM)
         })
         .when(!active, |el| {
             // A list answers the pointer at once, and sinks a step while held.
@@ -501,7 +561,7 @@ pub fn nav_row(
             el.child(
                 div()
                     .text_size(to_rems(text::META))
-                    .text_color(theme.muted_foreground.opacity(0.7))
+                    .text_color(muted_in(active, cx))
                     .child(h),
             )
         })
@@ -583,7 +643,7 @@ fn monogram_in(name: &str, (fill, ink): (Hsla, Hsla)) -> Div {
         .flex_none()
         .h(px(16.))
         .min_w(px(20.))
-        .px(px(3.))
+        .px(px(4.))
         .rounded(px(radius::TAG))
         .flex()
         .items_center()
@@ -864,8 +924,8 @@ pub fn divider(cx: &App) -> impl IntoElement {
     div().w(px(1.)).h(px(14.)).bg(cx.theme().border)
 }
 
-/// Segmented control: the track is a well, the chosen option a raised key in it (`tactile`),
-/// never an accent colour. The others' words brighten under the pointer. As wide as its options;
+/// The app's one segmented control: a flat track round its options, the chosen one filled, never
+/// in an accent colour. The others' words brighten under the pointer. As wide as its options;
 /// where there isn't room for them all, they wrap onto more rows of the same track.
 pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
     id: &'static str,
@@ -874,8 +934,20 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
     on_pick: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> AnyElement {
+    segmented_held(id, options, current, false, on_pick, cx)
+}
+
+/// [`segmented`], which `held` keeps where it is: the other options are dim and take no click.
+pub fn segmented_held<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
+    id: &'static str,
+    options: Vec<(T, L)>,
+    current: T,
+    held: bool,
+    on_pick: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> AnyElement {
     let ring = focus_ring(cx);
-    let well = tactile::well(cx).rest;
+    let track = face::track(cx);
     h_flex()
         // Not `id` itself: a look for `id*` finds the options alone.
         .id(SharedString::from(format!("track-{id}")))
@@ -883,13 +955,11 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
         .flex_none()
         .max_w_full()
         .flex_wrap()
-        .p(px(2.))
-        .gap(px(2.))
-        .rounded(px(fluent::control(radius::BUTTON)))
-        .bg(well.background())
-        .border_1()
-        .border_color(well.border)
-        .when(cx.theme().shadow, |el| el.shadow(well.shadows()))
+        .p(px(space::HAIR))
+        .gap(px(space::HAIR))
+        .rounded_control()
+        .bg(track.fill)
+        .shadow(track.ring())
         .children(
             options
                 .into_iter()
@@ -900,11 +970,8 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
                         id: (id, i).into(),
                         label: label.into(),
                         selected: value == current,
-                        radius: px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)),
-                        text: text::BODY,
-                        // The track is 30 px: this, its padding and its edge.
-                        height: px(24.),
-                        ring: Some(ring.clone()),
+                        off: held && value != current,
+                        ring: ring.clone(),
                         on_pick: std::rc::Rc::new(move |window, cx| on_pick(value, window, cx)),
                     }
                 }),
@@ -912,66 +979,63 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
         .into_any_element()
 }
 
-/// One option of a segmented control: a raised key when chosen; otherwise its words, which
-/// brighten over a faint fill as the pointer comes over (eased, `tactile::EASE`).
+/// One option of a segmented control: filled when chosen; otherwise its words, which brighten
+/// over a faint fill as the pointer comes over (eased, `face::EASE`). A Tab stop, read as a
+/// radio button.
 #[derive(IntoElement)]
 pub(crate) struct Segment {
     pub id: ElementId,
     pub label: SharedString,
     pub selected: bool,
-    pub radius: Pixels,
-    /// The label's size, in px.
-    pub text: f32,
-    pub height: Pixels,
-    /// The keyboard focus ring: with one, the option is a Tab stop read as a radio button.
-    pub ring: Option<Vec<BoxShadow>>,
+    /// It can't be chosen now.
+    pub off: bool,
+    /// The keyboard focus ring.
+    pub ring: Vec<BoxShadow>,
     pub on_pick: std::rc::Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
 impl RenderOnce for Segment {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (hovered, set_hover) = tactile::hover(&self.id, window, cx);
-        let t = tactile::eased(&self.id, hovered && !self.selected, window, cx);
+        let (hovered, set_hover) = face::hover(&self.id, window, cx);
+        let off = self.off;
+        let t = face::eased(&self.id, hovered && !self.selected && !off, window, cx);
         let theme = cx.theme();
-        let lit = theme.shadow;
-        let face = if self.selected {
-            tactile::thumb(theme.foreground, cx)
+        let quiet = face::quiet(theme.muted_foreground, theme.foreground, cx);
+        let worn = if self.selected {
+            face::thumb(theme.foreground, cx)
         } else {
-            let quiet = tactile::quiet(theme.muted_foreground, theme.foreground, cx);
-            quiet.rest.toward(&quiet.hover, t)
+            quiet.at(false, t)
         };
-        let pressed = tactile::quiet(theme.foreground, theme.foreground, cx).pressed;
+        let pressed = quiet.pressed;
         let (selected, on_pick) = (self.selected, self.on_pick);
         div()
             .id(self.id)
-            .when_some(self.ring, |el, ring| {
-                // One of a set the keyboard reaches, read as a radio button.
-                el.role(Role::RadioButton)
-                    .aria_toggled(if selected {
-                        gpui_kit::accesskit::Toggled::True
-                    } else {
-                        gpui_kit::accesskit::Toggled::False
-                    })
-                    .reachable_with(ring)
+            // One of a set the keyboard reaches, read as a radio button.
+            .role(Role::RadioButton)
+            .aria_toggled(if selected {
+                gpui_kit::accesskit::Toggled::True
+            } else {
+                gpui_kit::accesskit::Toggled::False
             })
+            .aria_disabled(off)
+            .when(!off, |el| el.reachable_with(self.ring))
             .test_support()
-            .h(self.height)
+            // The track is a small control's height: this and its padding.
+            .h(px(height::SMALL - 2. * space::HAIR))
             .flex_none()
             .max_w_full()
-            .px(px(11.))
+            .px(px(space::M))
             .flex()
             .items_center()
-            .rounded(self.radius)
-            .text_size(px(self.text))
-            .cursor_pointer()
-            .bg(face.background())
-            .text_color(face.fg)
-            .when(selected, |el| {
-                el.font_weight(FontWeight::MEDIUM)
-                    .when(lit, |el| el.shadow(face.ringed()))
-            })
-            .when(!selected, |el| {
-                el.active(move |s| s.bg(pressed.background()))
+            .rounded(px(radius::TAG))
+            .text_size(px(text::LABEL))
+            .when(!off, |el| el.cursor_pointer())
+            .when(off, |el| el.opacity(0.55))
+            .bg(worn.fill)
+            .text_color(worn.fg)
+            .when(selected, |el| el.font_weight(FontWeight::MEDIUM))
+            .when(!selected && !off, |el| {
+                el.active(move |s| s.bg(pressed.fill))
             })
             .on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
             // A label longer than the whole track ends in an ellipsis.
@@ -982,42 +1046,40 @@ impl RenderOnce for Segment {
                     .text_ellipsis()
                     .child(self.label),
             )
-            .on_click(move |_, window, cx| on_pick(window, cx))
+            .when(!off, |el| {
+                el.on_click(move |_, window, cx| on_pick(window, cx))
+            })
     }
 }
 
-/// A hand-built control wearing tactile `faces`: its fill, edge (a ring inside its bounds), lip
-/// and drop, eased toward the hovered face under the pointer and the pressed one while held.
-/// For what the kit's Button can't be (the round Send). `id` is the element's own.
+/// A hand-built control wearing `faces`: its fill and its edge (a ring inside its bounds), eased
+/// toward the hovered face under the pointer and the pressed one while held. For what the kit's
+/// Button can't be (Send). `id` is the element's own.
 pub fn faced<E: StatefulInteractiveElement + Styled>(
     el: E,
     id: impl Into<ElementId>,
-    faces: tactile::Faces,
+    faces: face::Faces,
     window: &mut Window,
     cx: &mut App,
 ) -> E {
     let id = id.into();
-    let (hovered, set_hover) = tactile::hover(&id, window, cx);
-    let t = tactile::eased(&id, hovered, window, cx);
-    let face = faces.rest.toward(&faces.hover, t);
+    let (hovered, set_hover) = face::hover(&id, window, cx);
+    let t = face::eased(&id, hovered, window, cx);
+    let worn = faces.at(false, t);
     let pressed = faces.pressed;
-    let lit = cx.theme().shadow;
-    let el = el.bg(face.background()).text_color(face.fg);
-    let el = if lit { el.shadow(face.ringed()) } else { el };
-    el.on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
-        .active(move |s| {
-            let s = s.bg(pressed.background());
-            if lit { s.shadow(pressed.ringed()) } else { s }
-        })
+    el.bg(worn.fill)
+        .text_color(worn.fg)
+        .shadow(worn.ring())
+        .on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
+        .active(move |s| s.bg(pressed.fill))
 }
 
-/// The Send button's faces: ember, the one orange key in the app (`palette::send`).
-pub fn send_faces(cx: &App) -> tactile::Faces {
-    tactile::solid(
+/// The Send button's faces: ember, the one orange fill in the app (`palette::send`).
+pub fn send_faces(cx: &App) -> face::Faces {
+    face::solid(
         crate::palette::send(cx),
         crate::palette::ember_hover(cx),
         crate::palette::on_send(cx),
-        cx,
     )
 }
 
@@ -1074,7 +1136,7 @@ pub fn releases_notes(
         .overflow_y_scroll()
         .child(
             v_flex()
-                .gap(px(14.))
+                .gap(px(12.))
                 .children(releases.iter().enumerate().map(|(i, r)| {
                     let date = release_day(&r.date, &chrono::Local);
                     v_flex()
@@ -1177,10 +1239,10 @@ struct WebLink {
 
 impl RenderOnce for WebLink {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (hovered, set_hover) = tactile::hover(&self.id, window, cx);
-        let t = tactile::eased(&self.id, hovered, window, cx);
+        let (hovered, set_hover) = face::hover(&self.id, window, cx);
+        let t = face::eased(&self.id, hovered, window, cx);
         let theme = cx.theme();
-        let ink = tactile::mix(theme.muted_foreground, theme.foreground, t);
+        let ink = face::mix(theme.muted_foreground, theme.foreground, t);
         let url = self.url;
         h_flex()
             .id(self.id)
@@ -1194,7 +1256,7 @@ impl RenderOnce for WebLink {
             .child(
                 div()
                     .text_decoration_1()
-                    .text_decoration_color(tactile::underline(ink, t))
+                    .text_decoration_color(face::underline(ink, t))
                     .child(self.label),
             )
             .child(Icon::new(crate::assets::Lucide::SquareArrowOutUpRight).size(px(11.)))
@@ -1202,16 +1264,17 @@ impl RenderOnce for WebLink {
     }
 }
 
-/// MonoCode-style composer pill: a soft filled chip that can trigger a popover.
+/// A toolbar's control: an icon and a word that show no shape until the pointer is on them, they
+/// are on, or their menu is open. So in a row of them the filled one is the one that's on.
 #[derive(IntoElement)]
 pub struct Pill {
     id: ElementId,
     children: Vec<AnyElement>,
     selected: bool,
-    ghost: bool,
+    open: bool,
     flexible: bool,
+    grows: bool,
     small: bool,
-    chip: bool,
     tooltip: Option<SharedString>,
     on_click: Option<std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
 }
@@ -1222,25 +1285,25 @@ impl Pill {
             id: id.into(),
             children: vec![],
             selected: false,
-            ghost: false,
+            open: false,
             flexible: false,
+            grows: false,
             small: false,
-            chip: false,
             tooltip: None,
             on_click: None,
         }
     }
 
-    /// The composer toolbar's chip (`composer::look`): a 30 px round pill, 12 px muted label,
-    /// a quiet fill (none when `ghost` until hovered), and a firmer one when selected.
-    pub fn chip(mut self) -> Self {
-        self.chip = true;
+    /// A small control's height, for a side bar.
+    pub fn small(mut self, small: bool) -> Self {
+        self.small = small;
         self
     }
 
-    /// A side bar's size: shorter, with smaller text.
-    pub fn small(mut self, small: bool) -> Self {
-        self.small = small;
+    /// Its words follow the text size chosen in Settings. The composer's don't: what its row
+    /// keeps is counted in fixed widths.
+    pub fn grows(mut self) -> Self {
+        self.grows = true;
         self
     }
 
@@ -1252,12 +1315,6 @@ impl Pill {
 
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
         self.tooltip = Some(text.into());
-        self
-    }
-
-    /// No fill until hovered or selected (toolbar style).
-    pub fn ghost(mut self, ghost: bool) -> Self {
-        self.ghost = ghost;
         self
     }
 
@@ -1281,6 +1338,59 @@ impl gpui_kit::component::Selectable for Pill {
     fn is_selected(&self) -> bool {
         self.selected
     }
+    /// Its menu is out: softer than on, which it can be too.
+    fn open(mut self, open: bool) -> Self {
+        self.open = open;
+        self
+    }
+    fn is_open(&self) -> bool {
+        self.open
+    }
+}
+
+/// The fill of the place that's shown: Agents or Editor, and the thread's tab under them.
+pub fn chosen_place(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    gpui_kit::component::face::quiet(theme.muted_foreground, theme.foreground, cx)
+        .chosen
+        .fill
+}
+
+/// How much of the ink is in [`muted_in`]'s words on a chosen row.
+pub const MUTED_ON_CHOSEN: f32 = 0.78;
+
+/// What only adds to a row's name (a time, a count, what it's about), which reads as well on
+/// the fill of the chosen row as the muted ink does on the page.
+pub fn muted_in(chosen: bool, cx: &App) -> Hsla {
+    let theme = cx.theme();
+    if chosen {
+        theme.foreground.opacity(MUTED_ON_CHOSEN)
+    } else {
+        theme.muted_foreground
+    }
+}
+
+/// A tab in a strip: the thread's, a tool's, an open file's, a chat's, a shell's. Words with no
+/// shape until it's the one shown.
+pub fn tab<E: Styled + InteractiveElement + gpui_kit::prelude::FluentBuilder>(
+    el: E,
+    on: bool,
+    cx: &App,
+) -> E {
+    let theme = cx.theme();
+    let (ink, hover) = (theme.foreground, theme.foreground.opacity(0.04));
+    el.flex()
+        .items_center()
+        .flex_none()
+        .h(px(crate::scale::height::REGULAR))
+        .rounded(px(fluent::control(radius::BUTTON)))
+        .cursor_pointer()
+        .text_size(to_rems(text::BODY))
+        .when(on, |el| el.bg(chosen_place(cx)).text_color(ink))
+        .when(!on, |el| {
+            el.text_color(theme.muted_foreground)
+                .hover(move |s| s.bg(hover).text_color(ink))
+        })
 }
 
 /// The ring a keyboard-focused control wears: a 2 px band just inside its edge. Inset, so only
@@ -1291,7 +1401,8 @@ pub fn focus_ring(cx: &App) -> Vec<BoxShadow> {
 
 fn ring_of(ring: Hsla) -> Vec<BoxShadow> {
     vec![BoxShadow {
-        color: ring.alpha(0.5),
+        // 3:1 or more on every ground: a quiet control has no other edge to show it by.
+        color: ring.alpha(0.9),
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
         spread_radius: px(2.),
@@ -1339,72 +1450,51 @@ impl KeyboardReachable for Stateful<Div> {
 
 impl RenderOnce for Pill {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        use crate::composer::look;
-        // A chip is a key at half strength; a ghost one has nothing at rest (`tactile`). Either
-        // way the pointer brings its fill up over `tactile::EASE`, and a press sinks it.
-        let (hovered, set_hover) = tactile::hover(&self.id, window, cx);
-        let t = tactile::eased(&self.id, hovered && !self.selected, window, cx);
+        let (hovered, set_hover) = face::hover(&self.id, window, cx);
+        let t = face::eased(
+            &self.id,
+            (hovered || self.open) && !self.selected,
+            window,
+            cx,
+        );
         let theme = cx.theme();
-        let lit = theme.shadow;
-        let ink = theme.foreground;
-        let faces = if self.ghost {
-            tactile::quiet(ink, ink, cx)
-        } else {
-            tactile::chip(ink, cx)
-        };
-        let face = faces.at(self.selected, t);
+        let faces = face::quiet(theme.muted_foreground, theme.foreground, cx);
+        let worn = faces.at(self.selected, t);
         let pressed = faces.pressed;
-        let chip = self.chip;
+        let (tall, sides, gap) = if self.small {
+            (height::SMALL, space::S, space::XS)
+        } else {
+            (height::REGULAR, space::M, space::S)
+        };
         h_flex()
             .id(self.id)
             // A button to a screen reader, also when a popover takes its clicks (no `on_click`).
             .role(Role::Button)
             .keyboard_reachable(cx)
             .test_support()
-            .gap(px(6.))
+            .h(px(tall))
+            .px(px(sides))
+            .gap(px(gap))
+            .rounded_control()
+            .text_size(px(text::LABEL))
+            .when(self.grows, |el| el.text_size(to_rems(text::LABEL)))
             .cursor_pointer()
-            .map(|el| {
-                if chip {
-                    el.h(px(look::CONTROL))
-                        .px(px(11.))
-                        .rounded_pill()
-                        .text_size(px(look::LABEL))
-                        .text_color(theme.muted_foreground)
-                        .when(self.ghost, |el| el.px(px(9.)))
-                        .when(self.small, |el| {
-                            el.h(px(24.))
-                                .px(px(8.))
-                                .gap(px(4.))
-                                .text_size(px(text::LABEL))
-                        })
-                } else {
-                    el.h(px(28.))
-                        .px(px(10.))
-                        .rounded(px(fluent::control(radius::BUTTON)))
-                        .text_size(to_rems(text::LABEL))
-                        .when(self.ghost, |el| el.px(px(7.)))
-                        .when(self.small, |el| {
-                            el.h(px(22.))
-                                .px(px(7.))
-                                .gap(px(4.))
-                                .rounded(px(fluent::control(radius::CONTROL)))
-                                .text_size(px(text::LABEL))
-                        })
-                }
-            })
-            .bg(face.background())
-            .when(lit, |el| el.shadow(face.ringed()))
+            .bg(worn.fill)
+            .text_color(worn.fg)
             .on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
-            // Pressed: the key sinks, on pointer-down.
-            .active(move |s| {
-                let s = s.bg(pressed.background());
-                if lit { s.shadow(pressed.ringed()) } else { s }
-            })
+            .active(move |s| s.bg(pressed.fill))
             .when(self.flexible, |el| el.min_w_0().flex_shrink(1.))
             .when(!self.flexible, |el| el.flex_none())
             .overflow_hidden()
             .children(self.children)
-            .when_some(self.tooltip, |el, t| el.tip(t))
+            .when_some(self.tooltip, |el, t| {
+                // Its menu says it once it's open: a tooltip over that would lie on what's round it.
+                if self.open {
+                    el.aria_tooltip(spoken(&t))
+                } else {
+                    el.tip(t)
+                }
+            })
             .when_some(self.on_click, |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))
             })
@@ -1413,17 +1503,7 @@ impl RenderOnce for Pill {
 
 /// A floating menu surface (popover body) drawn by Trek rather than the default chrome.
 pub fn menu_surface(cx: &App) -> Div {
-    let theme = cx.theme();
-    gpui_kit::component::v_flex()
-        .p(px(5.))
-        .rounded(px(fluent::surface(radius::CARD)))
-        .bg(theme.popover)
-        .border_1()
-        .border_color(fluent::stroke(theme.border, cx))
-        .shadow_lg()
-        .when(fluent::WINDOWS, |el| {
-            el.shadow(fluent::flyout_shadow(Vec::new(), cx))
-        })
+    crate::composer::look::surface(cx)
 }
 
 /// A checkbox and its label, as the question card draws its multiple-choice boxes.
@@ -1434,13 +1514,6 @@ pub fn check_row(
     disabled: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme();
-    let accent = theme.primary;
-    let on_accent = theme.primary_foreground;
-    // Off, the box is a small well whose edge comes up under the pointer; on, it's filled with
-    // what "chosen" wears and carries a check.
-    let well = tactile::well(cx);
-    let lit = theme.shadow;
     h_flex()
         .id(id)
         .group("check-row")
@@ -1448,44 +1521,54 @@ pub fn check_row(
         .text_size(px(text::BODY))
         .when(!disabled, |el| el.cursor_pointer())
         .when(disabled, |el| el.opacity(0.55))
-        .child(
-            div()
-                .size(px(15.))
-                .flex_none()
-                .rounded(px(radius::TAG))
-                .border_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .map(|el| {
-                    if on {
-                        el.bg(accent).border_color(accent).child(
-                            Icon::new(IconName::Check)
-                                .size(px(11.))
-                                .text_color(on_accent),
-                        )
-                    } else {
-                        el.bg(well.rest.background())
-                            .border_color(theme.foreground.opacity(0.3))
-                            .when(lit, |el| el.shadow(well.rest.shadows()))
-                            .when(!disabled, |el| {
-                                el.group_hover("check-row", |s| {
-                                    s.border_color(theme.foreground.opacity(0.55))
-                                })
-                            })
-                    }
-                }),
-        )
+        .child(check_mark(on, (!disabled).then_some("check-row"), cx))
         .child(label.into())
 }
 
-/// A radio button's mark, 16 px: a round well while off (its edge comes up when the row named
+/// A check box's mark, 16 px: an empty box while off (its edge comes up when the row named
+/// `hover_group` is under the pointer), and while on filled with what "chosen" wears, with a check.
+pub fn check_mark(on: bool, hover_group: Option<&'static str>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let mark = face::mark(cx);
+    div()
+        .size(px(16.))
+        .flex_none()
+        .rounded(px(radius::TAG))
+        .border_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|el| {
+            if on {
+                el.bg(theme.primary).border_color(theme.primary).child(
+                    Icon::new(IconName::Check)
+                        .size(px(12.))
+                        .text_color(theme.primary_foreground),
+                )
+            } else {
+                el.border_color(mark.rest.edge)
+                    .when_some(hover_group, |el, group| {
+                        el.group_hover(group, move |s| s.border_color(mark.hover.edge))
+                    })
+            }
+        })
+}
+
+/// The mark of an answer that can be picked: a box where several can be, else a ring.
+pub fn pick_mark(on: bool, several: bool, cx: &App) -> Div {
+    if several {
+        check_mark(on, None, cx)
+    } else {
+        radio_mark(on, None, cx)
+    }
+}
+
+/// A radio button's mark, 16 px: an empty ring while off (its edge comes up when the row named
 /// `hover_group` is under the pointer), and while on the mark of what's chosen with its dot.
 pub fn radio_mark(on: bool, hover_group: Option<&'static str>, cx: &App) -> Div {
     let theme = cx.theme();
     let accent = theme.primary;
-    let well = tactile::well(cx).rest;
-    let ink = theme.foreground;
+    let mark = face::mark(cx);
     div()
         .size(px(16.))
         .flex_none()
@@ -1499,14 +1582,33 @@ pub fn radio_mark(on: bool, hover_group: Option<&'static str>, cx: &App) -> Div 
                 el.border_color(accent)
                     .child(div().size(px(8.)).rounded_full().bg(accent))
             } else {
-                el.bg(well.background())
-                    .border_color(ink.opacity(0.36))
-                    .when(theme.shadow, |el| el.shadow(well.shadows()))
+                el.border_color(mark.rest.edge)
                     .when_some(hover_group, |el, group| {
-                        el.group_hover(group, move |s| s.border_color(ink.opacity(0.6)))
+                        el.group_hover(group, move |s| s.border_color(mark.hover.edge))
                     })
             }
         })
+}
+
+/// How long the buttons of a question that comes up by itself take no click, so one that was meant
+/// for what stood there before doesn't answer it.
+pub const QUESTION_SETTLES: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// What a card that waits on the user wears, whatever it asks (an approval, a question, a plan, a
+/// secret): ember's line and a breath of it as its ground.
+pub fn needs_you_card<E: Styled>(card: E, cx: &App) -> E {
+    let tone = crate::palette::needs_you(cx);
+    card.border_1()
+        .border_color(fluent::stroke(tone.opacity(0.6), cx))
+        .bg(tone.opacity(0.07))
+}
+
+/// A card's heading, the one size every card has.
+pub fn card_heading() -> Div {
+    div()
+        .min_w_0()
+        .text_size(to_rems(text::TITLE))
+        .font_weight(FontWeight::SEMIBOLD)
 }
 
 /// `button` as an action on what needs the user (Allow, "Approve and start", Review) or a first
@@ -1526,17 +1628,49 @@ pub fn ember_button(
     )
 }
 
+/// `button` as Send: ember once there's something to send, quiet while the box is `empty`, as the
+/// thread composer's is.
+pub fn send_button(
+    button: gpui_kit::component::button::Button,
+    empty: bool,
+    cx: &App,
+) -> gpui_kit::component::button::Button {
+    use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariants as _};
+    if !empty {
+        return ember_button(button, cx);
+    }
+    let theme = cx.theme();
+    let ground = gpui_kit::component::face::mix(
+        Hsla {
+            a: 1.,
+            ..theme.popover
+        },
+        Hsla {
+            a: 1.,
+            ..theme.foreground
+        },
+        0.08,
+    );
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .color(ground)
+            .hover(ground)
+            .active(ground)
+            .foreground(theme.muted_foreground),
+    )
+}
+
 /// A row inside a menu surface.
 pub fn menu_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     h_flex()
         .id(id)
         .relative()
-        .px(px(10.))
-        .min_h(px(34.))
-        .gap(px(10.))
+        .px(px(8.))
+        .min_h(px(28.))
+        .gap(px(6.))
         .rounded(px(fluent::control(radius::BUTTON)))
-        .text_size(to_rems(text::LABEL))
+        .text_size(to_rems(text::BODY))
         .cursor_pointer()
         .when(active, |el| el.bg(theme.list_active))
         // A list answers the pointer at once (`trek_motion`'s table: no travel in a menu), and

@@ -118,17 +118,18 @@ env:
   TREK_GOOGLE_CLIENT_SECRET: ${{ secrets.TREK_GOOGLE_CLIENT_SECRET }}
 
 jobs:
-  # A release is built from a commit CI passed on: both platforms' tests and lints. v0.4.49 went out
+  # A release is built from a commit CI passed on: every platform's tests and lints. v0.4.49 went out
   # after a red run. One exception: this version's own "Release v<version>" commit, which a run that
   # failed after pushing it leaves on main and which CI never runs on (the workflow's token pushed
   # it). When the diff proves it changes nothing but the version (script/lib/release-finish.sh
   # is-bump), CI on its parent counts. A dry run isn't held up (it publishes nothing; it says what
   # the check found), nor a release whose skip_ci_check says it can't wait.
   #
-  # Linux is a preview, so its CI jobs (those with "Linux" in their names) don't hold the Mac and
-  # Windows back: the check wants a run where every other job passed, and says in `linux` whether
-  # the Linux jobs passed too. Without that the Linux build says why and makes nothing, and
-  # "Every platform released" names Linux as missing.
+  # Every platform's jobs have to have passed, Linux's (those with "Linux" in their names) asked for
+  # by name: one of those failed, cancelled or skipped, and there is no release. A run that isn't
+  # enforced (a dry run, skip_ci_check) goes on and builds every platform, but for one case: CI
+  # passed and had skipped a Linux job, so `linux` says no and the Linux build makes nothing. (One
+  # that failed fails CI result with it, and tells the gate nothing of its own.)
   ci-passed:
     name: CI passed on this commit
     runs-on: ubuntu-latest
@@ -199,36 +200,49 @@ jobs:
         run: |
           set -euo pipefail
           # commit: "<others> <linux>", each yes when some completed CI run tested exactly that
-          # commit's code and passed every job of that group (passed or skipped; a group with no jobs
-          # hasn't passed). A run of the commit itself counts, and so does the run of the pull request
+          # commit's code and passed every job of that group (none of Linux's may be skipped; a group
+          # with no jobs hasn't passed). A run of the commit itself counts, and so does the run of the pull request
           # it merged, when the tree that run recorded testing is this commit's tree
           # (script/ci-gate.py; its tests: script/tests/ci-gate.py).
           judge() { python3 script/ci-gate.py judge "$1"; }
-          # Linux's verdict, for the Linux build; a run that isn't enforced builds it as before.
-          finish() { # linux
+          finish() { # linux: its verdict, for the Linux build
             echo "linux=$1" >> "$GITHUB_OUTPUT"
             if [[ $1 != yes ]]; then
-              echo "::warning::CI's Linux jobs haven't passed on this commit: the Mac and Windows release goes on, without the Linux preview."
+              echo "::warning::CI's Linux jobs haven't passed on this commit, so this run makes no Linux build."
             fi
             exit 0
+          }
+          # Whether a commit's CI passed on every platform. When all it lacks is Linux's jobs, a run
+          # that isn't enforced goes on, and an enforced one remembers the commit, to say so.
+          without_linux=""
+          passed() { # commit
+            local others linux
+            read -r others linux < <(judge "$1") || { echo "::error::script/ci-gate.py gave no answer for $1"; exit 1; }
+            if [[ $others != yes ]]; then return 1; fi
+            if [[ $linux == yes ]]; then return 0; fi
+            if [[ $DRY_RUN == true || $SKIP == true ]]; then finish no; fi
+            without_linux=$1
+            return 1
           }
           verdict() { # what the check found; enforced only for a real release without skip_ci_check
             if [[ $DRY_RUN == true || $SKIP == true ]]; then
               echo "Not enforced: dry run ($DRY_RUN), skip_ci_check ($SKIP). $1"
               finish yes
             fi
-            echo "::error::$1"
+            if [[ -n $without_linux ]]; then
+              echo "::error::CI's Linux jobs haven't passed on $without_linux (macOS and Windows have). Release a commit where they did, or run again with skip_ci_check for an emergency fix."
+            else
+              echo "::error::$1"
+            fi
             exit 1
           }
-          read -r others linux < <(judge "$GITHUB_SHA")
-          if [[ $others == yes ]]; then finish "$linux"; fi
+          if passed "$GITHUB_SHA"; then finish yes; fi
           if why=$(script/lib/release-finish.sh is-bump "$GITHUB_SHA" "$VERSION" 2>&1); then
             echo "$why"
             parent=$(git rev-parse "$GITHUB_SHA^1")
-            read -r others linux < <(judge "$parent")
-            if [[ $others == yes ]]; then
+            if passed "$parent"; then
               echo "Released on CI's pass of $parent, the commit this version bump is on."
-              finish "$linux"
+              finish yes
             fi
             verdict "CI hasn't passed on $GITHUB_SHA's parent $parent either (this commit is only the version bump). Release a commit CI passed on, or run again with skip_ci_check for an emergency fix."
           fi
@@ -238,13 +252,12 @@ jobs:
           # (release-finish.sh settled proves it from the diff).
           base=$(script/lib/release-finish.sh settled "$GITHUB_SHA")
           if [[ $base != "$GITHUB_SHA" ]]; then
-            read -r others linux < <(judge "$base")
-            if [[ $others == yes ]]; then
+            if passed "$base"; then
               echo "Released on CI's pass of $base: this commit is that one with only the version changed."
-              finish "$linux"
+              finish yes
             fi
           fi
-          verdict "CI hasn't passed on $GITHUB_SHA (macOS and Windows), nor on a pull request run that tested its tree. Release a commit it passed on, or run again with skip_ci_check for an emergency fix."
+          verdict "CI hasn't passed on $GITHUB_SHA (macOS, Windows and Linux), nor on a pull request run that tested its tree. Release a commit it passed on, or run again with skip_ci_check for an emergency fix."
 
       # A notice can come out after CI's look at this commit, so ask again now; release.sh asks once
       # more right before it publishes (docs/RELEASING.md, "Security notices").
@@ -1077,9 +1090,11 @@ jobs:
   # the AppImage minisigned with the same key (script/release-linux.sh --build-only). Only the
   # manifest merge needs the Mac's release, so the upload waits for publish-linux.
   #
-  # Linux is a preview: nothing the Mac, Intel or Windows jobs do waits for these two or for
-  # publish-linux, so a Linux build that fails (or CI's Linux jobs having failed) leaves their
-  # release whole and only Linux missing, which "Every platform released" says in its own step.
+  # Each package is opened before it counts as built (script/linux/open-packages.py): one that
+  # doesn't open fails its build, and Linux isn't published. Nothing the Mac, Intel or Windows jobs
+  # do waits for these two or for publish-linux, so by then their release is out, whole, and only
+  # Linux missing, which "Every platform released" says in its own step; a beta left so can't be
+  # promoted to stable (script/release-flow.py, `published`).
   linux:
     name: Linux build (${{ matrix.arch }})
     needs: ci-passed
@@ -1102,7 +1117,7 @@ jobs:
           LINUX_CI: ${{ needs.ci-passed.outputs.linux }}
         run: |
           if [[ $LINUX_CI != yes ]]; then
-            echo "::error::CI's Linux jobs haven't passed on this commit, so there's no Linux build of it. The Mac and Windows release goes on without it."
+            echo "::error::CI's Linux jobs haven't passed on this commit, so there's no Linux build of it. (Only a run that isn't enforced gets this far without them.)"
             exit 1
           fi
 
@@ -1152,6 +1167,22 @@ jobs:
           TREK_VERSION: ${{ inputs.version }}
           TREK_CHANNEL: ${{ inputs.channel }}
         run: script/release-linux.sh "$TREK_VERSION" --channel "$TREK_CHANNEL" --build-only --skip-tests
+
+      # The very packages that go out, each opened on a screen of the runner's own until Trek says its
+      # window is up and which version it is; a check that can't run fails too. After the build, so
+      # what it installs is no part of it, and with the signing key gone, which has done its work.
+      # fuse3 is what mounts an AppImage.
+      - name: The packages open
+        timeout-minutes: 20
+        env:
+          TREK_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          rm -f "$TREK_MINISIGN_KEY"
+          sudo sh script/linux/packages.sh --with-run-tools
+          sudo apt-get install -y --no-install-recommends fuse3
+          version=${TREK_VERSION#v}
+          script/linux/headless.sh -- python3 script/linux/open-packages.py "$version" "dist/release/$version/linux-${{ matrix.arch }}"
 
       - name: Linux build artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -960,11 +960,10 @@ impl Spend {
         self.models.iter().map(|m| m.unpriced).sum()
     }
 
-    /// Some tokens have a cost (perhaps zero: a free model).
+    /// Its cost can be said: some of it cost something, or all of it is known to have cost nothing
+    /// (a free model). Nothing for some and unknown for the rest isn't free.
     pub fn priced(&self) -> bool {
-        self.models
-            .iter()
-            .any(|m| m.tokens.total() > m.unpriced || m.usd > 0.0)
+        self.usd() > 0.0 || (self.tokens() > 0 && self.unpriced() == 0)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1319,6 +1318,11 @@ mod tests {
         assert!(
             free.priced() && free.usd() == 0.0,
             "a free model is priced, at nothing"
+        );
+        free.add(&AgentId::Acp("devin".into()), Some("fusion-x"), &t, None, 0);
+        assert!(
+            !free.priced(),
+            "with a model of unknown price, it isn't free"
         );
     }
 }

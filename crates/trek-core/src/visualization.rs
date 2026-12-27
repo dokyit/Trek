@@ -578,7 +578,7 @@ pub struct Drawn {
     pub visualization: Visualization,
     /// What was left out or drawn another way, each in a few words: one quiet line under the
     /// picture. Empty when the block was drawn as it was written.
-    pub notes: Vec<String>,
+    pub notes: Vec<trek_i18n::Said>,
     /// Text cut to fit, with the whole of it.
     pub whole: Vec<(String, String)>,
 }

@@ -222,7 +222,13 @@ impl ThreadView {
                     if phase.capture()
                         && (e.button != MouseButton::Left || !bounds.contains(&e.position))
                     {
-                        let _ = down.update(cx, |this, cx| this.dismiss_quote(cx));
+                        // The bar reaches past a narrow pane, and tells a press on itself from
+                        // one outside.
+                        let _ = down.update(cx, |this, cx| {
+                            if this.selection.bar.is_none() {
+                                this.dismiss_quote(cx)
+                            }
+                        });
                     }
                 });
                 let wheel = view.clone();
@@ -294,7 +300,7 @@ impl ThreadView {
                 .flex_row()
                 .items_center()
                 .h(px(HEIGHT))
-                .p(px(3.))
+                .p(px(4.))
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_quote(cx)))
                 .child(action(

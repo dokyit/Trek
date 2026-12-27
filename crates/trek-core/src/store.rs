@@ -5,6 +5,7 @@
 //! changed or gone (`save_transcript`), so long threads stay cheap to save mid-turn.
 
 mod adopted;
+mod context;
 mod deleted;
 mod levels;
 mod pr_checks;
@@ -670,11 +671,14 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
          CREATE TABLE IF NOT EXISTS reviews (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS review_notes (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS machine_starts (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS carried (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS schedules (key TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS ide_chats (root TEXT PRIMARY KEY, data TEXT NOT NULL);",
     )?;
     let stop_reasons_added = usage::migrate(conn)?;
     conn.execute_batch(restart::SCHEMA)?;
     conn.execute_batch(adopted::SCHEMA)?;
+    conn.execute_batch(context::SCHEMA)?;
     conn.execute_batch(pr_checks::SCHEMA)?;
     conn.execute_batch(sub_logs::SCHEMA)?;
     migrate_items(conn)?;
@@ -897,6 +901,35 @@ impl Store {
         };
         let conn = lock(reader);
         Ok(f(&conn)?)
+    }
+
+    /// Give back the memory both connections keep pages in (up to 64 MB each, filled by reading
+    /// long transcripts and by indexing): what's wanted again is read again.
+    pub fn shrink_memory(&self) {
+        let shrink = |c: &Connection| c.execute_batch("PRAGMA shrink_memory;");
+        if let Err(e) = self.with(shrink).and_then(|()| self.reading(shrink)) {
+            tracing::warn!("give back the store's memory: {e:#}");
+        }
+    }
+
+    /// The memory both connections keep pages in.
+    #[cfg(test)]
+    pub(crate) fn cached_bytes(&self) -> usize {
+        let used = |c: &Connection| {
+            let (mut now, mut most) = (0, 0);
+            // SAFETY: the connection is open and held, and both counts are this function's own.
+            unsafe {
+                rusqlite::ffi::sqlite3_db_status(
+                    c.handle(),
+                    rusqlite::ffi::SQLITE_DBSTATUS_CACHE_USED,
+                    &mut now,
+                    &mut most,
+                    0,
+                )
+            };
+            Ok(usize::try_from(now).unwrap_or_default())
+        };
+        self.with(used).unwrap() + self.reading(used).unwrap()
     }
 
     // ---- projects ----
@@ -1264,12 +1297,19 @@ impl Store {
             "INSERT OR IGNORE INTO machine_starts (thread_id, data) SELECT ?2, data FROM machine_starts WHERE thread_id = ?1",
             params![gone, into],
         )?;
+        // Which computer has its work is said of the thread, whichever row that is now.
+        c.execute(
+            "INSERT OR IGNORE INTO carried (thread_id, data) SELECT ?2, data FROM carried WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
         for table in [
+            "carried",
             "items",
             "tool_lines",
             "told_notes",
             "reviews",
             "review_notes",
+            "thread_context",
             "pr_checks",
             "token_usage",
             "turn_stops",
@@ -1851,6 +1891,21 @@ impl Store {
         Ok(())
     }
 
+    /// Save the new rows of `arrived`, what was said in a thread whose stored history isn't in
+    /// memory, after that history. Its log gets them when the whole transcript is next recorded:
+    /// from these rows alone it would take the rest for taken back.
+    pub fn append_arrived(&self, thread_id: &str, arrived: &mut Transcript) -> Result<()> {
+        let changes = arrived.changes();
+        for (id, item) in &changes.changed {
+            self.update_item(id, item)?;
+        }
+        if !changes.appended.is_empty() {
+            self.append_items(thread_id, changes.appended)?;
+        }
+        arrived.mark_saved();
+        Ok(())
+    }
+
     /// Rewrite one item. False if there's no row with that id.
     pub fn update_item(&self, id: &str, item: &Item) -> Result<bool> {
         self.with(|c| Ok(update_row(c, id, item)? > 0))
@@ -1924,6 +1979,13 @@ impl Store {
     }
 
     // ---- transcript logs (`session_log`) ----
+
+    /// Drop what's kept in memory of a thread's log (`session_log::Logs::close`).
+    pub fn close_transcript_log(&self, thread_id: &str) {
+        if let Some(logs) = &self.logs {
+            lock(logs).close(thread_id);
+        }
+    }
 
     /// Where `thread_id`'s transcript log is, and how many lines it has. `None` in memory.
     pub fn transcript_log(&self, thread_id: &str) -> Option<(PathBuf, u64)> {
@@ -2097,6 +2159,76 @@ impl Store {
                 )?,
             };
             Ok(())
+        })
+    }
+
+    /// Which computer has a thread's work, by thread, for those carried to another computer or
+    /// from one (the app's own data). One that can't be read comes empty: that thread is still
+    /// not to be worked on as if nothing were known of it.
+    pub fn carried(&self) -> Result<Vec<(String, String)>> {
+        self.with(|c| {
+            let mut st = c.prepare("SELECT thread_id, data FROM carried")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, unread::or_empty(r, 1)?)))?;
+            whole(rows, "which computer has a thread")
+        })
+    }
+
+    /// Keep which computer has thread `thread_id`'s work, or forget it with `None`. It's on the
+    /// disk when this returns: another computer acts on it, so losing power mustn't undo it.
+    pub fn set_carried(&self, thread_id: &str, data: Option<&str>) -> Result<()> {
+        self.set_carried_all(&[(thread_id, data)])
+    }
+
+    /// `set_carried` of several: all of them, or none.
+    pub fn set_carried_all(&self, rows: &[(&str, Option<&str>)]) -> Result<()> {
+        self.for_certain(|c| {
+            let all = c.unchecked_transaction()?;
+            for (id, data) in rows {
+                match data {
+                    Some(d) => all.execute(
+                        "INSERT OR REPLACE INTO carried (thread_id, data) VALUES (?1, ?2)",
+                        params![id, d],
+                    )?,
+                    None => all.execute("DELETE FROM carried WHERE thread_id = ?1", [id])?,
+                };
+            }
+            all.commit()?;
+            Ok(rows.len())
+        })
+    }
+
+    /// Where bots' schedules are that went to another computer or came from one, by
+    /// `bots::away::Key`. One that can't be read comes empty: its key still says whose it is.
+    pub fn schedules(&self) -> Result<Vec<(String, String)>> {
+        self.with(|c| {
+            let mut st = c.prepare("SELECT key, data FROM schedules")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, unread::or_empty(r, 1)?)))?;
+            whole(rows, "where a schedule is")
+        })
+    }
+
+    /// Keep where a schedule is, or forget it with `None`. On the disk when this returns, as for
+    /// `set_carried`: a run that's written down only halfway could happen twice.
+    pub fn set_schedule(&self, key: &str, data: Option<&str>) -> Result<()> {
+        self.for_certain(|c| match data {
+            Some(d) => c.execute(
+                "INSERT OR REPLACE INTO schedules (key, data) VALUES (?1, ?2)",
+                params![key, d],
+            ),
+            None => c.execute("DELETE FROM schedules WHERE key = ?1", [key]),
+        })
+    }
+
+    /// Do `write`, on the disk by the time this returns.
+    fn for_certain(
+        &self,
+        write: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
+    ) -> Result<()> {
+        self.with(|c| {
+            c.execute_batch("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON;")?;
+            let kept = write(c);
+            let _ = c.execute_batch("PRAGMA fullfsync = OFF; PRAGMA synchronous = NORMAL;");
+            kept.map(drop)
         })
     }
 
@@ -2631,6 +2763,36 @@ mod tests {
 
     /// Closed, a store and its clones let go of the file (so it can be deleted, on Windows too)
     /// and go on working in memory.
+    #[test]
+    fn basecamps_first_read_of_everything_leaves_no_pages_in_memory() {
+        let dir = crate::import::Scratch::new();
+        let s = Store::open(&dir.0.join("trek.sqlite")).unwrap();
+        // Every page through the cache, as past the part of a large store that's mapped.
+        let unmapped = |c: &Connection| c.execute_batch("PRAGMA mmap_size = 0;");
+        s.with(unmapped).and_then(|()| s.reading(unmapped)).unwrap();
+        let t = s
+            .create_thread(
+                None,
+                AgentId::ClaudeCode,
+                None,
+                Effort::High,
+                HandHolding::Auto,
+            )
+            .unwrap();
+        let rows = (0..2_000).map(|n| Item::Notice {
+            text: format!("{n} {}", "word ".repeat(400)).into(),
+        });
+        let mut rows = crate::transcript::Transcript::unsaved(rows.collect());
+        s.save_transcript(&t.id, &mut rows).unwrap();
+        s.shrink_memory();
+        let least = s.cached_bytes();
+        assert_eq!(s.items(&t.id).unwrap().len(), 2_000);
+        assert!(s.cached_bytes() > least + 1_000_000, "reading fills it");
+        let cache = crate::basecamp::Cache::default();
+        cache.with(&s, |_| ()).unwrap();
+        assert!(s.cached_bytes() < least + 200_000, "{}", s.cached_bytes());
+    }
+
     #[test]
     fn a_closed_store_lets_go_of_its_file_for_every_clone() {
         let dir = std::env::temp_dir().join(format!("trek-close-{}", uuid::Uuid::new_v4()));
@@ -3266,6 +3428,7 @@ mod tests {
         s.set_review(&a.id, Some("{}")).unwrap();
         s.set_review_notes(&a.id, Some("{}")).unwrap();
         s.set_told_notes(&a.id, "notes").unwrap();
+        s.set_context(&a.id, 1, 2).unwrap();
         s.set_tool_lines(&a.id, "e1", Some((1, 1))).unwrap();
         s.record_usage(
             &a.id,
@@ -3316,6 +3479,7 @@ mod tests {
             "told_notes",
             "reviews",
             "review_notes",
+            "thread_context",
             "token_usage",
             "turn_stops",
             "retired_sessions",
@@ -4298,6 +4462,20 @@ mod tests {
         );
         s.delete_thread(&t.id).unwrap();
         assert_eq!(s.told_notes(&t.id).unwrap(), None);
+    }
+
+    #[test]
+    fn a_threads_last_context_report_is_kept_until_it_goes() {
+        let s = Store::in_memory().unwrap();
+        let t = s
+            .create_thread(None, AgentId::Codex, None, Effort::High, HandHolding::Auto)
+            .unwrap();
+        assert_eq!(s.context(&t.id).unwrap(), None);
+        s.set_context(&t.id, 12_000, 200_000).unwrap();
+        s.set_context(&t.id, 42_300, 200_000).unwrap();
+        assert_eq!(s.context(&t.id).unwrap(), Some((42_300, 200_000)));
+        s.delete_thread(&t.id).unwrap();
+        assert_eq!(s.context(&t.id).unwrap(), None);
     }
 
     #[test]

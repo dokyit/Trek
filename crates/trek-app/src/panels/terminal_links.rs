@@ -6,10 +6,11 @@ use crate::scale::{text, to_rems};
 use crate::workspace::{Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
 use gpui_kit::*;
 use std::ops::Range;
 use trek_core::settings::OpenLinks;
+use trek_i18n::t;
 
 /// A link in a row of text: the bytes it covers there, and the address it opens.
 #[derive(Debug, Clone, PartialEq)]
@@ -138,30 +139,53 @@ pub fn choose(
 fn ask(ws: Entity<Workspace>, url: String, window: &mut Window, cx: &mut App) {
     window.open_alert_dialog(cx, move |alert, _, cx| {
         let muted = cx.theme().muted_foreground;
-        let pick = |id: &'static str, label: &'static str, choice: OpenLinks, variant: ButtonVariant| {
+        let pick = |id: &'static str, label: String, choice: OpenLinks, variant: ButtonVariant| {
             let (ws, url) = (ws.clone(), url.clone());
             // The dialog goes first (Cancel is how the dialog's own close parts dismiss it), then
             // the link opens where the user just said.
-            DialogAction::new().child(Button::new(id).with_variant(variant).label(label).on_click(move |_, window, cx| {
-                window.dispatch_action(Box::new(gpui_kit::base::actions::Cancel), cx);
-                choose(&ws, choice, url.clone(), window, cx);
-            }))
+            DialogAction::new().child(
+                Button::new(id)
+                    .small()
+                    .with_variant(variant)
+                    .label(label)
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(Box::new(gpui_kit::base::actions::Cancel), cx);
+                        choose(&ws, choice, url.clone(), window, cx);
+                    }),
+            )
         };
         alert
-            .title("Open terminal links in…")
+            .title(t!("terminal-links-title"))
             .description(
                 v_flex()
                     .gap_2()
                     .text_size(to_rems(text::LABEL))
                     .text_color(muted)
                     .child(div().truncate().child(url.clone()))
-                    .child("Trek remembers your choice. You can change it in Settings › General › Terminal."),
+                    .child(t!("terminal-links-note")),
             )
             .footer(
                 DialogFooter::new()
-                    .child(DialogClose::new().child(Button::new("terminal-links-cancel").outline().label("Cancel")))
-                    .child(pick("terminal-links-default", "Default browser", OpenLinks::Default, ButtonVariant::Secondary))
-                    .child(pick("terminal-links-builtin", "Built-in browser", OpenLinks::BuiltIn, ButtonVariant::Primary)),
+                    .child(
+                        DialogClose::new().child(
+                            Button::new("terminal-links-cancel")
+                                .small()
+                                .ghost()
+                                .label(t!("connections-cancel")),
+                        ),
+                    )
+                    .child(pick(
+                        "terminal-links-default",
+                        t!("settings-general-open-links-default-option"),
+                        OpenLinks::Default,
+                        ButtonVariant::Secondary,
+                    ))
+                    .child(pick(
+                        "terminal-links-builtin",
+                        t!("settings-general-open-links-built-in-option"),
+                        OpenLinks::BuiltIn,
+                        ButtonVariant::Primary,
+                    )),
             )
     });
 }

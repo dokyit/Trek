@@ -321,7 +321,7 @@ struct WakeTests {
         let (studio, _) = asleep()
         connect(studio.link, studio.computer)
         let at = When.at(ms(clock.t))
-        studio.computer.onMessage?(.goingToSleep)
+        studio.computer.onMessage?(.goingToSleep(nil))
         // On its way out it may still answer a ping.
         run(3)
         studio.computer.onMessage?(.pong(re: nil))
@@ -343,12 +343,42 @@ struct WakeTests {
     @Test func aSleepThatWasCalledOffIsNotSaid() {
         let (studio, _) = asleep()
         connect(studio.link, studio.computer)
-        studio.computer.onMessage?(.goingToSleep)
+        studio.computer.onMessage?(.goingToSleep(nil))
         run(60)
         studio.computer.onMessage?(.pong(re: nil))
         run(600)
         studio.computer.onState?(.offline("Studio isn't answering."))
         #expect(studio.link.sleptAt == nil && studio.link.bannerWords == "Studio isn't answering.")
+    }
+
+    /// Windows pauses Trek there until somebody is at it: whoever says it could wake it, Wake isn't offered.
+    @Test func oneThatPausesIsNeverOfferedWake() {
+        let (studio, laptop) = asleep()
+        #expect(model.wakeAction(studio.link) != nil)
+        connect(studio.link, studio.computer)
+        studio.computer.onMessage?(.goingToSleep(HostPower(pauses: true, onBattery: true)))
+        studio.computer.onState?(.offline("Studio isn't answering."))
+        run(1.5)
+        laptop.computer.says(can: ["studio"])
+        #expect(model.wakeAction(studio.link) == nil)
+        model.wake(studio.link)
+        #expect(laptop.computer.wakes.isEmpty)
+        #expect(studio.link.bannerWords.hasPrefix("Went to sleep at "))
+        #expect(studio.link.bannerWords.hasSuffix("Press a key on it to go on."))
+        // A moment awake in the middle of it isn't back.
+        connect(studio.link, studio.computer)
+        studio.computer.onMessage?(.pong(re: nil))
+        studio.computer.onState?(.offline("Studio isn't answering."))
+        #expect(studio.link.bannerWords.hasPrefix("Went to sleep at "))
+    }
+
+    /// Its connection may look up for a while after Windows paused it: it would send nothing.
+    @Test func oneThatIsPausedWakesNobody() {
+        let (studio, laptop) = asleep()
+        #expect(model.wakeAction(studio.link) != nil)
+        laptop.computer.onMessage?(.goingToSleep(HostPower(pauses: true, onBattery: true)))
+        #expect(laptop.link.connection == .connected)
+        #expect(model.wakeAction(studio.link) == nil)
     }
 
     // MARK: A message that waits
@@ -376,7 +406,7 @@ struct WakeTests {
         model.subscribe("studio:t")
         let box = model.composer("studio:t")
         box.put("Run the tests again")
-        if sleeping { studio.computer.onMessage?(.goingToSleep) }
+        if sleeping { studio.computer.onMessage?(.goingToSleep(nil)) }
         studio.computer.onState?(.connecting)
         studio.computer.onState?(.offline("Studio isn't answering."))
         return (studio, laptop, box)

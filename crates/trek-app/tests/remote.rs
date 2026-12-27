@@ -350,6 +350,7 @@ fn send(id: &str, text: &str) -> impl FnOnce(tr::Reply<Option<tr::Open>>) -> tr:
         images: vec![],
         consult: None,
         files: vec![],
+        shows_steers: false,
     };
     move |reply| tr::HostRequest::Send { req, reply }
 }
@@ -451,6 +452,7 @@ fn a_phone_reads_sends_and_answers() {
                 images: vec![],
                 consult: None,
                 files: vec![],
+                shows_steers: false,
             },
             reply,
         })
@@ -635,6 +637,98 @@ fn a_phone_changes_a_thread_s_settings_but_not_past_what_the_mac_allows() {
     });
 }
 
+/// With "Last selected", what's picked on a phone for one of this computer's threads is what new
+/// threads start with too. A thread started there says nothing: it names what it runs on whether
+/// that was picked or not.
+#[test]
+fn a_pick_on_a_phone_is_what_was_last_selected() {
+    use trek_core::Effort;
+    run(async |cx| {
+        let trek = common::open_with(cx, |s| s.general.last_selected = true);
+        let id = trek.quiet_thread(cx);
+        let defaults = |cx: &gpui_kit::TestAppContext| {
+            trek.read(cx, |ws, _| {
+                let g = &ws.settings.general;
+                (
+                    g.default_agent.clone(),
+                    g.default_model.clone(),
+                    g.default_effort,
+                )
+            })
+        };
+        let (mock, relay) = (
+            common::mock().key(),
+            trek_core::AgentId::Direct(trek_core::catalog::MOCK_RELAY_PROVIDER.into()).key(),
+        );
+        let (_, _, effort) = defaults(cx);
+        let start = |agent: &str, model: Option<&str>, effort: Option<&str>| {
+            let req = tr::NewThreadRequest {
+                project_id: String::new(),
+                agent: agent.into(),
+                model: model.map(str::to_string),
+                text: "hello".into(),
+                worktree: false,
+                effort: effort.map(str::to_string),
+                access: None,
+                plan: false,
+                images: vec![],
+                files: vec![],
+                study: None,
+            };
+            move |reply| tr::HostRequest::NewThread { req, reply }
+        };
+        ask(&trek, cx, start(&relay, Some("relay-swift"), Some("low"))).unwrap();
+        assert_eq!(defaults(cx), (mock.clone(), None, effort));
+
+        let set = |req: tr::PrefsRequest| move |reply| tr::HostRequest::SetPrefs { req, reply };
+        let low = tr::PrefsRequest {
+            thread_id: id.clone(),
+            effort: Some("low".into()),
+            hold: true,
+            ..Default::default()
+        };
+        ask(&trek, cx, set(low)).unwrap();
+        assert_eq!(defaults(cx), (mock, None, Effort::Low), "the effort alone");
+        let moved = tr::PrefsRequest {
+            thread_id: id,
+            agent: Some(relay.clone()),
+            hold: true,
+            ..Default::default()
+        };
+        ask(&trek, cx, set(moved)).unwrap();
+        let (agent, model, _) = defaults(cx);
+        assert_eq!(
+            (agent, model.as_deref()),
+            (relay.clone(), Some("relay-swift"))
+        );
+
+        // A phone that knows of no switch waiting picks for the thread as it is.
+        let said = trek.send(cx, "hello");
+        trek.wait_done(cx, &said, RunState::Idle).await;
+        let other = match trek.read(cx, |ws, _| ws.thread(&said).unwrap().agent.key()) {
+            a if a == relay => common::mock().key(),
+            _ => relay,
+        };
+        let waiting = tr::PrefsRequest {
+            thread_id: said.clone(),
+            agent: Some(other),
+            hold: true,
+            ..Default::default()
+        };
+        ask(&trek, cx, set(waiting)).unwrap();
+        assert!(trek.read(cx, |ws, _| ws.pending_switch(&said).is_some()));
+        let (.., before) = defaults(cx);
+        assert_ne!(before, Effort::High);
+        let high = tr::PrefsRequest {
+            thread_id: said,
+            effort: Some("high".into()),
+            ..Default::default()
+        };
+        ask(&trek, cx, set(high)).unwrap();
+        assert_eq!(defaults(cx).2, Effort::High);
+    });
+}
+
 #[test]
 fn a_phone_pins_settles_renames_and_sends_photos() {
     run(async |cx| {
@@ -685,6 +779,7 @@ fn a_phone_pins_settles_renames_and_sends_photos() {
                 images: vec![image],
                 consult: None,
                 files: vec![],
+                shows_steers: false,
             },
             reply,
         })
@@ -716,6 +811,7 @@ fn a_phone_pins_settles_renames_and_sends_photos() {
                     images: vec![image],
                     consult: None,
                     files: vec![],
+                    shows_steers: false,
                 },
                 reply,
             })
@@ -747,6 +843,7 @@ fn a_phone_pins_settles_renames_and_sends_photos() {
                 images: vec![junk],
                 consult: None,
                 files: vec![],
+                shows_steers: false,
             },
             reply,
         });
@@ -782,6 +879,7 @@ fn a_photo_that_cannot_be_kept_leaves_the_macs_follow_up_setting_alone() {
                 images: vec![junk],
                 consult: None,
                 files: vec![],
+                shows_steers: false,
             },
             reply,
         });
@@ -1189,6 +1287,7 @@ fn a_phone_changes_only_the_settings_it_may() {
         let set = |change: tr::SettingsChange| {
             move |reply| tr::HostRequest::SetSettings { change, reply }
         };
+        trek.update(cx, |ws, _| ws.settings.general.last_selected = true);
         let s = ask(
             &trek,
             cx,
@@ -1220,6 +1319,10 @@ fn a_phone_changes_only_the_settings_it_may() {
             Some(format!("ntfy://ntfy.sh/{}", s.push.topic))
         );
         let mac = trek.read(cx, |ws, _| ws.settings.clone());
+        assert!(
+            !mac.general.last_selected,
+            "a default set there no longer follows the composer"
+        );
         assert_eq!(
             (
                 mac.general.default_effort,
@@ -2270,6 +2373,7 @@ fn a_note_s_pdfs_and_videos_go_to_the_phone_in_pieces_byte_for_byte() {
 
 #[test]
 fn links_between_threads_open_on_the_phone_with_how_they_re_doing() {
+    use trek_agents::AgentEvent;
     run(async |cx| {
         let trek = open(cx);
         let id = trek.send(cx, "mock:start-thread explain the startup");
@@ -2341,6 +2445,24 @@ fn links_between_threads_open_on_the_phone_with_how_they_re_doing() {
         assert_eq!(
             (row.started_by.as_deref(), row.continued_from.as_deref()),
             (Some(id.as_str()), None)
+        );
+        // What the thread it started is now reaches a phone that follows this one when a turn
+        // ends here, which writes nothing to that row.
+        let seq = ask(&trek, cx, transcript_req(&id, None, None)).unwrap().seq;
+        trek.update(cx, |ws, cx| {
+            ws.rename(&new, "Startup, explained".into(), cx);
+            let events = vec![
+                AgentEvent::TextDelta("It's done.".into()),
+                AgentEvent::TextDone("It's done.".into()),
+                AgentEvent::TurnComplete { error: None },
+            ];
+            ws.apply_events(&id, events, cx);
+            ws.push_remote_changes(cx);
+        });
+        let since = links(ask(&trek, cx, transcript_req(&id, Some(seq), None)).unwrap());
+        assert!(
+            matches!(&since[..], [tr::ItemBody::ThreadLink { title, .. }] if title == "Startup, explained"),
+            "{since:?}"
         );
     });
 }
@@ -4158,6 +4280,7 @@ fn a_message_s_images_go_to_the_phone_scaled_down() {
                 images: vec![upload],
                 consult: None,
                 files: vec![],
+                shows_steers: false,
             },
             reply,
         })
@@ -4263,6 +4386,123 @@ fn background_tasks_show_their_output_and_stop_from_the_phone() {
             reply,
         });
         assert_eq!(gone.unwrap_err().code, tr::ErrorCode::NotFound);
+    });
+}
+
+/// An answer streaming had every thread's row built again at each tick. Now its own is, and those of
+/// the threads above it, which tell of their sub-agents.
+#[test]
+fn an_answer_streaming_has_only_its_own_row_and_its_parents_built() {
+    use trek_app::remote::tests::ROWS_BUILT;
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, _| ws.start_test_remote());
+        let mut ids = vec![];
+        for text in ["parent", "child", "another"] {
+            trek.update(cx, |ws, cx| ws.new_thread(cx));
+            let id = trek.send(cx, text);
+            trek.wait_done(cx, &id, RunState::Idle).await;
+            ids.push(id);
+        }
+        trek.update(cx, |ws, _| {
+            let child = ws.threads.iter_mut().find(|t| t.id == ids[1]).unwrap();
+            child.parent_id = Some(ids[0].clone());
+            ws.threads_gen += 1;
+        });
+        let built = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext| {
+            ROWS_BUILT.with(|r| r.borrow_mut().clear());
+            trek.update(cx, |ws, cx| ws.push_remote(false, cx));
+            ROWS_BUILT.with(|r| r.borrow().clone())
+        };
+        let more = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext, id: &str| {
+            trek.update(cx, |ws, _| ws.live.get_mut(id).unwrap().revision += 1);
+        };
+        // Every row is built again every four seconds: one of two tries is between those.
+        let between = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext, id: &str| {
+            (0..2)
+                .map(|_| {
+                    built(trek, cx);
+                    more(trek, cx, id);
+                    built(trek, cx)
+                })
+                .min_by_key(Vec::len)
+                .unwrap()
+        };
+        assert_eq!(between(&trek, cx, &ids[2]), [ids[2].clone()]);
+        assert_eq!(
+            between(&trek, cx, &ids[1]),
+            [ids[1].clone(), ids[0].clone()]
+        );
+        // A phone that leaves one transcript and opens another between two ticks has them all built:
+        // the one it opened may be in no list.
+        let watch = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext, id: &str| {
+            trek.update(cx, |ws, cx| {
+                ws.remote.as_mut().unwrap().watched.clear();
+                _ = ws.remote_transcript(id, None, None, cx);
+            });
+        };
+        watch(&trek, cx, &ids[0]);
+        built(&trek, cx);
+        watch(&trek, cx, &ids[1]);
+        assert!(built(&trek, cx).len() >= ids.len());
+        // What it says still goes: the parent's row tells of a child that asks.
+        built(&trek, cx);
+        trek.update(cx, |ws, _| {
+            let child = ws.threads.iter_mut().find(|t| t.id == ids[1]).unwrap();
+            child.run_state = RunState::NeedsYou;
+        });
+        more(&trek, cx, &ids[1]);
+        built(&trek, cx);
+        let row = trek.read(cx, |ws, _| {
+            ws.remote.as_ref().unwrap().sent[&ids[0]].clone()
+        });
+        assert_eq!(row.needs_thread.as_ref(), Some(&ids[1]));
+    });
+}
+
+/// How long a tick takes with many threads and a phone connected (run with `--ignored --nocapture`).
+#[test]
+#[ignore]
+fn timing_of_a_tick_with_many_threads() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "first thread");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.update(cx, |ws, cx| {
+            for n in 0..200 {
+                let agent =
+                    [trek_core::AgentId::ClaudeCode, trek_core::AgentId::Codex][n % 2].clone();
+                let level = trek_core::HandHolding::Supervised;
+                let mut t = (ws.store)
+                    .create_thread(None, agent, None, trek_core::Effort::Medium, level)
+                    .unwrap();
+                t.title = format!("Thread {n}");
+                ws.store.save_thread(&t).unwrap();
+            }
+            ws.reload(cx);
+            ws.start_test_remote();
+        });
+        for (label, streams) in [("idle", false), ("an answer streaming", true)] {
+            let mut took = std::time::Duration::ZERO;
+            for _ in 0..200 {
+                trek.update(cx, |ws, cx| {
+                    ws.live.get_mut(&id).unwrap().revision += u64::from(streams);
+                    let t = std::time::Instant::now();
+                    ws.push_remote_changes(cx);
+                    took += t.elapsed();
+                });
+            }
+            eprintln!("200 threads, {label}: {:?} a tick", took / 200);
+        }
+        let mut took = std::time::Duration::ZERO;
+        for _ in 0..200 {
+            trek.update(cx, |ws, cx| {
+                let t = std::time::Instant::now();
+                ws.push_remote(false, cx);
+                took += t.elapsed();
+            });
+        }
+        eprintln!("200 threads, idle, three ticks of four: {:?}", took / 200);
     });
 }
 
@@ -4477,6 +4717,9 @@ fn projects_agents_and_full_access_reach_a_phone_connected_before_they_changed()
                 install_hint: None,
             })
         });
+        // Looked at once a second: the ticks between leave it.
+        trek.update(cx, |ws, cx| ws.push_remote(false, cx));
+        assert_eq!(pushed(), start, "a tick that doesn't look");
         tick(&trek, cx);
         assert_eq!(pushed(), start + 1, "agents found");
         tick(&trek, cx);
@@ -5741,6 +5984,7 @@ fn a_message_goes_with_consultants_as_the_composer_sends_it() {
                     judge: None,
                 }),
                 files: vec![],
+                shows_steers: false,
             };
             move |reply| tr::HostRequest::Send { req, reply }
         };
@@ -5857,6 +6101,7 @@ fn send_with_files(
         images: vec![],
         consult: None,
         files,
+        shows_steers: false,
     };
     move |reply| tr::HostRequest::Send { req, reply }
 }
@@ -7057,6 +7302,7 @@ fn a_phone_holds_a_switch_for_the_next_message_and_previews_it() {
                 images: vec![],
                 consult: None,
                 files: vec![],
+                shows_steers: false,
             },
             reply,
         })

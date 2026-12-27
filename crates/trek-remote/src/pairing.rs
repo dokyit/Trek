@@ -1012,10 +1012,10 @@ mod tests {
     #[test]
     fn registry_pairs_replaces_and_revokes() {
         let mut r = DeviceRegistry::in_memory();
-        let t1 = r.register("dev-1", "Tobias's iPhone", 1).unwrap();
+        let t1 = r.register("dev-1", "Jordan's iPhone", 1).unwrap();
         assert!(r.verify("dev-1", &t1));
         assert!(!r.verify("dev-2", &t1));
-        let t2 = r.register("dev-1", "Tobias's iPhone", 2).unwrap();
+        let t2 = r.register("dev-1", "Jordan's iPhone", 2).unwrap();
         assert!(!r.verify("dev-1", &t1), "re-pairing replaces the old token");
         assert!(r.verify("dev-1", &t2));
         assert_eq!(r.list().len(), 1);
@@ -1098,13 +1098,13 @@ mod tests {
         let url = pairing_url(
             "192.168.1.20:7420",
             "K7Q2-9XMV",
-            "Tobias\u{2019}s MacBook Pro",
+            "Jordan\u{2019}s MacBook Pro",
             "7f3c",
             None,
         );
         assert_eq!(
             url,
-            "trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Tobias%E2%80%99s%20MacBook%20Pro&hid=7f3c"
+            "trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Jordan%E2%80%99s%20MacBook%20Pro&hid=7f3c"
         );
         let pinned = pairing_url(
             "192.168.1.20:7420",

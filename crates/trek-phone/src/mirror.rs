@@ -423,7 +423,7 @@ mod tests {
         );
         let locked = look(&[
             "iPhone Mirroring Is Locked",
-            "Touch ID or enter the Mac login for “Toby Dokyi” to continue.",
+            "Touch ID or enter the Mac login for “Alex Morgan” to continue.",
         ]);
         assert_eq!(State::of(&locked), State::MacLocked);
         assert!(

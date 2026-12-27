@@ -58,7 +58,7 @@ fn a_file_shown_on_its_own_has_a_close_button_that_goes_back_to_where_it_came_fr
         let trek = open(cx);
         let (_, from, _) = file_on_its_own(&trek, cx, "launcher_imgui.ini").await;
         assert_eq!(open_tabs(&trek, cx), 1);
-        // The header Tobias had (name, Save, open externally) has the way out too.
+        // The usual header (name, Save, open externally) has the way out too.
         assert!(trek.visible(cx, "editor-close"));
         assert!(trek.visible(cx, "editor-save") && trek.visible(cx, "editor-open-default"));
         trek.click(cx, "editor-close");

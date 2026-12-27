@@ -155,6 +155,8 @@ impl Workspace {
             Some(v) => verification::maintain_prompt(&guide, Path::new(&v.skill), v.cli.is_some()),
             None => verification::setup_prompt(&guide),
         };
+        // This thread is Trek's own: the user's unsent one there keeps its choices, and gives it none.
+        let picks = std::mem::take(&mut self.draft_picks);
         self.navigate(
             Route::Draft {
                 project: Some(project.clone()),
@@ -165,6 +167,7 @@ impl Workspace {
         self.draft_prefs.worktree = false;
         self.draft_prefs.plan = false;
         self.send(text, vec![], cx);
+        self.draft_picks = picks;
         if let Route::Thread(id) = &self.route {
             self.verify_runs
                 .insert(id.clone(), VerifyRun { project, maintain });
@@ -262,11 +265,7 @@ impl Workspace {
         let Some(live) = self.live.get(id) else {
             return false;
         };
-        let from = live
-            .items
-            .iter()
-            .rposition(|i| matches!(i, Item::User { .. }))
-            .unwrap_or(0);
+        let from = trek_core::rewind::answer_start(&live.items, |i| matches!(i, Item::User { .. }));
         let turn = &live.items[from..];
         let folder = Path::new(&v.skill)
             .strip_prefix(project)

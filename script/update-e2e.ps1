@@ -49,7 +49,7 @@ function Fixture {
     $exe = Join-Path $target 'debug\fixture.exe'
     if (-not (Test-Path $exe)) {
         Push-Location $Repo
-        try { cargo build -p trek-test-fixtures --locked | Out-Host } finally { Pop-Location }
+        try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\lib\cargo-lock.ps1" cargo build -p trek-test-fixtures --locked | Out-Host } finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw 'cargo build -p trek-test-fixtures failed' }
     }
     $exe

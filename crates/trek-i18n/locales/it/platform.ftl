@@ -84,7 +84,7 @@ platform-package-manager = { -os.kind ->
     [windows] WinGet
    *[other] il gestore di pacchetti
 }
-platform-local-servers = { -os.kind ->
+-local-servers = { -os.kind ->
     [mac] Ollama, LM Studio e llama.cpp o MLX
     [windows] Ollama, LM Studio e llama.cpp
    *[other] Ollama, LM Studio e llama.cpp
@@ -96,6 +96,17 @@ platform-browser-unavailable = { -os.kind ->
 }
 platform-video-watcher-note = { -os.kind ->
     [mac] Gli agenti possono guardare un file video o un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il riconoscimento vocale del Mac. Vale per le nuove sessioni.
-    [windows] Gli agenti possono guardare un file video o un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il modello vocale di Trek, che il microfono del composer scarica al primo clic. Vale per le nuove sessioni.
-   *[other] Gli agenti possono guardare un file video o un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione richiede whisper (pipx install openai-whisper): senza, gli agenti ricevono solo i fotogrammi. Vale per le nuove sessioni.
+    [windows] Gli agenti possono guardare un file video o un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il modello vocale di Trek, che il microfono del composer propone di scaricare. Vale per le nuove sessioni.
+   *[other] Gli agenti possono guardare un file video o un link: ricevono i fotogrammi e la trascrizione dell’audio, e tu vedi un player con gli stessi fotogrammi. Per i link di YouTube e X serve yt-dlp. Se mancano, Trek scarica ffmpeg e yt-dlp al primo utilizzo. La trascrizione usa whisper, se installato, altrimenti il modello vocale di Trek, che il microfono del composer propone di scaricare. Vale per le nuove sessioni.
 }
+platform-screen-recording = Registrazione schermo
+platform-screen-recording-note = macOS lo chiede una volta. Serve per gli screenshot di altre app.
+platform-computer-use-note = { -os.kind ->
+    [windows] Windows non chiede permessi: se attivi l’uso del computer, gli agenti possono vedere lo schermo, leggere i controlli delle app, fare clic e scrivere. Non hanno accesso alle app avviate come amministratore.
+   *[other] Linux non chiede permessi: se attivi l’uso del computer, gli agenti possono vedere lo schermo, leggere i controlli delle app, fare clic e scrivere. Funziona nelle sessioni X11.
+}
+
+## Snapshots
+
+platform-window-shadow-note = Mantieni l’ombra di macOS intorno agli screenshot delle finestre.
+platform-snipping-tool-note = Strumento di cattura decide se lo screenshot riprende una finestra, un’area o lo schermo intero e Trek lo salva come PNG. Windows non chiede permessi per catturare lo schermo.

@@ -10,9 +10,10 @@ use std::cell::Cell;
 use trek_core::visualization::{
     MockDevice, MockNode, MockNodeKind, SemanticTone, progress_fraction,
 };
+use trek_i18n::t;
 
 use crate::assets::Lucide;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 
 struct Mock<'a> {
     frame: &'a Frame,
@@ -341,7 +342,7 @@ impl Mock<'_> {
                                     .w_full()
                                     .gap_2()
                                     .px_3()
-                                    .py(px(9.))
+                                    .py(px(8.))
                                     .when(i > 0, |el| el.border_t_1().border_color(look.grid))
                                     .child(div().flex_1().min_w_0().child(el))
                                     .when(matches!(child.kind, MockNodeKind::Text), |el| {
@@ -399,7 +400,7 @@ impl Mock<'_> {
                 let accent = self.color(node, cx);
                 h_flex()
                     .w_full()
-                    .gap(px(18.))
+                    .gap(px(16.))
                     .border_b_1()
                     .border_color(look.hairline)
                     .children(node.children.iter().map(|tab| {
@@ -407,7 +408,7 @@ impl Mock<'_> {
                         let on = active.as_ref() == Some(&label);
                         v_flex()
                             .min_w_0()
-                            .gap(px(7.))
+                            .gap(px(6.))
                             .pt(px(4.))
                             .child(
                                 div()
@@ -466,15 +467,7 @@ impl Mock<'_> {
                     .text_size(px(text::LABEL))
                     .font_medium()
                     .when(primary, |el| {
-                        el.bg(color)
-                            .text_color(cx.theme().primary_foreground)
-                            .shadow(fluent::card_shadow(vec![BoxShadow {
-                                color: color.opacity(0.3),
-                                offset: point(px(0.), px(1.)),
-                                blur_radius: px(3.),
-                                spread_radius: px(0.),
-                                inset: false,
-                            }]))
+                        el.bg(color).text_color(cx.theme().primary_foreground)
                     })
                     .when(neutral, |el| {
                         el.border_1()
@@ -491,10 +484,10 @@ impl Mock<'_> {
                 let color = tone(node.tone.or(Some(SemanticTone::Neutral)), cx);
                 h_flex()
                     .max_w_full()
-                    .gap(px(5.))
+                    .gap(px(6.))
                     .px(px(8.))
                     .h(px(20.))
-                    .rounded_pill()
+                    .rounded_control()
                     .bg(color.opacity(0.12))
                     .text_size(px(text::META))
                     .font_medium()
@@ -529,7 +522,7 @@ impl Mock<'_> {
                         h_flex()
                             .w_full()
                             .h(px(32.))
-                            .px(px(10.))
+                            .px(px(8.))
                             .gap(px(8.))
                             .rounded(px(fluent::control(radius::BUTTON)))
                             .border_1()
@@ -596,14 +589,7 @@ impl Mock<'_> {
                                         cx.theme().primary_foreground
                                     } else {
                                         gpui_kit::white()
-                                    })
-                                    .shadow(fluent::card_shadow(vec![BoxShadow {
-                                        color: gpui_kit::black().opacity(0.25),
-                                        offset: point(px(0.), px(1.)),
-                                        blur_radius: px(2.),
-                                        spread_radius: px(0.),
-                                        inset: false,
-                                    }])),
+                                    }),
                             ),
                     )
                     .into_any_element()
@@ -768,7 +754,7 @@ impl Mock<'_> {
                 let status = h_flex()
                     .w_full()
                     .h(px(if phone { 34. } else { 26. }))
-                    .px(px(if phone { 24. } else { 18. }))
+                    .px(px(if phone { 24. } else { 16. }))
                     .justify_between()
                     .child(
                         div()
@@ -849,7 +835,7 @@ impl Mock<'_> {
                             h_flex()
                                 .w_full()
                                 .h(px(40.))
-                                .px(px(10.))
+                                .px(px(12.))
                                 .border_t_1()
                                 .border_color(look.hairline)
                                 .children(places.children.iter().enumerate().map(|(i, place)| {
@@ -888,7 +874,7 @@ impl Mock<'_> {
                 div()
                     .w_full()
                     .max_w(px(if phone { 296. } else { 560. }))
-                    .p(px(if phone { 7. } else { 10. }))
+                    .p(px(if phone { 6. } else { 8. }))
                     // scale: ok, a device's frame
                     .rounded(px(if phone { 38. } else { 24. }))
                     .border_1()
@@ -926,7 +912,7 @@ impl Mock<'_> {
                                     .w_full()
                                     .max_w(px(340.))
                                     .h(px(24.))
-                                    .px(px(10.))
+                                    .px(px(8.))
                                     .gap(px(6.))
                                     .justify_center()
                                     .rounded(px(fluent::control(radius::BUTTON)))
@@ -941,7 +927,11 @@ impl Mock<'_> {
                                             .truncate()
                                             .text_size(px(text::META))
                                             .text_color(look.muted)
-                                            .child(title.clone().unwrap_or_else(|| "app".into())),
+                                            .child(
+                                                title
+                                                    .clone()
+                                                    .unwrap_or_else(|| t!("viz-mockup-app")),
+                                            ),
                                     ),
                             ),
                         )

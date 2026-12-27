@@ -63,14 +63,15 @@ class Waking(
             // It's there, whether or not it lets this phone in: nothing is left to say of waking it.
             is ConnectionState.Connected, is ConnectionState.Refused, is ConnectionState.Unauthorized, is ConnectionState.IdentityChanged -> {
                 sleepSaid.remove(hostId)
-                change(hostId) { it.copy(waking = null, wakingSince = null, wakeFailed = null, sleptAt = null, lost = false, offlineSince = null) }
+                change(hostId) { it.copy(waking = null, wakingSince = null, wakeFailed = null, sleptAt = it.sleptAt.takeIf { _ -> it.pauses }, lost = false, offlineSince = null) }
             }
             is ConnectionState.Searching, ConnectionState.Stopped -> {
                 if (state is ConnectionState.Searching && state.waiting) change(hostId) { it.copy(lost = true) }
                 if (was is ConnectionState.Connected) {
                     val slept = sleepSaid.remove(hostId)
                     val since = if (watched()) now() else null
-                    change(hostId) { it.copy(sleptAt = slept, offlineSince = since) }
+                    // One that pauses keeps its own word for it, through a moment awake (`HostUi.saysItSleeps`).
+                    change(hostId) { it.copy(sleptAt = if (it.pauses) it.sleptAt else slept, offlineSince = since) }
                 }
             }
         }
@@ -181,8 +182,13 @@ class Waking(
 /** A computer's refusal is a clause: the sentence it ends gets its full stop. */
 internal fun String.sentence() = if (lastOrNull()?.let { it in ".!?…" } == true) this else "$this."
 
-/** The connected computers that can wake this one. */
-private fun List<HostUi>.wakersOf(hostId: String) = filter { it.hostId != hostId && it.connected && hostId in it.canWake }
+/**
+ * The connected computers that can wake this one: none can one that Windows pauses as it sleeps ([pauses]), nor can one
+ * that's paused itself, though its connection still looks up.
+ */
+private fun List<HostUi>.wakersOf(hostId: String) =
+    if (any { it.hostId == hostId && it.pauses }) emptyList()
+    else filter { it.hostId != hostId && it.connected && !(it.pauses && it.sleptAt != null) && hostId in it.canWake }
 
 /** Wake on a held message's notice: offered while a computer can do it, also as this one is looked for. */
 fun UiState.canWakeHeld(h: HostUi): Boolean = h.waking == null && h.state is ConnectionState.Searching && hosts.wakersOf(h.hostId).isNotEmpty()

@@ -7,7 +7,8 @@
 use super::SettingsView;
 use crate::fluent;
 use crate::palette;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{radius, space, text, to_rems};
+use crate::time::Since;
 use crate::ui;
 use crate::workspace::SettingsSection;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -17,6 +18,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::settings::{Reach, Settings};
+use trek_i18n::t;
 
 /// What the page says before the phone server runs: where each kind of phone gets Trek.
 const PHONE_APP_NOTE: &str = "An iPhone or iPad uses Trek from the App Store. An Android phone uses it in its browser. Turn this on, then pair it.";
@@ -191,7 +193,7 @@ impl SettingsView {
                     .id("push-icloud")
                     .test_support()
                     .gap(px(8.))
-                    .p(px(20.))
+                    .p(px(16.))
                     .rounded(px(fluent::surface(radius::CARD)))
                     .border_1()
                     .border_color(theme.border)
@@ -216,7 +218,7 @@ impl SettingsView {
                 .id("push-web")
                 .test_support()
                 .gap(px(8.))
-                .p(px(20.))
+                .p(px(16.))
                 .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.border)
@@ -283,8 +285,8 @@ impl SettingsView {
             h_flex()
                 .id("push-setup")
                 .test_support()
-                .gap(px(28.))
-                .p(px(20.))
+                .gap(px(24.))
+                .p(px(16.))
                 .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.border)
@@ -292,7 +294,7 @@ impl SettingsView {
                 .child(qr(&url, 3.))
                 .child(
                     v_flex()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .flex_1()
                         .min_w_0()
                         .text_size(px(text::BODY))
@@ -309,7 +311,7 @@ impl SettingsView {
                         )
                         .child(
                             div()
-                                .px(px(10.))
+                                .px(px(12.))
                                 .py(px(6.))
                                 .rounded(px(fluent::control(radius::BUTTON)))
                                 .bg(theme.foreground.opacity(0.06))
@@ -378,6 +380,7 @@ impl SettingsView {
             )
         });
         let starting = enabled && running.is_none();
+        let stay_refused = ws.stay_refused.is_some();
         let failed = ws.remote_error.clone().filter(|_| starting);
         let session_approvals = self.switch(
             "mobile-session-approvals",
@@ -398,6 +401,20 @@ impl SettingsView {
                 "Let a phone's browser connect",
                 format!("An Android phone pairs with its camera and uses Trek's web remote in its browser (an iPhone or iPad is pointed to Trek on iPhone). It connects straight to {this}, over UDP on the same port. Off, only Trek on iPhone can."),
                 self.switch("mobile-web", s.mobile.web, |s, v| s.mobile.web = v),
+                cx,
+            ));
+            rows.push(Self::row(
+                "Stay reachable while plugged in",
+                match stay_refused {
+                    true => format!(
+                        "{} doesn't let Trek keep it awake. Trek asks again every few minutes.",
+                        crate::machines::sheets::capitalized(this)
+                    ),
+                    false => stay_note(this),
+                },
+                self.switch("mobile-stay-reachable", s.mobile.stay_reachable, |s, v| {
+                    s.mobile.stay_reachable = v
+                }),
                 cx,
             ));
             rows.push(Self::row(
@@ -519,6 +536,18 @@ impl SettingsView {
                 out.push(Self::note(&note, cx));
             }
         }
+        // Linux: nothing to announce this computer with, so a phone can't find it again.
+        #[cfg(target_os = "linux")]
+        if let Some(note) = self
+            .workspace
+            .read(cx)
+            .remote
+            .as_ref()
+            .and_then(|r| r.finds_note())
+        {
+            out.push(div().h(px(8.)).into_any_element());
+            out.push(Self::note(note, cx));
+        }
         // Windows Firewall keeping phones out on a network this PC is on, which nothing else says
         // (`remote::firewall`): read when the page opens, and again on Check again. Only for a
         // server listening on a network (a loopback one is asked nothing).
@@ -628,13 +657,20 @@ impl SettingsView {
         let paired_row = |d: trek_remote::DeviceInfo, cx: &mut Context<Self>| {
             let online = connected.contains(&d.device_id);
             let seen = match (online, d.last_seen_at) {
-                (true, _) => "Connected now".to_string(),
-                (false, Some(at)) => format!("Last seen {}", crate::time::relative(at)),
-                (false, None) => format!("Paired {}", crate::time::relative(d.paired_at)),
+                (true, _) => t!("mobile-connected-now"),
+                (false, Some(at)) => match crate::time::since(at) {
+                    Since::Now => t!("mobile-seen-now"),
+                    Since::Ago(time) => t!("mobile-seen-ago", time = time.shown()),
+                    Since::On(date) => t!("mobile-seen-on", date = date.shown()),
+                },
+                (false, None) => t!(
+                    "sidebar-phone-paired",
+                    when = crate::time::relative(d.paired_at)
+                ),
             };
             // A phone's browser says so: its name is the phone's ("Pixel 9 (Chrome)").
             let seen = if d.is_web() {
-                format!("Web remote · {seen}")
+                t!("mobile-web-seen", seen = seen)
             } else {
                 seen
             };
@@ -732,8 +768,8 @@ impl SettingsView {
         h_flex()
         .id("mobile-pairing-web")
         .test_support()
-        .gap(px(28.))
-        .p(px(20.))
+        .gap(px(24.))
+        .p(px(16.))
         .rounded(px(fluent::surface(radius::CARD)))
         .border_1()
         .border_color(theme.border)
@@ -764,7 +800,7 @@ impl SettingsView {
                                         .flex_1()
                                         .min_w_0()
                                         .px(px(8.))
-                                        .py(px(5.))
+                                        .py(px(6.))
                                         .rounded(px(fluent::control(radius::CONTROL)))
                                         .bg(theme.foreground.opacity(0.06))
                                         .font_family(theme.mono_font_family.clone())
@@ -806,8 +842,8 @@ impl SettingsView {
         h_flex()
         .id("mobile-pairing")
         .test_support()
-        .gap(px(28.))
-        .p(px(20.))
+        .gap(px(24.))
+        .p(px(16.))
         .rounded(px(fluent::surface(radius::CARD)))
         .border_1()
         .border_color(theme.border)
@@ -824,7 +860,7 @@ impl SettingsView {
                 .child(
                     h_flex()
                         .flex_wrap()
-                        .gap_x(px(20.))
+                        .gap_x(px(16.))
                         .gap_y(px(12.))
                         .child(
                             v_flex()
@@ -862,7 +898,7 @@ impl SettingsView {
                                         .flex_1()
                                         .min_w_0()
                                         .px(px(8.))
-                                        .py(px(5.))
+                                        .py(px(6.))
                                         .rounded(px(fluent::control(radius::CONTROL)))
                                         .bg(theme.foreground.opacity(0.06))
                                         .font_family(theme.mono_font_family.clone())
@@ -891,7 +927,7 @@ impl SettingsView {
     fn pair_for(&self, browser: bool, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
         h_flex()
-            .pb(px(10.))
+            .pb(px(8.))
             .child(ui::segmented(
                 "mobile-pair-for",
                 vec![(false, "Trek on iPhone"), (true, "A phone's browser")],
@@ -970,12 +1006,14 @@ impl SettingsView {
             {
                 step.message.clone().unwrap_or_default()
             }
-            (_, false, Some(last)) => format!(
-                "{} {} · {}",
-                if last.ok { "Last update:" } else { "Last update failed:" },
-                last.line,
-                crate::time::relative(last.at)
-            ),
+            (_, false, Some(last)) => {
+                let when = crate::time::relative(last.at);
+                if last.ok {
+                    t!("mobile-update-last", line = &last.line, when = when)
+                } else {
+                    t!("mobile-update-last-failed", line = &last.line, when = when)
+                }
+            }
             (_, false, None) => {
                 "Kept current every half hour while it's in reach, by the phone updater (ios/scripts/install-phone-update.sh).".to_string()
             }
@@ -1021,8 +1059,8 @@ impl SettingsView {
                 let seen = match crate::machines::offline_note(m, &ws.machines.here, this) {
                     None => match m.wake_advice().filter(|_| m.never_wakes()) {
                         Some(advice) => format!(
-                            "Connected now · {route}. {} to wake it from here.",
-                            advice.trim_end_matches('.')
+                            "Connected now · {route}. {}",
+                            t!("wake-advice-first", advice = advice.trim_end_matches('.'))
                         ),
                         None => format!("Connected now · {route}"),
                     },
@@ -1053,7 +1091,10 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("machine-wake-{id}")))
                             .small()
                             .outline()
-                            .label(if waking { "Waking…" } else { "Wake" })
+                            .label(match waking {
+                                true => t!("wake-button-waking"),
+                                false => t!("wake-button"),
+                            })
                             .disabled(waking)
                             .on_click(move |_, _, cx| {
                                 ws.update(cx, |ws, cx| ws.wake_machine(&host, cx))
@@ -1071,13 +1112,13 @@ impl SettingsView {
                             )
                             .child(name),
                         seen,
-                        h_flex().gap(px(6.)).children(wake).child(
+                        h_flex().gap(px(space::M)).children(wake).child(
                             Button::new(SharedString::from(format!("machine-forget-{id}")))
                                 .small()
                                 .ghost()
                                 .label("Forget")
-                                .on_click(move |_, _, cx| {
-                                    ws.update(cx, |ws, cx| ws.forget_machine(&host, cx))
+                                .on_click(move |_, window, cx| {
+                                    crate::bots::runs_on::forget(&ws, &host, window, cx)
                                 }),
                         ),
                         cx,
@@ -1108,9 +1149,32 @@ impl SettingsView {
     }
 }
 
+/// What "Stay reachable while plugged in" does. A sleep somebody picks is theirs.
+fn stay_note(this: &str) -> String {
+    format!(
+        "{} doesn't go to sleep by itself while it's plugged in. The screen still turns off, and choosing Sleep or closing the lid still works.",
+        crate::machines::sheets::capitalized(this)
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::phones_then_machines;
+    use super::{phones_then_machines, stay_note};
+    use crate::words::{Os, for_os};
+
+    /// Each system's row names the computer as people there do, and says only what holds there.
+    #[test]
+    fn staying_reachable_says_what_it_does_here() {
+        let says = |os| stay_note(for_os(os).this_computer);
+        assert_eq!(
+            says(Os::Mac),
+            "This Mac doesn't go to sleep by itself while it's plugged in. The screen still turns off, and choosing Sleep or closing the lid still works."
+        );
+        assert_eq!(
+            says(Os::Windows),
+            "This PC doesn't go to sleep by itself while it's plugged in. The screen still turns off, and choosing Sleep or closing the lid still works."
+        );
+    }
 
     /// A Mac (or PC) that paired with this one to start threads here is listed with the
     /// machines, not under Paired phones.

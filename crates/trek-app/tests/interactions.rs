@@ -102,6 +102,7 @@ fn phone_send(
         images: vec![],
         consult: None,
         files: vec![],
+        shows_steers: false,
     };
     move |reply| tr::HostRequest::Send { req, reply }
 }
@@ -870,7 +871,12 @@ fn a_command_only_described_is_allowed_once_and_makes_no_rule() {
             ws.apply_events(&id, vec![asks("r2", false)], cx)
         });
         trek.render(cx);
-        assert!(trek.visible(cx, "allow-session") && trek.visible(cx, "always-allow"));
+        let height = |cx: &mut TestAppContext, button: &'static str| {
+            trek.bounds(cx, button).expect(button).size.height
+        };
+        for button in ["deny", "allow-session", "always-allow"] {
+            assert_eq!(height(cx, button), height(cx, "allow"), "{button}");
+        }
         assert!(!trek.visible(cx, "permission-about"));
     });
 }

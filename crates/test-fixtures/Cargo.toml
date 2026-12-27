@@ -14,4 +14,4 @@ ring = "0.17"
 base64 = "0.22"
 
 [dev-dependencies]
-minisign-verify = "0.2"
+minisign-verify = "0.3"

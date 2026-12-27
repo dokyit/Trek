@@ -11,6 +11,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::bots::{Bot, Platform};
+use trek_i18n::t;
 
 /// A QR square's side in the pairing card, in points.
 const QR_MODULE: f32 = 3.5;
@@ -96,9 +97,9 @@ impl BotsView {
             .id("bot-pair-card")
             .test_support()
             .items_start()
-            .gap(px(18.))
+            .gap(px(16.))
             .p(px(16.))
-            .rounded(px(radius::CARD))
+            .rounded(px(crate::fluent::surface(radius::CARD)))
             .border_1()
             .border_color(theme.foreground.opacity(0.09))
             .child(
@@ -112,7 +113,7 @@ impl BotsView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(7.))
+                    .gap(px(6.))
                     .child(
                         div()
                             .text_size(px(text::BODY))
@@ -207,9 +208,9 @@ impl BotsView {
             .id("bot-hello")
             .test_support()
             .w_full()
-            .pt(px(36.))
+            .pt(px(32.))
             .items_center()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(avatar(bot, 72.))
             .child(
                 div()
@@ -382,7 +383,10 @@ impl BotsView {
                                 div()
                                     .text_size(to_rems(text::META))
                                     .text_color(theme.muted_foreground)
-                                    .child(format!("Paired {}", crate::time::relative(p.at))),
+                                    .child(t!(
+                                        "bot-paired-ago",
+                                        when = crate::time::relative(p.at)
+                                    )),
                             ),
                     )
                     .child(
@@ -403,7 +407,7 @@ impl BotsView {
                 v_flex()
                     .id("bot-people")
                     .test_support()
-                    .rounded(px(radius::CARD))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .border_1()
                     .border_color(theme.foreground.opacity(0.08))
                     .children(rows)
@@ -458,10 +462,10 @@ impl BotsView {
                 h_flex()
                     .id(("bot-reached", i))
                     .test_support()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .px(px(12.))
                     .py(px(8.))
-                    .rounded(px(radius::CARD))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .border_1()
                     .border_color(theme.foreground.opacity(0.08))
                     .child(avatar(b, 24.))

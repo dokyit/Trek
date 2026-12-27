@@ -69,10 +69,10 @@ fn the_command_pill_holds_its_text_on_both_platforms() {
             .expect("the command pill is on screen");
         assert_eq!(
             pill.size.height,
-            px(26.),
-            "the pill is 26 px tall at every font"
+            px(24.),
+            "the pill is 24 px tall, a small control's height, at every font"
         );
-        // Inside its border, the tallest face the pill sets (the label is Inter at 12.5 px, the
+        // Inside its border, the tallest face the pill sets (the label is Inter at 13 px, the
         // folder's name medium weight) must fit from ascender to descender, on this platform's
         // text system.
         let inner = pill.size.height.as_f32() - 2.;
@@ -81,7 +81,7 @@ fn the_command_pill_holds_its_text_on_both_platforms() {
             for weight in [FontWeight::NORMAL, FontWeight::MEDIUM] {
                 let id = text.resolve_font(&Font { weight, ..font(UI) });
                 let natural =
-                    text.ascent(id, px(12.5)).as_f32() + text.descent(id, px(12.5)).abs().as_f32();
+                    text.ascent(id, px(13.)).as_f32() + text.descent(id, px(13.)).abs().as_f32();
                 assert!(
                     natural <= inner,
                     "{weight:?}: {natural} px of type in a {inner} px pill"
@@ -335,7 +335,7 @@ fn options_fit(
 }
 
 /// In a narrow window (or a large interface zoom) Study's bars wrap onto more rows: no option is
-/// left outside its track, and the last is as clickable as the first. With room, one 30 px row.
+/// left outside its track, and the last is as clickable as the first. With room, one 24 px row.
 #[test]
 fn studys_bars_keep_every_option_inside_at_any_width() {
     use gpui_kit::{px, size};
@@ -368,10 +368,10 @@ fn studys_bars_keep_every_option_inside_at_any_width() {
             ]
             .map(|(bar, n)| options_fit(&trek, cx, bar, n, "study", width));
             if width == 1280. {
-                assert_eq!(heights[0], 30.);
-                assert_eq!(heights[1], 30.);
+                assert_eq!(heights[0], 24.);
+                assert_eq!(heights[1], 24.);
             } else {
-                assert!(heights[0] > 30., "{heights:?} at {width}");
+                assert!(heights[0] > 24., "{heights:?} at {width}");
             }
             let last = study::Kind::ALL.len() - 1;
             trek.click(cx, ("study-kind", last));

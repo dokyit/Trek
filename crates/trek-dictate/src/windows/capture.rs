@@ -1,12 +1,11 @@
 //! The default microphone, recorded for Trek's on-device engine (`local`): WASAPI in shared mode,
 //! on a thread of its own, in the endpoint's mix format, made into one channel of 16 kHz
-//! (`audio`) as each packet comes. The recording grows in `Shared::audio` for the take's decoding
-//! to read, and each packet's loudness goes to the take's meter, as the Mac's input tap measures
-//! it (`crate::loudness`), for the waveform. Stopping, or dropping the `Capture`, lets go of the
-//! microphone.
+//! (`local::audio`) as each packet comes, for the take's recording and its meter
+//! (`local::recording`). Stopping, or dropping the `Capture`, lets go of the microphone.
 
-use super::audio::{self, Format, Resampler};
 use super::logic::Problem;
+use crate::local::audio::{self, Format, Resampler};
+use crate::local::recording::{Capture, Shared};
 use ::windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use ::windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
@@ -16,125 +15,22 @@ use ::windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
 use ::windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 use std::time::Duration;
 
-/// How long the microphone may take to open.
-const OPEN: Duration = Duration::from_secs(5);
 /// WASAPI's buffer: room for this much sound between reads.
 const BUFFER: Duration = Duration::from_millis(200);
 /// The longest wait for a packet before the stop flag is looked at again.
 const WAIT_MS: u32 = 50;
 
-/// What the recording thread shares.
-#[derive(Default)]
-pub struct Shared {
-    /// The sound so far: one channel at 16 kHz.
-    pub audio: Mutex<Vec<f32>>,
-    /// Where each packet's loudness goes (0 to 1, as f32 bits, the loudest kept): the take's
-    /// meter, once a take has the recording.
-    pub meter: Mutex<Option<Arc<AtomicU32>>>,
-    /// Why the recording stopped by itself (the microphone went away), if it did.
-    pub lost: Mutex<Option<Problem>>,
-    /// Asked to stop.
-    stop: AtomicBool,
-    /// Stopped: the microphone is let go of.
-    pub stopped: AtomicBool,
-}
-
-impl Shared {
-    /// A recording that's already complete (a file's), stopped.
-    pub fn recorded(sound: Vec<f32>) -> Shared {
-        let shared = Shared {
-            audio: Mutex::new(sound),
-            ..Shared::default()
-        };
-        shared.stop.store(true, Ordering::Relaxed);
-        shared.stopped.store(true, Ordering::Relaxed);
-        shared
+/// Open the default microphone and start recording: back once it's recording, or with why it
+/// can't. A muted microphone records silence, and the take would end with nothing.
+pub fn start() -> Result<Capture, Problem> {
+    if super::winrt::microphone_muted() {
+        return Err(Problem::MicrophoneMuted);
     }
-
-    /// Stop recording: the microphone is let go of within a packet or two. What was recorded
-    /// stays.
-    pub fn stop(&self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
-
-    /// Why the recording stopped by itself, if it did.
-    pub fn lost(&self) -> Option<Problem> {
-        self.lost.lock().ok().and_then(|l| l.clone())
-    }
-
-    /// A copy of the sound from sample `from` on.
-    pub fn since(&self, from: usize) -> Vec<f32> {
-        self.slice(from..usize::MAX)
-    }
-
-    /// A copy of the sound in `range` (as much of it as there is).
-    pub fn slice(&self, range: std::ops::Range<usize>) -> Vec<f32> {
-        self.audio
-            .lock()
-            .map(|a| {
-                let end = range.end.min(a.len());
-                a[range.start.min(end)..end].to_vec()
-            })
-            .unwrap_or_default()
-    }
-}
-
-/// The microphone, recording.
-pub struct Capture {
-    shared: Arc<Shared>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Capture {
-    /// Open the default microphone and start recording: back once it's recording, or with why
-    /// it can't.
-    pub fn start() -> Result<Capture, Problem> {
-        let shared = Arc::new(Shared::default());
-        let (ready, opened) = mpsc::channel();
-        let thread = std::thread::Builder::new()
-            .name("trek-dictate-mic".into())
-            .spawn({
-                let shared = shared.clone();
-                move || record(&shared, ready)
-            })
-            .map_err(|_| Problem::NoAnswer)?;
-        let capture = Capture {
-            shared,
-            thread: Some(thread),
-        };
-        match opened.recv_timeout(OPEN) {
-            Ok(Ok(format)) => {
-                tracing::info!("dictation: recording the microphone ({format:?})");
-                Ok(capture)
-            }
-            Ok(Err(problem)) => Err(problem),
-            // Dropping the capture stops the thread, whenever it gets that far.
-            Err(_) => Err(Problem::NoAnswer),
-        }
-    }
-
-    pub fn shared(&self) -> &Arc<Shared> {
-        &self.shared
-    }
-
-    /// Stop recording: the microphone is let go of within a packet or two. What was recorded
-    /// stays.
-    pub fn stop(&self) {
-        self.shared.stop();
-    }
-}
-
-impl Drop for Capture {
-    fn drop(&mut self) {
-        self.stop();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
+    Capture::open(record)
 }
 
 /// The recording thread: open the microphone, say so (or why not), then read packets until
@@ -261,19 +157,7 @@ fn read(
                 audio::mono(packet, format, &mut mono);
             }
             unsafe { capture.ReleaseBuffer(frames)? };
-            out.clear();
-            resampler.push(&mono, &mut out);
-            if out.is_empty() {
-                continue;
-            }
-            let level = crate::loudness(&out).to_bits();
-            if let Some(meter) = shared.meter.lock().ok().and_then(|m| m.clone()) {
-                // Non-negative floats order as their bits do: the loudest packet wins.
-                meter.fetch_max(level, Ordering::Relaxed);
-            }
-            if let Ok(mut audio) = shared.audio.lock() {
-                audio.extend_from_slice(&out);
-            }
+            shared.take_in(&mono, &mut resampler, &mut out);
         }
     }
     Ok(())

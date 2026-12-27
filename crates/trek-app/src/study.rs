@@ -26,11 +26,12 @@ mod map_view;
 mod review;
 
 use crate::composer::Composer;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::scale::{radius, text};
 use crate::ui;
 use crate::ui::Tip as _;
 use crate::workspace::{Route, StudyPage, Workspace};
+use chrono::Datelike as _;
 use constellation::Mark;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -102,14 +103,14 @@ impl Tab {
         Tab::Progress,
     ];
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Tab::Maps => "Maps",
-            Tab::Sessions => "Sessions",
-            Tab::Notebook => "Notebook",
-            Tab::Books => "Books",
-            Tab::Plan => "Plan",
-            Tab::Progress => "Progress",
+            Tab::Maps => t!("study-tab-maps"),
+            Tab::Sessions => t!("study-tab-sessions"),
+            Tab::Notebook => t!("study-tab-notebook"),
+            Tab::Books => t!("study-tab-books"),
+            Tab::Plan => t!("study-tab-plan"),
+            Tab::Progress => t!("study-tab-progress"),
         }
     }
 }
@@ -186,9 +187,7 @@ impl StudyView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let new_task = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Add a task, e.g. Past paper by Friday")
-        });
+        let new_task = cx.new(|cx| InputState::new(window, cx));
         let _subscriptions = vec![
             cx.observe(&workspace, |this, _, cx| this.sync(cx)),
             cx.observe(&composer, |this, _, cx| {
@@ -326,7 +325,7 @@ impl StudyView {
     /// Study as `slug` (None: the first learner) from now on.
     fn switch_learner(&mut self, slug: Option<String>, cx: &mut Context<Self>) {
         if let Err(e) = learners::set_active(&study::root(), slug.as_deref()) {
-            self.toast(format!("Couldn't switch learner: {e}"), cx);
+            self.toast(t!("study-learner-switch-failed", error = e.to_string()), cx);
             return;
         }
         crate::privacy::count_action("study-learner");
@@ -348,7 +347,7 @@ impl StudyView {
 
     /// Start typing a new learner's name.
     fn adding_learner(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Their name"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("study-learner-name")));
         let sub = cx.subscribe_in(
             &input,
             window,
@@ -361,7 +360,14 @@ impl StudyView {
                     }
                     match learners::add(&study::root(), &name) {
                         Ok(l) => this.switch_learner(l.slug, cx),
-                        Err(e) => this.toast(format!("Couldn't add {name}: {e}"), cx),
+                        Err(e) => this.toast(
+                            t!(
+                                "study-learner-add-failed",
+                                name = &name,
+                                error = e.to_string()
+                            ),
+                            cx,
+                        ),
                     }
                 }
                 InputEvent::Blur => {
@@ -393,7 +399,7 @@ impl StudyView {
             });
         let dir = study::dir();
         if let Err(e) = study::ensure(&dir).and_then(|_| tasks::add(&dir, task)) {
-            return self.toast(format!("Couldn't add it to the plan: {e}"), cx);
+            return self.toast(t!("study-plan-add-failed", error = e.to_string()), cx);
         }
         crate::privacy::count_action("study-plan-add");
         self.new_task
@@ -472,9 +478,9 @@ impl StudyView {
                     .label(if several {
                         name.clone()
                     } else {
-                        "Learners".into()
+                        t!("study-learners")
                     })
-                    .tooltip("Who's studying: each learner has a study folder of their own")
+                    .tooltip(t!("study-learners-tip"))
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                         let mut menu = menu.min_w(px(220.));
                         for l in &learners {
@@ -492,7 +498,7 @@ impl StudyView {
                         let (me2, ws2, about2) = (me.clone(), ws.clone(), about.clone());
                         menu.separator()
                             .item(
-                                PopupMenuItem::new("Add a learner…")
+                                PopupMenuItem::new(t!("study-learner-add"))
                                     .icon(L::UserPlus)
                                     .on_click(move |_, window, cx| {
                                         me2.update(cx, |this, cx| this.adding_learner(window, cx))
@@ -500,7 +506,7 @@ impl StudyView {
                             )
                             .when_some(about2, |menu, path| {
                                 menu.item(
-                                    PopupMenuItem::new(format!("About {name}"))
+                                    PopupMenuItem::new(t!("study-learner-about", name = &name))
                                         .icon(L::FileText)
                                         .on_click(move |_, _, cx| {
                                             let path = path.clone();
@@ -524,7 +530,7 @@ impl StudyView {
                     .text_size(px(text::DISPLAY_S))
                     .font_semibold()
                     .line_height(px(32.))
-                    .child("Study"),
+                    .child(t!("palette-study")),
             )
             .when_some(learner.filter(|_| several), |el, l| {
                 el.child(
@@ -542,10 +548,8 @@ impl StudyView {
                     .ghost()
                     .small()
                     .icon(Icon::new(L::FolderOpen))
-                    .label("Study folder")
-                    .tooltip(
-                        "Your maps, notebook, books, notes about you, and sources to learn from",
-                    )
+                    .label(t!("study-folder"))
+                    .tooltip(t!("study-folder-tip"))
                     .on_click(|_, _, cx| {
                         let dir = study::dir();
                         let _ = study::ensure(&dir);
@@ -560,8 +564,8 @@ impl StudyView {
     fn context(&self, picked: &[PathBuf], cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let composer = self.composer.clone();
-        let files = action_chip("study-add-files", L::Paperclip, "Files or folders", cx)
-            .tip("Notes, PDFs, photos, problem sheets or a whole folder. Links can go in the text.")
+        let files = action_chip("study-add-files", L::Paperclip, t!("study-add-files"), cx)
+            .tip(t!("study-add-files-tip"))
             .on_click(move |_, window, cx| composer.update(cx, |c, cx| c.attach(window, cx)));
         let note = (!self.f.notes.is_empty()).then(|| {
             let notes = self.f.notes.clone();
@@ -571,20 +575,17 @@ impl StudyView {
             // `.icon()` and `.label()`: the kit sizes those to the button).
             Button::new("study-add-note")
                 .ghost()
-                .h(px(32.))
-                .px(px(12.))
-                .rounded(px(fluent::control(radius::FULL)))
-                .border_1()
-                .border_color(theme.foreground.opacity(0.08))
+                .h(px(28.))
+                .px(px(8.))
                 .child(
                     h_flex()
-                        .gap(px(8.))
+                        .gap(px(6.))
                         .text_size(px(text::BODY))
                         .text_color(muted)
                         .child(Icon::new(L::NotebookPen).size(px(14.)).text_color(muted))
-                        .child("A note"),
+                        .child(t!("study-add-note")),
                 )
-                .tooltip("Give the tutor one of your Trek notes")
+                .tooltip(t!("study-add-note-tip"))
                 .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, cx| {
                     let picked = me.read(cx).workspace.read(cx).study.picked.clone();
                     let menu = menu.min_w(px(240.)).max_h(px(320.)).scrollable(true);
@@ -604,8 +605,8 @@ impl StudyView {
         });
         let talk = crate::dictate::available().then(|| {
             let composer = self.composer.clone();
-            action_chip("study-talk", L::Mic, "Talk", cx)
-                .tip("Say it instead: your words go into the box above")
+            action_chip("study-talk", L::Mic, t!("study-talk"), cx)
+                .tip(t!("study-talk-tip"))
                 .on_click(move |_, window, cx| {
                     composer.update(cx, |c, cx| {
                         c.focus(window, cx);
@@ -626,7 +627,7 @@ impl StudyView {
                     SharedString::from(format!("study-note-{i}")),
                     L::StickyNote,
                     middle(&n.title, NAME_CHARS),
-                    "Trek note".into(),
+                    t!("study-file-note"),
                     true,
                     cx,
                 )
@@ -690,12 +691,12 @@ impl StudyView {
                         .gap(px(6.))
                         .text_size(px(text::LABEL))
                         .text_color(theme.muted_foreground)
-                        .child("From your study folder")
+                        .child(t!("study-files-title"))
                         .when(included > 0, |el| {
                             el.child("·").child(
                                 div()
                                     .text_color(theme.foreground)
-                                    .child(format!("{included} included")),
+                                    .child(t!("study-files-included", count = included)),
                             )
                         })
                         .child(div().flex_1())
@@ -707,9 +708,9 @@ impl StudyView {
                                     .cursor_pointer()
                                     .hover(|s| s.text_color(theme.foreground))
                                     .child(if more > 0 {
-                                        format!("{more} more")
+                                        t!("study-files-more", count = more)
                                     } else {
-                                        "Fewer".to_string()
+                                        t!("study-files-fewer")
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.files_open = !this.files_open;
@@ -760,18 +761,18 @@ impl StudyView {
         let due = c.due + c.learning;
         let mut parts = vec![];
         if c.new > 0 {
-            parts.push(format!("{} new", c.new));
+            parts.push(t!("study-count-new", count = c.new));
         }
         if c.missed > 0 {
-            parts.push(format!("{} to retry", c.missed));
+            parts.push(t!("study-count-retry", count = c.missed));
         }
         let line = if waiting == 0 {
             match self.f.next_review {
-                Some(at) => format!(
-                    "All done · more in {}",
-                    study::review::interval_label((at - now_ms()).max(0))
+                Some(at) => t!(
+                    "study-review-done-until",
+                    time = study::review::interval_label((at - now_ms()).max(0)).shown()
                 ),
-                None => "All done for today".to_string(),
+                None => t!("study-review-done-today"),
             }
         } else {
             parts.join(" · ")
@@ -783,7 +784,7 @@ impl StudyView {
                 .flex_1()
                 .min_w_0()
                 .p(px(16.))
-                .gap(px(14.))
+                .gap(px(12.))
                 .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.08))
@@ -806,7 +807,7 @@ impl StudyView {
                             div()
                                 .text_size(px(text::META))
                                 .text_color(theme.muted_foreground)
-                                .child("due"),
+                                .child(t!("study-review-due-label")),
                         ),
                 )
                 .child(
@@ -818,7 +819,7 @@ impl StudyView {
                             div()
                                 .text_size(px(text::HEADING))
                                 .font_medium()
-                                .child("Review"),
+                                .child(t!("study-review")),
                         )
                         .child(
                             div()
@@ -826,7 +827,7 @@ impl StudyView {
                                 .text_size(px(text::LABEL))
                                 .text_color(theme.muted_foreground)
                                 .child(if line.is_empty() {
-                                    "Recall what you learned, just before you'd forget it".into()
+                                    t!("study-review-why")
                                 } else {
                                     line
                                 }),
@@ -837,7 +838,7 @@ impl StudyView {
                         Button::new("study-review-start")
                             .outline()
                             .px(px(16.))
-                            .label("Review")
+                            .label(t!("study-review-start"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 review::open(&this.workspace, None, cx)
@@ -853,12 +854,9 @@ impl StudyView {
     /// button.
     fn continue_card(&self, s: &Shown, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let mut meta = vec![
-            s.kind.label().to_string(),
-            crate::time::relative(s.updated_at),
-        ];
+        let mut meta = vec![kind_name(s.kind), crate::time::relative(s.updated_at)];
         if let Some(t) = s.map.and_then(|i| self.f.topics.get(i)) {
-            meta.push(format!("{} on your map", plural(t.claims, "idea", "ideas")));
+            meta.push(t!("study-continue-on-map", count = t.claims));
         }
         let open = {
             let id = s.thread.clone();
@@ -875,7 +873,7 @@ impl StudyView {
             .flex_1()
             .min_w_0()
             .p(px(16.))
-            .gap(px(14.))
+            .gap(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
             .border_color(theme.foreground.opacity(0.08))
@@ -920,7 +918,7 @@ impl StudyView {
                 Button::new("study-continue")
                     .outline()
                     .px(px(16.))
-                    .label("Continue")
+                    .label(t!("study-continue"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         open(this, cx)
@@ -949,7 +947,7 @@ impl StudyView {
                 .id("study-today")
                 .test_support()
                 .w_full()
-                .child(section_title("Today", None, cx))
+                .child(section_title(t!("study-today"), None, cx))
                 .child(
                     h_flex()
                         .w_full()
@@ -972,7 +970,7 @@ impl StudyView {
                             .child(
                                 div()
                                     .truncate()
-                                    .child(format!("On the plan today: {}", due_today.join(" · "))),
+                                    .child(t!("study-today-plan", tasks = due_today.join(" · "))),
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.tab = Tab::Plan;
@@ -1003,7 +1001,7 @@ impl StudyView {
         let options: Vec<(Tab, String)> = Tab::ALL
             .iter()
             .map(|t| match count(*t) {
-                0 => (*t, t.label().to_string()),
+                0 => (*t, t.label()),
                 n => (*t, format!("{} {n}", t.label())),
             })
             .collect();
@@ -1029,12 +1027,7 @@ impl StudyView {
     fn maps_tab(&self, picked: &[PathBuf], cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         if self.f.topics.is_empty() {
-            return empty_note(
-                "study-maps-empty",
-                "Each Learn session leaves a map of what you learned: the ideas, what each rests on, \
-                 and cards to recall them by. They show here.",
-                cx,
-            );
+            return empty_note("study-maps-empty", t!("study-maps-empty"), cx);
         }
         let cards: Vec<AnyElement> = self
             .f
@@ -1047,13 +1040,13 @@ impl StudyView {
             .ghost()
             .small()
             .icon(Icon::new(L::Sparkles))
-            .label("Map my notes")
-            .tooltip("A Learn session that turns the notes and files you've ticked into a map")
+            .label(t!("study-map-notes"))
+            .tooltip(t!("study-map-notes-tip"))
             .on_click(cx.listener(|this, _, _, cx| {
                 let picked = this.workspace.read(cx).study.picked.clone();
                 if picked.is_empty() {
                     return this.toast(
-                        "Tick the notes or files to map first, under the box above.".into(),
+                        t!("study-map-notes-none"),
                         cx,
                     );
                 }
@@ -1077,7 +1070,7 @@ impl StudyView {
                 h_flex()
                     .text_size(px(text::LABEL))
                     .text_color(theme.muted_foreground)
-                    .child("Open a map to see how its ideas connect; tick one to build the next session on it")
+                    .child(t!("study-maps-how"))
                     .child(div().flex_1())
                     .child(map_notes),
             )
@@ -1111,23 +1104,23 @@ impl StudyView {
             .unwrap_or_default();
         let edges = map.map(|m| m.edges()).unwrap_or_default();
         let has_cards = map.is_some_and(|m| !m.cards.is_empty());
-        let mut facts = vec![plural(t.claims, "idea", "ideas")];
+        let mut facts = vec![t!("study-count-ideas", count = t.claims)];
         match self.f.strengths.get(&slug) {
             Some(s) if s.with_cards > 0 => {
                 if s.solid > 0 {
-                    facts.push(format!("{} solid", s.solid));
+                    facts.push(t!("study-count-solid", count = s.solid));
                 }
                 if s.due > 0 {
-                    facts.push(format!("{} due", s.due));
+                    facts.push(t!("study-count-due", count = s.due));
                 }
                 if s.new > 0 {
-                    facts.push(format!("{} new", s.new));
+                    facts.push(t!("study-count-new", count = s.new));
                 }
             }
-            _ => facts.push(plural(t.links, "link", "links")),
+            _ => facts.push(t!("study-count-links", count = t.links)),
         }
         if t.practiced > 0 {
-            facts.push(format!("{} practised", t.practiced));
+            facts.push(t!("study-count-practised", count = t.practiced));
         }
         let when = (t.updated_at > 0).then(|| crate::time::relative(t.updated_at));
         let path = t.path.clone();
@@ -1167,7 +1160,7 @@ impl StudyView {
                             .id(SharedString::from(format!("study-use-map-{i}")))
                             .test_support()
                             .flex_none()
-                            .tip("Build the next session on this map")
+                            .tip(t!("study-map-use"))
                             .child(tick_box(
                                 SharedString::from(format!("study-use-map-{i}")),
                                 on,
@@ -1208,7 +1201,7 @@ impl StudyView {
                             .ghost()
                             .xsmall()
                             .icon(Icon::new(L::BookOpen))
-                            .label("Learn more")
+                            .label(t!("study-learn-more"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.start_on(Kind::Learn, &go_on, cx)
@@ -1219,7 +1212,7 @@ impl StudyView {
                             .ghost()
                             .xsmall()
                             .icon(Icon::new(L::Repeat))
-                            .label("Practise")
+                            .label(t!("study-map-practise"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.start_on(Kind::Practice, &practise, cx)
@@ -1231,7 +1224,7 @@ impl StudyView {
                                 .ghost()
                                 .xsmall()
                                 .icon(Icon::new(L::Layers))
-                                .label("Review")
+                                .label(t!("study-review-start"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     review::open(&this.workspace, Some(deck.clone()), cx)
@@ -1239,7 +1232,7 @@ impl StudyView {
                         )
                     }),
             )
-            .tip("Open the map")
+            .tip(t!("study-map-open"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let path: PathBuf = path.clone();
                 this.workspace.update(cx, |ws, cx| {
@@ -1253,11 +1246,7 @@ impl StudyView {
     fn sessions_tab(&self, all: &[Shown], cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         if all.is_empty() {
-            return empty_note(
-                "study-sessions-empty",
-                "Each session opens as a thread in the sidebar and is listed here.",
-                cx,
-            );
+            return empty_note("study-sessions-empty", t!("study-sessions-empty"), cx);
         }
         let rows: Vec<AnyElement> = all
             .iter()
@@ -1285,7 +1274,7 @@ impl StudyView {
                             .text_color(theme.muted_foreground)
                             .child(format!(
                                 "{} · {}",
-                                s.kind.label(),
+                                kind_name(s.kind),
                                 crate::time::relative(s.updated_at)
                             )),
                     )
@@ -1310,12 +1299,7 @@ impl StudyView {
     fn notebook_tab(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         if self.f.entries.is_empty() {
-            return empty_note(
-                "study-notebook-empty",
-                "Session summaries, research reports, worked solutions and the answers you keep \
-                 (Save to notebook, under any answer in a session) collect here.",
-                cx,
-            );
+            return empty_note("study-notebook-empty", t!("study-notebook-empty"), cx);
         }
         let kinds: Vec<EntryKind> = EntryKind::ALL
             .into_iter()
@@ -1324,8 +1308,9 @@ impl StudyView {
         let filter = self.notebook_kind;
         let me = cx.entity().downgrade();
         let chips = (kinds.len() > 1).then(|| {
-            let mut options: Vec<(Option<EntryKind>, &'static str)> = vec![(None, "All")];
-            options.extend(kinds.iter().map(|k| (Some(*k), k.label())));
+            let mut options: Vec<(Option<EntryKind>, String)> =
+                vec![(None, t!("study-notebook-all"))];
+            options.extend(kinds.iter().map(|k| (Some(*k), entry_name(*k))));
             ui::segmented(
                 "study-notebook-kind",
                 options,
@@ -1351,13 +1336,13 @@ impl StudyView {
                     .id(("study-entry", i))
                     .test_support()
                     .px(px(8.))
-                    .py(px(10.))
-                    .gap(px(3.))
+                    .py(px(8.))
+                    .gap(px(2.))
                     .cursor_pointer()
                     .hover(|st| st.bg(theme.list_hover))
                     .child(
                         h_flex()
-                            .gap(px(10.))
+                            .gap(px(8.))
                             .child(
                                 Icon::new(entry_icon(e.kind))
                                     .size(px(14.))
@@ -1378,7 +1363,7 @@ impl StudyView {
                                     .text_color(theme.muted_foreground)
                                     .child(format!(
                                         "{} · {}",
-                                        e.kind.label(),
+                                        entry_name(e.kind),
                                         crate::time::relative(e.created_ms)
                                     )),
                             ),
@@ -1405,7 +1390,7 @@ impl StudyView {
             .id("study-notebook")
             .test_support()
             .w_full()
-            .gap(px(10.))
+            .gap(px(8.))
             .children(chips)
             .child(ui::group(rows, cx))
             .into_any_element()
@@ -1419,19 +1404,14 @@ impl StudyView {
                 .outline()
                 .small()
                 .icon(Icon::new(L::BookOpen))
-                .label("Write a book")
+                .label(t!("study-book-write"))
                 .on_click(
                     cx.listener(|this, _, window, cx| this.pick_kind(Kind::Book, window, cx)),
                 );
             return v_flex()
                 .gap(px(12.))
                 .items_start()
-                .child(empty_note(
-                    "study-books-empty",
-                    "A Book session writes a book for you, a chapter at a time, with quizzes, \
-                     flash cards and demos to work through. Say what it should teach and who it's for.",
-                    cx,
-                ))
+                .child(empty_note("study-books-empty", t!("study-books-empty"), cx))
                 .child(write)
                 .into_any_element();
         }
@@ -1443,7 +1423,7 @@ impl StudyView {
                 .id(("study-book-card", i))
                 .test_support()
                 .min_w_0()
-                .p(px(14.))
+                .p(px(12.))
                 .gap(px(8.))
                 .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
@@ -1499,7 +1479,7 @@ impl StudyView {
                                 .flex_none()
                                 .text_size(px(text::LABEL))
                                 .text_color(theme.muted_foreground)
-                                .child(format!("{read} of {n} read")),
+                                .child(t!("study-book-read-count", read = read, total = n)),
                         ),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1549,7 +1529,7 @@ impl StudyView {
                         .pb(px(2.))
                         .text_size(px(text::LABEL))
                         .text_color(theme.muted_foreground)
-                        .child(div().font_medium().child(col.label()))
+                        .child(div().font_medium().child(column_name(col)))
                         .when(n > 0, |el| el.child(n.to_string())),
                 )
                 .when(col == Column::Todo, |el| {
@@ -1569,10 +1549,10 @@ impl StudyView {
             let tip = {
                 let mut lines: Vec<String> = d.tasks.iter().map(|t| t.text.clone()).collect();
                 if d.reviews_due > 0 {
-                    lines.push(plural(d.reviews_due as usize, "review due", "reviews due"));
+                    lines.push(t!("study-plan-reviews-due", count = d.reviews_due));
                 }
                 if lines.is_empty() {
-                    "Nothing planned".to_string()
+                    t!("study-plan-day-empty")
                 } else {
                     lines.join("\n")
                 }
@@ -1623,8 +1603,8 @@ impl StudyView {
             .ghost()
             .small()
             .icon(Icon::new(L::CalendarPlus))
-            .label("Add to calendar")
-            .tooltip("Save the plan and the days reviews fall due as a calendar file, and open it")
+            .label(t!("study-plan-calendar"))
+            .tooltip(t!("study-plan-calendar-tip"))
             .on_click(cx.listener(|this, _, _, cx| {
                 let dir = study::dir();
                 match tasks::write_ics(&dir, now_ms()) {
@@ -1632,14 +1612,16 @@ impl StudyView {
                         crate::privacy::count_action("study-plan-ics");
                         cx.open_with_system(&path)
                     }
-                    Err(e) => this.toast(format!("Couldn't write the calendar: {e}"), cx),
+                    Err(e) => {
+                        this.toast(t!("study-plan-calendar-failed", error = e.to_string()), cx)
+                    }
                 }
             }));
         v_flex()
             .id("study-plan")
             .test_support()
             .w_full()
-            .gap(px(20.))
+            .gap(px(24.))
             .child(
                 h_flex()
                     .w_full()
@@ -1654,7 +1636,7 @@ impl StudyView {
                         h_flex()
                             .text_size(px(text::LABEL))
                             .text_color(theme.muted_foreground)
-                            .child("Next two weeks · dots are plans, numbers are reviews due")
+                            .child(t!("study-plan-calendar-how"))
                             .child(div().flex_1())
                             .child(ics),
                     )
@@ -1686,7 +1668,7 @@ impl StudyView {
         let group = SharedString::from(format!("study-task-{i}"));
         let mut meta = vec![];
         if let Some(d) = &t.due {
-            meta.push(format!("by {}", due_label(d)));
+            meta.push(t!("study-plan-by", date = due_label(d)));
         }
         if let Some(m) = &t.map {
             meta.push(review::deck_title(m));
@@ -1695,7 +1677,7 @@ impl StudyView {
             .id(("study-task", i))
             .test_support()
             .group(group.clone())
-            .p(px(10.))
+            .p(px(12.))
             .gap(px(4.))
             .rounded(px(fluent::control(radius::BUTTON)))
             .border_1()
@@ -1727,7 +1709,7 @@ impl StudyView {
                                         .ghost()
                                         .xsmall()
                                         .icon(Icon::new(L::ChevronLeft))
-                                        .tooltip(format!("Move to {}", c.label()))
+                                        .tooltip(t!("study-plan-move", column = column_name(c)))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.move_task(i, c, cx)
                                         })),
@@ -1739,7 +1721,7 @@ impl StudyView {
                                         .ghost()
                                         .xsmall()
                                         .icon(Icon::new(L::ChevronRight))
-                                        .tooltip(format!("Move to {}", c.label()))
+                                        .tooltip(t!("study-plan-move", column = column_name(c)))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.move_task(i, c, cx)
                                         })),
@@ -1750,7 +1732,7 @@ impl StudyView {
                                     .ghost()
                                     .xsmall()
                                     .icon(Icon::new(L::X))
-                                    .tooltip("Remove")
+                                    .tooltip(t!("settings-remove"))
                                     .on_click(
                                         cx.listener(move |this, _, _, cx| this.remove_task(i, cx)),
                                     ),
@@ -1782,7 +1764,7 @@ impl StudyView {
             .map(|d| d.sessions)
             .sum();
         let solid: usize = self.f.strengths.values().map(|s| s.solid).sum();
-        let tile = |label: &'static str, value: String| {
+        let tile = |label: String, value: String| {
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -1808,10 +1790,10 @@ impl StudyView {
             .test_support()
             .w_full()
             .gap(px(8.))
-            .child(tile("day streak", streak.to_string()))
-            .child(tile("reviews this week", week.to_string()))
-            .child(tile("sessions this month", month.to_string()))
-            .child(tile("ideas held solid", solid.to_string()));
+            .child(tile(t!("study-progress-streak"), streak.to_string()))
+            .child(tile(t!("study-progress-week"), week.to_string()))
+            .child(tile(t!("study-progress-month"), month.to_string()))
+            .child(tile(t!("study-progress-solid"), solid.to_string()));
         // Twelve weeks, a column a week, Monday at the top; ink as deep as the day was busy.
         let max = self
             .f
@@ -1825,9 +1807,9 @@ impl StudyView {
         let heat = h_flex()
             .id("study-activity")
             .test_support()
-            .gap(px(3.))
+            .gap(px(4.))
             .children(weeks.into_iter().map(|w| {
-                v_flex().gap(px(3.)).children(w.iter().map(|d| {
+                v_flex().gap(px(4.)).children(w.iter().map(|d| {
                     let n = d.total();
                     let a = if n == 0 {
                         0.06
@@ -1854,8 +1836,8 @@ impl StudyView {
             .outline()
             .small()
             .icon(Icon::new(L::FileText))
-            .label("Progress report")
-            .tooltip("A page for a parent or teacher: what was studied, how well it's held, and what's next")
+            .label(t!("study-report"))
+            .tooltip(t!("study-report-tip"))
             .on_click(cx.listener(|this, _, _, cx| {
                 let name = this
                     .f
@@ -1868,15 +1850,15 @@ impl StudyView {
                         crate::privacy::count_action("study-report");
                         cx.open_with_system(&path)
                     }
-                    Err(e) => this.toast(format!("Couldn't write the report: {e}"), cx),
+                    Err(e) => this.toast(t!("study-report-failed", error = e.to_string()), cx),
                 }
             }));
         let about = Button::new("study-about")
             .ghost()
             .small()
             .icon(Icon::new(L::User))
-            .label("About you")
-            .tooltip("What the tutor knows about you: goals, background, how you learn, and a line for each session")
+            .label(t!("study-about"))
+            .tooltip(t!("study-about-tip"))
             .on_click(cx.listener(|this, _, _, cx| {
                 let dir = study::dir();
                 let _ = study::ensure(&dir);
@@ -1888,7 +1870,7 @@ impl StudyView {
             .id("study-progress")
             .test_support()
             .w_full()
-            .gap(px(20.))
+            .gap(px(24.))
             .child(tiles)
             .child(
                 v_flex()
@@ -1897,7 +1879,7 @@ impl StudyView {
                         div()
                             .text_size(px(text::LABEL))
                             .text_color(theme.muted_foreground)
-                            .child("Twelve weeks: sessions, reviews and problems each day"),
+                            .child(t!("study-progress-activity")),
                     )
                     .child(heat),
             )
@@ -1910,7 +1892,7 @@ impl StudyView {
                                 .pb(px(4.))
                                 .text_size(px(text::LABEL))
                                 .text_color(theme.muted_foreground)
-                                .child("How well each map is held"),
+                                .child(t!("study-progress-maps")),
                         )
                         .children(rows),
                 )
@@ -1926,11 +1908,9 @@ impl StudyView {
             .id("study-how")
             .test_support()
             .w_full()
-            .px(px(16.))
-            .py(px(12.))
-            .gap(px(12.))
-            .rounded(px(fluent::surface(radius::CARD)))
-            .bg(theme.foreground.opacity(0.03))
+            .px(px(8.))
+            .gap(px(8.))
+            .items_start()
             .text_size(px(text::BODY))
             .text_color(theme.muted_foreground)
             .child(
@@ -1938,16 +1918,12 @@ impl StudyView {
                     .size(px(14.))
                     .text_color(theme.muted_foreground),
             )
-            .child(div().flex_1().min_w_0().child(
-                "Learn starts from what you already know; Practice and Quiz test it; Solve, \
-                 Research, Read, Book and Lesson make things to learn from. Each session opens as a \
-                 thread in the sidebar and leaves a map of what you learned, with cards to review \
-                 so it stays.",
-            ))
+            .child(div().flex_1().min_w_0().child(t!("study-first-time")))
             .into_any_element()
     }
 
     fn render_home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        ui::keep_placeholder(&self.new_task, t!("study-plan-add"), window, cx);
         let picked = self.workspace.read(cx).study.picked.clone();
         let sessions = self.shown_sessions(cx);
         let latest = sessions.first();
@@ -1972,7 +1948,7 @@ impl StudyView {
             };
             v_flex()
                 .w_full()
-                .gap(px(14.))
+                .gap(px(12.))
                 .child(self.tabs(sessions.len(), cx))
                 .child(body)
                 .into_any_element()
@@ -1994,12 +1970,12 @@ impl StudyView {
                     .items_center()
                     .text_size(px(text::LABEL))
                     .text_color(crate::palette::caution(cx))
-                    .child("Study asks its questions in cards, and cards are off.")
+                    .child(t!("study-cards-off"))
                     .child(
                         Button::new("study-cards-settings")
                             .ghost()
                             .small()
-                            .label("Turn on Interactive artifacts")
+                            .label(t!("study-cards-turn-on"))
                             .on_click(move |_, _, cx| {
                                 workspace.update(cx, |ws, cx| {
                                     ws.navigate(
@@ -2021,12 +1997,12 @@ impl StudyView {
                 .items_center()
                 .text_size(px(text::LABEL))
                 .text_color(crate::palette::caution(cx))
-                .child("Study needs an agent that can read files, and none is signed in.")
+                .child(t!("study-no-agent"))
                 .child(
                     Button::new("study-agents-settings")
                         .ghost()
                         .small()
-                        .label("Open Agents settings")
+                        .label(t!("study-agents-open"))
                         .on_click(move |_, _, cx| {
                             workspace.update(cx, |ws, cx| {
                                 ws.navigate(
@@ -2056,14 +2032,14 @@ impl StudyView {
                     .min_h_full()
                     .justify_center()
                     .px(px(16.))
-                    .pt(px(40.))
+                    .pt(px(32.))
                     .pb(below)
                     .child(
                         v_flex()
                             .w_full()
                             .max_w(px(COLUMN + 48.))
                             .mx_auto()
-                            .gap(px(36.))
+                            .gap(px(32.))
                             .child(
                                 v_flex()
                                     .id("study-start")
@@ -2136,13 +2112,13 @@ fn read_folder() -> Folder {
 /// The title bar's words for a Study page.
 pub fn page_title(page: &StudyPage) -> String {
     match page {
-        StudyPage::Review { deck: None } => "Review".into(),
-        StudyPage::Review { deck: Some(d) } => format!("Review · {}", review::deck_title(d)),
+        StudyPage::Review { deck: None } => t!("study-review"),
+        StudyPage::Review { deck: Some(d) } => t!("study-review-of", deck = review::deck_title(d)),
         StudyPage::Map { path } => map_title(path),
         StudyPage::Book { dir } => dir
             .file_name()
             .map(|n| review::deck_title(&n.to_string_lossy()))
-            .unwrap_or_else(|| "Book".into()),
+            .unwrap_or_else(|| t!("study-kind-book")),
     }
 }
 
@@ -2159,9 +2135,9 @@ pub fn trail_strip(t: &study::plan::Trail, column: Pixels, cx: &App) -> AnyEleme
         .find(|(_, m)| *m == M::Current)
         .map(|(l, _)| l.clone());
     let where_ = match (t.at, current) {
-        (0, _) => format!("{} steps planned", t.of),
-        (k, Some(label)) => format!("Step {k} of {} · {label}", t.of),
-        (k, None) => format!("Step {k} of {}", t.of),
+        (0, _) => t!("study-trail-planned", count = t.of),
+        (k, Some(label)) => t!("study-trail-step", step = k, total = t.of, label = label),
+        (k, None) => t!("study-trail-step-unnamed", step = k, total = t.of),
     };
     let segments = t.steps.iter().enumerate().map(|(i, (label, mark))| {
         let (h, a) = match mark {
@@ -2212,7 +2188,7 @@ pub fn trail_strip(t: &study::plan::Trail, column: Pixels, cx: &App) -> AnyEleme
                                 .child(where_),
                         ),
                 )
-                .child(h_flex().w_full().gap(px(3.)).children(segments)),
+                .child(h_flex().w_full().gap(px(4.)).children(segments)),
         )
         .into_any_element()
 }
@@ -2249,10 +2225,10 @@ pub fn options_row(
             let s = set.clone();
             pills.push(option_menu(
                 "study-opt-count",
-                format!("{} questions", q.count),
+                t!("study-count-questions", count = q.count),
                 [5u8, 10, 15, 20]
                     .into_iter()
-                    .map(|n| (format!("{n} questions"), n == q.count, n))
+                    .map(|n| (t!("study-count-questions", count = n), n == q.count, n))
                     .collect(),
                 move |n, cx| s(Box::new(move |o| o.quiz.count = n), cx),
                 refocus.clone(),
@@ -2260,47 +2236,46 @@ pub fn options_row(
             ));
             use study::Difficulty as D;
             let word = |d: D| match d {
-                D::Auto => "Any difficulty",
-                D::Easy => "Easy",
-                D::Medium => "Medium",
-                D::Hard => "Hard",
+                D::Auto => t!("study-difficulty-any"),
+                D::Easy => t!("study-difficulty-easy"),
+                D::Medium => t!("study-difficulty-medium"),
+                D::Hard => t!("study-difficulty-hard"),
             };
             let s = set.clone();
             pills.push(option_menu(
                 "study-opt-difficulty",
-                word(q.difficulty).to_string(),
+                word(q.difficulty),
                 [D::Auto, D::Easy, D::Medium, D::Hard]
                     .into_iter()
-                    .map(|d| (word(d).to_string(), d == q.difficulty, d))
+                    .map(|d| (word(d), d == q.difficulty, d))
                     .collect(),
                 move |d, cx| s(Box::new(move |o| o.quiz.difficulty = d), cx),
                 refocus.clone(),
                 cx,
             ));
-            const TYPES: [(&str, &str); 6] = [
-                ("choice", "Multiple choice"),
-                ("truefalse", "True or false"),
-                ("fill", "Fill in the blank"),
-                ("short", "Short answer"),
-                ("code", "Code"),
-                ("written", "Written"),
+            let types = [
+                ("choice", t!("study-type-choice")),
+                ("truefalse", t!("study-type-truefalse")),
+                ("fill", t!("study-type-fill")),
+                ("short", t!("study-type-short")),
+                ("code", t!("study-type-code")),
+                ("written", t!("study-type-written")),
             ];
             let label = match q.types.len() {
-                0 => "Mixed types".to_string(),
-                1 => TYPES
+                0 => t!("study-types-mixed"),
+                1 => types
                     .iter()
                     .find(|(k, _)| *k == q.types[0])
-                    .map_or("1 type", |(_, w)| w)
-                    .to_string(),
-                n => format!("{n} types"),
+                    .map_or_else(|| t!("study-types-count", count = 1), |(_, w)| w.clone()),
+                n => t!("study-types-count", count = n),
             };
             let s = set.clone();
             pills.push(option_menu(
                 "study-opt-types",
                 label,
-                TYPES
-                    .iter()
-                    .map(|(k, w)| (w.to_string(), q.types.iter().any(|t| t == k), k.to_string()))
+                types
+                    .into_iter()
+                    .map(|(k, w)| (w, q.types.iter().any(|t| t == k), k.to_string()))
                     .collect(),
                 move |k: String, cx| {
                     s(
@@ -2319,8 +2294,8 @@ pub fn options_row(
             let s = set.clone();
             pills.push(option_toggle(
                 "study-opt-mimic",
-                "Like a past paper",
-                "Questions in the style of a past paper you attach, each labelled with what it's modelled on",
+                t!("study-option-mimic"),
+                t!("study-option-mimic-tip"),
                 q.mimic,
                 move |cx| s(Box::new(|o| o.quiz.mimic = !o.quiz.mimic), cx),
                 refocus.clone(),
@@ -2331,8 +2306,8 @@ pub fn options_row(
             let s = set.clone();
             pills.push(option_toggle(
                 "study-opt-ideas",
-                "Ideas",
-                "New ideas to pursue, each with why it's worth it, instead of a report",
+                t!("study-option-ideas"),
+                t!("study-option-ideas-tip"),
                 o.research.ideas,
                 move |cx| s(Box::new(|o| o.research.ideas = !o.research.ideas), cx),
                 refocus.clone(),
@@ -2341,8 +2316,8 @@ pub fn options_row(
             let s = set.clone();
             pills.push(option_toggle(
                 "study-opt-deep",
-                "Deeper",
-                "More sub-topics and more sources, so it takes longer",
+                t!("study-option-deep"),
+                t!("study-option-deep-tip"),
                 o.research.deep,
                 move |cx| s(Box::new(|o| o.research.deep = !o.research.deep), cx),
                 refocus.clone(),
@@ -2353,8 +2328,8 @@ pub fn options_row(
             let s = set.clone();
             pills.push(option_toggle(
                 "study-opt-pages",
-                "A page per idea",
-                "An interactive page for each idea as well as the conversation",
+                t!("study-option-pages"),
+                t!("study-option-pages-tip"),
                 o.learn.pages,
                 move |cx| s(Box::new(|o| o.learn.pages = !o.learn.pages), cx),
                 refocus.clone(),
@@ -2365,10 +2340,14 @@ pub fn options_row(
             let s = set.clone();
             pills.push(option_menu(
                 "study-opt-medium",
-                if o.lesson.audio { "Podcast" } else { "Video" }.to_string(),
+                if o.lesson.audio {
+                    t!("study-podcast")
+                } else {
+                    t!("study-lesson-video")
+                },
                 vec![
-                    ("Narrated video".to_string(), !o.lesson.audio, false),
-                    ("Two-voice podcast".to_string(), o.lesson.audio, true),
+                    (t!("study-lesson-video-narrated"), !o.lesson.audio, false),
+                    (t!("study-lesson-podcast-voices"), o.lesson.audio, true),
                 ],
                 move |audio, cx| s(Box::new(move |o| o.lesson.audio = audio), cx),
                 refocus.clone(),
@@ -2379,9 +2358,9 @@ pub fn options_row(
             let n = o.book.chapters;
             let word = |n: u8| {
                 if n == 0 {
-                    "Chapters: the tutor proposes".to_string()
+                    t!("study-chapters-any")
                 } else {
-                    format!("{n} chapters")
+                    t!("study-count-chapters", count = n)
                 }
             };
             let s = set.clone();
@@ -2410,7 +2389,7 @@ pub fn options_row(
     )
 }
 
-/// An option with several values: a quiet pill naming the current one, a menu of the rest.
+/// An option with several values: a quiet button naming the current one, a menu of the rest.
 fn option_menu<T: Clone + 'static>(
     id: &'static str,
     label: String,
@@ -2423,11 +2402,8 @@ fn option_menu<T: Clone + 'static>(
     let muted = theme.muted_foreground;
     Button::new(id)
         .ghost()
-        .h(px(26.))
-        .px(px(10.))
-        .rounded(px(fluent::control(radius::FULL)))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
+        .small()
+        .px(px(8.))
         .child(
             h_flex()
                 .gap(px(4.))
@@ -2452,11 +2428,11 @@ fn option_menu<T: Clone + 'static>(
         .into_any_element()
 }
 
-/// An option that's on or off: a quiet pill with a tick when on (ink, never ember).
+/// An option that's on or off: words, filled and ticked when on (ink, never ember).
 fn option_toggle(
     id: &'static str,
-    label: &'static str,
-    tip: &'static str,
+    label: String,
+    tip: String,
     on: bool,
     flip: impl Fn(&mut App) + 'static,
     refocus: Refocus,
@@ -2466,17 +2442,17 @@ fn option_toggle(
     h_flex()
         .id(id)
         .test_support()
-        .h(px(26.))
-        .px(px(10.))
-        .gap(px(5.))
-        .rounded_pill()
-        .border_1()
-        .border_color(if on {
-            theme.foreground.opacity(0.45)
-        } else {
-            theme.foreground.opacity(0.1)
+        .h(px(24.))
+        .px(px(8.))
+        .gap(px(6.))
+        .rounded_control()
+        .when(on, |el| el.bg(ui::chosen_place(cx)))
+        .when(!on, |el| {
+            el.hover(|s| {
+                s.bg(theme.foreground.opacity(0.04))
+                    .text_color(theme.foreground)
+            })
         })
-        .when(on, |el| el.bg(theme.foreground.opacity(0.06)))
         .text_size(px(text::LABEL))
         .text_color(if on {
             theme.foreground
@@ -2484,7 +2460,6 @@ fn option_toggle(
             theme.muted_foreground
         })
         .cursor_pointer()
-        .hover(|s| s.text_color(theme.foreground))
         .tip(tip)
         .when(on, |el| el.child(Icon::new(L::Check).size(px(12.))))
         .child(label)
@@ -2506,19 +2481,19 @@ fn strength_row(title: &str, s: &Strength, cx: &App) -> AnyElement {
     let seg = |count: usize, color: Hsla| div().h_full().w(relative(count as f32 / n)).bg(color);
     let mut words = vec![];
     if s.solid > 0 {
-        words.push(format!("{} solid", s.solid));
+        words.push(t!("study-count-solid", count = s.solid));
     }
     if s.due > 0 {
-        words.push(format!("{} due", s.due));
+        words.push(t!("study-count-due", count = s.due));
     }
     if s.learning > 0 {
-        words.push(format!("{} learning", s.learning));
+        words.push(t!("study-count-learning", count = s.learning));
     }
     if s.new > 0 {
-        words.push(format!("{} new", s.new));
+        words.push(t!("study-count-new", count = s.new));
     }
     if s.with_cards == 0 {
-        words.push(format!("{} ideas, no cards yet", s.claims));
+        words.push(t!("study-count-no-cards", count = s.claims));
     }
     h_flex()
         .gap(px(12.))
@@ -2553,14 +2528,14 @@ fn strength_row(title: &str, s: &Strength, cx: &App) -> AnyElement {
 }
 
 /// What an empty tab will hold, in a sentence.
-fn empty_note(id: &'static str, words: &'static str, cx: &App) -> AnyElement {
+fn empty_note(id: &'static str, words: String, cx: &App) -> AnyElement {
     let theme = cx.theme();
     div()
         .id(id)
         .test_support()
         .w_full()
         .px(px(16.))
-        .py(px(14.))
+        .py(px(12.))
         .rounded(px(fluent::surface(radius::CARD)))
         .bg(theme.foreground.opacity(0.03))
         .text_size(px(text::BODY))
@@ -2578,15 +2553,27 @@ fn day_label(date: &str) -> (String, String) {
         .map(|d| d.to_string())
         .unwrap_or_default();
     let weekday = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
-        .map(|d| d.format("%a").to_string())
+        .map(weekday_name)
         .unwrap_or_default();
     (weekday, day)
+}
+
+/// "Fri".
+fn weekday_name(d: chrono::NaiveDate) -> String {
+    t!("time-weekday", weekday = d.weekday().number_from_monday())
 }
 
 /// A task's due date as people say it ("Sat 6 Dec"); anything else as written.
 fn due_label(date: &str) -> String {
     chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
-        .map(|d| d.format("%a %-d %b").to_string())
+        .map(|d| {
+            t!(
+                "study-plan-date",
+                weekday = weekday_name(d),
+                day = d.day(),
+                month = crate::time::month(d.month()).shown()
+            )
+        })
         .unwrap_or_else(|_| date.to_string())
 }
 
@@ -2615,6 +2602,32 @@ pub fn kind_name(kind: Kind) -> String {
         Kind::Read => t!("study-kind-read"),
         Kind::Book => t!("study-kind-book"),
         Kind::Lesson => t!("study-kind-lesson"),
+    }
+}
+
+/// What a kind of notebook entry is called on screen; its file holds the English one
+/// (`EntryKind::label`).
+fn entry_name(kind: EntryKind) -> String {
+    match kind {
+        EntryKind::Summary => t!("study-entry-summary"),
+        EntryKind::Research => t!("study-kind-research"),
+        EntryKind::Ideas => t!("study-entry-ideas"),
+        EntryKind::Solve => t!("study-entry-solve"),
+        EntryKind::Saved => t!("study-entry-saved"),
+        EntryKind::Quiz => t!("study-kind-quiz"),
+        EntryKind::Podcast => t!("study-podcast"),
+        EntryKind::Video => t!("study-entry-video"),
+        EntryKind::Book => t!("study-kind-book"),
+    }
+}
+
+/// What a column of the plan is called on screen; `tasks.md` holds the English one
+/// (`Column::label`).
+fn column_name(column: Column) -> String {
+    match column {
+        Column::Todo => t!("study-plan-todo"),
+        Column::Doing => t!("study-plan-doing"),
+        Column::Done => t!("study-plan-done"),
     }
 }
 
@@ -2676,18 +2689,16 @@ fn size_label(bytes: u64) -> String {
 /// A chip the page lays out, findable by its id in tests and the shots harness.
 type Chip = gpui_kit::base::ObservedElement<Stateful<Div>>;
 
-/// A quiet pill that adds something to the session: an icon and what it adds.
-fn action_chip(id: &'static str, icon: L, label: &'static str, cx: &App) -> Chip {
+/// A quiet button that adds something to the session: an icon and what it adds.
+fn action_chip(id: &'static str, icon: L, label: String, cx: &App) -> Chip {
     let theme = cx.theme();
     h_flex()
         .id(id)
         .test_support()
-        .h(px(32.))
-        .px(px(12.))
-        .gap(px(8.))
-        .rounded_pill()
-        .border_1()
-        .border_color(theme.foreground.opacity(0.08))
+        .h(px(28.))
+        .px(px(8.))
+        .gap(px(6.))
+        .rounded_control()
         .text_size(px(text::BODY))
         .text_color(theme.muted_foreground)
         .cursor_pointer()
@@ -2715,7 +2726,7 @@ fn tick_box(id: SharedString, on: bool, cx: &App) -> AnyElement {
         .border_color(if on {
             accent
         } else {
-            theme.foreground.opacity(0.25)
+            gpui_kit::component::face::mark(cx).rest.edge
         })
         .when(on, |el| el.bg(accent))
         .flex()
@@ -2784,6 +2795,61 @@ fn file_card(id: SharedString, icon: L, name: String, meta: String, on: bool, cx
         .child(tick_box(id, on, cx))
 }
 
+/// What the learner set for a session, for its bubble ("10 questions", "hard"): what the prompt's
+/// own line says (`Options::line`), only what differs from the usual.
+fn options_set(o: &study::Options, kind: Kind) -> Vec<String> {
+    use study::Difficulty as D;
+    let mut set = vec![];
+    match kind {
+        Kind::Quiz if o.quiz != study::QuizOptions::default() => {
+            let q = &o.quiz;
+            set.push(t!("study-count-questions", count = q.count));
+            match q.difficulty {
+                D::Auto => {}
+                D::Easy => set.push(t!("study-intro-easy")),
+                D::Medium => set.push(t!("study-intro-medium")),
+                D::Hard => set.push(t!("study-intro-hard")),
+            }
+            let types: Vec<String> = q
+                .types
+                .iter()
+                .filter_map(|k| {
+                    Some(match k.as_str() {
+                        "choice" => t!("study-intro-choice"),
+                        "truefalse" => t!("study-intro-truefalse"),
+                        "fill" => t!("study-intro-fill"),
+                        "short" => t!("study-intro-short"),
+                        "code" => t!("study-intro-code"),
+                        "written" => t!("study-intro-written"),
+                        _ => return None,
+                    })
+                })
+                .collect();
+            if !types.is_empty() {
+                set.push(types.join(", "));
+            }
+            if q.mimic {
+                set.push(t!("study-intro-mimic"));
+            }
+        }
+        Kind::Research => {
+            if o.research.ideas {
+                set.push(t!("study-intro-ideas"));
+            }
+            if o.research.deep {
+                set.push(t!("study-intro-deep"));
+            }
+        }
+        Kind::Learn if o.learn.pages => set.push(t!("study-intro-pages")),
+        Kind::Lesson if o.lesson.audio => set.push(t!("study-intro-audio")),
+        Kind::Book if o.book.chapters > 0 => {
+            set.push(t!("study-count-chapters", count = o.book.chapters));
+        }
+        _ => {}
+    }
+    set
+}
+
 /// A study session's first message in its thread: the kind, what was asked, and what came with
 /// it, as chips (the instructions to the tutor stay out of sight).
 pub fn intro_bubble(intro: &Intro, cx: &App) -> AnyElement {
@@ -2799,8 +2865,8 @@ pub fn intro_bubble(intro: &Intro, cx: &App) -> AnyElement {
             .h(px(22.))
             .max_w(px(240.))
             .px(px(8.))
-            .gap(px(5.))
-            .rounded_pill()
+            .gap(px(6.))
+            .rounded_control()
             .bg(theme.foreground.opacity(0.06))
             .text_size(px(text::LABEL))
             .text_color(muted)
@@ -2831,18 +2897,14 @@ pub fn intro_bubble(intro: &Intro, cx: &App) -> AnyElement {
         chips.push(chip(L::Link, shown));
     }
     let what = match (&intro.map, intro.kind) {
-        (Some(m), Kind::Learn) => format!("Learn · carrying on with {}", map_title(m)),
-        (Some(m), k) => format!("{} · on {}", k.label(), map_title(m)),
-        (None, k) => k.label().to_string(),
+        (Some(m), Kind::Learn) => t!("study-intro-learn-on", map = map_title(m)),
+        (Some(m), k) => t!("study-intro-on", kind = kind_name(k), map = map_title(m)),
+        (None, k) => kind_name(k),
     };
-    // What the learner set for it ("10 questions · hard"), as the options line says it.
-    let what = match intro.options.line(intro.kind) {
-        Some(line) => format!(
-            "{what} · {}",
-            line.trim_start_matches("Options: ").trim_end_matches('.')
-        ),
-        None => what,
-    };
+    let what = std::iter::once(what)
+        .chain(options_set(&intro.options, intro.kind))
+        .collect::<Vec<_>>()
+        .join(" · ");
     v_flex()
         .id("study-intro")
         .test_support()
@@ -2866,6 +2928,19 @@ pub fn intro_bubble(intro: &Intro, cx: &App) -> AnyElement {
             el.child(h_flex().pt(px(2.)).gap(px(6.)).flex_wrap().children(chips))
         })
         .into_any_element()
+}
+
+/// What a field a question card sent is called on screen; the message holds the English one.
+fn field_name(field: &str) -> String {
+    match field {
+        "Answer" => t!("study-sent-answer"),
+        "Result" => t!("study-sent-result"),
+        "Confidence" => t!("study-sent-confidence"),
+        "Status" => t!("study-sent-status"),
+        "Asking for" => t!("study-sent-asking"),
+        "Working" => t!("study-sent-working"),
+        other => other.to_string(),
+    }
 }
 
 /// What a question card sent, in the learner's bubble: the card's label over its fields, each
@@ -2904,7 +2979,7 @@ pub fn submission_bubble(
                         .pt(px(2.))
                         .text_size(px(text::LABEL))
                         .text_color(muted)
-                        .child(k.clone()),
+                        .child(field_name(k)),
                 )
                 .child(div().flex_1().min_w_0().child(crate::md::keyed(
                     SharedString::from(format!("study-sent-{ix}-{i}")),
@@ -2936,12 +3011,12 @@ fn map_title(path: &Path) -> String {
 }
 
 /// A section's title, with a count beside it.
-fn section_title(title: &'static str, count: Option<usize>, cx: &App) -> AnyElement {
+fn section_title(title: impl Into<SharedString>, count: Option<usize>, cx: &App) -> AnyElement {
     h_flex()
         .pb(px(8.))
         .gap(px(6.))
         .text_size(px(text::BODY))
-        .child(div().font_medium().child(title))
+        .child(div().font_medium().child(title.into()))
         .when_some(count.filter(|n| *n > 1), |el, n| {
             el.child(
                 div()
@@ -2950,9 +3025,4 @@ fn section_title(title: &'static str, count: Option<usize>, cx: &App) -> AnyElem
             )
         })
         .into_any_element()
-}
-
-/// "1 idea", "12 ideas".
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }

@@ -6,6 +6,10 @@
   "key": "dHJlay1hcGktZml4dHVyZS1rZXktZm9yLXRlc3Rz",
   "background": { "service_worker": "bg.js" },
   "options_page": "options.html",
-  "permissions": ["storage", "tabs", "notifications", "offscreen", "identity", "idle", "downloads", "nativeMessaging", "scripting", "webNavigation"],
+  "action": { "default_popup": "popup.html" },
+  "content_scripts": [{ "matches": ["http://127.0.0.1/*"], "js": ["content.js"] }],
+  "web_accessible_resources": [{ "resources": ["frame.html", "frame.js"], "matches": ["<all_urls>"] }],
+  "permissions": ["cookies", "storage", "tabs", "notifications", "offscreen", "identity", "idle", "downloads", "nativeMessaging", "scripting", "webNavigation"],
+  "optional_permissions": ["privacy"],
   "host_permissions": ["<all_urls>"]
 }

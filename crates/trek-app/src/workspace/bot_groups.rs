@@ -168,13 +168,7 @@ impl Workspace {
     /// which no bot may drive (`trek_core::google`). `None`: it can.
     pub fn bot_cant_join(&self, bot: &trek_core::bots::Bot) -> Option<String> {
         let t = bot.trek.as_ref()?;
-        let agent = t
-            .agent
-            .as_deref()
-            .map(trek_core::AgentId::from_key)
-            .filter(|a| self.ready_agents().contains(a))
-            .unwrap_or_else(|| self.draft_prefs.agent.clone());
-        Self::bot_refusal(&agent, t.project.as_deref())
+        Self::bot_refusal(&self.bot_agent(t), t.project.as_deref())
     }
 
     /// The threads bot `id` works in for groups.
@@ -220,8 +214,9 @@ impl Workspace {
                 .filter(|t| self.thread(t).is_some());
             match thread {
                 Some(thread) => {
-                    self.bot_apply_prefs(&bot, &thread, cx);
-                    if let Some(why) = self.thread(&thread).and_then(|t| {
+                    let held = self.bot_apply_prefs(&bot, &thread, cx);
+                    if let Some(why) = held.or_else(|| {
+                        let t = self.thread(&thread)?;
                         trek_core::google::check(
                             &t.agent,
                             t.cwd.as_deref(),

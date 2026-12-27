@@ -10,7 +10,9 @@ story of what was slow there: [PERF.md](PERF.md).
 ./bin/agent-cli perf                                 # everything (builds Trek first): about 25 minutes
 ./bin/agent-cli perf launch idle                     # some of it: launch idle working stream long checkpoint memory
 ./bin/agent-cli perf working long --long-items 25000 --long-cards 553 --long-sub-agents 30   # a thread that directs others
+./bin/agent-cli perf working --working-size 1710x1073   # in a large window, which the graphics chip's share goes by
 ./bin/agent-cli perf memory --mem-idle-secs 540      # a session's memory, phase by phase, then left alone
+./bin/agent-cli perf memory --mem-cases plain,blocker,long   # or one part at a time: what each adds, and what comes back
 ./bin/agent-cli perf idle --front                    # idle on screen too: a small window above yours for 20 s
 ./bin/agent-cli perf --bin <trek> --tools <folder>   # a Trek you built, and the perf_seed and perf_checkpoint examples
 ./bin/agent-cli perf --out dist/perf/mac.json        # the results as JSON too
@@ -192,6 +194,44 @@ disk: macOS downloads the file before the read returns. The list now says what i
 (`trek_core::repo_facts`), and the rest is read on a background thread. The 53 projects there, three of them only in
 iCloud, take 8 ms, and the three stay where they are.
 
+### The graphics chip
+
+The numbers above are the processor's. The GPU drew the whole window again for each of those small frames, so what a
+working agent cost it went by the window's size and by how often the briskest thing on screen moves: the hiker 16 times a
+second, the ring in a chip that waits for checks 30, the kit's spinner 60. And each run of vector paths (that ring is one)
+has a render pass of its own the size of the window, 4x multisampled, and the window's own pass stored and loaded again
+around it.
+
+Now the renderer keeps the picture of what stands still, as a texture of the window's size. A frame that only moves
+something is given the pieces of the window it moved in (`ScenePatches`, `vendor/gpui-pre/src/scene/patches.rs`), draws
+those, paths and all, in a small texture, and copies the picture and then the pieces to the screen in one pass
+(`MetalRenderer::draw_patched`). The picture is drawn again when a view changes, and let go of a second after the last
+frame. It's a texture of our own because Metal doesn't say what a layer's drawable holds when it comes round again.
+The window is still drawn whole when the pieces come to more than half of it, and when a path filled with a gradient
+is only partly in one. Windows and Linux draw the whole window, as before.
+
+Taken on 2026-12-26 on the same MacBook Air, one build after the other, two samples of 3 s each, at a load of 11 to 33 and
+with a game drawing beside them (a fifth to a third of the GPU's time):
+
+| Trek's share of the GPU's time | Before | Now |
+|---|---|---|
+| One thread working, 1280 x 820 | 3.9, 3.8 % | 1.8, 1.7 % |
+| One thread working, 1710 x 1073 | 6.6, 6.1 % | 3.5, 2.2 % |
+| Five working | 5.3, 5.3 % | 3.9, 2.8 % |
+| …and a pull request waiting for checks (30 frames a second) | 12.5, 12.9 % | 5.6, 5.5 % |
+| …at 1280 x 820 | 9.3, 10.3 % | 4.5, 3.5 % |
+| Nothing working | 0 % | 0 % |
+
+What's left is mostly the copy of the window, which still goes by its size, and the two frames a second the clocks have
+drawn whole. The processor's share is the same (3.2 and 3.3 % before, 3.2 and 3.2 % now). The kept picture is memory while
+something moves: Trek's footprint was about 20 MB larger at 1280 x 820 and up to 35 MB at 1710 x 1073.
+
+`perf working` says the GPU's share beside the processor's. It's the time the GPU worked for Trek, from the driver's own
+count, at whatever clock it ran: compare two builds under the same load and at the same window size (`--working-size`).
+It keeps App Nap off the Trek it measures. An app that isn't in front has its timers held back some 90 ms, so what
+moves by itself moved 7 times a second there and 16 or 30 in the window someone works in, and the GPU's share was
+that much too small.
+
 ## Memory over a session
 
 Idle memory says what Trek costs before it's used. This says what a long session leaves behind:
@@ -297,15 +337,33 @@ first, with a most for any one entry (`crates/trek-app/src/budget.rs`):
   turns) until it kept what it was showing for five minutes; with that it's as it was, and a
   thread left for longer pays those milliseconds once.
 
-**Left alone: transcripts.** Unloading a thread's transcript means every reader of
-`Workspace.live` has to tell "not in memory" from "empty": the phone's watchers, search results
-being revealed, sub-agents reading their parent, queued follow-ups, background work, the
-sidebar's previews (467 uses in 56 files). At 2.4 bytes kept for each byte of transcript it's
-27 MB after eight very long threads and single megabytes after a usual day, which doesn't pay for
-that yet. If it's done: unload only a thread that is off screen in every window, has no session,
-turn, permission, queue, sub-agent, git job or phone watching it, and whose rows are all saved;
-keep its `LiveThread` with `loaded` false so `ensure_loaded` brings it back as it does a thread
-never opened.
+**Transcripts at rest.** The run above holds 27 MB of transcripts, which didn't pay for unloading
+any. Very long threads do: one of 38,000 rows (37 MB of text) adds 67 MB when it's opened, in small
+blocks that show as "Malloc Small", and every thread opened, sent to or resumed used to keep its own
+until Trek quit. Now one that nothing has needed for ten minutes goes, the one left longest ago
+first, while those at rest hold more than 20,000 rows between them
+(`crates/trek-app/src/workspace/idle_transcripts.rs`): off screen in every window and tab, with no
+session, turn, question, queue, sub-agent, git job, followed card or phone on it, and with every row
+saved. Its `LiveThread` stays with `loaded` false, so what reads transcripts treats it as a thread
+not opened yet; opened again it's read from the store, at the place it was left and with the same
+rows open. Threads under 1,000 rows always stay, so a usual day unloads nothing.
+
+SQLite keeps pages too, up to 64 MB for each of the store's two connections, filled by indexing at
+launch, by Basecamp's first read of everything ten seconds later and by reading long threads. It
+gives them back after each of those, and with the transcripts. (A Trek built together with the perf
+examples has `test-support` on and skips that first read: for a large store's numbers, build
+`-p trek-app --bin trek --features shots` alone.)
+
+**The ad blocker's builds.** Trek's own blocker is built when it's turned on, at launch and when its
+lists are fetched again. A build parses every filter twice (Trek's engine, and WebKit's rules as
+JSON): hundreds of megabytes for a few seconds. All of it was freed, and `footprint` went up anyway:
+the allocator keeps large blocks it's handed back ("Malloc Large (empty)"), and each build found
+other gaps. Five builds took a new Trek from 66 MB to 2.5 GB, with 95 MB of it in use. Now a build is
+made by a helper process, Trek's own executable started again
+(`crates/trek-app/src/panels/browser_adblock/build.rs`), which leaves the engine and the rules in
+files that Trek maps; and nothing is made while the lists, the user's filters and the engine are the
+same as last time, a restart included. `tests/blocker_memory.rs` counts the bytes; `perf memory
+--mem-cases plain,blocker --mem-builds 4` shows it in the app.
 
 ## Dictation
 

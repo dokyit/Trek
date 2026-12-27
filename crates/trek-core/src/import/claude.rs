@@ -488,15 +488,15 @@ fn tail_lines(path: &Path, bytes: u64) -> Vec<String> {
 
 /// Session `id`'s file, in whichever project folder Claude Code keeps it.
 pub fn find_session(id: &str) -> Option<PathBuf> {
-    // A thread on another account has its session in that account's folder (`crate::accounts`).
     let name = format!("{id}.jsonl");
-    std::iter::once(root())
-        .chain(
-            crate::accounts::folders()
-                .into_iter()
-                .map(|d| d.join("projects")),
-        )
-        .find_map(|root| find_in(&root, &name))
+    roots().find_map(|root| find_in(&root, &name))
+}
+
+/// Every folder of project folders: a thread on another account has its session in that
+/// account's (`crate::accounts`).
+fn roots() -> impl Iterator<Item = PathBuf> {
+    let accounts = crate::accounts::folders().into_iter();
+    std::iter::once(root()).chain(accounts.map(|d| d.join("projects")))
 }
 
 fn find_in(root: &Path, name: &str) -> Option<PathBuf> {
@@ -508,13 +508,20 @@ fn find_in(root: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// Whether session `id` is on disk with a message `uuid` in it: somewhere
-/// `--resume-session-at` can cut it.
-pub fn has_message(id: &str, uuid: &str) -> bool {
-    let Some(file) = find_session(id).and_then(|p| std::fs::File::open(p).ok()) else {
-        return false;
+/// `--resume-session-at` can cut it. An error when that can't be told now (no file can be opened,
+/// say), which isn't a no.
+pub fn has_message(id: &str, uuid: &str) -> std::io::Result<bool> {
+    let Some(path) = find_session(id) else {
+        // Every folder read, it isn't there. One that couldn't be read may well have it.
+        let unread = roots().find_map(|root| match std::fs::read_dir(root) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Some(e),
+            _ => None,
+        });
+        return unread.map_or(Ok(false), Err);
     };
     let needle = format!("\"uuid\":\"{uuid}\"");
-    super::jsonl_lines(BufReader::new(file)).any(|l| l.contains(&needle))
+    let file = BufReader::new(std::fs::File::open(path)?);
+    Ok(super::jsonl_lines(file).any(|l| l.contains(&needle)))
 }
 
 /// The arguments of session `id`'s calls to Trek's `tool` that name `word`, whole and in order.

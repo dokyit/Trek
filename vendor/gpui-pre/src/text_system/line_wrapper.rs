@@ -109,6 +109,9 @@ impl LineWrapper {
                     }
                 };
 
+                // Trek: also when the line wraps here, so that a word after a space that didn't fit
+                // is still one.
+                prev_c = new_prev_c;
                 width += item_width;
                 if width > wrap_width && ix > last_wrap_ix {
                     if let (None, Some(first_non_whitespace_ix)) = (indent, first_non_whitespace_ix)
@@ -133,8 +136,6 @@ impl LineWrapper {
 
                     return Some(Boundary::new(last_wrap_ix, indent.unwrap_or(0)));
                 }
-
-                prev_c = new_prev_c;
             }
 
             None
@@ -1199,6 +1200,18 @@ mod tests {
         // Runs res: Run0 { string: abcd, len: 4, ... }, Run1 { string: efgh, len:
         // 4, ... }, Run2 { string: …, len: 3, ... }
         perform_test("abcdefgh…", &[4, 4, 4], &[4, 4, 3]);
+    }
+
+    #[test]
+    fn test_wrap_line_at_a_space_keeps_the_next_word_whole() {
+        let mut wrapper = build_wrapper();
+        // Seven characters fit: the space after `bbbb` is the one that doesn't.
+        assert_eq!(
+            wrapper
+                .wrap_line(&[LineFragment::text("aa bbbb cccc")], px(72.))
+                .collect::<Vec<_>>(),
+            &[Boundary::new(3, 0), Boundary::new(8, 0)],
+        );
     }
 
     #[test]

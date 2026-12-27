@@ -207,7 +207,7 @@ impl BotsView {
                     .test_support()
                     .w_full()
                     .h(px(240.))
-                    .rounded(px(radius::CARD))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .border_1()
                     .border_color(cx.theme().foreground.opacity(0.08))
                     .overflow_hidden()
@@ -218,7 +218,7 @@ impl BotsView {
             let how_far = match &self.workspace.read(cx).node_setup {
                 Some(NodeSetup::Installing {
                     progress: Some(p), ..
-                }) => p.label(),
+                }) => p.said().shown().into_owned(),
                 _ => "Installing Node.js first…".into(),
             };
             out.push(

@@ -175,6 +175,15 @@ pub fn plain(error: impl Into<Said>) -> Said {
     if lower.contains("no space left on device") || lower.contains("os error 28") {
         return said!("error-disk-full");
     }
+    // `EMFILE`, which this process is at, or `ENFILE`, which the whole computer is, as Rust says
+    // them: an agent's own ("EMFILE: too many open files, watch") stays in its own words.
+    if cfg!(unix)
+        && ["(os error 24)", "(os error 23)"]
+            .iter()
+            .any(|s| lower.contains(s))
+    {
+        return said!("error-too-many-files");
+    }
     // A provider's error wrapped in its JSON body: what its message says.
     let text = match (json_message(&error), provider_status(&error)) {
         (Some(message), Some(status)) => {
@@ -473,6 +482,15 @@ mod tests {
             plain("creating /var/folders/5n/T/trek-mcp-1-0.json: No space left on device (os error 28)")
                 .starts_with("The disk is full")
         );
+        #[cfg(unix)]
+        assert!(
+            plain(
+                "creating /var/folders/5n/T/trek-mcp-1-0.json: Too many open files (os error 24)"
+            )
+            .starts_with("Trek has too many files open")
+        );
+        let agents_own = "EMFILE: too many open files, watch '/work/src'";
+        assert_eq!(plain(agents_own), agents_own);
         assert_eq!(
             plain(
                 "The 'gpt-5.6-sol' model is not supported when using Codex with a ChatGPT account."

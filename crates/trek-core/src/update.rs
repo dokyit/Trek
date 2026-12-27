@@ -40,6 +40,7 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use trek_i18n::{Said, said};
 
 /// Where official releases are published.
 pub const OFFICIAL_FEED: &str = "https://github.com/dokyit/Trek/releases";
@@ -264,17 +265,27 @@ pub enum Blocker {
 }
 
 impl Blocker {
-    pub fn message(self) -> String {
+    pub fn message(self) -> Said {
+        self.cause().and(" ", self.advice())
+    }
+
+    /// What the user can do about it.
+    fn advice(self) -> Said {
         match self {
-            Blocker::DevBuild => "This is a development build. It updates when you rebuild it.".into(),
-            Blocker::Translocated => "macOS is running Trek from a read-only copy. Move Trek to Applications to get updates.".into(),
-            Blocker::ReadOnlyLocation => "Trek can't write to the folder it's in, so it can't update itself. Move it to a folder you own to get updates.".into(),
-            Blocker::ProtectedFolder => "Trek is in Program Files, which only an administrator can change, so it can't update itself there. Move the Trek folder to one you own to get updates.".into(),
-            Blocker::SharedFolder => "Trek's folder has other files in it, and an update replaces the whole folder, so Trek can't update itself there. Put Trek's three files in a folder of their own to get updates.".into(),
-            Blocker::LinkedFolder => "Trek is running from a link to its folder, so it can't update itself. Start Trek from the folder itself to get updates.".into(),
-            Blocker::GuardedFolder(folder) => guarded_message(folder, std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| p.is_absolute()).as_deref()),
-            Blocker::Packaged => "Trek was installed from a .deb package, so it doesn't update itself. It says here when a new version is out, for you to download and install.".into(),
-            Blocker::NotAppImage => "This copy of Trek doesn't update itself. It says here when a new version is out, for you to download; the AppImage updates itself.".into(),
+            Blocker::DevBuild => said!("blocker-dev-do"),
+            Blocker::Translocated => said!("blocker-translocated-do"),
+            Blocker::ReadOnlyLocation => said!("blocker-read-only-do"),
+            Blocker::ProtectedFolder => said!("blocker-protected-do"),
+            Blocker::SharedFolder => said!("blocker-shared-do"),
+            Blocker::LinkedFolder => said!("blocker-linked-do"),
+            Blocker::GuardedFolder(_) => guarded_advice(
+                std::env::var_os("USERPROFILE")
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute())
+                    .as_deref(),
+            ),
+            Blocker::Packaged => said!("blocker-package-do"),
+            Blocker::NotAppImage => said!("blocker-tarball-do"),
         }
     }
 
@@ -285,25 +296,27 @@ impl Blocker {
     }
 
     /// What a copy that only notifies (`notify_only`) says when `version` is out.
-    pub fn out_message(self, version: &str) -> String {
+    pub fn out_message(self, version: &str) -> Said {
         match self {
-            Blocker::Packaged => format!(
-                "Trek {version} is out. This copy came from a .deb, so download the new .deb and install it to update."
-            ),
-            _ => format!(
-                "Trek {version} is out. This copy doesn't update itself: download the new version, or use the AppImage, which does."
-            ),
+            Blocker::Packaged => said!("blocker-package-out", version = version),
+            _ => said!("blocker-tarball-out", version = version),
         }
     }
 
     /// Why Trek can't update itself, without what to do about it: `message`'s first sentence,
     /// for where Trek offers to do the moving itself (`movable`) and the advice would contradict
     /// the button.
-    pub fn cause(self) -> String {
-        let message = self.message();
-        match message.find(". ") {
-            Some(end) => message[..=end].to_string(),
-            None => message,
+    pub fn cause(self) -> Said {
+        match self {
+            Blocker::DevBuild => said!("blocker-dev"),
+            Blocker::Translocated => said!("blocker-translocated"),
+            Blocker::ReadOnlyLocation => said!("blocker-read-only"),
+            Blocker::ProtectedFolder => said!("blocker-protected"),
+            Blocker::SharedFolder => said!("blocker-shared"),
+            Blocker::LinkedFolder => said!("blocker-linked"),
+            Blocker::GuardedFolder(folder) => said!("blocker-guarded", guarded = folder.said()),
+            Blocker::Packaged => said!("blocker-package"),
+            Blocker::NotAppImage => said!("blocker-tarball"),
         }
     }
 
@@ -328,16 +341,13 @@ impl Blocker {
     }
 }
 
-/// `GuardedFolder`'s message, suggesting a folder in the user's profile (`home`), which
+/// `GuardedFolder`'s advice, suggesting a folder in the user's profile (`home`), which
 /// Controlled folder access doesn't guard.
-fn guarded_message(folder: KnownFolder, home: Option<&Path>) -> String {
+fn guarded_advice(home: Option<&Path>) -> Said {
     let suggestion = home
         .map(|h| h.join("Trek").display().to_string())
         .unwrap_or_else(|| r"C:\Users\<you>\Trek".into());
-    format!(
-        "Trek is in {}, which Windows's ransomware protection (Controlled folder access) guards, so it can't update itself there. Move the Trek folder to one of its own, such as {suggestion}, to get updates.",
-        folder.name()
-    )
+    said!("blocker-guarded-do", folder = suggestion)
 }
 
 /// The folders Controlled folder access guards for every user unless told otherwise.
@@ -361,7 +371,19 @@ impl KnownFolder {
         KnownFolder::Favorites,
     ];
 
-    /// As File Explorer names it, which is also its folder's name in the profile and in OneDrive.
+    /// As File Explorer names it, in Trek's language.
+    pub fn said(self) -> Said {
+        match self {
+            KnownFolder::Documents => said!("folder-documents"),
+            KnownFolder::Desktop => said!("folder-desktop"),
+            KnownFolder::Pictures => said!("folder-pictures"),
+            KnownFolder::Videos => said!("folder-videos"),
+            KnownFolder::Music => said!("folder-music"),
+            KnownFolder::Favorites => said!("folder-favorites"),
+        }
+    }
+
+    /// Its folder's name in the profile and in OneDrive.
     pub fn name(self) -> &'static str {
         match self {
             KnownFolder::Documents => "Documents",
@@ -1140,7 +1162,7 @@ fn web_ok(url: &reqwest::Url) -> bool {
 /// Couldn't reach or read from the update server: worth retrying soon, unlike a release that
 /// doesn't verify.
 #[derive(Debug)]
-struct NetError(String);
+struct NetError(Said);
 
 impl std::fmt::Display for NetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1152,21 +1174,37 @@ impl std::error::Error for NetError {}
 
 /// A network failure in a sentence, without reqwest's URL-and-cause chain.
 fn net_error(e: reqwest::Error) -> anyhow::Error {
-    let host = e
-        .url()
-        .and_then(|u| u.host_str())
-        .unwrap_or("the update server")
-        .to_string();
+    let host = match e.url().and_then(|u| u.host_str()) {
+        Some(host) => host.into(),
+        None => said!("update-error-server"),
+    };
     let message = if e.is_connect() {
-        format!("couldn't connect to {host}")
+        said!("update-error-connect", host = host)
     } else if e.is_timeout() {
-        format!("{host} took too long to answer")
+        said!("update-error-slow", host = host)
     } else if let Some(status) = e.status() {
-        format!("{host} answered {status}")
+        said!(
+            "update-error-answered",
+            host = host,
+            status = status.to_string()
+        )
     } else {
-        e.without_url().to_string()
+        e.without_url().to_string().into()
     };
     anyhow::Error::new(NetError(message))
+}
+
+/// Why an update failed, for the user (`Said::of`, which doesn't know a `NetError`).
+pub fn why(e: &anyhow::Error) -> Said {
+    match e.downcast_ref::<NetError>() {
+        Some(net) => net.0.clone(),
+        None => Said::of(e.as_ref()),
+    }
+}
+
+/// `what`, then `cause` after a colon.
+fn because(what: Said, cause: impl std::fmt::Display) -> anyhow::Error {
+    what.and(": ", cause.to_string()).into()
 }
 
 /// Whether an update failed for a reason that may pass (offline, timeout, server error) rather
@@ -1183,7 +1221,7 @@ async fn fetch_manifest(client: &reqwest::Client, url: &str) -> Result<Manifest>
         .await
         .map_err(net_error)?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        bail!("no release has been published on this channel yet");
+        bail!(said!("update-error-no-release"));
     }
     let mut resp = resp.error_for_status().map_err(net_error)?;
     let mut bytes = Vec::new();
@@ -1795,7 +1833,7 @@ pub struct Installed {
 #[cfg_attr(target_os = "linux", allow(unreachable_code))]
 pub fn install(staged: &Path) -> Result<Installed> {
     if cfg!(windows) {
-        let root = install_root().context("Trek can't tell which folder it runs from")?;
+        let root = install_root().ok_or_else(|| said!("update-error-unknown-folder"))?;
         return prepare_swap(staged, &root, &crate::paths::updates_dir(), exe_version);
     }
     #[cfg(target_os = "linux")]
@@ -1821,7 +1859,7 @@ fn prepare_swap(
     version_of: impl Fn(&Path) -> Result<semver::Version>,
 ) -> Result<Installed> {
     if !staged.join(TREK_EXE).is_file() {
-        bail!("the downloaded update is gone; check again");
+        bail!(said!("update-error-gone"));
     }
     if let (Ok(installed), Ok(incoming)) = (
         version_of(&root.join(TREK_EXE)),
@@ -1890,7 +1928,15 @@ fn hand_over(installed: &Installed, relaunch: Option<bool>) -> Result<()> {
         relaunch,
         vars,
     );
-    spawn_detached(&mut cmd).with_context(|| format!("couldn't start {}", helper.display()))
+    spawn_detached(&mut cmd).map_err(|e| {
+        because(
+            said!(
+                "update-error-cant-start",
+                program = helper.display().to_string()
+            ),
+            e,
+        )
+    })
 }
 
 /// The `trek-update` command line (see crates/trek-update). Like the macOS relaunch, the Trek it
@@ -2004,7 +2050,7 @@ enum Replaced {
 
 fn replace_bundle(staged: &Path, bundle: &Path, updates: &Path) -> Result<Replaced> {
     if !staged.exists() {
-        bail!("the downloaded update is gone; check again");
+        bail!(said!("update-error-gone"));
     }
     if let (Ok(installed), Ok(incoming)) = (bundle_version(bundle), bundle_version(staged)) {
         if installed >= incoming {
@@ -2020,10 +2066,13 @@ fn replace_bundle(staged: &Path, bundle: &Path, updates: &Path) -> Result<Replac
     // Next to the bundle, so the swap is a rename on one volume.
     let work = parent.join(format!(".{}.update", name.to_string_lossy()));
     let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir(&work).with_context(|| {
-        format!(
-            "Trek can't write to {}; move it to a folder you own",
-            parent.display()
+    std::fs::create_dir(&work).map_err(|e| {
+        because(
+            said!(
+                "update-error-cant-write",
+                folder = parent.display().to_string()
+            ),
+            e,
         )
     })?;
     let result = (|| {
@@ -2104,10 +2153,12 @@ fn swap_by_rename(incoming: &Path, bundle: &Path) -> Result<PathBuf> {
     std::fs::rename(bundle, &aside).context("couldn't move the current app aside")?;
     if let Err(e) = std::fs::rename(incoming, bundle) {
         if let Err(back) = std::fs::rename(&aside, bundle) {
-            bail!(
-                "couldn't install the update ({e}) or put the current app back ({back}); it is at {}",
-                aside.display()
-            );
+            bail!(said!(
+                "update-error-app-aside",
+                error = e.to_string(),
+                back = back.to_string(),
+                path = aside.display().to_string()
+            ));
         }
         return Err(e).context("couldn't install the update");
     }
@@ -2252,15 +2303,64 @@ pub fn after_launch() -> Option<String> {
 const INSTALL_FAILED: &str = "install-failed";
 
 /// Why the last update didn't install, once, if `trek-update` couldn't install it.
-pub fn take_install_failure() -> Option<String> {
+pub fn take_install_failure() -> Option<Said> {
     take_install_failure_in(&crate::paths::updates_dir())
 }
 
-fn take_install_failure_in(updates: &Path) -> Option<String> {
+fn take_install_failure_in(updates: &Path) -> Option<Said> {
     let note = updates.join(INSTALL_FAILED);
     let text = std::fs::read_to_string(&note).ok()?;
     let _ = std::fs::remove_file(&note);
-    Some(text.trim().to_string()).filter(|t| !t.is_empty())
+    Some(text.trim())
+        .filter(|t| !t.is_empty())
+        .map(install_failure)
+}
+
+/// `trek-update`'s sentence as a message of the catalog. The helper has no catalog, and another
+/// version's may have written it, so it is read by its words; what isn't recognized stays as it is.
+fn install_failure(text: &str) -> Said {
+    let Some((what, why)) = text
+        .strip_suffix('.')
+        .and_then(|t| t.split_once(" didn't install: "))
+    else {
+        return text.into();
+    };
+    let version = match (what, what.strip_prefix("Trek ")) {
+        (_, Some(version)) => version,
+        ("the new version", None) => "none",
+        _ => return text.into(),
+    };
+    said!(
+        "update-failed-last",
+        version = version,
+        why = helper_reason(why)
+    )
+}
+
+/// The reasons of `trek-update`'s the user can act on; the rest say what failed and that nothing
+/// was changed.
+fn helper_reason(why: &str) -> Said {
+    if why == "Trek was still running after a minute; nothing was changed" {
+        return said!("update-error-still-running");
+    }
+    let guarded = why
+        .strip_prefix("Windows's ransomware protection (Controlled folder access) wouldn't let Trek put the update next to ")
+        .and_then(|w| w.strip_suffix(" and update again; nothing was changed"))
+        .and_then(|w| w.rsplit_once(". Move the Trek folder out of "));
+    if let Some((install, folder)) = guarded {
+        let folder = KnownFolder::ALL
+            .into_iter()
+            .find(|f| f.name() == folder)
+            .map_or_else(|| folder.into(), KnownFolder::said);
+        return said!("update-error-guarded", install = install, guarded = folder);
+    }
+    let maybe = why
+        .strip_prefix("couldn't get the update next to ")
+        .and_then(|w| w.strip_suffix(". If Windows's ransomware protection (Controlled folder access) guards that folder, move the Trek folder to one of its own and update again; nothing was changed"));
+    match maybe {
+        Some(place) => said!("update-error-maybe-guarded", place = place),
+        None => why.into(),
+    }
 }
 
 fn after_launch_in(updates: &Path) -> Option<String> {
@@ -2661,6 +2761,71 @@ mod tests {
             verify_file(&data, FIXTURE_SIG, public_key()).is_err(),
             "release key must not accept the test key's signature"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `download` checks the bytes as they arrive, `verify_file` a whole file: both refuse another
+    /// key, a changed file, and a signature this build's kind of key doesn't make.
+    #[test]
+    fn both_ways_to_check_a_signature_refuse_the_same() {
+        use base64::Engine as _;
+        use minisign_verify::{Error, PublicKey, Signature};
+        let streamed = |key: &str, sig: &str, data: &[u8]| -> Result<(), Error> {
+            let key = PublicKey::from_base64(key_line(key))?;
+            let sig = Signature::decode(sig.trim())?;
+            let mut verifier = key.verify_stream(&sig)?;
+            for chunk in data.chunks(7) {
+                verifier.update(chunk);
+            }
+            verifier.finalize()
+        };
+        let data = std::fs::read(fixture("archive.bin")).unwrap();
+        streamed(FIXTURE_KEY, FIXTURE_SIG, &data).unwrap();
+        let mut changed = data.clone();
+        changed[0] ^= 1;
+        assert!(matches!(
+            streamed(FIXTURE_KEY, FIXTURE_SIG, &changed),
+            Err(Error::InvalidSignature)
+        ));
+        assert!(matches!(
+            streamed(public_key(), FIXTURE_SIG, &data),
+            Err(Error::UnexpectedKeyId)
+        ));
+
+        // minisign's own example, over the word "test": a good signature in the old style, which
+        // signs the file itself and not its hash.
+        const OLD_KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+        const OLD_SIG: &str = "untrusted comment: signature from minisign secret key
+RWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaVWuNrm73YiIiJbq71Wi+dP9eKL8OC351vwIasSSbXxwA=
+trusted comment: timestamp:1555779966\tfile:test
+QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==";
+        let dir = scratch("sig-kinds");
+        let file = dir.join("test");
+        std::fs::write(&file, "test").unwrap();
+        PublicKey::from_base64(OLD_KEY)
+            .unwrap()
+            .verify(b"test", &Signature::decode(OLD_SIG).unwrap(), true)
+            .expect("good, for whoever allows the old style");
+        assert!(verify_file(&file, OLD_SIG, OLD_KEY).is_err());
+        assert!(matches!(
+            streamed(OLD_KEY, OLD_SIG, b"test"),
+            Err(Error::UnsupportedLegacyMode)
+        ));
+
+        // The other kind of signature minisign 2 makes (`SL`), naming this key's id.
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut other = b"SL".to_vec();
+        other.extend(&b64.decode(OLD_KEY).unwrap()[2..10]);
+        other.extend([0u8; 7856]);
+        let other = format!(
+            "untrusted comment: test\n{}\ntrusted comment: test\n",
+            b64.encode(other)
+        );
+        assert!(verify_file(&file, &other, OLD_KEY).is_err());
+        assert!(matches!(
+            streamed(OLD_KEY, &other, b"test"),
+            Err(Error::UnexpectedAlgorithm)
+        ));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -3119,6 +3284,7 @@ mod tests {
         let net = anyhow::Error::new(NetError("couldn't connect to github.com".into()))
             .context("download");
         assert!(is_transient(&net));
+        assert_eq!(why(&net), "couldn't connect to github.com");
         assert!(!is_transient(&anyhow!(
             "the update's signature doesn't match; it was not installed"
         )));
@@ -3705,14 +3871,11 @@ mod tests {
     fn the_guarded_folder_message_names_the_folder_and_one_to_move_to() {
         let m = Blocker::GuardedFolder(KnownFolder::Documents).message();
         assert!(m.starts_with("Trek is in Documents, which Windows's ransomware protection (Controlled folder access) guards, so it can't update itself there."), "{m}");
-        assert!(
-            guarded_message(KnownFolder::Pictures, None)
-                .contains(r"such as C:\Users\<you>\Trek, to get updates.")
-        );
+        assert!(guarded_advice(None).contains(r"such as C:\Users\<you>\Trek, to get updates."));
         if cfg!(windows) {
             assert_eq!(
-                guarded_message(KnownFolder::Desktop, Some(Path::new(r"C:\Users\tobyj"))),
-                r"Trek is in Desktop, which Windows's ransomware protection (Controlled folder access) guards, so it can't update itself there. Move the Trek folder to one of its own, such as C:\Users\tobyj\Trek, to get updates."
+                guarded_advice(Some(Path::new(r"C:\Users\alexj"))),
+                r"Move the Trek folder to one of its own, such as C:\Users\alexj\Trek, to get updates."
             );
         }
         assert!(
@@ -3811,7 +3974,7 @@ mod tests {
 
     #[test]
     fn controlled_folder_access_enforces_nothing_while_defender_isnt_scanning() {
-        // Tobias's laptop, 2026-10-11: the setting says on, real-time protection was switched off.
+        // A real laptop, 2026-10-11: the setting says on, real-time protection was switched off.
         let defender = |state: u32| (DEFENDER_PRODUCT.to_lowercase(), state);
         let (on, off_state) = (0x61100, 0x60100);
         assert!(product_is_on(on) && !product_is_on(off_state));
@@ -4543,6 +4706,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// `helper_reason` reads the helper's words: they must be the ones it writes, and its English
+    /// the same.
+    #[cfg(windows)]
+    #[test]
+    fn the_helpers_reasons_are_read_back() {
+        let install = Path::new(r"C:\Users\me (x)\Documents\Trek");
+        let denied = std::io::Error::from_raw_os_error(5);
+        for (guarded, key) in [
+            (Some("Documents"), "update-error-guarded"),
+            (None, "update-error-maybe-guarded"),
+        ] {
+            let why = trek_update::refused_next_to(install, &denied, guarded);
+            assert_eq!(helper_reason(&why), why);
+            let text = format!("Trek 0.4.1 didn't install: {why}.");
+            let read = install_failure(&text);
+            assert_eq!(read, text);
+            assert!(serde_json::to_string(&read).unwrap().contains(key));
+        }
+        let text = "the new version didn't install: Trek was still running after a minute; nothing was changed.";
+        assert_eq!(install_failure(text), text);
+    }
+
     #[test]
     fn relaunch_keeps_setup_but_not_launch_flags() {
         let vars = [
@@ -4592,7 +4777,7 @@ mod tests {
         ] {
             let cause = b.cause();
             assert!(
-                b.movable() && b.message().starts_with(&cause),
+                b.movable() && b.message().starts_with(cause.as_str()),
                 "{b:?}: {cause}"
             );
             assert!(

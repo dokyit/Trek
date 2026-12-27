@@ -206,7 +206,7 @@ mod tests {
     #[test]
     fn an_identity_is_kept_and_its_fingerprint_is_its_certificates() {
         let dir = std::env::temp_dir().join(format!("trek-remote-tls-{}", rand::random::<u64>()));
-        let a = TlsIdentity::load_or_create(&dir, "Tobias's MacBook").unwrap();
+        let a = TlsIdentity::load_or_create(&dir, "Jordan's MacBook").unwrap();
         assert_eq!(a.fingerprint.len(), 64);
         assert_eq!(a.fingerprint, fingerprint(&a.cert_der));
         assert_eq!(a.short_fingerprint().len(), 19);
@@ -224,7 +224,7 @@ mod tests {
             )
             .unwrap();
         }
-        let b = TlsIdentity::load_or_create(&dir, "Tobias's MacBook").unwrap();
+        let b = TlsIdentity::load_or_create(&dir, "Jordan's MacBook").unwrap();
         assert_eq!(a.fingerprint, b.fingerprint, "loaded, not made again");
         #[cfg(unix)]
         {
@@ -245,7 +245,7 @@ mod tests {
             )
             .unwrap();
         }
-        let c = TlsIdentity::load_or_create(&dir, "Tobias's MacBook").unwrap();
+        let c = TlsIdentity::load_or_create(&dir, "Jordan's MacBook").unwrap();
         assert_ne!(
             b.fingerprint, c.fingerprint,
             "the incomplete identity was replaced"
@@ -409,7 +409,7 @@ mod tests {
                 path.display()
             );
         };
-        let a = TlsIdentity::load_or_create(&dir, "Tobias's PC").unwrap();
+        let a = TlsIdentity::load_or_create(&dir, "Jordan's PC").unwrap();
         alone(&key);
         // The certificate is public, and keeps its folder's ACL.
         assert!(!acl_of(&dir.join("identity.der")).starts_with("D:P"));
@@ -421,14 +421,14 @@ mod tests {
             opened.contains(";;;WD)") && !opened.starts_with("D:P"),
             "{opened}"
         );
-        let b = TlsIdentity::load_or_create(&dir, "Tobias's PC").unwrap();
+        let b = TlsIdentity::load_or_create(&dir, "Jordan's PC").unwrap();
         assert_eq!(a.fingerprint, b.fingerprint, "loaded, not made again");
         alone(&key);
 
         // Readable by everyone and replaced (its certificate is gone): the new key is private too.
         open_to_everyone(&key);
         std::fs::remove_file(dir.join("identity.der")).unwrap();
-        let c = TlsIdentity::load_or_create(&dir, "Tobias's PC").unwrap();
+        let c = TlsIdentity::load_or_create(&dir, "Jordan's PC").unwrap();
         assert_ne!(
             b.fingerprint, c.fingerprint,
             "the incomplete identity was replaced"

@@ -5,12 +5,14 @@
 
 use super::Composer;
 use crate::attachments::Attaching as _;
-use crate::scale::text;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use crate::scale::{height, space, text};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 use trek_core::settings::FollowUp;
+use trek_i18n::t;
 
 /// A message waiting for its computer.
 pub(super) struct MachineWake {
@@ -124,52 +126,61 @@ impl Composer {
         let name = &m.entry.name;
         let can = ws.can_wake(&wake.host);
         let words = if m.waking() || m.reachable() {
-            format!("Waking {name}…")
+            t!("wake-waking", computer = name.as_str())
         } else if let Some(failed) = &m.wake.failed {
-            failed.clone()
+            failed.shown().into_owned()
         } else if can {
-            format!("{name} isn't answering. Wake it and send?")
+            t!("wake-and-send", computer = name.as_str())
         } else {
-            format!("{name} isn't answering.")
-        };
-        let theme = cx.theme().clone();
-        let press = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .test_support()
-                .flex_none()
-                .cursor_pointer()
-                .text_color(theme.foreground)
-                .hover(|s| s.underline())
-                .child(label)
+            t!("wake-not-answering", computer = name.as_str())
         };
         Some(
             h_flex()
                 .id("machine-wake")
                 .test_support()
                 .px(px(super::look::PAD))
-                .pt(px(super::look::PAD - 4.))
-                .gap_2()
+                .pt(px(super::look::PAD_Y))
+                .gap(px(space::M))
                 .items_start()
                 .text_size(px(text::LABEL))
-                .text_color(theme.muted_foreground)
-                .child(div().min_w_0().child(words))
-                .when(can, |el| {
-                    el.child(press("machine-wake-go", "Wake").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            let Some(host) = this.machine_wake.as_ref().map(|w| w.host.clone())
-                            else {
-                                return;
-                            };
-                            this.workspace
-                                .update(cx, |ws, cx| ws.wake_machine(&host, cx));
-                            cx.notify();
-                        },
-                    )))
-                })
+                .text_color(cx.theme().muted_foreground)
+                // One line stands in the middle of the buttons' height; more go on under it.
                 .child(
-                    press("machine-wake-cancel", "Cancel")
-                        .on_click(cx.listener(|this, _, _, cx| this.cancel_machine_wake(cx))),
+                    h_flex()
+                        .min_w_0()
+                        .min_h(px(height::SMALL))
+                        .child(div().min_w_0().child(words)),
+                )
+                .child(
+                    h_flex()
+                        .flex_none()
+                        .gap(px(space::HAIR))
+                        .when(can, |el| {
+                            el.child(
+                                Button::new("machine-wake-go")
+                                    .small()
+                                    .ghost()
+                                    .label(t!("wake-button"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let host =
+                                            this.machine_wake.as_ref().map(|w| w.host.clone());
+                                        if let Some(host) = host {
+                                            this.workspace
+                                                .update(cx, |ws, cx| ws.wake_machine(&host, cx));
+                                            cx.notify();
+                                        }
+                                    })),
+                            )
+                        })
+                        .child(
+                            Button::new("machine-wake-cancel")
+                                .small()
+                                .ghost()
+                                .label(t!("wake-cancel"))
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.cancel_machine_wake(cx)),
+                                ),
+                        ),
                 )
                 .into_any_element(),
         )

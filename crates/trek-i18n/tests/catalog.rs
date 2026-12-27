@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 struct Shape {
     variables: BTreeSet<String>,
     terms: BTreeSet<String>,
+    /// The other messages it names (`{ settings-page-models }`).
+    messages: BTreeSet<String>,
     text: String,
 }
 
@@ -116,6 +118,9 @@ fn walk_inline(i: &ast::InlineExpression<&str>, shape: &mut Shape) {
                 walk_inline(&a.value, shape);
             }
         }
+        ast::InlineExpression::MessageReference { id, .. } => {
+            shape.messages.insert(id.name.to_string());
+        }
         ast::InlineExpression::Placeable { expression } => walk_expression(expression, shape),
         ast::InlineExpression::StringLiteral { value } => shape.text.push_str(value),
         _ => {}
@@ -182,6 +187,26 @@ fn translations_match_english() {
                     "{code}/{file}: {key} uses {:?}, English uses {:?}",
                     shape.terms, en.terms
                 ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// A message or term another one names is in the same language: nothing stands in for it there, and
+/// the user would read its key.
+#[test]
+fn what_a_message_names_is_in_its_language() {
+    let mut problems = vec![];
+    for code in languages_with_catalogs() {
+        let (all, _) = messages(code);
+        for (key, (file, shape)) in &all {
+            for named in shape.messages.iter().chain(&shape.terms) {
+                if !all.contains_key(named) {
+                    problems.push(format!(
+                        "{code}/{file}: {key} names {named}, which isn't there"
+                    ));
+                }
             }
         }
     }
@@ -544,6 +569,8 @@ fn a_saved_text_shows_in_the_language_of_the_day() {
     // Words of an agent's, a message a later build has and an argument that went stay in English.
     for (json, shown) in [
         (r#"{"text":"boom"}"#, "boom"),
+        // Written by a build whose field was a string.
+        (r#""boom""#, "boom"),
         (r#"{"text":"New","said":{"key":"no-such-key"}}"#, "New"),
         (r#"{"text":"New","said":{"later":true}}"#, "New"),
         (r#"{"text":"Old","said":{"key":"notice-restarted"}}"#, "Old"),
@@ -611,4 +638,32 @@ fn platform_words_follow_the_platform() {
         blurb(trek_words::Os::Linux),
         "Keep the computer awake while agents work"
     );
+}
+
+/// An error's words with those of its causes, each once: some say their cause themselves.
+#[test]
+fn an_error_says_each_cause_once() {
+    #[derive(Debug)]
+    struct Failed(&'static str, Option<Box<Failed>>);
+    impl std::fmt::Display for Failed {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+    impl std::error::Error for Failed {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.1.as_deref().map(|e| e as _)
+        }
+    }
+    let of = |top, cause, root| {
+        let root = Some(Box::new(Failed(root, None)));
+        let error = Failed(top, Some(Box::new(Failed(cause, root))));
+        trek_i18n::Said::of(&error).to_string()
+    };
+    assert_eq!(of("not saved", "disk", "full"), "not saved: disk: full");
+    assert_eq!(
+        of("storage failure: code 5", "code 5", "denied"),
+        "storage failure: code 5: denied"
+    );
+    assert_eq!(of("a: b: c", "b: c", "c"), "a: b: c");
 }

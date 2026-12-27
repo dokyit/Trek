@@ -46,7 +46,7 @@ fn plan_list(ws: &Workspace, plan: &AppPlan, cx: &App) -> AnyElement {
         .children(plan.repos.iter().map(|repo| {
             v_flex()
                 .w_full()
-                .gap(px(3.))
+                .gap(px(2.))
                 .child(
                     h_flex()
                         .gap(px(6.))
@@ -165,11 +165,11 @@ pub fn review(ws: Entity<Workspace>, app: WorktreeApp, window: &mut Window, cx: 
                 DialogFooter::new()
                     .child(
                         DialogClose::new()
-                            .child(Button::new("worktree-app-cancel").outline().label("Cancel")),
+                            .child(Button::new("worktree-app-cancel").small().ghost().label("Cancel")),
                     )
                     .child(
                         DialogAction::new().child(
-                            Button::new("worktree-app-adopt")
+                            Button::new("worktree-app-adopt").small()
                                 .with_variant(ButtonVariant::Primary)
                                 .label("Bring over")
                                 .on_click(move |_, _, cx| {

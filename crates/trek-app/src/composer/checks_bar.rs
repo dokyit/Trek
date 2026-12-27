@@ -35,6 +35,7 @@ impl Composer {
                 .flex()
                 .items_center()
                 .rounded(px(fluent::control(radius::CONTROL)))
+                .text_size(px(text::LABEL))
                 .cursor_pointer()
                 .text_color(if strong {
                     theme.foreground

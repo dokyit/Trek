@@ -1,14 +1,14 @@
 //! The composer (MonoCode-style): a card with context on top, the prompt, then pills for
 //! model (Fast · Effort › · Model ›) and access level, plus attach and send.
-//! On a new thread it floats over the background hero with Capy-style context chips above it.
+//! On a new thread it floats over the background hero. Where the thread runs is on the line under it.
 
 use crate::TogglePlan;
 use crate::attachments::{self, Attaching, Outbox};
 use crate::dictate;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::mentions::{self, PickKind};
 use crate::palette;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::screenclip;
 use crate::ui::KeyboardReachable as _;
 use crate::ui::Tip as _;
@@ -34,7 +34,9 @@ use trek_core::orchestrate::{Consult, Consultant, Style};
 use trek_core::settings::FollowUp;
 use trek_core::store::Item;
 use trek_core::{AgentId, Effort, HandHolding, RunState};
+use trek_i18n::t;
 
+mod carry_bar;
 mod checks_bar;
 mod compact_chip;
 pub(crate) mod look;
@@ -332,7 +334,7 @@ pub fn arena_options(ws: &crate::workspace::Workspace) -> Vec<(AgentId, ModelInf
     let (mut defaults, mut others) = (vec![], vec![]);
     for agent in consult_agents(ws) {
         let mut models = ws.models_for(&agent);
-        let default = default_model(&models).map(|m| m.id.clone());
+        let default = ws.default_model_for(&agent).map(|m| m.id);
         models.sort_by_key(|m| std::cmp::Reverse(m.tier));
         for m in models {
             if Some(&m.id) == default.as_ref() {
@@ -344,6 +346,23 @@ pub fn arena_options(ws: &crate::workspace::Workspace) -> Vec<(AgentId, ModelInf
     }
     defaults.append(&mut others);
     defaults
+}
+
+/// The models Trek may put in an arena by itself: `arena_options`, but of OpenCode's only the one
+/// it runs on when none is named, and those the user `picked` for this arena. Its others may cost
+/// money or keep what's sent: the user picks those.
+pub fn arena_own_picks(
+    ws: &crate::workspace::Workspace,
+    picked: &[Consultant],
+) -> Vec<(AgentId, ModelInfo)> {
+    let opencode = ws.default_model_for(&AgentId::OpenCode).map(|m| m.id);
+    let mut options = arena_options(ws);
+    options.retain(|(a, m)| {
+        *a != AgentId::OpenCode
+            || opencode.as_ref() == Some(&m.id)
+            || picked.iter().any(|c| c.agent == *a && c.model == m.id)
+    });
+    options
 }
 
 pub fn hand_icon(level: HandHolding) -> Icon {
@@ -432,6 +451,7 @@ impl Composer {
                 // Another thread or draft on screen: what was typed stays with the one it was typed for.
                 this.follow_route(window, cx);
                 this.follow_machine_wake(window, cx);
+                this.end_take_when_closed(window, cx);
                 // Mid-turn the prompt says where a message goes; on Study, what to learn or
                 // practise; in a study session, that thinking out loud is welcome.
                 let placeholder = {
@@ -439,7 +459,9 @@ impl Composer {
                     let running = ws
                         .thread_id_in(&this.scope)
                         .is_some_and(|id| ws.turn_running(id));
-                    let prompt = if ws.is_study_in(&this.scope) {
+                    let prompt = if ws.no_agent_yet(&this.scope) {
+                        Prompt::NoAgent
+                    } else if ws.is_study_in(&this.scope) {
                         Prompt::Study(ws.study.kind)
                     } else if ws.is_study_session_in(&this.scope) {
                         Prompt::Session
@@ -616,6 +638,22 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Nothing could answer: what's typed stays for when an agent is ready.
+        if self.workspace.read(cx).no_agent_yet(&self.scope) {
+            let written = !state.read(cx).value().trim().is_empty() || !self.outbox.is_empty();
+            if written {
+                let looking = self.workspace.read(cx).first_look();
+                self.toast(
+                    match looking {
+                        true => "Trek is still looking for your agents. Your message stays here.",
+                        false => "Set up an agent first. Your message stays here until then.",
+                    }
+                    .into(),
+                    cx,
+                );
+            }
+            return;
+        }
         let target = self.target(cx);
         if self.outbox.hold_send(target) {
             cx.notify();
@@ -1420,8 +1458,8 @@ impl Composer {
             h_flex()
                 .id("edit-banner")
                 .test_support()
-                .px(px(14.))
-                .pt(px(10.))
+                .px(px(look::PAD))
+                .pt(px(8.))
                 .gap(px(8.))
                 .text_size(px(text::BODY))
                 .text_color(theme.muted_foreground)
@@ -1712,13 +1750,13 @@ impl Composer {
             )
         });
         let action: Option<AnyElement> = if creating {
-            Some(dark_chip("create-pr", true, "Creating PR", None, cx))
+            Some(main_chip("create-pr", true, "Creating PR", None, cx))
         } else if let Some((_, card)) = status.as_ref() {
             Some(pr_card::status_chip(card, opacity, cx))
         } else if can_open_pr && !has_pr && !running {
             let ws = self.workspace.clone();
             let me = cx.entity().downgrade();
-            Some(dark_chip(
+            Some(main_chip(
                 "create-pr",
                 false,
                 "Create PR",
@@ -1750,7 +1788,7 @@ impl Composer {
                 .bottom_full()
                 .right_0()
                 .pb(px(8.))
-                .when(checks_bar_up, |el| el.mb(px(37.)))
+                .when(checks_bar_up, |el| el.mb(px(37.))) // scale: ok, over the bar of checks
                 .gap(px(6.))
                 .items_center()
                 .children(muse_chip)
@@ -1977,7 +2015,7 @@ impl Composer {
                 .tip("Goes on now in a new session there, from a recap of this thread")
                 .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                     ws.update(cx, |ws, cx| {
-                        ws.continue_on_account(&id, account.clone(), cx)
+                        ws.pick_continue_on_account(&id, account.clone(), cx)
                     })
                 })
                 .into_any_element(),
@@ -2455,6 +2493,9 @@ impl Composer {
     /// Move voice mode on (`voice::Voice::step`) and do what that calls for.
     pub fn voice_step(&mut self, event: voice::Event, window: &mut Window, cx: &mut Context<Self>) {
         let effect = self.voice.step(event);
+        if effect.agree {
+            dictate::agree();
+        }
         if effect.ask {
             self.ask_to_dictate(window, cx);
         }
@@ -2490,7 +2531,7 @@ impl Composer {
             }
         }
         if effect.count_down {
-            if self.may_send_said(window) {
+            if self.may_send_said(window, cx) {
                 self.count_down(window, cx);
             } else {
                 self.voice.step(voice::Event::Cancel);
@@ -2519,12 +2560,34 @@ impl Composer {
         cx.notify();
     }
 
-    /// "Send it" may send here: someone is looking, and it isn't an older message being changed,
-    /// which would take the conversation back to it.
-    fn may_send_said(&self, window: &Window) -> bool {
+    /// "Send it" may send here: someone is looking, it isn't an older message being changed,
+    /// which would take the conversation back to it, and no other computer has the thread.
+    fn may_send_said(&self, window: &Window, cx: &App) -> bool {
         (window.is_window_active() || crate::mascot::force_active())
             && self.editing.is_none()
             && self.queue_edit.is_none()
+            && !self.carried_away(cx)
+    }
+
+    /// Whether another computer has the thread on screen: a bar stands where this is.
+    fn carried_away(&self, cx: &App) -> bool {
+        let ws = self.workspace.read(cx);
+        ws.thread_id_in(&self.scope)
+            .is_some_and(|id| ws.carry_closed(id))
+    }
+
+    /// The thread went to another computer while it was being spoken to: the microphone closes,
+    /// as nothing on screen would. What was said so far stays with what's typed.
+    fn end_take_when_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use voice::{Event, Phase};
+        let event = match self.voice.phase {
+            Phase::Idle | Phase::Finishing => return,
+            Phase::Listening => Event::Confirm,
+            _ => Event::Cancel,
+        };
+        if self.carried_away(cx) {
+            self.voice_step(event, window, cx);
+        }
     }
 
     /// "Send it" was said: the message goes in a moment (`voice::SENDING`), unless it's stopped
@@ -2552,7 +2615,7 @@ impl Composer {
                     if c.voice.take != take || c.voice.phase != voice::Phase::Sending {
                         return;
                     }
-                    let same = now(c, cx) == before && c.may_send_said(window);
+                    let same = now(c, cx) == before && c.may_send_said(window, cx);
                     c.voice_step(
                         if same {
                             voice::Event::SendingOver
@@ -2664,12 +2727,16 @@ impl Composer {
         names
     }
 
-    /// Ask for the mic and speech recognition (on Windows that loads the speech model and opens
-    /// the mic, so the mic spins until it listens; the first time, the model downloads, and the
-    /// voice row shows how far it's got); once allowed, open the take. A take given up while it
-    /// started (another draft, the composer closed) is abandoned instead, so whatever was opened
+    /// Ask for the mic and speech recognition (on Windows and Linux that loads the speech model and
+    /// opens the mic, so the mic spins until it listens; the first time, the voice row asks to
+    /// download the model, and shows how far it's got); once allowed, open the take. A take given up
+    /// while it started (another draft, the composer closed) is abandoned instead, so whatever was opened
     /// for it lets go of the mic.
     fn ask_to_dictate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(model) = dictate::offer() {
+            self.voice_step(voice::Event::Offer(model.bytes), window, cx);
+            return;
+        }
         let take = self.voice.take;
         self.ready_to_dictate(cx);
         let (tx, rx) = async_channel::bounded(1);
@@ -2935,6 +3002,12 @@ impl Composer {
     #[cfg(any(test, feature = "test-support"))]
     pub fn voice_preparing_text(&self) -> Option<String> {
         self.voice.preparing()
+    }
+
+    /// What the voice row asks before a download, and its button.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn voice_offering_text(&self) -> Option<(String, String)> {
+        self.voice.offering()
     }
 
     /// A note for the user (dictation problems, mostly) up as a workspace toast.
@@ -3553,8 +3626,8 @@ impl Composer {
         h_flex()
             .flex_wrap()
             .gap(px(6.))
-            .px(px(14.))
-            .pt(px(10.))
+            .px(px(look::PAD))
+            .pt(px(8.))
             .children(self.quotes.iter().enumerate().map(|(i, quote)| {
                 let remove = crate::quotes::remove_button(i, cx).on_click(cx.listener(
                     move |this, _, window, cx| {
@@ -3609,8 +3682,8 @@ impl Composer {
         });
         Some(
             div()
-                .px(px(14.))
-                .pt(px(12.))
+                .px(px(look::PAD))
+                .pt(px(look::PAD_Y))
                 .child(attachments::strip_sending(
                     &self.outbox.paths,
                     &self.outbox.files,
@@ -3642,15 +3715,18 @@ impl Composer {
         let options = crate::study::options_row(&ws, kind, refocus, cx);
         v_flex()
             .px(px(look::PAD))
-            .pt(px(look::PAD - 1.))
+            .pt(px(look::PAD_Y))
             .gap(px(8.))
             .child(
-                div()
+                h_flex()
                     .id("study-kind-tip")
                     .tip(kind.blurb())
                     .child(ui::segmented(
                         "study-kind",
-                        Kind::ALL.iter().map(|k| (*k, k.label())).collect(),
+                        Kind::ALL
+                            .iter()
+                            .map(|k| (*k, crate::study::kind_name(*k)))
+                            .collect(),
                         kind,
                         move |k, window, cx| {
                             ws.update(cx, |ws, cx| ws.set_study_kind(k, cx));
@@ -3684,20 +3760,14 @@ impl Composer {
         let theme = cx.theme().clone();
         let restate = self.restate;
         let paper_on = self.workspace.read(cx).settings.tools.paper;
-        look::quiet_button(gpui_kit::component::button::Button::new("attach"), cx)
+        gpui_kit::component::button::Button::new("attach")
+            .ghost()
             .accessibility_label("Attach")
-            // A 30 px circle on the chips' fill.
             .with_size(px(look::CONTROL))
             .w(px(look::CONTROL))
             .h(px(look::CONTROL))
             .p_0()
-            .rounded(px(fluent::control(radius::FULL)))
-            // The chips' face, as its neighbours in the row wear it.
-            .map(|el| {
-                let face = gpui_kit::component::tactile::chip(cx.theme().foreground, cx).rest;
-                el.bg(face.background())
-                    .when(cx.theme().shadow, |el| el.shadow(face.ringed()))
-            })
+            .rounded(px(fluent::control(radius::CONTROL)))
             // A child, not `.icon()`: the kit sizes an icon to 3/4 of its button.
             .child(
                 Icon::new(IconName::Plus)
@@ -3998,7 +4068,7 @@ impl Composer {
         let model = prefs
             .model
             .clone()
-            .or_else(|| default_model(&models).map(|m| m.id.clone()))
+            .or_else(|| ws.default_model_for(&prefs.agent).map(|m| m.id))
             .unwrap_or_default();
         // As the model list names it, so it's told apart from the others there.
         let model = models
@@ -4011,7 +4081,7 @@ impl Composer {
 
     /// An arena's candidates when none are picked: one per model family.
     fn arena_defaults(&self, cx: &App) -> Vec<Consultant> {
-        trek_core::orchestrate::arena_defaults(&self.arena_options(cx))
+        trek_core::orchestrate::arena_defaults(&arena_own_picks(self.workspace.read(cx), &[]))
     }
 
     /// Who judges the arena: the one picked, else a model of another family than the thread's.
@@ -4021,7 +4091,7 @@ impl Composer {
             trek_core::orchestrate::pick_judge(
                 (&agent, &model),
                 &self.consult.consultants,
-                &self.arena_options(cx),
+                &arena_own_picks(self.workspace.read(cx), &self.consult.consultants),
             )
         })
     }
@@ -4053,7 +4123,7 @@ impl Composer {
         let empty = self.consult.consultants.is_empty();
 
         let header = h_flex()
-            .px(px(10.))
+            .px(px(12.))
             .pt(px(6.))
             .pb(px(2.))
             .gap(px(6.))
@@ -4139,7 +4209,7 @@ impl Composer {
             note
         };
         let picked = v_flex()
-            .px(px(5.))
+            .px(px(6.))
             .children(self.consult.consultants.iter().enumerate().map(|(i, c)| {
                 let name = picked_models
                     .get(i)
@@ -4208,7 +4278,7 @@ impl Composer {
                     )
                 })
                 .unwrap_or_else(|| "No other model on offer".into());
-            v_flex().px(px(5.)).pt(px(2.)).child(
+            v_flex().px(px(6.)).pt(px(2.)).child(
                 look::row("consult-judge", self.consult_judge, cx)
                     .test_support()
                     .min_h(px(32.))
@@ -4258,7 +4328,7 @@ impl Composer {
         let list = v_flex()
             .id("consult-models")
             .min_w_0()
-            .px(px(5.))
+            .px(px(6.))
             .pt(px(4.))
             .max_h(px(220.))
             .overflow_y_scroll()
@@ -4313,7 +4383,7 @@ impl Composer {
             .child(header)
             .child(
                 div()
-                    .px(px(10.))
+                    .px(px(12.))
                     .pb(px(6.))
                     .text_size(px(text::BODY))
                     .line_height(relative(1.4))
@@ -4335,11 +4405,11 @@ impl Composer {
                     // The switches hug their options: stretched, they'd trail an empty track.
                     .items_start()
                     .gap(px(8.))
-                    .px(px(10.))
-                    .pt(px(10.))
+                    .px(px(12.))
+                    .pt(px(12.))
                     .border_t_1()
                     .border_color(hairline)
-                    .child(look::segmented(
+                    .child(crate::ui::segmented(
                         "consult-style",
                         vec![
                             (Style::Advise, "Advise"),
@@ -4367,7 +4437,7 @@ impl Composer {
                         },
                         cx,
                     ))
-                    .child(look::segmented(
+                    .child(crate::ui::segmented(
                         "consult-then",
                         vec![(true, "Then implement"), (false, "Just report")],
                         self.consult.implement,
@@ -4500,8 +4570,8 @@ impl Composer {
         let logos = h_flex().children(self.consult.consultants.iter().take(4).enumerate().map(
             |(i, c)| {
                 div()
-                    .when(i > 0, |el| el.ml(px(-5.)))
-                    .p(px(1.))
+                    .when(i > 0, |el| el.ml(px(-5.))) // scale: ok, logos overlap
+                    .p(px(2.))
                     .rounded(px(fluent::control(radius::CONTROL)))
                     .bg(look::card_fill(cx))
                     .child(ui::agent_logo(&c.agent, px(14.), cx))
@@ -4512,8 +4582,6 @@ impl Composer {
         let agent = self.workspace.read(cx).chosen_prefs_in(&self.scope).agent;
         if let (Some(why), true) = (self.workspace.read(cx).consult_unavailable(&agent), empty) {
             return Pill::new("consult-pill")
-                .chip()
-                .ghost(true)
                 .tooltip(format!("Can't consult: {why}"))
                 .child(
                     Icon::new(crate::assets::Lucide::MessagesSquare)
@@ -4540,10 +4608,10 @@ impl Composer {
                 cx.notify();
             }))
             .trigger(
-                // A chip like the others in the row, with or without models picked.
+                // On while it has models to ask.
                 Pill::new("consult-pill")
-                    .chip()
-                    .selected(open)
+                    .open(open)
+                    .selected(!empty)
                     .tooltip(tip)
                     .when(empty, |p| {
                         p.child(
@@ -4557,12 +4625,14 @@ impl Composer {
                     })
                     .when(!empty, |p| {
                         p.child(logos)
-                            .when(!compact, |p| p.child(div().text_color(muted).child(style)))
+                            .when(!compact, |p| {
+                                p.child(div().text_color(ui::muted_in(true, cx)).child(style))
+                            })
                             .when(self.consult_pinned, |p| {
                                 p.child(
                                     Icon::new(crate::assets::Lucide::Pin)
                                         .xsmall()
-                                        .text_color(muted),
+                                        .text_color(ui::muted_in(true, cx)),
                                 )
                             })
                     }),
@@ -4573,14 +4643,18 @@ impl Composer {
 
     // ---------- project + clone ----------
 
-    fn project_chip(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let ws = self.workspace.read(cx);
-        let project = ws.draft_project_in(&self.scope);
-        let label = project
+    fn project_label(&self, cx: &App) -> String {
+        (self.workspace.read(cx).draft_project_in(&self.scope))
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "No project".into());
+            .unwrap_or_else(|| "No project".into())
+    }
+
+    fn project_chip(&self, fit: FooterFit, cx: &mut Context<Self>) -> AnyElement {
+        let label = self.project_label(cx);
+        let ws = self.workspace.read(cx);
+        let project = ws.draft_project_in(&self.scope);
         // The project's colour on its folder, as on its badge in the sidebar.
         let tint = project.as_ref().and_then(|p| ws.project_tint_at(p, cx));
         let projects: Vec<(String, std::path::PathBuf)> = ws
@@ -4598,17 +4672,20 @@ impl Composer {
             .collect();
         let ws_entity = self.workspace.clone();
         let composer = cx.entity();
-        look::chip_button(
+        let picker = look::chip_button(
             gpui_kit::component::button::Button::new("project-picker"),
             vec![
                 Icon::new(IconName::FolderOpen)
                     .size(px(look::ICON))
                     .when_some(tint, |i, c| i.text_color(c))
                     .into_any_element(),
-                div().child(label).into_any_element(),
+                fit.name(label.clone()).into_any_element(),
             ],
             cx,
         )
+        .when(fit.cuts(), |b| b.tooltip(label))
+        .min_w_0()
+        .flex_shrink(1.)
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
             let ws = ws_entity.clone();
             // A thread of its own, in no project: a folder of its own to work in.
@@ -4665,7 +4742,8 @@ impl Composer {
                             crate::clone_dialog::open(ws, window, cx)
                         }),
                 )
-        })
+        });
+        look::gives_way(picker)
     }
 
     /// Where a draft runs: the project folder, or a worktree of its own (git projects). A quiet
@@ -4675,15 +4753,17 @@ impl Composer {
         &self,
         worktree: bool,
         blocked: Option<&'static str>,
+        words: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let ws = self.workspace.clone();
         let scope = self.scope.clone();
-        let (icon, label) = if worktree {
-            (crate::assets::Lucide::GitBranchPlus, "New worktree")
+        let label = place_words(worktree);
+        let icon = if worktree {
+            crate::assets::Lucide::GitBranchPlus
         } else {
-            (crate::assets::Lucide::Laptop, "Local")
+            crate::assets::Lucide::FolderGit2
         };
         look::chip_button(
             gpui_kit::component::button::Button::new("env-place"),
@@ -4696,10 +4776,13 @@ impl Composer {
                         theme.muted_foreground
                     })
                     .into_any_element(),
-                div().child(label).into_any_element(),
-            ],
+            ]
+            .into_iter()
+            .chain(words.then(|| div().child(label).into_any_element()))
+            .collect(),
             cx,
         )
+        .when(!words, |b| b.tooltip(label))
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
             let pick = |label: &'static str, on: bool| {
                 let (ws, scope) = (ws.clone(), scope.clone());
@@ -4718,7 +4801,10 @@ impl Composer {
                 .min_w(px(240.))
                 .check_side(gpui_kit::component::Side::Right)
                 .label("New thread runs in")
-                .item(pick("Local: the project folder", false).icon(crate::assets::Lucide::Laptop))
+                .item(
+                    pick("Local: the project folder", false)
+                        .icon(crate::assets::Lucide::FolderGit2),
+                )
                 .item(
                     pick("New worktree: a branch of its own", true)
                         .icon(crate::assets::Lucide::GitBranchPlus)
@@ -4732,9 +4818,67 @@ impl Composer {
         .into_any_element()
     }
 
+    /// What [`Self::env_chips`] would say, each word and name as wide as `wide` finds it.
+    fn lead(&self, with_project: bool, wide: impl Fn(&str) -> f32, cx: &App) -> Lead {
+        let ws = self.workspace.read(cx);
+        let is_draft = ws.is_draft_in(&self.scope);
+        let main_draft = is_draft && with_project && self.scope == Scope::Main;
+        let project = ws.draft_project_in(&self.scope).filter(|_| main_draft);
+        let chosen = (ws.draft_machine(project.as_deref())).filter(|_| main_draft);
+        let elsewhere = chosen.is_some();
+        let on = |name: &str| wide(&format!("On {name}"));
+        let mut lead = Lead::default();
+        if with_project {
+            lead.name(wide(&self.project_label(cx)));
+        }
+        if main_draft && (project.is_some() || !ws.machines.list.is_empty()) {
+            match chosen.as_deref().and_then(|id| ws.machines.get(id)) {
+                Some(m) => lead.name(on(&m.entry.name)),
+                None => lead.word(on(crate::words::words().this_computer)),
+            }
+        }
+        if let Some((name, _, doing)) = self.on_machine(cx) {
+            lead.name(on(&name));
+            lead.fixed += doing.map_or(0., |d| space::S + wide(d));
+        }
+        let worktree = (ws.thread_in(&self.scope)).and_then(|t| t.worktree.as_ref());
+        let draft_worktree = is_draft && ws.prefs_in(&self.scope).worktree;
+        if worktree.is_some() {
+            lead.word(wide("Worktree"));
+        } else if is_draft && !(elsewhere && project.is_none()) {
+            lead.word(wide(place_words(draft_worktree)));
+        }
+        match ws.git_in(&self.scope) {
+            _ if elsewhere => {}
+            _ if worktree.is_some() => {
+                let wt = worktree.unwrap();
+                lead.name(wide(&wt.branch));
+                lead.words += space::S + wide(&format!("off {}", wt.base));
+            }
+            Some(g) if g.is_repo => {
+                let name = g.branch.as_deref().unwrap_or(DETACHED);
+                if draft_worktree {
+                    lead.name(wide(name));
+                    lead.fixed += space::S + wide("off");
+                } else {
+                    lead.name(wide(name));
+                    lead.changes = changes_words(g).map(|(whole, short)| {
+                        let chip = LEAD_CHIP + space::S;
+                        (chip + wide(&whole), chip + wide(&short))
+                    });
+                }
+            }
+            Some(_) if ws.cwd_in(&self.scope).is_some() => lead.word(wide("Not a git repo")),
+            _ => {}
+        }
+        lead
+    }
+
     /// Where the agent runs (this Mac: the project folder or the thread's worktree) and on which
     /// branch, with a branch switcher (not for worktrees: their branch is the thread's).
-    fn env_chips(&self, with_project: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// What gives way in a narrow pane is `fit`'s to say ([`footer_fit`], from [`Self::lead`]).
+    fn env_chips(&self, with_project: bool, fit: FooterFit, cx: &mut Context<Self>) -> AnyElement {
+        let words = fit.words;
         let ws = self.workspace.read(cx);
         let git = ws.git_in(&self.scope).cloned();
         let cwd = ws.cwd_in(&self.scope);
@@ -4749,20 +4893,16 @@ impl Composer {
         let elsewhere = main_draft && ws.draft_machine(draft_project.as_deref()).is_some();
         let has_machines = !ws.machines.list.is_empty();
         let theme = cx.theme().clone();
-        // A chip that only says something (no menu): the chips' size, type and resting face,
-        // and nothing under the pointer.
-        let said = gpui_kit::component::tactile::chip(theme.muted_foreground, cx).rest;
-        let lit = theme.shadow;
+        // One that only says something (no menu): the controls' size and type, and nothing under
+        // the pointer.
         let chip = |id: &'static str| {
             h_flex()
                 .id(id)
                 .h(px(look::CONTROL))
-                .px(px(11.))
-                .gap(px(6.))
-                .rounded_pill()
-                .bg(said.background())
-                .when(lit, |el| el.shadow(said.ringed()))
-                .text_size(px(look::LABEL))
+                .px(px(space::M))
+                .gap(px(space::S))
+                .rounded_control()
+                .text_size(to_rems(look::LABEL))
                 .text_color(theme.muted_foreground)
         };
         // A worktree needs a branch to start from (and a commit on it). The menu shows for any git
@@ -4779,60 +4919,68 @@ impl Composer {
             _ => None,
         };
         let place = if is_draft && (is_repo || draft_worktree) {
-            self.place_chip(draft_worktree, blocked, cx)
+            Some(self.place_chip(draft_worktree, blocked, words, cx))
         } else if let Some(wt) = worktree.clone() {
             let tip = format!(
                 "Runs in a worktree of its own: {}",
                 trek_core::paths::tildify(&wt.path)
             );
-            chip("env-worktree")
-                .test_support()
-                .child(
-                    Icon::new(crate::assets::Lucide::GitBranchPlus)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
-                .child("Worktree")
-                .tip(tip.clone())
-                .into_any_element()
+            Some(
+                chip("env-worktree")
+                    .test_support()
+                    .child(
+                        Icon::new(crate::assets::Lucide::GitBranchPlus)
+                            .size(px(look::ICON))
+                            .text_color(theme.muted_foreground),
+                    )
+                    .when(words, |el| el.child("Worktree"))
+                    .tip(tip.clone())
+                    .into_any_element(),
+            )
         } else if is_draft {
-            chip("env-local")
-                .test_support()
-                .child(
-                    Icon::new(crate::assets::Lucide::Laptop)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
-                .child("Local")
-                .tip(format!(
-                    "Runs on {}, in the project folder",
-                    crate::words::words().this_computer
-                ))
-                .into_any_element()
+            Some(
+                chip("env-local")
+                    .test_support()
+                    .child(
+                        Icon::new(crate::assets::Lucide::FolderGit2)
+                            .size(px(look::ICON))
+                            .text_color(theme.muted_foreground),
+                    )
+                    .when(words, |el| el.child(place_words(false)))
+                    .tip(format!(
+                        "Runs on {}, in the project folder",
+                        crate::words::words().this_computer
+                    ))
+                    .into_any_element(),
+            )
         } else {
             // A thread in the project folder is the usual case: only a worktree is worth a chip.
-            div().into_any_element()
+            None
         };
         let branch: Option<AnyElement> = match git {
             // The thread's own branch, off its base.
             _ if worktree.is_some() => worktree.map(|wt| {
                 chip("env-branch")
+                    .test_support()
+                    .min_w_0()
+                    .tip(format!("{} off {}", wt.branch, wt.base))
                     .child(
-                        Icon::new(crate::assets::Lucide::GitBranch)
-                            .small()
+                        Icon::new(crate::assets::Lucide::GitBranch).size(px(look::ICON))
                             .text_color(theme.muted_foreground),
                     )
                     .child(
-                        div()
-                            .text_color(theme.foreground.opacity(0.9))
-                            .child(wt.branch.clone()),
+                        fit.name(wt.branch.clone()),
                     )
-                    .child(
-                        div()
-                            .text_size(to_rems(text::META))
-                            .text_color(theme.muted_foreground)
-                            .child(format!("off {}", wt.base)),
-                    )
+                    .when(words, |el| {
+                        el.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(to_rems(text::META))
+                                .text_color(theme.muted_foreground)
+                                .child(format!("off {}", wt.base)),
+                        )
+                    })
                     .into_any_element()
             }),
             // A draft headed for a worktree: the branch it starts from, with no switcher (switching
@@ -4840,9 +4988,9 @@ impl Composer {
             Some(g) if is_draft && draft_worktree && g.is_repo => Some(
                 chip("env-base")
                     .test_support()
+                    .min_w_0()
                     .child(
-                        Icon::new(crate::assets::Lucide::GitBranch)
-                            .small()
+                        Icon::new(crate::assets::Lucide::GitBranch).size(px(look::ICON))
                             .text_color(theme.muted_foreground),
                     )
                     .when_some(g.branch.clone(), |el, b| {
@@ -4852,28 +5000,28 @@ impl Composer {
                                 .text_color(theme.muted_foreground)
                                 .child("off"),
                         )
-                        .child(div().text_color(theme.foreground.opacity(0.9)).child(b))
+                        .child(
+                            fit.name(b),
+                        )
                     })
                     .when(g.branch.is_none(), |el| {
-                        el.text_color(palette::caution(cx)).child("detached HEAD")
+                        el.text_color(palette::caution(cx)).child(DETACHED)
                     })
-                    .tip("The worktree's branch starts from the branch the project folder is on")
+                    .tip(match &g.branch {
+                        Some(b) => format!("The worktree's branch starts from {b}, the branch the project folder is on"),
+                        None => "The worktree's branch starts from the branch the project folder is on".into(),
+                    })
                     .into_any_element(),
             ),
             Some(g) if g.is_repo => {
-                let name = g.branch.clone().unwrap_or_else(|| "detached HEAD".into());
+                let name = g.branch.clone().unwrap_or_else(|| DETACHED.into());
                 let ws_entity = self.workspace.clone();
                 let branches = g.branches.clone();
                 let elsewhere = g.elsewhere.clone();
                 let current = g.branch.clone();
                 let default = g.default_branch.clone();
-                let status = match (g.changed, g.ahead) {
-                    (0, 0) => None,
-                    (c, 0) => Some(format!("{c} changed")),
-                    (0, a) => Some(format!("↑{a}")),
-                    (c, a) => Some(format!("{c} changed · ↑{a}")),
-                };
-                Some(
+                let status = changes_words(&g);
+                Some(look::gives_way(
                     look::chip_button(
                         gpui_kit::component::button::Button::new("branch-chip"),
                         vec![
@@ -4883,97 +5031,111 @@ impl Composer {
                                 // kept for what needs the user.
                                 .text_color(theme.muted_foreground)
                                 .into_any_element(),
-                            div().child(name).into_any_element(),
+                            fit.name(name.clone()).into_any_element(),
                         ],
                         cx,
                     )
-                    .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, cx| {
-                        // Read as the menu opens: an agent may have started since the chip drew.
-                        let blocked = cwd
-                            .as_deref()
-                            .and_then(|c| ws_entity.read(cx).switch_blocked(c));
-                        menu = menu
-                            .min_w(px(220.))
-                            .max_h(px(320.))
-                            .scrollable(true)
-                            .when(fluent::WINDOWS, |menu| {
-                                menu.check_side(gpui_kit::component::Side::Right)
-                            })
-                            .label(blocked.clone().unwrap_or_else(|| "Switch branch".into()));
-                        if let Some(cwd) = cwd.clone() {
-                            let ws = ws_entity.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new("New branch…")
-                                    .disabled(blocked.is_some())
-                                    .on_click(move |_, window, cx| {
-                                        crate::panels::git::open_new_branch_dialog(
-                                            ws.clone(),
-                                            cwd.clone(),
-                                            window,
-                                            cx,
-                                        )
-                                    }),
-                            );
-                        }
-                        for b in branches.clone() {
-                            let (ws, cwd) = (ws_entity.clone(), cwd.clone());
-                            let is_current = Some(&b) == current.as_ref();
-                            // Git won't check out a branch another worktree has (a worktree thread's).
-                            let taken = elsewhere.contains(&b);
-                            let label = match (Some(&b) == default.as_ref(), taken) {
-                                (_, true) => format!("{b}  (in another worktree)"),
-                                (true, false) => format!("{b}  (default)"),
-                                (false, false) => b.clone(),
-                            };
-                            menu = menu.item(
-                                PopupMenuItem::new(label)
-                                    .checked(is_current)
-                                    .disabled(!is_current && (taken || blocked.is_some()))
-                                    .on_click(move |_, _, cx| {
-                                        let b = b.clone();
-                                        if let Some(cwd) = cwd.clone() {
-                                            ws.update(cx, |ws, cx| ws.switch_branch(cwd, b, cx))
-                                        }
-                                    }),
-                            );
-                        }
-                        menu
-                    })
-                    .into_any_element(),
-                )
+                    .when(fit.cuts(), |b| b.tooltip(name))
+                    .min_w_0()
+                    .flex_shrink(1.)
+                    .dropdown_menu_with_anchor(
+                        Anchor::TopLeft,
+                        move |mut menu, _, cx| {
+                            // Read as the menu opens: an agent may have started since the chip drew.
+                            let blocked = cwd
+                                .as_deref()
+                                .and_then(|c| ws_entity.read(cx).switch_blocked(c))
+                                .map(|why| why.shown().into_owned());
+                            menu = menu
+                                .min_w(px(220.))
+                                .max_h(px(320.))
+                                .scrollable(true)
+                                .when(fluent::WINDOWS, |menu| {
+                                    menu.check_side(gpui_kit::component::Side::Right)
+                                })
+                                .label(blocked.clone().unwrap_or_else(|| "Switch branch".into()));
+                            if let Some(cwd) = cwd.clone() {
+                                let ws = ws_entity.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new("New branch…")
+                                        .disabled(blocked.is_some())
+                                        .on_click(move |_, window, cx| {
+                                            crate::panels::git::open_new_branch_dialog(
+                                                ws.clone(),
+                                                cwd.clone(),
+                                                window,
+                                                cx,
+                                            )
+                                        }),
+                                );
+                            }
+                            for b in branches.clone() {
+                                let (ws, cwd) = (ws_entity.clone(), cwd.clone());
+                                let is_current = Some(&b) == current.as_ref();
+                                // Git won't check out a branch another worktree has (a worktree thread's).
+                                let taken = elsewhere.contains(&b);
+                                let label = match (Some(&b) == default.as_ref(), taken) {
+                                    (_, true) => format!("{b}  (in another worktree)"),
+                                    (true, false) => format!("{b}  (default)"),
+                                    (false, false) => b.clone(),
+                                };
+                                menu = menu.item(
+                                    PopupMenuItem::new(label)
+                                        .checked(is_current)
+                                        .disabled(!is_current && (taken || blocked.is_some()))
+                                        .on_click(move |_, _, cx| {
+                                            let b = b.clone();
+                                            if let Some(cwd) = cwd.clone() {
+                                                ws.update(cx, |ws, cx| ws.switch_branch(cwd, b, cx))
+                                            }
+                                        }),
+                                );
+                            }
+                            menu
+                        },
+                    ),
+                ))
                 .map(|branch| {
                     // What's changed, beside the branch: it opens Source control, where they are.
                     // Uncommitted work is normal, not a warning: quiet, like the branch's details.
-                    let Some(s) = status else { return branch };
+                    let (s, tip) = match (status, fit.changes) {
+                        (Some((whole, _)), Changes::Whole) => (whole, "Source control".into()),
+                        (Some((whole, short)), Changes::Short) => {
+                            (short, format!("Source control: {whole}"))
+                        }
+                        _ => return branch,
+                    };
                     let ws = self.workspace.clone();
                     let muted = theme.muted_foreground;
                     h_flex()
+                        .min_w_0()
                         .gap(px(2.))
                         .child(branch)
                         .child(
-                            look::quiet_button(
-                                gpui_kit::component::button::Button::new("changes-to-git"),
-                                cx,
-                            )
-                            .small()
-                            .h(px(look::CONTROL))
-                            .rounded(px(fluent::control(radius::FULL)))
-                            .child(
-                                h_flex()
-                                    .gap(px(5.))
-                                    .text_size(px(look::LABEL))
-                                    .text_color(muted)
-                                    .child(Icon::new(crate::assets::Lucide::GitCompare).xsmall())
-                                    .child(s),
-                            )
-                            .tooltip("Source control")
-                            .on_click(move |_, _, cx| {
-                                ws.update(cx, |_, cx| {
-                                    cx.emit(crate::workspace::WorkspaceEvent::OpenTool(
-                                        crate::workspace::PanelTool::Git,
-                                    ))
-                                })
-                            }),
+                            gpui_kit::component::button::Button::new("changes-to-git")
+                                .ghost()
+                                .small()
+                                .flex_none()
+                                .h(px(look::CONTROL))
+                                .rounded(px(fluent::control(radius::CONTROL)))
+                                .child(
+                                    h_flex()
+                                        .gap(px(space::S))
+                                        .text_size(to_rems(look::LABEL))
+                                        .text_color(muted)
+                                        .child(
+                                            Icon::new(crate::assets::Lucide::GitCompare).size(px(look::ICON)),
+                                        )
+                                        .child(s),
+                                )
+                                .tooltip(tip)
+                                .on_click(move |_, _, cx| {
+                                    ws.update(cx, |_, cx| {
+                                        cx.emit(crate::workspace::WorkspaceEvent::OpenTool(
+                                            crate::workspace::PanelTool::Git,
+                                        ))
+                                    })
+                                }),
                         )
                         .into_any_element()
                 })
@@ -4981,19 +5143,20 @@ impl Composer {
             Some(_) if has_cwd => Some(
                 chip("env-nogit")
                     .text_color(theme.muted_foreground)
-                    .child(Icon::new(crate::assets::Lucide::GitBranch).small())
-                    .child("Not a git repo")
+                    .child(Icon::new(crate::assets::Lucide::GitBranch).size(px(look::ICON)))
+                    .when(words, |el| el.child("Not a git repo"))
+                    .when(!words, |el| el.tip("Not a git repo"))
                     .into_any_element(),
             ),
             _ => None,
         };
         // No project and no machine paired: nowhere else to start, so no chip for it.
         let machine = (main_draft && (draft_project.is_some() || has_machines))
-            .then(|| self.machine_chip(draft_project.clone(), cx));
-        let on_machine = self.on_machine_chip(cx);
+            .then(|| self.machine_chip(draft_project.clone(), fit, cx));
+        let on_machine = self.on_machine_chip(fit, cx);
         // A thread in no project on another machine runs in its home folder there, not "Local".
-        let place = (!(elsewhere && draft_project.is_none())).then_some(place);
-        let project = with_project.then(|| self.project_chip(cx).into_any_element());
+        let place = place.filter(|_| !elsewhere || draft_project.is_some());
+        let project = with_project.then(|| self.project_chip(fit, cx));
         // Over the user's art each chip sits on the card's own ground, as it does in the card.
         let on_art = self.workspace.read(cx).draft_on_art(&self.scope);
         let grounded = |id: &'static str, chip: Option<AnyElement>| {
@@ -5004,12 +5167,13 @@ impl Composer {
                 look::ground(div(), cx)
                     .id(id)
                     .test_support()
-                    .flex_none()
+                    .min_w_0()
                     .child(chip)
                     .into_any_element()
             })
         };
         h_flex()
+            .min_w_0()
             .gap(px(look::GAP))
             .children(grounded("ground-project", project))
             .children(grounded("ground-machine", machine))
@@ -5031,9 +5195,9 @@ impl Composer {
         h_flex()
             .id("worktree-missing")
             .test_support()
-            .px(px(14.))
+            .px(px(look::PAD))
             .py(px(8.))
-            .gap(px(10.))
+            .gap(px(8.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.07))
             .child(Icon::new(IconName::TriangleAlert).small().text_color(palette::caution(cx)))
@@ -5196,10 +5360,11 @@ impl Attaching for Composer {
     }
 }
 
-/// Below this card width the pills are down to their icons, the model pill keeping its name.
+/// Below this card width Consult and Plan are down to their icons. What the agent may touch keeps
+/// its words: it's what must be read before a message goes.
 const COMPACT: f32 = 600.;
 /// Below this card width the composer's pills get their narrowest form.
-const NARROW: f32 = 440.;
+const NARROW: f32 = 472.;
 /// How much sooner they do with the context ring out: its own place, and room for a model name
 /// longer than most.
 const RING_ROOM: f32 = 75.;
@@ -5213,9 +5378,8 @@ const AWAIT_ROOM: f32 = 93.;
 /// The model pill with its agent's glyph and a short name whole ("Mock Swift", "Fable 5.2").
 const MODEL_ROOM: f32 = 100.;
 /// A pill down to its icon, and the context ring in its place.
-const ICON_PILL: f32 = 36.;
+const ICON_PILL: f32 = 30.;
 const RING: f32 = 40.;
-
 /// What stands in the composer's row of controls beside the model pill.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RowAsk {
@@ -5269,10 +5433,10 @@ pub(crate) fn row_fit(width: f32, ask: RowAsk) -> RowFit {
         }
         taken += match ask.awaiting {
             // The glyph, the gap and the pill's own padding, then the words.
-            Some(letters) if words => 41. + 6.3 * letters as f32,
+            Some(letters) if words => 38. + 6.3 * letters as f32,
             _ => look::CONTROL,
         };
-        width - 2. * look::PAD - taken - look::GAP * (items - 1) as f32
+        width - look::ROW_START - space::M - taken - look::GAP * (items - 1) as f32
     };
     let consult = !ask.spare_consult || room(true, true) >= MODEL_ROOM;
     let awaiting_words = ask.awaiting.is_none() || room(true, consult) >= MODEL_ROOM;
@@ -5283,65 +5447,233 @@ pub(crate) fn row_fit(width: f32, ask: RowAsk) -> RowFit {
     }
 }
 
+/// A branch's name when there is none.
+const DETACHED: &str = "detached HEAD";
+
+/// Where a new thread runs: the project's folder, or a worktree of its own.
+fn place_words(worktree: bool) -> &'static str {
+    if worktree { "New worktree" } else { "Local" }
+}
+
+/// What's changed on a branch, whole ("2 changed · ↑1") and short ("2 ↑1").
+fn changes_words(g: &crate::workspace::GitInfo) -> Option<(String, String)> {
+    match (g.changed, g.ahead) {
+        (0, 0) => None,
+        (c, 0) => Some((format!("{c} changed"), c.to_string())),
+        (0, a) => Some((format!("↑{a}"), format!("↑{a}"))),
+        (c, a) => Some((format!("{c} changed · ↑{a}"), format!("{c} ↑{a}"))),
+    }
+}
+
+/// Where the thread runs, as the strip under the card says it.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub(crate) struct Lead {
+    /// How many it says it in, what's changed aside.
+    pub chips: usize,
+    /// The names, each cut short when all else has given way: the project, another computer,
+    /// the branch.
+    pub names: [f32; 3],
+    /// The words an icon can stand for ("On this Mac", "Local"), all together.
+    pub words: f32,
+    /// The words no icon can stand for ("asleep").
+    pub fixed: f32,
+    /// What's changed on the branch, whole and short.
+    pub changes: Option<(f32, f32)>,
+}
+
+/// A chip down to its icon.
+const LEAD_CHIP: f32 = look::ICON + 2. * space::M;
+/// What of a name stays while the words beside it do, and while the count of changes does.
+const NAME_ROOM: f32 = 120.;
+const NAME_LEAST: f32 = 48.;
+
+impl Lead {
+    fn name(&mut self, width: f32) {
+        self.chips += 1;
+        if let Some(free) = self.names.iter_mut().find(|n| **n == 0.) {
+            *free = width;
+        }
+    }
+
+    fn word(&mut self, width: f32) {
+        self.chips += 1;
+        self.words += space::S + width;
+    }
+
+    /// How wide it is with what `fit` keeps, no name wider than `most`.
+    fn width(&self, fit: FooterFit, most: f32) -> f32 {
+        let names = (self.names.iter().filter(|n| **n > 0.)).map(|n| space::S + n.min(most));
+        let changes = match (self.changes, fit.changes) {
+            (Some((whole, _)), Changes::Whole) => look::GAP + whole,
+            (Some((_, short)), Changes::Short) => look::GAP + short,
+            _ => 0.,
+        };
+        self.chips as f32 * LEAD_CHIP
+            + look::GAP * self.chips.saturating_sub(1) as f32
+            + names.sum::<f32>()
+            + if fit.words { self.words } else { 0. }
+            + self.fixed
+            + changes
+    }
+
+    /// The widest a name can be with what `fit` keeps in `room`: a short one is whole, and the
+    /// long ones share what that leaves.
+    fn most(&self, fit: FooterFit, room: f32) -> f32 {
+        let mut left = (room - self.width(fit, 0.)).max(0.);
+        let mut names = self.names.to_vec();
+        names.retain(|n| *n > 0.);
+        names.sort_by(f32::total_cmp);
+        for (i, name) in names.iter().enumerate() {
+            let share = (left / (names.len() - i) as f32).floor();
+            if *name > share {
+                return share;
+            }
+            left -= name;
+        }
+        f32::INFINITY
+    }
+}
+
 /// What the strip under the card says, each as wide as it's drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub(crate) struct FooterAsk {
-    /// The agent's glyph and name.
-    pub agent: f32,
+    pub lead: Lead,
     pub cost: Option<f32>,
     pub cache: Option<f32>,
     /// The note that another thread edits the folder (it cuts its own words short).
     pub crowded: bool,
-    pub terminal: Option<f32>,
+    /// Terminal, whole and down to its icon.
+    pub terminal: Option<(f32, f32)>,
 }
 
-/// Which notes the strip keeps.
+/// How the strip says what's changed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Changes {
+    Whole,
+    Short,
+    Gone,
+}
+
+/// What the strip keeps.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FooterFit {
     pub cost: bool,
     pub cache: bool,
+    /// The words an icon can stand for, Terminal's too.
+    pub words: bool,
+    pub changes: Changes,
+    /// The widest a name may be: infinite with every name whole.
+    pub most: f32,
 }
 
-/// The strip's gap, its padding each side, and the least of the folder note worth drawing.
+impl FooterFit {
+    const ALL: Self = Self {
+        cost: true,
+        cache: true,
+        words: true,
+        changes: Changes::Whole,
+        most: f32::INFINITY,
+    };
+
+    /// Whether a name is cut short.
+    fn cuts(self) -> bool {
+        self.most.is_finite()
+    }
+
+    /// A name, no wider than it may be.
+    fn name(self, name: impl Into<SharedString>) -> Div {
+        div()
+            .min_w_0()
+            .when(self.cuts(), |el| el.max_w(px(self.most)))
+            .truncate()
+            .child(name.into())
+    }
+
+    /// The lead's share of the strip: less beside a note, and less again beside a warning.
+    fn share(self, ask: FooterAsk) -> f32 {
+        if ask.crowded {
+            0.45
+        } else if self.cost && ask.cost.is_some() || self.cache && ask.cache.is_some() {
+            0.7
+        } else {
+            1.
+        }
+    }
+}
+
+/// The strip's gap, its padding each side (its words stand under the message's), and the least of the folder note worth drawing.
 const FOOTER_GAP: f32 = 12.;
-const FOOTER_PAD: f32 = 6.;
+const FOOTER_PAD: f32 = look::PAD + 1.;
 const CROWDED_LEAST: f32 = 120.;
 
-/// What a strip `width` wide (the card's) keeps: the agent and Terminal always; the cache note
-/// goes first, then the cost, each whole rather than cut or drawn over its neighbour.
+/// What a strip `width` wide (the card's) keeps, on its one line. The cache note goes first, then
+/// the cost, each whole rather than cut or drawn over its neighbour; then the words an icon can
+/// stand for; then the word in what's changed, and all of it. The names are the last to be cut.
 pub(crate) fn footer_fit(width: f32, ask: FooterAsk) -> FooterFit {
-    let fits = |cost: bool, cache: bool| {
-        // The agent and the spacer, then whatever else is there.
+    // What the lead has with `fit` beside it.
+    let room = |fit: FooterFit| {
+        // The lead and the spacer, then whatever else is there.
         let mut items = 2;
-        let mut taken = ask.agent;
-        let mut add = |w: f32| {
-            items += 1;
-            taken += w;
+        let mut taken = 0.;
+        let mut add = |w: Option<f32>| {
+            if let Some(w) = w {
+                items += 1;
+                taken += w;
+            }
         };
-        if let Some(w) = ask.cost.filter(|_| cost) {
-            add(w);
-        }
-        if let Some(w) = ask.cache.filter(|_| cache) {
-            add(w);
-        }
-        if ask.crowded {
-            add(CROWDED_LEAST);
-        }
-        if let Some(w) = ask.terminal {
-            add(w);
-        }
-        taken + FOOTER_GAP * (items - 1) as f32 <= width - 2. * FOOTER_PAD
+        add(ask.cost.filter(|_| fit.cost));
+        add(ask.cache.filter(|_| fit.cache));
+        add(ask.crowded.then_some(CROWDED_LEAST));
+        add(ask
+            .terminal
+            .map(|(whole, icon)| if fit.words { whole } else { icon }));
+        width - 2. * FOOTER_PAD - taken - FOOTER_GAP * (items - 1) as f32
     };
-    if fits(true, true) {
-        FooterFit {
-            cost: true,
-            cache: true,
-        }
+    let fits = |fit: FooterFit, most: f32| {
+        ask.lead.width(fit, most) <= room(fit).min(width * fit.share(ask))
+    };
+    // A note stays while the lead has its share of the strip.
+    let beside = |fit: FooterFit| {
+        let lead = ask.lead.width(fit, f32::INFINITY);
+        fits(fit, NAME_ROOM) && lead.min(width * fit.share(ask)) <= room(fit)
+    };
+    let all = FooterFit::ALL;
+    let no_cache = FooterFit {
+        cache: false,
+        ..all
+    };
+    let no_notes = FooterFit {
+        cost: false,
+        ..no_cache
+    };
+    let icons = FooterFit {
+        words: false,
+        ..no_notes
+    };
+    let short = FooterFit {
+        changes: Changes::Short,
+        ..icons
+    };
+    let fit = if beside(all) {
+        all
+    } else if beside(no_cache) {
+        no_cache
+    } else if fits(no_notes, NAME_ROOM) {
+        no_notes
+    } else if fits(icons, NAME_ROOM) {
+        icons
+    } else if fits(short, NAME_LEAST) {
+        short
     } else {
         FooterFit {
-            cost: fits(true, false),
-            cache: false,
+            changes: Changes::Gone,
+            ..short
         }
+    };
+    let lead_room = room(fit).min(width * fit.share(ask));
+    FooterFit {
+        most: ask.lead.most(fit, lead_room),
+        ..fit
     }
 }
 
@@ -5394,6 +5726,10 @@ impl Render for Composer {
         let study = ws.is_study_in(&self.scope);
         // A study session: the learner thinks out loud here; no branch, changes or plan mode.
         let session = ws.is_study_session_in(&self.scope);
+        // No agent is ready: the message can be written, and nothing here names an agent.
+        let no_agent = ws.no_agent_yet(&self.scope);
+        let first_look = ws.first_look();
+        let has_machines = !ws.machines.list.is_empty();
         let main = self.scope.in_main_window();
         let follow_up = ws.settings.general.follow_up;
         let own_turn = thread
@@ -5480,8 +5816,16 @@ impl Render for Composer {
             RowFit::ALL
         };
         // The strip under the card: what it would say, measured, and what there's room for.
+        // Where it runs is said there at every width, for a new thread and one under way alike.
+        // With no agent here it would only be in the way, unless a paired machine's could answer.
+        let preparing = live.is_some_and(|l| l.preparing);
+        let where_under = !study && !session && (!no_agent || has_machines);
+        // The AI side bar's new chat works in the IDE folder: it has no project to pick.
+        let with_project = is_draft && self.scope != Scope::Ide;
+        let on_art = ws.draft_on_art(&self.scope);
+        let terminal = main && !study && !session && !no_agent;
         let footer_ask = {
-            let size = to_rems(text::META).to_pixels(window.rem_size());
+            let size = to_rems(look::LABEL).to_pixels(window.rem_size());
             let font = window.text_style().font();
             let wide = |s: &str| {
                 let run = TextRun {
@@ -5500,19 +5844,28 @@ impl Render for Composer {
                     .ceil()
             };
             FooterAsk {
-                // A 14 px glyph, or a 12 px icon, and 6 px to the words.
-                agent: 20. + wide(&prefs.agent.display_name()),
+                lead: match where_under {
+                    true => self.lead(with_project, &wide, cx),
+                    false => Lead::default(),
+                },
                 cost: cost_label.as_deref().map(&wide),
                 cache: cache_hits.as_ref().map(|c| wide(&c.label())),
                 crowded: thread.as_ref().is_some_and(|t| ws.sharing_folder(&t.id)),
-                terminal: (main && !study && !session).then(|| 18. + wide("Terminal")),
+                terminal: terminal.then(|| {
+                    let icon = look::ICON + if on_art { look::GROUND_LINE } else { 0. };
+                    (icon + space::S + wide("Terminal"), icon)
+                }),
             }
         };
         let footer = footer_fit(self.width.get().as_f32(), footer_ask);
         let plan = prefs.plan;
         // An agent that has no plan mode: the pill says so, and can only turn the mode off.
         let no_plan = ws.plan_unavailable(&prefs.agent);
-        let preparing = live.is_some_and(|l| l.preparing);
+        let plan_ink = match (plan, &no_plan) {
+            (true, _) => cx.theme().foreground,
+            (false, None) => cx.theme().muted_foreground,
+            (false, Some(_)) => cx.theme().muted_foreground.opacity(0.5),
+        };
         // Its agent's CLI is being updated: messages wait for the new version.
         let updating = thread
             .as_ref()
@@ -5537,19 +5890,34 @@ impl Render for Composer {
             .flatten()
             .filter(|p| crate::system::lately::exists(&p.join(".git"), cx));
 
-        // Model pill + menu, access pill + menu (`pickers`). Short labels (Consult, Plan) stay
-        // until the card is side-bar narrow; the access level's long one goes first.
+        // Model pill + menu, access pill + menu (`pickers`). Short labels (Consult, Plan) go
+        // first; the access level's stays until the card is side-bar narrow.
         // The account's name beside the model's takes room of its own: short of it, the pill
         // would cut the model's name to fit it.
         let account_room = self.width.get() >= px(narrow_below + ACCOUNT_ROOM);
-        let model_pill =
-            pickers::model_pill(self, narrow, compact, account_room, false, window, cx);
-        let access_pill = pickers::access_pill(self, compact, false, cx);
+        let agent = prefs.agent.display_name();
+        // Which agent runs it, and how the session is billed (what it would cost is the
+        // estimate under the card).
+        let agent_tip = SharedString::from(match billing_tip {
+            Some(note) => format!("{agent} · {note}"),
+            None => agent,
+        });
+        let model_pill = pickers::model_pill(
+            self,
+            narrow,
+            compact,
+            account_room,
+            false,
+            agent_tip,
+            window,
+            cx,
+        );
+        let access_pill = pickers::access_pill(self, narrow, false, cx);
         let hh = prefs.hand_holding;
 
-        // Round 30 px buttons: stop / send, the mic, and voice mode's ✕ and ✓.
+        // One square each: stop / send, the mic, and voice mode's ✕ and ✓.
         let ring = ui::focus_ring(cx);
-        let square = |id: &'static str| look::circle(id).reachable_with(ring.clone());
+        let square = |id: &'static str| look::square(id).reachable_with(ring.clone());
         let fill = palette::send(cx);
         let fill_hover = palette::ember_hover(cx);
         let on_fill = palette::on_send(cx);
@@ -5574,13 +5942,13 @@ impl Render for Composer {
                 .h(px(look::CONTROL))
                 .map(|el| {
                     if fit.awaiting_words {
-                        el.pl(px(9.)).pr(px(12.))
+                        el.pl(px(space::M)).pr(px(space::M))
                     } else {
                         el.w(px(look::CONTROL)).justify_center()
                     }
                 })
                 .gap(px(6.))
-                .rounded_pill()
+                .rounded_control()
                 .role(Role::Label)
                 .aria_value(words)
                 .tip(crate::keys::localize(&format!("{words} · ⌘. stops the turn")).into_owned())
@@ -5607,14 +5975,24 @@ impl Render for Composer {
                     }
                 }))
                 .into_any_element()
+        } else if no_agent {
+            square("send")
+                .test_support()
+                .aria_disabled(true)
+                .tip("Set up an agent above to send this")
+                .bg(theme.foreground.opacity(0.08))
+                .child(
+                    Icon::new(IconName::ArrowUp)
+                        .size(px(16.))
+                        .text_color(theme.muted_foreground.opacity(0.6)),
+                )
+                .into_any_element()
         } else {
             square("send")
                 .test_support()
                 .tip(hint.clone())
                 // Ember once there's something to send (the screen's one main action); quiet
                 // ink while the box is empty, so ember isn't on every screen.
-                // With something to send it's a raised ember key (`ui::send_faces`): lit from
-                // above, a step brighter under the pointer, sunk while held.
                 .map(|el| {
                     if empty {
                         el.bg(theme.foreground.opacity(0.08))
@@ -5696,9 +6074,11 @@ impl Render for Composer {
         });
         let mic = mic.or(elsewhere);
         // Voice mode: the waveform, ✕ and ✓ in place of the toolbar. While dictation gets ready
-        // (its speech model downloading, the first time on Windows), the same row says how far
-        // it's got over the waveform's dotted line, filling as it goes, with ✓ spinning.
+        // (its speech model downloading, the first time on Windows and Linux), the same row says
+        // how far it's got over the waveform's dotted line, filling as it goes, with ✓ spinning.
+        // Before that, on Linux, it asks: ✓ is a button with the download's size.
         let voice_row = self.voice.row().then(|| {
+            let (offering, download) = self.voice.offering().unzip();
             let preparing = self.voice.preparing();
             let finishing = self.voice.phase == voice::Phase::Finishing || preparing.is_some();
             // "Send it" was said: ✓ is the send button, which it does.
@@ -5706,27 +6086,18 @@ impl Render for Composer {
             let sends = sending || self.voice.asks_send;
             // The strip moves while there's a voice to follow, or a wait to count down.
             let still = crate::motion::reduced(cx);
-            if !still && !finishing {
+            if !still && !finishing && offering.is_none() {
                 window.request_animation_frame();
             }
-            // `#EDEDED`, a shade darker under the pointer. Night's rest is already firmer than 0.12,
-            // so there the hover needs to go past it to be seen.
-            let hover = if fluent::WINDOWS && theme.mode.is_dark() {
-                0.18
-            } else {
-                0.12
-            };
-            let (rest, hover) = (look::pressed(cx), theme.foreground.opacity(hover));
-            // ✕ and ✓ are circles on every platform, as the design draws voice mode: Windows'
-            // 4 px corners (`fluent::PillExt`) are for the toolbar's controls they replace.
+            let hover = look::chip_fill(cx);
             let cancel = square("voice-cancel")
-                .rounded_full()
                 .test_support()
                 .cursor_pointer()
-                .bg(rest)
                 .hover(move |s| s.bg(hover))
                 .tip(crate::keys::shared(if sending {
                     "Keep editing (esc)" // keys::shared
+                } else if offering.is_some() {
+                    "Not now (esc)" // keys::shared
                 } else {
                     "Discard (esc)" // keys::shared
                 }))
@@ -5767,11 +6138,12 @@ impl Render for Composer {
                 )
             };
             let confirm = square("voice-confirm")
-                .rounded_full()
                 .test_support()
                 .bg(fill)
                 .tip(crate::keys::shared(if finishing {
                     waiting
+                } else if download.is_some() {
+                    "Download it, then listen"
                 } else if sending {
                     "Send now (↩)" // keys::shared
                 } else if sends {
@@ -5784,6 +6156,13 @@ impl Render for Composer {
                         .xsmall()
                         .color(on_fill)
                         .into_any_element()
+                } else if let Some(download) = download.clone() {
+                    div()
+                        .whitespace_nowrap()
+                        .text_size(px(look::LABEL))
+                        .text_color(on_fill)
+                        .child(download)
+                        .into_any_element()
                 } else {
                     Icon::new(if sends {
                         IconName::ArrowUp
@@ -5794,12 +6173,18 @@ impl Render for Composer {
                     .text_color(on_fill)
                     .into_any_element()
                 })
+                .when(download.is_some(), |el| el.w_auto().px(px(12.)))
                 // At full strength from the start: it takes the send button's place, so there's
                 // nothing for a fade to bring in.
                 .when(!finishing, |el| {
                     el.cursor_pointer()
                         .hover(move |s| s.bg(fill_hover))
-                        .on_click(cx.listener(|this, _, window, cx| {
+                        .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
+                            // The button that agrees to a download comes up where the mic was: a
+                            // double click on the mic isn't a yes to it.
+                            if this.voice.phase == voice::Phase::Offering && ev.click_count() > 1 {
+                                return;
+                            }
                             this.voice_step(voice::Event::Confirm, window, cx)
                         }))
                 });
@@ -5815,6 +6200,16 @@ impl Render for Composer {
                 })
             });
             let strip = match told {
+                None if offering.is_some() => div()
+                    .id("voice-offering")
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(look::LABEL))
+                    .text_color(theme.muted_foreground)
+                    .children(offering)
+                    .into_any_element(),
                 Some(said) => {
                     let fraction = if !sending {
                         self.voice.progress.map_or(0., |p| p.fraction())
@@ -5828,7 +6223,7 @@ impl Render for Composer {
                         .test_support()
                         .flex_1()
                         .min_w_0()
-                        .gap(px(10.))
+                        .gap(px(space::M))
                         .child(
                             div()
                                 .flex_none()
@@ -5864,6 +6259,7 @@ impl Render for Composer {
                     .child(
                         div()
                             .id("voice-clock")
+                            .test_support()
                             .flex_none()
                             .text_size(px(look::LABEL))
                             .text_color(theme.muted_foreground)
@@ -5877,7 +6273,7 @@ impl Render for Composer {
                 .test_support()
                 .px(px(look::PAD))
                 .pt(px(4.))
-                .pb(px(look::PAD))
+                .pb(px(look::PAD_Y))
                 .min_w_0()
                 .child(strip)
                 .child(div().w(px(16.)).flex_none())
@@ -5946,6 +6342,54 @@ impl Render for Composer {
         } else {
             None
         };
+        // How the agent runs: which model, what it may touch, and the modes that are on.
+        let pills = h_flex()
+            .min_w_0()
+            .gap(px(look::GAP))
+            // Short of room (a split's pane) the name gives way: the send button stays.
+            .child(div().min_w(px(56.)).child(model_pill))
+            .children(fit.consult.then(|| self.consult_pill(compact, cx)))
+            .when(self.restate, |el| {
+                el.child(
+                    Pill::new("restate-pill")
+                        .selected(true)
+                        .tooltip("The agent says back what you asked, in its own words, before it does anything. Click to turn off.")
+                        .child(Icon::new(crate::assets::Lucide::MessageSquareQuote).size(px(look::ICON)).text_color(theme.foreground.opacity(0.85)))
+                        .when(!compact, |p| p.child("Restate first"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.restate = false;
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(access_pill)
+            // The same pill on a new thread and in one under way (⇧⇥ either way).
+            .when(!study && !session, |el| el.child(
+                Pill::new("plan-pill")
+                    .selected(plan)
+                    .tooltip(match &no_plan {
+                        Some(why) => SharedString::from(if plan { format!("{why} Turn Plan off to send.") } else { why.clone() }),
+                        None => crate::keys::shared(if plan { "Plan mode is on: the agent plans before it changes anything (⇧⇥)" } else { "Plan mode: the agent plans before it changes anything (⇧⇥)" }),
+                    })
+                    .child(Icon::new(crate::assets::Lucide::ListChecks).size(px(look::ICON)).text_color(plan_ink))
+                    .when(!compact, |p| p.child(div().id("plan-pill-label").test_support().text_color(plan_ink).when(plan, |el| el.font_medium()).child("Plan")))
+                    .on_click({
+                        let unavailable = no_plan.is_some();
+                        cx.listener(move |this, _, _, cx| pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable))
+                    }),
+            ))
+            // In a study session: a side question, asked in a side chat beside it, that
+            // can't give away the answer the session is waiting for.
+            .when(session && !empty, |el| el.child(
+                Pill::new("study-aside")
+                    .tooltip(t!("composer-aside-tip"))
+                    .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(look::ICON)).text_color(theme.muted_foreground))
+                    .when(!narrow, |p| p.child(t!("composer-aside")))
+                    .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
+            ));
+        // The message is the card's first line, with no row over it.
+        let waits = !is_draft && (preparing || updating.is_some());
+        let text_first = !waits || session || !self.outbox.is_empty() || self.editing.is_some();
         // Under liquid glass the card is a frosted pane too, a touch firmer than the panel it sits on.
         let glass = self.workspace.read(cx).glass().is_some();
         let card = v_flex()
@@ -5954,23 +6398,41 @@ impl Render for Composer {
             .w_full()
             // A near-white card on a 1 px hairline with a soft shadow (the design's composer).
             .rounded(px(look::RADIUS))
-            .bg(if glass && !crate::ui::solid_panes(self.workspace.read(cx).glass()) { look::card_fill(cx).opacity(0.82) } else { look::card_fill(cx) })
+            .bg(
+                if glass && !crate::ui::solid_panes(self.workspace.read(cx).glass()) {
+                    look::card_fill(cx).opacity(0.82)
+                } else {
+                    look::card_fill(cx)
+                },
+            )
             .border_1()
-            .border_color(if hh == HandHolding::FullAccess { palette::caution(cx).opacity(0.3) } else { look::ring(cx) })
+            .border_color(if hh == HandHolding::FullAccess {
+                palette::caution(cx).opacity(0.3)
+            } else {
+                look::ring(cx)
+            })
             .shadow(look::card_shadow(cx))
-            // Context row (threads): checkout, branch, activity (a study session has no branch to speak of).
-            .when(!is_draft && (!session || preparing || updating.is_some()), |el| {
+            // What the thread waits for before its agent can start.
+            .when(waits, |el| {
                 el.child(
                     h_flex()
                         .h(px(40.))
                         .pt(px(4.))
-                        .px(px(look::PAD - 4.))
+                        .px(px(look::PAD - space::M))
                         .gap(px(8.))
                         .text_size(px(look::LABEL))
                         .text_color(theme.muted_foreground)
-                        .when(!session, |el| el.child(self.env_chips(false, cx)))
                         .when(preparing, |el| {
-                            el.child(h_flex().gap(px(6.)).child(gpui_kit::component::spinner::Spinner::new().xsmall().color(theme.muted_foreground)).child("Creating the worktree…"))
+                            el.child(
+                                h_flex()
+                                    .gap(px(6.))
+                                    .child(
+                                        gpui_kit::component::spinner::Spinner::new()
+                                            .xsmall()
+                                            .color(theme.muted_foreground),
+                                    )
+                                    .child("Creating the worktree…"),
+                            )
                         })
                         .when_some(updating, |el, name| {
                             el.child(
@@ -5979,112 +6441,155 @@ impl Render for Composer {
                                     .test_support()
                                     .min_w_0()
                                     .gap(px(6.))
-                                    .child(gpui_kit::component::spinner::Spinner::new().xsmall().color(theme.muted_foreground))
-                                    .child(div().min_w_0().truncate().child(format!("Updating {name}. Messages go when it's done."))),
+                                    .child(
+                                        gpui_kit::component::spinner::Spinner::new()
+                                            .xsmall()
+                                            .color(theme.muted_foreground),
+                                    )
+                                    .child(div().min_w_0().truncate().child(format!(
+                                        "Updating {name}. Messages go when it's done."
+                                    ))),
                             )
                         })
-                        .child(div().flex_1())
+                        .child(div().flex_1()),
                 )
             })
             .when(!plugin_banners.is_empty(), |el| {
-                el.child(v_flex().px(px(look::PAD)).pt(px(look::PAD - 4.)).gap(px(6.)).children(plugin_banners))
+                el.child(
+                    v_flex()
+                        .px(px(look::PAD))
+                        .pt(px(look::PAD_Y - 4.))
+                        .gap(px(6.))
+                        .children(plugin_banners),
+                )
             })
             .when(study, |el| el.child(self.study_kind_row(cx)))
-            .when_some(missing, |el, (wt, id)| el.child(self.missing_worktree(&wt, id, cx)))
+            .when_some(missing, |el, (wt, id)| {
+                el.child(self.missing_worktree(&wt, id, cx))
+            })
             .children(self.edit_banner(cx))
             .children(self.machine_wake_line(cx))
             .children(self.attachment_strip(cx))
             .when(!self.quotes.is_empty(), |el| el.child(self.quote_strip(cx)))
-            .child(div().id("composer-text").test_support().when(self.voice.phase == voice::Phase::Sending, |el| el.capture_any_mouse_down(cx.listener(|this, _, window, cx| this.voice_step(voice::Event::Cancel, window, cx)))).px(px(if self.voice.active() { look::PAD } else { look::PAD - look::INPUT_INSET })).pt(px(if is_draft || session || !self.outbox.is_empty() || self.editing.is_some() { look::PAD - 7. } else { 2. })).text_size(rems(look::TEXT)).when(self.voice.active(), |el| el.pb(px(6.))).when(self.voice.phase == voice::Phase::Sending, |el| el.pb(px(2.))).map(|el| if self.voice.active() { el.child(self.voice_preview(window, cx)) } else { el.relative().when_some(crate::themes::look(cx).prompt.clone(), |el, mark| el.pl(px(look::PROMPT)).child(look::prompt_mark(mark, if is_draft || session || !self.outbox.is_empty() || self.editing.is_some() { look::PAD - 7. } else { 2. }, cx))).child(Textarea::new(&self.input).aria_label("Message").appearance(false).text_size(rems(look::TEXT)).token(|token, _, cx| {
-                // An accepted `/` command or skill: plain blue text, no pill.
-                div().text_color(crate::palette::token(cx)).child(token.token().label().clone())
-            }).on_paste({
-                let me = cx.entity().downgrade();
-                move |item, window, cx| match attachments::pasted(item) {
-                    Some(p) => me
-                        .update(cx, |this, cx| {
-                            let input = this.input.clone();
-                            attachments::paste(this, p, &input, window, cx)
-                        })
-                        .is_ok(),
-                    None => false,
-                }
-            })).children(pickers::slash_ghost_overlay(self, cx)).children(self.prediction_overlay(cx)).children(crate::plugins::render::text_effects(&self.input, cx)) }))
-            .when_some(voice_row, |el, row| el.child(row))
-            .when(!self.voice.row(), |el| el.child(
-                // 30 px controls, 5 px apart, 13 px in from the card's edges.
-                h_flex()
-                    .px(px(look::PAD))
-                    .pt(px(4.))
-                    .pb(px(look::PAD))
-                    .gap(px(look::GAP))
-                    .min_w_0()
-                    .overflow_hidden()
-                    .child(self.plus_button(cx))
-                    // Short of room (a split's pane) the name gives way: the send button stays.
-                    .child(div().min_w(px(56.)).child(model_pill))
-                    .children(fit.consult.then(|| self.consult_pill(narrow, cx)))
-                    .when(self.restate, |el| {
-                        el.child(
-                            Pill::new("restate-pill")
-                                .chip()
-                                .selected(true)
-                                .tooltip("The agent says back what you asked, in its own words, before it does anything. Click to turn off.")
-                                .child(Icon::new(crate::assets::Lucide::MessageSquareQuote).size(px(look::ICON)).text_color(theme.foreground.opacity(0.85)))
-                                .when(!narrow, |p| p.child("Restate first"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.restate = false;
-                                    cx.notify();
-                                })),
-                        )
+            .child(
+                div()
+                    .id("composer-text")
+                    .test_support()
+                    .when(self.voice.phase == voice::Phase::Sending, |el| {
+                        el.capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                            this.voice_step(voice::Event::Cancel, window, cx)
+                        }))
                     })
-                    .child(access_pill)
-                    // The same pill on a new thread and in one under way (⇧⇥ either way).
-                    .when(!study && !session, |el| el.child(
-                        Pill::new("plan-pill")
-                            .chip()
-                            .selected(plan)
-                            .ghost(no_plan.is_some() && !plan)
-                            .tooltip(match &no_plan {
-                                Some(why) => SharedString::from(if plan { format!("{why} Turn Plan off to send.") } else { why.clone() }),
-                                None => crate::keys::shared(if plan { "Plan mode is on: the agent plans before it changes anything (⇧⇥)" } else { "Plan mode: the agent plans before it changes anything (⇧⇥)" }),
-                            })
-                            .child(Icon::new(crate::assets::Lucide::ListChecks).size(px(look::ICON)).text_color(if plan { theme.foreground } else { theme.muted_foreground }))
-                            .when(!narrow, |p| p.child(div().id("plan-pill-label").test_support().when(plan, |el| el.text_color(theme.foreground).font_medium()).child("Plan")))
-                            .on_click({
-                                let unavailable = no_plan.is_some();
-                                cx.listener(move |this, _, _, cx| pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable))
-                            }),
-                    ))
-                    // In a study session: a side question, asked in a side chat beside it, that
-                    // can't give away the answer the session is waiting for.
-                    .when(session && !empty, |el| el.child(
-                        Pill::new("study-aside")
-                            .chip()
-                            .tooltip("Ask this on the side: a side chat answers it without giving away the question you're on")
-                            .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(look::ICON)).text_color(theme.muted_foreground))
-                            .when(!narrow, |p| p.child("Aside"))
-                            .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
-                    ))
-                    .children(plugin_actions)
-                    .child(div().flex_1().min_w(px(4.)))
-                    .when_some(
-                        context.filter(|_| ring_out),
-                        // The ring keeps its own trigger (`context_popover`); here it only gets
-                        // the toolbar's 30 px row.
-                        |el, (used, window)| {
+                    .px(px(if self.voice.active() {
+                        look::PAD
+                    } else {
+                        look::PAD - look::INPUT_INSET
+                    }))
+                    .pt(px(if text_first { look::ABOVE_TEXT } else { 2. }))
+                    .text_size(rems(look::TEXT))
+                    .when(self.voice.active(), |el| el.pb(px(6.)))
+                    .when(self.voice.phase == voice::Phase::Sending, |el| {
+                        el.pb(px(2.))
+                    })
+                    .map(|el| {
+                        if self.voice.active() {
+                            el.child(self.voice_preview(window, cx))
+                        } else {
+                            el.relative()
+                                .when_some(crate::themes::look(cx).prompt.clone(), |el, mark| {
+                                    el.pl(px(look::PROMPT)).child(look::prompt_mark(
+                                        mark,
+                                        if text_first { look::ABOVE_TEXT } else { 2. },
+                                        cx,
+                                    ))
+                                })
+                                .child(
+                                    Textarea::new(&self.input)
+                                        .aria_label("Message")
+                                        .appearance(false)
+                                        .text_size(rems(look::TEXT))
+                                        .token(|token, _, cx| {
+                                            // An accepted `/` command or skill: plain blue text, no pill.
+                                            div()
+                                                .text_color(crate::palette::token(cx))
+                                                .child(token.token().label().clone())
+                                        })
+                                        .on_paste({
+                                            let me = cx.entity().downgrade();
+                                            move |item, window, cx| match attachments::pasted(item)
+                                            {
+                                                Some(p) => me
+                                                    .update(cx, |this, cx| {
+                                                        let input = this.input.clone();
+                                                        attachments::paste(
+                                                            this, p, &input, window, cx,
+                                                        )
+                                                    })
+                                                    .is_ok(),
+                                                None => false,
+                                            }
+                                        }),
+                                )
+                                .children(pickers::slash_ghost_overlay(self, cx))
+                                .children(self.prediction_overlay(cx))
+                                .children(crate::plugins::render::text_effects(&self.input, cx))
+                        }
+                    }),
+            )
+            .when_some(voice_row, |el, row| el.child(row))
+            .when(!self.voice.row(), |el| {
+                el.child(
+                    // The first icon stands under the text's first letter.
+                    h_flex()
+                        .pl(px(look::ROW_START))
+                        .pr(px(space::M))
+                        .pt(px(4.))
+                        .pb(px(space::M))
+                        .gap(px(look::GAP))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .when(no_agent, |el| {
                             el.child(
                                 h_flex()
+                                    .id("no-agent")
+                                    .test_support()
+                                    .pl(px((look::CONTROL - look::ICON) / 2.))
                                     .h(px(look::CONTROL))
-                                    .flex_none()
-                                    .items_center()
-                                    .child(self.context_card(used, window, cx)),
+                                    .min_w_0()
+                                    .gap(px(space::S))
+                                    .text_size(px(look::LABEL))
+                                    .text_color(theme.muted_foreground)
+                                    .child(
+                                        Icon::new(crate::icons::Mark::Models).size(px(look::ICON)),
+                                    )
+                                    .child(div().min_w_0().truncate().child(if first_look {
+                                        "Looking for agents…"
+                                    } else {
+                                        "No agent yet"
+                                    })),
                             )
-                        },
-                    )
-                    .children(mic)
-                    .child(send),
-            ));
+                        })
+                        .when(!no_agent, |el| el.child(self.plus_button(cx)).child(pills))
+                        .children(plugin_actions)
+                        .child(div().flex_1().min_w(px(4.)))
+                        .when_some(
+                            context.filter(|_| ring_out),
+                            // The ring keeps its own trigger (`context_popover`); here it only gets
+                            // the row's height.
+                            |el, (used, window)| {
+                                el.child(
+                                    h_flex()
+                                        .h(px(look::CONTROL))
+                                        .flex_none()
+                                        .items_center()
+                                        .child(self.context_card(used, window, cx)),
+                                )
+                            },
+                        )
+                        .children(mic)
+                        .child(send),
+                )
+            });
         // A plugin's focus timer walks the card's edge; its chips sit on the top edge, at the right.
         let ringed = focus_ring.is_some();
         let card = card
@@ -6116,16 +6621,15 @@ impl Render for Composer {
         let queue_bar = thread
             .as_ref()
             .and_then(|t| self.queue_bar(&t.id, compact, cx));
-        // Capy-style context chips above the card on a new thread.
-        // The AI side bar's new chat works in the IDE folder: it has no project to pick.
-        let chips = (is_draft && !study).then(|| {
-            div()
-                .pb(px(8.))
-                .child(self.env_chips(self.scope != Scope::Ide, cx))
-        });
         let status_chips = self.chip_row(running, window, cx);
         let picker = pickers::picker(self, cx);
         let drop_tint = palette::accent(cx);
+        // Another of the user's computers has the thread: where it is, in place of the prompt.
+        let carried = thread
+            .as_ref()
+            .and_then(|t| Some((t.id.clone(), self.workspace.read(cx).carry_bar(&t.id)?)));
+        let closed = carried.is_some();
+        let carried = carried.map(|(id, bar)| self.carry_bar(&id, bar, compact, cx));
         let card = div()
             .id("composer-card")
             .test_support()
@@ -6149,7 +6653,7 @@ impl Render for Composer {
                             .top_full()
                             .left_0()
                             .w_full()
-                            .pt(px(9.))
+                            .pt(px(8.))
                             .child(p),
                     )
                     .into_any_element()
@@ -6159,7 +6663,7 @@ impl Render for Composer {
                         .bottom_full()
                         .left_0()
                         .w_full()
-                        .pb(px(9.))
+                        .pb(px(8.))
                         .child(p)
                         .into_any_element()
                 })
@@ -6168,11 +6672,14 @@ impl Render for Composer {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.add_paths(paths.paths(), window, cx)
             }));
+        let card = match carried {
+            Some(bar) => bar,
+            None => card.into_any_element(),
+        };
 
         // Status strip under the card (threads and drafts). Over the user's art, each end of it on
         // the card's own ground.
-        let on_art = self.workspace.read(cx).draft_on_art(&self.scope);
-        let status = Some({
+        let status = (!no_agent || where_under).then(|| {
             h_flex()
                 .id("composer-status")
                 .test_support()
@@ -6182,22 +6689,26 @@ impl Render for Composer {
                 .min_w_0()
                 .overflow_hidden()
                 // On grounds of their own its ends line up with the setup card under them.
-                .px(px(if on_art { 4. } else { FOOTER_PAD }))
-                .pt(px(8.))
+                .px(px(if on_art { space::XS } else { look::ROW_START }))
+                .pr(px(if on_art { space::XS } else { FOOTER_PAD }))
+                .pt(px(space::XS))
+                // Room for the keyboard's ring round what's on it.
+                .pb(px(space::HAIR))
                 .gap(px(FOOTER_GAP))
-                .text_size(to_rems(text::META))
+                .text_size(to_rems(look::LABEL))
                 .text_color(theme.muted_foreground)
                 .child(
                     h_flex()
-                        .id("agent-label")
+                        .id("composer-lead")
                         .test_support()
                         .min_w_0()
-                        .gap(px(6.))
-                        .map(|el| look::ground_line(el, on_art, cx))
-                        .child(div().flex_none().child(ui::agent_glyph(&prefs.agent, cx)))
-                        .child(div().min_w_0().truncate().child(prefs.agent.display_name()))
-                        // How the session is billed (what it would cost is the estimate beside it).
-                        .when_some(billing_tip, |el, tip| el.tip(tip.clone())),
+                        // Its share of the line: past it a name is cut short. A warning beside it
+                        // gives way first.
+                        .when(crowded.is_some(), |el| el.flex_none())
+                        .max_w(self.width.get() * footer.share(footer_ask))
+                        .when(where_under, |el| {
+                            el.child(self.env_chips(with_project, footer, cx))
+                        }),
                 )
                 .when_some(cost_label.filter(|_| footer.cost), |el, label| {
                     el.child(cost_chip(label, billing.clone(), spend, cx))
@@ -6217,16 +6728,22 @@ impl Render for Composer {
                     let ws = self.workspace.clone();
                     el.child(
                         h_flex()
+                            .id("folder-shared")
+                            .test_support()
                             .min_w_0()
+                            .overflow_hidden()
                             .gap(px(6.))
                             .child(
                                 Icon::new(IconName::TriangleAlert)
-                                    .xsmall()
+                                    .size(px(look::ICON))
                                     .text_color(palette::caution(cx)),
                             )
+                            // The words give way before the link does; whole under the pointer.
+                            .tip("Another thread is also editing this folder")
                             .child(
                                 div()
                                     .min_w_0()
+                                    .flex_shrink(20.)
                                     .truncate()
                                     .child("Another thread is also editing this folder"),
                             )
@@ -6235,10 +6752,13 @@ impl Render for Composer {
                                     div()
                                         .id("next-in-worktree")
                                         .test_support()
-                                        .flex_none()
+                                        .min_w_0()
+                                        .truncate()
                                         .cursor_pointer()
                                         .text_color(theme.foreground.opacity(0.85))
                                         .hover(|s| s.text_color(theme.foreground).underline())
+                                        // Cut short in a narrow pane.
+                                        .tip("Use a worktree next time")
                                         .child("Use a worktree next time")
                                         .on_click(move |_, _, cx| {
                                             let project = project.clone();
@@ -6253,7 +6773,7 @@ impl Render for Composer {
                 .child(div().flex_1())
                 // The terminal docks under the chat in the main window (⌃` too); lit while it's
                 // out. Study has no dock under it.
-                .when(main && !study && !session, |el| {
+                .when(terminal, |el| {
                     let open = self.workspace.read(cx).settings.layout.terminal_open;
                     let tip = crate::keys::shared(if open {
                         "Hide the terminal (⌃`)" // keys::shared
@@ -6271,8 +6791,8 @@ impl Render for Composer {
                             .cursor_pointer()
                             .when(open, |el| el.text_color(theme.foreground))
                             .hover(|s| s.text_color(theme.foreground))
-                            .child(Icon::new(IconName::SquareTerminal).xsmall())
-                            .child("Terminal")
+                            .child(Icon::new(IconName::SquareTerminal).size(px(look::ICON)))
+                            .when(footer.words, |el| el.child("Terminal"))
                             .tip(tip.clone())
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(crate::ToggleTerminal), cx)
@@ -6328,8 +6848,8 @@ impl Render for Composer {
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // ⌥↩ sends the other way from the default while a turn runs (steer ⇄ queue).
                 let k = &ev.keystroke;
-                // Voice mode: esc is ✕ and ↩ is ✓ (and while dictation gets ready, esc gives up;
-                // ↩ is the composer's own, as its text is still typed).
+                // Voice mode: esc is ✕ and ↩ is ✓ (and while dictation asks for its download or
+                // gets ready, esc gives up; ↩ is the composer's own, as its text is still typed).
                 // A message about to be sent because it was asked for: ↩ sends it now, esc keeps
                 // it, and typing (or anything else) goes on with the text.
                 if this.voice.phase == voice::Phase::Sending {
@@ -6348,7 +6868,10 @@ impl Render for Composer {
                     }
                 }
                 if (this.voice.active()
-                    || this.voice.phase == voice::Phase::Preparing && k.key == "escape")
+                    || matches!(
+                        this.voice.phase,
+                        voice::Phase::Offering | voice::Phase::Preparing
+                    ) && k.key == "escape")
                     && !k.modifiers.modified()
                     && matches!(k.key.as_str(), "escape" | "enter")
                 {
@@ -6434,7 +6957,6 @@ impl Render for Composer {
                 v_flex()
                     .w_full()
                     .max_w(self.workspace.read(cx).column())
-                    .children(chips)
                     // Room for the hiker to walk the card's edge, above it and below.
                     .when(ringed, |el| {
                         el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
@@ -6444,7 +6966,7 @@ impl Render for Composer {
                         el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
                     })
                     // On Study the agent shows in the model pill; the strip would float alone.
-                    .when(!study, |el| el.children(status)),
+                    .when(!study && !closed, |el| el.children(status)),
             )
     }
 }
@@ -6454,13 +6976,16 @@ impl Render for Composer {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Prompt {
     Plain,
+    /// No agent is ready to answer yet (`Workspace::no_agent_yet`).
+    NoAgent,
     Study(trek_core::study::Kind),
     Session,
 }
 
 /// The prompt's placeholder: what to type, or mid-turn (`running`: the default way a message
 /// goes), where a message sent now goes. On Study, what to learn or practise (the row under the
-/// card adds material and voice); in a session, that the learner's thinking is what helps.
+/// card adds material and voice); in a session, that the learner's thinking is what helps; with
+/// no agent ready, that the message can be written already.
 fn placeholder(running: Option<FollowUp>, prompt: Prompt) -> std::borrow::Cow<'static, str> {
     if running.is_none()
         && let Prompt::Study(kind) = prompt
@@ -6468,9 +6993,8 @@ fn placeholder(running: Option<FollowUp>, prompt: Prompt) -> std::borrow::Cow<'s
         return kind.placeholder().into();
     }
     match running {
-        None if prompt == Prompt::Session => {
-            "Think out loud, ask a question, or say you're stuck".into()
-        }
+        None if prompt == Prompt::Session => t!("composer-placeholder-session").into(),
+        None if prompt == Prompt::NoAgent => "Write now, and send once an agent is ready".into(),
         None => "Ask or build · / commands · @ files".into(),
         Some(FollowUp::Steer) => {
             crate::keys::localize("Steer the running turn · ⌥↩ queues for after it")
@@ -6700,8 +7224,8 @@ fn cost_breakdown(b: &crate::cost::Breakdown, cx: &App) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::{
-        FooterAsk, FooterFit, RowAsk, RowFit, consult_split, footer_fit, model_name,
-        restate_command, row_fit,
+        Changes, FOOTER_GAP, FOOTER_PAD, FooterAsk, FooterFit, Lead, RowAsk, RowFit, consult_split,
+        footer_fit, model_name, restate_command, row_fit,
     };
 
     /// A split's pane at its narrowest leaves the card this wide.
@@ -6720,20 +7244,20 @@ mod tests {
     #[test]
     fn a_narrow_row_keeps_the_model_and_lets_the_rest_give_way() {
         // Room for all of it: nothing goes.
-        assert_eq!(row_fit(430., row(false)), RowFit::ALL);
-        assert_eq!(row_fit(520., row(true)), RowFit::ALL);
+        assert_eq!(row_fit(300., row(false)), RowFit::ALL);
+        assert_eq!(row_fit(400., row(true)), RowFit::ALL);
         // Less: an empty Consult pill goes first, the waiting pill keeping its words.
-        let fit = row_fit(400., row(true));
+        let fit = row_fit(360., row(true));
         assert!(fit.awaiting_words && !fit.consult, "{fit:?}");
         // Less again: the words go, which leaves room for the Consult pill after all.
-        let fit = row_fit(350., row(true));
+        let fit = row_fit(330., row(true));
         assert!(!fit.awaiting_words && fit.consult, "{fit:?}");
-        // A pane at its narrowest: an empty Consult pill goes too, with or without a wait.
-        for awaiting in [false, true] {
-            let fit = row_fit(PANE_CARD, row(awaiting));
-            assert!(!fit.consult, "{fit:?}");
-            assert_eq!(fit.awaiting_words, !awaiting);
-        }
+        // A pane at its narrowest has room for every control's icon; only the words go.
+        assert_eq!(row_fit(PANE_CARD, row(false)), RowFit::ALL);
+        let fit = row_fit(PANE_CARD, row(true));
+        assert!(!fit.awaiting_words && fit.consult, "{fit:?}");
+        // Narrower than any pane: the empty Consult pill goes too.
+        assert!(!row_fit(260., row(true)).consult);
         // Consultants picked (or its menu open): it stays whatever the width.
         let picked = RowAsk {
             spare_consult: false,
@@ -6744,25 +7268,28 @@ mod tests {
 
     #[test]
     fn the_strip_drops_the_cache_note_then_the_cost_and_never_the_terminal() {
+        // One chip, 70 wide: 30 of it the icon and its padding, 6 the gap.
+        let lead = Lead {
+            chips: 1,
+            names: [34., 0., 0.],
+            ..Lead::default()
+        };
         let ask = FooterAsk {
-            agent: 70.,
+            lead,
             cost: Some(201.),
             cache: Some(66.),
             crowded: false,
-            terminal: Some(62.),
+            terminal: Some((62., 14.)),
         };
-        let all = FooterFit {
-            cost: true,
-            cache: true,
-        };
+        let all = FooterFit::ALL;
         assert_eq!(footer_fit(700., ask), all);
         // 70 + 201 + 66 + 62 and four gaps of 12 between the five (the spacer is one), in a
-        // strip padded 6 each side: 459.
-        assert_eq!(footer_fit(459., ask), all);
-        let fit = footer_fit(458., ask);
+        // strip padded 17 each side: 481.
+        assert_eq!(footer_fit(481., ask), all);
+        let fit = footer_fit(480., ask);
         assert!(fit.cost && !fit.cache, "{fit:?}");
-        // The cost alone needs 381.
-        assert!(footer_fit(381., ask).cost);
+        // The cost alone needs 403.
+        assert!(footer_fit(403., ask).cost);
         let fit = footer_fit(PANE_CARD, ask);
         assert!(!fit.cost && !fit.cache, "{fit:?}");
         // A short cost fits a pane where a long one doesn't.
@@ -6770,7 +7297,60 @@ mod tests {
             cost: Some(25.),
             ..ask
         };
-        assert_eq!(footer_fit(PANE_CARD, short), all);
+        assert!(footer_fit(PANE_CARD, short).cost);
+    }
+
+    #[test]
+    fn where_it_runs_shortens_on_its_one_line_and_its_names_last() {
+        // "trek-site", "On this Mac", "Local", "main", "2 changed".
+        let lead = Lead {
+            chips: 4,
+            names: [52., 28., 0.],
+            words: 66. + 30. + 12.,
+            fixed: 0.,
+            changes: Some((36. + 56., 36. + 7.)),
+        };
+        let ask = FooterAsk {
+            lead,
+            terminal: Some((68., 14.)),
+            ..FooterAsk::default()
+        };
+        assert_eq!(footer_fit(600., ask), FooterFit::ALL);
+        // The words go to their icons first, then the one in what's changed, then all of it.
+        let mut before = 600.;
+        for (words, changes) in [
+            (false, Changes::Whole),
+            (false, Changes::Short),
+            (false, Changes::Gone),
+        ] {
+            let at = (200..600)
+                .rev()
+                .map(|w| w as f32)
+                .find(|w| {
+                    let fit = footer_fit(*w, ask);
+                    (fit.words, fit.changes) == (words, changes)
+                })
+                .unwrap_or_else(|| panic!("never {changes:?}"));
+            assert!(at < before, "{changes:?} at {at}, after {before}");
+            before = at;
+        }
+        // In a pane at its narrowest every name is still whole.
+        let fit = footer_fit(PANE_CARD, ask);
+        let room = PANE_CARD - 2. * FOOTER_PAD - 14. - 2. * FOOTER_GAP;
+        assert!(lead.width(fit, f32::INFINITY) <= room, "{fit:?}");
+        // A name of any length costs the words nothing where there's room for its start.
+        let long = FooterAsk {
+            lead: Lead {
+                names: [52., 900., 0.],
+                ..lead
+            },
+            ..ask
+        };
+        let fit = footer_fit(760., long);
+        assert!(fit.words && fit.most > 52. && fit.most < 900., "{fit:?}");
+        // At the narrowest the two share what room there is.
+        assert!(footer_fit(PANE_CARD, long).most >= 44.);
+        assert_eq!(footer_fit(400., long).changes, Changes::Short);
     }
 
     #[test]
@@ -6855,23 +7435,11 @@ fn changes_chip(
         ((added as f32 / total) * 5.).round().clamp(0., 5.) as usize
     };
     let square = |c: Hsla| div().size(px(6.)).rounded(px(1.5)).bg(c);
-    h_flex()
-        .id("changes-chip")
+    crate::pr_card::over_page(h_flex().id("changes-chip"), cx)
         .test_support()
         .aria_label(format!("{files} files changed"))
-        .flex_none()
-        .h(px(31.))
-        .px(px(12.))
-        .gap(px(6.))
-        .items_center()
-        .rounded_pill()
-        .bg(crate::pr_card::chip_fill(cx))
-        .border_1()
-        .border_color(crate::pr_card::chip_border(cx))
-        .shadow(fluent::card_shadow(crate::pr_card::chip_shadow()))
         .cursor_pointer()
         .hover(|s| s.border_color(theme.foreground.opacity(0.16)))
-        .text_size(px(13.))
         .child(
             Icon::new(crate::assets::Lucide::FileText)
                 .size(px(12.))
@@ -6908,9 +7476,9 @@ fn changes_chip(
         .into_any_element()
 }
 
-/// A dark action pill (the reference's "Create PR"): the page's ink as its fill; with a white
+/// The main action over the card ("Create PR"), in the accent as every main button is; with a
 /// spinner while what it started is under way.
-fn dark_chip(
+fn main_chip(
     id: &'static str,
     busy: bool,
     label: &'static str,
@@ -6918,25 +7486,20 @@ fn dark_chip(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    // The page's ink, on every platform.
-    let (fg, bg) = (theme.background, theme.foreground);
+    let (fg, bg, over) = (theme.primary_foreground, theme.primary, theme.primary_hover);
     h_flex()
         .id(id)
         .test_support()
         .aria_label(label)
         .flex_none()
-        .h(px(31.))
-        .px(px(12.))
-        .gap(px(6.))
+        .h(px(height::REGULAR))
+        .px(px(space::M))
+        .gap(px(space::S))
         .items_center()
-        .rounded_pill()
-        .bg(bg.opacity(fluent::pick(1., 0.92)))
-        .when(!busy, |el| {
-            el.hover(move |s| s.bg(bg.opacity(fluent::pick(0.9, 0.8))))
-                .cursor_pointer()
-        })
-        .shadow(fluent::card_shadow(crate::pr_card::chip_shadow()))
-        .text_size(px(13.))
+        .rounded_control()
+        .bg(bg)
+        .when(!busy, |el| el.hover(move |s| s.bg(over)).cursor_pointer())
+        .text_size(px(text::LABEL))
         .font_medium()
         .text_color(fg)
         .child(if busy {

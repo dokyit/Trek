@@ -7,8 +7,8 @@
 //! Browser's wake loop in `browser_extensions`).
 
 use super::bridge::{self, Notice};
-use super::webkit;
-use crate::panels::browser::owed::Owed;
+use super::{compat, webkit};
+use crate::panels::browser::{owed::Owed, shown};
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
@@ -30,6 +30,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::sync::Mutex;
+use trek_i18n::t;
 
 pub(super) type Job = Box<dyn FnOnce() + Send>;
 
@@ -89,6 +90,11 @@ struct State {
     queued: HashMap<String, Vec<Value>>,
     /// Each extension's offscreen page.
     offscreen: HashMap<String, Retained<WKWebView>>,
+    /// Each extension's page for its background's WebSockets (`compat::SOCKETS_FILE`).
+    sockets: HashMap<String, Retained<WKWebView>>,
+    /// The cookies each extension's background last saw (`trek-shim.js`, `cookies.onChanged`),
+    /// for its next run: kept here, where no web page's process could read them.
+    cookies: HashMap<String, String>,
     /// Open sign-in windows (`identity.launchWebAuthFlow`).
     auth: Vec<Retained<AuthWindow>>,
     /// `sendNativeMessage` calls waiting for their host's answer.
@@ -129,7 +135,7 @@ pub fn notices() -> Vec<Notice> {
 
 // ---- Foundation objects as JSON -----------------------------------------------------------
 
-fn to_json(object: &AnyObject) -> Value {
+pub(super) fn to_json(object: &AnyObject) -> Value {
     // NSJSONWritingFragmentsAllowed: a message may be a bare string or number.
     let data: Option<Retained<NSData>> = unsafe {
         msg_send![NSJSONSerialization::class(), dataWithJSONObject: object, options: 4usize, error: std::ptr::null_mut::<*mut NSError>()]
@@ -587,6 +593,36 @@ fn answer_call(ctx: &WKWebExtensionContext, message: Value, reply: Box<dyn FnOnc
             }
         }
         "offscreen.has" => reply(bridge::ok(json!(with(|s| s.offscreen.contains_key(&id))))),
+        // The page that holds its background's WebSockets (`trek-shim.js`), opened once.
+        "sockets.open" => {
+            // `again`: the one it had didn't answer.
+            if a["again"] == true {
+                with(|s| s.sockets.remove(&id));
+            } else if with(|s| s.sockets.contains_key(&id)) {
+                return reply(bridge::ok(Value::Null));
+            }
+            let page = format!("{}{}", bridge::origin(&id), compat::SOCKETS_FILE);
+            match make_offscreen(ctx, &page) {
+                Ok(view) => {
+                    with(|s| s.sockets.insert(id, view));
+                    reply(bridge::ok(Value::Null))
+                }
+                Err(e) => reply(bridge::err(e)),
+            }
+        }
+        // `window.close()` in its popup.
+        "popup.close" => {
+            reply(bridge::ok(Value::Null));
+            webkit::close_popup(&id);
+        }
+        // Something went over one of them: its background stays awake (WebKit counts from here
+        // again), as Chrome keeps a worker whose socket is in use.
+        "sockets.active" => {
+            let done = RcBlock::new(|_: *mut NSError| {});
+            // SAFETY: main thread, a live context; WebKit copies the block.
+            unsafe { ctx.loadBackgroundContentWithCompletionHandler(&done) };
+            reply(bridge::ok(Value::Null))
+        }
         "runtime.getContexts" => {
             let wants = |kind: &str| {
                 a["contextTypes"]
@@ -603,7 +639,7 @@ fn answer_call(ctx: &WKWebExtensionContext, message: Value, reply: Box<dyn FnOnc
                     .unwrap_or_default();
                 out.push(json!({
                     "contextType": "OFFSCREEN_DOCUMENT", "documentUrl": url,
-                    "documentOrigin": format!("webkit-extension://{id}"), "contextId": format!("offscreen-{id}"),
+                    "documentOrigin": bridge::origin(&id).trim_end_matches('/'), "contextId": format!("offscreen-{id}"),
                     "tabId": -1, "windowId": -1, "frameId": -1, "incognito": false,
                 }));
             }
@@ -688,6 +724,19 @@ fn answer_call(ctx: &WKWebExtensionContext, message: Value, reply: Box<dyn FnOnc
                 }
                 _ => reply(bridge::err("It has no side panel page.")),
             }
+        }
+        "cookies.keep" => {
+            let seen = text("seen");
+            with(|s| match seen.len() <= bridge::MAX_COOKIES_SEEN {
+                true => s.cookies.insert(id, seen),
+                false => s.cookies.remove(&id),
+            });
+            reply(bridge::ok(Value::Null))
+        }
+        "cookies.kept" => reply(bridge::ok(json!(with(|s| s.cookies.get(&id).cloned())))),
+        "background.up" => {
+            webkit::background_up(ctx);
+            reply(bridge::ok(Value::Null))
         }
         "log.shim" | "log.error" => {
             // Capped per extension here (the shim's own cap is the extension's to undo), and
@@ -785,9 +834,11 @@ pub fn closed(ext: &str, id: &str) {
 
 /// Extension `ext` stopped (off or removed): its ports, pages and windows go.
 pub fn unloaded(ext: &str) {
+    // (Let go of outside: what WebKit then says would find the state taken.)
+    let _pages = with(|s| (s.offscreen.remove(ext), s.sockets.remove(ext)));
     let ports: Vec<u64> = with(|s| {
-        s.offscreen.remove(ext);
         s.queued.remove(ext);
+        s.cookies.remove(ext);
         s.ports
             .iter()
             .filter(|p| p.ext == ext)
@@ -878,11 +929,7 @@ define_class!(
             _navigation: Option<&objc2_web_kit::WKNavigation>,
         ) {
             // The address line: where the page is now, as WebKit says, drawn by Trek.
-            let url = unsafe { webview.URL() }
-                .and_then(|u| u.absoluteString())
-                .map(|s| s.to_string())
-                .unwrap_or_default();
-            self.show_origin(&url);
+            self.show_origin(&shown(webview).unwrap_or_default());
         }
     }
 
@@ -945,7 +992,10 @@ fn open_auth_window(ext: &str, name: &str, url: &str, reply: Box<dyn FnOnce(Valu
             false,
         );
         window.setReleasedWhenClosed(false);
-        window.setTitle(&NSString::from_str(&format!("{name}: sign in")));
+        window.setTitle(&NSString::from_str(&t!(
+            "browser-extension-sign-in",
+            name = name
+        )));
         // The Browser's website data (the default store): a session there counts here.
         let config = WKWebViewConfiguration::new(mtm);
         config.setApplicationNameForUserAgent(Some(&NSString::from_str(

@@ -2,13 +2,16 @@ package dev.trek.mobile
 
 import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.Clock
+import dev.trek.mobile.model.HostPower
 import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.model.LinkState
 import dev.trek.mobile.model.UiState
 import dev.trek.mobile.model.Waking
+import dev.trek.mobile.model.hears
 import dev.trek.mobile.model.introduction
 import dev.trek.mobile.model.link
 import dev.trek.mobile.model.offersWake
+import dev.trek.mobile.model.saysItSleeps
 import dev.trek.mobile.model.ticket
 import dev.trek.mobile.model.ticketOfHash
 import dev.trek.mobile.model.wakeRoutes
@@ -91,6 +94,9 @@ class WakeTest {
         fun words(id: String) = host(id).stateWords()
         fun offers(id: String) = ui.offersWake(host(id))
 
+        fun set(id: String, change: (HostUi) -> HostUi) {
+            ui = ui.copy(hosts = ui.hosts.map { if (it.hostId == id) change(it) else it })
+        }
         fun state(id: String, state: ConnectionState) {
             val was = host(id).state
             ui = ui.copy(hosts = ui.hosts.map { if (it.hostId == id) it.copy(state = state) else it })
@@ -145,7 +151,7 @@ class WakeTest {
         same("""{"type":"wake","id":"3","host_id":"studio-id"}""", ClientMessage.Wake("studio-id"), "3")
         assertFalse("the ticket is never logged", "cd" in ClientMessage.WakePeers(listOf(peer)).toString())
         assertEquals(ServerMessage.WakePeers("1", listOf("studio-id")), ServerMessage.decode("""{"type":"wake_peers","re":"1","can":["studio-id"]}"""))
-        assertEquals(ServerMessage.GoingToSleep, ServerMessage.decode("""{"type":"going_to_sleep"}"""))
+        assertEquals(ServerMessage.GoingToSleep(), ServerMessage.decode("""{"type":"going_to_sleep"}"""))
         assertTrue(ServerMessage.decode("""{"type":"wake_info","re":"2","can":"plugged_in"}""") is ServerMessage.Unknown)
     }
 
@@ -327,7 +333,7 @@ class WakeTest {
         val w = asleep()
         w.connect("studio")
         val at = Clock.at(START + testScheduler.currentTime)
-        w.waking.heard("studio", ServerMessage.GoingToSleep)
+        w.waking.heard("studio", ServerMessage.GoingToSleep())
         // On its way out it may still answer a ping.
         w.run(3.0)
         w.waking.heard("studio", ServerMessage.Pong(null))
@@ -349,11 +355,41 @@ class WakeTest {
     @Test fun aSleepThatWasCalledOffIsNotSaid() = runTest {
         val w = asleep()
         w.connect("studio")
-        w.waking.heard("studio", ServerMessage.GoingToSleep)
+        w.waking.heard("studio", ServerMessage.GoingToSleep())
         w.run(60.0)
         w.waking.heard("studio", ServerMessage.Pong(null))
         w.state("studio", waiting)
         assertEquals("Studio isn't answering.", w.words("studio"))
+    }
+
+    /** Windows pauses Trek there until somebody is at it: whoever says it could wake it, Wake isn't offered. */
+    @Test fun oneThatPausesIsNeverOfferedWake() = runTest {
+        val w = asleep()
+        assertTrue(w.offers("studio"))
+        w.set("studio") { it.hears(HostPower(pauses = true, on_battery = true)) }
+        assertFalse(w.offers("studio"))
+        w.waking.wake("studio")
+        runCurrent()
+        assertTrue(w.asked.none { it.second is ClientMessage.Wake })
+        // Its own word for when it slept stays through a moment awake.
+        w.connect("studio")
+        w.set("studio") { it.saysItSleeps(START) }
+        w.state("studio", waiting)
+        w.connect("studio")
+        w.state("studio", waiting)
+        assertEquals(START, w.host("studio").sleptAt)
+        assertTrue(w.words("studio").endsWith("Press a key on it to go on."))
+    }
+
+    /** Its connection may look up for a while after Windows paused it: it would send nothing. */
+    @Test fun oneThatIsPausedWakesNobody() = runTest {
+        val w = asleep()
+        w.set("laptop") { it.hears(HostPower(pauses = true, on_battery = true)) }
+        assertTrue(w.offers("studio"))
+        w.set("laptop") { it.saysItSleeps(START) }
+        assertFalse(w.offers("studio"))
+        w.set("laptop") { it.copy(sleptAt = null) }
+        assertTrue(w.offers("studio"))
     }
 
     // Over a real connection

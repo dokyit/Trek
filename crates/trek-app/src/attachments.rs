@@ -5,7 +5,7 @@
 //! with its name and size). Files are mentioned after the message as `@path` as it goes
 //! (`trek_core::media::split_attached` reads them back off it).
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::mentions;
 use crate::scale::{radius, text};
 use crate::ui::Tip as _;
@@ -948,7 +948,7 @@ pub fn strip_sending(
                         .top(px(3.))
                         .right(px(3.))
                         .size(px(18.))
-                        .rounded_pill()
+                        .rounded_control()
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1062,7 +1062,7 @@ fn file_tile(
                 div()
                     .absolute()
                     .size(px(20.))
-                    .rounded_pill()
+                    .rounded_control()
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1105,8 +1105,8 @@ fn file_tile(
             h_flex().h_full().min_w_0().child(preview).child(
                 gpui_kit::component::v_flex()
                     .min_w_0()
-                    .pl(px(10.))
-                    .pr(px(26.))
+                    .pl(px(12.))
+                    .pr(px(24.))
                     .gap(px(2.))
                     .child(
                         div()
@@ -1139,7 +1139,7 @@ fn file_tile(
                 .top(px(3.))
                 .right(px(3.))
                 .size(px(18.))
-                .rounded_pill()
+                .rounded_control()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1160,8 +1160,8 @@ fn file_tile(
         .into_any_element()
 }
 
-/// A file sent with a message, under it in the transcript: its icon and name in a chip of its
-/// type's colour, the full path as its tooltip; a click opens it as a tile's does.
+/// A file sent with a message, under it in the transcript: its icon, and its name in its type's
+/// colour, the full path as its tooltip; a click opens it as a tile's does.
 pub fn sent_file_chip(id: impl Into<ElementId>, path: &Path, cx: &App) -> AnyElement {
     let shown = path.to_string_lossy().to_string();
     let name = middle_cut(&file_name(path), 40);
@@ -1177,13 +1177,7 @@ pub fn sent_file_chip(id: impl Into<ElementId>, path: &Path, cx: &App) -> AnyEle
             .items_center()
             .flex_none()
             .h(size * 1.62)
-            .px(size * 0.42)
-            .gap(size * 0.34)
-            // The shape of `file_icon::chip` beside it, a pill scaled to its text.
-            .rounded(if cfg!(windows) { px(4.) } else { size * 0.42 }) // scale: ok
-            .border_1()
-            .border_color(t.edge)
-            .bg(t.fill)
+            .gap(size * 0.34) // scale: ok, in proportion to its text
             .text_color(t.ink)
             .text_size(size)
             .font_family(cx.theme().mono_font_family.clone())

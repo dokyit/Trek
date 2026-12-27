@@ -20,7 +20,7 @@ use super::context::{self, ContextChip};
 use super::restore::{self, Files};
 use crate::attachments::{self, Attaching, Outbox};
 use crate::composer::{PickerHost, Pickers, pickers};
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui::Tip as _;
@@ -733,11 +733,10 @@ impl AiInput {
         cx.notify();
     }
 
-    /// The chips over the text: the current file (dimmed, dashed: it goes unless removed), the
-    /// ones added, and + for the `@` picker.
-    fn chips_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// What goes with the message, over the text, each a mark, its name and a ✕: the current file
+    /// (grey: it goes unless removed) and the ones added. None, no row.
+    fn chips_row(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let theme = cx.theme().clone();
-        let line = theme.foreground.opacity(0.12);
         let chip = |id: SharedString, icon: AnyElement, label: String, tip: String| {
             h_flex()
                 .id(id)
@@ -746,14 +745,12 @@ impl AiInput {
                 .flex_none()
                 .max_w(px(200.))
                 .h(px(20.))
-                .pl(px(5.))
-                .pr(px(3.))
+                .pl(px(6.))
+                .pr(px(4.))
                 .gap(px(4.))
                 .items_center()
                 .rounded(px(fluent::control(radius::CONTROL)))
-                .border_1()
-                .border_color(line)
-                .bg(theme.foreground.opacity(0.04))
+                .hover(|s| s.bg(theme.foreground.opacity(0.06)))
                 .text_size(px(text::LABEL))
                 .child(icon)
                 .child(div().min_w_0().truncate().child(label))
@@ -784,7 +781,9 @@ impl AiInput {
                     .iter()
                     .any(|c| matches!(c, ContextChip::File { path } if path == p))
         });
-        let mut row = h_flex().id("ai-chips").w_full().gap(px(5.)).flex_wrap();
+        let some =
+            current.is_some() || !self.chips.is_empty() || self.restate || self.consult.is_some();
+        let mut row = h_flex().id("ai-chips").w_full().gap(px(2.)).flex_wrap();
         if let Some(path) = current {
             let name = path
                 .file_name()
@@ -800,8 +799,7 @@ impl AiInput {
                         path.display()
                     ),
                 )
-                .border_dashed()
-                .opacity(0.65)
+                .text_color(theme.muted_foreground)
                 .child(close("ai-chip-current-off".into()).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.current_off = true;
@@ -892,31 +890,32 @@ impl AiInput {
                 ))),
             );
         }
-        row.child(
-            div()
-                .id("ai-chip-add")
-                .test_support()
-                .flex_none()
-                .h(px(20.))
-                .w(px(22.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(fluent::control(radius::CONTROL)))
-                .border_1()
-                .border_color(line)
-                .cursor_pointer()
-                .hover(|s| s.bg(theme.foreground.opacity(0.06)))
-                .tip("Add context (@)")
-                .child(
-                    Icon::new(IconName::Plus)
-                        .size(px(11.))
-                        .text_color(theme.muted_foreground),
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    pickers::insert_trigger(this, "@", window, cx)
-                })),
-        )
+        some.then_some(row)
+    }
+
+    /// `+`: a file, a symbol or anything else `@` finds, for the message.
+    fn add_context(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .id("ai-chip-add")
+            .test_support()
+            .flex_none()
+            .size(px(24.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(fluent::control(radius::CONTROL)))
+            .cursor_pointer()
+            .hover(|s| s.bg(theme.foreground.opacity(0.07)))
+            .tip("Add context (@)")
+            .child(
+                Icon::new(IconName::Plus)
+                    .size(px(14.))
+                    .text_color(theme.muted_foreground),
+            )
+            .on_click(
+                cx.listener(|this, _, window, cx| pickers::insert_trigger(this, "@", window, cx)),
+            )
     }
 
     /// The mode pill: Agent, Plan or Ask.
@@ -1078,7 +1077,7 @@ impl AiInput {
                                 ),
                         ),
                 )
-                .child(div().pl(px(17.)).child(restore))
+                .child(div().pl(px(16.)).child(restore))
                 .into_any_element(),
         )
     }
@@ -1150,7 +1149,11 @@ impl Render for AiInput {
             .and_then(|id| self.workspace.read(cx).live.get(id))
             .and_then(|l| l.context);
         let hh = self.workspace.read(cx).prefs_in(&self.scope).hand_holding;
-        let model_pill = pickers::model_pill(self, narrow, true, !narrow, true, window, cx);
+        let agent = crate::composer::pickers::shown_prefs(self, cx)
+            .agent
+            .display_name();
+        let model_pill =
+            pickers::model_pill(self, narrow, true, !narrow, true, agent.into(), window, cx);
         let access_pill = pickers::access_pill(self, true, true, cx);
         let mode_pill = self.mode_pill(cx);
         let picker = pickers::picker(self, cx);
@@ -1160,7 +1163,7 @@ impl Render for AiInput {
                 .test_support()
                 .size(px(24.))
                 .flex_none()
-                .rounded_pill()
+                .rounded_control()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1228,25 +1231,24 @@ impl Render for AiInput {
         let border = if hh == trek_core::HandHolding::FullAccess {
             palette::caution(cx).opacity(0.35)
         } else {
-            theme.foreground.opacity(0.12)
+            crate::composer::look::ring(cx)
         };
+        let fill = crate::composer::look::card_fill(cx);
+        // The composer's own box, a step smaller all round for a side bar.
         let card = v_flex()
             .id("ai-input")
             .test_support()
             .relative()
             .w_full()
             .p(px(8.))
-            .gap(px(7.))
+            .gap(px(6.))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
             .border_color(border)
-            .bg(if glass {
-                theme.secondary.opacity(0.78)
-            } else {
-                theme.secondary
-            })
+            .bg(if glass { fill.opacity(0.78) } else { fill })
+            .shadow(crate::composer::look::card_shadow(cx))
             .children(self.edit_banner(cx))
-            .child(self.chips_row(cx))
+            .children(self.chips_row(cx))
             .children(attachments_strip)
             .child(
                 div().px(px(2.)).text_size(px(text::BODY)).child(
@@ -1273,6 +1275,7 @@ impl Render for AiInput {
                     .min_w_0()
                     .gap(px(4.))
                     .items_center()
+                    .child(self.add_context(cx))
                     // The pills give way first: attach and send always keep their place.
                     .child(
                         h_flex()
@@ -1318,9 +1321,9 @@ impl Render for AiInput {
         div()
             .relative()
             .w_full()
-            .px(px(10.))
+            .px(px(12.))
             .pt(px(8.))
-            .pb(px(10.))
+            .pb(px(12.))
             .key_context("AiInput")
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 pickers::picker_key(this, ev, window, cx)

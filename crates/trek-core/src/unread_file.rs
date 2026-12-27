@@ -109,6 +109,12 @@ pub fn may_save(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Whether nothing of the file at `path` was ever left out: it can be read, and no copy is kept of
+/// one that couldn't be.
+pub fn whole(path: &Path) -> bool {
+    may_save(path).is_ok() && (0..COPIES).all(|n| !kept_path(path, n).exists())
+}
+
 /// Keep `bytes`, the file at `path` as it was, since not all of it could be read. `of` is whose it
 /// is, for the user ("your bots").
 pub fn keep(path: &Path, bytes: &[u8], of: &'static str) {
