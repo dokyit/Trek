@@ -4433,7 +4433,8 @@ for finding your way.",
         // That took a while, which the next step sent with it has waited out.
         let answered = std::time::Instant::now();
         let together = self.together;
-        let mut sent_with = false;
+        // Asked first: a look at the windows can take a while too.
+        let mut sent_with = waiting();
         self.keep_watching(&mut || {
             let waits = waiting();
             sent_with |= waits && answered.elapsed() < together;
@@ -7841,7 +7842,7 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
         let before = [("notes.txt", "4 KB", 1), ("taxes.pdf", "2 MB", 2)];
         for (waits, right) in [(false, 0), (true, 1)] {
             let (fake, mut c) = reading_files(&before);
-            c.together = Duration::from_millis(80);
+            c.together = Duration::from_millis(250);
             fake.redraw(|roots| {
                 *roots = files(&[("notes.txt", "4 KB", 1), ("will.pdf", "1 MB", 2)]);
             });
@@ -7849,7 +7850,7 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
             c.call("press", &json!({"ref": "e4"})).unwrap_err();
             reply(c.call("elements", &json!({"filter": "notes"})));
             if waits {
-                std::thread::sleep(Duration::from_millis(100));
+                std::thread::sleep(Duration::from_millis(300));
             }
             let said = c.call("key", &json!({"combo": "return"}));
             assert_eq!(said.is_ok(), waits, "{said:?}");
@@ -7931,7 +7932,7 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
             fake.performs = Ok(Performed::Unknown("it didn't answer in time".into()));
             fake.deaf = true;
             let mut c = behind(&fake);
-            c.together = Duration::from_millis(80);
+            c.together = Duration::from_millis(250);
             reply(c.call("elements", &json!({"window_id": 7})));
             if typing {
                 reply(c.call("type_text", &json!({"ref": "e1", "text": "x"})));
@@ -7939,7 +7940,7 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
                 reply(c.call("press", &json!({"ref": "e3"})));
             }
             // What's still to be done after the reply can take longer than that.
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(300));
             c.after_reply(&mut || true);
             let done = acted(&fake).len();
             let err = c.call("key", &json!({"combo": "return"})).unwrap_err();
@@ -7953,9 +7954,9 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
         // The user's window takes longer to be back in front than what counts as sent together.
         let mut fake = jumping_up_after_a_click();
         (fake.comes_after, fake.idle, fake.slow) = (None, None, 12);
-        fake.look_takes = Duration::from_millis(8);
+        fake.look_takes = Duration::from_millis(30);
         let mut c = behind(&fake);
-        c.together = Duration::from_millis(60);
+        c.together = Duration::from_millis(250);
         reply(c.call("elements", &json!({"window_id": 7})));
         c.call("press", &json!({"ref": "e99"})).unwrap_err();
         let front = c.desktop.key_window().unwrap().unwrap();
