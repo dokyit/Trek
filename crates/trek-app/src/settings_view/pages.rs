@@ -400,17 +400,17 @@ impl SettingsView {
         let description = match downloading {
             Some(progress) => t!(
                 "settings-general-dictation-downloading-note",
-                model = model.name,
-                progress = progress.said()
+                model = model.name.shown(),
+                progress = progress.said().shown()
             ),
             None if model.on_disk => t!(
                 "settings-general-dictation-on-disk-note",
-                model = model.name,
+                model = model.name.shown(),
                 size = &size
             ),
             None => t!(
                 "settings-general-dictation-not-downloaded-note",
-                model = model.name,
+                model = model.name.shown(),
                 size = &size
             ),
         };
@@ -423,7 +423,7 @@ impl SettingsView {
                     if let Err(message) = crate::dictate::remove_model() {
                         this.workspace.update(cx, |_, cx| {
                             cx.emit(crate::workspace::WorkspaceEvent::Toast {
-                                message,
+                                message: message.shown().into_owned(),
                                 undo: None,
                             })
                         });

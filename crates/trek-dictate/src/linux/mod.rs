@@ -17,12 +17,13 @@ use crate::problem::Problem;
 use crate::{Access, Heard};
 use async_channel::Sender;
 use std::sync::Arc;
+use trek_i18n::{Said, said};
 
 pub use engine::Take as Dictation;
 pub use engine::{abandon, agree, getting_ready, remove_model, warm};
 
 /// What the composer says of a problem here.
-pub(crate) fn say(problem: &Problem) -> String {
+pub(crate) fn say(problem: &Problem) -> Said {
     problem.sentence_on_linux()
 }
 
@@ -35,12 +36,12 @@ pub fn available() -> bool {
 }
 
 /// Where it can't, a dimmed mic stays, and clicking it says why.
-pub fn fallback() -> Option<&'static str> {
-    (!available()).then_some("Trek can't dictate on this computer")
+pub fn fallback() -> Option<Said> {
+    (!available()).then(|| said!("dictation-linux-none"))
 }
 
-pub fn tip() -> &'static str {
-    crate::DICTATE
+pub fn tip() -> Said {
+    crate::dictate()
 }
 
 pub fn open_system_dictation() -> bool {
@@ -48,7 +49,7 @@ pub fn open_system_dictation() -> bool {
 }
 
 /// `reply` hears `Ok` once the model is loaded and the mic is open, or why not.
-pub fn ensure_permission(reply: Sender<Result<(), String>>) {
+pub fn ensure_permission(reply: Sender<Result<(), Said>>) {
     if available() {
         engine::open(reply);
     } else {
@@ -57,7 +58,7 @@ pub fn ensure_permission(reply: Sender<Result<(), String>>) {
 }
 
 /// The take: it takes the recording `ensure_permission` opened.
-pub fn start(heard: Sender<Heard>, _: Arc<Names>) -> Result<Dictation, String> {
+pub fn start(heard: Sender<Heard>, _: Arc<Names>) -> Result<Dictation, Said> {
     if available() {
         engine::claim(heard)
     } else {
@@ -97,10 +98,7 @@ pub fn ask_speech(done: impl Fn(bool) + Send + Sync + 'static) {
 
 /// A recording decoded on this computer as a take.
 #[cfg(feature = "shots")]
-pub fn transcribe_file(
-    file: std::path::PathBuf,
-    heard: Sender<Heard>,
-) -> Result<Dictation, String> {
+pub fn transcribe_file(file: std::path::PathBuf, heard: Sender<Heard>) -> Result<Dictation, Said> {
     if available() {
         engine::transcribe_file(file, heard)
     } else {

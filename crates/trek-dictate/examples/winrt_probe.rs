@@ -104,7 +104,7 @@ fn main() {
         Ok(s) => println!(
             "  dictation constraint: status {}; Trek would say: {}",
             s.0,
-            Problem::compiling(s.0, &language).map_or_else(String::new, |p| p.sentence())
+            Problem::compiling(s.0, &language).map_or_else(String::new, |p| p.sentence().into())
         ),
         Err(e) => println!(
             "  dictation constraint: {}; Trek would say: {}",

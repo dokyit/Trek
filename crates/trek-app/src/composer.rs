@@ -2532,11 +2532,8 @@ impl Composer {
             self.submit(input, window, cx);
         }
         if let Some(message) = effect.toast {
-            let pane = match message.as_str() {
-                dictate::MIC_REFUSED => Some(crate::permissions::Permission::Microphone),
-                dictate::SPEECH_REFUSED => Some(crate::permissions::Permission::SpeechRecognition),
-                _ => None,
-            };
+            let pane = voice::privacy_pane(&message);
+            let message = message.shown().into_owned();
             match pane {
                 Some(permission) => self.workspace.update(cx, |_, cx| {
                     cx.emit(WorkspaceEvent::Toast {
@@ -2761,7 +2758,7 @@ impl Composer {
             let allowed = rx
                 .recv()
                 .await
-                .unwrap_or_else(|_| Err("Dictation ended.".into()));
+                .unwrap_or_else(|_| Err(trek_i18n::said!("composer-dictation-ended")));
             let opened = allowed.is_ok();
             let started = this.update_in(cx, |c, window, cx| {
                 // Still this take's ask (spinning, or showing what it got ready).
@@ -2888,7 +2885,7 @@ impl Composer {
                 self.begin_voice(false, results, window, cx);
                 self.voice_step(voice::Event::Confirm, window, cx);
             }
-            Err(e) => self.toast(e, cx),
+            Err(e) => self.toast(e.shown().into_owned(), cx),
         }
     }
 
@@ -2949,7 +2946,7 @@ impl Composer {
         let body = if text.trim().is_empty() {
             div()
                 .text_color(theme.muted_foreground)
-                .child("Listening…")
+                .child(t!("composer-listening"))
                 .into_any_element()
         } else {
             let style = HighlightStyle {
@@ -6016,7 +6013,7 @@ impl Render for Composer {
             square("dictate-elsewhere")
                 .test_support()
                 .cursor_pointer()
-                .tip(tip)
+                .tip(tip.shown().into_owned())
                 .child(
                     Icon::new(crate::assets::Lucide::Mic)
                         .size(px(look::ICON))
@@ -6037,9 +6034,9 @@ impl Render for Composer {
                 .cursor_pointer()
                 .hover(|s| s.bg(look::chip_fill(cx)))
                 .tip(if asking {
-                    "Starting dictation…"
+                    t!("composer-dictation-starting")
                 } else {
-                    dictate::tip()
+                    dictate::tip().shown().into_owned()
                 })
                 .child(if asking {
                     gpui_kit::component::spinner::Spinner::new()
@@ -6084,12 +6081,12 @@ impl Render for Composer {
                 .test_support()
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .tip(crate::keys::shared(if sending {
-                    "Keep editing (esc)" // keys::shared
+                .tip(crate::keys::shared(&if sending {
+                    t!("composer-dictation-keep-tip")
                 } else if offering.is_some() {
-                    "Not now (esc)" // keys::shared
+                    t!("composer-dictation-not-now")
                 } else {
-                    "Discard (esc)" // keys::shared
+                    t!("composer-dictation-discard")
                 }))
                 // ✕ throws the words away; this keeps them, so it says so.
                 .map(|el| {
@@ -6099,7 +6096,7 @@ impl Render for Composer {
                                 .whitespace_nowrap()
                                 .text_size(px(look::LABEL))
                                 .text_color(theme.foreground)
-                                .child("Keep editing"),
+                                .child(t!("composer-dictation-keep")),
                         )
                     } else {
                         el.child(
@@ -6113,9 +6110,9 @@ impl Render for Composer {
                     this.voice_step(voice::Event::Cancel, window, cx)
                 }));
             let waiting = if preparing.is_some() {
-                "Getting ready…"
+                t!("composer-dictation-getting-ready")
             } else {
-                "Finishing…"
+                t!("composer-dictation-finishing")
             };
             // Ember is for what sends (docs/COLOUR.md); putting the words in is plain ink.
             let (fill, fill_hover, on_fill) = if sends {
@@ -6130,16 +6127,16 @@ impl Render for Composer {
             let confirm = square("voice-confirm")
                 .test_support()
                 .bg(fill)
-                .tip(crate::keys::shared(if finishing {
+                .tip(crate::keys::shared(&if finishing {
                     waiting
                 } else if download.is_some() {
-                    "Download it, then listen"
+                    t!("composer-dictation-download-tip")
                 } else if sending {
-                    "Send now (↩)" // keys::shared
+                    t!("composer-dictation-send-now") // keys::shared, above
                 } else if sends {
-                    "Insert the text and send (↩)" // keys::shared
+                    t!("composer-dictation-insert-send") // keys::shared, above
                 } else {
-                    "Insert the text (↩)" // keys::shared
+                    t!("composer-dictation-insert") // keys::shared, above
                 }))
                 .child(if finishing {
                     gpui_kit::component::spinner::Spinner::new()
@@ -6185,7 +6182,7 @@ impl Render for Composer {
                     if still {
                         self.voice.sending_in()
                     } else {
-                        "Sending…".to_string()
+                        t!("composer-dictation-sending")
                     }
                 })
             });

@@ -7,6 +7,31 @@ attachment-names = { $first }, { $second } e { $count ->
 }
 
 composer-dictate = Detta
+composer-dictate-windows = Detta con il riconoscimento vocale online di Windows
+composer-dictate-system = Premi Win+H per dettare
+composer-dictation-starting = Avvio della dettatura in corso…
+composer-dictation-offer = La dettatura richiede un modello vocale su { -this-computer }
+composer-dictation-download = Scarica { $size } MB
+composer-dictation-download-tip = Scaricalo, poi avvia la dettatura
+composer-dictation-not-now = Non ora (esc)
+composer-dictation-preparing = Preparazione della dettatura in corso…
+composer-dictation-downloading = Preparazione della dettatura: { $progress }
+composer-dictation-getting-ready = Preparazione in corso…
+composer-listening = In ascolto…
+composer-dictation-discard = Scarta (esc)
+composer-dictation-insert = Inserisci il testo (↩)
+composer-dictation-insert-send = Inserisci il testo e invia (↩)
+composer-dictation-finishing = Conclusione in corso…
+composer-dictation-sending = Invio in corso…
+composer-dictation-sending-in = Invio tra { $seconds }…
+composer-dictation-send-now = Invia ora (↩)
+composer-dictation-keep = Continua a modificare
+composer-dictation-keep-tip = Continua a modificare (esc)
+composer-dictation-stopped = Dettatura interrotta: { $why }
+composer-dictation-background = La dettatura si è interrotta quando la finestra è passata in secondo piano.
+composer-dictation-nothing = Non ho sentito nulla.
+composer-dictation-ended = Dettatura terminata.
+artifact-no-dictation = Qui Trek non può usare la dettatura.
 
 ## What it says while empty
 

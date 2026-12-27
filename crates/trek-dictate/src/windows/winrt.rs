@@ -58,7 +58,7 @@ const SILENCE: TimeSpan = TimeSpan {
 
 enum Msg {
     /// An ask: ready the recognizer and open the mic, and answer once it's listening.
-    Open(Sender<Result<(), String>>),
+    Open(Sender<Result<(), trek_i18n::Said>>),
     /// `start`: take `take` takes an open session (or opens one), hearing through `heard`.
     Claim {
         take: u64,
@@ -83,7 +83,7 @@ enum Msg {
 
 /// Ready Windows' recognizer and open the mic; `reply` hears `Ok` once it's listening, or why
 /// it couldn't (and `super::settle` has done what that calls for).
-pub fn open(reply: Sender<Result<(), String>>) {
+pub fn open(reply: Sender<Result<(), trek_i18n::Said>>) {
     if !post(Msg::Open(reply.clone())) {
         let _ = reply.try_send(Err(Problem::NoAnswer.sentence()));
     }
@@ -91,7 +91,7 @@ pub fn open(reply: Sender<Result<(), String>>) {
 
 /// The take that starts: what the open session hears goes to `heard`, and its loudness to
 /// `level`. The take's id names it for `finish` and `cancel`.
-pub fn claim(heard: Sender<Heard>, level: Arc<AtomicU32>) -> Result<u64, String> {
+pub fn claim(heard: Sender<Heard>, level: Arc<AtomicU32>) -> Result<u64, trek_i18n::Said> {
     static TAKES: AtomicU64 = AtomicU64::new(1);
     let take = TAKES.fetch_add(1, Ordering::Relaxed);
     if post(Msg::Claim { take, heard, level }) {
