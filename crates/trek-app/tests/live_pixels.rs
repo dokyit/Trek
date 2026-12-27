@@ -178,10 +178,59 @@ impl Render for Everything {
     }
 }
 
-fn show() -> (
+/// Two rings and next to nothing else, on two depths: one on the window, one on a box.
+struct Rings {
+    at: Rc<Cell<f32>>,
+    /// Words on the window come between the rings, and are in no ring's piece. Without them the two
+    /// are drawn in one go, though the one on the box stands still and is in no piece either.
+    words: bool,
+}
+
+impl Render for Rings {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let window = div().size_full().bg(rgb(0x204060));
+        let window = window.child(spinner(self.at.clone(), 20., 20.)).child(
+            div()
+                .absolute()
+                .left(px(100.))
+                .top(px(100.))
+                .size(px(60.))
+                .bg(rgb(0x802040)),
+        );
+        if self.words {
+            let words = div()
+                .absolute()
+                .left(px(200.))
+                .top(px(20.))
+                .child("Working");
+            window.child(words.text_color(rgb(0xffffff))).child(spinner(
+                self.at.clone(),
+                120.,
+                120.,
+            ))
+        } else {
+            window.child(
+                canvas(
+                    |_, _, _| {},
+                    |b: Bounds<Pixels>, _, window, _| {
+                        arc(window, b.center(), 8., 0., rgba(0xffffff80).into())
+                    },
+                )
+                .absolute()
+                .left(px(120.))
+                .top(px(120.))
+                .size(px(20.)),
+            )
+        }
+    }
+}
+
+fn show<V: Render>(
+    view: impl FnOnce(Rc<Cell<f32>>) -> V,
+) -> (
     HeadlessAppContext,
     AnyWindowHandle,
-    gpui_kit::Entity<Everything>,
+    gpui_kit::Entity<V>,
     Rc<Cell<f32>>,
 ) {
     let mut cx = HeadlessAppContext::with_platform(common::text_system(), Arc::new(()), || {
@@ -190,23 +239,25 @@ fn show() -> (
         )))
     });
     let at = Rc::new(Cell::new(3.));
-    let seen = at.clone();
+    let view = view(at.clone());
     let window = cx
-        .open_window(size(px(300.), px(200.)), |_, cx| {
-            cx.new(|_| Everything {
-                at: seen,
-                note: 0,
-                slope: false,
-            })
-        })
+        .open_window(size(px(300.), px(200.)), |_, cx| cx.new(|_| view))
         .expect("window");
     let view = cx
         .update_window(window.into(), |view, _, _| view)
         .expect("window")
-        .downcast::<Everything>()
+        .downcast::<V>()
         .expect("view");
     cx.run_until_parked();
     (cx, window.into(), view, at)
+}
+
+fn everything(at: Rc<Cell<f32>>) -> Everything {
+    Everything {
+        at,
+        note: 0,
+        slope: false,
+    }
 }
 
 /// The window's next frame, if only what moves by itself is due.
@@ -254,7 +305,7 @@ fn differs(cx: &mut HeadlessAppContext, window: AnyWindowHandle) -> (usize, bool
 
 #[test]
 fn a_frame_drawn_from_pieces_is_the_frame_drawn_whole() {
-    let (mut cx, window, view, at) = show();
+    let (mut cx, window, view, at) = show(everything);
     assert!(
         !same(&mut cx, window, "first"),
         "a frame a view drew is drawn whole"
@@ -284,7 +335,7 @@ fn a_frame_drawn_from_pieces_is_the_frame_drawn_whole() {
 
 #[test]
 fn a_gradient_no_piece_can_hold_has_the_window_drawn_whole() {
-    let (mut cx, window, view, at) = show();
+    let (mut cx, window, view, at) = show(everything);
     view.update(&mut cx, |v, cx| {
         v.slope = true;
         cx.notify();
@@ -294,5 +345,20 @@ fn a_gradient_no_piece_can_hold_has_the_window_drawn_whole() {
         at.set(step as f32 * 21.);
         assert!(live_frame(&mut cx, window));
         assert!(!same(&mut cx, window, "slope"), "drawn from pieces");
+    }
+}
+
+/// Paths over one another in one layer look other when they're drawn by themselves than along with
+/// paths of another depth: a piece has them drawn as the window does.
+#[test]
+fn rings_blend_in_a_piece_as_they_do_in_the_window() {
+    for words in [true, false] {
+        let (mut cx, window, _, at) = show(|at| Rings { at, words });
+        for step in 1..8 {
+            at.set(step as f32 * 3.1);
+            assert!(live_frame(&mut cx, window));
+            let step = format!("words {words}, step {step}");
+            assert!(same(&mut cx, window, &step), "{step} is drawn whole");
+        }
     }
 }
