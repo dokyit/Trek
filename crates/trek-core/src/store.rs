@@ -1891,6 +1891,21 @@ impl Store {
         Ok(())
     }
 
+    /// Save the new rows of `arrived`, what was said in a thread whose stored history isn't in
+    /// memory, after that history. Its log gets them when the whole transcript is next recorded:
+    /// from these rows alone it would take the rest for taken back.
+    pub fn append_arrived(&self, thread_id: &str, arrived: &mut Transcript) -> Result<()> {
+        let changes = arrived.changes();
+        for (id, item) in &changes.changed {
+            self.update_item(id, item)?;
+        }
+        if !changes.appended.is_empty() {
+            self.append_items(thread_id, changes.appended)?;
+        }
+        arrived.mark_saved();
+        Ok(())
+    }
+
     /// Rewrite one item. False if there's no row with that id.
     pub fn update_item(&self, id: &str, item: &Item) -> Result<bool> {
         self.with(|c| Ok(update_row(c, id, item)? > 0))

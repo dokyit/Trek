@@ -6,9 +6,9 @@ mod common;
 use common::{Trek, mock, open, run, store_items, transcript};
 use gpui_kit::{ListOffset, TestAppContext};
 use std::time::Duration;
-use trek_app::workspace::Route;
 use trek_app::workspace::idle_transcripts::{AWAY, KEPT_ROWS, SHORT};
-use trek_core::store::{Item, ToolStatus};
+use trek_app::workspace::{READ_AGAIN, Route};
+use trek_core::store::{Item, Store, ToolStatus};
 use trek_core::{Effort, HandHolding, RunState};
 
 /// Rows of the long threads here: three of them are more than those at rest may hold.
@@ -224,6 +224,135 @@ fn nothing_said_in_a_thread_is_lost_as_it_goes_or_while_its_gone() {
         let log = std::fs::read_to_string(log).unwrap();
         assert!(!log.contains("were taken back"));
         assert_eq!(log.matches("Step 7: tighten").count(), 1);
+    });
+}
+
+/// Trek on a database file, and that file, where reads of transcripts can be made to fail.
+fn on_disk(cx: &mut TestAppContext) -> (Trek, rusqlite::Connection) {
+    let project = common::new_project("project");
+    let db = common::new_project("unread").join("trek.sqlite");
+    let mut settings = common::settings();
+    settings.user_projects.push(project.display().to_string());
+    let store = Store::open(&db).expect("store");
+    store.ensure_project(&project).expect("project");
+    let (ws, root, window) = common::launch(cx, store, settings);
+    let trek = Trek {
+        ws,
+        root,
+        window,
+        project,
+    };
+    trek.render(cx);
+    (trek, rusqlite::Connection::open(&db).expect("its file"))
+}
+
+/// No transcript can be read until `mend`.
+fn fail_reads(disk: &rusqlite::Connection) {
+    disk.execute_batch("ALTER TABLE items RENAME TO items_away")
+        .unwrap();
+}
+
+fn mend(disk: &rusqlite::Connection) {
+    disk.execute_batch("ALTER TABLE items_away RENAME TO items")
+        .unwrap();
+}
+
+/// A notice in `id`, saved as its timer would.
+fn say(trek: &Trek, cx: &mut TestAppContext, id: &str, text: &str) {
+    trek.update(cx, |ws, cx| {
+        let live = ws.live.get_mut(id).unwrap();
+        live.items.push(Item::Notice { text: text.into() });
+        ws.persist_now(id, cx);
+    });
+}
+
+/// What `id` has after its `LONG` rows of history, in `items`.
+fn said(items: Vec<Item>) -> Vec<String> {
+    let after = items.into_iter().skip(LONG);
+    after
+        .map(|i| match i {
+            Item::Notice { text } => text.to_string(),
+            other => panic!("not said here: {other:?}"),
+        })
+        .collect()
+}
+
+/// `id` has `texts` after its history, once each, in the thread and in the store.
+fn has_said(trek: &Trek, cx: &TestAppContext, id: &str, texts: &[&str]) {
+    let shown = rows_of(trek, cx, id).into_iter().map(|(_, i)| i).collect();
+    assert_eq!(said(shown), texts);
+    let stored = trek.read(cx, |ws, _| ws.store.items(id).unwrap());
+    assert_eq!(said(stored), texts);
+}
+
+/// Waiting for its history, with nothing of it taken for read.
+fn waits(trek: &Trek, cx: &TestAppContext, id: &str) -> bool {
+    trek.read(cx, |ws, _| !ws.live[id].loaded && ws.live[id].loading)
+}
+
+#[test]
+fn a_history_that_cant_be_read_is_read_again_and_nothing_said_meanwhile_is_lost() {
+    run(async |cx| {
+        let (trek, disk) = on_disk(cx);
+        let [a, b, _] = three_long(&trek, cx);
+        pass(&trek, cx, AWAY);
+        assert!(!held(&trek, cx, &a));
+        // The read fails as something is said, and once more when it's tried again.
+        fail_reads(&disk);
+        say(&trek, cx, &a, "first");
+        assert!(waits(&trek, cx, &a));
+        say(&trek, cx, &a, "second");
+        cx.executor().advance_clock(READ_AGAIN);
+        cx.run_until_parked();
+        assert!(waits(&trek, cx, &a));
+        mend(&disk);
+        cx.executor().advance_clock(2 * READ_AGAIN);
+        cx.run_until_parked();
+        assert!(held(&trek, cx, &a));
+        has_said(&trek, cx, &a, &["first", "second"]);
+        // From here on it's saved as ever.
+        say(&trek, cx, &a, "third");
+        has_said(&trek, cx, &a, &["first", "second", "third"]);
+
+        // One that's opened as the read fails isn't an empty thread.
+        pass(&trek, cx, AWAY);
+        assert!(!held(&trek, cx, &b));
+        fail_reads(&disk);
+        show(&trek, cx, &b);
+        assert!(waits(&trek, cx, &b));
+        mend(&disk);
+        cx.executor().advance_clock(READ_AGAIN);
+        trek.render(cx);
+        assert!(held(&trek, cx, &b));
+        has_said(&trek, cx, &b, &[]);
+    });
+}
+
+#[test]
+fn what_was_said_is_kept_when_trek_quits_before_the_history_is_read_again() {
+    run(async |cx| {
+        let (trek, disk) = on_disk(cx);
+        let [a, ..] = three_long(&trek, cx);
+        // Its log has the history.
+        let (log, _) = trek.update(cx, |ws, _| {
+            let all = &ws.live[&a].items;
+            ws.store.sync_log(&a, Some(all), true).unwrap().unwrap()
+        });
+        pass(&trek, cx, AWAY);
+        assert!(!held(&trek, cx, &a));
+        fail_reads(&disk);
+        say(&trek, cx, &a, "kept at quit");
+        assert!(waits(&trek, cx, &a));
+        mend(&disk);
+        let store = trek.read(cx, |ws, _| ws.store.clone());
+        cx.quit();
+        assert_eq!(said(store.items(&a).unwrap()), ["kept at quit"]);
+        // The rest of the thread wasn't in memory: that doesn't mean it was taken back.
+        store.sync_log(&a, None, true).unwrap();
+        let log = std::fs::read_to_string(log).unwrap();
+        assert!(!log.contains("were taken back"));
+        assert_eq!(log.matches("Step 7: tighten").count(), 1);
+        assert_eq!(log.matches("kept at quit").count(), 1);
     });
 }
 
