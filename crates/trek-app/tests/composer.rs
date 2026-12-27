@@ -2211,6 +2211,34 @@ fn arrows_in_a_wrapped_line_out_of_view_dont_reach_the_ends() {
     });
 }
 
+/// The messages and the composer end at the same place on both sides, in a pane too narrow for
+/// their column and in one with room to spare.
+#[test]
+fn the_messages_edges_are_the_composers() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "mock:say Done.");
+        trek.wait_done(cx, &id, trek_core::RunState::Idle).await;
+        let ix = trek.item_ix(cx, &id, |i| {
+            matches!(i, trek_core::store::Item::User { .. })
+        });
+        for width in [760., 1900.] {
+            cx.simulate_window_resize(
+                trek.window,
+                gpui_kit::size(gpui_kit::px(width), gpui_kit::px(800.)),
+            );
+            trek.render(cx);
+            let message = trek.bounds(cx, ("user-msg", ix)).expect("the message");
+            let card = trek.bounds(cx, "composer-card").expect("the composer");
+            assert_eq!(
+                (message.left(), message.right()),
+                (card.left(), card.right()),
+                "{width}"
+            );
+        }
+    });
+}
+
 /// The Photos picker's side of "Photos & videos…" (Mac), played by hand: what it says arrives on
 /// `take_photos`'s channel as the picker sends it.
 fn take_photos(
