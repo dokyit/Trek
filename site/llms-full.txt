@@ -1336,6 +1336,8 @@ Trek ADE is a desktop app that runs Claude Code, Codex and other agents. In a Gi
 
 - Choose Undo turn. That turn and every turn after it leave the conversation, the agent forgets them, and your message comes back to edit.
 
+Trek lists what it will do with each file before you agree.
+
 What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or undo while the agent is working. It keeps snapshots for about the last 100 turns of a thread. Only files those turns changed go back. If you edited one of them afterwards, that edit goes too, and you can undo the restore.
 
 ## Questions
@@ -1437,6 +1439,8 @@ If one account belongs to your employer, use it only for the work it is meant fo
 ## Pick the account in Trek
 
 Trek ADE is a desktop app that runs both agents. Open Settings › Agents & Subscriptions and choose + on the row of Claude Code or Codex. Name the account and sign in through the agent’s own login.
+
+A second account for each agent in Trek’s settings.
 
 The account is then in the model list below the message box, so two threads can use two accounts side by side. Trek links your settings, skills and instructions into the new account for you. Its login and conversations stay separate.
 

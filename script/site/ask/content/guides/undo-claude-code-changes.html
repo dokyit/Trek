@@ -50,4 +50,5 @@ git clean -nd</code></pre>
 <li>Keep <strong>Also restore files</strong> on, and check the list of files below it.</li>
 <li>Choose <strong>Undo turn</strong>. That turn and every turn after it leave the conversation, the agent forgets them, and your message comes back to edit.</li>
 </ol>
+<!--pic:undo-turn|Trek lists what it will do with each file before you agree.-->
 <p>What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or undo while the agent is working. It keeps snapshots for about the last 100 turns of a thread. Only files those turns changed go back. If you edited one of them afterwards, that edit goes too, and you can undo the restore.</p>

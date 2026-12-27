@@ -41,6 +41,8 @@ PICS = {
     "w-a-split": (1360, 850, "crop-win", b.ALT["split"]),
     "detail-consult": (428, 194, "crop-detail", "Trek's message box in a Claude Code thread. It says Ask Codex to check the invoice query before editing, with Codex chosen as the model to consult."),
     "detail-advice": (359, 310, "crop-detail", "A Claude Code thread in Trek with Codex's advice in it: sum refunds by invoice before the join, otherwise two refunds can count the same invoice twice."),
+    "undo-turn": (330, 130, "crop-undo", "The lower half of Trek's Undo this turn card. Also restore files is on, over three files: src/legacy-login.ts, bring back; src/login.test.ts, delete; src/login.ts, revert. Below are Cancel and Undo turn."),
+    "accounts": (640, 276, "crop-accounts", "Agents & Subscriptions in Trek's settings. Claude Code has its default login and a second account called Work. Codex has its default login and an account called Personal that isn't signed in yet, with a Sign in button."),
     "terminal": (611, 240, "crop-term", "The terminal under a Trek thread after cargo test: 14 passed, 0 failed."),
 }
 
