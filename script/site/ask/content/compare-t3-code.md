@@ -77,7 +77,7 @@ T3 Code [runs Grok Build locally through its bundled SDK](https://t3.codes/docs/
 
 ### Can I move from T3 Code to Trek?
 
-Yes. Settings › Import Threads lists the worktrees T3 Code left in ~/.t3/worktrees, and bringing them over makes each one a project and thread in Trek, with its agent session. The worktrees stay put ([details](/features/worktrees/)).
+Yes. Settings › Import Threads lists the worktrees T3 Code left in ~/.t3/worktrees, and bringing them over makes each one a project and thread in Trek, with its agent session. The worktrees stay put. [How Trek uses worktrees](/features/worktrees/).
 
 ### Are there other apps like these two?
 
