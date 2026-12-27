@@ -31,7 +31,9 @@ xcrun simctl launch booted dev.trek.TrekMobile -TrekDemo YES
 
 The project uses a file-system-synchronized group: new files under `ios/Trek/` are part of the
 target without touching `project.pbxproj` (and files under `ios/TrekTests/` are the unit tests':
-`xcodebuild … test` with the same destination). For a device build, set your team in Signing &
+`xcodebuild … test` with the same destination). CI runs them on every change to the app or its
+protocol (docs/CI.md, "What a run tests"); `scripts/ci-test.sh build|test <simulator udid> <derived data>`
+is what it runs, and lists the tests that failed by name at the end. For a device build, set your team in Signing &
 Capabilities.
 
 ### Version and build

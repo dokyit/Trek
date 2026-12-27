@@ -31,8 +31,14 @@ The first job, **Plan** (`script/ci-plan.py`, tests in `script/tests/ci-plan.py`
   programs a crate starts without depending on them in `LAUNCHES` (trek-app starts trek-mcp).
 - **The Android app** (`android/`) is built by its own job when a file in `android/` or `ci.yml`
   changes, and on a push, a dispatch or `ci:full`; no crate reads it, so it builds no Rust.
+- **The iPhone app** (`ios/`) is built and tested by its own job, on a Mac, when one of these changes: a
+  file in `ios/` that's built or read (not its pages or store pictures), the protocol it speaks with the
+  computer (trek-remote's `protocol.rs`, `protocol/` and `pairing.rs`), a file its tests read elsewhere
+  (trek-core's `fixtures/` and `themes/`, a few sources: `IOS_PREFIX` and `IOS_EXACT`; a plan test fails
+  when a Swift test reads one that isn't there) or `ci.yml`. And on a push, a dispatch or `ci:full`; never
+  with `ci:linux`.
 - **Moved files** count at both paths (`git diff --no-renames`).
-- Docs, the site, `ios/` and the like that no crate reads build nothing; scripts run the script tests
+- Docs, the site and the like that no crate reads build nothing, and neither does `ios/` but for its own job; scripts run the script tests
   (`Scripts (…)`). There are no path filters on the triggers: a pull request of docs alone runs no
   build jobs (a push to main runs the full suite).
 
@@ -71,6 +77,7 @@ old event and its old labels.
 | Rust dependency audit | `cargo audit` | `Cargo.lock` changed, or full runs |
 | Scripts (macOS / Windows / Linux) | the scripts' own tests | a script or what they test changed, or full runs |
 | Android (tests, debug build) | the Android app's unit tests and `assembleDebug`, on Linux, with Gradle's cache | `android/` or `ci.yml` changed, or a push, a dispatch or `ci:full` |
+| iPhone app (build, tests) | the iPhone app built with Xcode 27 and its tests on one simulator (`ios/scripts/ci-test.sh`) | `ios/`, the phone's protocol, a file its tests read or `ci.yml` changed, or a push, a dispatch or `ci:full` |
 | CI result | every job above passed or was skipped | always |
 
 The Intel Mac check (`Clippy`'s last step) runs on full runs only.
@@ -124,5 +131,5 @@ layout, and `script/tests/ci-cache.py` runs on the pinned toolchain): newer Carg
 ## Runners
 
 Every job names its runner in its own `runs-on` (`macos-15`, `windows-2022`, `ubuntu-22.04`,
-`ubuntu-22.04-arm`); the setup every Rust job shares is `.github/actions/rust-setup`. Moving to another
+`ubuntu-22.04-arm`, and `xcode-27` for the iPhone app: macos-15 has no Xcode 27); the setup every Rust job shares is `.github/actions/rust-setup`. Moving to another
 runner provider is one line per job.
