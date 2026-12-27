@@ -6,7 +6,7 @@
 //! The `webkit2gtk` crate leaves the store and its filters out, so the few calls Trek makes are
 //! here, each answer handed to a Rust closure (`Then`). GTK's main thread only.
 
-use super::LIST_PREFIX;
+use super::{LIST_PREFIX, Rules, build};
 use gtk::gio::ffi as gio;
 use gtk::glib;
 use gtk::glib::gobject_ffi::GObject;
@@ -180,8 +180,7 @@ impl Store {
         }
     }
 
-    fn save(&self, id: &str, json: String, then: Then<Result<List, String>>) {
-        let bytes = glib::Bytes::from_owned(json.into_bytes());
+    fn save(&self, id: &str, bytes: glib::Bytes, then: Then<Result<List, String>>) {
         // SAFETY: as `load`; WebKit takes its own reference to the bytes.
         unsafe {
             ffi::webkit_user_content_filter_store_save(
@@ -221,6 +220,16 @@ impl Store {
     }
 }
 
+/// `rules` as WebKit takes them; a file's are the file itself, mapped until WebKit is done.
+fn bytes(rules: Rules) -> Result<glib::Bytes, String> {
+    match rules {
+        Rules::Text(json) => Ok(glib::Bytes::from_owned(json.into_bytes())),
+        Rules::File(path) => build::map(&path)
+            .map(glib::Bytes::from_owned)
+            .map_err(|e| format!("{}: {e}", path.display())),
+    }
+}
+
 struct Waiting {
     got: Vec<Option<List>>,
     left: usize,
@@ -257,16 +266,16 @@ fn arrived(waiting: &Rc<RefCell<Waiting>>, ix: usize, list: Result<List, String>
     prune_in(keep, prefix);
 }
 
-/// Find each of `lists` (identifier, JSON) in the store, or compile it there (WebKit works off
+/// Find each of `lists` (identifier, rules) in the store, or compile it there (WebKit works off
 /// the main thread and answers on it); then drop the store's other lists.
-pub fn load(lists: Vec<(String, String)>) -> async_channel::Receiver<Result<Loaded, String>> {
+pub fn load(lists: Vec<(String, Rules)>) -> async_channel::Receiver<Result<Loaded, String>> {
     load_in(lists, LIST_PREFIX)
 }
 
 /// `load`, for lists whose identifiers start with `prefix` (only those of the store's lists are
 /// dropped).
 pub fn load_in(
-    lists: Vec<(String, String)>,
+    lists: Vec<(String, Rules)>,
     prefix: &'static str,
 ) -> async_channel::Receiver<Result<Loaded, String>> {
     let (tx, rx) = async_channel::bounded(1);
@@ -293,17 +302,24 @@ pub fn load_in(
         keep: lists.iter().map(|(id, _)| id.clone()).collect(),
         prefix,
     }));
-    for (ix, (id, json)) in lists.into_iter().enumerate() {
+    for (ix, (id, rules)) in lists.into_iter().enumerate() {
         let (waiting, compile_in, name) = (waiting.clone(), store.clone(), id.clone());
         store.load(
             &id,
             Box::new(move |found| {
                 // Not in the store, or compiled by a WebKit of another version: compiled now.
                 let Ok(list) = found else {
+                    let bytes = match bytes(rules) {
+                        Ok(bytes) => bytes,
+                        Err(e) => {
+                            arrived(&waiting, ix, Err(e));
+                            return;
+                        }
+                    };
                     waiting.borrow_mut().compiled += 1;
                     compile_in.save(
                         &name,
-                        json,
+                        bytes,
                         Box::new(move |list| arrived(&waiting, ix, list)),
                     );
                     return;
