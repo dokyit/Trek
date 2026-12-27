@@ -110,7 +110,7 @@ const PROPERTIES: [UIA_PROPERTY_ID; 29] = [
 
 /// `Desktop::elements`: the window's tree, read as far as `reading` allows.
 pub fn elements(w: &WindowInfo, reading: &Reading) -> Result<Elements, String> {
-    let (w, reading) = (w.clone(), *reading);
+    let (w, reading) = (w.clone(), reading.clone());
     run(reading.within + WAKING + ANSWER, move |s| {
         s.elements(&w, &reading)
     })

@@ -403,96 +403,68 @@ impl Desktop for Mac {
     }
 
     /// `screencapture -l`, which draws the window from its own buffer: what covers it doesn't
-    /// show. Off screen (on another Space) it has nothing to give, so the window server's own copy
-    /// of the window is asked first (`spaces::capture`). A zoom is cut from the full-resolution
-    /// capture.
+    /// show, and a sheet open on it does. Off screen (on another Space) it has nothing to give, so
+    /// the window server's own copy of the window is asked first (`spaces::capture`). A zoom is cut
+    /// from the full-resolution capture, and either is scaled here, not by a program of its own.
     fn capture_window(
         &self,
         w: &WindowInfo,
         region: Option<Rect>,
         max_side: u32,
     ) -> Result<Capture, String> {
-        let tmp = TempFile::new("png");
         let on_screen = self.window(w.id).ok().flatten().is_some();
-        let drawn = !on_screen && super::spaces::capture(w.id, tmp.path_str()).is_ok();
-        let out = if drawn {
-            None
-        } else {
-            Some(util::run(
-                "/usr/sbin/screencapture",
-                &[
-                    "-x",
-                    "-o",
-                    "-t",
-                    "png",
-                    &format!("-l{}", w.id),
-                    tmp.path_str(),
-                ],
-                None,
-                Duration::from_secs(20),
-            )?)
-        };
-        let size = std::fs::metadata(&tmp.0).map(|m| m.len()).unwrap_or(0);
-        if let Some(out) = out.filter(|out| !out.success() || size == 0) {
-            if !unsafe { CGPreflightScreenCaptureAccess() } {
-                return Err(format!(
-                    "{SCREEN_RECORDING_ERROR}{}",
-                    self.permissions_note()
-                ));
+        let drawn = (!on_screen)
+            .then(|| super::spaces::capture(w.id).ok())
+            .flatten();
+        let image = match drawn {
+            Some(image) => image,
+            None => {
+                let tmp = TempFile::new("png");
+                let out = util::run(
+                    "/usr/sbin/screencapture",
+                    &[
+                        "-x",
+                        "-o",
+                        "-t",
+                        "png",
+                        &format!("-l{}", w.id),
+                        tmp.path_str(),
+                    ],
+                    None,
+                    Duration::from_secs(20),
+                )?;
+                let size = std::fs::metadata(&tmp.0).map(|m| m.len()).unwrap_or(0);
+                if !out.success() || size == 0 {
+                    if !unsafe { CGPreflightScreenCaptureAccess() } {
+                        return Err(format!(
+                            "{SCREEN_RECORDING_ERROR}{}",
+                            self.permissions_note()
+                        ));
+                    }
+                    let detail = if out.success() {
+                        "empty capture".to_string()
+                    } else {
+                        out.reason()
+                    };
+                    return Err(format!(
+                        "Couldn't capture {}'s window ({detail}). It may have closed or been minimised: list_windows shows what's open.",
+                        w.owner
+                    ));
+                }
+                let image = super::spaces::read(tmp.path_str())
+                    .ok_or("Couldn't read the window's picture.")?;
+                // Off screen, `screencapture` can hand back a picture with nothing in it.
+                if !on_screen && !super::spaces::visible(&image) {
+                    return Err(
+                        "the system has no picture of the window while it isn't showing".into(),
+                    );
+                }
+                image
             }
-            let detail = if out.success() {
-                "empty capture".to_string()
-            } else {
-                out.reason()
-            };
-            return Err(format!(
-                "Couldn't capture {}'s window ({detail}). It may have closed or been minimised: list_windows shows what's open.",
-                w.owner
-            ));
-        }
-        // Off screen, `screencapture` can hand back a picture with nothing in it.
-        if !on_screen && !drawn && !super::spaces::has_content(tmp.path_str()) {
-            return Err("the system has no picture of the window while it isn't showing".into());
-        }
-        let (_, w0, h0) = util::load_png(&tmp.0)?;
-        if let Some((x, y, rw, rh)) = region {
-            // Pixels per point in this capture (2 on a Retina display).
-            let scale = w0 as f64 / w.w.max(1.0);
-            // At least a pixel in: sips takes an offset of 0 as none, and cuts from the centre.
-            let (cx, cy) = ((x * scale).round().max(1.0), (y * scale).round().max(1.0));
-            let cw = (rw * scale).round().clamp(1.0, w0 as f64 - cx);
-            let ch = (rh * scale).round().clamp(1.0, h0 as f64 - cy);
-            let (cw, ch, cx, cy) = (
-                cw.to_string(),
-                ch.to_string(),
-                cx.to_string(),
-                cy.to_string(),
-            );
-            util::run_ok(
-                "/usr/bin/sips",
-                &[
-                    "-c",
-                    &ch,
-                    &cw,
-                    "--cropOffset",
-                    &cy,
-                    &cx,
-                    tmp.path_str(),
-                    "--out",
-                    tmp.path_str(),
-                ],
-                None,
-                Duration::from_secs(30),
-            )
-            .map_err(|e| format!("sips failed to cut the zoom out: {e}"))?;
-        }
-        let (_, w1, h1) = util::load_png(&tmp.0)?;
-        if w1.max(h1) > max_side {
-            util::sips_fit(tmp.path_str(), max_side)?;
-        }
-        let (png_base64, width, height) = util::load_png(&tmp.0)?;
+        };
+        let (png, width, height) = super::spaces::fitted(image, w, region, max_side)?;
         Ok(Capture {
-            png_base64,
+            png_base64: util::base64(&png),
             width,
             height,
             note: "",
@@ -746,7 +718,32 @@ impl Desktop for Mac {
     }
 
     fn elements(&self, w: &WindowInfo, reading: &Reading) -> Result<Elements, String> {
-        self.ax.elements(w, reading)
+        self.ax.elements(w, reading, &mut || {})
+    }
+
+    fn elements_with(
+        &self,
+        w: &WindowInfo,
+        reading: &Reading,
+        between: &mut dyn FnMut(),
+    ) -> Result<Elements, String> {
+        self.ax.elements(w, reading, between)
+    }
+
+    fn shown_in(
+        &self,
+        w: &WindowInfo,
+        place: &[usize],
+    ) -> Result<Option<crate::outline::Frame>, String> {
+        self.ax.shown_in(w, place)
+    }
+    fn whole_at(
+        &self,
+        w: &WindowInfo,
+        place: &[usize],
+        lists: bool,
+    ) -> Result<Option<Node>, String> {
+        self.ax.whole_at(w, place, lists)
     }
 
     fn element_at(&self, w: &WindowInfo, place: &[usize]) -> Result<Option<Node>, String> {
@@ -759,6 +756,24 @@ impl Desktop for Mac {
 
     fn focus(&self, _w: &WindowInfo, identity: u64) -> Result<bool, String> {
         self.ax.focus(identity)
+    }
+
+    fn reveal(&self, _w: &WindowInfo, identity: u64) -> Result<bool, String> {
+        self.ax.reveal(identity)
+    }
+
+    fn listen(&self, w: &WindowInfo) -> bool {
+        self.ax.listen(w)
+    }
+
+    fn stop_listening(&self) {
+        self.ax.stop_listening();
+    }
+    fn hurry(&self, on: bool) -> bool {
+        self.ax.hurry(on)
+    }
+    fn heard(&self) -> Option<Duration> {
+        self.ax.heard()
     }
 }
 
