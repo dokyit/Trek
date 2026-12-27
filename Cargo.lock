@@ -10765,6 +10765,7 @@ dependencies = [
  "sha2 0.11.3",
  "tokio",
  "tracing",
+ "trek-i18n",
  "trek-words",
  "whisper-rs",
  "windows 0.62.2",

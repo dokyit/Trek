@@ -2207,7 +2207,7 @@ impl ArtifactState {
             self.tell_page(&core::dictation_event(
                 "idle",
                 "",
-                Some("Trek can't take dictation here."),
+                Some(&trek_i18n::t!("artifact-no-dictation")),
             ));
             return;
         }
@@ -2259,7 +2259,10 @@ impl ArtifactState {
             cx.spawn(async move |_, _| drop(tasks)).detach();
             match &effect.commit {
                 Some(text) => core::dictation_event("done", text, None),
-                None => core::dictation_event("idle", "", effect.toast.as_deref()),
+                None => {
+                    let why = effect.toast.as_ref().map(|why| why.shown());
+                    core::dictation_event("idle", "", why.as_deref())
+                }
             }
         } else {
             match self.voice.phase {
@@ -2276,13 +2279,8 @@ impl ArtifactState {
         }
         // Why the mic or Speech is off, with the way to turn it on, as the composer says it.
         if let Some(message) = effect.toast {
-            let pane = match message.as_str() {
-                crate::dictate::MIC_REFUSED => Some(crate::permissions::Permission::Microphone),
-                crate::dictate::SPEECH_REFUSED => {
-                    Some(crate::permissions::Permission::SpeechRecognition)
-                }
-                _ => None,
-            };
+            let pane = crate::composer::voice::privacy_pane(&message);
+            let message = message.shown().into_owned();
             if let Some(ws) = cx.try_global::<crate::workspace::GlobalWorkspace>() {
                 ws.0.clone().update(cx, |_, cx| {
                     cx.emit(crate::workspace::WorkspaceEvent::Toast {
@@ -2305,7 +2303,7 @@ impl ArtifactState {
             let allowed = rx
                 .recv()
                 .await
-                .unwrap_or_else(|_| Err("Dictation ended.".into()));
+                .unwrap_or_else(|_| Err(trek_i18n::said!("composer-dictation-ended")));
             let opened = allowed.is_ok();
             let started = this.update_in(cx, |s, window, cx| {
                 if s.voice.take != take

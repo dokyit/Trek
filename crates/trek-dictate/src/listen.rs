@@ -600,7 +600,7 @@ impl Running {
                     if self.finished.is_some() && self.old.is_none() {
                         shared().end(self.link);
                         if !self.fall_back() {
-                            return self.fail("The recognizer didn't answer.".into());
+                            return self.fail(trek_i18n::said!("dictation-recognizer-silent"));
                         }
                     }
                 }
@@ -616,7 +616,7 @@ impl Running {
         let _ = self.frames.send(frame(kind, body));
     }
 
-    fn fail(&self, why: String) {
+    fn fail(&self, why: trek_i18n::Said) {
         let _ = self.heard.try_send(Heard::Failed(why));
     }
 
@@ -664,14 +664,14 @@ impl Running {
                 if self.fall_back() {
                     return false;
                 }
-                self.fail(why);
+                self.fail(why.into());
                 true
             }
             Event::Gone => {
                 if self.fall_back() {
                     return false;
                 }
-                self.fail("The recognizer stopped.".into());
+                self.fail(trek_i18n::said!("dictation-recognizer-stopped"));
                 true
             }
         }

@@ -145,7 +145,6 @@ mod tests {
             .map(|b| format!("{b:02x}"))
             .collect();
         Spec {
-            name: "test",
             file: "model.bin",
             url: url.leak(),
             bytes: body.len() as u64,

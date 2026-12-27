@@ -4,6 +4,31 @@ composer-dismiss = Dismiss
 attachment-names = { $first }, { $second } and { $count } more
 
 composer-dictate = Dictate
+composer-dictate-windows = Dictate with Windows' online speech recognition
+composer-dictate-system = Press Win+H to dictate
+composer-dictation-starting = Starting dictation…
+composer-dictation-offer = Dictation needs a speech model on { -this-computer }
+composer-dictation-download = Download { $size } MB
+composer-dictation-download-tip = Download it, then listen
+composer-dictation-not-now = Not now (esc)
+composer-dictation-preparing = Getting dictation ready…
+composer-dictation-downloading = Getting dictation ready: { $progress }
+composer-dictation-getting-ready = Getting ready…
+composer-listening = Listening…
+composer-dictation-discard = Discard (esc)
+composer-dictation-insert = Insert the text (↩)
+composer-dictation-insert-send = Insert the text and send (↩)
+composer-dictation-finishing = Finishing…
+composer-dictation-sending = Sending…
+composer-dictation-sending-in = Sending in { $seconds }…
+composer-dictation-send-now = Send now (↩)
+composer-dictation-keep = Keep editing
+composer-dictation-keep-tip = Keep editing (esc)
+composer-dictation-stopped = Dictation stopped: { $why }
+composer-dictation-background = Dictation stopped when the window went to the background.
+composer-dictation-nothing = Nothing heard.
+composer-dictation-ended = Dictation ended.
+artifact-no-dictation = Trek can't take dictation here.
 
 ## What it says while empty
 

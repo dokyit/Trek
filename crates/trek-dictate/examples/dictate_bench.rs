@@ -96,7 +96,7 @@ fn main() {
                     "writing_us": started.elapsed().as_micros() as u64,
                 })
             }
-            Err(why) => serde_json::json!({ "id": id, "text": "", "error": why }),
+            Err(why) => serde_json::json!({ "id": id, "text": "", "error": why.as_str() }),
         };
         println!("{id} | {}", line["text"]);
         writeln!(out, "{line}").expect("written");

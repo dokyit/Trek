@@ -3,8 +3,7 @@
 //! sentences name the platform's own things (`sentence` for a PC, `sentence_on_linux`), and are
 //! plain code every platform's tests run.
 
-/// The sentences name each platform's own things whatever platform their tests run on.
-const WINDOWS: trek_words::Words = trek_words::for_platform(true);
+use trek_i18n::{Said, said};
 
 /// `SpeechRecognitionResultStatus`, as Windows numbers it.
 pub mod status {
@@ -61,7 +60,7 @@ pub enum Problem {
     /// The speech model has to be downloaded first, and the internet couldn't be reached.
     ModelOffline,
     /// The speech model's download stopped part of the way: why, in a few words.
-    ModelDownload(String),
+    ModelDownload(Said),
     /// The download finished but wasn't the model (its checksum), so it was deleted.
     ModelCorrupt,
     /// No room on the disk for the speech model.
@@ -140,55 +139,50 @@ impl Problem {
     }
 
     /// What the composer says (and, when a take stops on its own, after "Dictation stopped:").
-    pub fn sentence(&self) -> String {
+    pub fn sentence(&self) -> Said {
+        let size = crate::local::model::size(&crate::local::model::BASE);
         match self {
-            Problem::OnlineSpeechOff => "Dictation uses Windows' online speech recognition, which is off. Turn it on in Settings › Privacy & security › Speech.".into(),
-            Problem::OnlineSpeechManaged => "Your organization has turned off online speech recognition, which dictation uses.".into(),
-            Problem::MicrophoneOff => "Windows isn't letting Trek use the microphone. Turn on microphone access for desktop apps in Settings › Privacy & security › Microphone.".into(),
-            Problem::NoMicrophone => "There's no microphone to listen with. Connect one, or choose one in Settings › System › Sound.".into(),
-            Problem::MicrophoneBusy => "Another app has the microphone to itself. Close it, then try again.".into(),
-            Problem::MicrophoneMuted => "The microphone is muted in Windows. Unmute it (its key, or Settings › System › Sound › Input), then try again.".into(),
-            Problem::Offline => "Windows' online speech recognition couldn't be reached. Check the internet connection, then try again.".into(),
-            Problem::Language(name) if name.is_empty() => "Windows can't dictate in its speech language. Choose another in Settings › Time & language › Speech.".into(),
-            Problem::Language(name) => format!("Windows can't dictate in {name}. Choose another speech language in Settings › Time & language › Speech."),
-            Problem::Unavailable => match WINDOWS.dictate_fallback {
-                Some(fallback) => format!("Windows speech recognition isn't available on {}. {fallback}.", WINDOWS.this_computer),
-                None => format!("Windows speech recognition isn't available on {}.", WINDOWS.this_computer),
-            },
-            Problem::NoAnswer => "Windows speech recognition didn't answer. Try again in a moment.".into(),
-            Problem::Unclear => "The sound from the microphone was too poor for Windows to make out.".into(),
-            Problem::Stopped => "Windows speech recognition stopped without saying why.".into(),
-            Problem::Code(code) => format!("Windows speech recognition failed (error 0x{code:08X})."),
-            Problem::ModelOffline => format!("Dictation runs on {}, but its speech model ({}) has to be downloaded first, and Trek couldn't reach the internet. Connect, then try again.", WINDOWS.this_computer, crate::local::model::size(&crate::local::model::BASE)),
-            Problem::ModelDownload(why) => format!("The speech model's download stopped ({why}). Try again: it carries on from where it stopped."),
-            Problem::ModelCorrupt => "The speech model didn't download correctly, so it was deleted. Try again to download it afresh.".into(),
-            Problem::NoRoom => format!("There isn't room on {} for dictation's speech model ({}). Free up some space, then try again.", WINDOWS.this_computer, crate::local::model::size(&crate::local::model::BASE)),
-            Problem::ModelUnusable => "Trek couldn't load its speech model, so it was deleted. Try again to download it afresh.".into(),
-            Problem::NoDataFolder => "Dictation has nowhere to keep its speech model.".into(),
-            Problem::Transcribe(why) => format!("Dictation couldn't turn the recording into text ({why})."),
-            Problem::Unmade => "Trek heard you but couldn't make out the words. Try again.".into(),
-            Problem::CantRun => match WINDOWS.dictate_fallback {
-                Some(fallback) => format!("This PC's processor can't run Trek's dictation, which needs AVX2. {fallback} with Windows' voice typing instead."),
-                None => "This PC's processor can't run Trek's dictation, which needs AVX2.".into(),
-            },
-            Problem::NotAgreed => format!("Dictation needs its speech model ({}) first. Click the mic in the message box to download it.", crate::local::model::size(&crate::local::model::BASE)),
-            Problem::NoSoundServer => "The sound service isn't answering. Try again in a moment.".into(),
+            Problem::OnlineSpeechOff => said!("dictation-online-off"),
+            Problem::OnlineSpeechManaged => said!("dictation-online-managed"),
+            Problem::MicrophoneOff => said!("dictation-microphone-off"),
+            Problem::NoMicrophone => said!("dictation-no-microphone"),
+            Problem::MicrophoneBusy => said!("dictation-microphone-busy"),
+            Problem::MicrophoneMuted => said!("dictation-microphone-muted"),
+            Problem::Offline => said!("dictation-offline"),
+            Problem::Language(name) if name.is_empty() => said!("dictation-language-unnamed"),
+            Problem::Language(name) => said!("dictation-language", language = name),
+            Problem::Unavailable => said!("dictation-unavailable"),
+            Problem::NoAnswer => said!("dictation-no-answer"),
+            Problem::Unclear => said!("dictation-unclear"),
+            Problem::Stopped => said!("dictation-ended-unexplained"),
+            Problem::Code(code) => said!("dictation-code", code = format!("0x{code:08X}")),
+            Problem::ModelOffline => said!("dictation-model-offline", size = size),
+            Problem::ModelDownload(why) => said!("dictation-model-stopped", why = why),
+            Problem::ModelCorrupt => said!("dictation-model-corrupt"),
+            Problem::NoRoom => said!("dictation-no-room", size = size),
+            Problem::ModelUnusable => said!("dictation-model-unusable"),
+            Problem::NoDataFolder => said!("dictation-no-folder"),
+            Problem::Transcribe(why) => said!("dictation-not-transcribed", why = why),
+            Problem::Unmade => said!("dictation-unmade"),
+            Problem::CantRun => said!("dictation-cant-run"),
+            Problem::NotAgreed => said!("dictation-not-agreed", size = size),
+            Problem::NoSoundServer => said!("dictation-no-sound"),
         }
     }
 
     /// The same on Linux, where the microphone is the desktop's sound server's and there's no
     /// recognizer of the system's: nothing in it names Windows.
-    pub fn sentence_on_linux(&self) -> String {
+    pub fn sentence_on_linux(&self) -> Said {
         let size = crate::local::model::size(&crate::local::model::BASE);
         match self {
-            Problem::MicrophoneOff => "The sound server isn't letting Trek use the microphone. Allow it in your desktop's privacy or sound settings, then try again.".into(),
-            Problem::NoMicrophone => "There's no microphone to listen with. Connect one, or choose one in your desktop's sound settings.".into(),
-            Problem::MicrophoneMuted => "The microphone is muted. Unmute it (its key, or your desktop's sound settings), then try again.".into(),
-            Problem::NoSoundServer => "Trek records through PipeWire or PulseAudio, and neither is answering. On PipeWire, install pipewire-pulse, then try again.".into(),
-            Problem::ModelOffline => format!("Dictation runs on this computer, but its speech model ({size}) has to be downloaded first, and Trek couldn't reach the internet. Connect, then try again."),
-            Problem::NoRoom => format!("There isn't room on this computer for dictation's speech model ({size}). Free up some space, then try again."),
-            Problem::CantRun => "This computer's processor can't run Trek's dictation, which needs AVX2.".into(),
-            Problem::Code(code) => format!("The microphone couldn't be recorded (sound server error {code})."),
+            Problem::MicrophoneOff => said!("dictation-linux-microphone-off"),
+            Problem::NoMicrophone => said!("dictation-linux-no-microphone"),
+            Problem::MicrophoneMuted => said!("dictation-linux-microphone-muted"),
+            Problem::NoSoundServer => said!("dictation-linux-no-sound"),
+            Problem::ModelOffline => said!("dictation-linux-model-offline", size = size),
+            Problem::NoRoom => said!("dictation-linux-no-room", size = size),
+            Problem::CantRun => said!("dictation-linux-cant-run"),
+            Problem::Code(code) => said!("dictation-linux-code", code = code.to_string()),
             // The model's and Whisper's own, which name no platform.
             Problem::ModelDownload(_)
             | Problem::ModelCorrupt
@@ -206,7 +200,7 @@ impl Problem {
             | Problem::Language(_)
             | Problem::Unavailable
             | Problem::Unclear
-            | Problem::Stopped => "The microphone didn't answer. Try again in a moment.".into(),
+            | Problem::Stopped => said!("dictation-linux-no-answer"),
         }
     }
 
@@ -216,12 +210,14 @@ impl Problem {
         Some(match failed {
             Fetch::Offline => Problem::ModelOffline,
             Fetch::Status(status) => {
-                Problem::ModelDownload(format!("the server answered {status}"))
+                Problem::ModelDownload(said!("dictation-model-status", status = status.to_string()))
             }
-            Fetch::Interrupted => Problem::ModelDownload("the connection dropped".into()),
+            Fetch::Interrupted => Problem::ModelDownload(said!("dictation-model-dropped")),
             Fetch::Corrupt => Problem::ModelCorrupt,
             Fetch::NoRoom => Problem::NoRoom,
-            Fetch::Disk(why) => Problem::ModelDownload(format!("it couldn't be saved: {why}")),
+            Fetch::Disk(why) => {
+                Problem::ModelDownload(said!("dictation-model-not-saved", error = why))
+            }
             Fetch::Cancelled => return None,
         })
     }
