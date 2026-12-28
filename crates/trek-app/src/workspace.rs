@@ -57,6 +57,7 @@ mod prompt_budget;
 pub mod purchase;
 mod recover;
 pub mod relocate;
+mod renamed;
 pub mod resume;
 mod review;
 pub mod seals;
@@ -112,6 +113,7 @@ use trek_agents::{
 };
 use trek_core::catalog::{self, ModelInfo};
 use trek_core::detect::{Availability, DetectedAgent};
+use trek_core::grok_build;
 use trek_core::import::ImportSummary;
 use trek_core::queue::{self, Queued, Unheard};
 use trek_core::rewind::Reopen;
@@ -6636,6 +6638,15 @@ impl Workspace {
         out
     }
 
+    /// `ready_agents`, with Grok Build once (`second_grok_build`): what to choose from. What's
+    /// already on the one left out keeps working, so whether an agent can run is `ready_agents`'
+    /// to say.
+    pub fn offered_agents(&self) -> Vec<AgentId> {
+        let mut out = self.ready_agents();
+        out.retain(|a| !self.second_grok_build(a));
+        out
+    }
+
     /// What the model menu's rail lists: the agents the user can pick (`ready_agents`), and a
     /// local model server that's running with no models yet (Ollama before its first `pull`).
     /// That one has nothing to pick, but leaving it off the rail left a user who'd just installed
@@ -6659,7 +6670,12 @@ impl Workspace {
     /// registry's Google Antigravity beside Antigravity CLI, which offers the same account more
     /// models. Settings and the model menu show the CLI alone; the registry one still runs a
     /// thread already on it, and is the one shown when the CLI isn't installed.
+    ///
+    /// And Grok Build's second id (`second_grok_build`).
     pub fn shadowed_by_cli(&self, agent: &AgentId) -> bool {
+        if grok_build::is(agent) {
+            return self.second_grok_build(agent);
+        }
         let AgentId::Acp(id) = agent else {
             return false;
         };
@@ -12606,6 +12622,8 @@ impl Workspace {
                 let _ =
                     this.update(cx, |this, cx| {
                         this.agents = agents;
+                        this.one_switch();
+                        trek_core::agent_update::name_again(&mut this.agent_updates.found);
                         this.claude_on_added_accounts();
                         this.keyed_providers = keyed;
                         this.detecting = false;
@@ -12637,7 +12655,7 @@ impl Workspace {
                         // Default to an agent that's actually installed: the best one ready
                         // (`setup::best_agent`).
                         let ready = this.ready_agents();
-                        let best = crate::setup::best_agent(&ready);
+                        let best = crate::setup::best_agent(&this.offered_agents());
                         for p in [
                             &mut this.draft_prefs,
                             &mut this.ide_chat.draft_prefs,
@@ -12946,11 +12964,11 @@ impl Workspace {
     /// Probe one ACP agent (by key) that isn't known yet, e.g. one just turned back on.
     pub fn probe_acp_agent(&mut self, key: &str, cx: &mut Context<Self>) {
         if !self.acp_info.contains_key(key) {
-            self.probe_acp(Some(key), cx);
+            self.probe_acp(Some(&self.shown_key(key)), cx);
         }
     }
 
-    /// Authenticate an ACP agent (e.g. Google Antigravity, Devin, Cursor). Runs the agent's
+    /// Authenticate an ACP agent (e.g. Google Antigravity, Devin, Grok Build). Runs the agent's
     /// `authenticate` flow (browser OAuth or token exchange), updates `acp_info`, and notifies.
     /// One that's under way for it is stopped: its page may have been closed, which nothing says.
     pub fn authenticate_acp_agent(
@@ -12989,7 +13007,7 @@ impl Workspace {
                     this.authenticating_agents.remove(&key_str);
                     match &r {
                         Ok(info) => {
-                            this.acp_info.insert(key_str.clone(), Ok(info.clone()));
+                            this.keep_acp_info(key_str.clone(), Ok(info.clone()));
                             cx.emit(WorkspaceEvent::Toast {
                                 message: format!(
                                     "Signed in to {}",
@@ -13022,7 +13040,7 @@ impl Workspace {
     /// Ask the ACP agent keyed `key` what it offers now, whatever it said last time: after its
     /// login terminal, as the account (and so its plan's models) may be another one.
     pub(crate) fn reprobe_acp_agent(&mut self, key: &str, cx: &mut Context<Self>) {
-        self.probe_acp_as(Some(key), true, cx);
+        self.probe_acp_as(Some(&self.shown_key(key)), true, cx);
     }
 
     fn probe_acp_as(&mut self, only: Option<&str>, fresh: bool, cx: &mut Context<Self>) {
@@ -13049,7 +13067,7 @@ impl Workspace {
             let task = cx.spawn(async move |this, cx| {
                 if let Ok(r) = rx.recv().await {
                     let _ = this.update(cx, |this, cx| {
-                        this.acp_info.insert(id, r);
+                        this.keep_acp_info(id, r);
                         // The last to answer completes the day's setup.
                         crate::privacy::tell_setup(this);
                         cx.notify();
@@ -13080,6 +13098,8 @@ impl Workspace {
             })
             .map(|a| a.agent.key())
             .filter(|k| !self.settings.disabled_agents.contains(k))
+            // What Grok Build says of itself goes for both its ids (`keep_acp_info`).
+            .filter(|k| !(*k == renamed::OLD && self.one_grok_build()))
             .collect()
     }
 
@@ -14794,7 +14814,7 @@ pub fn devin_agent() -> AgentId {
     AgentId::Acp("devin".into())
 }
 
-/// Grok, the ACP agent whose plan and quota Trek reads (`trek_agents::grok_status`).
+/// Grok Build, the ACP agent whose plan and quota Trek reads (`trek_agents::grok_status`).
 pub fn grok_agent() -> AgentId {
     AgentId::Acp("grok".into())
 }

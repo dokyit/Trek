@@ -33,7 +33,7 @@ struct PhoneModelsView: View {
                 NavigationLink {
                     SubscriptionsView()
                 } label: {
-                    AddRow(symbol: "plus.circle", name: "Add a subscription", words: "Claude, Gemini, Grok, Copilot, Kimi, Mistral and more")
+                    AddRow(symbol: "plus.circle", name: "Add a subscription", words: "Claude, Gemini, Grok Build, Copilot, Kimi, Mistral and more")
                 }
                 .accessibilityIdentifier("add-subscription")
             } header: {

@@ -18,7 +18,7 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout};
 use trek_core::catalog::{ACP_AGENTS, ModelInfo};
 use trek_core::permission_rules::{Call, PermissionRule};
-use trek_core::{AgentId, Effort, HandHolding, TokenUsage, UsageCost, detect};
+use trek_core::{AgentId, Effort, HandHolding, TokenUsage, UsageCost, detect, grok_build};
 use trek_i18n::{Said, said};
 
 /// What `acp_probe` learns about an installed ACP agent.
@@ -61,6 +61,17 @@ fn launch_spec(agent: &AgentId) -> Result<(PathBuf, Vec<String>, String)> {
             trek_core::catalog::agent_setup("droid")
                 .map_or("curl -fsSL https://app.factory.ai/cli | sh", |s| s.install),
         ),
+        // Cursor's CLI, or the Grok Build it became where that's the one here.
+        AgentId::Acp(id) if id == grok_build::OLD_ID => {
+            let (path, args) = grok_build::command(detect::which).ok_or_else(|| {
+                anyhow!(said!(
+                    "error-not-installed-hint",
+                    agent = grok_build::NAME,
+                    command = trek_core::catalog::agent_setup(id).map_or("", |s| s.install)
+                ))
+            })?;
+            return Ok((path, args, grok_build::NAME.into()));
+        }
         AgentId::Acp(id) => match ACP_AGENTS.iter().find(|a| a.id == id) {
             Some(a) => (a.binary, a.args.to_vec(), a.name.into(), a.install_hint),
             // One the user added: its own command, as a path or a name on PATH.
@@ -156,7 +167,7 @@ impl Agent {
         }
         // A Grok account has its own home. The leader socket defaults to `~/.grok/leader.sock`
         // even then, so the account names its own or the two logins share one process.
-        if *agent == AgentId::Acp("grok".into())
+        if grok_build::is(agent)
             && let Some(dir) = crate::account_dir("GROK_HOME")
             && let Some(at) = args.iter().position(|a| a == "agent")
         {

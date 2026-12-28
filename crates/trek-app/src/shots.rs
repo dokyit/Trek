@@ -3192,6 +3192,10 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         google_agents_demo(ws, arg == "registry-only", cx);
         return Ok(());
     }
+    // `grok-build-demo none|old|new|same|both`: which of Grok Build's two CLIs detection found.
+    if verb == "grok-build-demo" {
+        return ws.update(cx, |ws, cx| ws.pretend_grok_build(arg, cx));
+    }
     if verb == "models-demo" && arg == "site" {
         return site_demo(ws, cx);
     }

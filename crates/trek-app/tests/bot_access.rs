@@ -134,7 +134,7 @@ fn an_agent_a_bots_thread_refuses_is_no_pick() {
         trek.update(cx, |ws, _| {
             ws.agents.push(trek_core::detect::DetectedAgent {
                 agent: cursor.clone(),
-                name: "Cursor".into(),
+                name: "Grok Build".into(),
                 path: None,
                 version: None,
                 availability: trek_core::detect::Availability::Ready,

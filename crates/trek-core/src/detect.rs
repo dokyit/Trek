@@ -195,7 +195,7 @@ fn windows_dirs(home: &Path, var: impl Fn(&str) -> Option<std::ffi::OsString>) -
         r".opencode\bin",
         r".factory\bin",
         r".kimi-code\bin",
-        // Grok's (`irm https://x.ai/cli/install.ps1 | iex`), which only a new session's PATH has.
+        // Grok Build's (`irm https://x.ai/cli/unified/install.ps1 | iex`), which only a new session's PATH has.
         r".grok\bin",
     ]
     .iter()
@@ -203,7 +203,7 @@ fn windows_dirs(home: &Path, var: impl Fn(&str) -> Option<std::ffi::OsString>) -
     .collect();
     // The vendor installers that add a folder of their own to the user's PATH: Trek's PATH is
     // worked out once, so one installed while Trek runs is found here on the next check.
-    // Devin's (`irm https://cli.devin.ai/install.ps1 | iex`), Cursor's, Factory's (`~\bin`),
+    // Devin's (`irm https://cli.devin.ai/install.ps1 | iex`), Cursor's (`cursor-agent`), Factory's (`~\bin`),
     // Codex's and Qwen Code's.
     dirs.extend([
         local.join(r"devin\cli\bin"),
@@ -885,6 +885,8 @@ pub async fn detect_all() -> Vec<DetectedAgent> {
     all.extend(acp);
     all.extend(crate::catalog::added_agents().iter().map(added_agent));
     all.extend(local);
+    crate::grok_build::settle(&mut all);
+    crate::grok_build::note(&all);
     all
 }
 

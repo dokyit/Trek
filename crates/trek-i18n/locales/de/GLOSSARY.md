@@ -4,7 +4,7 @@ Anrede: **Sie**. Kurze, klare Sätze im Aktiv, wie im Englischen. Zeilen nicht l
 nötig: Einstellungszeilen und Tasten wachsen nicht mit.
 
 Nie übersetzt (`../NAMES.txt`): Trek, Basecamp, Muse, Claude, Claude Code, Codex, Devin, Gemini,
-OpenCode, Cursor, GitHub, Git, Apple, iPhone, Mac, macOS, Windows, Linux.
+OpenCode, Grok Build, GitHub, Git, Apple, iPhone, Mac, macOS, Windows, Linux.
 
 | Englisch | Deutsch | Hinweis |
 | --- | --- | --- |

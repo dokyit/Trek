@@ -2007,10 +2007,7 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, v: &bool, _, cx| {
                     let (k, v) = (k2.clone(), *v);
                     this.workspace.update(cx, |ws, cx| {
-                        ws.settings.disabled_agents.retain(|d| *d != k);
-                        if !v {
-                            ws.settings.disabled_agents.push(k.clone());
-                        }
+                        ws.turn_agent(&k, v);
                         ws.save_settings(cx);
                         // Disabled agents aren't probed; find out what one offers once it's back on.
                         if v {

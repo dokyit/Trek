@@ -10,7 +10,7 @@ Measured 2026-10-31 on Trek 0.4.28 with Claude Code 2.1.316 (Opus 5.5) and Codex
 
 ## What Trek sends
 
-| Piece | Where it comes from | Claude Code | Codex | OpenCode, ACP agents (Cursor, Copilot, Droid) | Direct models |
+| Piece | Where it comes from | Claude Code | Codex | OpenCode, ACP agents (Grok Build, Copilot, Droid) | Direct models |
 | --- | --- | --- | --- | --- | --- |
 | Notes | `Workspace::session_notes` → `agent_notes` (crates/trek-app/src/workspace.rs) | `--append-system-prompt`, every launch | wrapped in `<trek-project-notes>` around the first message | same as Codex | system prompt |
 | MCP servers | `Workspace::mcp_servers` + `session_mcp` (trek-app), served by `trek-mcp <family>` | `--mcp-config` | `mcp_servers` in `thread/start`'s config | ACP `mcpServers` | two tools, `mcp_list` and `mcp_call`, and one line naming the servers: their schemas stay out of the request |

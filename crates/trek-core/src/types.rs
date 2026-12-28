@@ -146,7 +146,7 @@ pub enum AgentId {
     Codex,
     OpenCode,
     Droid,
-    /// An ACP agent from the registry, by registry id (e.g. "cursor", "github-copilot").
+    /// An ACP agent from the registry, by registry id (e.g. "grok", "github-copilot").
     Acp(String),
     /// Trek's own loop against a direct provider (API key or local server), by provider id.
     Direct(String),

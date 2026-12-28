@@ -17,7 +17,7 @@ const WINDOW_UP: std::time::Duration = std::time::Duration::from_millis(500);
 /// The found agent a phone means by `key`: that one, or its maker's other one where only that is
 /// here (Google Antigravity from the registry, for Antigravity CLI).
 fn meant<'a>(agents: &'a [DetectedAgent], key: &str) -> Result<&'a DetectedAgent, String> {
-    let agent = AgentId::from_key(key);
+    let agent = trek_core::grok_build::shown(agents, &AgentId::from_key(key));
     let here = |a: &&DetectedAgent| a.availability != Availability::NotInstalled;
     let by_id = agents.iter().find(|a| a.agent == agent);
     let other = || {
@@ -138,7 +138,8 @@ mod tests {
     fn a_phone_signs_in_an_agent_thats_here() {
         let agents = [
             found("claude-code", "Claude Code", Availability::NeedsLogin),
-            found("acp:cursor", "Cursor", Availability::NotInstalled),
+            found("acp:grok", "Grok Build", Availability::NotInstalled),
+            found("acp:cursor", "Grok Build", Availability::NotInstalled),
             found(
                 "acp:antigravity",
                 "Antigravity CLI",
@@ -158,9 +159,23 @@ mod tests {
         );
         let why = meant(&agents, "acp:cursor").unwrap_err();
         assert!(
-            why.starts_with("Cursor isn't installed on this computer."),
+            why.starts_with("Grok Build isn't installed on this computer."),
             "{why}"
         );
+        // Grok Build is asked for by its own id, and the old CLI of it answers where only that is.
+        let old = [
+            found("acp:grok", "Grok Build", Availability::NotInstalled),
+            found("acp:cursor", "Grok Build", Availability::Ready),
+        ];
+        let mut new = [
+            found("acp:grok", "Grok Build", Availability::Ready),
+            found("acp:cursor", "Grok Build", Availability::NotInstalled),
+        ];
+        trek_core::grok_build::settle(&mut new);
+        for key in ["acp:grok", "acp:cursor"] {
+            assert_eq!(meant(&old, key).unwrap().agent.key(), "acp:cursor");
+            assert_eq!(meant(&new, key).unwrap().agent.key(), "acp:grok");
+        }
         let why = meant(&agents, "acp:rm -rf ~").unwrap_err();
         assert!(why.starts_with("That agent isn't installed"), "{why}");
     }

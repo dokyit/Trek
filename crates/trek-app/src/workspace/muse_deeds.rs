@@ -767,12 +767,16 @@ impl Workspace {
 
     /// The agent called `name`, set up here.
     fn muse_agent(&self, name: &str) -> Result<AgentId, String> {
-        let all = self.ready_agents_found();
+        let mut all = self.ready_agents_found();
+        // The ones on offer first: a name may be two ids' (`Workspace::second_grok_build`).
+        all.sort_by_key(|a| self.second_grok_build(a));
         let is = |a: &&AgentId| {
             a.key().eq_ignore_ascii_case(name) || a.display_name().eq_ignore_ascii_case(name)
         };
         (all.iter().find(is).cloned()).ok_or_else(|| {
-            let names: Vec<String> = all.iter().map(|a| a.display_name().to_string()).collect();
+            let names: Vec<String> = (all.iter().filter(|a| !self.second_grok_build(a)))
+                .map(|a| a.display_name().to_string())
+                .collect();
             format!(
                 "No agent by that name is set up in Trek. There are: {}.",
                 names.join(", ")

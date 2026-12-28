@@ -182,7 +182,7 @@ impl Workspace {
         keys.iter()
             .find(|k| self.agents.iter().any(|a| a.agent.key() == **k))
             .or(keys.first())
-            .cloned()
+            .map(|k| self.shown_key(k))
     }
 
     /// A Trek command is about to run in a terminal. When it's the sign-in of an agent that isn't

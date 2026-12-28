@@ -4,7 +4,7 @@
 UIのラベル（ボタン、メニュー、行のタイトル）は体言止めや「〜する」で簡潔に。
 
 翻訳しない名前（`../NAMES.txt`）：Trek、Basecamp、Muse、Claude、Claude Code、Codex、Devin、Gemini、
-OpenCode、Cursor、GitHub、Git、Apple、iPhone、Mac、macOS、Windows、Linux。
+OpenCode、Grok Build、GitHub、Git、Apple、iPhone、Mac、macOS、Windows、Linux。
 
 | 英語 | 日本語 | 注 |
 | --- | --- | --- |

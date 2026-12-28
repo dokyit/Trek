@@ -9,7 +9,7 @@
 <p>Run Claude Code and Codex in parallel, each in its own git worktree if you choose.<br>
 An open-source alternative to Conductor that also runs on Windows, and on Linux as a preview.</p>
 
-<p>Trek ADE is a free native desktop app that runs your coding agents from one inbox: Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. It runs on macOS, Windows and Linux (a preview), with an iPhone companion and a remote for an Android phone’s browser.</p>
+<p>Trek ADE is a free native desktop app that runs your coding agents from one inbox: Claude Code, Codex, OpenCode, Grok Build, Copilot, API and local models. It runs on macOS, Windows and Linux (a preview), with an iPhone companion and a remote for an Android phone’s browser.</p>
 
 <p>
   <a href="https://github.com/dokyit/Trek/releases/latest"><img src="https://img.shields.io/github/v/release/dokyit/Trek?label=release&color=EE5A24" alt="Latest release"></a>
@@ -217,19 +217,18 @@ Trek drives each vendor's own CLI, so your subscriptions work as they do in the 
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/claude-code.png"><img src="crates/trek-assets/assets/logos/light/claude-code.png" width="36" height="36" alt=""></picture><br><sub>Claude Code</sub></td>
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/codex.png"><img src="crates/trek-assets/assets/logos/light/codex.png" width="36" height="36" alt=""></picture><br><sub>Codex</sub></td>
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/opencode.svg"><img src="crates/trek-assets/assets/logos/light/opencode.svg" width="36" height="36" alt=""></picture><br><sub>OpenCode</sub></td>
-    <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/cursor.svg"><img src="crates/trek-assets/assets/logos/light/cursor.svg" width="36" height="36" alt=""></picture><br><sub>Cursor</sub></td>
+    <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/grok.svg"><img src="crates/trek-assets/assets/logos/light/grok.svg" width="36" height="36" alt=""></picture><br><sub>Grok Build</sub></td>
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/github-copilot.svg"><img src="crates/trek-assets/assets/logos/light/github-copilot.svg" width="36" height="36" alt=""></picture><br><sub>GitHub Copilot</sub></td>
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/droid.png"><img src="crates/trek-assets/assets/logos/light/droid.png" width="36" height="36" alt=""></picture><br><sub>Droid</sub></td>
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/kimi.svg"><img src="crates/trek-assets/assets/logos/light/kimi.svg" width="36" height="36" alt=""></picture><br><sub>Kimi</sub></td>
   </tr>
   <tr>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/qwen-code.png"><img src="crates/trek-assets/assets/logos/light/qwen-code.png" width="36" height="36" alt=""></picture><br><sub>Qwen Code</sub></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/grok.svg"><img src="crates/trek-assets/assets/logos/light/grok.svg" width="36" height="36" alt=""></picture><br><sub>Grok</sub></td>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/devin.png"><img src="crates/trek-assets/assets/logos/light/devin.png" width="36" height="36" alt=""></picture><br><sub>Devin</sub></td>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/goose.svg"><img src="crates/trek-assets/assets/logos/light/goose.svg" width="36" height="36" alt=""></picture><br><sub>Goose</sub></td>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/amp.png"><img src="crates/trek-assets/assets/logos/light/amp.png" width="36" height="36" alt=""></picture><br><sub>Amp</sub></td>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/pi.png"><img src="crates/trek-assets/assets/logos/light/pi.png" width="36" height="36" alt=""></picture><br><sub>Pi</sub></td>
-    <td align="center"><sub>+ any agent that speaks <a href="https://agentclientprotocol.com">ACP</a></sub></td>
+    <td align="center" colspan="2"><sub>+ any agent that speaks <a href="https://agentclientprotocol.com">ACP</a></sub></td>
   </tr>
   <tr><th colspan="7" align="left">API keys and local models</th></tr>
   <tr>

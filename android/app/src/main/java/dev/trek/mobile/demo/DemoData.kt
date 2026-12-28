@@ -44,7 +44,7 @@ internal class DemoData(val now: Long) {
         agent("codex", "Codex", "gpt-6-astra", "codex",
             "gpt-6-astra" to "GPT-6 Astra", "gpt-5.6-sol" to "GPT-5.6 Sol", "gpt-5.6-luna" to "GPT-5.6 Luna"),
         agent("opencode", "OpenCode", "kimi-k3", "opencode", "kimi-k3" to "Kimi K3", "glm-5" to "GLM 5"),
-        agent("acp:cursor", "Cursor", "composer-2", "cursor", "composer-2" to "Composer 2"),
+        agent("acp:cursor", "Grok Build", "composer-2", "grok", "composer-2" to "Composer 2"),
         // An agent added on the computer, from the registry.
         agent("acp:mistral-vibe", "Mistral Vibe", "devstral-2", null, "devstral-2" to "Devstral 2"),
     )

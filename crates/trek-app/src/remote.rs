@@ -2978,10 +2978,14 @@ impl Workspace {
                 }
             })
             .collect();
-        // What the composer's model picker offers: signed-in agents, API keys, local models.
+        // What the composer's model picker offers: signed-in agents, API keys, local models. And
+        // the second id of Grok Build while something is on it: a phone looks a thread's agent up
+        // here.
+        let old_in_use = self.on_old_grok_build();
         let agents = self
             .ready_agents()
             .into_iter()
+            .filter(|a| !self.second_grok_build(a) || old_in_use)
             .map(|agent| {
                 let infos = self.models_for(&agent);
                 // The one the model menu starts on (the newest Opus for Claude Code, say).
@@ -2997,7 +3001,11 @@ impl Workspace {
                     .collect();
                 tr::AgentOption {
                     key: agent.key(),
-                    name: agent.display_name(),
+                    name: if self.second_grok_build(&agent) {
+                        trek_core::grok_build::beside(&agent)
+                    } else {
+                        agent.display_name()
+                    },
                     logo: crate::ui::logo_key(&agent).map(str::to_string),
                     default_model,
                     models,

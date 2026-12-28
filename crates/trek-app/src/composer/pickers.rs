@@ -766,7 +766,7 @@ fn model_choices<H: PickerHost>(host: &H, prefs: &Prefs, cx: &App) -> Choices {
         .rail
         .clone()
         .unwrap_or_else(|| Rail::Agent(prefs.agent.clone()));
-    let favorites = ws.settings.general.favorite_models.clone();
+    let favorites = ws.favorite_models();
     let query_clean = host
         .pickers_ref()
         .model_search
@@ -948,7 +948,7 @@ fn model_panel<H: PickerHost>(
     } else {
         ws.unready_agents()
     };
-    let favorites = ws.settings.general.favorite_models.clone();
+    let favorites = ws.favorite_models();
     let searching = !host
         .pickers_ref()
         .model_search
@@ -1235,12 +1235,7 @@ fn model_panel<H: PickerHost>(
                         cx.stop_propagation();
                         let key = fav_key.clone();
                         this.workspace().update(cx, |ws, cx| {
-                            let favs = &mut ws.settings.general.favorite_models;
-                            if let Some(i) = favs.iter().position(|f| *f == key) {
-                                favs.remove(i);
-                            } else {
-                                favs.push(key);
-                            }
+                            ws.star_model(key);
                             ws.save_settings(cx);
                         });
                     })),

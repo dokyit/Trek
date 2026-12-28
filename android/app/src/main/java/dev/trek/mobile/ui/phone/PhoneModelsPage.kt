@@ -51,7 +51,7 @@ fun PhoneModelsPage(model: AppModel, nav: Nav, onDone: (() -> Unit)? = null) {
         section(if (chatGPT.all.isEmpty()) "Other subscriptions" else "Your subscriptions", key = "subscriptions") {
             if (chatGPT.all.isNotEmpty()) source(PhoneAgents.CHATGPT, "ChatGPT", chatGPTWords(chatGPT, s.out), chatGPTReady(chatGPT, s.out), "chatgpt") { nav.push(place(Places.CHATGPT)) }
             for (p in PhoneCatalog.subscriptions) if (s.of(p.id).isNotEmpty()) service(p)
-            addRow(R.drawable.ic_plus_circle, 21.6.dp, "Add a subscription", "Claude, Gemini, Grok, Copilot, Kimi, Mistral and more", "add-subscription") { nav.push(place(Places.SUBSCRIPTIONS)) }
+            addRow(R.drawable.ic_plus_circle, 21.6.dp, "Add a subscription", "Claude, Gemini, Grok Build, Copilot, Kimi, Mistral and more", "add-subscription") { nav.push(place(Places.SUBSCRIPTIONS)) }
         }
         section(
             "API keys and servers",

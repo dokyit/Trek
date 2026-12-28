@@ -100,7 +100,7 @@ impl Workspace {
         let lives = || {
             self.threads
                 .iter()
-                .filter(|t| t.agent.key() == agent)
+                .filter(|t| self.same_cli(&t.agent.key(), agent))
                 .filter_map(|t| self.live.get(&t.id))
         };
         if lives().any(|l| l.turn_started.is_some()) {
@@ -128,6 +128,8 @@ impl Workspace {
     /// `agent`'s CLI is being replaced: its sessions and messages wait.
     pub fn agent_updating(&self, agent: &str) -> bool {
         self.agent_updates.updating(agent)
+            || self.same_cli(agent, super::renamed::OLD)
+                && self.agent_updates.updating(&super::grok_agent().key())
     }
 
     /// Update row `id` (`AgentVersion::id`): now, or once its agent's running turns end.
@@ -301,7 +303,9 @@ impl Workspace {
         let held: Vec<String> = self
             .threads
             .iter()
-            .filter(|t| t.agent.key() == agent && self.agent_updates.held.contains_key(&t.id))
+            .filter(|t| {
+                self.same_cli(&t.agent.key(), agent) && self.agent_updates.held.contains_key(&t.id)
+            })
             .map(|t| t.id.clone())
             .collect();
         for t in held {
@@ -324,7 +328,7 @@ impl Workspace {
         let woken: Vec<String> = self
             .threads
             .iter()
-            .filter(|t| t.agent.key() == agent && self.wakes.contains_key(&t.id))
+            .filter(|t| self.same_cli(&t.agent.key(), agent) && self.wakes.contains_key(&t.id))
             .map(|t| t.id.clone())
             .collect();
         for t in woken {
@@ -347,8 +351,12 @@ impl Workspace {
     /// resuming the conversation): idle ones now, any still busy once their turn ends, and a
     /// pre-warmed draft session too.
     fn stop_sessions_of(&mut self, agent: &str) {
-        for t in self.threads.iter().filter(|t| t.agent.key() == agent) {
-            let Some(live) = self.live.get_mut(&t.id) else {
+        let theirs: Vec<String> = (self.threads.iter())
+            .filter(|t| self.same_cli(&t.agent.key(), agent))
+            .map(|t| t.id.clone())
+            .collect();
+        for t in theirs {
+            let Some(live) = self.live.get_mut(&t) else {
                 continue;
             };
             if !live.free_to_relaunch() {
@@ -360,7 +368,7 @@ impl Workspace {
         if self
             .warm
             .as_ref()
-            .is_some_and(|(key, _, _)| key.0.key() == agent)
+            .is_some_and(|(key, _, _)| self.same_cli(&key.0.key(), agent))
         {
             self.warm = None;
             if let (Some(key), Some(ipc)) = (self.warm_ipc.take(), &self.ipc) {

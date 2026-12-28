@@ -346,7 +346,7 @@ once the owner has said it's theirs.
 - `agent.key`: Trek's `AgentId::key()` (`claude-code`, `codex`, `opencode`, `droid`, `acp:cursor`,
   `direct:openai`…). `agent.logo` (rows, `agents[]`, everywhere an agent is named): the Mac's logo
   key, its `assets/logos/{dark,light}/<logo>.png` (`claude-code`, `codex`, `opencode`, `droid`,
-  `cursor`, `gemini`, `openai`, `anthropic`…); absent: a neutral glyph.
+  `grok`, `gemini`, `openai`, `anthropic`…); absent: a neutral glyph.
 - `activity`: what a working thread is doing now ("Editing src/auth.rs"), else null.
 - `agents[].default_model`: the model the Mac's model menu starts on for that agent (Opus 5.5 for
   Claude Code, else the first). Switching a thread's agent (`set_prefs {agent}`) moves it to that

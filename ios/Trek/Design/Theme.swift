@@ -643,7 +643,7 @@ enum AgentLogo {
         let known: Set<String> = ["amp", "anthropic", "claude-code", "codex", "cursor", "deepseek", "devin", "droid", "figma", "gemini",
                                   "github-copilot", "google", "goose", "grok", "groq", "huggingface", "kimi", "lmstudio", "mistral", "ollama",
                                   "openai", "opencode", "openrouter", "pi", "qwen-code", "xai", "minimax", "kilo", "nanogpt"]
-        let aliases = ["phone:chatgpt": "openai", "kimi-code": "kimi", "opencode-go": "opencode", "ollama-cloud": "ollama", "antigravity": "gemini", "gemini-cli": "gemini", "copilot": "github-copilot", "qwen": "qwen-code", "factory": "droid"]
+        let aliases = ["phone:chatgpt": "openai", "kimi-code": "kimi", "opencode-go": "opencode", "ollama-cloud": "ollama", "antigravity": "gemini", "gemini-cli": "gemini", "copilot": "github-copilot", "qwen": "qwen-code", "factory": "droid", "cursor": "grok"]
         let base = AccountKey.base(id)
         let name = aliases[base] ?? base
         return known.contains(name) ? name : nil

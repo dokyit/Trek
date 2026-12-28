@@ -586,10 +586,6 @@ const DROID: Hint = Hint {
     unix: "curl -fsSL https://app.factory.ai/cli | sh",
     windows: "irm https://app.factory.ai/cli/windows | iex",
 };
-const CURSOR: Hint = Hint {
-    unix: "curl https://cursor.com/install -fsS | bash",
-    windows: "irm 'https://cursor.com/install?win32=true' | iex",
-};
 // Copilot CLI's README gives its script for macOS and Linux, and WinGet or npm for Windows.
 const GITHUB_COPILOT: Hint = Hint {
     unix: "curl -fsSL https://gh.io/copilot-install | bash",
@@ -608,9 +604,11 @@ pub const QWEN_STANDALONE: Hint = Hint {
     unix: "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash",
     windows: "irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex",
 };
+// Grok Build's unified CLI (docs.grok.com/build/overview, 2026-12-28), which is what Cursor's
+// became: who has neither gets it for either id (`grok_build`).
 const GROK: Hint = Hint {
-    unix: "curl -fsSL https://x.ai/cli/install.sh | bash",
-    windows: "irm https://x.ai/cli/install.ps1 | iex",
+    unix: "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
+    windows: "irm https://x.ai/cli/unified/install.ps1 | iex",
 };
 // The line `devin update` itself prints on Windows. The script's own usage note still names
 // static.devin.ai/cli/install.ps1, which answers 403 now (2026-10-11).
@@ -650,13 +648,22 @@ pub struct AcpAgent {
 }
 
 pub const ACP_AGENTS: &[AcpAgent] = &[
+    // One product under two ids: the CLI, and the one that was Cursor's (`grok_build`).
+    AcpAgent {
+        id: "grok",
+        name: crate::grok_build::NAME,
+        binary: "grok",
+        args: &["agent", "stdio"],
+        version_marker: None,
+        install_hint: GROK.here(),
+    },
     AcpAgent {
         id: "cursor",
-        name: "Cursor",
+        name: crate::grok_build::NAME,
         binary: "cursor-agent",
         args: &["acp"],
         version_marker: None,
-        install_hint: CURSOR.here(),
+        install_hint: GROK.here(),
     },
     AcpAgent {
         id: "github-copilot",
@@ -681,14 +688,6 @@ pub const ACP_AGENTS: &[AcpAgent] = &[
         args: &["--acp"],
         version_marker: None,
         install_hint: QWEN_CODE.here(),
-    },
-    AcpAgent {
-        id: "grok",
-        name: "Grok",
-        binary: "grok",
-        args: &["agent", "stdio"],
-        version_marker: None,
-        install_hint: GROK.here(),
     },
     AcpAgent {
         id: "devin",
@@ -752,11 +751,12 @@ const INSTALL_HINTS: &[(&str, Hint)] = &[
     ("codex", CODEX),
     ("opencode", OPENCODE),
     ("droid", DROID),
-    ("cursor", CURSOR),
+    // Before "cursor", so the line they share is Grok Build's own (`install_key`).
+    ("grok", GROK),
+    ("cursor", GROK),
     ("github-copilot", GITHUB_COPILOT),
     ("kimi", KIMI),
     ("qwen-code", QWEN_CODE),
-    ("grok", GROK),
     ("devin", DEVIN),
     ("antigravity", ANTIGRAVITY),
     ("goose", GOOSE),
@@ -796,11 +796,11 @@ const SETUP_KEYS: &[&str] = &[
     "codex",
     "opencode",
     "droid",
+    "grok",
     "cursor",
     "github-copilot",
     "kimi",
     "qwen-code",
-    "grok",
     "devin",
     "goose",
     "amp",
@@ -827,11 +827,14 @@ pub fn agent_setup(key: &str) -> Option<AgentSetup> {
         "codex" => ("codex login", "https://chatgpt.com/codex/settings/usage"),
         "opencode" => ("opencode auth login", "https://opencode.ai/auth"),
         "droid" => ("droid", "https://app.factory.ai/settings/billing"),
-        "cursor" => ("cursor-agent login", "https://cursor.com/dashboard"),
+        "cursor" => (
+            crate::grok_build::old_login(),
+            "https://cursor.com/dashboard",
+        ),
         "github-copilot" => ("copilot login", "https://github.com/settings/copilot"),
         "kimi" => ("kimi login", "https://www.kimi.com/code"),
         "qwen-code" => ("qwen", "https://chat.qwen.ai"),
-        "grok" => ("grok login", "https://grok.com/settings"),
+        "grok" => ("grok login", "https://grok.com/dashboard"),
         "devin" => ("devin auth login", "https://app.devin.ai/settings"),
         "goose" => ("goose configure", "https://block.github.io/goose"),
         "amp" => ("amp login", "https://ampcode.com/settings"),
@@ -851,6 +854,9 @@ pub fn acp_display_name(id: &str) -> String {
     // The registry's server; Google's CLI is "Antigravity CLI" (`ACP_AGENTS`).
     if id == "antigravity-acp" {
         return "Google Antigravity".to_string();
+    }
+    if let Some(name) = crate::grok_build::name(id) {
+        return name.to_string();
     }
     match ACP_AGENTS.iter().find(|a| a.id == id) {
         Some(a) => a.name.to_string(),
@@ -1069,8 +1075,15 @@ mod tests {
             "curl -fsSL https://opencode.ai/install | bash"
         );
         assert_eq!(mac("droid"), "curl -fsSL https://app.factory.ai/cli | sh");
-        assert_eq!(mac("cursor"), "curl https://cursor.com/install -fsS | bash");
-        assert_eq!(mac("grok"), "curl -fsSL https://x.ai/cli/install.sh | bash");
+        assert_eq!(
+            mac("grok"),
+            "curl -fsSL https://x.ai/cli/unified/install.sh | bash"
+        );
+        // Cursor's CLI is Grok Build's now: one line for both ids, which installs Grok Build.
+        assert_eq!(mac("cursor"), mac("grok"));
+        let line = install_hint("cursor").unwrap().here();
+        assert_eq!(install_key(line), Some("grok"));
+        assert_eq!(installed_by(line).as_deref(), Some("Grok Build"));
         assert_eq!(
             mac("devin"),
             "curl -fsSL https://cli.devin.ai/install.sh | bash"
@@ -1113,10 +1126,10 @@ mod tests {
         );
         assert_eq!(win("qwen-code"), "npm i -g @qwen-code/qwen-code");
         assert_eq!(
-            win("cursor"),
-            "irm 'https://cursor.com/install?win32=true' | iex"
+            win("grok"),
+            "irm https://x.ai/cli/unified/install.ps1 | iex"
         );
-        assert_eq!(win("grok"), "irm https://x.ai/cli/install.ps1 | iex");
+        assert_eq!(win("cursor"), win("grok"));
         assert_eq!(win("devin"), "irm https://cli.devin.ai/install.ps1 | iex");
         assert_eq!(win("droid"), "irm https://app.factory.ai/cli/windows | iex");
         // OpenCode has no PowerShell installer: npm, which its documentation lists.

@@ -402,7 +402,7 @@ object AgentLogos {
     private val aliases = mapOf(
         "phone:chatgpt" to "openai", "kimi-code" to "kimi", "opencode-go" to "opencode", "ollama-cloud" to "ollama",
         "antigravity" to "gemini", "gemini-cli" to "gemini", "copilot" to "github-copilot",
-        "qwen" to "qwen-code", "factory" to "droid",
+        "qwen" to "qwen-code", "factory" to "droid", "cursor" to "grok",
     )
     private val known = mapOf(
         "amp" to R.drawable.logo_amp, "anthropic" to R.drawable.logo_anthropic, "claude-code" to R.drawable.logo_claude_code,

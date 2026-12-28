@@ -13,9 +13,8 @@ struct ComputerPlan: Identifiable, Equatable {
     static let all = [
         ComputerPlan(id: "claude-code", name: "Claude", plans: "Pro, Max or Team", agents: ["claude-code"]),
         ComputerPlan(id: "gemini", name: "Gemini", plans: "Google AI plans, in Antigravity", agents: ["acp:antigravity", "acp:antigravity-acp"]),
-        ComputerPlan(id: "grok", name: "Grok", plans: "SuperGrok or X Premium", agents: ["acp:grok"]),
+        ComputerPlan(id: "grok", name: "Grok Build", plans: "An X or Cursor subscription", agents: ["acp:grok", "acp:cursor"]),
         ComputerPlan(id: "github-copilot", name: "GitHub Copilot", plans: "Any Copilot plan", agents: ["acp:github-copilot"]),
-        ComputerPlan(id: "cursor", name: "Cursor", plans: "Any Cursor plan", agents: ["acp:cursor"]),
     ]
 
     /// Its agent on `link`, signed in.

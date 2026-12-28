@@ -8,7 +8,7 @@ import Foundation
 /// on the user's own account, kept like a pasted one.
 ///
 /// ChatGPT's plan has its own (`ChatGPT.swift`), as do Hugging Face, Kilo and NanoGPT
-/// (`SignIns.swift`). Claude, Gemini, Grok, Copilot and Cursor plans run in their own apps on a
+/// (`SignIns.swift`). Claude, Gemini, Grok Build and Copilot plans run in their own apps on a
 /// paired computer (docs/PHONE_STANDALONE.md, "Subscription sign-ins").
 nonisolated enum OpenRouterSignIn {
     static let callbackScheme = "trek-openrouter"

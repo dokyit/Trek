@@ -554,6 +554,8 @@ pub fn not_checked(ws: &Workspace) -> Vec<NotChecked> {
                 AgentId::Acp(_) => !crate::workspace::is_added(&a.agent),
                 _ => true,
             })
+            // Grok Build's row is under the id that's shown.
+            .filter(|a| !ws.second_grok_build(&a.agent))
             .filter(|a| !u.found.iter().any(|v| v.agent == a.agent.key()))
             .map(|a| NotChecked::Unknown(a.name.clone())),
     );

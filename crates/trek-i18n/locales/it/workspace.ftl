@@ -692,4 +692,4 @@ usage-managed-by-team = I limiti di utilizzo sono gestiti dal tuo team.
 usage-devin-trust = Devin ha chiesto di considerare attendibile una cartella prima di mostrare la sua quota
 usage-devin-not-started = L’interfaccia di Devin nel terminale non si è avviata
 usage-devin-status = devin auth status non riuscito
-usage-grok-not-opened = La dashboard di Grok non si è aperta
+usage-grok-not-opened = La dashboard di Grok Build non si è aperta
