@@ -73,11 +73,26 @@ struct LargeTextTests {
         }
     }
 
-    @Test func theChipsStopGrowingWhereTheirCapsulesDo() {
+    @Test func aQuietControlKeepsItsRowHoweverLargeTheText() {
         let context = ContextUse(used: 61_000, window: 200_000, percent: 31)
-        #expect(size(ContextCostLabel(context: context, cost: nil), width: 402).height == 30)
-        // And say the same as at xxLarge, however large the text.
-        #expect(size(ContextCostLabel(context: context, cost: nil), width: 402) == size(ContextCostLabel(context: context, cost: nil), width: 402, type: .xxLarge))
+        let chip = ContextLabel(context: context).modifier(QuietControl())
+        // It takes 30 of the row, though a finger has 44 of it (`QuietControl`).
+        #expect(size(chip, width: 402).height == 30)
+        // A menu's label takes the 44 itself, and the menu gives the row its room back.
+        #expect(size(ContextLabel(context: context).quietControl(), width: 402).height == ControlLook.touch)
+        #expect(size(ContextLabel(context: context).quietControl().quietMenu(), width: 402).height == 30)
+        // And says the same as at xxLarge, however large the text.
+        #expect(size(chip, width: 402) == size(chip, width: 402, type: .xxLarge))
+        // An icon alone is still as wide as a finger.
+        let icon = Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
+        #expect(size(icon.modifier(QuietControl()), width: 402).width == ControlLook.touch)
+    }
+
+    @Test func noControlRoundsIntoAPill() {
+        // Whatever the look's corners, a control's corner stops short of half its height.
+        for height: CGFloat in [28, 30, 36, 38, 50, 54] {
+            #expect(ControlLook.shape(height: height).cornerSize.width <= height * 0.4, "\(Int(height)) pt high")
+        }
     }
 
     @Test func fourPhotosFitTheBubble() {

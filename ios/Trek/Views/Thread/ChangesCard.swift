@@ -59,7 +59,7 @@ struct ChangesCard: View {
         let big = typeSize.isAccessibilitySize
         return BesideOrOver(spacing: big ? 2 : 6) {
             BesideOrOver(spacing: big ? 2 : 5) {
-                Text("CHANGED FILES (\(changes.files.count))").tracking(0.3)
+                Text("Changed files (\(changes.files.count))")
                 if changes.added + changes.removed > 0 {
                     if !big { Text("·") }
                     LineCounts(added: changes.added, removed: changes.removed, quiet: false)

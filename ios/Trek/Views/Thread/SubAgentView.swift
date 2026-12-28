@@ -193,7 +193,7 @@ struct SubAgentView: View {
     private func content(_ log: SubAgentLog) -> some View {
         if let prompt = log.prompt, !prompt.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Told to").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted).textCase(.uppercase)
+                Text("Told to").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
                 Text(prompt)
                     .font(.ui(.subheadline))
                     .foregroundStyle(Trek.foreground)
@@ -234,7 +234,7 @@ struct SubAgentView: View {
         }
         if let answer = log.answer, !answer.isEmpty, !log.link.live {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Its answer").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted).textCase(.uppercase)
+                Text("Its answer").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
                 MarkdownText(text: answer, size: 15).equatable().textSelection(.enabled)
             }
             .padding(.top, 4)

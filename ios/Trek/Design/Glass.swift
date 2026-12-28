@@ -3,10 +3,11 @@ import UIKit
 
 // Trek's Liquid Glass, in one place (ios/docs/motion-audit.md, "Glass").
 //
-// Glass is for what floats over the content and is pressed: the composer, its chips, the bars. The
-// content itself (cards in a list, a paywall's plans, an empty state's button) is never glass: it
-// sits on `contentCard`, with `ContentButton`s. So glass never lies on glass, and what's glass is
-// always over something that shows through it.
+// Glass is for what floats over the content: the composer and the bars over it. The content
+// itself (cards in a list, a paywall's plans, an empty state's button) is never glass: it sits on
+// `contentCard`, with `ContentButton`s. So glass never lies on glass, and what's glass is always
+// over something that shows through it. A control that only picks something (a thread's model, its
+// access) is no glass either: it's its words (`QuietControl`), as on the computer.
 
 enum GlassLook {
     /// The composer's corner, and every panel's stacked over it: its round buttons (34 points)
@@ -216,6 +217,70 @@ struct ContentButton: ButtonStyle {
     }
 }
 
+/// A control that picks or switches something beside other things (a thread's model, its access,
+/// plan mode): its icon and words and no shape at rest, a soft fill under the finger or the
+/// pointer, a firmer one when it's on. Drawn `height` high and touched at 44.
+struct QuietControl: ViewModifier {
+    var on = false
+    var pressed = false
+    var height: CGFloat = 30
+    /// It takes only `height` of its row, and the touch reaches past that. Off, it takes the 44
+    /// itself: for a menu's label (a menu is touched only inside its own frame; `quietMenu` then
+    /// gives the row its room back) and inside what clips (a row that scrolls).
+    var overhangs = true
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = ControlLook.shape(height: height)
+        let reach = max(0, (ControlLook.touch - height) / 2)
+        content
+            .padding(.horizontal, 8)
+            .frame(minWidth: ControlLook.touch)
+            .frame(height: height)
+            .background { if on || pressed { shape.fill(Trek.foreground.opacity(fill)) } }
+            // With Increase Contrast a faint fill alone doesn't say "on".
+            .overlay { if on, contrast == .increased { shape.strokeBorder(Trek.muted, lineWidth: 1).allowsHitTesting(false) } }
+            .contentShape(.hoverEffect, shape)
+            .hoverEffect(.highlight)
+            .padding(.vertical, reach)
+            .contentShape(.interaction, Rectangle())
+            .padding(.vertical, overhangs ? -reach : 0)
+    }
+
+    private var fill: Double {
+        switch (on, pressed) {
+        case (true, true): ControlLook.firm(scheme) + 0.04
+        case (true, false): ControlLook.firm(scheme)
+        default: ControlLook.soft(scheme)
+        }
+    }
+}
+
+/// A button that is a quiet control.
+struct QuietButton: ButtonStyle {
+    var on = false
+    var height: CGFloat = 30
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(QuietControl(on: on, pressed: configuration.isPressed, height: height))
+    }
+}
+
+extension View {
+    /// What a menu shows as its label, as a quiet control (a button takes `QuietButton`). The menu
+    /// itself takes `quietMenu`, unless its row has the 44 points to give.
+    func quietControl(on: Bool = false, height: CGFloat = 30) -> some View {
+        modifier(QuietControl(on: on, height: height, overhangs: false))
+    }
+
+    /// On a menu whose label is a quiet control: it takes only `height` of its row, as the buttons
+    /// beside it do, and is still touched at 44.
+    func quietMenu(height: CGFloat = 30) -> some View {
+        padding(.vertical, -max(0, (ControlLook.touch - height) / 2))
+    }
+}
+
 extension ButtonStyle where Self == ContentButton {
     static var content: ContentButton { ContentButton() }
     static var contentProminent: ContentButton { ContentButton(prominent: true) }
@@ -240,13 +305,17 @@ extension View {
     /// and the system's own scroll edge softens the rows as they go under, as it does under the
     /// title. Where that would be hard to read or costly, the bar has a solid ground instead.
     /// `overArt`: the page may have the user's art behind it, which the ground then carries on.
-    func glassFoot(overArt: Bool = false, @ViewBuilder _ bar: () -> some View) -> some View {
-        modifier(GlassFoot(overArt: overArt, bar: bar()))
+    /// `cover`: how much of the page's colour lies over the rows under the bar. Half where all of
+    /// the bar is glass; nearly all where words stand in it with no shape of their own (a
+    /// thread's controls), which would otherwise be read through the rows passing under them.
+    func glassFoot(overArt: Bool = false, cover: Double = 0.5, @ViewBuilder _ bar: () -> some View) -> some View {
+        modifier(GlassFoot(overArt: overArt, cover: cover, bar: bar()))
     }
 }
 
 private struct GlassFoot<Bar: View>: ViewModifier {
     var overArt: Bool
+    var cover: Double
     var bar: Bar
     @State private var list = FootList()
     @Environment(\.accessibilityReduceTransparency) private var opaque
@@ -261,7 +330,7 @@ private struct GlassFoot<Bar: View>: ViewModifier {
                     ScrollEdge(list: list, solid: solid).ignoresSafeArea(edges: .bottom)
                     // It starts over the last rows by less than the page leaves under the last
                     // one, so nothing at the end is dimmed; and it's all there where the glass is.
-                    GlassGround(solid: solid, overArt: overArt).padding(.top, -14).ignoresSafeArea(edges: .bottom)
+                    GlassGround(solid: solid, overArt: overArt, cover: cover).padding(.top, -14).ignoresSafeArea(edges: .bottom)
                 }
                 // Below the glass there's nothing for the rows to show through: scraps of them
                 // round the home indicator only looked untidy.

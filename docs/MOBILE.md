@@ -2267,7 +2267,7 @@ its own layout; *reduced*: it shows less; *missing*: it shows nothing, or raw te
 | Pictures in a message and in an answer (`md.rs` LocalImage, the preview) | same | `Thread/MessageImages.swift`, `Thread/MediaViews.swift`, `Thread/PictureMenu.swift` | A long press on one (a thumbnail, an answer's picture, the full-screen viewer) offers Save to Photos, Copy and Share…; saving asks for add-only Photos access (`Model/PictureKeeper.swift`). |
 | Model, effort and access chips (`composer.rs`) | same | `ThreadSettingsBar.swift` | |
 | Consult pill (`composer.rs`) | same | `Thread/ConsultPicker.swift` | In the settings row; who, how (advise, discuss, arena), then implement or report; sent with `send.consult`. |
-| Composer status lines ("Another thread is also editing this folder", …) | reduced | `Thread/ComposerNotes.swift` FolderSharedLine | The row's `shares_folder`. No "Use a worktree next time"; cost and cache are in the strip under the title. |
+| Composer status lines ("Another thread is also editing this folder", …) | reduced | `Thread/ComposerNotes.swift` FolderSharedLine | The row's `shares_folder`. No "Use a worktree next time"; cost and cache are in what the ring under the title opens, and the cost is also a row in the thread's menu. |
 
 The cards were designed for the phone first, in Figma (file `WxoskpLua3zzkzKxiymR1A`, page
 "Phone · cards": every state in light and dark, and the chip), and the demo Mac plays them

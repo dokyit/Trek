@@ -230,7 +230,8 @@ struct NewThreadSheet: View {
                 .padding(.top, 6)
             HStack(spacing: 8) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    // With the room inside each, their words stand 20 apart.
+                    HStack(spacing: 4) {
                         photoChip
                         // Without Plus the computers are over the composer, marked (`computers`).
                         if model.links.count > 1, !onPlan { machineChip }
@@ -296,7 +297,7 @@ struct NewThreadSheet: View {
                 }
             }
         } label: {
-            chip {
+            chip(menu: true) {
                 Image(symbol: (access ?? .autoAcceptEdits).icon).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(access?.tint ?? Trek.muted)
                 Text(access?.label ?? "Access")
@@ -316,7 +317,7 @@ struct NewThreadSheet: View {
                 }
             }
         } label: {
-            chip(selected: study != nil) {
+            chip(selected: study != nil, menu: true) {
                 Image(symbol: study?.symbol ?? StudySessions.symbol).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(study != nil ? Trek.accent : Trek.muted)
                 Text(study?.label ?? "Study")
@@ -370,8 +371,8 @@ struct NewThreadSheet: View {
                 .padding(.horizontal, 14)
                 .frame(minHeight: 38)
                 .barText()
-                .background(Trek.foreground.opacity(0.05), in: Capsule())
-                .contentShape(Capsule())
+                .background(Trek.foreground.opacity(0.05), in: ControlLook.shape(height: 38))
+                .contentShape(ControlLook.shape(height: 38))
             }
             .buttonStyle(.press)
             .padding(.horizontal, 24)
@@ -396,7 +397,7 @@ struct NewThreadSheet: View {
                 }
             }
         } label: {
-            chip {
+            chip(menu: true) {
                 MachineMark(kind: link?.kind ?? .unknown, size: 13)
                 Text(link?.name ?? "Machine")
             }
@@ -415,7 +416,7 @@ struct NewThreadSheet: View {
                 Button("Clone a project…", symbol: TrekSymbol.branch) { cloning = true }
             }
         } label: {
-            chip {
+            chip(menu: true) {
                 if let p = project {
                     ProjectBadge(project: p.ref, size: 18)
                     Text(p.name)
@@ -477,15 +478,19 @@ struct NewThreadSheet: View {
         .buttonStyle(.press)
     }
 
-    /// A chip on a neutral wash (the Mac's composer pills), a shade darker when `selected`.
-    private func chip<Content: View>(selected: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 6) { content() }
+    /// One of the box's controls, as the Mac's composer has them: its icon and words, no shape at
+    /// rest, a fill when `selected`. Each takes a finger's 44 points of the row, which scrolls and
+    /// so clips: nothing could be touched past its edge.
+    /// `menu`: it opens a list to pick from, which a small chevron says now that no shape does.
+    private func chip<Content: View>(selected: Bool = false, menu: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 6) {
+            content()
+            if menu { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Trek.muted).accessibilityHidden(true) }
+        }
             .font(.ui(.subheadline).weight(.medium))
             .foregroundStyle(Trek.foreground)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
             .barText()
-            .background(Trek.foreground.opacity(selected ? 0.12 : 0.06), in: Capsule())
+            .quietControl(on: selected, height: 36)
     }
 
     private func start() {

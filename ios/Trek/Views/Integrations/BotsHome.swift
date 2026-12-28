@@ -406,18 +406,17 @@ struct BotsEmpty: View {
                     .frame(maxWidth: 380)
                     .padding(.horizontal, 34)
                 Button(action: new) {
-                    // Ember's own ink, as on Allow.
+                    // The ink: it starts something new. Ember is for what waits on the user
+                    // (docs/COLOUR.md).
                     HStack(spacing: 7) {
                         Image(systemName: "plus").font(.system(size: 15, weight: .bold))
                         Text("New bot").fontWeight(.semibold)
                     }
-                    .foregroundStyle(Trek.onEmber)
                     .frame(minWidth: 170)
                     .accessibilityElement(children: .combine)
                 }
                 .buttonStyle(.contentProminent)
                 .controlSize(.large)
-                .tint(Trek.ember)
                 .padding(.top, 28)
                 Button("Add one you already have", action: elsewhere)
                     .font(.ui(.subheadline).weight(.medium))

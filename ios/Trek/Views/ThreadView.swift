@@ -260,6 +260,8 @@ private struct ThreadScreen: View {
     @State private var archiving = false
     @State private var showingGit = false
     @State private var showingUsage = false
+    /// The cost's details, opened from the thread's menu.
+    @State private var showingCost = false
     @State private var newThread: NewThreadRequest?
     @State private var snoozePicking = false
     @State private var deleteAsk: DeleteAsk?
@@ -325,7 +327,7 @@ private struct ThreadScreen: View {
                                              retry: { model.retryNow(link) }, pairAgain: { model.pairAgain(link) },
                                              opensSettings: link.detailOpensSettings, notLetIn: link.notLetIn, floats: true)
                         }
-                        if bot == nil, let t { ThreadStatusStrip(thread: t) }
+                        if bot == nil, let t { ThreadStatusStrip(thread: t, hasMenu: side == nil) }
                     }
                     .padding(.horizontal, 14)
                     .padding(.top, bot == nil ? 6 : -BotChatBar.lift)
@@ -334,7 +336,9 @@ private struct ThreadScreen: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stripHeight = $0 }
                 }
             }
-            .glassFoot(overArt: true) {
+            // The controls over the composer are words on the page, as the title is: the same
+            // fuller ground (`TitleGround`).
+            .glassFoot(overArt: true, cover: 0.94) {
                 ComposerArea(store: store, composer: composer, room: room - (t == nil ? 0 : stripHeight),
                              newPromptSent: { composer.newPrompt = $0 },
                              // A side chat has none of its own.
@@ -517,6 +521,7 @@ private struct ThreadScreen: View {
         ToolbarItem(placement: .topBarTrailing) {
             ThreadMenu(shown: thread.map { ThreadMenu.Shown($0, model: model) }, thread: thread,
                        usage: { showingUsage = true },
+                       cost: { showingCost = true },
                        side: { sideChat = SideChatAsk() },
                        pickSnooze: { snoozePicking = true },
                        rename: {
@@ -526,6 +531,10 @@ private struct ThreadScreen: View {
                        archive: { archiving = true },
                        delete: { if let t = thread { model.askToDelete(t, into: $deleteAsk) } })
                 .equatable()
+                // The menu's Cost row: its details come out of the button the menu was under.
+                .popover(isPresented: $showingCost) {
+                    ContextCostDetail(context: thread?.context, cost: thread?.cost, threadID: threadID).asCostPopover()
+                }
         }
     }
 }

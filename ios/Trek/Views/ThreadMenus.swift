@@ -134,6 +134,9 @@ struct ThreadMenu: View, nonisolated Equatable {
         var delete: Bool
         /// A side chat opens beside it (`side_chat`).
         var sideChat = false
+        /// What it cost so far, as the Mac words it ("≈ $14.63 at API prices"): the menu is its
+        /// place on the screen. It changes with a turn, no faster than the plan's line above it.
+        var cost: String? = nil
     }
 
     // Read by `==`, which SwiftUI may call off the main thread.
@@ -141,6 +144,8 @@ struct ThreadMenu: View, nonisolated Equatable {
     /// For the snooze menu; not compared (`shown` says what's on screen).
     var thread: ThreadSummary?
     var usage: () -> Void
+    /// Open the cost's details (how it's billed, what was cached, what fills the context).
+    var cost: () -> Void = {}
     /// Open the side chat beside it.
     var side: () -> Void = {}
     var pickSnooze: () -> Void
@@ -164,6 +169,13 @@ struct ThreadMenu: View, nonisolated Equatable {
                         }
                     } else {
                         Label { Text(s.name) } icon: { AgentMenuIcon(agent: s.agent) }
+                    }
+                    if let words = s.cost {
+                        Button(action: cost) {
+                            Image(systemName: "dollarsign.circle")
+                            Text("Cost")
+                            Text(words)
+                        }
                     }
                 }
                 // A quick question beside the thread, which its agent doesn't hear: `/side` too.
@@ -231,6 +243,6 @@ extension ThreadMenu.Shown {
                   pinned: t.pinned, section: t.section, working: t.runState == .working,
                   snooze: model.serves(.snooze, on: t.id), regenerateTitle: model.serves(.regenerateTitle, on: t.id),
                   markUnread: model.serves(.markUnread, on: t.id), delete: model.serves(.delete, on: t.id),
-                  sideChat: model.serves(.sideChat, on: t.id))
+                  sideChat: model.serves(.sideChat, on: t.id), cost: t.cost?.label)
     }
 }
