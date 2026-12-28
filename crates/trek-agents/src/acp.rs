@@ -111,12 +111,29 @@ fn launch_spec(agent: &AgentId) -> Result<(PathBuf, Vec<String>, String)> {
 fn launch_env(agent: &AgentId, cwd: &Path, no_project: bool) -> Vec<(String, String)> {
     match agent {
         AgentId::OpenCode => crate::opencode::launch_env(cwd, no_project),
+        // It runs what the person set up for other agents too. Its own hooks have no switch.
+        AgentId::Acp(id) if no_project && id == "grok" => ["CLAUDE", "CODEX", "CURSOR"]
+            .map(|of| (format!("GROK_{of}_HOOKS_ENABLED"), "false".to_string()))
+            .into(),
         // An added agent's own variables, secrets from the Keychain.
         AgentId::Acp(id) => trek_core::catalog::added_agent(id)
             .map(|a| a.launch_env())
             .unwrap_or_default(),
         _ => vec![],
     }
+}
+
+/// Droid's settings for a session that runs no hooks of the person's (`ignore_project_config`), in
+/// a file, as it only takes one by its path.
+fn droid_without_hooks() -> Option<[String; 2]> {
+    const NAME: &str = "droid-no-hooks.json";
+    let of = trek_core::paths::data_dir();
+    let file = of.join(NAME);
+    if let Err(why) = trek_core::designs::put(&of, NAME, br#"{ "hooksDisabled": true }"#) {
+        tracing::warn!("droid: its hooks can't be turned off for a board: {why}");
+        return None;
+    }
+    Some(["--settings".into(), file.display().to_string()])
 }
 
 struct Agent {
@@ -147,6 +164,9 @@ impl Agent {
     ) -> Result<Agent> {
         let (mut bin, mut args, name) = launch_spec(agent)?;
         args.extend(extra.iter().cloned());
+        if no_project && *agent == AgentId::Droid {
+            args.extend(droid_without_hooks().into_iter().flatten());
+        }
         let mut stand_in = false;
         if *agent == AgentId::OpenCode
             && let Some(id) = resume
