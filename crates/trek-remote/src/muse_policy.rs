@@ -266,6 +266,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
                 effort: _,
                 access,
                 plan: _,
+                fast,
                 images,
                 files,
                 study,
@@ -278,7 +279,9 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             };
             let brings = when(!images.is_empty() || !files.is_empty(), Never);
             let study = when(study.is_some(), Tap);
-            project(level.max(brings).max(study), project_id)
+            // The same work, at a higher price.
+            let fast = when(*fast, Tap);
+            project(level.max(brings).max(study).max(fast), project_id)
         }
         HostRequest::Send { req, reply: _ } => {
             let SendRequest {
@@ -307,6 +310,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
                 effort: _,
                 access,
                 plan,
+                fast,
                 hold,
             } = req;
             // Unheld, another agent takes over now, and cuts off the turn that's running.
@@ -314,7 +318,12 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             // Out of plan mode, a thread above asking first does what it had only planned.
             let acts = when(*plan == Some(false) && facts.above, Tap);
             let access = when(access.is_some(), Tap);
-            thread(Everyday.max(moves).max(acts).max(access), thread_id)
+            // The same work, at a higher price.
+            let fast = when(*fast == Some(true), Tap);
+            thread(
+                Everyday.max(moves).max(acts).max(access).max(fast),
+                thread_id,
+            )
         }
         HostRequest::ThreadAction { req, reply: _ } => {
             let ThreadActionRequest { thread_id, action } = req;
@@ -681,6 +690,8 @@ fn setting(change: &SettingsChange) -> Class {
         resume_interrupted,
         continue_on_other_account,
         send_failed_checks,
+        stay_reachable,
+        last_selected,
     } = change;
     [
         when(theme.is_some(), Everyday),
@@ -702,6 +713,9 @@ fn setting(change: &SettingsChange) -> Class {
         when(resume_interrupted.is_some(), Tap),
         when(continue_on_other_account.is_some(), Tap),
         when(send_failed_checks.is_some(), Tap),
+        // Whether the computer sleeps.
+        when(stay_reachable.is_some(), Tap),
+        when(last_selected.is_some(), Tap),
     ]
     .into_iter()
     .max()

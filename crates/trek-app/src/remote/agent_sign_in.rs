@@ -86,8 +86,12 @@ impl Workspace {
                 "{name} is turned off on this computer. Turn it on in Trek there, in {WHERE}."
             )));
         }
-        // Signed in since the phone looked: nothing to start.
-        if self.ready_agents_found().contains(&agent) {
+        // Signed in since the phone looked: nothing to start. Unless a turn has just failed for want
+        // of it: an agent found with a login it can't use any more looks ready.
+        let offered = || {
+            (self.threads.iter()).any(|t| t.agent == agent && self.remote_turn_sign_in(t).is_some())
+        };
+        if self.ready_agents_found().contains(&agent) && !offered() {
             return Ok(None);
         }
         // A page in the browser, which may have been closed: asked for again, it opens afresh.

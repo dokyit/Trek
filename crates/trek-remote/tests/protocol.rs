@@ -458,6 +458,7 @@ fn every_item_state_round_trips() {
             asked_by_trek: false,
             session_label: None,
             always_allow: None,
+            about: None,
         });
     }
     bodies.push(ItemBody::Approval {
@@ -469,6 +470,7 @@ fn every_item_state_round_trips() {
         asked_by_trek: false,
         session_label: None,
         always_allow: None,
+        about: None,
     });
     for state in [
         QuestionState::Pending,
@@ -570,6 +572,7 @@ fn every_item_state_round_trips() {
         asked_by_trek: false,
         session_label: None,
         always_allow: None,
+        about: None,
     }))
     .unwrap();
     assert_eq!(v["state"], "allowed_for_session");
@@ -605,6 +608,7 @@ fn a_rule_that_always_asks_reaches_phones_old_and_new() {
             asked_by_trek: false,
             session_label: None,
             always_allow: None,
+            about: None,
         },
     })
     .unwrap();
@@ -694,6 +698,7 @@ fn settings_actions_and_photos() {
             effort: Some("high".into()),
             access: Some(Access::AutoAcceptEdits),
             plan: Some(true),
+            fast: None,
             hold: false,
         })
     );
@@ -1623,7 +1628,7 @@ fn parity_requests_and_replies() {
         r#"{"type":"background_output","re":"5","thread_id":"t","task_id":"b1"}"#,
         r#"{"type":"icon","re":"7","agent":"acp:mistral-vibe","hash":"0f3a","png":"iVBORw0K","template":true}"#,
         r#"{"type":"ack","re":"2","text":"and open a PR"}"#,
-        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"h","name":"Mac","version":"0.4.0"},"features":["search","sub_agents","snooze","mark_unread","delete","regenerate_title","use_reset","queue_action","attachment","background","icon","basecamp_v2","note_images","machines","note_files","card_actions","update_phone","media","limit_actions","context_card","turn_preview","consult","resume_interrupted","uploads","side_chat","sub_agent_view","failed_checks","rules","continue_on_account","compact_offer","switch_preview","diff_viewed","machine_files","secret_answer","bots","connections","phone_sign_in","study","server_answer","queue_send","long_pictures","agent_threads","agent_sign_in","bot_chats","turn_diff","tool_output","carry","schedules","designs"]}"#,
+        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"h","name":"Mac","version":"0.4.0"},"features":["search","sub_agents","snooze","mark_unread","delete","regenerate_title","use_reset","queue_action","attachment","background","icon","basecamp_v2","note_images","machines","note_files","card_actions","update_phone","media","limit_actions","context_card","turn_preview","consult","resume_interrupted","uploads","side_chat","sub_agent_view","failed_checks","rules","continue_on_account","compact_offer","switch_preview","diff_viewed","machine_files","secret_answer","bots","connections","phone_sign_in","study","server_answer","queue_send","long_pictures","agent_threads","agent_sign_in","bot_chats","turn_diff","tool_output","carry","schedules","approval_about","usage_accounts","stay_reachable","turn_sign_in","fast","basecamp_waits","last_selected","designs"]}"#,
         r#"{"type":"usage","re":"9","providers":[{"agent":{"key":"codex","name":"Codex","logo":"codex"},"plan":"ChatGPT Pro","limits":[],
             "resets":[{"id":"rc-1","title":"Full reset (Weekly + 5 hr)","expires_at":1791030000000}]},
             {"agent":{"key":"acp:devin","name":"Devin"},"limits":[],"no_limits":true,"as_of":1791020000000,"today":"Today in Trek: 12K tokens"}],"picked":true}"#,

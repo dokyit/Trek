@@ -535,6 +535,7 @@ impl DemoHost {
                         asked_by_trek: false,
                         session_label: None,
                         always_allow: None,
+                        about: None,
                     },
                 );
                 self.needs_you(
@@ -803,6 +804,7 @@ impl RemoteHost for DemoHost {
             effort: req.effort.clone().or(Some("high".into())),
             access: req.access.or(Some(Access::AutoAcceptEdits)),
             plan: req.plan,
+            fast: req.fast,
             ..Default::default()
         };
         {
@@ -988,6 +990,7 @@ impl RemoteHost for DemoHost {
                     asked_by_trek,
                     session_label,
                     always_allow,
+                    about,
                 },
                 AnswerResponse::Approval { decision, .. },
             ) => {
@@ -1011,6 +1014,7 @@ impl RemoteHost for DemoHost {
                         asked_by_trek,
                         session_label,
                         always_allow,
+                        about,
                     },
                 );
                 tokio::spawn(self.clone().after_approval(
@@ -1207,6 +1211,9 @@ impl RemoteHost for DemoHost {
             if let Some(p) = req.plan {
                 t.plan = p;
             }
+            if let Some(f) = req.fast {
+                t.fast = f;
+            }
         });
         Ok(())
     }
@@ -1331,6 +1338,16 @@ impl RemoteHost for DemoHost {
                         limit("Weekly limit", 18.0, hours(96), "7d"),
                         limit("Weekly · Opus", 64.0, hours(96), "7d"),
                     ],
+                    account: Some("Default".into()),
+                    accounts: vec![AccountUsage {
+                        label: "Work".into(),
+                        plan: Some("Claude Team".into()),
+                        limits: vec![
+                            limit("5-hour limit", 12.0, hours(3), "5h"),
+                            limit("Weekly limit", 71.0, hours(60), "7d"),
+                        ],
+                        ..Default::default()
+                    }],
                     ..Default::default()
                 },
                 ProviderUsage {
@@ -1816,6 +1833,9 @@ impl RemoteHost for DemoHost {
                 "Full access is locked on this Mac: unlock it in Trek's Permissions settings first.",
             ));
         }
+        let fixes = change.default_agent.is_some()
+            || change.default_model.is_some()
+            || change.default_effort.is_some();
         if let Some(a) = change.default_agent {
             s.default_agent = a;
             s.default_model = None;
@@ -1861,6 +1881,14 @@ impl RemoteHost for DemoHost {
         }
         if let Some(t) = change.theme {
             s.theme = t;
+        }
+        if let Some(on) = change.stay_reachable {
+            s.stay_reachable = Some(on);
+        }
+        if let Some(on) = change.last_selected {
+            s.last_selected = Some(on);
+        } else if fixes {
+            s.last_selected = Some(false);
         }
         (s.push.topic_url, s.push.subscribe_url) = ntfy_links(&s.push.server, &s.push.topic);
         Ok(s.clone())
@@ -1908,6 +1936,7 @@ fn agents() -> Vec<AgentOption> {
         id: id.into(),
         label: label.into(),
         efforts: efforts(),
+        fast: id == "claude-opus-5-5",
     };
     vec![
         AgentOption {
@@ -2109,6 +2138,7 @@ fn seed() -> (Vec<ProjectSummary>, Vec<Seed>) {
                 asked_by_trek: false,
                 session_label: None,
                 always_allow: None,
+                about: Some("Claude Code says: Clear the stale build lock".into()),
             },
         ],
     });
@@ -2531,6 +2561,9 @@ fn settings() -> MacSettings {
         continue_on_other_account: None,
         phone_rules: None,
         send_failed_checks: None,
+        stay_reachable: Some(false),
+        stay_refused: false,
+        last_selected: Some(false),
     }
 }
 
@@ -2752,6 +2785,27 @@ fn demo_basecamp(range: BasecampRange, threads: &[ThreadSummary]) -> Basecamp {
             },
             buckets,
         }),
+        waits: Some(BasecampWaits {
+            asks: prompts / 2,
+            median: "40s".into(),
+            average: "4m".into(),
+            longest: "1h 5m".into(),
+            threads: threads
+                .iter()
+                .take(3)
+                .zip([("1h 12m", "1h 5m"), ("9m", "4m"), ("12s", "8s")])
+                .map(|(t, (waited, longest))| WaitedThread {
+                    thread_id: t.id.clone(),
+                    title: t.title.clone(),
+                    agent: t.agent.clone(),
+                    project: Some(t.project.clone()),
+                    sub_agent: false,
+                    waited: waited.into(),
+                    longest: longest.into(),
+                })
+                .collect(),
+            more: 0,
+        }),
         tiles: vec![
             Tile {
                 kind: TileKind::BestModel,
@@ -2908,6 +2962,12 @@ async fn main() -> std::io::Result<()> {
         feature::BACKGROUND,
         feature::TURN_DIFF,
         feature::TOOL_OUTPUT,
+        feature::APPROVAL_ABOUT,
+        feature::USAGE_ACCOUNTS,
+        feature::STAY_REACHABLE,
+        feature::FAST,
+        feature::BASECAMP_WAITS,
+        feature::LAST_SELECTED,
     ]
     .map(String::from)
     .to_vec();
