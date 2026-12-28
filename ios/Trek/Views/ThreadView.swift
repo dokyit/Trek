@@ -123,8 +123,8 @@ final class ComposerState {
         KeyboardEcho.after(sending: text)
         // Put beside words the keyboard had corrected: it's those that went. More words than went
         // may be new ones: they stay.
-        let went = found.flatMap { Self.isEcho($0, of: text) && Self.words($0).count <= Self.words(text).count ? $0 : nil } ?? text
-        let left = quoted == nil ? "" : Self.left(of: draft, after: went, corrected: found == nil)
+        let asSent = found.flatMap { Self.isEcho($0, of: text) && Self.words($0).count <= Self.words(text).count ? $0 : nil } ?? text
+        let left = quoted == nil ? "" : Self.left(of: draft, after: asSent, corrected: found == nil)
         found = nil
         // What stays may be words of what went: it's no write-back.
         sent = left.isEmpty ? (text, time ?? now()) : nil
