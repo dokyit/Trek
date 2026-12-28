@@ -581,8 +581,7 @@ pub(super) fn access_of(level: HandHolding) -> tr::Access {
 
 /// `text` in quotes: none of its own end them, in any language.
 fn quoted(text: &str, most: usize) -> trek_i18n::Said {
-    let part = one_line(text, most).replace(['«', '»'], "\"");
-    said!("rules-quoted", part = part)
+    said!("rules-quoted", part = one_line(text, most))
 }
 
 /// A thread by its title and its project's name.

@@ -1117,7 +1117,7 @@ bot-steps = { $count ->
     [one] 1 passaggio
    *[other] { $count } passaggi
 }
-bot-steps-failed = { $steps },{ $failed ->
+bot-steps-failed = { $steps }, { $failed ->
     [one] 1 non riuscito
    *[other] { $failed } non riusciti
 }

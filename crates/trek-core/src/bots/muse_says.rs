@@ -558,7 +558,7 @@ pub fn quoted(text: &str, most: usize) -> String {
 pub fn one_line(text: &str, most: usize) -> String {
     // Enough to know a secret by that begins where it'll be cut.
     let some: String = text.chars().take(most * 20).collect();
-    let plain = plain_preview(&scrubbed(&some), usize::MAX).replace(['“', '”'], "\"");
+    let plain = plain_preview(&scrubbed(&some), usize::MAX).replace(['“', '”', '«', '»'], "\"");
     match plain.char_indices().nth(most) {
         Some((at, _)) => format!("{}…", plain[..at].trim_end()),
         None => plain,
@@ -572,7 +572,7 @@ pub mod whole {
 
     pub fn one_line(text: &str, most: usize) -> String {
         let some: String = text.chars().take(most * 20).collect();
-        let line = scrubbed(&some).replace(['“', '”'], "\"");
+        let line = scrubbed(&some).replace(['“', '”', '«', '»'], "\"");
         let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
         match line.char_indices().nth(most) {
             Some((at, _)) => format!("{}…", line[..at].trim_end()),
@@ -651,6 +651,15 @@ mod tests {
     }
 
     /// "What are my agents doing?", in one call.
+    #[test]
+    fn no_languages_quotes_end_a_quoted_text_early() {
+        for mark in ['“', '”', '«', '»'] {
+            let name = format!("a{mark}, b");
+            assert_eq!(super::one_line(&name, 40), "a\", b");
+            assert_eq!(super::whole::one_line(&name, 40), "a\", b");
+        }
+    }
+
     #[test]
     fn what_the_agents_are_doing_is_said_the_important_thing_first() {
         let all = [

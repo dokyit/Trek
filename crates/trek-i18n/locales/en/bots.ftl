@@ -1105,7 +1105,7 @@ bot-steps = { $count ->
     [one] 1 step
    *[other] { $count } steps
 }
-bot-steps-failed = { $steps },{ $failed } failed
+bot-steps-failed = { $steps }, { $failed } failed
 bot-steps-said = What it said before
 bot-steps-hide = { $steps }: hide
 bot-steps-show = { $steps }: show
