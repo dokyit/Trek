@@ -304,6 +304,15 @@ struct NewThreadStartTests {
         #expect(start == NewThreadStart.Choice(agent: "codex", model: "gpt-5.6-sol", effort: "xhigh"))
     }
 
+    @Test func accessIsTheLevelPickedElseTheMachinesOwn() {
+        var s = DemoMac.settings()
+        s.defaultAccess = .supervised
+        #expect(NewThreadStart.access(picked: nil, settings: s) == .supervised)
+        #expect(NewThreadStart.access(picked: .auto, settings: s) == .auto)
+        // Before the machine has said its settings no level is shown as if it were picked.
+        #expect(NewThreadStart.access(picked: nil, settings: nil) == nil)
+    }
+
     @Test func withoutSettingsItIsTheFirstAgentAsBefore() {
         #expect(NewThreadStart.choice(agents: agents, settings: nil) == NewThreadStart.Choice(agent: "claude-code"))
         #expect(NewThreadStart.choice(agents: [], settings: nil) == NewThreadStart.Choice())

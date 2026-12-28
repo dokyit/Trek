@@ -23,6 +23,12 @@ enum NewThreadStart {
         let efforts = (model ?? ModelNaming.defaultModel(agent))?.efforts ?? []
         return Choice(agent: agent.key, model: model?.id, effort: efforts.contains(settings.defaultEffort) ? settings.defaultEffort : nil)
     }
+
+    /// The access level the box shows: the one picked there, else the machine's own default, which
+    /// is what a thread started without one gets. Nil until the machine has said its settings.
+    static func access(picked: Access?, settings: MacSettings?) -> Access? {
+        picked ?? settings?.defaultAccess
+    }
 }
 
 /// "What are we building?": pick a project, an agent and model, worktree or local; then describe it.
@@ -316,27 +322,11 @@ struct NewThreadSheet: View {
                 .opacity(uploading ? 0.6 : 1)
                 .padding(.horizontal, 6)
                 .padding(.top, 6)
-            HStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    // Outside the row that's tried several ways: its pickers are its own, and one
-                    // open while the row changed its form (an iPad turned) would close.
-                    photoChip
-                    // Every control with its words where the box has the room. Where it hasn't, the
-                    // three that say least in words lose them one by one: the worktree's, then
-                    // Access's (its symbol says the level), then Plan's. Only where even their
-                    // symbols don't fit (a phone) does the row scroll, and run out at its end to
-                    // say so.
-                    ViewThatFits(in: .horizontal) {
-                        chips(words: 3)
-                        chips(words: 2)
-                        chips(words: 1)
-                        chips(words: 0)
-                        ScrollView(.horizontal, showsIndicators: false) { chips(words: 3) }
-                            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.88),
-                                                         .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // Every control whole in any width, and Start: one row where they fit, two on a phone
+            // (`ControlRows`).
+            ControlRows {
+                photoChip
+                controls
                 Button(action: start) {
                     Group {
                         if uploading {
@@ -354,6 +344,7 @@ struct NewThreadSheet: View {
                 .accessibilityLabel(uploading ? "Sending its files" : "Start thread")
                 // Felt as it goes, as a message sent in a thread is.
                 .sensoryFeedback(.impact(weight: .light), trigger: sending) { _, now in now }
+                .controlPlace(end: true)
             }
         }
         .padding(12)
@@ -361,7 +352,7 @@ struct NewThreadSheet: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Trek.corner(30), style: .continuous))
         // Over art the box stands on the look's own ground: the picture frames it.
         .groundsGlass(RoundedRectangle(cornerRadius: Trek.corner(30), style: .continuous))
-        // The chips' sheets, here once: the row is built more than once to see which form fits.
+        // The controls' sheets, here once.
         .sheet(isPresented: $cloning) {
             if let link { CloneSheet(link: link) { hold(); projectID = $0; fellBack = false } }
         }
@@ -392,31 +383,29 @@ struct NewThreadSheet: View {
         }
     }
 
-    /// The box's controls after the attachments', in a row. `words`: how many of Plan, Access and
-    /// the worktree, in that order, say what they are in words too; the others are their symbols
-    /// alone (VoiceOver still reads the words). Built more than once (`ViewThatFits`): nothing in
-    /// it keeps a state or a sheet.
-    private func chips(words: Int) -> some View {
-        // With the room inside each, their words stand 20 apart.
-        HStack(spacing: 4) {
-            // Without Plus the computers are over the composer, marked (`computers`).
-            if model.links.count > 1, !onPlan { machineChip }
-            if link?.isPhone == true {
-                // Threads on this phone have no folder, tools or plan mode of their own.
-                agentChip
-            } else if study != nil {
-                // A session works in the learner's study folder: no project, access,
-                // plan or worktree to pick, as on the Mac's Study screen.
-                studyChip
-                agentChip
-            } else {
-                studyChip
-                projectChip
-                agentChip
-                accessChip(words: words >= 2)
-                planChip(words: words >= 1)
-                if !isNoProject, project?.isRepo ?? true { worktreeChip(words: words >= 3) }
-            }
+    /// The box's controls after the attachments'. Study, Access, Plan and the worktree say what
+    /// they are in words where their row has the room, and are their symbols alone where it
+    /// hasn't (VoiceOver reads the words either way); the others keep their names.
+    @ViewBuilder private var controls: some View {
+        // Without Plus the computers are over the composer, marked (`computers`).
+        if model.links.count > 1, !onPlan { machineChip }
+        if link?.isPhone == true {
+            // Threads on this phone have no folder, tools or plan mode of their own.
+            agentChip
+        } else if study != nil {
+            // A session works in the learner's study folder: no project, access,
+            // plan or worktree to pick, as on the Mac's Study screen.
+            studyChip
+            agentChip
+        } else {
+            studyChip
+            projectChip
+            agentChip
+            // In two rows these are the second. In one they lose their words before the row
+            // breaks: the worktree's first, then Access's (its symbol says the level), then Plan's.
+            accessChip.controlPlace(second: true, sheds: 1)
+            planChip.controlPlace(second: true, sheds: 2)
+            if !isNoProject, project?.isRepo ?? true { worktreeChip.controlPlace(second: true, sheds: 0) }
         }
     }
 
@@ -429,8 +418,11 @@ struct NewThreadSheet: View {
         .disabled(uploading)
     }
 
-    private func accessChip(words: Bool) -> some View {
-        Menu {
+    private var accessChip: some View {
+        // What a thread started now gets, as the desktop's box shows it: the level picked here,
+        // else the computer's own.
+        let level = NewThreadStart.access(picked: access, settings: link?.macSettings)
+        return Menu {
             Picker("Access", selection: Binding(get: { access }, set: { access = $0 })) {
                 Text("Default").tag(Access?.none)
                 ForEach(Access.allCases.filter { $0 != .fullAccess || link?.fullAccessAllowed == true }) { level in
@@ -438,13 +430,19 @@ struct NewThreadSheet: View {
                 }
             }
         } label: {
-            chip(menu: true) {
-                Image(symbol: (access ?? .autoAcceptEdits).icon).font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(access?.tint ?? Trek.muted)
-                if words { Text(access?.label ?? "Access") }
+            if let level {
+                chip(menu: true) {
+                    Image(symbol: level.icon).font(.system(size: 13, weight: .medium)).foregroundStyle(level.tint ?? Trek.muted)
+                } words: {
+                    Text(level.label)
+                }
+            } else {
+                // The computer hasn't said its own yet: no level's symbol stands in for it.
+                chip(menu: true) { Text("Access") }
             }
         }
-        .accessibilityLabel("Access: \(access?.label ?? "the computer's default")")
+        .accessibilityLabel(access.map { "Access: \($0.label)" } ?? level.map { "Access: \($0.label), the computer's default" }
+            ?? "Access: the computer's default")
     }
 
     /// Study: off (an ordinary thread), or the kind of session it starts.
@@ -462,18 +460,22 @@ struct NewThreadSheet: View {
             chip(selected: study != nil, menu: true) {
                 Image(symbol: study?.symbol ?? StudySessions.symbol).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(study != nil ? Trek.accent : Trek.muted)
+            } words: {
                 Text(study?.label ?? "Study")
             }
         }
         .accessibilityLabel(study.map { "Study: \($0.label)" } ?? "Study: off")
+        // Its word goes only where its own row is too narrow even in two rows.
+        .controlPlace(sheds: 0)
     }
 
-    private func planChip(words: Bool) -> some View {
+    private var planChip: some View {
         Button { withAnimation(.snappy(duration: 0.15)) { plan.toggle() } } label: {
             chip(selected: plan) {
                 Image(symbol: TrekSymbol.plan).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(plan ? Trek.plan : Trek.muted)
-                if words { Text("Plan") }
+            } words: {
+                Text("Plan")
             }
         }
         .buttonStyle(.press)
@@ -542,7 +544,7 @@ struct NewThreadSheet: View {
         } label: {
             chip(menu: true) {
                 MachineMark(kind: link?.kind ?? .unknown, size: 13)
-                Text(link?.name ?? "Machine")
+                Text(link?.name ?? "Machine").lineLimit(1)
             }
         }
     }
@@ -562,7 +564,7 @@ struct NewThreadSheet: View {
             chip(menu: true) {
                 if let p = project {
                     ProjectBadge(project: p.ref, size: 18)
-                    Text(p.name)
+                    Text(p.name).lineLimit(1)
                 } else if isNoProject {
                     Image(symbol: TrekSymbol.threads).font(.system(size: 13, weight: .medium))
                     Text("No project")
@@ -582,23 +584,37 @@ struct NewThreadSheet: View {
         .accessibilityLabel("Model: \(modelLabel)\(agent?.account.map { ", account \($0)" } ?? "")")
     }
 
-    private func worktreeChip(words: Bool) -> some View {
+    private var worktreeChip: some View {
         Button {
             withAnimation(.snappy(duration: 0.15)) { worktree.toggle() }
         } label: {
             chip {
                 Image(symbol: worktree ? TrekSymbol.worktree : TrekSymbol.local)
                     .font(.system(size: 13, weight: .medium))
-                if words { Text(worktree ? "New worktree" : "Local") }
+            } words: {
+                Text(worktree ? "New worktree" : "Local")
             }
         }
         .buttonStyle(.press)
         .accessibilityLabel(worktree ? "In a new worktree" : "In the project's own folder")
     }
 
+    /// A control that says what it is in words where its row has the room, and is its symbol alone
+    /// where it hasn't: `ControlRows` gives it the one width or the other.
+    private func chip<Symbol: View, Words: View>(selected: Bool = false, menu: Bool = false, @ViewBuilder _ symbol: () -> Symbol,
+                                                 @ViewBuilder words: () -> Words) -> some View {
+        let symbol = symbol(), words = words()
+        return ViewThatFits(in: .horizontal) {
+            chip(selected: selected, menu: menu) {
+                symbol
+                words
+            }
+            chip(selected: selected, menu: menu) { symbol }
+        }
+    }
+
     /// One of the box's controls, as the Mac's composer has them: its icon and words, no shape at
-    /// rest, a fill when `selected`. Each takes a finger's 44 points of the row, which clips where
-    /// it scrolls: nothing could be touched past its edge.
+    /// rest, a fill when `selected`. Each takes a finger's 44 points of its row.
     /// `menu`: it opens a list to pick from, which a small chevron says now that no shape does.
     private func chip<Content: View>(selected: Bool = false, menu: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 6) {
