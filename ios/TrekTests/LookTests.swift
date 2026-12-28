@@ -246,6 +246,48 @@ struct LookTests {
         #expect(ids == ArtPiece.all.map(\.key))
     }
 
+    /// An iPad's window is wide, so its image sets hold the whole piece for it beside the phone's
+    /// tall cut, which stretched across an iPad showed a tenth of a painting
+    /// (ios/scripts/backgrounds.py). ASCII's pieces are tall strips no wider than the phone's cut:
+    /// both devices draw the one file. Read from the catalog's own files, since a build for one
+    /// simulator may hold only that device's.
+    @Test func everyPieceHasAFileForTheIPad() throws {
+        struct ImageSet: Decodable {
+            struct Entry: Decodable {
+                struct Appearance: Decodable { var value: String }
+                var idiom: String
+                var filename: String
+                var appearances: [Appearance]?
+            }
+            var images: [Entry]
+        }
+        let catalog = Self.root.appending(path: "ios/Trek/Backgrounds.xcassets")
+        for p in ArtPiece.all {
+            let folder = catalog.appending(path: "\(p.asset).imageset")
+            let set = try JSONDecoder().decode(ImageSet.self, from: Data(contentsOf: folder.appending(path: "Contents.json")))
+            func size(_ entry: ImageSet.Entry) throws -> CGSize {
+                let image = try #require(UIImage(contentsOfFile: folder.appending(path: entry.filename).path), "\(p.asset)/\(entry.filename)")
+                return CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+            }
+            let modes = Set(set.images.map { $0.appearances?.first?.value ?? "any" })
+            #expect(modes == (p.collection == .classic ? ["any"] : ["any", "dark"]), "\(p.asset)")
+            for mode in modes {
+                let named = "\(p.asset), \(mode)"
+                let entries = set.images.filter { ($0.appearances?.first?.value ?? "any") == mode }
+                let phone = try size(try #require(entries.first { $0.idiom == "universal" }, "\(named)"))
+                #expect(phone.width < phone.height, "the phone's cut is tall: \(named)")
+                let pad = entries.first { $0.idiom == "ipad" }
+                if p.collection == .ascii {
+                    #expect(pad == nil, "one file for both: \(named)")
+                } else {
+                    let whole = try size(try #require(pad, "no file for the iPad: \(named)"))
+                    #expect(whole.width > whole.height, "the iPad's file is the whole piece: \(named)")
+                    #expect(whole.width > phone.width && whole.height == phone.height, "\(named)")
+                }
+            }
+        }
+    }
+
     @Test func artShowsWhereItsPlacementPutsIt() throws {
         let oxbow = try #require(ArtPiece.named("builtin:paintings/oxbow"))
         let braille = try #require(ArtPiece.named("builtin:ascii/braille"))

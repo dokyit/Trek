@@ -570,6 +570,15 @@ fn undo_puts_back_all_that_went() {
         let why = want(&trek, cx, "change_thread", effort).await.unwrap_err();
         assert!(why.contains("picked another account"), "{why}");
         assert!(trek.read(cx, |ws, _| ws.pending_switch(&id).is_some()));
+        // Its level can be changed meanwhile, and nothing of what they picked goes with it.
+        let auto = json!({ "thread_id": id, "access": "auto" });
+        let given = allowed(&trek, cx, "change_access", auto).await;
+        given.1.unwrap();
+        trek.read(cx, |ws, _| {
+            assert_eq!(ws.thread(&id).unwrap().hand_holding, HandHolding::Auto);
+            let waits = ws.pending_switch(&id).expect("the pick still waits");
+            assert_eq!(waits.account.as_deref(), Some("work"));
+        });
         trek.update(cx, |ws, _| {
             ws.live.get_mut(&id).unwrap().pending_switch = None
         });

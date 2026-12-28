@@ -647,7 +647,7 @@ impl Workspace {
 
     /// Why `thread`, when it's a bot's or one held for Muse, can't move to `agent`: one that
     /// wouldn't keep to what it was given.
-    pub(super) fn held_from(&self, thread: &str, agent: &AgentId) -> Option<String> {
+    pub(crate) fn held_from(&self, thread: &str, agent: &AgentId) -> Option<String> {
         self.thread_bot(thread)?;
         let t = self.thread(thread).filter(|t| t.agent != *agent)?;
         Self::bot_refusal(agent, t.cwd.as_deref())
@@ -2214,8 +2214,13 @@ impl Workspace {
         }
         // A yes to more would be one to what it waits with as well.
         self.muse_waits(t, &name)?;
-        let mut req = self.muse_picks(t);
-        req.access = Some(access_of(level));
+        // Its access alone: a switch that waits for its next message stays as the user made it.
+        let req = tr::PrefsRequest {
+            thread_id: t.id.clone(),
+            hold: true,
+            access: Some(access_of(level)),
+            ..Default::default()
+        };
         let more = match self.held_for_muse(id) {
             true => "It gets your connections and Trek's tools with it.",
             false => "",

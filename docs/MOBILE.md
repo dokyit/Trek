@@ -1781,10 +1781,10 @@ Mac's status line does (`"cached":"92% cached"`, and `cached_detail` in words).
 Fields beside what was there, each absent until there's something in it. A phone from before them
 skips what it doesn't know, and one that knows them hides what its computer doesn't list.
 `crates/trek-remote/src/protocol/catch_up.rs` writes an example of all of it to
-`ios/TrekTests/Fixtures/catch-up-wire.jsonl`, for the tests of both phone apps to read.
+`ios/TrekTests/Fixtures/catch-up-wire.jsonl`, there for the tests of both phone apps.
 
-**`approval_about`**: the line under a card's command, in the words the computer's card has. They're
-the agent's words, not Trek's and not the command: draw them quieter than the command, below it.
+**`approval_about`**: the line under a card's command, as the computer's card has it (in English,
+whatever language the computer's own is in). They're the agent's words, not Trek's and not the command: draw them quieter than the command, below it.
 
 ```json
 item: {"id":"r1","seq":7,"at":null,"kind":"approval","request_id":"r1","title":"Run command","detail":"cargo test -p auth","state":"pending","about":"Claude Code says: Run the auth tests"}
@@ -1794,7 +1794,9 @@ item: {"id":"r1","seq":7,"at":null,"kind":"approval","request_id":"r1","title":"
 computer says nothing of what it costs or uses beyond its name, so a phone says "Fast" too. On a
 model without it, turning it on is a `bad_request` and nothing of the change is made. A `new_thread`
 that doesn't say `fast` starts without it, whatever the computer's own composer is on. A row says
-`fast` while it's on for a model that has it.
+`fast` while it's on for a model that has it. While `pending_switch` is there, a change of `fast` is
+about its model, not the row's. Another agent or model keeps it on only when the one before had it,
+the thread's own or the one it waits to switch to.
 
 ```json
 {"type":"set_prefs","id":"1","thread_id":"t","fast":true}   → ack
@@ -1811,7 +1813,9 @@ row: "sign_in":{"agent":"claude-code","label":"Sign in to Claude Code","hint":"S
 
 **`usage_accounts`**: an agent keeps its one row, its normal login's (`account` says what that's
 called once there are others), and its other accounts are inside it, by the names the user gave them.
-Who an account is signed in as isn't sent.
+Who an account is signed in as isn't sent, nor an agent's own words for what went wrong: `error` is
+"Not signed in" or "Couldn't read its usage". An account with nothing beside its `label` hasn't been
+read yet (`loading` is true until it has): only `no_limits` says a plan has no limits.
 
 ```json
 {"agent":{"key":"claude-code",…},"plan":"Claude Max","limits":[…],"account":"Default",

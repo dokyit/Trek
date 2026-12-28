@@ -315,6 +315,7 @@ impl RemoteHost for FakeHost {
             chart: None,
             projects: vec![],
             models: vec![],
+            waits: None,
         })
     }
 
