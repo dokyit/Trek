@@ -258,32 +258,9 @@ private struct ThreadScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     @Environment(\.sidebar) private var sidebar
-    /// The sidebar went away for the quote picker's column.
-    @State private var madeRoom = false
-
     private var quotePlace: QuotePlace {
         // (A side chat is a sheet: hiding what's under it gives it nothing.)
         .of(regular: sizeClass == .regular, width: width, whole: side == nil ? sidebar?.whole : nil)
-    }
-
-    /// The column has its room, or gets it from the sidebar; and gives it back.
-    private func makeRoomForQuotes() {
-        guard composer.quoting != nil else {
-            if madeRoom { withAnimation(.smooth(duration: 0.25)) { sidebar?.bringBack() } }
-            madeRoom = false
-            return
-        }
-        // (Once: the width still passes through what it was while the sidebar slides away.)
-        guard quotePlace == .besideWithoutSidebar, !madeRoom else { return }
-        madeRoom = true
-        withAnimation(.smooth(duration: 0.25)) { sidebar?.putAway() }
-    }
-
-    /// The reader brought the sidebar back over the picker's room: they're done picking.
-    private func sidebarChanged() {
-        guard madeRoom, let sidebar, sidebar.columns != .detailOnly else { return }
-        madeRoom = false
-        composer.quoting = nil
     }
 
     private func quotePicker(beside: Bool) -> some View {
@@ -362,9 +339,7 @@ private struct ThreadScreen: View {
                 }
             }
             .animation(.smooth(duration: 0.25), value: composer.quoting != nil)
-            .onChange(of: composer.quoting != nil) { makeRoomForQuotes() }
-            .onChange(of: quotePlace) { makeRoomForQuotes() }
-            .onChange(of: sidebar?.columns) { sidebarChanged() }
+            .modifier(RoomForQuotes(composer: composer, place: quotePlace))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // Not in the Mac's list any more (deleted or archived there): nothing here can be sent.
             .overlay {
@@ -470,9 +445,6 @@ private struct ThreadScreen: View {
                 model.unsubscribe(threadID, view: view)
                 // The composer outlives the screen: back here, the picker isn't up again.
                 composer.quoting = nil
-                // Nor is the sidebar kept away for it (nothing here is told of a change any more).
-                if madeRoom { sidebar?.bringBack() }
-                madeRoom = false
             }
     }
 
