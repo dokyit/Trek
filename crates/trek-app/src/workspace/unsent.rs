@@ -10,10 +10,10 @@
 //! never by itself; the resume turned down, it's in the message box (`dismiss_interrupted`).
 
 use super::switching::PendingSwitch;
-use super::{Scope, Workspace};
+use super::{Route, Scope, Workspace};
 use gpui_kit::{App, Context};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use trek_core::queue::{Queued, Unheard};
@@ -359,7 +359,7 @@ impl Workspace {
     }
 
     /// A composer's message changed (`draft_key`, the composer's key for what it shows). The
-    /// sidebar draws again when a thread starts or stops holding a message (its pencil).
+    /// sidebar draws again when a thread or a draft starts or stops holding a message (its pencil).
     pub fn note_unsent(
         &mut self,
         scope: &Scope,
@@ -417,6 +417,19 @@ impl Workspace {
     /// there. A thread on screen has its message in its composer, in plain view.
     pub fn left_unsent(&self, id: &str) -> bool {
         !self.on_screen(id) && self.holds_unsent(id)
+    }
+
+    /// The new thread in `project` (`None`: in no project) holds a message the user typed and
+    /// didn't send.
+    pub fn draft_holds_unsent(&self, project: Option<&Path>) -> bool {
+        let path = project.map(|p| p.display().to_string());
+        (self.unsent).holds(&format!("draft:{}", path.unwrap_or_default()))
+    }
+
+    /// The same, and it isn't on screen: the pencil on the project, whose + brings it back.
+    pub fn draft_left_unsent(&self, project: Option<&Path>) -> bool {
+        let shown = matches!(&self.route, Route::Draft { project: p } if p.as_deref() == project);
+        !shown && self.draft_holds_unsent(project)
     }
 
     /// Thread `id`'s own window closed: what was typed there and not sent goes to the next

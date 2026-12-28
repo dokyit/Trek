@@ -1633,8 +1633,9 @@ impl Sidebar {
     /// live list has "New thread here", a plain +, where its count would be, faint till the
     /// pointer comes; folded (and in settled history), on hover it lies over the count rather than
     /// keeping room for itself, so the count ends where every other row's right-hand column does.
-    /// Wrapped in the project menu. Settled history's are muted. "No project" has a plain glyph
-    /// for a badge.
+    /// In the live list, a new thread left there with a message not sent puts a pencil after the
+    /// name, as it does after a thread's title. Wrapped in the project menu. Settled history's are
+    /// muted. "No project" has a plain glyph for a badge.
     #[allow(clippy::too_many_arguments)]
     fn group_header(
         &self,
@@ -1669,6 +1670,11 @@ impl Sidebar {
         // An open project of the live list shows its + all the time, faint, where its count
         // would be; folded, its count, with the + over it on hover. Settled history's, as folded.
         let always = !settled && fold == Some(false) && here.is_some();
+        let pencil = (here.as_ref())
+            .filter(|project| {
+                !settled && (self.workspace.read(cx)).draft_left_unsent(project.as_deref())
+            })
+            .map(|_| look::unsent(format!("{prefix}-proj-unsent-{pid}"), cx));
         let header = h_flex()
             .id(SharedString::from(format!("{prefix}-proj-head-{pid}")))
             .test_support()
@@ -1718,6 +1724,7 @@ impl Sidebar {
                                     .when(settled, |el| el.text_color(theme.muted_foreground))
                                     .child(name.clone()),
                             )
+                            .children(pencil)
                             // Folded, the chevron says so; open, it shows only to the pointer.
                             .when_some(fold, |el, folded| {
                                 el.child(
@@ -3480,17 +3487,25 @@ impl Render for Sidebar {
             // A folder the user added has its header from the start, with or without threads: one
             // just added, or whose threads are all settled, is still in the list, with its menu
             // and "New thread here". (Folders only found in the agents' histories wait for a
-            // live thread.)
+            // live thread, or a new one holding a message.)
             if !searching {
+                let kept = |pid: &str| ws.project_filter.as_deref().is_none_or(|f| f == pid);
+                let mut add = |pid: &str, name: String| {
+                    if kept(pid) && !groups.iter().any(|g| g.0 == pid) {
+                        groups.push((pid.to_string(), name, vec![]));
+                    }
+                };
+                if ws.draft_holds_unsent(None) {
+                    add("", t!("sidebar-no-project").into());
+                }
                 for p in ws.workspace_projects() {
                     let added = ws
                         .settings
                         .user_projects
                         .iter()
                         .any(|u| std::path::Path::new(u) == p.path);
-                    let kept = ws.project_filter.as_deref().is_none_or(|f| f == p.id);
-                    if added && kept && !groups.iter().any(|g| g.0 == p.id) {
-                        groups.push((p.id.clone(), p.name.clone(), vec![]));
+                    if added || ws.draft_holds_unsent(Some(&p.path)) {
+                        add(&p.id, p.name.clone());
                     }
                 }
             }

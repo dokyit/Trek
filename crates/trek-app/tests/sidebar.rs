@@ -356,6 +356,75 @@ fn a_pencil_follows_the_title_of_a_thread_left_with_a_message() {
     });
 }
 
+/// A new thread left with a message has its pencil on its project's header, folded too: none while
+/// it's on screen, where the header's + brings it back, none once it's sent.
+#[test]
+fn a_pencil_follows_the_name_of_a_project_left_with_a_draft() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = quiet(&trek, cx, "Quiet", 0);
+        let pid = project_of(&trek, cx, &id);
+        let pencil = format!("live-proj-unsent-{pid}");
+        let go = |cx: &mut TestAppContext, route: Route| {
+            trek.update(cx, |ws, cx| ws.navigate(route, cx));
+            trek.render(cx);
+        };
+        let project = Some(trek.project.clone());
+        go(cx, Route::Draft { project });
+        trek.type_text(cx, "half a thought");
+        trek.render(cx);
+        assert!(!trek.visible(cx, pencil.clone()), "not while on screen");
+
+        go(cx, Route::Thread(id.clone()));
+        assert!(trek.visible(cx, pencil.clone()), "left with a message");
+        assert_eq!(
+            spoken(&trek, cx, pencil.clone()).as_deref(),
+            Some("Not sent")
+        );
+        let mark = trek.bounds(cx, pencil.clone()).unwrap();
+        let new = trek.bounds(cx, format!("live-proj-new-{pid}")).unwrap();
+        assert!(mark.right() < new.left(), "{mark:?} {new:?}");
+        for folded in [true, false] {
+            trek.click(cx, format!("live-fold-{pid}"));
+            trek.render(cx);
+            assert_eq!(trek.visible(cx, format!("live-line-{id}")), !folded);
+            assert!(trek.visible(cx, pencil.clone()), "folded: {folded}");
+        }
+
+        trek.click(cx, format!("live-proj-new-{pid}"));
+        trek.render(cx);
+        assert_eq!(trek.composer_text(cx), "half a thought");
+        assert!(!trek.visible(cx, pencil.clone()), "on screen again");
+        trek.press(cx, "enter");
+        go(cx, Route::Thread(id));
+        assert!(!trek.visible(cx, pencil), "gone once sent");
+    });
+}
+
+/// "No project" has no header without a thread, but for as long as its draft holds a message.
+#[test]
+fn a_draft_in_no_project_keeps_its_header_on_show() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (head, pencil) = ("live-proj-head-", "live-proj-unsent-");
+        let hold = |cx: &mut TestAppContext, text: &str| {
+            trek.update(cx, |ws, cx| {
+                let now = std::time::Instant::now();
+                ws.note_unsent(&Scope::Main, "draft:", text, vec![], now, cx)
+            });
+            trek.render(cx);
+        };
+        let id = quiet(&trek, cx, "Quiet", 0);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id), cx));
+        trek.render(cx);
+        assert!(!trek.visible(cx, head));
+        hold(cx, "half a thought");
+        assert!(trek.visible(cx, head) && trek.visible(cx, pencil));
+        hold(cx, "");
+        assert!(!trek.visible(cx, head) && !trek.visible(cx, pencil));
+    });
+}
+
 /// Cleared rather than sent, the pencil goes too; spaces alone are no message.
 #[test]
 fn a_message_cleared_takes_its_pencil_with_it() {
