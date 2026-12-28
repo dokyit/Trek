@@ -6,6 +6,7 @@ mod common;
 
 use common::{Trek, mock, open, run};
 use gpui_kit::TestAppContext;
+use trek_app::workspace::Route;
 use trek_core::catalog::ModelInfo;
 use trek_core::detect::{Availability, DetectedAgent};
 use trek_core::store::Item;
@@ -90,6 +91,7 @@ fn is_fast(trek: &Trek, cx: &TestAppContext, id: &str) -> bool {
 fn an_approval_says_what_its_agent_says_the_command_is_for() {
     run(async |cx| {
         let trek = open(cx);
+        trek.update(cx, |ws, _| ws.start_test_remote());
         let about = async |cx: &mut TestAppContext, prompt: &str| {
             let id = trek.send(cx, prompt);
             trek.wait_needs_you(cx, &id).await;
@@ -475,7 +477,8 @@ fn basecamp_says_how_long_agents_waited_and_in_which_threads() {
         let quiet = trek.send(cx, "hello");
         trek.wait_done(cx, &quiet, RunState::Idle).await;
         assert_eq!(waits(cx).await, None, "nobody asked anything");
-        trek.update(cx, |ws, cx| ws.new_thread(cx));
+        let project = Some(trek.project.clone());
+        trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project }, cx));
         let id = trek.send(cx, "permission");
         trek.wait_needs_you(cx, &id).await;
         trek.update(cx, |ws, cx| {
