@@ -146,6 +146,20 @@ struct QuoteTests {
         #expect(c.draft == "/side why?" && c.photos == [kept])
     }
 
+    /// Deleted by hand, a side question that came back is over: typed again with more, all of it goes.
+    @Test func aSideQuestionDeletedByHandIsForgotten() {
+        let c = ComposerState()
+        c.draft = "older words"
+        c.restore(side: SideChatAsk(question: "why?"))
+        #expect(c.draft == "/side why?\n\nolder words" && c.hasAside)
+        c.draft = "older words"
+        #expect(!c.hasAside)
+        c.draft = "/side why?\n\nolder words and more"
+        #expect(!c.hasAside)
+        #expect(c.takeSide()?.question == "why?\n\nolder words and more")
+        #expect(c.draft.isEmpty)
+    }
+
     /// Put back ahead of words typed since, a side question goes by itself.
     @Test func aSideQuestionThatCameBackLeavesWhatWasTypedSince() throws {
         let c = ComposerState()
