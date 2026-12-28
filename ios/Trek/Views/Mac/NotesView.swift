@@ -66,7 +66,7 @@ struct NotesView: View {
                                 .buttonStyle(.content)
                                 .disabled(link?.connection != .connected)
                         }
-                        .background(Trek.background)
+                        .background(PageGround())
                     }
                 }
             }
@@ -275,7 +275,7 @@ struct NoteEditor: View {
             }
         }
         .animation(.snappy, value: writing)
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(NoteEditing.title(of: text))
         .navigationSubtitle(status)
         .navigationBarTitleDisplayMode(.inline)

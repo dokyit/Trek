@@ -386,7 +386,7 @@ struct AtWorkSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("At work")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { BackgroundTaskView(threadID: threadID, taskID: $0) }

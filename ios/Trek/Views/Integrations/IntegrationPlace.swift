@@ -86,7 +86,7 @@ struct IntegrationPlace: View {
             }
             .scrollContentBackground(.hidden)
             .readableMargins()
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle(kind.title)
         } else {
             PlaceMissing(title: kind.title, symbol: kind.symbol, about: kind.about, runs: "They run", computers: computers) {
@@ -155,7 +155,7 @@ struct PlaceMissing: View {
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
         }
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(title)
         .sheet(isPresented: $scanning) {
             ScannerSheet { link in

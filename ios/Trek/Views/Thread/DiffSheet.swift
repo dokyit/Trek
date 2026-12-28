@@ -67,7 +67,7 @@ struct DiffSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Changed files")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { p in
@@ -155,7 +155,7 @@ struct DiffScreen: View {
             }
             .padding(.vertical, 14)
         }
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(file.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

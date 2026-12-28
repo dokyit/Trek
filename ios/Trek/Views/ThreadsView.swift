@@ -74,6 +74,8 @@ struct ThreadsView: View {
     @State private var sidebar = SidebarRoom(columns: Launch.sidebarHidden ? .detailOnly : .all)
     /// The sidebar's trailing edge in the window, for the hairline the backdrop draws there.
     @State private var sidebarEdge: CGFloat = 0
+    /// "New thread" was tapped on an iPad, where it's the pane beside the list: its field takes the caret.
+    @State private var newCaret = false
 
     var body: some View {
         Group {
@@ -141,6 +143,15 @@ struct ThreadsView: View {
                             ThreadView(threadID: first)
                                 // Only while it's still the one open: a delete answered after another was picked.
                                 .environment(\.leaveDetail) { if path.first == first { path = [] } }
+                        } else if model.allows(.newThreads) {
+                            // Nothing open: the pane is where a thread starts, the picked art
+                            // across the window behind it. No sheet on an iPad.
+                            NewThreadSheet(project: model.newThreadProject, on: model.newThreadProject.flatMap(model.link(for:)),
+                                           pane: true, caret: $newCaret) { tid in
+                                // Into the pane it was sent from only: a thread picked since then
+                                // stays the one being read (the new one is in the list).
+                                if path.isEmpty, current == .threads { path = [tid] }
+                            }
                         } else {
                             NoThreadPicked(needsYou: model.needsYouCount, working: model.workingCount) { showNew = true }
                         }
@@ -164,6 +175,17 @@ struct ThreadsView: View {
         .environment(\.sidebar, sidebar)
         .onChange(of: nothingOpen) { _, empty in
             if empty, sidebar.columns == .detailOnly { sidebar.columns = .all }
+            // Its project was for the thread that has started (or was left for another).
+            if !empty { model.newThreadProject = nil }
+        }
+        // "New thread" on an iPad: the pane, with the caret in its field (`TrekApp` keeps the sheet
+        // for where there's no pane, and for the paywall).
+        .onChange(of: showNew, initial: true) { _, asked in
+            guard asked, model.allows(.newThreads) else { return }
+            showNew = false
+            path = []
+            open(.threads)
+            newCaret = true
         }
         // Settings is a sheet over what's open, not a place: the thread being read stays.
         .onChange(of: current, initial: true) { old, new in
@@ -694,7 +716,9 @@ struct NoThreadPicked: View {
             Button("New thread", symbol: TrekSymbol.newThread, action: start)
                 .buttonStyle(.content)
         }
-        .background(ColumnGround())
+        // The few words here stand on a calm part of the art, which is otherwise as it is.
+        .background { ArtPlate(surface: .thread, reach: 70).frame(width: 520, height: 330) }
+        .background { if ArtBackdrop.fills(.thread) { QuietGround(surface: .thread) } else { ColumnGround() } }
         .clearsColumn()
     }
 

@@ -95,12 +95,12 @@ struct SideChatSheet: View {
         case .finding:
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Trek.background)
+                .background(PageGround())
                 .modifier(SideChatBar(parent: parent, close: { dismiss() }))
                 .accessibilityLabel("Looking for this thread's side chat")
         case .unavailable(let why):
             ContentUnavailableView { Label("No side chat", symbol: TrekSymbol.sideChat) } description: { Text(why) }
-                .background(Trek.background)
+                .background(PageGround())
                 .modifier(SideChatBar(parent: parent, close: { dismiss() }))
         }
     }
@@ -333,7 +333,7 @@ private struct SideChatDraft: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .glassFoot {
             Composer(text: $c.draft, mode: .constant(.steer), photos: $c.photos, files: .constant([]), quoted: !composer.quotes.isEmpty,
                      placeholder: "Ask \(thread?.agent.name ?? "the agent")", working: false, uploads: false, uploading: starting,

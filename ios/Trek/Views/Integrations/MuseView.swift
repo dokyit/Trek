@@ -79,7 +79,7 @@ struct MuseView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(muse?.name ?? "Muse")
         .navigationBarTitleDisplayMode(.inline)
         .task {

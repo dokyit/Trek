@@ -351,7 +351,7 @@ struct PairingConfirmSheet: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Trek.background)
+        .presentationBackground { PageGround() }
     }
 }
 

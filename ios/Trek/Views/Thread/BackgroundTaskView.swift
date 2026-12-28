@@ -82,7 +82,7 @@ struct BackgroundTaskView: View {
             }
             .onChange(of: output) { proxy.scrollTo("end", anchor: .bottom) }
         }
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(task?.kind.label ?? "Background")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

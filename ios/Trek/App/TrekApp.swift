@@ -492,7 +492,15 @@ struct MainView: View {
                 tabs
             }
         }
-        .sheet(isPresented: $showNew, onDismiss: { model.newThreadProject = nil }) {
+        // An iPad starts a thread in the pane beside its list (`ThreadsView.split`), not a sheet;
+        // the sheet is the iPhone's, and the paywall's on both.
+        .sheet(isPresented: Binding(get: { showNew && !(sizeClass == .regular && model.allows(.newThreads)) }, set: { showNew = $0 }),
+               onDismiss: {
+                   // Closed by Plus arriving on an iPad too (the pane takes over): asked for no longer.
+                   if sizeClass == .regular { showNew = false }
+                   // Asked for again while it was closing: that request keeps its project.
+                   if !showNew { model.newThreadProject = nil }
+               }) {
             // Out of the pill over the tab bar, where there is one.
             let project = model.newThreadProject
             NewThreadSheet(project: project, on: project.flatMap(model.link(for:))) { open($0) }.grows(from: .newThread, in: growing)

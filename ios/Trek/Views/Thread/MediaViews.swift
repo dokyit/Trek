@@ -253,6 +253,7 @@ struct MediaPlaceholder: View {
         .frame(maxWidth: .infinity)
         .frame(height: height)
         .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Trek.underCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 

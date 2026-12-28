@@ -59,7 +59,7 @@ struct BotPageSheet: View {
             // The bot stands beside the Close button, not under a bar's worth of nothing: so
             // nothing of the bar may soften it.
             .scrollEdgeEffectHidden(true, for: .top)
-            .background(Trek.background)
+            .background(PageGround())
             .navigationTitle(bot?.name ?? "Bot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -97,7 +97,7 @@ struct BotPageSheet: View {
         }
         .presentationSizing(.page)
         .presentationDragIndicator(.visible)
-        .presentationBackground(Trek.background)
+        .presentationBackground { PageGround() }
         .task(id: botId) { ask() }
         .asksAgainOnConnect(link) { ask() }
         // What its page says moves with it: paused, at work, done.
@@ -575,7 +575,7 @@ private struct BotHistory: View {
             .padding(.horizontal, 20)
             .readableWidth()
         }
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle("What it did")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -598,7 +598,7 @@ private struct BotTold: View {
             .padding(.vertical, 12)
             .readableWidth()
         }
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle("\(name) was told")
         .navigationBarTitleDisplayMode(.inline)
     }

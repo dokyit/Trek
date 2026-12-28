@@ -98,7 +98,7 @@ struct BotMissing: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Trek.background.ignoresSafeArea())
+        .background(PageGround())
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -313,7 +313,7 @@ struct BotFirstWords: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .glassFoot {
             Composer(text: $c.draft, mode: .constant(.steer), photos: .constant([]), files: .constant([]),
                      placeholder: "Ask \(bot.name)", working: false, attaches: false, uploading: sending,

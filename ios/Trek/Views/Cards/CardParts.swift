@@ -391,6 +391,7 @@ struct CardFrame<Body: View, Footer: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(CardInk.fill, in: RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous))
+        .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous).strokeBorder(CardInk.hairline, lineWidth: 0.75))
         .clipShape(RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous))
         .contextMenu { CardMenu(card: card) }

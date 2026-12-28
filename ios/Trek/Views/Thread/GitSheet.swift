@@ -45,7 +45,7 @@ struct GitSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Git")
             .navigationBarTitleDisplayMode(.inline)

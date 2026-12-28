@@ -91,7 +91,7 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars(Trek.grouped)
             .readableMargins()
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Settings")
             .toolbar {
                 if let done {
@@ -635,7 +635,7 @@ struct MachineView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(link.name)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -899,7 +899,7 @@ struct CloudPushDetails: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("iCloud Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -955,7 +955,7 @@ struct PageSitesView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Interactive pages")
         .navigationBarTitleDisplayMode(.inline)
     }

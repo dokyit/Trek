@@ -74,7 +74,7 @@ struct SharedGround: View {
         ZStack(alignment: .top) {
             Trek.background
             ArtBackdrop(surface: .thread)
-            if sidebar, LookStore.shared.art.flatMap({ $0.shows(on: .thread) }) == nil {
+            if sidebar, !ArtBackdrop.fills(.thread) {
                 ArtBackdrop(surface: .threadList, height: 300)
             }
         }
@@ -158,8 +158,11 @@ struct PickedGround: View {
 
     var body: some View {
         if picked {
+            // Over art the tint stands on the look's ground: a lighter row would take the grey
+            // words on it under their contrast.
             RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous)
                 .fill(Trek.foreground.opacity(0.08))
+                .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
                 .accessibilityHidden(true)

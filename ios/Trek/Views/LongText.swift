@@ -91,7 +91,7 @@ struct LongTextSheet: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .background(Trek.background)
+            .background(PageGround())
             .navigationTitle(title)
             .navigationSubtitle(LongText.size(text))
             .navigationBarTitleDisplayMode(.inline)

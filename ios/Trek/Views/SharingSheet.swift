@@ -88,7 +88,7 @@ struct SharingSheet: View {
         .tint(Trek.foreground)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Trek.background)
+        .presentationBackground { PageGround() }
         .onAppear { dictationOnDevice = SharingWords.dictationOnDevice }
     }
 

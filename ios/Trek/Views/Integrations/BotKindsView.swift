@@ -50,7 +50,7 @@ struct BotKindsView: View {
             .padding(.bottom, 28)
             .readableWidth()
         }
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle("New bot")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)

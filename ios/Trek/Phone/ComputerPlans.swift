@@ -62,7 +62,7 @@ struct SubscriptionsView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Add a subscription")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

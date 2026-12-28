@@ -49,7 +49,7 @@ struct ConsultSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Consult")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -65,7 +65,7 @@ struct CloneSheet: View {
                 .readableWidth()
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Trek.background)
+            .background(PageGround())
             .navigationTitle("Clone a project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

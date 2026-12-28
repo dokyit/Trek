@@ -108,7 +108,7 @@ struct PhoneModelsView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(ThisDevice.name)
         .onReceive(NotificationCenter.default.publisher(for: PhoneKeys.changed)) { _ in read() }
         .onAppear {
@@ -239,7 +239,7 @@ struct ProvidersView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Add an API key")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { book.reload() }

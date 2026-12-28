@@ -822,7 +822,7 @@ struct MissingThread: View {
             Button("Back to threads", action: back).buttonStyle(.content)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Trek.background.ignoresSafeArea())
+        .background(PageGround())
     }
 }
 

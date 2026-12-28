@@ -87,6 +87,7 @@ struct Composer: View {
         // menu's, the follow-up menu's) and the row never chose.
         .glassEffect(.regular, in: GlassLook.panel)
         .glassRim(GlassLook.panel)
+        .groundsGlass(GlassLook.panel)
         // With Reduce Motion the row changes at once.
         .transaction(value: voice.listening) { if !motion { $0.animation = nil } }
         .animation(.glass(motion), value: Shape(listening: voice.listening, working: working, empty: empty, lined: oneLine, uploading: uploading,

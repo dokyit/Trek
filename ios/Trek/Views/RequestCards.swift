@@ -77,6 +77,7 @@ extension View {
     /// and no line, in a thread and in a card alike.
     func codeGround(radius: CGFloat = 10) -> some View {
         background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous))
+            .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous))
     }
 }
 

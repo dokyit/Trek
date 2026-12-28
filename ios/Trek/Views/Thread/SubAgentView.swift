@@ -54,6 +54,7 @@ struct SubAgentCallRow: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Trek.underCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
@@ -120,7 +121,7 @@ struct SubAgentView: View {
                 }
                 .onChange(of: watch.log?.items.count) { withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) } }
             }
-            .background(Trek.background)
+            .background(PageGround())
             .glassFoot { steering }
             .navigationTitle("Sub-agent")
             .navigationBarTitleDisplayMode(.inline)
@@ -290,6 +291,7 @@ struct SubAgentView: View {
                     }
                     .glassEffect(.regular, in: GlassLook.panel)
                     .glassRim(GlassLook.panel)
+                    .groundsGlass(GlassLook.panel)
                 } else if let why = log.noMessage {
                     Label(why, symbol: TrekSymbol.alert)
                         .font(.ui(.footnote))

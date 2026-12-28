@@ -29,6 +29,12 @@ enum NewThreadStart {
 struct NewThreadSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     var opened: (String) -> Void
+    /// Beside an iPad's sidebar, where no thread is open, not in a sheet: no way to close it, the
+    /// picked art across the window behind it, and the keyboard only when it was asked for (`caret`).
+    var pane = false
+    /// In the pane: set when "New thread" is tapped, which puts the caret in the field once. (A
+    /// pane that merely shows, a thread having closed, brings up no keyboard.)
+    var caret: Binding<Bool>?
     /// The machine the thread starts on (the picked one when not handed in, e.g. by `/new`).
     @State private var machine: HostLink?
     @Environment(AppModel.self) private var model
@@ -55,14 +61,19 @@ struct NewThreadSheet: View {
     @State private var cloning = false
     /// The agent or model was picked here: the machine's defaults no longer replace it.
     @State private var pickedModel = false
+    /// The project is a stand-in ("No project" while the machine's list hadn't come): the first
+    /// project replaces it once there is one.
+    @State private var fellBack = false
     @FocusState private var focused: Bool
 
     /// `project` and `prompt` start it filled in (`/new` sent from a thread: its project, and what
     /// was typed after the command); `study` starts it as a session of that kind (the Study page).
     /// `agent` starts it on that one of the machine's (a plan picked in Settings).
     init(project: String? = nil, prompt: String = "", on machine: HostLink? = nil, study: StudyKind? = nil, agent: String? = nil,
-         opened: @escaping (String) -> Void) {
+         pane: Bool = false, caret: Binding<Bool>? = nil, opened: @escaping (String) -> Void) {
         self.opened = opened
+        self.pane = pane
+        self.caret = caret
         _machine = State(initialValue: machine)
         _study = State(initialValue: study)
         _projectID = State(initialValue: project.flatMap { $0.isEmpty ? nil : $0 })
@@ -111,8 +122,31 @@ struct NewThreadSheet: View {
         }
     }
 
-    private var composer: some View {
-        NavigationStack {
+    /// A sheet on an iPad is a box in the window: the art in it stays calm, as in any sheet (by
+    /// the device, since such a sheet is narrow and reads as an iPhone's by its width). On an
+    /// iPhone the sheet is the screen, and in an iPad's pane the art runs on from the sidebar.
+    private var quiet: Bool { pane || !ThisDevice.isPad }
+
+    @ViewBuilder private var composer: some View {
+        if pane {
+            // The detail column's own stack holds it.
+            page.clearsColumn()
+        } else {
+            NavigationStack {
+                page.toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel("Close")
+                    }
+                }
+            }
+            // A sheet is its own box, also when it is opened from beside an iPad's sidebar: art
+            // at its top is the sheet's own, not a part of the window's.
+            .environment(\.sharedBackdrop, false)
+        }
+    }
+
+    private var page: some View {
             VStack(spacing: 0) {
                 Spacer()
                 VStack(spacing: 16) {
@@ -159,51 +193,104 @@ struct NewThreadSheet: View {
                             .padding(.horizontal, 24)
                     }
                 }
+                // Over art as it is, these few words stand on a calm part of it.
+                .padding(.horizontal, 12)
+                // A phone's screen is small: a pool as wide as an iPad's would cover its picture, and
+                // one that ends inside the screen shows its sides. There it is a band from edge to edge.
+                .overArt(.newThread, reach: !quiet ? 0 : pane ? 120 : 64, band: !pane)
                 Spacer()
                 card
+                    // In a wide pane the box keeps a width it reads well at, and that holds its
+                    // controls with their words (780: an iPad's pane beside the list, 1180 wide).
+                    .frame(maxWidth: 780)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 10)
             }
+            .frame(maxWidth: .infinity)
             .background(alignment: .top) {
-                RidgeBackdrop(height: 520, surface: .newThread)
+                // Its own ground in the pane too: art picked for "New thread" only is this screen's.
+                RidgeBackdrop(height: 520, surface: .newThread, quiet: quiet)
             }
             .navigationTitle(study == nil ? "New thread" : "Study")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Close")
-                }
-            }
-        }
         .asksBeforeSharing()
         // How a clone ended, once its own sheet is closed.
         .showsToasts()
         .onAppear {
             // The machine it opened on stays its machine: a connection changing under it (a Mac
-            // dropping off, so the selection falls to this phone) mustn't move it.
-            if machine == nil { machine = onPlan ? model.chatGPTLink : model.selected }
-            projectID = linkProjects.contains(where: { $0.id == projectID }) || isNoProject
-                ? projectID : linkProjects.first?.id ?? noProjectID
+            // dropping off, so the selection falls to this phone) mustn't move it. The pane is
+            // there before anyone asks for it, so it follows the computer picked in the list.
+            if machine == nil, !pane { machine = onPlan ? model.chatGPTLink : model.selected }
+            chooseProject()
             startFromDefaults()
             // What was typed here last time and never sent (`/new`'s own prompt comes first).
             if text.isEmpty { text = model.drafts.text(DraftBook.newThread) ?? "" } else { model.drafts.set(DraftBook.newThread, text) }
             // Screenshots of the picker from here (`-TrekSheet new-model`), as `model` opens a thread's.
             if Launch.sheet == "new-model" {
                 choosingModel = true
-            } else {
+            } else if !pane {
                 focused = true
             }
+            // Taken: "+" on the same project again asks anew.
+            if pane, model.newThreadProject != nil { model.newThreadProject = nil }
+        }
+        // "+" on a project in the list while the pane is up: that project, what's typed kept.
+        .onChange(of: model.newThreadProject) { _, asked in
+            guard pane, let asked, !asked.isEmpty else { return }
+            // Its machine from here on (the link's own change below takes its agents and defaults).
+            machine = model.link(for: asked) ?? link
+            // A thread in that project, whatever was being set up here.
+            study = nil
+            projectID = asked
+            fellBack = false
+            model.newThreadProject = nil
+        }
+        // Another computer picked for the app: the pane goes with it.
+        .onChange(of: model.selectedHostId) { if pane { machine = nil } }
+        .onChange(of: caret?.wrappedValue ?? false, initial: true) { _, asked in
+            guard asked else { return }
+            focused = true
+            caret?.wrappedValue = false
+        }
+        // The machine's list came in after this did (the pane is there from the start).
+        .onChange(of: linkProjects.isEmpty) { _, none in if !none, fellBack { chooseProject() } }
+        // The pane on another machine: its projects, agents and defaults, not the last one's.
+        .onChange(of: link?.id) {
+            guard pane else { return }
+            pickedModel = false
+            fast = false
+            startFromDefaults()
+            chooseProject()
         }
         // The machine's settings came in while the sheet was up (it had only just connected).
         .onChange(of: link?.macSettings) { startFromDefaults() }
         .onChange(of: link?.agents) { startFromDefaults() }
-        .onChange(of: text) { model.drafts.set(DraftBook.newThread, text) }
+        .onChange(of: text) {
+            model.drafts.set(DraftBook.newThread, text)
+            // Typed here, not a draft coming back as the pane appears (its machine may not be connected yet).
+            if !text.isEmpty, focused { hold() }
+        }
+    }
+
+    /// The pane follows the app's computer until someone does something in it. From then on that
+    /// machine is its machine, as a sheet's is from the start: a connection dropping for a moment
+    /// (the selection falls to this phone) mustn't take the project picked or the words' place.
+    private func hold() {
+        if pane, machine == nil { machine = link }
     }
 
     /// The model picked has a fast mode, on a computer that serves it.
     private var hasFast: Bool {
         link?.serves(.fast) == true && ModelNaming.current(modelID, agent: agent)?.fast == true
+    }
+
+    /// The project it starts in, unless the one it has still stands: the machine's first, or
+    /// "No project" until its list is there.
+    private func chooseProject() {
+        let stands = linkProjects.contains { $0.id == projectID } || (isNoProject && !fellBack)
+        guard !stands else { return }
+        projectID = linkProjects.first?.id ?? noProjectID
+        fellBack = linkProjects.isEmpty
     }
 
     /// The machine's default agent, model and effort, unless one was picked here.
@@ -229,32 +316,26 @@ struct NewThreadSheet: View {
                 .padding(.horizontal, 6)
                 .padding(.top, 6)
             HStack(spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    // With the room inside each, their words stand 20 apart.
-                    HStack(spacing: 4) {
-                        photoChip
-                        // Without Plus the computers are over the composer, marked (`computers`).
-                        if model.links.count > 1, !onPlan { machineChip }
-                        if link?.isPhone == true {
-                            // Threads on this phone have no folder, tools or plan mode of their own.
-                            agentChip
-                        } else if study != nil {
-                            // A session works in the learner's study folder: no project, access,
-                            // plan or worktree to pick, as on the Mac's Study screen.
-                            studyChip
-                            agentChip
-                        } else {
-                            studyChip
-                            projectChip
-                            agentChip
-                            accessChip
-                            planChip
-                            if !isNoProject, project?.isRepo ?? true { worktreeChip }
-                        }
+                HStack(spacing: 4) {
+                    // Outside the row that's tried several ways: its pickers are its own, and one
+                    // open while the row changed its form (an iPad turned) would close.
+                    photoChip
+                    // Every control with its words where the box has the room. Where it hasn't, the
+                    // three that say least in words lose them one by one: the worktree's, then
+                    // Access's (its symbol says the level), then Plan's. Only where even their
+                    // symbols don't fit (a phone) does the row scroll, and run out at its end to
+                    // say so.
+                    ViewThatFits(in: .horizontal) {
+                        chips(words: 3)
+                        chips(words: 2)
+                        chips(words: 1)
+                        chips(words: 0)
+                        ScrollView(.horizontal, showsIndicators: false) { chips(words: 3) }
+                            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.88),
+                                                         .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
                     }
                 }
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.88),
-                                             .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: start) {
                     Group {
                         if uploading {
@@ -277,6 +358,65 @@ struct NewThreadSheet: View {
         .padding(12)
         // 30: Start (18 round, 12 in) shares the corner's centre.
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Trek.corner(30), style: .continuous))
+        // Over art the box stands on the look's own ground: the picture frames it.
+        .groundsGlass(RoundedRectangle(cornerRadius: Trek.corner(30), style: .continuous))
+        // The chips' sheets, here once: the row is built more than once to see which form fits.
+        .sheet(isPresented: $cloning) {
+            if let link { CloneSheet(link: link) { hold(); projectID = $0; fellBack = false } }
+        }
+        .sheet(isPresented: $choosingModel) {
+            ModelPickerSheet(
+                agents: agents,
+                agentKey: agent?.key ?? "",
+                modelID: modelID ?? ModelNaming.defaultModel(agent)?.id,
+                effort: effort,
+                efforts: { key, id in ModelNaming.current(id, agent: agents.first { $0.key == key })?.efforts ?? [] },
+                pickModel: { key, id in
+                    hold()
+                    pickedModel = true
+                    agentKey = key
+                    modelID = id
+                    if !hasFast { fast = false }
+                },
+                pickEffort: {
+                    hold()
+                    pickedModel = true
+                    effort = $0
+                },
+                fast: fast,
+                pickFast: link?.serves(.fast) == true ? { fast = $0 } : nil,
+                plusFor: { model.plusFor($0, on: link, starting: true) },
+                offers: model.plusOffers(on: link, starting: true))
+                .showsPaywall()
+        }
+    }
+
+    /// The box's controls after the attachments', in a row. `words`: how many of Plan, Access and
+    /// the worktree, in that order, say what they are in words too; the others are their symbols
+    /// alone (VoiceOver still reads the words). Built more than once (`ViewThatFits`): nothing in
+    /// it keeps a state or a sheet.
+    private func chips(words: Int) -> some View {
+        // With the room inside each, their words stand 20 apart.
+        HStack(spacing: 4) {
+            // Without Plus the computers are over the composer, marked (`computers`).
+            if model.links.count > 1, !onPlan { machineChip }
+            if link?.isPhone == true {
+                // Threads on this phone have no folder, tools or plan mode of their own.
+                agentChip
+            } else if study != nil {
+                // A session works in the learner's study folder: no project, access,
+                // plan or worktree to pick, as on the Mac's Study screen.
+                studyChip
+                agentChip
+            } else {
+                studyChip
+                projectChip
+                agentChip
+                accessChip(words: words >= 2)
+                planChip(words: words >= 1)
+                if !isNoProject, project?.isRepo ?? true { worktreeChip(words: words >= 3) }
+            }
+        }
     }
 
     /// Photos, and (from a Mac that takes them) videos and files.
@@ -288,7 +428,7 @@ struct NewThreadSheet: View {
         .disabled(uploading)
     }
 
-    private var accessChip: some View {
+    private func accessChip(words: Bool) -> some View {
         Menu {
             Picker("Access", selection: Binding(get: { access }, set: { access = $0 })) {
                 Text("Default").tag(Access?.none)
@@ -300,9 +440,10 @@ struct NewThreadSheet: View {
             chip(menu: true) {
                 Image(symbol: (access ?? .autoAcceptEdits).icon).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(access?.tint ?? Trek.muted)
-                Text(access?.label ?? "Access")
+                if words { Text(access?.label ?? "Access") }
             }
         }
+        .accessibilityLabel("Access: \(access?.label ?? "the computer's default")")
     }
 
     /// Study: off (an ordinary thread), or the kind of session it starts.
@@ -326,12 +467,12 @@ struct NewThreadSheet: View {
         .accessibilityLabel(study.map { "Study: \($0.label)" } ?? "Study: off")
     }
 
-    private var planChip: some View {
+    private func planChip(words: Bool) -> some View {
         Button { withAnimation(.snappy(duration: 0.15)) { plan.toggle() } } label: {
             chip(selected: plan) {
                 Image(symbol: TrekSymbol.plan).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(plan ? Trek.plan : Trek.muted)
-                Text("Plan")
+                if words { Text("Plan") }
             }
         }
         .buttonStyle(.press)
@@ -387,6 +528,7 @@ struct NewThreadSheet: View {
             Picker("Machine", selection: Binding(get: { link?.id }, set: { id in
                 machine = model.links.first { $0.id == id }
                 projectID = linkProjects.first?.id ?? noProjectID
+                fellBack = linkProjects.isEmpty
                 // Another machine: its own agents, and its own defaults among them.
                 pickedModel = false
                 fast = false
@@ -406,7 +548,7 @@ struct NewThreadSheet: View {
 
     private var projectChip: some View {
         Menu {
-            Picker("Project", selection: Binding(get: { isNoProject ? noProjectID : project?.id }, set: { projectID = $0 })) {
+            Picker("Project", selection: Binding(get: { isNoProject ? noProjectID : project?.id }, set: { hold(); projectID = $0; fellBack = false })) {
                 ForEach(linkProjects) { p in
                     Text(p.name).tag(Optional(p.id))
                 }
@@ -428,9 +570,6 @@ struct NewThreadSheet: View {
                 }
             }
         }
-        .sheet(isPresented: $cloning) {
-            if let link { CloneSheet(link: link) { projectID = $0 } }
-        }
     }
 
     /// Logo, model and effort, like the thread's chip; opens the same picker.
@@ -440,47 +579,25 @@ struct NewThreadSheet: View {
         }
         .buttonStyle(.press)
         .accessibilityLabel("Model: \(modelLabel)\(agent?.account.map { ", account \($0)" } ?? "")")
-        .sheet(isPresented: $choosingModel) {
-            ModelPickerSheet(
-                agents: agents,
-                agentKey: agent?.key ?? "",
-                modelID: modelID ?? ModelNaming.defaultModel(agent)?.id,
-                effort: effort,
-                efforts: { key, id in ModelNaming.current(id, agent: agents.first { $0.key == key })?.efforts ?? [] },
-                pickModel: { key, id in
-                    pickedModel = true
-                    agentKey = key
-                    modelID = id
-                    if !hasFast { fast = false }
-                },
-                pickEffort: {
-                    pickedModel = true
-                    effort = $0
-                },
-                fast: fast,
-                pickFast: link?.serves(.fast) == true ? { fast = $0 } : nil,
-                plusFor: { model.plusFor($0, on: link, starting: true) },
-                offers: model.plusOffers(on: link, starting: true))
-                .showsPaywall()
-        }
     }
 
-    private var worktreeChip: some View {
+    private func worktreeChip(words: Bool) -> some View {
         Button {
             withAnimation(.snappy(duration: 0.15)) { worktree.toggle() }
         } label: {
             chip {
                 Image(symbol: worktree ? TrekSymbol.worktree : TrekSymbol.local)
                     .font(.system(size: 13, weight: .medium))
-                Text(worktree ? "New worktree" : "Local")
+                if words { Text(worktree ? "New worktree" : "Local") }
             }
         }
         .buttonStyle(.press)
+        .accessibilityLabel(worktree ? "In a new worktree" : "In the project's own folder")
     }
 
     /// One of the box's controls, as the Mac's composer has them: its icon and words, no shape at
-    /// rest, a fill when `selected`. Each takes a finger's 44 points of the row, which scrolls and
-    /// so clips: nothing could be touched past its edge.
+    /// rest, a fill when `selected`. Each takes a finger's 44 points of the row, which clips where
+    /// it scrolls: nothing could be touched past its edge.
     /// `menu`: it opens a list to pick from, which a small chevron says now that no shape does.
     private func chip<Content: View>(selected: Bool = false, menu: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 6) {
@@ -513,18 +630,37 @@ struct NewThreadSheet: View {
                 // The machine has it: what was typed is the thread's first message now.
                 model.drafts.clear(DraftBook.newThread)
                 for f in files { f.discard() }
+                guard !pane else {
+                    sending = false
+                    // A slow answer, and other words typed since: they are the next thread's.
+                    // They stay, and so does the pane (the new thread is in the list).
+                    guard text.trimmingCharacters(in: .whitespacesAndNewlines) == words else {
+                        model.drafts.set(DraftBook.newThread, text)
+                        return
+                    }
+                    // Nothing closes: the pane is empty for the next one, on the app's computer
+                    // again, and the thread opens.
+                    text = ""
+                    photos = []
+                    files = []
+                    machine = nil
+                    opened(tid)
+                    return
+                }
                 dismiss()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { opened(tid) }
             }
         }
         sending = true
+        // The pane left and come back to before the answer mustn't offer the same words again.
+        if pane { model.drafts.clear(DraftBook.newThread) }
         guard !files.isEmpty else {
             begin([], nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { sending = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { unsent() }
             return
         }
         guard let link, link.connection == .connected else {
-            sending = false
+            unsent()
             model.show(AppModel.notConnected(link), error: true)
             return
         }
@@ -537,14 +673,20 @@ struct NewThreadSheet: View {
                 }
                 begin(ids) { code in
                     uploading = false
-                    sending = false
+                    unsent()
                     if code == .badRequest { for i in files.indices { files[i].sent = nil } }
                 }
             } catch {
                 uploading = false
-                sending = false
+                unsent()
                 model.show(error.localizedDescription, error: true)
             }
         }
+    }
+
+    /// Nothing started (yet): Start is there again, and the pane's words are its draft again.
+    private func unsent() {
+        if pane, sending, !text.isEmpty { model.drafts.set(DraftBook.newThread, text) }
+        sending = false
     }
 }

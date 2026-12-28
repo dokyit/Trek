@@ -118,7 +118,7 @@ struct CustomServerView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(server?.name ?? "Your own server")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

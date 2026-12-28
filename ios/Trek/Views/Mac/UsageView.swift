@@ -69,7 +69,7 @@ struct UsageView: View {
             }
         }
         .fadesUnderBottomBars()
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle("Usage")
         .navigationSubtitle(asking && !providers.isEmpty ? "Asking your agents…" : "")
         .toolbar {

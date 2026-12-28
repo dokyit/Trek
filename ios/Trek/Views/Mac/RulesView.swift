@@ -104,7 +104,7 @@ struct RulesView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Permission rules")
         .navigationSubtitle(link?.name ?? "")
         .task { model.loadRules(on: link) { list = $0 } }
@@ -219,7 +219,7 @@ struct AlwaysAllowSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Always allow")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

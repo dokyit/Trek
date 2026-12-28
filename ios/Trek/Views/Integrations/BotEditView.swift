@@ -123,7 +123,7 @@ struct BotEditView: View {
             .readableWidth()
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle("Edit \(form.name)")
         .navigationBarTitleDisplayMode(.inline)
         // What was written isn't lost to a swipe, nor an answer to its save.
@@ -216,7 +216,7 @@ struct BotMemory: View {
             .padding(.horizontal, 20)
             .readableWidth()
         }
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle("\(name) remembers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -313,7 +313,7 @@ private struct BotNoteView: View {
             .readableWidth()
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(note == nil ? "New note" : "Note")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(busy || words != (note?.text ?? ""))

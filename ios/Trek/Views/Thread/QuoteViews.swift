@@ -172,8 +172,9 @@ struct QuotePicker: View {
             Divider().overlay(Trek.border)
             words
         }
-        // From under the thread's bar, whose title may reach over it, to the foot of the screen.
-        .background(Trek.background, ignoresSafeAreaEdges: .bottom)
+        // From under the thread's bar, whose title may reach over it, to the foot of the screen:
+        // the thread's own ground, so a picked background runs on behind it as one picture.
+        .background { ColumnGround().ignoresSafeArea(edges: .bottom) }
         .overlay(alignment: .leading) { Trek.border.frame(width: 1).ignoresSafeArea(edges: .bottom) }
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, close)
@@ -187,7 +188,7 @@ struct QuotePicker: View {
     private var sheet: some View {
         NavigationStack {
             words
-            .background(Trek.background)
+            .background(PageGround())
             .navigationTitle("Quote")
             .navigationSubtitle("Pick the words to ask about")
             .navigationBarTitleDisplayMode(.inline)

@@ -86,7 +86,7 @@ struct BotsHome: View {
             MachineAsk(link: link, asking: "Asking \(link.name)…", ask: .bots) { feed.ask(model) }
                 .padding(.horizontal, 32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Trek.background.ignoresSafeArea())
+                .background(PageGround())
                 .navigationTitle("Bots")
                 .navigationSubtitle(link.name)
                 .navigationBarTitleDisplayMode(.inline)
@@ -113,7 +113,7 @@ struct BotsHome: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Trek.background)
+        .background(PageGround())
         .readableMargins()
         .fadesUnderBottomBars()
         // The computer went out of reach: the bots stay as they were last read, under its banner.
@@ -430,7 +430,7 @@ struct BotsEmpty: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle("Bots")
         .navigationSubtitle(link.name)
         .navigationBarTitleDisplayMode(.inline)

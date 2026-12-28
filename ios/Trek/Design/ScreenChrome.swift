@@ -76,18 +76,25 @@ struct BottomBarsFade: ViewModifier {
         listFoot - rise(listFoot: listFoot, bars: bars, barsTop: barsTop) - lift
     }
 
-    /// The fade, then the solid ground from `lift` above the bars down under them.
+    /// The fade, then the solid ground from `lift` above the bars down under them. The ground is
+    /// the screen's own, its art included (`PageGround`), so no band of plain colour cuts across
+    /// the picture.
     static func cover(color: Color, fade: CGFloat, bars: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            // Eased: most of the way to solid by its middle, so what's in its lower half no
-            // longer reads.
-            LinearGradient(stops: [.init(color: color.opacity(0), location: 0),
-                                   .init(color: color.opacity(0.75), location: 0.55),
-                                   .init(color: color, location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: fade)
-            color.frame(height: bars)
-        }
+        PageGround(color: color)
+            .frame(height: fade + bars)
+            .mask {
+                VStack(spacing: 0) {
+                    // Eased: most of the way to solid by its middle, so what's in its lower half
+                    // no longer reads.
+                    LinearGradient(stops: [.init(color: .black.opacity(0), location: 0),
+                                           .init(color: .black.opacity(0.75), location: 0.55),
+                                           .init(color: .black, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: fade)
+                    Color.black
+                }
+                .ignoresSafeArea()
+            }
     }
 }
 

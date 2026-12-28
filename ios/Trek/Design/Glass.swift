@@ -53,6 +53,7 @@ extension View {
         contentShape(GlassLook.panel)
             .glassEffect(.regular, in: GlassLook.panel)
             .glassRim(GlassLook.panel)
+            .groundsGlass(GlassLook.panel)
     }
 
     /// A notice in the message box: a row at its top, on the box's own glass, with a hairline
@@ -91,6 +92,10 @@ extension View {
     /// With Increase Contrast, a line round a piece of glass: the system's own edge there is
     /// fainter against a dark page than it is without the setting.
     func glassRim(_ shape: some InsettableShape) -> some View { modifier(GlassRim(shape: shape)) }
+
+    /// Glass that holds words, over picked art: it stands on the look's own ground. Art lit
+    /// through the glass would lighten what its grey words stand on past what they can take.
+    func groundsGlass(_ shape: some InsettableShape) -> some View { background(Trek.underCard, in: shape) }
 
     /// What a typed answer goes in, on a card.
     func fieldGround(radius: CGFloat = 8) -> some View {
@@ -415,7 +420,8 @@ private struct ScrollEdge: UIViewRepresentable {
 /// Transparency, Increase Contrast and Low Power Mode.
 struct GlassGround: View {
     var solid: Bool
-    /// The thread's page may have art edge to edge: the ground is then that art, in its place.
+    /// The thread's page may have art edge to edge where another screen has none: the ground is
+    /// then that art, in its place.
     var overArt = false
     /// Which edge of the screen it stands on: it fades out at the other end.
     var edge: VerticalEdge = .bottom
@@ -430,7 +436,7 @@ struct GlassGround: View {
 
     var body: some View {
         Trek.background
-            .overlay { if overArt { ArtBackdrop(surface: .thread, fullOnly: true) } }
+            .overlay { ArtBackdrop(surface: overArt ? .thread : .page, fullOnly: true) }
             .clipped()
             .mask {
                 VStack(spacing: 0) {

@@ -45,7 +45,7 @@ struct NewBotView: View {
             .readableWidth()
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(kind.map { $0.isOwn ? "New bot" : $0.role.title } ?? "New bot")
         .navigationBarTitleDisplayMode(.inline)
         // While the computer is asked: a refusal would find the words gone.
