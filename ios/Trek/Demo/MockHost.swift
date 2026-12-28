@@ -1571,6 +1571,7 @@ extension MockHost {
             let hint = "Sign in to Codex again in Settings › Agents & Subscriptions."
             threads[i].runState = .failed
             threads[i].needs = Needs(kind: .failed, text: "Its sign-in has ended")
+            if let codex = threads.first(where: { $0.agent.key == "codex" })?.agent { threads[i].agent = codex }
             threads[i].signIn = TurnSignIn(agent: "codex", label: "Sign in to Codex", hint: hint)
             add("t-worktree", .user(text: "Which job removes a merged worktree?", images: 0), at: now - 3 * 60 * m)
             add("t-worktree", .error("Unauthorized (401): the sign-in has ended. \(hint)"))
