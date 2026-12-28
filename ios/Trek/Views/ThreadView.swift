@@ -121,8 +121,9 @@ final class ComposerState {
     /// send can finish loading after it).
     func cleared(after text: String, quoted: [Quote]? = nil, carried: [PickedPhoto]? = nil, took: [PickedFile]? = nil, at time: Date? = nil) {
         KeyboardEcho.after(sending: text)
-        // Put beside words the keyboard had corrected: it's those that went.
-        let went = found.flatMap { Self.isEcho($0, of: text) ? $0 : nil } ?? text
+        // Put beside words the keyboard had corrected: it's those that went. More words than went
+        // may be new ones: they stay.
+        let went = found.flatMap { Self.isEcho($0, of: text) && Self.words($0).count <= Self.words(text).count ? $0 : nil } ?? text
         let left = quoted == nil ? "" : Self.left(of: draft, after: went, corrected: found == nil)
         found = nil
         // What stays may be words of what went: it's no write-back.
@@ -166,7 +167,8 @@ final class ComposerState {
 
     /// A message put back on purpose (undo, rewind, Edit): not an echo, however soon.
     func put(_ text: String) {
-        (sent, found) = (nil, found ?? draft)
+        // (In the place of what was there: none of that is left to find.)
+        (sent, found) = (nil, "")
         let (quoted, words) = Quote.split(text)
         quotes = quoted
         draft = words
