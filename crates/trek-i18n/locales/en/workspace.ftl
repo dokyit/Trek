@@ -689,3 +689,8 @@ usage-devin-trust = Devin asked to trust a folder before showing its quota
 usage-devin-not-started = Devin's terminal UI didn't start
 usage-devin-status = devin auth status failed
 usage-grok-not-opened = Grok Build's dashboard didn't open
+
+## Agents
+
+# Cursor was renamed Grok Build. The older of its two programs, listed beside the new one.
+agent-grok-build-old = Grok Build (old Cursor app)

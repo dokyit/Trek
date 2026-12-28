@@ -856,7 +856,7 @@ pub fn acp_display_name(id: &str) -> String {
         return "Google Antigravity".to_string();
     }
     if let Some(name) = crate::grok_build::name(id) {
-        return name.to_string();
+        return name;
     }
     match ACP_AGENTS.iter().find(|a| a.id == id) {
         Some(a) => a.name.to_string(),

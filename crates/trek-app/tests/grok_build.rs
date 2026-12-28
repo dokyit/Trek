@@ -60,7 +60,7 @@ fn grok_build_is_one_agent_and_cursors_threads_stay() {
             ws.navigate(Route::Settings(SettingsPage::Agents), cx)
         });
         let one = "Grok Build".to_string();
-        let beside = "Grok Build (cursor-agent)".to_string();
+        let beside = "Grok Build (old Cursor app)".to_string();
         for (case, rows, runs) in [
             ("none", vec![NEW], vec![]),
             ("old", vec![OLD], vec![OLD]),
@@ -121,10 +121,9 @@ fn grok_build_is_one_agent_and_cursors_threads_stay() {
             assert_eq!(t.agent.display_name(), one);
             assert!(ws.ready_agents().contains(&t.agent));
         });
-        let from_cursor = "Grok Build (from Cursor)".to_string();
         assert_eq!(
             on_a_phone(&trek, cx),
-            [(OLD.to_string(), from_cursor), (NEW.to_string(), one)]
+            [(OLD.to_string(), beside.clone()), (NEW.to_string(), one)]
         );
 
         // One program: an update of it waits for that thread's turn too, and its row isn't said
@@ -165,5 +164,25 @@ fn grok_build_is_one_agent_and_cursors_threads_stay() {
         trek.update(cx, |ws, _| ws.settings.disabled_agents = vec![OLD.into()]);
         found(&trek, cx, "both");
         assert_eq!(off(&trek, cx), [OLD]);
+
+        // One wording for the old one, wherever it's named, and in the user's language.
+        let named = |trek: &Trek, cx: &mut TestAppContext| {
+            let mut names = trek.read(cx, |ws, _| {
+                let old = |a: &AgentId| a.key() == OLD;
+                let row = ws.agents.iter().find(|a| old(&a.agent)).expect("found");
+                vec![row.name.clone(), row.agent.display_name()]
+            });
+            names.extend(
+                (on_a_phone(trek, cx).into_iter()).filter_map(|(k, n)| (k == OLD).then_some(n)),
+            );
+            names
+        };
+        trek.update(cx, |ws, _| ws.settings.disabled_agents.clear());
+        assert_eq!(named(&trek, cx), vec![beside; 3]);
+        trek_i18n::test::preview(true);
+        trek_i18n::apply(Some("it"));
+        trek.update(cx, |ws, _| ws.name_agents_again());
+        assert_eq!(named(&trek, cx), ["Grok Build (vecchia app Cursor)"; 3]);
+        trek_i18n::apply(Some("en"));
     });
 }

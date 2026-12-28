@@ -96,6 +96,13 @@ impl Workspace {
         }
     }
 
+    /// Name the agents and their updates again: which of the two are here, or the user's language,
+    /// has changed.
+    pub fn name_agents_again(&mut self) {
+        grok_build::name_again(&mut self.agents);
+        trek_core::agent_update::name_again(&mut self.agent_updates.found);
+    }
+
     /// A thread, a project or the default agent is on `acp:cursor`.
     pub(crate) fn on_old_grok_build(&self) -> bool {
         self.settings.general.default_agent == OLD

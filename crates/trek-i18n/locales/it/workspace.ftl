@@ -693,3 +693,8 @@ usage-devin-trust = Devin ha chiesto di considerare attendibile una cartella pri
 usage-devin-not-started = L’interfaccia di Devin nel terminale non si è avviata
 usage-devin-status = devin auth status non riuscito
 usage-grok-not-opened = La dashboard di Grok Build non si è aperta
+
+## Agents
+
+# Cursor was renamed Grok Build. The older of its two programs, listed beside the new one.
+agent-grok-build-old = Grok Build (vecchia app Cursor)

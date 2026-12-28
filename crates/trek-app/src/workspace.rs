@@ -12623,7 +12623,7 @@ impl Workspace {
                     this.update(cx, |this, cx| {
                         this.agents = agents;
                         this.one_switch();
-                        trek_core::agent_update::name_again(&mut this.agent_updates.found);
+                        this.name_agents_again();
                         this.claude_on_added_accounts();
                         this.keyed_providers = keyed;
                         this.detecting = false;

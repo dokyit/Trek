@@ -11,22 +11,24 @@
 //! - Only the old Cursor CLI: its row alone, under the new name. It still works, and still updates.
 //! - Only `grok`, or a `cursor-agent` that is that same program: `acp:grok`'s row alone. A thread
 //!   on `acp:cursor` runs on it.
-//! - Both, as two programs: both rows, the old one named with its command.
+//! - Both, as two programs: both rows, the old one saying so in its name (`old_name`).
 
 use crate::agent_update::parse_version;
 use crate::detect::{Availability, DetectedAgent};
 use crate::types::AgentId;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
+use trek_i18n::t;
 
 pub const NAME: &str = "Grok Build";
-/// The old CLI's name beside the new one.
-const OLD_NAME: &str = "Grok Build (cursor-agent)";
-/// `acp:cursor`'s in a list that has both ids of one program (a phone's, `beside`).
-const FROM_CURSOR: &str = "Grok Build (from Cursor)";
 /// The ids (`AgentId::Acp`): the CLI Trek installs, and the one that was Cursor's.
 pub const ID: &str = "grok";
 pub const OLD_ID: &str = "cursor";
+
+/// `acp:cursor`'s name in a list that has both, in the user's language.
+fn old_name() -> String {
+    t!("agent-grok-build-old")
+}
 
 /// Which of the two CLIs this computer has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,23 +63,22 @@ pub fn is(agent: &AgentId) -> bool {
 }
 
 /// The name of the agent `id`, when it's one of the two.
-pub fn name(id: &str) -> Option<&'static str> {
+pub fn name(id: &str) -> Option<String> {
     name_as(id, noted())
 }
 
 /// What to call `agent` in a list that has both of the two, though they're one program here.
 pub fn beside(agent: &AgentId) -> String {
     match agent {
-        AgentId::Acp(id) if id == OLD_ID => FROM_CURSOR.into(),
+        AgentId::Acp(id) if id == OLD_ID => old_name(),
         other => other.display_name(),
     }
 }
 
-fn name_as(id: &str, here: Here) -> Option<&'static str> {
+fn name_as(id: &str, here: Here) -> Option<String> {
     match id {
-        ID => Some(NAME),
-        OLD_ID if here == Here::Both => Some(OLD_NAME),
-        OLD_ID => Some(NAME),
+        OLD_ID if here == Here::Both => Some(old_name()),
+        ID | OLD_ID => Some(NAME.into()),
         _ => None,
     }
 }
@@ -168,12 +169,18 @@ pub fn settle(agents: &mut [DetectedAgent]) {
         old.availability = Availability::Ready;
         old.install_hint = None;
     }
+    name_again(agents);
+}
+
+/// Give the two their names as they are now: what's here, and the user's language, may have
+/// changed since `agents` was made.
+pub fn name_again(agents: &mut [DetectedAgent]) {
     let here = here(agents);
     for a in agents {
         if let AgentId::Acp(id) = &a.agent
             && let Some(name) = name_as(id, here)
         {
-            a.name = name.into();
+            a.name = name;
         }
     }
 }
@@ -307,7 +314,7 @@ mod tests {
                 shown,
                 rows(&[
                     ("acp:grok", "Grok Build"),
-                    ("acp:cursor", "Grok Build (cursor-agent)")
+                    ("acp:cursor", "Grok Build (old Cursor app)")
                 ])
             );
         }

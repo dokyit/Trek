@@ -228,6 +228,7 @@ fn sync(workspace: &Entity<Workspace>, applied: &mut Applied, cx: &mut App) {
         let changed = crate::i18n::apply(language.as_deref());
         applied.language = Some(language);
         if changed {
+            workspace.update(cx, |ws, _| ws.name_agents_again());
             cx.set_menus(crate::menus());
             cx.refresh_windows();
         }
