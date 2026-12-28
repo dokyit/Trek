@@ -918,6 +918,14 @@ fn start_git(
 /// registry and PATH (`trek_core::open_in`) and started with the folder as its argument.
 type Opener = (SharedString, Rc<dyn Fn(&mut App)>);
 
+/// Find the programs `openers` lists, on the caller's thread: a slow PATH takes seconds, so never
+/// the UI's. Drawing uses what was last found.
+pub fn find_openers() {
+    trek_core::open_in::warm();
+    #[cfg(target_os = "linux")]
+    crate::linux_open_in::warm();
+}
+
 #[cfg_attr(target_os = "linux", allow(unreachable_code))]
 fn openers(dir: &Path) -> Vec<Opener> {
     let mut out: Vec<Opener> = vec![];

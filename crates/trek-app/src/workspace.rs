@@ -3029,9 +3029,20 @@ impl Workspace {
         // doesn't wait for it on the UI thread, as it did when its session started.
         std::thread::spawn(|| {
             trek_core::detect::login_path();
-            // And the Open in programs, found on that PATH: the hub lists them on every frame.
-            trek_core::open_in::warm();
         });
+        // And the Open in programs, which the hub lists on every frame: it's drawn without them
+        // until they're found, then once more.
+        let (found, openers) = async_channel::bounded::<()>(1);
+        std::thread::spawn(move || {
+            crate::hub::find_openers();
+            let _ = found.try_send(());
+        });
+        cx.spawn(async move |_, cx| {
+            if openers.recv().await.is_ok() {
+                cx.update(|cx| cx.refresh_windows());
+            }
+        })
+        .detach();
         // Agents and language servers a crashed run left behind go first.
         cx.background_executor()
             .spawn(async { trek_core::procs::reap_stale() })

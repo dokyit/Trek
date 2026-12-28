@@ -72,6 +72,8 @@ fn the_hub_is_pinned_open_holds_open_in_and_run_and_hides_by_its_button() {
         // The caret lists the rest of Open's apps in the card itself: the terminal at least on a
         // Mac; on Windows and Linux whatever editors and terminals are installed, and no caret
         // without any.
+        trek_app::hub::find_openers();
+        trek.render(cx);
         #[cfg(target_os = "linux")]
         let more = !trek_app::linux_open_in::openers().is_empty();
         #[cfg(not(target_os = "linux"))]
@@ -297,11 +299,11 @@ fn the_pinned_hub_looks_for_nothing_on_frames_that_change_nothing() {
             ws.navigate(Route::Thread(t.id.clone()), cx);
             t.id
         });
-        trek_core::open_in::warm();
+        // From the first frame on, whether the programs are found yet or not.
+        let lookups = trek_core::open_in::lookups_on_this_thread();
         trek.render(cx);
         assert!(trek.visible(cx, "hub-card"), "pinned open");
         assert!(trek.visible(cx, "hub-sources-all"), "600 sources: View all");
-        let lookups = trek_core::open_in::lookups_on_this_thread();
         let walks = trek_app::hub::sources_worked_out();
         for _ in 0..30 {
             trek.render(cx);
