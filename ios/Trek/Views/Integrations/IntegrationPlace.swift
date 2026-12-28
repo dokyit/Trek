@@ -17,7 +17,7 @@ enum IntegrationKind: String, CaseIterable, Identifiable, Hashable {
     var symbol: String {
         switch self {
         case .bots: TrekSymbol.bots
-        case .connections: "point.3.connected.trianglepath.dotted"
+        case .connections: TrekSymbol.connections
         }
     }
 

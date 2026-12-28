@@ -270,7 +270,7 @@ struct ConnectBotView: View {
 
             if let error = check?.error {
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(error, symbol: TrekSymbol.warning)
                         .foregroundStyle(Trek.failed)
                         .font(.ui(.subheadline))
                 }

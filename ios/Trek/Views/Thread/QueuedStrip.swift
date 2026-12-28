@@ -46,7 +46,7 @@ struct QueuedStrip: View {
 
     private func line(_ index: Int, _ q: QueuedMessage) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "clock")
+            Image(symbol: TrekSymbol.paused)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Trek.muted)
                 .frame(width: 18)
@@ -63,12 +63,12 @@ struct QueuedStrip: View {
             Spacer(minLength: 4)
             Menu {
                 if q.reset != true, model.serves(.queueSend, on: threadID) {
-                    Button("Send now", systemImage: "paperplane") { model.queueSend(threadID, index: index, q) }
+                    Button("Send now", symbol: TrekSymbol.send) { model.queueSend(threadID, index: index, q) }
                 }
                 if q.from == nil {
-                    Button("Edit", systemImage: "pencil") { editing = Editing(index: index, message: q, text: q.text) }
+                    Button("Edit", symbol: TrekSymbol.rename) { editing = Editing(index: index, message: q, text: q.text) }
                 }
-                Button("Don't send", systemImage: "arrow.uturn.backward") {
+                Button("Don't send", systemImage: "xmark") {
                     model.queueAction(threadID, index: index, q) { takeBack($0) }
                 }
             } label: {
@@ -135,7 +135,7 @@ struct SteersStrip: View {
 
     private func line(_ s: Steer) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: s.read == true ? "checkmark" : "clock")
+            Image(symbol: s.read == true ? "checkmark" : TrekSymbol.paused)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Trek.muted)
                 .frame(width: 18)

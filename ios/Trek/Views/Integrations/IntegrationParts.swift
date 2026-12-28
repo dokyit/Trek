@@ -217,7 +217,7 @@ struct IntegrationRows: View {
                 ConnectionsView(link: link)
             } label: {
                 SettingsLabel(title: onMachine ? "Connections on \(MachineTag.short(link.name))" : "Connections",
-                              subtitle: "Google Workspace, Microsoft 365, GitHub and more", symbol: "point.3.connected.trianglepath.dotted")
+                              subtitle: "Google Workspace, Microsoft 365, GitHub and more", symbol: TrekSymbol.connections)
             }
         }
     }

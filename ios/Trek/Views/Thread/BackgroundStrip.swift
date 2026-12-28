@@ -117,7 +117,7 @@ struct BackgroundStrip: View {
             }
             if stops {
                 Button { confirmingStop = task } label: {
-                    Image(systemName: "stop.fill")
+                    Image(symbol: TrekSymbol.stop)
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(stopping ? Trek.muted.opacity(0.5) : Trek.foreground.opacity(0.75))
                         .frame(width: 28, height: 28)

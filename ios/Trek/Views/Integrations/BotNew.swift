@@ -243,7 +243,7 @@ struct NewBotView: View {
             .controlSize(.large)
             .disabled(name.isEmpty || busy)
             if let error {
-                Label(error, systemImage: "exclamationmark.circle")
+                Label(error, symbol: TrekSymbol.alert)
                     .font(.ui(.footnote))
                     .foregroundStyle(Trek.failed)
                     .fixedSize(horizontal: false, vertical: true)

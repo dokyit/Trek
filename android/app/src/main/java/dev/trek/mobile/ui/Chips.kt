@@ -122,13 +122,13 @@ fun ThreadChips(
             if (thread.plan) "Plan mode on" else "Plan mode off", "chip-plan", selected = thread.plan,
             onClick = { onPrefs(ClientMessage.SetPrefs("", plan = !thread.plan)) },
         ) {
-            Icon(painterResource(R.drawable.lucide_list_checks_semibold), null, tint = if (thread.plan) c.plan else c.muted, modifier = Modifier.requiredSize(lucide(12f)))
+            Icon(painterResource(TrekSymbol.planSemibold), null, tint = if (thread.plan) c.plan else c.muted, modifier = Modifier.requiredSize(sym(12f)))
             if (words >= 4) ChipWords("Plan")
         }
         if (canConsult) {
             val on = consult.with.isNotEmpty()
             Chip(if (on) "Consult: on" else "Consult", "chip-consult", selected = on, onClick = { consultOpen = true }) {
-                Icon(painterResource(R.drawable.lucide_messages_square_semibold), null, tint = if (on) c.accent else c.muted, modifier = Modifier.requiredSize(lucide(12f)))
+                Icon(painterResource(TrekSymbol.consultSemibold), null, tint = if (on) c.accent else c.muted, modifier = Modifier.requiredSize(sym(12f)))
             }
         }
     }
@@ -204,12 +204,12 @@ private fun Chip(description: String, tag: String, selected: Boolean = false, on
     )
 }
 
-/** The access levels' Lucide icons, as the iPhone's `TrekSymbol` (the Mac's `hand_icon`): [semibold] in a chip. */
+/** The access levels' Lucide icons, as the desktop's `hand_icon` has them: [semibold] in a chip. */
 internal fun accessIcon(a: Access, semibold: Boolean = false) = when (a) {
-    Access.Supervised -> if (semibold) R.drawable.lucide_lock_semibold else R.drawable.lucide_lock
-    Access.AcceptEdits -> if (semibold) R.drawable.lucide_file_pen_semibold else R.drawable.lucide_file_pen
-    Access.Auto -> if (semibold) R.drawable.lucide_route_semibold else R.drawable.lucide_route
-    Access.Full -> if (semibold) R.drawable.lucide_lock_open_semibold else R.drawable.lucide_lock_open
+    Access.Supervised -> if (semibold) TrekSymbol.supervisedSemibold else TrekSymbol.supervised
+    Access.AcceptEdits -> if (semibold) TrekSymbol.editsSemibold else TrekSymbol.edits
+    Access.Auto -> if (semibold) TrekSymbol.autoSemibold else TrekSymbol.auto
+    Access.Full -> if (semibold) TrekSymbol.fullAccessSemibold else TrekSymbol.fullAccess
 }
 
 /** How freely the agent acts. Full access asks the phone's owner first, and only where the computer allows it. */
@@ -223,7 +223,7 @@ private fun AccessChip(
     val scope = rememberCoroutineScope()
     Box {
         Chip("Access: ${access.label}", "chip-access", onClick = { open = true }) {
-            Icon(painterResource(accessIcon(access, semibold = true)), null, tint = if (access == Access.Full) c.caution else c.muted, modifier = Modifier.requiredSize(lucide(12f)))
+            Icon(painterResource(accessIcon(access, semibold = true)), null, tint = if (access == Access.Full) c.caution else c.muted, modifier = Modifier.requiredSize(sym(12f)))
             if (label != null) ChipWords(label)
             Icon(painterResource(R.drawable.ic_chevron_down), null, tint = c.muted, modifier = Modifier.size(sym(9f)))
         }
@@ -240,7 +240,7 @@ private fun AccessChip(
                     leadingIcon = {
                         Icon(
                             painterResource(if (a == access) R.drawable.ic_checkmark else accessIcon(a)), null,
-                            tint = if (locked) c.muted else c.text, modifier = Modifier.requiredSize(if (a == access) sym(15f) else lucide(15f)),
+                            tint = if (locked) c.muted else c.text, modifier = Modifier.requiredSize(sym(15f)),
                         )
                     },
                     enabled = !locked,

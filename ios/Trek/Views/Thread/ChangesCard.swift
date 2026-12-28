@@ -87,7 +87,7 @@ struct ChangesCard: View {
             withAnimation(.snappy(duration: 0.22)) { folded = allFolded ? [] : Set(groups.map(\.dir)) }
         } label: {
             headerLabel(allFolded ? "Expand all" : "Collapse all",
-                        symbol: allFolded ? "arrow.up.and.line.horizontal.and.arrow.down" : "arrow.down.and.line.horizontal.and.arrow.up", labelled: labelled)
+                        symbol: allFolded ? TrekSymbol.expand : TrekSymbol.compact, labelled: labelled)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(allFolded ? "Expand all" : "Collapse all")
@@ -97,7 +97,7 @@ struct ChangesCard: View {
         Button {
             diff = DiffRequest(path: nil)
         } label: {
-            headerLabel("View diff", symbol: "doc.text.magnifyingglass", labelled: labelled)
+            headerLabel("View diff", symbol: TrekSymbol.diff, labelled: labelled)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("View diff")
@@ -105,7 +105,7 @@ struct ChangesCard: View {
 
     private func headerLabel(_ title: String, symbol: String, labelled: Bool) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+            Image(symbol: symbol).font(.system(size: 11, weight: .semibold))
             if labelled { Text(title).font(.ui(.caption).weight(.semibold)) }
         }
         .foregroundStyle(Trek.foreground.opacity(0.85))

@@ -84,14 +84,14 @@ struct CustomServerView: View {
                 .disabled(empty || checking)
                 .accessibilityIdentifier("server-test")
                 if let problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Trek.failed)
+                    Label(problem, symbol: TrekSymbol.warning).foregroundStyle(Trek.failed)
                         .font(.ui(.subheadline)).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("server-problem")
                 } else if let check {
                     result(check)
                 }
                 if saved {
-                    Label("Saved. Its models appear once it answers.", systemImage: "checkmark.circle.fill")
+                    Label("Saved. Its models appear once it answers.", symbol: TrekSymbol.done)
                         .foregroundStyle(Trek.done).font(.ui(.subheadline))
                 }
             } footer: {
@@ -179,11 +179,11 @@ struct CustomServerView: View {
         Group {
             switch check {
             case .works(let m):
-                Label("It works: \(m.count) model\(m.count == 1 ? "" : "s")", systemImage: "checkmark.circle.fill").foregroundStyle(Trek.done)
+                Label("It works: \(m.count) model\(m.count == 1 ? "" : "s")", symbol: TrekSymbol.done).foregroundStyle(Trek.done)
             case .noList:
-                Label("It answers, but doesn't list its models. Add one by its id below.", systemImage: "checkmark.circle").foregroundStyle(Trek.foreground)
+                Label("It answers, but doesn't list its models. Add one by its id below.", symbol: TrekSymbol.done).foregroundStyle(Trek.foreground)
             case .failed(let why):
-                Label(why, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Trek.failed)
+                Label(why, symbol: TrekSymbol.warning).foregroundStyle(Trek.failed)
             }
         }
         .font(.ui(.subheadline))

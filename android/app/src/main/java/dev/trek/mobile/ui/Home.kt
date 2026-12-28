@@ -307,7 +307,7 @@ fun HomeScreen(ui: UiState, model: AppModel, onOpen: (String) -> Unit, onNewThre
                         if (groups.isEmpty() && active.isEmpty() && sections.pinned.isEmpty() && needs.isEmpty() && all.isNotEmpty() &&
                             shown.isNotEmpty() && ui.hosts.any { it.connected }
                         ) item(key = "zero") {
-                            Empty(R.drawable.ic_checkmark_circle, "Inbox zero", "Running agents and anything that needs you will show up here.")
+                            Empty(TrekSymbol.done, "Inbox zero", "Running agents and anything that needs you will show up here.")
                         }
                         section("Snoozed", sections.snoozed)
                         settled(ThreadGroups.settledGroups(shown))
@@ -329,7 +329,7 @@ fun HomeScreen(ui: UiState, model: AppModel, onOpen: (String) -> Unit, onNewThre
                 if (all.isEmpty() && ui.hosts.any { it.connected }) item(key = "none") {
                     // A first launch: only this phone is a machine.
                     if (!ui.demo && ui.computers.isEmpty()) FirstLaunchEmpty(onPairAgain, { settingUp = true }, onDemo)
-                    else Empty(R.drawable.ic_bubble_left_and_text_bubble_right, "No threads yet", "Start one here or on your computer.")
+                    else Empty(TrekSymbol.threads, "No threads yet", "Start one here or on your computer.")
                 }
             }
         }
@@ -497,7 +497,7 @@ private fun ProjectHeader(g: ProjectGroup, folded: Boolean, onFold: () -> Unit) 
         if (p != null) ProjectBadge(p, 18.dp, hostId = g.iconHost)
         else Box(
             Modifier.size(22.dp, 18.dp).clip(RoundedCornerShape(Trek.corner(4.5f))).background(c.text.copy(alpha = 0.08f)), contentAlignment = Alignment.Center,
-        ) { Symbol(R.drawable.ic_bubble_left, 11f, c.muted) }
+        ) { Symbol(TrekSymbol.threads, 11f, c.muted) }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 g.name, style = TrekType.inter(15f, FontWeight.SemiBold), color = c.text.copy(alpha = 0.88f), maxLines = 1,
@@ -589,7 +589,7 @@ internal fun ConnectionBanner(h: HostUi, onRetry: () -> Unit, onPairAgain: () ->
     ) {
         if (searching != null && !searching.waiting) Spinner(c.muted)
         // Body size and the words' own colour: what the iPhone's glass makes of its caution.
-        else Symbol(if (h.notLetIn) R.drawable.ic_exclamationmark_bubble else R.drawable.ic_wifi_exclamationmark, 18.5f, c.text)
+        else Symbol(if (h.notLetIn) TrekSymbol.alert else R.drawable.ic_wifi_exclamationmark, 18.5f, c.text)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(h.name, style = TrekType.inter(15f, FontWeight.SemiBold), color = c.text)
             Text(h.stateWords(), style = TrekType.caption, color = c.muted)
@@ -661,7 +661,7 @@ private fun ListMenu(
         )
         TrekMenu(open, { open = false }) {
             for (g in ThreadGrouping.entries) {
-                CheckRow(g.label, g == grouping, if (g == ThreadGrouping.PROJECT) R.drawable.ic_folder else R.drawable.ic_circle_grid_2x1) { pick { onGrouping(g) } }
+                CheckRow(g.label, g == grouping, if (g == ThreadGrouping.PROJECT) TrekSymbol.folder else R.drawable.ic_circle_grid_2x1) { pick { onGrouping(g) } }
             }
             MenuDivider()
             if (ui.hosts.size > 1) {
@@ -675,8 +675,8 @@ private fun ListMenu(
                 CheckRow(if (ui.hosts.size > 1) "${p.name} · ${h.name}" else p.name, project == id) { pick { onProject(id) } }
             }
             MenuDivider()
-            CheckRow("Mark all read", null, R.drawable.ic_checkmark_circle) { pick(onAllRead) }
-            CheckRow("New thread", null, R.drawable.ic_plus) { pick(onNewThread) }
+            CheckRow("Mark all read", null, TrekSymbol.done) { pick(onAllRead) }
+            CheckRow("New thread", null, TrekSymbol.newThread) { pick(onNewThread) }
         }
     }
 }

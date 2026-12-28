@@ -356,7 +356,7 @@ fun NoteScreen(model: AppModel, hostId: String, noteId: String, onBack: () -> Un
                     InkCircle("Done") { writing = false; save() }
                     menu(false)
                 } else Row(Modifier.glass().padding(horizontal = 3.dp)) {
-                    GlassCircle("Edit", ::startWriting, Modifier.testTag("note-edit"), enabled = loaded, onGlass = true) { Symbol(R.drawable.ic_pencil, BarSymbol, c.text) }
+                    GlassCircle("Edit", ::startWriting, Modifier.testTag("note-edit"), enabled = loaded, onGlass = true) { Symbol(TrekSymbol.rename, BarSymbol, c.text) }
                     menu(true)
                 }
             },

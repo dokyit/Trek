@@ -35,7 +35,7 @@ struct ThreadLinkRow: View {
                 if let agent {
                     AgentGlyph(agent, size: 26)
                 } else {
-                    Image(systemName: link.link.symbol).font(.system(size: 17)).foregroundStyle(Trek.muted).frame(width: 26, height: 26)
+                    Image(symbol: link.link.symbol).font(.system(size: 17)).foregroundStyle(Trek.muted).frame(width: 26, height: 26)
                 }
                 if let state {
                     BeaconDot(color: state.color, pulses: state == .working, size: 9)
@@ -71,7 +71,7 @@ struct ThreadLinkRow: View {
     /// Where this thread came from: a line across the top, like a handover's.
     private func incoming(title: String, opens: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: link.link.symbol)
+            Image(symbol: link.link.symbol)
             Text(link.link.label).fixedSize()
             Text(title).fontWeight(.medium).foregroundStyle(Trek.foreground.opacity(0.85)).lineLimit(1)
             if opens { Image(systemName: "chevron.right").font(.ui(.caption2).weight(.semibold)) }

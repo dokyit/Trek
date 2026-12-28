@@ -134,7 +134,7 @@ struct SubAgentsCard: View {
         .allowsHitTesting(opens != nil || shows)
         .contextMenu {
             if let kid = opens, s.state == .running || s.state == .needsYou {
-                Button("Stop sub-agent", systemImage: "stop.fill", role: .destructive) { model.interrupt(kid) }
+                Button("Stop sub-agent", symbol: TrekSymbol.stop, role: .destructive) { model.interrupt(kid) }
             }
         }
         .accessibilityElement(children: .combine)
