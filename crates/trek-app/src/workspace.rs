@@ -96,7 +96,6 @@ pub use setup::FreeList;
 pub(crate) use setup::{on_free_model, on_no_model};
 pub use sign_in::{SignedIn, offers_sign_in, signed_out, without_hint};
 pub use turn_changes::{TurnRange, TurnSpans};
-pub use verification::ago;
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task,
@@ -9715,7 +9714,7 @@ impl Workspace {
                 let why = out
                     .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())
                     .filter(|e| !e.is_empty())
-                    .unwrap_or_else(|| "couldn't merge".into());
+                    .unwrap_or_else(|| said!("pr-merge-refused").into());
                 this.pr_edit(&tid, &row, cx, |c| {
                     c.branch_deleted |= ok;
                     // The card's watcher can have seen it merged before `gh` was done.
@@ -9757,8 +9756,8 @@ impl Workspace {
             Err(failure) => {
                 let why = failure
                     .explain()
-                    .unwrap_or("Trek couldn't ask GitHub where it stands. Try again in a minute.");
-                self.pr_edit(id, row, cx, |c| crate::pr_card::merge_failed(c, why));
+                    .unwrap_or_else(|| said!("pr-merge-unsure"));
+                self.pr_edit(id, row, cx, |c| crate::pr_card::merge_failed(c, &why));
                 let url = self.pr_card_at(id, row).and_then(|c| c.url);
                 self.pr_checks_gh_failed(failure, url.as_deref(), cx);
                 false
@@ -9875,8 +9874,8 @@ impl Workspace {
                                 let e = String::from_utf8_lossy(&o.stderr).trim().to_string();
                                 (!e.is_empty()).then_some(e)
                             })
-                            .unwrap_or_else(|| "gh isn't available".into());
-                        c.step = format!("Couldn't re-run: {why}");
+                            .unwrap_or_else(|| said!("pr-gh-unavailable").into());
+                        c.step = said!("pr-rerun-failed", why = why).into();
                     }
                 });
                 if let Some(item) = live.items.id_at(ix) {
@@ -12433,22 +12432,22 @@ impl Workspace {
         // Cloned before: it's there already, so it opens as it is rather than failing.
         if dest.join(".git").exists() {
             cx.emit(WorkspaceEvent::Toast {
-                message: format!("{name} is already in {shown}. Opened it."),
+                message: t!("clone-already-there", name = name, folder = shown),
                 undo: None,
             });
             return self.add_project(dest, cx);
         }
         if dest.exists() {
             cx.emit(WorkspaceEvent::Failure {
-                message: format!(
-                    "{} is already there and isn't a Git folder.",
-                    trek_core::paths::tildify(&dest)
+                message: t!(
+                    "clone-folder-taken",
+                    folder = trek_core::paths::tildify(&dest)
                 ),
             });
             return;
         }
         cx.emit(WorkspaceEvent::Toast {
-            message: format!("Cloning {spec} into {shown}. It opens when it's done."),
+            message: t!("clone-started", repository = &spec, folder = shown),
             undo: None,
         });
         let spec_shown = spec.clone();
@@ -12488,13 +12487,17 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| match result {
                 Ok(()) => {
                     cx.emit(WorkspaceEvent::Toast {
-                        message: format!("Cloned {name}"),
+                        message: t!("clone-done", name = name),
                         undo: None,
                     });
                     this.add_project(dest, cx)
                 }
                 Err(e) => cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Couldn't clone {spec_shown}: {}", clone_failure(&e)),
+                    message: t!(
+                        "clone-failed",
+                        repository = spec_shown,
+                        why = clone_failure(&e)
+                    ),
                 }),
             });
         });
@@ -14528,19 +14531,15 @@ fn shown_in(id: &str, main: Option<Scope>, own_window: bool, main_open: bool) ->
 /// What a failed clone says: the last line of what git or gh wrote (it names the cause), without
 /// its "fatal:", and for a repository it couldn't see, what to check.
 fn clone_failure(stderr: &str) -> String {
-    let last = stderr
-        .lines()
-        .map(str::trim)
-        .rev()
-        .find(|l| !l.is_empty())
-        .unwrap_or("it didn't say why");
+    let Some(last) = stderr.lines().map(str::trim).rev().find(|l| !l.is_empty()) else {
+        return t!("error-claude-no-reason");
+    };
     let last = last
         .trim_start_matches("fatal: ")
         .trim_start_matches("error: ");
     let lower = last.to_lowercase();
     if lower.contains("not found") || lower.contains("could not read username") {
-        "check the name, and that you can see it (for a private one, sign in with gh auth login)"
-            .to_string()
+        t!("clone-not-seen")
     } else {
         last.to_string()
     }

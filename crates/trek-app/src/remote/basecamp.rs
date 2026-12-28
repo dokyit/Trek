@@ -78,7 +78,7 @@ impl Workspace {
                     turns: r.turns as u32,
                     tokens: r.tokens,
                     tokens_label: fmt_tokens(r.tokens),
-                    cost: screen::cost(&r.spend),
+                    cost: screen::cost(&r.spend).into(),
                     failed: r.failed as u32,
                 })
                 .collect()
@@ -89,7 +89,7 @@ impl Workspace {
                 turns: recap.turns as u32,
                 tokens: recap.tokens.total(),
                 tokens_label: fmt_tokens(recap.tokens.total()),
-                cost: screen::cost(&summary.spend),
+                cost: screen::cost(&summary.spend).into(),
                 failed: recap.failed as u32,
                 agent_secs: recap.agent_secs,
                 agent_time: screen::agent_time(recap.agent_secs),
@@ -270,12 +270,12 @@ impl Workspace {
 fn chart(chart: &screen::Chart) -> tr::BasecampChart {
     let turns: usize = chart.bars.iter().map(|b| b.turns).sum();
     tr::BasecampChart {
-        step: chart.step.noun(),
+        step: chart.step.noun().into(),
         bars: chart
             .bars
             .iter()
             .map(|b| tr::BasecampBar {
-                label: b.label.clone(),
+                label: b.label.to_string(),
                 turns: b.turns as u32,
                 tokens: b.tokens,
                 line: b.line(),
@@ -286,7 +286,7 @@ fn chart(chart: &screen::Chart) -> tr::BasecampChart {
             .iter()
             .map(|(bar, label)| tr::BasecampTick {
                 bar: *bar as u32,
-                label: label.clone(),
+                label: label.to_string(),
             })
             .collect(),
         turns: turns as u32,

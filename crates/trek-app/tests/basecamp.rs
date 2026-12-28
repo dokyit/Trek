@@ -1571,7 +1571,7 @@ fn every_figure_basecamp_shows_adds_up_from_the_store() {
             s.recap.threads.to_string(),
             s.recap.turns.to_string(),
             trek_app::workspace::fmt_tokens(s.recap.tokens.total()),
-            trek_app::basecamp::cost(&s.spend),
+            trek_app::basecamp::cost(&s.spend).to_string(),
             s.recap.failed.to_string(),
             trek_app::basecamp::agent_time(s.recap.agent_secs),
         )
@@ -1652,7 +1652,7 @@ fn every_figure_basecamp_shows_adds_up_from_the_store() {
                         r.threads,
                         r.turns,
                         trek_app::workspace::fmt_tokens(r.tokens),
-                        trek_app::basecamp::cost(&r.spend),
+                        trek_app::basecamp::cost(&r.spend).to_string(),
                         r.failed,
                     )
                 })
