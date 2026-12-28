@@ -189,24 +189,26 @@ impl SettingsView {
                             },
                         ),
                     )
-                    .item(PopupMenuItem::new(t!("plugins-remove-more")).on_click(
-                        move |_, window, cx| {
-                            let (ws, id) = (ws_out.clone(), remove_id.clone());
-                            let label = label.clone();
-                            window.open_alert_dialog(cx, move |alert, _, _| {
-                                let (ws, id) = (ws.clone(), id.clone());
-                                alert
-                                    .title(t!("settings-accounts-remove-title", label = &label))
-                                    .description(t!("settings-accounts-remove-note"))
-                                    .confirm()
-                                    .ok_text(t!("settings-remove"))
-                                    .on_ok(move |_, _, cx| {
-                                        ws.update(cx, |ws, cx| ws.remove_account(&id, cx));
-                                        true
-                                    })
-                            });
-                        },
-                    ))
+                    .item(
+                        PopupMenuItem::new(t!("plugins-remove-more"))
+                            .danger()
+                            .on_click(move |_, window, cx| {
+                                let (ws, id) = (ws_out.clone(), remove_id.clone());
+                                let label = label.clone();
+                                window.open_alert_dialog(cx, move |alert, _, _| {
+                                    let (ws, id) = (ws.clone(), id.clone());
+                                    alert
+                                        .title(t!("settings-accounts-remove-title", label = &label))
+                                        .description(t!("settings-accounts-remove-note"))
+                                        .confirm()
+                                        .ok_text(t!("settings-remove"))
+                                        .on_ok(move |_, _, cx| {
+                                            ws.update(cx, |ws, cx| ws.remove_account(&id, cx));
+                                            true
+                                        })
+                                });
+                            }),
+                    )
             });
         // The agent's row ends in its on/off switch: the same room here (empty), so this row's
         // ⋯ and Sign in stand under the agent's own.

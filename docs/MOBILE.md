@@ -298,6 +298,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `last_selected` | `last_selected` in `settings` and `set_settings`: new threads start with what was last selected |
 | `bot_chats` | `bot_chat`, `bot_send`, `bot_seen`, `bot_page`, and what each bot of `bots` says beside its state: Bots as chats (0.4.84; see "Bots as chats") |
 | `bot_setup` | `bot_kinds`, `bot_edit`, `edit` in a bot's page, and `bot_hire`'s `project_id`, `gives`, `people` and `about`: a bot set up from a phone (0.4.84; see "Setting up a bot") |
+| `designs` | `designs`, `design`, `design_picture`: the boards of Designs, looked at (0.4.84; see "Designs") |
 | `study` | `new_thread.study` (`learn`, `practice`, `quiz`, `solve`…): a study session started as the Mac's Study screen starts one, in the learner's study folder (`project_id`, `worktree`, `access` and `plan` don't apply). Its question cards arrive in answers as `trek-html` pages (`<meta name="trek-bare">`) whose `trek.send` posts the answer as the user's next message; the phone hands each the replies sent after it (`trek.replies`) so an answered card shows its answer again |
 
 `use_reset` to `icon`, and `card_actions` to `consult`, `uploads`, `side_chat` and `sub_agent_view`, are described under "Keeping up with the
@@ -1718,6 +1719,55 @@ level, its connections or its rules.
 {"type":"bot_edit","id":"3","bot_id":"b1","schedule":"daily 09:00"}   → bot_page
 {"type":"bot_edit","id":"4","bot_id":"b1","memory":{"kind":"pin","note_id":"n1","pinned":true}}   → bot_page
 ```
+
+#### Designs
+
+With `designs` a phone can look at the boards of Designs: what's on them, what agents are doing
+there now, and what isn't done and why. It gets **pictures only**. A page itself, its address, a
+file's name and a folder are never sent: a site is only its name (`example.com`), and what an agent
+wrote (a name, a plan, a reason) goes as plain words on one line, cut at 280 characters, with no
+character that hides or turns text. An agent's own words for what went wrong are left out where
+they name a file or an address. An id a phone sends is looked up among those there are; it's never
+made into a path. Muse may ask for none of it. Asking for a design from a phone isn't here yet.
+
+`designs` lists the boards, the last changed first: `screens`, a `cover`, `changed_at` in
+milliseconds and `state`, the one thing to say about it: `needs_you` before `working`, then
+`not_done`, then `ready` (new, and not looked at on the computer yet), and missing when there's
+nothing to say. `agent` is who'd be asked now, with `not_ready` when they can't be: what's wrong and
+what to do, to be shown as it is.
+
+`design` is one board. A screen's `x`, `y`, `width` and `height` are points on the board, which has
+no edges; `screens` are in reading order. One with no `picture` isn't drawn yet: its place is kept,
+and `works` or `left` says how it's coming along. While it's drawn, `picture` is another each time
+there's more to see. `works` is one thing, or changes to several parts at once: what was `asked`
+(`new` · `change` · `part` · `improve` · `versions`), the person's `words`, the agent's `plan`,
+`since` when, `needs_you`, `waits` (`connection` or `limit`, and it goes on by itself), and for
+versions how many have `landed`, of how many. `left` is what was asked and isn't done: `why`, with
+what happened, and `goes_on` when its agent can go on from there. `versions` are other ways the
+screen could be, each there as it's finished; `kept` is the one that's shown. `thread_id` and
+`chat_thread_id` open as any thread does (`subscribe`). Nobody reads the board's own chat, so `send`
+to it is refused with `conflict`.
+
+`rev` stands for the whole reply: sent back with the next `design`, it's answered with `same` and no
+screens while nothing has changed. Nothing is pushed: an open screen asks again, every couple of
+seconds while something is `working` and seldom otherwise.
+
+`design_picture` is one picture by its name in `picture`, made as a message's are: a JPEG no wider or
+taller than `max_px` (at most 2048), without what the file said about itself. A page can be many
+screens long: `long: "top"` gives its first part, `cut`, at the width asked for. A picture never
+changes under its name, so it can be kept for good.
+
+```json
+{"type":"designs","id":"1"}
+  → {"type":"designs","re":"1","boards":[{"board_id":"a-booking-page","name":"A booking page","screens":6,"cover":{"picture":"p1","width":1440,"height":3120},"changed_at":1766880000000,"state":"working"}],"agent":{"agent":"claude-code","name":"Claude Code"}}
+{"type":"design","id":"2","board_id":"a-booking-page","rev":"5b1f0a77c2d94e10"}
+  → {"type":"design","re":"2","board_id":"a-booking-page","rev":"5b1f0a77c2d94e10","same":true,"name":"","screens":[]}
+{"type":"design_picture","id":"3","board_id":"a-booking-page","picture":"p1","max_px":780,"long":"top"}
+  → {"type":"design_picture","re":"3","board_id":"a-booking-page","picture":"p1","mime":"image/jpeg","data":"/9j/…","width":780,"height":780,"cut":true}
+```
+
+`ios/TrekTests/Fixtures/designs-wire.jsonl` has one of every state, written by `trek-remote`'s own
+test, for the apps' tests to read.
 
 **`connections`**: Settings › Connections, the MCP servers Trek's agents can use. `connections`
 lists each with its `state` (`connected` · `off` · `checking` · `signing_in` · `needs_sign_in` ·

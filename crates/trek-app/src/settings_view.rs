@@ -1420,6 +1420,7 @@ impl SettingsView {
                 Button::new("adblock-remove")
                     .small()
                     .outline()
+                    .destructive()
                     .label(t!("settings-remove"))
                     .disabled(busy.is_some())
                     .on_click(|_, _, cx| {
@@ -1527,6 +1528,7 @@ impl SettingsView {
                 let delete = Button::new(("passkey-delete", ix))
                     .small()
                     .outline()
+                    .destructive()
                     .label(t!("connections-delete"))
                     .on_click(move |_, window, cx| {
                         confirm_delete_passkey(view.clone(), &passkey, window, cx)
@@ -1962,6 +1964,7 @@ impl SettingsView {
                         let remove = shadowed.clone().map(|r| {
                             let ws = ws.clone();
                             PopupMenuItem::new(t!("settings-agents-remove-named", name = &r.name))
+                                .danger()
                                 .on_click(move |_, window, cx| {
                                     confirm_remove(ws.clone(), &r, window, cx)
                                 })
@@ -2239,9 +2242,11 @@ impl SettingsView {
                 }
                 let (ws, added) = (ws.clone(), added.clone());
                 menu.item(
-                    PopupMenuItem::new(t!("plugins-remove-more")).on_click(move |_, window, cx| {
-                        confirm_remove(ws.clone(), &added, window, cx)
-                    }),
+                    PopupMenuItem::new(t!("plugins-remove-more"))
+                        .danger()
+                        .on_click(move |_, window, cx| {
+                            confirm_remove(ws.clone(), &added, window, cx)
+                        }),
                 )
             });
         Some(menu.into_any_element())

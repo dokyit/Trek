@@ -1878,6 +1878,7 @@ impl WebViewBuilderExtAndroid for WebViewBuilder<'_> {
 pub(crate) struct PlatformSpecificWebViewAttributes {
   extension_path: Option<PathBuf>,
   related_view: Option<webkit2gtk::WebView>,
+  sandbox: bool,
 }
 
 #[cfg(any(
@@ -1908,6 +1909,11 @@ pub trait WebViewBuilderExtUnix<'a> {
   /// Creates a new webview sharing the same web process with the provided webview.
   /// Useful if you need to link a webview to another, for instance when using the [`WebViewBuilder::with_new_window_req_handler`].
   fn with_related_view(self, webview: webkit2gtk::WebView) -> Self;
+
+  /// Trek: run an incognito view's page in WebKitGTK's sandbox: a process that sees neither the
+  /// user's files nor the network. WebKitGTK ends the app if the sandbox can't be started
+  /// (`bwrap`, `xdg-dbus-proxy`), so look first.
+  fn with_sandbox(self, sandbox: bool) -> Self;
 }
 
 #[cfg(any(
@@ -1935,6 +1941,11 @@ impl<'a> WebViewBuilderExtUnix<'a> for WebViewBuilder<'a> {
 
   fn with_related_view(mut self, webview: webkit2gtk::WebView) -> Self {
     self.platform_specific.related_view.replace(webview);
+    self
+  }
+
+  fn with_sandbox(mut self, sandbox: bool) -> Self {
+    self.platform_specific.sandbox = sandbox;
     self
   }
 }

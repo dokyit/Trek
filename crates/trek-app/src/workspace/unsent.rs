@@ -221,7 +221,7 @@ fn key_of(scope: &Scope, draft_key: &str) -> Option<String> {
     }
     Some(match scope {
         _ if draft_key.starts_with("thread:") => draft_key.to_string(),
-        Scope::Main | Scope::Thread(_) | Scope::Beside => draft_key.to_string(),
+        Scope::Main | Scope::Thread(_) | Scope::Beside | Scope::Design => draft_key.to_string(),
         Scope::Ide => format!("ide|{draft_key}"),
         Scope::Side => format!("side|{draft_key}"),
     })

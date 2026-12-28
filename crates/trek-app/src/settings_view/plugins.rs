@@ -83,6 +83,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("plugin-problem-remove-{id}")))
                             .small()
                             .ghost()
+                            .destructive()
                             .label(t!("plugins-remove-more"))
                             .on_click(move |_, window, cx| {
                                 let (id, ws) = (id.clone(), ws.clone());
@@ -541,6 +542,7 @@ impl SettingsView {
                         .separator()
                         .item(
                             PopupMenuItem::new(t!("plugins-delete-more"))
+                                .danger()
                                 .icon(IconName::Delete)
                                 .on_click(move |_, window, cx| {
                                     let (id4, ws4) = (id3.clone(), ws3.clone());
@@ -641,6 +643,7 @@ impl SettingsView {
                         .separator()
                         .item(
                             PopupMenuItem::new(t!("plugins-delete-more"))
+                                .danger()
                                 .icon(IconName::Delete)
                                 .on_click(move |_, window, cx| {
                                     let (id3, ws3, name) = (id2.clone(), ws2.clone(), name.clone());

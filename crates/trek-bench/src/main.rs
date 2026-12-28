@@ -442,6 +442,7 @@ async fn bench(
         script: args.script,
         transcript: None,
         bot: None,
+        ignore_project_config: false,
     };
     let options = DirectOptions {
         api_key: Some(key),

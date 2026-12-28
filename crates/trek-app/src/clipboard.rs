@@ -4,7 +4,26 @@
 //! which is nearly always, and else later. Nothing here calls `read_from_clipboard`, which waits
 //! on the main thread.
 
-use gpui_kit::{ClipboardRead, Context, Window};
+use gpui_kit::{ClipboardItem, ClipboardRead, Context, Window};
+
+/// Give `then` what's on the clipboard, pictures and files too, now if it answers at once, else
+/// when it does. By then the user may have gone on: `then` checks that it still belongs where it
+/// goes.
+pub(crate) fn item<T: 'static>(
+    this: &mut T,
+    cx: &mut Context<T>,
+    then: impl FnOnce(&mut T, Option<ClipboardItem>, &mut Context<T>) + 'static,
+) {
+    match cx.read_clipboard() {
+        ClipboardRead::Now(item) => then(this, item, cx),
+        ClipboardRead::Later(read) => cx
+            .spawn(async move |this, cx| {
+                let item = read.await;
+                let _ = this.update(cx, |this, cx| then(this, item, cx));
+            })
+            .detach(),
+    }
+}
 
 /// Give `then` the clipboard's text, now if it answers at once, else when it does. By then the
 /// user may have gone on: `then` checks that the text still belongs where it goes.

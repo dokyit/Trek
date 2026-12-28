@@ -119,6 +119,10 @@ pub struct SessionConfig {
     /// A bot's session (`trek_core::bots::access`): only the servers in `mcp_servers`, and the
     /// bot's own rules before the user's.
     pub bot: Option<BotSession>,
+    /// What lies in `cwd` came from elsewhere (a board's page and what it loads), so no config
+    /// found there counts. OpenCode is told so. For the others no file is laid out there under a
+    /// name they'd read as theirs (`trek_core::designs::page`).
+    pub ignore_project_config: bool,
 }
 
 /// What's different about a bot's session.
@@ -3219,6 +3223,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         assert!(h.reopens.get());
         let _ = h.commands.try_send(Command::Shutdown);
@@ -3307,6 +3312,7 @@ mod live_usage {
             read_only: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         trek_core::runtime().block_on(async {
             session
@@ -3433,6 +3439,7 @@ mod live_usage {
             read_only: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         let prompt = "Use the Bash tool with run_in_background=true to run: echo started-bg; sleep 8; echo done-bg. Then immediately reply with just the word: started. When it completes, reply with just: finished.";
         let seen = trek_core::runtime().block_on(async {
@@ -3520,6 +3527,7 @@ mod live_usage {
             read_only: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         let prompt = "Use the Agent tool with run_in_background=true and subagent_type general-purpose, description \"Wait a while\", prompt: \"Run the Bash command `sleep 45` and then reply with just: waited.\" Then immediately reply with just the word: started.";
         let seen = trek_core::runtime().block_on(async {
