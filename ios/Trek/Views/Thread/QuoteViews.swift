@@ -74,8 +74,9 @@ struct QuotePicker: View {
             Divider().overlay(Trek.border)
             words
         }
-        .background(Trek.background)
-        .overlay(alignment: .leading) { Trek.border.frame(width: 1).ignoresSafeArea() }
+        // From under the thread's bar, whose title may reach over it, to the foot of the screen.
+        .background(Trek.background, ignoresSafeAreaEdges: .bottom)
+        .overlay(alignment: .leading) { Trek.border.frame(width: 1).ignoresSafeArea(edges: .bottom) }
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, close)
         .task {
