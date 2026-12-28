@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Changing one of Trek's own bots from here: its name, what it's for, what it should do, when it
+/// Changing one of Trek's own bots from here: its character, its name, what it's for, what it should do, when it
 /// runs and on which agent. Only what was changed is sent. What it may do isn't here: that's
 /// changed on the computer.
 struct BotEditView: View {
     var link: HostLink
+    /// Its row, for the picture of one that has the user's own.
+    var bot: BotRow?
     var agents: [BotAgent]
     var saved: (BotPage) -> Void
     /// The page as it was when this opened. It's read again behind this, and a field nobody
@@ -18,14 +20,15 @@ struct BotEditView: View {
     @State private var instructions: String
     @State private var routine: String
     @State private var agent: String
+    @State private var pal: Int?
     @State private var runs: BotRuns
     /// It has a schedule written some way this app can't: it stays as it is until another is picked.
     @State private var written: String?
     @State private var busy = false
     @State private var error: String?
 
-    init(link: HostLink, page: BotPage, form: BotEditable, agents: [BotAgent], saved: @escaping (BotPage) -> Void) {
-        (self.link, self.agents, self.saved) = (link, agents, saved)
+    init(link: HostLink, bot: BotRow?, page: BotPage, form: BotEditable, agents: [BotAgent], saved: @escaping (BotPage) -> Void) {
+        (self.link, self.bot, self.agents, self.saved) = (link, bot, agents, saved)
         _page = State(initialValue: page)
         _form = State(initialValue: form)
         _name = State(initialValue: form.name)
@@ -33,6 +36,7 @@ struct BotEditView: View {
         _instructions = State(initialValue: page.instructions)
         _routine = State(initialValue: page.routine)
         _agent = State(initialValue: form.agent ?? "")
+        _pal = State(initialValue: form.pal)
         let runs = BotRuns(form.schedule ?? "")
         _runs = State(initialValue: runs ?? BotRuns())
         _written = State(initialValue: runs == nil ? form.schedule : nil)
@@ -52,6 +56,7 @@ struct BotEditView: View {
         if !cut.contains("instructions") { edit.instructions = changed(instructions, from: page.instructions) }
         if !cut.contains("routine") { edit.routine = changed(routine, from: page.routine) }
         edit.agent = changed(agent, from: form.agent ?? "")
+        if pal != form.pal { edit.pal = pal }
         // One this app can't read stays until another is picked, "Change" pressed or not.
         let unread = BotRuns(form.schedule ?? "") == nil && runs == BotRuns()
         if written == nil, !unread { edit.schedule = changed(runs.text, from: form.schedule ?? "") }
@@ -61,6 +66,7 @@ struct BotEditView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                BotLookPicker(pal: $pal, bot: bot, link: link)
                 BotFormPart(title: "Name") {
                     TextField("Name", text: $name).submitLabel(.done).padding(14).font(.ui(.subheadline))
                 }

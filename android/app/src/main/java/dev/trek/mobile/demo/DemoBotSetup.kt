@@ -20,7 +20,7 @@ internal class DemoBotSetup {
         val runs = BotRuns.of(schedules[row.id] ?: row.schedule.orEmpty()) ?: BotRuns()
         return plain.copy(
             schedule = plain.schedule ?: runs.said.takeIf { runs.text.isNotEmpty() },
-            editJson = asJson(BotEditable(row.name, row.detail.orEmpty(), "claude", runs.text)),
+            editJson = asJson(BotEditable(row.name, row.detail.orEmpty(), "claude", runs.text, pal = row.look?.number)),
         )
     }
 
@@ -31,6 +31,7 @@ internal class DemoBotSetup {
         val form = was.copy(
             name = edit.name ?: was.name, role = edit.role ?: was.role,
             agent = if (edit.agent == null) was.agent else edit.agent.ifEmpty { null },
+            pal = edit.pal ?: was.pal,
         )
         var next = page.copy(
             instructions = edit.instructions ?: page.instructions, routine = edit.routine ?: page.routine,
@@ -44,7 +45,8 @@ internal class DemoBotSetup {
             )
         }
         changed[row.id] = next
-        return next to row.copy(name = form.name, detail = form.role.ifEmpty { null }, schedule = next.schedule, next_run = next.next_run)
+        val look = edit.pal?.let { BotLook.forRole(it).copy(mood = row.look?.mood ?: "idle") } ?: row.look
+        return next to row.copy(name = form.name, look = look, detail = form.role.ifEmpty { null }, schedule = next.schedule, next_run = next.next_run)
     }
 
     private fun remember(notes: List<BotMemory>, edit: NoteEdit?, now: Long): List<BotMemory> = when (edit) {
@@ -85,9 +87,17 @@ internal class DemoBotSetup {
                 "Keep it to one screen.",
                 group = "On a schedule", runs = "Fridays at 16:00", schedule = "fridays 16:00",
                 routine = "Sum up my week: what got done, what's still open, and what to start with on Monday.", mayJson = supervised),
+            BotKind("release", "Release scout", "Checks merged work and failing runs, on a schedule.", "Cairn", 2,
+                "Say what was merged, what's open and what's failing.",
+                group = "On a schedule", runs = "Weekdays at 09:00", schedule = "weekdays 09:00",
+                routine = "What was merged since the last run, what's open, and what's failing?", mayJson = supervised),
             BotKind("flaky", "Fix flaky tests", "Each week, finds a test that fails now and then, and fixes the cause.", "Cedar", 6,
                 "One test a run. Fix the cause, never the symptom.",
                 group = "On a schedule", runs = "Mondays at 09:00", schedule = "mondays 09:00", routine = "Find one flaky test and fix its cause.",
+                needs = BotNeeds.PROJECT, mayJson = auto, ends = UPKEEP),
+            BotKind("dead-code", "Remove dead code", "Each week, removes a little code that nothing uses.", "Bracken", 3,
+                "A little at a time, and only what nothing uses.",
+                group = "On a schedule", runs = "Mondays at 09:00", schedule = "mondays 09:00", routine = "Find code nothing uses and remove it.",
                 needs = BotNeeds.PROJECT, mayJson = auto, ends = UPKEEP),
             BotKind("stale-docs", "Update docs", "Each week, corrects docs the code no longer matches.", "Sedge", 8,
                 "Small, exact corrections.",
@@ -99,13 +109,19 @@ internal class DemoBotSetup {
                 gives = listOf(BotGive("gmail", "sam@example.com", "Reads mail and writes drafts, never sends", on = true)), mayJson = supervised),
             BotKind("researcher", "Sources and facts", "Looks things up and answers with its sources.", "Wren", 5,
                 "Answer first, then the sources.", group = "When you ask", mayJson = supervised),
+            BotKind("docs", "Docs and notes", "Keeps the README, changelog and release notes up to date.", "Quill", 6,
+                "Write plainly and briefly. Ask before publishing anything.", group = "When you ask", mayJson = supervised),
+            BotKind("reviewer", "Code review", "Reads diffs and pull requests for real bugs.", "Flint", 7,
+                "Real bugs first, then clarity. Don't change code unless asked.", group = "When you ask", mayJson = supervised),
+            BotKind("issues", "Issue triage", "Reads new issues, reproduces them and drafts replies.", "Juniper", 4,
+                "Try to reproduce each one, then draft a reply. Ask before posting.", group = "When you ask", mayJson = supervised),
             BotKind("study", "Study partner", "Tutors you as Study does, from your phone too.", "Sage", 1, group = "When you ask", mayJson = supervised),
             BotKind("career", "Career", "Drafts from your CV, keeps your profiles current and looks for jobs. You send and apply.", "Rowan", 5,
                 "Use only what my CV says.",
                 group = "When you ask", needs = BotNeeds.CAREER,
                 gives = listOf(BotGive("cv", "Your CV", "Reads it and suggests changes", on = true),
                     BotGive("jobs", "Job search", "Looks for openings, never applies", on = true)), mayJson = supervised),
-            BotKind("own", "Your own", "Start from nothing", pal = 4, mayJson = supervised),
+            BotKind("own", "Your own", "A role and instructions you write.", "Pebble", 3, mayJson = supervised),
         )
     }
 }

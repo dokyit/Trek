@@ -35,7 +35,7 @@ internal fun List<ProjectSummary>.repositories(): List<ProjectSummary> = filter 
 internal fun BotKind.start(projects: List<ProjectSummary>): BotHire {
     val on = gives.filter { it.on }.map { it.key }
     return BotHire(
-        key, name, if (isOwn) "" else blurb, instructions, schedule = schedule, routine = routine, pal = pal,
+        key, name, if (isOwn) "" else blurb, instructions, schedule = schedule, routine = routine, pal = pal.takeUnless { isOwn },
         projectId = if (needs == BotNeeds.PROJECT) projects.repositories().firstOrNull()?.id else null,
         // One inbox is read, so it's clear which.
         gives = if (needs == BotNeeds.MAIL) on.take(1) else on,
@@ -78,7 +78,7 @@ internal fun BotKindsPage(model: AppModel, nav: Nav, host: HostUi) {
             for (kind in listed) {
                 Row(Modifier.fillMaxWidth().testTag("kind-${kind.key}").clickable(role = Role.Button) { nav.push(place(Places.BOT_NEW, id, kind.key)) }
                     .heightIn(min = 60.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (TrekType.scale < 1.35f) Character(model, id, kind.figure(), 44)
+                    if (TrekType.scale < 1.35f) { if (kind.isOwn) BotOutline(44, plus = true) else Character(model, id, kind.figure(), 44) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(kind.title, style = TrekType.inter(15f, FontWeight.Medium), color = c.text)
                         Text(kind.blurb, style = TrekType.footnote, color = c.muted)
@@ -154,7 +154,8 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
         // What to do on a run goes only with a schedule, but where the kind came with one: its
         // words without a time say that it was cleared (a Study partner's daily review).
         if (asks && kind.schedule.isEmpty()) "" else routine,
-        kind.pal,
+        // Your own is given one no other bot has.
+        kind.pal.takeUnless { kind.isOwn },
         projectId = works?.id?.takeIf { kind.needs == BotNeeds.PROJECT },
         gives = gives.filter { given -> kind.gives.any { it.key == given } },
         people = people.trim(), about = about.trim(),
@@ -163,7 +164,8 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
     val busy = doing[task]?.busy == true
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.padding(bottom = 6.dp).botGround(114f)) { Character(model, id, kind.figure(), 104, true) }
+        if (kind.isOwn) Box(Modifier.padding(bottom = 6.dp)) { BotOutline(96) }
+        else Box(Modifier.padding(bottom = 6.dp).botGround(114f)) { Character(model, id, kind.figure(), 104, true) }
         BotWhoField("Name", name, name = true) { name = it }
         BotWhoField("What it’s for, in a few words", role, name = false) { role = it }
     }
