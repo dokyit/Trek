@@ -1,7 +1,7 @@
 //! What an upkeep job is given in New bot (`trek_core::bots::upkeep`): the project it works in,
 //! the day and time it runs, and what it may do, all of it in sight before it's made.
 
-use super::{BotsView, caption, field_row};
+use super::{BotsView, caption, field_row, first_up};
 use crate::workspace::Workspace;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -9,21 +9,9 @@ use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
-use trek_core::bots::access::LEVELS;
+use trek_core::bots::access::{LEVELS, level_name};
 use trek_core::bots::{Schedule, Uses, upkeep};
-
-const DAYS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
-
-/// What a job does with its work, whatever its level.
-const ENDS: &str = "Has its own copy of the project, and opens one draft pull request at most. Never merges, releases or comments.";
+use trek_i18n::{said, t};
 
 /// The projects a job can work in: a worktree needs a repository.
 fn repositories(ws: &Workspace) -> Vec<(String, PathBuf)> {
@@ -40,7 +28,7 @@ impl BotsView {
         let picked =
             upkeep::works_in(&project).and_then(
                 |root| match crate::study_partner::is_study_folder(&root) {
-                    true => Err("That's your study folder. Choose a code project.".to_string()),
+                    true => Err(said!("bot-upkeep-study-folder")),
                     false => Ok(root),
                 },
             );
@@ -61,7 +49,7 @@ impl BotsView {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Choose project".into()),
+            prompt: Some(t!("bot-upkeep-choose").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
@@ -79,9 +67,17 @@ impl BotsView {
             return vec![];
         };
         vec![
-            field_row("Project", self.project_menu(hiring.folder.clone(), cx), cx),
-            field_row("When it runs", self.week_menus(cx), cx),
-            field_row("What it may do", self.may_do(hiring.access.level(), cx), cx),
+            field_row(
+                t!("settings-group-project"),
+                self.project_menu(hiring.folder.clone(), cx),
+                cx,
+            ),
+            field_row(t!("bot-routine-when"), self.week_menus(cx), cx),
+            field_row(
+                t!("bot-upkeep-may-do"),
+                self.may_do(hiring.access.level(), cx),
+                cx,
+            ),
         ]
     }
 
@@ -90,7 +86,7 @@ impl BotsView {
         let label = match &picked {
             Some(p) => (projects.iter().find(|(_, path)| path == p))
                 .map_or_else(|| trek_core::paths::tildify(p), |(name, _)| name.clone()),
-            None => "Choose a project".to_string(),
+            None => t!("bot-upkeep-choose-one"),
         };
         let me = cx.entity().downgrade();
         h_flex()
@@ -115,9 +111,11 @@ impl BotsView {
                         }
                         let me = me.clone();
                         menu.when(!projects.is_empty(), |m| m.separator()).item(
-                            PopupMenuItem::new("Another folder…").on_click(move |_, _, cx| {
-                                let _ = me.update(cx, |this, cx| this.hire_in_folder(cx));
-                            }),
+                            PopupMenuItem::new(t!("bot-upkeep-folder")).on_click(
+                                move |_, _, cx| {
+                                    let _ = me.update(cx, |this, cx| this.hire_in_folder(cx));
+                                },
+                            ),
                         )
                     }),
             )
@@ -146,17 +144,13 @@ impl BotsView {
                 Button::new("hire-day")
                     .small()
                     .outline()
-                    .label(format!("Every {}", DAYS[day.min(6) as usize]))
+                    .label(t!("bot-upkeep-every", weekday = day.min(6) + 1))
                     .dropdown_menu(move |mut menu, _, _| {
-                        for (i, name) in DAYS.into_iter().enumerate() {
-                            let i = i as u32;
+                        for i in 0..7 {
                             menu = menu.item(
-                                PopupMenuItem::new(name).checked(i == day).on_click(set(
-                                    days.clone(),
-                                    i,
-                                    hour,
-                                    minute,
-                                )),
+                                PopupMenuItem::new(first_up(&t!("bot-weekday", weekday = i + 1)))
+                                    .checked(i == day)
+                                    .on_click(set(days.clone(), i, hour, minute)),
                             );
                         }
                         menu
@@ -166,7 +160,7 @@ impl BotsView {
                 Button::new("hire-hour")
                     .small()
                     .outline()
-                    .label(format!("At {hour:02}:{minute:02}"))
+                    .label(t!("bot-upkeep-at", time = format!("{hour:02}:{minute:02}")))
                     .dropdown_menu(move |mut menu, _, _| {
                         menu = menu.max_h(px(320.)).scrollable(true);
                         for h in 0..24 {
@@ -189,7 +183,9 @@ impl BotsView {
             .test_support()
             .child(crate::ui::segmented(
                 "hire-level",
-                LEVELS.map(|l| (l, l.label())).to_vec(),
+                LEVELS
+                    .map(|l| (l, level_name(l).shown().into_owned()))
+                    .to_vec(),
                 now,
                 move |level, _, cx| {
                     let _ = me.update(cx, |this, cx| {
@@ -204,7 +200,10 @@ impl BotsView {
         v_flex()
             .gap(px(4.))
             .child(levels)
-            .child(caption(format!("{} {ENDS}", now.description()), cx))
+            .child(caption(
+                t!("bot-upkeep-may", access = super::access::level_note(now)),
+                cx,
+            ))
             .into_any_element()
     }
 }

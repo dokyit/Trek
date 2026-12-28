@@ -9,6 +9,7 @@
 use futures::future::BoxFuture;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -83,7 +84,7 @@ impl Response {
 /// Reaching a platform failed before it answered (no network, a timeout): in words, never with
 /// the address asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unreachable(pub String);
+pub struct Unreachable(pub Said);
 
 pub trait Transport: Send + Sync {
     fn send(&self, request: Request) -> BoxFuture<'static, Result<Response, Unreachable>>;
@@ -150,7 +151,7 @@ impl Transport for Http {
             while let Some(chunk) = response.chunk().await.map_err(words)? {
                 body.extend_from_slice(&chunk);
                 if body.len() > MAX_BODY {
-                    return Err(Unreachable("its answer was too large".into()));
+                    return Err(Unreachable(said!("bot-error-too-large")));
                 }
             }
             Ok(Response {
@@ -161,7 +162,7 @@ impl Transport for Http {
         });
         Box::pin(async move {
             task.await
-                .map_err(|e| Unreachable(format!("the request stopped: {e}")))?
+                .map_err(|e| Unreachable(format!("the request stopped: {e}").into()))?
         })
     }
 }
@@ -174,11 +175,11 @@ const MAX_BODY: usize = 21 << 20;
 pub(super) fn words(e: reqwest::Error) -> Unreachable {
     let e = e.without_url();
     Unreachable(if e.is_timeout() {
-        "it took too long to answer".into()
+        said!("bot-error-too-slow")
     } else if e.is_connect() {
-        "couldn't connect (check the network)".into()
+        said!("bot-error-no-connection")
     } else {
-        crate::scrub::redact_secrets(&e.to_string())
+        crate::scrub::redact_secrets(&e.to_string()).into()
     })
 }
 
@@ -255,10 +256,9 @@ impl Transport for Recorded {
         let answer = match found {
             Some(i) if routes[i].once => Ok(routes.remove(i).response),
             Some(i) => Ok(routes[i].response.clone()),
-            None => Err(Unreachable(format!(
-                "no recorded answer for {:?}",
-                request.method
-            ))),
+            None => Err(Unreachable(
+                format!("no recorded answer for {:?}", request.method).into(),
+            )),
         };
         Box::pin(async move { answer })
     }

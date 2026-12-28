@@ -25,6 +25,7 @@ use trek_core::ground::feeds::{self, Feed, Item, School};
 use trek_core::ground::{self, Connected, Known, Wanted};
 use trek_core::staff::Outward;
 use trek_core::store::now_ms;
+use trek_i18n::{Said, said, t};
 
 /// How long a feed is taken as read.
 const FRESH_MS: i64 = 30 * 60 * 1000;
@@ -50,38 +51,38 @@ struct Read {
     /// What it had, the last time it had something.
     text: Option<Arc<str>>,
     /// Why the last fetch didn't work.
-    problem: Option<String>,
+    problem: Option<Said>,
 }
 
 /// In place of the internet, in test and capture builds: the calendars by their addresses.
 #[cfg(any(test, feature = "test-support", feature = "shots"))]
-static STAND_IN_FEEDS: std::sync::Mutex<Vec<(String, Result<String, String>)>> =
+static STAND_IN_FEEDS: std::sync::Mutex<Vec<(String, Result<String, Said>)>> =
     std::sync::Mutex::new(vec![]);
 
 #[cfg(any(test, feature = "test-support", feature = "shots"))]
-pub fn stand_in_feeds(feeds: Vec<(String, Result<String, String>)>) {
+pub fn stand_in_feeds(feeds: Vec<(String, Result<String, Said>)>) {
     *STAND_IN_FEEDS.lock().unwrap() = feeds;
 }
 
 #[cfg(any(test, feature = "test-support", feature = "shots"))]
-async fn fetch(address: &str) -> Result<String, String> {
+async fn fetch(address: &str) -> Result<String, Said> {
     feeds::address(address)?;
     let feeds = STAND_IN_FEEDS.lock().unwrap();
     let found = feeds.iter().find(|(a, _)| a == address);
-    found.map_or(Err("Trek couldn't reach it.".into()), |(_, r)| r.clone())
+    found.map_or(Err(said!("bot-feed-unreachable")), |(_, r)| r.clone())
 }
 
 #[cfg(not(any(test, feature = "test-support", feature = "shots")))]
-async fn fetch(address: &str) -> Result<String, String> {
+async fn fetch(address: &str) -> Result<String, Said> {
     feeds::fetch(address).await
 }
 
 /// Read `feed` from where its address, in the Keychain, says. Off the main thread.
-async fn fetch_feed(id: String) -> Result<String, String> {
+async fn fetch_feed(id: String) -> Result<String, Said> {
     let address = tokio::task::spawn_blocking(move || feeds::read_address(&id)).await;
     match address.ok().flatten() {
         Some(a) => fetch(&a).await,
-        None => Err("Its address isn't on this computer. Add it again.".into()),
+        None => Err(said!("bot-feed-no-address")),
     }
 }
 
@@ -89,9 +90,9 @@ async fn fetch_feed(id: String) -> Result<String, String> {
 /// of the helper after a yes.
 struct Ready {
     kind: Outward,
-    /// "send a text", for "Maple wants to …".
-    doing: &'static str,
-    card: String,
+    /// "Maple wants to send a text".
+    title: Said,
+    card: Said,
     request: Request,
     /// What the agent is told once it's done.
     done: &'static str,
@@ -100,7 +101,7 @@ struct Ready {
 /// `outcome` as `pick` wants it, or why not for the agent.
 fn got<T>(outcome: Outcome, pick: impl FnOnce(Answer) -> Option<T>) -> Result<T, String> {
     outcome
-        .map_err(|f| ground::failed(&f))
+        .map_err(|f| ground::failed(&f).into())
         .and_then(|a| pick(a).ok_or_else(|| "Trek Bots answered something else.".to_string()))
 }
 
@@ -129,7 +130,7 @@ pub(super) struct Day {
     pub followed: Vec<Event>,
     pub followed_to: i64,
     /// Or why they couldn't be read: the calendars still count.
-    pub reminders: Result<Vec<Reminder>, String>,
+    pub reminders: Result<Vec<Reminder>, Said>,
     pub reminders_to: i64,
 }
 
@@ -151,19 +152,19 @@ pub(super) fn day(
     reminders: bool,
     from: i64,
     to: i64,
-) -> Result<Day, String> {
+) -> Result<Day, Said> {
     let allowed = |part: Part, outcome: Outcome| match outcome {
-        Err(Failure::Permission(..)) => Err(format!(
-            "macOS doesn't let Trek Bots use {} yet. Allow it in Your day.",
-            match part {
-                Part::Calendar => "Calendar",
-                _ => "Reminders",
+        Err(Failure::Permission(..)) => Err(said!(
+            "bot-day-allow-first",
+            app = match part {
+                Part::Calendar => said!("bot-tool-calendar"),
+                _ => said!("bot-tool-reminders"),
             }
         )),
         Err(f) => Err(ground::failed(&f)),
         Ok(a) => Ok(a),
     };
-    let other = || "Trek Bots answered something else.".to_string();
+    let other = || said!("bot-day-other-answer");
     let mut out = Day {
         going: vec![],
         going_to: i64::MAX,
@@ -320,7 +321,7 @@ fn event_now(id: String, start: i64, connected: &[Connected]) -> Result<Event, S
 }
 
 /// Look at what `wanted` would change, and put its card together. Blocking.
-fn prepare(wanted: Wanted, connected: &[Connected]) -> Result<Ready, String> {
+fn prepare(wanted: Wanted, bot: &str, connected: &[Connected]) -> Result<Ready, String> {
     let changes = |others: bool| match others {
         true => Outward::Send,
         false => Outward::Calendar,
@@ -335,7 +336,7 @@ fn prepare(wanted: Wanted, connected: &[Connected]) -> Result<Ready, String> {
             };
             Ready {
                 kind: Outward::Send,
-                doing: "send a text",
+                title: said!("bot-wants-send-text", bot = bot),
                 card: ground::text_card(&text, &known),
                 request: Request::SendText(text),
                 done: "Messages took it. Trek can't see whether it arrived, or any answer.",
@@ -355,7 +356,7 @@ fn prepare(wanted: Wanted, connected: &[Connected]) -> Result<Ready, String> {
             }
             Ready {
                 kind: Outward::Calendar,
-                doing: "add to your calendar",
+                title: said!("bot-wants-add-event", bot = bot),
                 card: ground::add_event_card(c, &set),
                 request: Request::AddEvent { calendar, set },
                 done: "It's in the calendar.",
@@ -366,7 +367,7 @@ fn prepare(wanted: Wanted, connected: &[Connected]) -> Result<Ready, String> {
             let set = ground::moved(&was, &set)?;
             Ready {
                 kind: changes(ground::reaches_others(&was)),
-                doing: "change an event",
+                title: said!("bot-wants-change-event", bot = bot),
                 card: ground::change_event_card(&was, &set),
                 request: Request::ChangeEvent {
                     was: Box::new(was),
@@ -379,7 +380,7 @@ fn prepare(wanted: Wanted, connected: &[Connected]) -> Result<Ready, String> {
             let was = event_now(id, start, connected)?;
             Ready {
                 kind: changes(ground::reaches_others(&was)),
-                doing: "delete an event",
+                title: said!("bot-wants-delete-event", bot = bot),
                 card: ground::delete_event_card(&was),
                 request: Request::DeleteEvent { was: Box::new(was) },
                 done: "It's deleted.",
@@ -398,7 +399,7 @@ fn prepare(wanted: Wanted, connected: &[Connected]) -> Result<Ready, String> {
             }
             Ready {
                 kind: Outward::Calendar,
-                doing: "add a reminder",
+                title: said!("bot-wants-add-reminder", bot = bot),
                 card: ground::add_reminder_card(&l.title, &set),
                 request: Request::AddReminder {
                     list: l.id.clone(),
@@ -415,7 +416,7 @@ fn prepare(wanted: Wanted, connected: &[Connected]) -> Result<Ready, String> {
             .ok_or_else(|| ground::failed(&Failure::NotFound))?;
             Ready {
                 kind: Outward::Calendar,
-                doing: "change a reminder",
+                title: said!("bot-wants-change-reminder", bot = bot),
                 card: ground::change_reminder_card(&was, &set),
                 request: Request::ChangeReminder {
                     was: Box::new(was),
@@ -515,9 +516,10 @@ impl Workspace {
         reply: async_channel::Sender<Reply>,
         cx: &mut Context<Self>,
     ) {
+        let name = bot.name.clone();
         let ready = cx
             .background_executor()
-            .spawn(async move { prepare(wanted, &connected) });
+            .spawn(async move { prepare(wanted, &name, &connected) });
         cx.spawn(async move |this, cx| {
             let ready = match ready.await {
                 Ok(r) => r,
@@ -525,7 +527,7 @@ impl Workspace {
             };
             let Ready {
                 kind,
-                doing,
+                title,
                 card,
                 request,
                 done,
@@ -533,7 +535,7 @@ impl Workspace {
             let (say, answered) = async_channel::bounded(1);
             let id = bot.id.clone();
             let asked = Asked {
-                title: format!("{} wants to {doing}", bot.name),
+                title,
                 thread,
                 bot,
                 server: server.to_string(),
@@ -565,12 +567,14 @@ impl Workspace {
             };
             let _ = this.update(cx, |ws, cx| {
                 match &said {
-                    Ok(_) => ws.bot_note(&id, format!("Did {tool}"), false),
-                    Err(why) => ws.bot_note(&id, format!("{tool} didn't work: {why}"), true),
+                    Ok(_) => ws.bot_note(&id, said!("bot-log-did", tool = &tool), false),
+                    Err(why) => {
+                        ws.bot_note(&id, said!("bot-log-failed", tool = &tool, why = why), true)
+                    }
                 }
                 cx.notify();
             });
-            tell(&reply, said);
+            tell(&reply, said.map_err(String::from));
         })
         .detach();
     }
@@ -647,7 +651,7 @@ impl Workspace {
     fn apple_allows(&mut self, outcome: Outcome, cx: &mut Context<Self>) {
         let now = match outcome {
             Ok(Answer::Permissions(p)) => Ok(p),
-            Ok(_) => Err(Failure::Other("Trek Bots answered something else.".into())),
+            Ok(_) => Err(Failure::Other(said!("bot-day-other-answer").into())),
             Err(f) => Err(f),
         };
         if self.ground.permissions.as_ref() != Some(&now) {
@@ -733,16 +737,12 @@ impl Workspace {
         address: &str,
         deadlines: bool,
         cx: &mut Context<Self>,
-        told: impl FnOnce(&mut Self, Result<(), String>, &mut Context<Self>) + 'static,
+        told: impl FnOnce(&mut Self, Result<(), Said>, &mut Context<Self>) + 'static,
     ) {
         let have = self.bot_school(id).map_or(0, |s| s.feeds.len());
         let checked = match (have >= feeds::MOST_FEEDS, feeds::address(address)) {
-            (true, _) => Err(format!(
-                "A bot has {} calendars at most.",
-                feeds::MOST_FEEDS
-            )),
-            (_, Err(why)) => Err(why.to_string()),
-            (_, Ok(a)) => Ok(a),
+            (true, _) => Err(said!("bot-feed-most", most = feeds::MOST_FEEDS)),
+            (_, address) => address,
         };
         let address = match checked {
             Ok(a) => a,
@@ -763,15 +763,10 @@ impl Workspace {
                 Ok(text) => tokio::task::spawn_blocking(move || {
                     feeds::save_address(&feed_id, &address)
                         .map(|()| text)
-                        .map_err(|_| {
-                            format!(
-                                "Trek couldn't keep the address in {}.",
-                                crate::words::words().your_credential_store
-                            )
-                        })
+                        .map_err(|_| said!("bot-feed-not-kept"))
                 })
                 .await
-                .unwrap_or_else(|e| Err(e.to_string())),
+                .unwrap_or_else(|e| Err(e.to_string().into())),
                 Err(why) => Err(why),
             };
             let _ = tx.send(got).await;
@@ -785,7 +780,7 @@ impl Workspace {
                         return ws.feed_gone(&feed.id);
                     }
                     ws.feed_read(&feed.id, Ok(text));
-                    ws.bot_note(&bot, format!("Given the calendar {}", feed.name), false);
+                    ws.bot_note(&bot, said!("bot-log-feed", feed = &feed.name), false);
                     ws.bot_set_school(&bot, cx, |s| s.feeds.push(feed));
                 });
                 told(ws, kept, cx);
@@ -816,11 +811,11 @@ impl Workspace {
     }
 
     /// Why feed `id` couldn't be read last time, for its row.
-    pub fn feed_problem(&self, id: &str) -> Option<&str> {
-        self.ground.read.get(id)?.problem.as_deref()
+    pub fn feed_problem(&self, id: &str) -> Option<&Said> {
+        self.ground.read.get(id)?.problem.as_ref()
     }
 
-    fn feed_read(&mut self, id: &str, got: Result<String, String>) {
+    fn feed_read(&mut self, id: &str, got: Result<String, Said>) {
         let had = self.ground.read.remove(id).and_then(|r| r.text);
         let (text, problem) = match got {
             Ok(t) => (Some(Arc::from(t)), None),
@@ -872,7 +867,7 @@ impl Workspace {
         feeds: &[Feed],
         from: i64,
         to: i64,
-    ) -> impl Fn() -> (Vec<Item>, Vec<String>) + Send + 'static + use<> {
+    ) -> impl Fn() -> (Vec<Item>, Vec<Said>) + Send + 'static + use<> {
         let read: Vec<(Feed, Option<Read>)> = feeds
             .iter()
             .map(|f| (f.clone(), self.ground.read.get(&f.id).cloned()))
@@ -882,15 +877,14 @@ impl Workspace {
             for (feed, read) in &read {
                 let (text, problem) = match read {
                     Some(r) => (r.text.clone(), r.problem.clone()),
-                    None => (None, Some("It hasn't been read yet.".to_string())),
+                    None => (None, Some(said!("bot-feed-not-yet"))),
                 };
                 if let Some(why) = problem {
-                    let earlier = if text.is_some() {
-                        " What's here from it is from earlier."
-                    } else {
-                        ""
-                    };
-                    problems.push(format!("“{}” couldn't be read: {why}{earlier}", feed.name));
+                    let why = said!("bot-feed-unread", feed = &feed.name, why = why);
+                    problems.push(match text.is_some() {
+                        true => why.and(" ", said!("bot-feed-earlier")),
+                        false => why,
+                    });
                 }
                 if let Some(t) = text {
                     items.extend(feeds::items(feed, &t, from, to));
@@ -923,6 +917,7 @@ impl Workspace {
                 let (mut items, problems) = read();
                 items.retain(|i| i.due == deadlines);
                 items.truncate(trek_apple::MOST);
+                let problems: Vec<String> = problems.into_iter().map(String::from).collect();
                 tell(
                     &reply,
                     Ok(ground::school_found(&items, deadlines, &problems)),
@@ -978,11 +973,11 @@ impl Workspace {
         let Some(words) = feeds::reminder_words(&due, now) else {
             return;
         };
-        self.bot_note(id, format!("Reminded you: {words}"), false);
+        self.bot_note(id, said!("bot-log-reminded", what = &words), false);
         cx.emit(WorkspaceEvent::Attention {
             message: words.into(),
             thread: format!("{ALERT_PREFIX}{id}"),
-            button: Some("Open bot".into()),
+            button: Some(t!("bot-open")),
         });
         cx.notify();
     }

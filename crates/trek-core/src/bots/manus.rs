@@ -11,6 +11,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
+use trek_i18n::said;
 
 pub const API: &str = "https://api.manus.ai/v2";
 
@@ -52,7 +53,7 @@ async fn call(t: &Arc<dyn Transport>, key: &str, request: Request) -> super::Res
     let said = v["error"]["message"].as_str().map(str::to_string);
     Err(match v["error"]["code"].as_str() {
         Some("unauthenticated" | "permission_denied") => {
-            Error::Credential(said.unwrap_or_else(|| "Manus refused the key.".into()))
+            Error::Credential(said.map_or_else(|| said!("bot-manus-refused"), Into::into))
         }
         Some("rate_limited") => Error::Limited(r.retry_after.unwrap_or(30)),
         _ => super::status_error(&r, said),
@@ -136,10 +137,8 @@ impl Provider for Manus {
                 })
                 .collect();
             Ok(Account {
-                name: "Manus account".into(),
-                note: bots
-                    .is_empty()
-                    .then(|| "This account has no agents yet: make one in Manus.".into()),
+                name: said!("bot-account-manus"),
+                note: bots.is_empty().then(|| said!("bot-manus-no-agents")),
                 bots,
                 models: vec![],
             })
@@ -150,13 +149,12 @@ impl Provider for Manus {
         let t = self.transport.clone();
         Box::pin(async move {
             if !turn.files.is_empty() {
-                return Err(Error::Unsupported(
-                    "Trek doesn't upload files to Manus yet.",
-                ));
+                return Err(Error::Unsupported(said!("bot-manus-no-files")));
             }
-            let task = bot.conversation.clone().ok_or_else(|| {
-                Error::Other("Trek doesn't know this agent's main task: import it again.".into())
-            })?;
+            let task = bot
+                .conversation
+                .clone()
+                .ok_or_else(|| Error::Other(said!("bot-manus-no-task")))?;
             let v = call(
                 &t,
                 &credential.secret,
@@ -167,9 +165,7 @@ impl Provider for Manus {
             )
             .await?;
             if v["status"] == "pending_owner_review" {
-                return Err(Error::Other(
-                    "Manus holds the message for the task's owner to review.".into(),
-                ));
+                return Err(Error::Other(said!("bot-manus-held")));
             }
             // The message itself comes back with the next read, under Manus's own id.
             Ok(Sent {
@@ -234,7 +230,7 @@ impl Provider for Manus {
     fn configure(&self, _credential: Credential, _bot: Bot, _config: Config) -> Fut<Config> {
         Box::pin(async {
             Err(Error::Unsupported(
-                "Manus's API doesn't change an agent: do it in Manus.",
+                "Manus's API doesn't change an agent: do it in Manus.".into(),
             ))
         })
     }
@@ -256,7 +252,7 @@ impl Provider for Manus {
                 // A message resumes a stopped task; Trek reads it again.
                 super::Control::Resume | super::Control::TakeOver => Ok(()),
                 super::Control::RunNow => Err(Error::Unsupported(
-                    "Manus's API has no routines to run: send it a message.",
+                    "Manus's API has no routines to run: send it a message.".into(),
                 )),
             }
         })

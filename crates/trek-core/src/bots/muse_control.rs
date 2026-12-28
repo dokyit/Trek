@@ -20,6 +20,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// The Worker, as it's deployed.
 pub const WORKER: &str = include_str!("muse_worker/worker.js");
@@ -76,11 +77,11 @@ pub enum Mode {
 impl Mode {
     pub const ALL: [Mode; 3] = [Mode::Read, Mode::Ask, Mode::Run];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Said {
         match self {
-            Mode::Read => "Look only",
-            Mode::Ask => "Ask me first",
-            Mode::Run => "Run Trek for me",
+            Mode::Read => said!("bot-muse-mode-read"),
+            Mode::Ask => said!("bot-muse-mode-ask"),
+            Mode::Run => said!("bot-muse-mode-run"),
         }
     }
 }

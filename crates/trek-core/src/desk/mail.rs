@@ -11,6 +11,7 @@ use super::one_line;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::future::Future;
+use trek_i18n::{Said, said};
 
 /// The kind of connection (`mcp_catalog`) this reads.
 pub const KIND: &str = "gmail";
@@ -55,10 +56,11 @@ pub struct New {
 /// What came to the inbox after `since` (ms, 30 days back at most) and is the last word in its
 /// conversation: one the owner has answered isn't new. `ask` calls [`TOOL`] of the owner's
 /// mailbox with the arguments it's handed, and answers as the server did.
-pub async fn new_since<F, A>(since: i64, now: i64, mut ask: F) -> Result<New, String>
+pub async fn new_since<F, A, E>(since: i64, now: i64, mut ask: F) -> Result<New, Said>
 where
     F: FnMut(Value) -> A,
-    A: Future<Output = Result<Value, String>>,
+    A: Future<Output = Result<Value, E>>,
+    E: Into<Said>,
 {
     let since = since.max(now - FARTHEST * DAY);
     // By its date in a Gmail search only days count, so a day more is asked for than is needed.
@@ -74,7 +76,7 @@ where
         if let Some(token) = next.take() {
             question["pageToken"] = json!(token);
         }
-        let answer = payload(&ask(question).await?)?;
+        let answer = payload(&ask(question).await.map_err(Into::into)?)?;
         for l in letters(&answer)?.into_iter().filter(|l| l.at > since) {
             found.insert((l.at, l.id.clone()), l);
         }
@@ -92,7 +94,7 @@ where
 }
 
 /// What a tool answered, as data: its structured result, or its text read as JSON.
-fn payload(answer: &Value) -> Result<Value, String> {
+fn payload(answer: &Value) -> Result<Value, Said> {
     let text = || -> String {
         let parts = answer["content"].as_array().into_iter().flatten();
         let text: Vec<&str> = parts.filter_map(|c| c["text"].as_str()).collect();
@@ -100,8 +102,8 @@ fn payload(answer: &Value) -> Result<Value, String> {
     };
     if answer["isError"].as_bool() == Some(true) {
         return Err(match one_line(&text(), LONGEST_SUBJECT).as_str() {
-            "" => "The mailbox answered with an error.".into(),
-            why => format!("The mailbox answered: {why}"),
+            "" => said!("bot-mailbox-error"),
+            why => said!("bot-mailbox-answered", why = why),
         });
     }
     if let Some(s) = answer.get("structuredContent").filter(|s| s.is_object()) {
@@ -110,18 +112,20 @@ fn payload(answer: &Value) -> Result<Value, String> {
     serde_json::from_str(text().trim())
         .ok()
         .filter(Value::is_object)
-        .ok_or_else(|| UNREAD.to_string())
+        .ok_or_else(unread)
 }
 
-const UNREAD: &str = "The mailbox's answer couldn't be read.";
+fn unread() -> Said {
+    said!("bot-mailbox-unread")
+}
 
 /// The last message of each conversation in `answer`, leaving out the owner's own.
-fn letters(answer: &Value) -> Result<Vec<Letter>, String> {
+fn letters(answer: &Value) -> Result<Vec<Letter>, Said> {
     let threads = match &answer["threads"] {
         // Nothing found is an empty answer.
         Value::Null => return Ok(vec![]),
         Value::Array(all) => all,
-        _ => return Err(UNREAD.into()),
+        _ => return Err(unread()),
     };
     let last: Vec<&Value> = (threads.iter())
         .filter_map(|t| t["messages"].as_array()?.last())
@@ -130,7 +134,7 @@ fn letters(answer: &Value) -> Result<Vec<Letter>, String> {
     // None that could be read among some: it's written another way now. Saying "nothing new"
     // would be wrong for good.
     if !last.is_empty() && read.iter().all(Option::is_none) {
-        return Err(UNREAD.into());
+        return Err(unread());
     }
     let own = |m: &Value| {
         let labels = m["labelIds"].as_array().into_iter().flatten();
@@ -195,7 +199,7 @@ mod tests {
     }
 
     /// [`new_since`] of a mailbox that gives `answers` in turn, and what it was asked.
-    fn read(since: i64, answers: Vec<Value>) -> (Result<New, String>, Vec<Value>) {
+    fn read(since: i64, answers: Vec<Value>) -> (Result<New, Said>, Vec<Value>) {
         let mut asked = vec![];
         let mut answers = answers.into_iter();
         let found = crate::runtime().block_on(new_since(since, NOW, |q| {

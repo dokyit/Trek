@@ -19,6 +19,7 @@ use super::{
     Sent, Turn,
 };
 use std::sync::Arc;
+use trek_i18n::said;
 
 pub const CAPABILITIES: Capabilities = Capabilities {
     list: Can::No("A routine is added by its webhook."),
@@ -65,9 +66,7 @@ pub fn deep_link(id: Option<&str>, text: &str) -> String {
 pub fn check_url(url: &str) -> super::Result<String> {
     let url = url.trim();
     if !url.starts_with("https://") || url.len() < 12 || url.contains(char::is_whitespace) {
-        return Err(Error::Other(
-            "Paste the routine's “POST to” URL: it starts with https://.".into(),
-        ));
+        return Err(Error::Other(said!("bot-grok-url")));
     }
     Ok(url.to_string())
 }
@@ -82,12 +81,12 @@ impl Provider for GrokBot {
             // Checking the key would start a run: it's checked by the first Run now.
             check_url(credential.endpoint.as_deref().unwrap_or_default())?;
             if credential.secret.trim().is_empty() {
-                return Err(Error::Credential("Paste the routine's key as well.".into()));
+                return Err(Error::Credential(said!("bot-grok-key")));
             }
             Ok(Account {
-                name: "Grok Bot routine".into(),
+                name: said!("bot-account-grok"),
                 bots: vec![],
-                note: Some("Saved without a test: checking it would start a run. The first Run now checks it. Turn on Replies in its settings so its answers come back here.".into()),
+                note: Some(said!("bot-grok-note")),
                 models: vec![],
             })
         })
@@ -99,7 +98,7 @@ impl Provider for GrokBot {
         Box::pin(async move {
             let note = turn.text.trim().to_string();
             if note.is_empty() {
-                return Err(Error::Other("Write the note to run it with.".into()));
+                return Err(Error::Other(said!("bot-grok-no-note")));
             }
             let kind = match &turn.staff {
                 Some(_) => "task",
@@ -160,7 +159,7 @@ impl Provider for GrokBot {
         Box::pin(async move {
             if control != super::Control::RunNow {
                 return Err(Error::Unsupported(
-                    "Pausing a routine is in Grok Bot's app only.",
+                    "Pausing a routine is in Grok Bot's app only.".into(),
                 ));
             }
             let event = super::reply::event_id();
@@ -217,17 +216,15 @@ async fn start(
     }
     let said = String::from_utf8_lossy(&r.body).to_string();
     Err(match r.status {
-        401 | 403 => Error::Credential("Grok Bot refused the routine's key.".into()),
+        401 | 403 => Error::Credential(said!("bot-grok-refused")),
         429 => Error::Limited(r.retry_after.unwrap_or(60)),
-        _ => Error::Other(format!(
-            "Grok Bot didn't start a run (HTTP {}){}",
-            r.status,
-            if said.trim().is_empty() {
-                String::new()
-            } else {
-                format!(": {}", super::clip(&said))
-            }
-        )),
+        _ => {
+            let failed = said!("bot-grok-not-started", status = r.status);
+            Error::Other(match said.trim().is_empty() {
+                true => failed,
+                false => failed.and(": ", super::clip(&said)),
+            })
+        }
     })
 }
 

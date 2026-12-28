@@ -231,7 +231,6 @@ trail-own-commits = { $count ->
 }
 trail-year = in the last year
 trail-busiest = highest week { $day } · { $count }
-
 ## Clone from GitHub
 
 clone-title = Clone from GitHub
@@ -240,3 +239,8 @@ clone-wants = Type the repository as owner/repo, or paste its URL.
 clone-into = Clone into
 clone-login-note = Uses the GitHub CLI's login when it's installed.
 clone-submit = Clone
+
+email-which-unnamed = you name
+email-which-from = from { $people }
+email-which-about = about { $topics }
+email-which-either = from { $people } or about { $topics }

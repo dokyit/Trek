@@ -31,6 +31,7 @@ use trek_core::desk;
 use trek_core::ground::elsewhere::{self, Look, Now};
 use trek_core::permission_rules::{PermissionRule, own_apps};
 use trek_core::staff::{self, Class};
+use trek_i18n::{Said, said};
 
 /// How long a bot's card waits for the owner before the call is given up.
 pub(super) const ASK_WAIT: Duration = Duration::from_secs(15 * 60);
@@ -106,7 +107,9 @@ const KEPT_OFF_APPS: &[&str] = &[
 ];
 
 /// What the card says about why it asks every time.
-pub const EVERY_CALL_REASON: &str = "what a bot sends, submits, deletes, buys or shares";
+pub fn every_call_reason() -> Said {
+    said!("asks-always-bot")
+}
 
 /// Whether the card `request_id` sends something in the owner's name, so it's answered in Trek
 /// on the Mac or phone only, never from a bot's chat.
@@ -157,8 +160,8 @@ pub enum BotRuling {
     /// It waits on the owner's card: title and detail.
     Ask {
         kind: staff::Outward,
-        title: String,
-        detail: String,
+        title: Said,
+        detail: Said,
     },
     /// No: why, for the agent.
     Refuse(String),
@@ -175,7 +178,22 @@ pub const TOO_LONG: &str = "That call is too long for the owner's approval card 
 pub const DRAFT_UNSEEN: &str = "Trek can't show the owner who that draft goes to or what it says, so it wasn't sent. Send the message itself, with who it's to and its whole text.";
 
 /// What a card opens with when the call sends something and names nobody.
-const WHO_UNSAID: &str = "This call doesn't say who gets it.";
+fn who_unsaid() -> Said {
+    said!("bot-card-who-unsaid")
+}
+
+/// What `bot` wants to do, for the card's title.
+fn wants(bot: &str, kind: staff::Outward) -> Said {
+    use staff::Outward;
+    match kind {
+        Outward::Send => said!("bot-wants-send", bot = bot),
+        Outward::Submit => said!("bot-wants-submit", bot = bot),
+        Outward::Delete => said!("bot-wants-delete", bot = bot),
+        Outward::Spend => said!("bot-wants-spend", bot = bot),
+        Outward::Share => said!("bot-wants-share", bot = bot),
+        Outward::Calendar => said!("bot-wants-calendar", bot = bot),
+    }
+}
 
 /// Arguments that say whom a call reaches: the card shows them first.
 const WHOM: &[&str] = &[
@@ -210,7 +228,7 @@ const WHOM: &[&str] = &[
 /// A connection's call as the card shows it: where, what, and every argument (whom it reaches
 /// first, then the subject and the whole body), so the owner says yes to exactly that. `None`:
 /// it's too long for the card to show whole.
-pub fn card_detail(server: &str, tool: &str, arguments: &Value) -> Option<String> {
+pub fn card_detail(server: &str, tool: &str, arguments: &Value) -> Option<Said> {
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default();
     let args = match arguments.as_object() {
         Some(map) => {
@@ -236,10 +254,8 @@ pub fn card_detail(server: &str, tool: &str, arguments: &Value) -> Option<String
     if args.chars().count() > CARD_SHOWN {
         return None;
     }
-    Some(format!(
-        "{} › {tool}\n{EVERY_CALL_REASON}.\n\n{args}",
-        access::shown_name(server)
-    ))
+    let call = access::shown_name(server).and(" › ", tool);
+    Some(call.and("\n", every_call_reason()).and(".\n\n", args))
 }
 
 /// A connection a bot can be given, as its settings show it.
@@ -248,7 +264,7 @@ pub struct Offered {
     /// Its server name.
     pub name: String,
     /// What the owner sees.
-    pub shown: String,
+    pub shown: Said,
     /// One of Trek's own tools.
     pub trek: bool,
     /// Its kind, a listed integration's id and name (`gmail`, "Gmail"): accounts of one kind are
@@ -268,8 +284,8 @@ pub(super) struct Asked {
     /// What it calls, for its Activity.
     pub tool: String,
     pub kind: staff::Outward,
-    pub title: String,
-    pub detail: String,
+    pub title: Said,
+    pub detail: Said,
 }
 
 /// Trek's ruling on `bot`'s call of `tool` on connection `server` (the owner's, by the name a
@@ -299,14 +315,12 @@ pub fn ruling(
         {
             Some(d) => BotRuling::Ask {
                 kind: staff::Outward::Send,
-                title: format!(
-                    "{} wants to open an address with {}",
-                    bot.name,
-                    access::shown_name(server)
+                title: said!(
+                    "bot-wants-open-address",
+                    bot = &bot.name,
+                    server = access::shown_name(server)
                 ),
-                detail: format!(
-                    "The address is sent out, so check that nothing of yours is in it.\n\n{d}"
-                ),
+                detail: said!("bot-card-address-out").and("\n\n", d),
             },
             None => BotRuling::Refuse(TOO_LONG.to_string()),
         };
@@ -333,13 +347,15 @@ pub fn ruling(
                     && about.is_none()
                     && !staff::names_recipients(arguments);
                 match unsaid {
-                    true => format!("{WHO_UNSAID}\n\n{d}"),
+                    true => who_unsaid().and("\n\n", d),
                     false => d,
                 }
             })
             .map(|d| match about {
                 // What Trek has to say about it comes first, where it's always in sight.
-                Some(now) => format!("{}\n\n{d}\n\nThe event now:\n{}", now.head, now.lines),
+                Some(now) => (now.head.clone().and("\n\n", d))
+                    .and("\n\n", said!("bot-card-event-now"))
+                    .and("\n", now.lines.clone()),
                 None => d,
             })
             .filter(|d| d.chars().count() <= CARD_SHOWN + 500)
@@ -350,14 +366,10 @@ pub fn ruling(
                     true => staff::Outward::Send,
                     false => kind,
                 },
-                title: format!(
-                    "{} wants to {}",
-                    bot.name,
-                    match about.is_some_and(|n| n.others) {
-                        true => "change an event with other people on it",
-                        false => kind.doing(),
-                    }
-                ),
+                title: match about.is_some_and(|n| n.others) {
+                    true => said!("bot-wants-change-shared-event", bot = &bot.name),
+                    false => wants(&bot.name, kind),
+                },
                 detail,
             },
             None => BotRuling::Refuse(TOO_LONG.to_string()),
@@ -451,12 +463,11 @@ impl Workspace {
             n if trek_core::ground::part(n).is_some() => crate::apple::available(),
             _ => false,
         };
-        let mut out: Vec<Offered> = access::TREK_TOOLS
-            .iter()
-            .filter(|(n, _)| on(n))
-            .map(|(n, shown)| Offered {
+        let mut out: Vec<Offered> = access::trek_tools()
+            .filter(|n| on(n))
+            .map(|n| Offered {
                 name: n.to_string(),
-                shown: shown.to_string(),
+                shown: access::shown_name(n),
                 trek: true,
                 kind: None,
                 account: None,
@@ -470,7 +481,7 @@ impl Workspace {
                 .filter(|s| s.enabled && !super::mcp::is_reserved_server(&s.name))
                 .map(|s| Offered {
                     name: s.name.clone(),
-                    shown: s.name.clone(),
+                    shown: (&s.name).into(),
                     trek: false,
                     kind: trek_core::mcp_catalog::of(s).map(|e| (e.id, e.name)),
                     account: Some(s.signed_in_as.clone()).filter(|a| !a.is_empty()),
@@ -537,11 +548,7 @@ impl Workspace {
             for thread in self.bot_every_thread(&id) {
                 self.staff_end_session(&thread);
             }
-            self.bot_note(
-                &id,
-                format!("No longer has {name}: it was removed from Connections"),
-                false,
-            );
+            self.bot_note(&id, said!("bot-log-connection-removed", name = name), false);
         }
     }
 
@@ -563,7 +570,7 @@ impl Workspace {
         let level_changed = before.as_ref().map(|a| self.bot_level(a)) != Some(level);
         self.events_access_changed(id);
         self.bots_save();
-        self.bot_note(id, "Changed its access", false);
+        self.bot_note(id, said!("bot-log-access-changed"), false);
         if level_changed {
             self.bot_threads_level(id, cx);
         }
@@ -674,8 +681,8 @@ impl Workspace {
         &mut self,
         thread: &str,
         kind: staff::Outward,
-        title: String,
-        detail: String,
+        title: Said,
+        detail: Said,
         cx: &mut Context<Self>,
     ) -> (String, async_channel::Receiver<Decision>) {
         // Sending in the owner's name is answered on the Mac or the phone only (D4), and so is
@@ -739,7 +746,12 @@ impl Workspace {
         tracing::info!("bot {}: refused {server} {tool}", bot.id);
         self.bot_note(
             &bot.id,
-            format!("Blocked {tool} on {}: {why}", access::shown_name(server)),
+            said!(
+                "bot-log-blocked",
+                tool = tool,
+                server = access::shown_name(server),
+                why = why
+            ),
             true,
         );
         cx.notify();
@@ -771,7 +783,7 @@ impl Workspace {
         }
         // On the staff's work, whose request it's for and who asked.
         let detail = match self.staff_card_note(&asked.thread) {
-            Some(note) => format!("{note}\n\n{}", asked.detail),
+            Some(note) => note.and("\n\n", asked.detail.clone()),
             None => asked.detail.clone(),
         };
         let (request, rx) =
@@ -799,15 +811,18 @@ impl Workspace {
                     .await;
             };
             let title = &asked.title;
-            let (said, allowed) = match decision {
-                Some(Decision::Allow | Decision::AllowForSession) => ("allowed", true),
-                Some(Decision::Deny) => ("declined", false),
-                None => ("didn't answer", false),
+            let tool = &asked.tool;
+            let (note, allowed) = match decision {
+                Some(Decision::Allow | Decision::AllowForSession) => {
+                    (said!("bot-log-you-allowed", tool = tool), true)
+                }
+                Some(Decision::Deny) => (said!("bot-log-you-declined", tool = tool), false),
+                None => (said!("bot-log-you-silent", tool = tool), false),
             };
             let changed = this
                 .update(cx, |ws, cx| {
                     ws.staff_card_answered(&asked.thread, allowed, title);
-                    ws.bot_note(&asked.bot.id, format!("You {said} {}", asked.tool), false);
+                    ws.bot_note(&asked.bot.id, note, false);
                     cx.notify();
                     ws.bot_no_longer(&asked)
                 })
@@ -896,7 +911,7 @@ mod tests {
             "recruiter@example.com",
             "Hello",
             "The whole body",
-            EVERY_CALL_REASON,
+            &every_call_reason(),
         ] {
             assert!(detail.contains(part), "{part} in {detail}");
         }
@@ -918,14 +933,14 @@ mod tests {
         else {
             panic!("it should ask");
         };
-        assert!(detail.starts_with(WHO_UNSAID), "{detail}");
+        assert!(detail.starts_with(who_unsaid().as_str()), "{detail}");
         let BotRuling::Ask { detail, .. } = of(
             "send_message",
             json!({ "to": "ann@x.example", "body": "Hi" }),
         ) else {
             panic!("it should ask");
         };
-        assert!(!detail.contains(WHO_UNSAID), "{detail}");
+        assert!(!detail.contains(who_unsaid().as_str()), "{detail}");
     }
 
     /// Whom it goes to is on the card before anything else, so a long body can't push it out of

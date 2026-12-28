@@ -18,6 +18,7 @@ use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use trek_core::bots::{Bot, muse};
+use trek_i18n::{Said, t};
 
 /// The settings sheet's width.
 const SETTINGS_W: f32 = 440.;
@@ -155,15 +156,19 @@ impl BotsView {
 
     /// Muse's own button in its header: Reload.
     pub(super) fn muse_reload(&self, cx: &mut Context<Self>) -> AnyElement {
-        ui::icon_button("muse-reload", crate::assets::Lucide::RotateCw, "Reload")
-            .on_click(cx.listener(|this, _, window, cx| {
-                if let Some(page) = &this.muse {
-                    page.panel
-                        .clone()
-                        .update(cx, |p, cx| p.site_reload(window, cx));
-                }
-            }))
-            .into_any_element()
+        ui::icon_button(
+            "muse-reload",
+            crate::assets::Lucide::RotateCw,
+            t!("plugins-reload"),
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            if let Some(page) = &this.muse {
+                page.panel
+                    .clone()
+                    .update(cx, |p, cx| p.site_reload(window, cx));
+            }
+        }))
+        .into_any_element()
     }
 
     /// Muse picked where a bot is added: it's added, with nothing to fill in, and its page opens
@@ -173,7 +178,7 @@ impl BotsView {
             Ok(id) => self.pick(id, cx),
             Err(e) => {
                 if let Some(a) = self.adding.as_mut() {
-                    a.error = Some(e.to_string());
+                    a.error = Some(Said::of(e.as_ref()));
                 }
                 cx.notify();
             }

@@ -10,6 +10,7 @@ use super::muse_control::{MAX_NAME, digest, words};
 use crate::{Effort, HandHolding};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use trek_i18n::{Said, said};
 
 /// The most characters of a note Muse writes.
 pub const MAX_NOTE: usize = 20_000;
@@ -644,33 +645,33 @@ impl Call {
     }
 
     /// What the Activity calls it.
-    pub fn label(&self) -> &'static str {
+    pub fn label(&self) -> Said {
         match self {
-            Call::ListProjects => "List projects",
-            Call::ListThreads { .. } => "List threads",
+            Call::ListProjects => said!("bot-muse-list-projects"),
+            Call::ListThreads { .. } => said!("bot-muse-list-threads"),
             Call::ReadThread { show, .. } => match show {
-                Show::Answer => "Read a thread",
-                Show::Transcript => "Read a transcript",
-                Show::Changes => "Look at changed files",
-                Show::Diff => "Read a diff",
-                Show::SubAgents => "Look at sub-agents",
-                Show::Background => "Look at background work",
+                Show::Answer => said!("bot-muse-read-thread"),
+                Show::Transcript => said!("bot-muse-read-transcript"),
+                Show::Changes => said!("bot-muse-look-files"),
+                Show::Diff => said!("bot-muse-read-diff"),
+                Show::SubAgents => said!("bot-muse-look-sub-agents"),
+                Show::Background => said!("bot-muse-look-background"),
             },
-            Call::NeedsYou => "List what needs you",
-            Call::WhatsNew { .. } => "See what's new",
-            Call::Search { .. } => "Search threads",
+            Call::NeedsYou => said!("bot-muse-list-needs-you"),
+            Call::WhatsNew { .. } => said!("bot-muse-see-new"),
+            Call::Search { .. } => said!("bot-muse-search"),
             Call::LookAt { what, .. } => match what {
-                Topic::Usage => "Look at usage",
-                Topic::Recap => "Look at Basecamp",
-                Topic::Notes => "Read notes",
-                Topic::Bots => "Look at bots",
-                Topic::Staff => "Look at staff",
-                Topic::Settings => "Look at settings",
-                Topic::Models => "List models",
-                Topic::Connections => "Look at connections",
-                Topic::Catalog => "Search the catalogue",
-                Topic::Computers => "List computers",
-                Topic::Requests => "List its requests",
+                Topic::Usage => said!("bot-muse-look-usage"),
+                Topic::Recap => said!("bot-muse-look-basecamp"),
+                Topic::Notes => said!("bot-muse-read-notes"),
+                Topic::Bots => said!("bot-muse-look-bots"),
+                Topic::Staff => said!("bot-muse-look-staff"),
+                Topic::Settings => said!("bot-muse-look-settings"),
+                Topic::Models => said!("bot-muse-list-models"),
+                Topic::Connections => said!("bot-muse-look-connections"),
+                Topic::Catalog => said!("bot-muse-search-catalog"),
+                Topic::Computers => said!("bot-muse-list-computers"),
+                Topic::Requests => said!("bot-muse-list-requests"),
             },
             Call::Do { want, .. } => want.label(),
         }
@@ -926,30 +927,30 @@ impl Want {
         })
     }
 
-    pub fn label(&self) -> &'static str {
+    pub fn label(&self) -> Said {
         match self {
-            Want::Start { .. } => "Start a thread",
-            Want::Send { .. } => "Send a message",
-            Want::Tell { .. } => "Message a bot",
-            Want::Stop { .. } => "Stop a thread",
-            Want::Change { .. } => "Change a thread",
-            Want::Setting(_) => "Change a setting",
-            Want::Note { of: None, .. } => "Write a note",
-            Want::Note { of: Some(_), .. } => "Change a note",
-            Want::TurnOff(Off::Bot(_)) => "Pause a bot",
-            Want::TurnOff(Off::Staff) => "Pause the staff",
-            Want::TurnOff(Off::Connection(_)) => "Turn off a connection",
-            Want::Answer { .. } => "Answer an agent",
-            Want::Access { .. } => "Change access",
-            Want::Thread { .. } => "Act on a thread",
-            Want::Git { .. } => "Use git",
-            Want::Connection { .. } => "Change a connection",
-            Want::Bot(BotAct::Hire(_)) => "Hire a bot",
-            Want::Bot(_) => "Change a bot",
-            Want::Staff(StaffAct::Ask(_)) => "Ask the staff",
-            Want::Staff(StaffAct::Part { .. }) => "Answer for a bot",
-            Want::Staff(_) => "Change the staff",
-            Want::Trek(_) => "Change Trek",
+            Want::Start { .. } => said!("bot-muse-start-thread"),
+            Want::Send { .. } => said!("bot-muse-send-message"),
+            Want::Tell { .. } => said!("bot-muse-message-bot"),
+            Want::Stop { .. } => said!("bot-muse-stop-thread"),
+            Want::Change { .. } => said!("bot-muse-change-thread"),
+            Want::Setting(_) => said!("bot-muse-change-setting"),
+            Want::Note { of: None, .. } => said!("bot-muse-write-note"),
+            Want::Note { of: Some(_), .. } => said!("bot-muse-change-note"),
+            Want::TurnOff(Off::Bot(_)) => said!("bot-muse-pause-bot"),
+            Want::TurnOff(Off::Staff) => said!("bot-muse-pause-staff"),
+            Want::TurnOff(Off::Connection(_)) => said!("bot-muse-connection-off"),
+            Want::Answer { .. } => said!("bot-muse-answer-agent"),
+            Want::Access { .. } => said!("bot-muse-change-access"),
+            Want::Thread { .. } => said!("bot-muse-act-thread"),
+            Want::Git { .. } => said!("bot-muse-use-git"),
+            Want::Connection { .. } => said!("bot-muse-change-connection"),
+            Want::Bot(BotAct::Hire(_)) => said!("bot-muse-hire-bot"),
+            Want::Bot(_) => said!("bot-muse-change-bot"),
+            Want::Staff(StaffAct::Ask(_)) => said!("bot-muse-ask-staff"),
+            Want::Staff(StaffAct::Part { .. }) => said!("bot-muse-answer-for-bot"),
+            Want::Staff(_) => said!("bot-muse-change-staff"),
+            Want::Trek(_) => said!("bot-muse-change-trek"),
         }
     }
 

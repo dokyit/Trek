@@ -138,7 +138,7 @@ fn a_no_leaves_it_where_it_is() {
     assert_eq!(s.heard(Ask::Leave, Answer::Leave(None), 0), Then::Same);
     assert_eq!(
         s.heard(Ask::Leave, Answer::Leave(Some(false)), 0),
-        Then::Stayed(Some("Studio said no.".into()))
+        Then::Stayed(Some(said!("bot-schedule-refused", computer = "Studio")))
     );
 }
 

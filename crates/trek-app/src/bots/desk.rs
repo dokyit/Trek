@@ -14,8 +14,10 @@ use gpui_kit::*;
 use std::path::Path;
 use trek_core::bots::Bot;
 use trek_core::bots::access::{self, Access, Conn};
-use trek_core::desk::{self, Draft, Job, store};
+use trek_core::desk::store::{self, Kind};
+use trek_core::desk::{self, Draft, Job};
 use trek_core::store::now_ms;
+use trek_i18n::{Said, said, t};
 
 /// The owner's own profile: LinkedIn sends whoever is signed in there.
 const LINKEDIN: &str = "https://www.linkedin.com/in/me/";
@@ -27,7 +29,7 @@ const PREVIEW: usize = 420;
 pub(super) struct DeskPage {
     pub open: bool,
     /// What went wrong with the last thing done here.
-    error: Option<String>,
+    error: Option<Said>,
     /// The bot whose words are in the field for what the owner is looking for.
     criteria_for: Option<String>,
     /// Those words were just saved.
@@ -35,25 +37,36 @@ pub(super) struct DeskPage {
 }
 
 /// What each one does, under its name.
-pub(super) fn what(server: &str) -> &'static str {
+pub(super) fn what(server: &str) -> String {
     match server {
         desk::CV => {
-            "Reads the CV you keep here and drafts from it: LinkedIn, cover letters, replies. You send and post them."
+            t!("bot-desk-cv")
         }
         desk::PROFILE => {
-            "Reads the README on your GitHub profile and can open a pull request there. You see the whole change first, every time, and merge it yourself."
+            t!("bot-desk-profile")
         }
         _ => {
-            "Searches the web for jobs that fit what you want, and gets applications ready. You submit them."
+            t!("bot-desk-jobs")
         }
     }
 }
 
 /// How long `text` is, in words.
 fn words(text: &str) -> String {
-    match text.split_whitespace().count() {
-        1 => "1 word".into(),
-        n => format!("{n} words"),
+    t!("bot-desk-words", count = text.split_whitespace().count())
+}
+
+/// What a draft is, as the page names it.
+fn kind_name(kind: Kind) -> String {
+    match kind {
+        Kind::LinkedInHeadline => t!("bot-draft-headline"),
+        Kind::LinkedInAbout => t!("bot-draft-about"),
+        Kind::LinkedInExperience => t!("bot-draft-experience"),
+        Kind::GithubReadme => t!("bot-draft-readme"),
+        Kind::CoverLetter => t!("bot-draft-letter"),
+        Kind::EmailReply => t!("bot-draft-email"),
+        Kind::CvLine => t!("bot-draft-cv"),
+        Kind::Application => t!("bot-draft-application"),
     }
 }
 
@@ -66,16 +79,16 @@ fn preview(text: &str) -> String {
 }
 
 /// The CV in the file at `path`, if Trek can read one there.
-fn cv_in(path: &Path) -> Result<String, String> {
+fn cv_in(path: &Path) -> Result<String, Said> {
     let ext = (path.extension()).map(|e| e.to_string_lossy().to_ascii_lowercase());
     if !matches!(ext.as_deref(), Some("md" | "markdown" | "txt") | None) {
-        return Err("Trek keeps a CV as Markdown or plain text. Open that file, copy all of its text, then press Paste.".into());
+        return Err(said!("bot-cv-not-text"));
     }
     let size = std::fs::metadata(path).map_or(0, |m| m.len());
     if size > 4 * store::LONGEST_CV as u64 {
-        return Err("That's too long for a CV.".into());
+        return Err(said!("bot-cv-too-long"));
     }
-    std::fs::read_to_string(path).map_err(|_| "Trek couldn't read that file as text.".into())
+    std::fs::read_to_string(path).map_err(|_| said!("bot-cv-unread"))
 }
 
 impl BotsView {
@@ -168,7 +181,7 @@ impl BotsView {
                         Button::new("bot-desk-open-row")
                             .xsmall()
                             .outline()
-                            .label("Open CV and drafts")
+                            .label(t!("bot-desk-open"))
                             .on_click(cx.listener(move |this, _, _, cx| this.desk_open(&bid, cx))),
                     )
                     .into_any_element()
@@ -176,7 +189,7 @@ impl BotsView {
             rows.push(row(
                 ("bot-desk-row", i),
                 rows.is_empty(),
-                access::shown_name(server),
+                access::shown_name(server).shown().into_owned(),
                 what(server).into(),
                 open,
                 Switch::new(("bot-desk", i))
@@ -191,16 +204,15 @@ impl BotsView {
             if server == desk::CV && (on || weekly.is_some()) {
                 let bid = bot.id.clone();
                 let note = match weekly.and_then(|w| w.schedule.next_ms(w.last)) {
-                    Some(at) if on && !bot.paused => format!(
-                        "Compares your profiles with your CV and lists what's out of date. Next: {}.",
-                        super::next_words(at)
-                    ),
-                    _ => "Every Monday at 09:00, compares your profiles with your CV and lists what's out of date. It changes nothing.".into(),
+                    Some(at) if on && !bot.paused => {
+                        t!("bot-weekly-next", next = super::next_words(at))
+                    }
+                    _ => t!("bot-weekly-note").into(),
                 };
                 rows.push(row(
                     ("bot-desk-weekly-row", 0),
                     false,
-                    "Weekly check".into(),
+                    t!("bot-weekly").into(),
                     note,
                     None,
                     Switch::new("bot-desk-weekly")
@@ -215,7 +227,7 @@ impl BotsView {
             }
         }
         vec![
-            section("Career", cx),
+            section(t!("bot-role-career"), cx),
             v_flex()
                 .id("bot-desk-list")
                 .test_support()
@@ -234,7 +246,7 @@ impl BotsView {
         &mut self,
         bot: &str,
         cx: &mut Context<Self>,
-        act: impl FnOnce(&str) -> Result<(), String> + Send + 'static,
+        act: impl FnOnce(&str) -> Result<(), Said> + Send + 'static,
     ) {
         self.desk.error = None;
         self.desk.saved = false;
@@ -258,7 +270,7 @@ impl BotsView {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Use as CV".into()),
+            prompt: Some(t!("bot-cv-pick").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
@@ -279,7 +291,7 @@ impl BotsView {
         crate::clipboard::text(self, cx, move |this, pasted, cx| {
             this.desk_do(&bot, cx, move |bot| match pasted {
                 Some(t) if !t.trim().is_empty() => store::set_cv(bot, &t),
-                _ => Err("There's no text on the clipboard. Copy your CV's text first.".into()),
+                _ => Err(said!("bot-cv-clipboard-empty")),
             });
         });
     }
@@ -302,7 +314,7 @@ impl BotsView {
                     .test_support()
                     .text_size(px(text::LABEL))
                     .text_color(crate::palette::failed(cx))
-                    .child(e)
+                    .child(e.shown().into_owned())
                     .into_any_element(),
             );
         }
@@ -364,13 +376,13 @@ impl BotsView {
                                     .flex_1()
                                     .text_size(px(text::TITLE))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("CV and drafts"),
+                                    .child(t!("bot-tool-cv")),
                             )
                             .child(
                                 ui::icon_button(
                                     "bot-desk-close",
                                     crate::assets::Lucide::X,
-                                    "Close",
+                                    t!("palette-close"),
                                 )
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
@@ -419,9 +431,9 @@ impl BotsView {
             .xsmall()
             .outline()
             .label(if has {
-                "Replace…"
+                t!("bot-cv-replace")
             } else {
-                "Choose a file…"
+                t!("bot-cv-choose")
             })
             .on_click(
                 cx.listener(move |this, _, window, cx| this.pick_cv(pick.clone(), window, cx)),
@@ -429,7 +441,7 @@ impl BotsView {
         let paste = Button::new("bot-cv-paste")
             .xsmall()
             .outline()
-            .label("Paste")
+            .label(t!("bot-cv-paste"))
             .on_click(cx.listener(move |this, _, _, cx| this.paste_cv(&paste, cx)));
         let mut buttons = h_flex().flex_wrap().gap(px(6.));
         if let Some(text) = cv {
@@ -440,34 +452,32 @@ impl BotsView {
                     Button::new("bot-cv-open")
                         .xsmall()
                         .outline()
-                        .label("Open")
+                        .label(t!("settings-open"))
                         .on_click(move |_, _, cx| open_file(&path, cx)),
                 )
                 .child(
                     Button::new("bot-cv-copy")
                         .xsmall()
                         .outline()
-                        .label("Copy")
+                        .label(t!("connections-copy"))
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
                         }),
                 );
         }
+        let untitled = t!("bot-cv");
         let said = match cv {
             Some(t) => {
                 let first = (t.lines())
                     .map(|l| l.trim_start_matches('#').trim())
                     .find(|l| !l.is_empty())
-                    .unwrap_or("Your CV");
+                    .unwrap_or(&untitled);
                 (super::one_line(first, 80), words(t))
             }
-            None => (
-                "Not added yet".into(),
-                "Markdown or plain text. Every fact in a draft comes from it, or from what you tell the bot.".into(),
-            ),
+            None => (t!("bot-cv-none").into(), t!("bot-cv-none-note").into()),
         };
         vec![
-            section("Your CV", cx),
+            section(t!("bot-cv"), cx),
             self.card(("bot-cv", 0), cx)
                 .child(
                     v_flex()
@@ -490,8 +500,8 @@ impl BotsView {
         let saved = self.desk.saved;
         vec![
             field_row(
-                "The work you want",
-                self.fields.criteria.view("The work you want"),
+                t!("bot-criteria"),
+                self.fields.criteria.view(t!("bot-criteria")),
                 cx,
             ),
             h_flex()
@@ -500,7 +510,7 @@ impl BotsView {
                     Button::new("bot-criteria-save")
                         .xsmall()
                         .outline()
-                        .label("Save")
+                        .label(t!("connections-save"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let said = this.fields.criteria.value(cx).trim().to_string();
                             this.desk_do(&bid, cx, move |bot| {
@@ -509,19 +519,16 @@ impl BotsView {
                             this.desk.saved = true;
                         })),
                 )
-                .when(saved, |el| el.child(caption("Saved", cx)))
+                .when(saved, |el| el.child(caption(t!("link-saved"), cx)))
                 .into_any_element(),
         ]
     }
 
     fn draft_rows(&self, bot: &Bot, seen: &Seen, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let drafts = &seen.desk.drafts;
-        let mut out = vec![section(format!("Drafts · {}", drafts.len()), cx)];
+        let mut out = vec![section(t!("bot-drafts", count = drafts.len()), cx)];
         if drafts.is_empty() {
-            out.push(caption(
-                format!("Ask {} for one, and it's here.", bot.name),
-                cx,
-            ));
+            out.push(caption(t!("bot-drafts-none", bot = &bot.name), cx));
         }
         for (i, d) in drafts.iter().rev().enumerate() {
             let text = seen.texts.get(&d.id).cloned().unwrap_or_default();
@@ -548,10 +555,7 @@ impl BotsView {
         let used = d.used;
         let mut check: Vec<String> = vec![];
         if !d.unsaid.is_empty() {
-            check.push(format!(
-                "Not in your CV or your words: {}",
-                d.unsaid.join(", ")
-            ));
+            check.push(t!("bot-draft-unsaid", facts = d.unsaid.join(", ")));
         }
         check.extend(d.unsure.iter().cloned());
         self.card(("bot-draft", i), cx)
@@ -570,14 +574,18 @@ impl BotsView {
                                     .text_size(to_rems(text::META))
                                     .text_color(theme.muted_foreground)
                                     .child(match used {
-                                        Some(at) => format!(
-                                            "{} · {} · used {}",
-                                            d.kind.label(),
-                                            super::clock(d.at),
-                                            super::clock(at)
+                                        Some(at) => t!(
+                                            "bot-draft-used",
+                                            kind = kind_name(d.kind),
+                                            made = super::clock(d.at),
+                                            used = super::clock(at)
                                         ),
                                         None => {
-                                            format!("{} · {}", d.kind.label(), super::clock(d.at))
+                                            format!(
+                                                "{} · {}",
+                                                kind_name(d.kind),
+                                                super::clock(d.at)
+                                            )
                                         }
                                     }),
                             ),
@@ -586,7 +594,7 @@ impl BotsView {
                         ui::icon_button(
                             ("bot-draft-remove", i),
                             crate::assets::Lucide::X,
-                            "Remove",
+                            t!("settings-remove"),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let id = gone.1.clone();
@@ -614,7 +622,7 @@ impl BotsView {
                         .child(
                             div()
                                 .font_weight(FontWeight::MEDIUM)
-                                .child("Check before you use it"),
+                                .child(t!("bot-draft-check")),
                         )
                         .children(check),
                 )
@@ -627,7 +635,7 @@ impl BotsView {
                         Button::new(("bot-draft-copy", i))
                             .xsmall()
                             .outline()
-                            .label("Copy")
+                            .label(t!("connections-copy"))
                             .on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
                             }),
@@ -636,7 +644,7 @@ impl BotsView {
                         Button::new(("bot-draft-open", i))
                             .xsmall()
                             .outline()
-                            .label("Open")
+                            .label(t!("settings-open"))
                             .on_click(move |_, _, cx| open_file(&path, cx)),
                     )
                     .when(d.kind.is_linkedin(), |el| {
@@ -644,7 +652,7 @@ impl BotsView {
                             Button::new(("bot-draft-linkedin", i))
                                 .xsmall()
                                 .outline()
-                                .label("Open LinkedIn")
+                                .label(t!("bot-open-linkedin"))
                                 .on_click(|_, _, cx| open_page(LINKEDIN, cx)),
                         )
                     })
@@ -653,9 +661,9 @@ impl BotsView {
                             .xsmall()
                             .ghost()
                             .label(if used.is_some() {
-                                "Not used"
+                                t!("bot-draft-unmark")
                             } else {
-                                "Mark as used"
+                                t!("bot-draft-mark")
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = use_.1.clone();
@@ -674,12 +682,9 @@ impl BotsView {
 
     fn job_rows(&self, bot: &Bot, seen: &Seen, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let jobs = &seen.desk.jobs;
-        let mut out = vec![section(format!("Jobs · {}", jobs.len()), cx)];
+        let mut out = vec![section(t!("bot-jobs", count = jobs.len()), cx)];
         if jobs.is_empty() {
-            out.push(caption(
-                format!("Ask {} to look, and what it finds is here.", bot.name),
-                cx,
-            ));
+            out.push(caption(t!("bot-jobs-none", bot = &bot.name), cx));
         }
         for (i, j) in jobs.iter().rev().enumerate() {
             out.push(self.job_card(bot, i, j, cx));
@@ -723,23 +728,27 @@ impl BotsView {
                                     .text_size(to_rems(text::META))
                                     .text_color(theme.muted_foreground)
                                     .child(match applied {
-                                        Some(at) => format!(
-                                            "{} · applied {}",
-                                            desk::page::shown(&j.link),
-                                            super::clock(at)
+                                        Some(at) => t!(
+                                            "bot-job-applied",
+                                            site = desk::page::shown(&j.link),
+                                            when = super::clock(at)
                                         ),
                                         None => desk::page::shown(&j.link),
                                     }),
                             ),
                     )
                     .child(
-                        ui::icon_button(("bot-job-remove", i), crate::assets::Lucide::X, "Remove")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let id = gone.1.clone();
-                                this.desk_do(&gone.0, cx, move |b| {
-                                    store::change(b, |d| d.jobs.retain(|j| j.id != id))
-                                });
-                            })),
+                        ui::icon_button(
+                            ("bot-job-remove", i),
+                            crate::assets::Lucide::X,
+                            t!("settings-remove"),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let id = gone.1.clone();
+                            this.desk_do(&gone.0, cx, move |b| {
+                                store::change(b, |d| d.jobs.retain(|j| j.id != id))
+                            });
+                        })),
                     ),
             )
             .when(!j.why.is_empty(), |el| {
@@ -753,7 +762,7 @@ impl BotsView {
                         Button::new(("bot-job-open", i))
                             .xsmall()
                             .outline()
-                            .label("Open the ad")
+                            .label(t!("bot-job-open"))
                             .on_click(move |_, _, cx| open_page(&link, cx)),
                     )
                     .child(
@@ -761,9 +770,9 @@ impl BotsView {
                             .xsmall()
                             .ghost()
                             .label(if applied.is_some() {
-                                "Not applied"
+                                t!("bot-job-unmark")
                             } else {
-                                "I applied"
+                                t!("bot-job-mark")
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = apply.1.clone();

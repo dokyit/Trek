@@ -5,6 +5,7 @@ hub-git-done = { $command } done
 hub-git-failed = { $command } failed
 hub-publish = Publish branch
 hub-changes = Changes
+approval-messages-hour = Allow messages to this thread for an hour
 
 ## Comments on a diff
 

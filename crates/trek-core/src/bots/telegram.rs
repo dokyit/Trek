@@ -17,6 +17,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
+use trek_i18n::said;
 
 mod chat;
 pub use chat::pair_link;
@@ -86,9 +87,7 @@ fn answer(r: &super::http::Response) -> super::Result<Value> {
             .map(|c| c as u16)
             .unwrap_or(r.status)
         {
-            401 | 404 => Error::Credential(
-                "Telegram doesn't know this token. Copy it again from @BotFather.".into(),
-            ),
+            401 | 404 => Error::Credential(said!("bot-telegram-unknown-token")),
             409 => Error::Conflict {
                 webhook: said.as_deref().is_some_and(|d| d.contains("webhook")),
             },
@@ -159,11 +158,7 @@ pub fn parse_commands(text: &str) -> super::Result<Vec<Value>> {
         let (cmd, what) = line
             .split_once(" - ")
             .or_else(|| line.split_once('-'))
-            .ok_or_else(|| {
-                Error::Other(format!(
-                    "“{line}” needs a description: write it as `command - what it does`."
-                ))
-            })?;
+            .ok_or_else(|| Error::Other(said!("bot-telegram-command-undescribed", line = line)))?;
         let cmd = cmd.trim().trim_start_matches('/').to_lowercase();
         let what = what.trim();
         if cmd.is_empty()
@@ -172,13 +167,15 @@ pub fn parse_commands(text: &str) -> super::Result<Vec<Value>> {
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
         {
-            return Err(Error::Other(format!(
-                "“/{cmd}” isn't a command Telegram takes: 1–32 letters, digits or _."
+            return Err(Error::Other(said!(
+                "bot-telegram-command-refused",
+                cmd = cmd
             )));
         }
         if what.is_empty() || what.chars().count() > 256 {
-            return Err(Error::Other(format!(
-                "/{cmd} needs a description of up to 256 characters."
+            return Err(Error::Other(said!(
+                "bot-telegram-command-length",
+                cmd = cmd
             )));
         }
         out.push(json!({"command": cmd, "description": what}));
@@ -241,9 +238,7 @@ impl Provider for Telegram {
         Box::pin(async move {
             let token = credential.secret.trim().to_string();
             if !token.contains(':') {
-                return Err(Error::Credential(
-                    "A bot token looks like 123456789:AA… — copy it whole from @BotFather.".into(),
-                ));
+                return Err(Error::Credential(said!("bot-telegram-token-shape")));
             }
             let me = call(t.clone(), base.clone(), token.clone(), "getMe", None).await?;
             let hook = call(t, base, token, "getWebhookInfo", None).await.ok();
@@ -254,16 +249,14 @@ impl Provider for Telegram {
                 .and_then(|h| h["url"].as_str())
                 .is_some_and(|u| !u.is_empty());
             Ok(Account {
-                name: format!("@{username}"),
+                name: format!("@{username}").into(),
                 bots: vec![Remote {
                     id: me["id"].as_i64().map(|i| i.to_string()).unwrap_or_default(),
                     name,
                     detail: format!("@{username}"),
                     conversation: None,
                 }],
-                note: webhook.then(|| {
-                    "Its messages go to a webhook now. Once it's added, Take over moves them to Trek.".to_string()
-                }),
+                note: webhook.then(|| said!("bot-telegram-webhook")),
                 models: vec![],
             })
         })
@@ -278,7 +271,7 @@ impl Provider for Telegram {
                 files,
                 ..
             } = turn;
-            let chat = conversation.ok_or(Error::Unsupported("Pick the chat to write in."))?;
+            let chat = conversation.ok_or(Error::Unsupported(said!("bot-telegram-no-chat")))?;
             let token = credential.secret.trim().to_string();
             let mut sent = Sent {
                 conversation: chat.clone(),
@@ -304,12 +297,10 @@ impl Provider for Telegram {
             for path in files {
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 if size > MAX_UPLOAD {
-                    return Err(Error::Other(
-                        "Telegram takes files of up to 50 MB from a bot.".into(),
-                    ));
+                    return Err(Error::Other(said!("bot-telegram-file-size")));
                 }
                 let bytes = std::fs::read(&path)
-                    .map_err(|e| Error::Other(format!("Couldn't read the file: {e}")))?;
+                    .map_err(|e| Error::Other(said!("bot-file-unread", why = e.to_string())))?;
                 let r = t
                     .send(Request {
                         method: Method::Post,
@@ -384,9 +375,7 @@ impl Provider for Telegram {
             let commands = config.commands.as_deref().map(parse_commands).transpose()?;
             if let Some(name) = &config.name {
                 if name.chars().count() > 64 {
-                    return Err(Error::Other(
-                        "Telegram takes a name of up to 64 characters.".into(),
-                    ));
+                    return Err(Error::Other(said!("bot-telegram-name-length")));
                 }
                 call(
                     t.clone(),
@@ -449,9 +438,9 @@ impl Provider for Telegram {
                 )
                 .await
                 .map(|_| ()),
-                super::Control::RunNow => {
-                    Err(Error::Unsupported("Telegram bots have no routines to run."))
-                }
+                super::Control::RunNow => Err(Error::Unsupported(
+                    "Telegram bots have no routines to run.".into(),
+                )),
             }
         })
     }

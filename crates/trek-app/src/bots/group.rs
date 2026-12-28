@@ -19,6 +19,7 @@ use gpui_kit::*;
 use trek_core::bots::group::{self, Group, MOST_BOTS, Speaker};
 use trek_core::bots::{Bot, Platform, Status};
 use trek_core::store::{Item, ToolStatus};
+use trek_i18n::{said, t};
 
 /// The most names the composer suggests after an @.
 const SUGGEST: usize = 6;
@@ -149,7 +150,7 @@ impl BotsView {
                             div()
                                 .text_size(to_rems(text::META))
                                 .text_color(crate::palette::needs_you_text(cx))
-                                .child("Needs you"),
+                                .child(t!("mark-needs-you")),
                         )
                         .into_any_element()
                 } else if working {
@@ -174,15 +175,11 @@ impl BotsView {
                     .id(SharedString::from(format!("group-row-{}", g.id)))
                     .test_support()
                     .role(Role::Button)
-                    .aria_label(format!(
-                        "{}, a group of {} bots{}",
-                        g.name,
-                        g.members.len(),
-                        if unread > 0 {
-                            format!(", {unread} new")
-                        } else {
-                            String::new()
-                        }
+                    .aria_label(t!(
+                        "bot-group-label",
+                        group = &g.name,
+                        count = g.members.len(),
+                        new = unread
                     ))
                     .child(
                         h_flex()
@@ -220,7 +217,10 @@ impl BotsView {
                                                     .truncate()
                                                     .text_size(to_rems(text::META))
                                                     .text_color(crate::ui::muted_in(active, cx))
-                                                    .child(format!("{} bots", g.members.len())),
+                                                    .child(t!(
+                                                        "bot-group-size",
+                                                        count = g.members.len()
+                                                    )),
                                             )
                                             .when_some(newest, |el, l| {
                                                 el.child(
@@ -322,8 +322,8 @@ impl BotsView {
         let lead_bot = g.lead.as_deref().and_then(|l| ws.bot(l)).cloned();
         let lead = lead_bot.as_ref().map(|b| b.name.clone());
         let sub = match lead {
-            Some(l) => format!("{} bots · {l} leads", bots.len()),
-            None => format!("{} bots", bots.len()),
+            Some(l) => t!("bot-group-size-lead", count = bots.len(), lead = l),
+            None => t!("bot-group-size", count = bots.len()),
         };
         let id = g.id.clone();
         let narrow = self.narrow();
@@ -336,7 +336,7 @@ impl BotsView {
                     .id(("group-member", i))
                     .test_support()
                     .role(Role::Button)
-                    .aria_label(format!("Open {}", b.name))
+                    .aria_label(t!("bot-place-open", place = &b.name))
                     .cursor_pointer()
                     .rounded_full()
                     .p(px(2.))
@@ -347,7 +347,7 @@ impl BotsView {
         let settings = ui::icon_button(
             "group-settings-open",
             gpui_kit::component::IconName::Ellipsis,
-            "Group settings",
+            t!("bot-group-settings"),
         )
         .on_click({
             let id = id.clone();
@@ -420,10 +420,8 @@ impl BotsView {
             .and_then(|l| ws.bot(l))
             .map(|b| b.name.clone());
         let line = match lead {
-            Some(l) => format!(
-                "Write @ and a bot's name to give it a task. Without @, {l} takes the request, splits it into parts for the others and reports back."
-            ),
-            None => "Write @ and a bot's name to give it a task. Mark a bot as lead in its settings to have it split bigger requests for the others.".to_string(),
+            Some(l) => t!("bot-group-hello-lead", lead = l),
+            None => t!("bot-group-hello"),
         };
         v_flex()
             .id("group-hello")
@@ -463,7 +461,7 @@ impl BotsView {
             let to_names = names(self.workspace.read(cx), &line.to);
             match &line.from {
                 Speaker::You => {
-                    out.push(mine(&line.text, false, cx));
+                    out.push(mine(&line.text.shown(), false, cx));
                     if !to_names.is_empty() {
                         out.push(
                             div()
@@ -474,7 +472,7 @@ impl BotsView {
                                 .mt(px(-6.))
                                 .text_size(to_rems(text::META))
                                 .text_color(cx.theme().muted_foreground)
-                                .child(format!("To {}", and_list(&to_names)))
+                                .child(t!("bot-group-to", names = and_list(&to_names)))
                                 .into_any_element(),
                         );
                     }
@@ -490,16 +488,19 @@ impl BotsView {
                     let Some(bot) = bot else {
                         out.push(trek_note(
                             i,
-                            &format!("A bot no longer here said: {}", one_line(&line.text, 200)),
+                            &t!(
+                                "bot-group-gone-said",
+                                text = one_line(&line.text.shown(), 200)
+                            ),
                             cx,
                         ));
                         continue;
                     };
-                    let md = self.answer(&line.id, &line.text, cx);
+                    let md = self.answer(&line.id, &line.text.shown(), cx);
                     out.push(reply(
                         &bot,
                         model.as_deref(),
-                        &line.text,
+                        &line.text.shown(),
                         Some(md),
                         false,
                         true,
@@ -518,7 +519,7 @@ impl BotsView {
                         });
                     out.push(self.handed_line(i, &bot, line, &to_names, answered, cx));
                 }
-                Speaker::Trek => out.push(trek_note(i, &line.text, cx)),
+                Speaker::Trek => out.push(trek_note(i, &line.text.shown(), cx)),
             }
         }
         // Work under way: each bot at it, or waiting on the user, or next in line.
@@ -540,9 +541,9 @@ impl BotsView {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let words = match (to.is_empty(), line.report, answered) {
-            (false, _, _) => format!("{} handed parts to {}", bot.name, and_list(to)),
-            (true, true, _) => format!("{} reported back", bot.name),
-            (true, false, Some(n)) => format!("Answered {n}"),
+            (false, _, _) => t!("bot-group-handed", bot = &bot.name, names = and_list(to)),
+            (true, true, _) => t!("bot-group-reported", bot = &bot.name),
+            (true, false, Some(n)) => t!("bot-group-answered", names = n),
             (true, false, None) => String::new(),
         };
         let thread = line.thread.clone();
@@ -567,10 +568,10 @@ impl BotsView {
                         .id(("group-open", i))
                         .test_support()
                         .role(Role::Link)
-                        .aria_label(format!("Open {}'s thread", bot.name))
+                        .aria_label(t!("bot-group-open-thread", bot = &bot.name))
                         .cursor_pointer()
                         .hover(|s| s.text_color(theme.foreground).underline())
-                        .child("Open thread")
+                        .child(t!("toast-open-thread"))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.open_thread(t.clone(), cx)),
                         ),
@@ -617,7 +618,7 @@ impl BotsView {
                     .size(px(11.))
                     .text_color(theme.muted_foreground)
                     .into_any_element(),
-                format!("{} stopped before answering", bot.name),
+                t!("bot-group-stopped", bot = &bot.name),
                 theme.muted_foreground,
             )
         } else if !o.sent {
@@ -626,19 +627,16 @@ impl BotsView {
                     .size(px(11.))
                     .text_color(theme.muted_foreground)
                     .into_any_element(),
-                format!(
-                    "{} is next: it's finishing what it was given before",
-                    bot.name
-                ),
+                t!("bot-group-next", bot = &bot.name),
                 theme.muted_foreground,
             )
         } else if needs {
             (
                 dot(crate::palette::needs_you(cx)),
-                format!(
-                    "{} needs you: {}",
-                    bot.name,
-                    asks.unwrap_or_else(|| "an approval".into())
+                t!(
+                    "bot-group-needs-you",
+                    bot = &bot.name,
+                    ask = asks.unwrap_or_else(|| t!("bot-group-approval"))
                 ),
                 crate::palette::needs_you_text(cx),
             )
@@ -649,8 +647,8 @@ impl BotsView {
                     .color(crate::palette::working(cx))
                     .into_any_element(),
                 match doing {
-                    Some(d) => format!("{} is working: {d}", bot.name),
-                    None => format!("{} is working", bot.name),
+                    Some(d) => t!("bot-group-doing", bot = &bot.name, doing = d),
+                    None => t!("bot-group-working", bot = &bot.name),
                 },
                 crate::palette::working(cx),
             )
@@ -665,14 +663,18 @@ impl BotsView {
                         b.ghost()
                     }
                 })
-                .label(if needs { "Review" } else { "Open thread" })
+                .label(if needs {
+                    t!("changes-review")
+                } else {
+                    t!("toast-open-thread")
+                })
                 .on_click(cx.listener(move |this, _, _, cx| this.open_thread(t.clone(), cx)))
         });
         let skip = stopped.then(|| {
             Button::new(("group-out-skip", i))
                 .xsmall()
                 .ghost()
-                .label("Go on without it")
+                .label(t!("bot-group-skip"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.workspace
                         .update(cx, |ws, cx| ws.group_skip(&gid, &sid, cx))
@@ -759,7 +761,7 @@ impl BotsView {
                                         .id(("group-mention", i))
                                         .test_support()
                                         .role(Role::Button)
-                                        .aria_label(format!("Name {}", b.name))
+                                        .aria_label(t!("bot-group-mention", bot = &b.name))
                                         .gap(px(6.))
                                         .px(px(8.))
                                         .py(px(4.))
@@ -794,7 +796,7 @@ impl BotsView {
                     .child(
                         crate::composer::look::message_field().child(
                             Textarea::new(&self.fields.message)
-                                .aria_label(format!("Message {}", g.name))
+                                .aria_label(t!("bot-message-to", bot = &g.name))
                                 .appearance(false)
                                 .text_size(px(text::BODY)),
                         ),
@@ -816,10 +818,7 @@ impl BotsView {
                                     .truncate()
                                     .text_size(to_rems(text::META))
                                     .text_color(theme.muted_foreground)
-                                    .child(format!(
-                                        "{} bots · @ and a name gives one the task",
-                                        bots.len()
-                                    )),
+                                    .child(t!("bot-group-composer", count = bots.len())),
                             )
                             .child(
                                 Button::new("group-send")
@@ -830,8 +829,8 @@ impl BotsView {
                                         Icon::new(gpui_kit::component::IconName::ArrowUp)
                                             .size(px(16.)),
                                     )
-                                    .accessibility_label("Send")
-                                    .tooltip("Send")
+                                    .accessibility_label(t!("keys-send"))
+                                    .tooltip(t!("keys-send"))
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.send(window, cx)),
                                     ),
@@ -888,7 +887,10 @@ impl BotsView {
             .bots
             .iter()
             .filter(|b| b.platform == Platform::Trek)
-            .map(|b| (b.clone(), ws.bot_cant_join(b)))
+            .map(|b| {
+                let cant = ws.bot_cant_join(b).map(|w| w.shown().into_owned());
+                (b.clone(), cant)
+            })
             // A bot that can't join isn't offered (one already in the group stays, to take out).
             .filter(|(b, cant)| cant.is_none() || picked.contains(&b.id))
             .collect();
@@ -898,32 +900,26 @@ impl BotsView {
                 .text_size(px(text::DISPLAY_S))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(if editing.is_some() {
-                    "Group settings"
+                    t!("bot-group-settings")
                 } else {
-                    "New group"
+                    t!("bot-group-new")
                 })
                 .into_any_element(),
         );
-        body.push(caption(
-            "Up to twelve of your bots in one chat. Write @ and a bot's name to give it a task; without @, the lead splits the request into parts for the others and reports back. Each bot works in a thread of its own.",
-            cx,
-        ));
+        body.push(caption(t!("bot-group-note"), cx));
         body.push(super::field_row(
-            "Name",
+            t!("settings-project-name"),
             Input::new(&self.fields.group_name)
                 .small()
                 .into_any_element(),
             cx,
         ));
         body.push(super::section(
-            format!("Bots · {} of {MOST_BOTS}", picked.len()),
+            t!("bot-group-bots", picked = picked.len(), most = MOST_BOTS),
             cx,
         ));
         if trek_bots.len() < 2 {
-            body.push(caption(
-                "A group needs two of Trek's own bots. Make another with New bot.",
-                cx,
-            ));
+            body.push(caption(t!("bot-group-needs-two"), cx));
         }
         for (i, (b, cant)) in trek_bots.iter().enumerate() {
             let on = picked.contains(&b.id);
@@ -935,11 +931,10 @@ impl BotsView {
                     .id(("group-pick", i))
                     .test_support()
                     .role(Role::CheckBox)
-                    .aria_label(format!(
-                        "{}{}",
-                        b.name,
-                        if on { ", in the group" } else { "" }
-                    ))
+                    .aria_label(match on {
+                        true => t!("bot-group-picked", bot = &b.name),
+                        false => b.name.clone(),
+                    })
                     .gap(px(12.))
                     .px(px(12.))
                     .py(px(8.))
@@ -990,7 +985,11 @@ impl BotsView {
                                 .when(is_lead, |b| b.outline())
                                 .when(!is_lead, |b| b.ghost())
                                 .selected(is_lead)
-                                .label(if is_lead { "Lead" } else { "Make lead" })
+                                .label(if is_lead {
+                                    t!("bot-lead")
+                                } else {
+                                    t!("bot-group-make-lead")
+                                })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     if let Some(g) = this.grouping.as_mut() {
@@ -1022,7 +1021,7 @@ impl BotsView {
                                 g.lead = None;
                             }
                         } else if g.picked.len() >= MOST_BOTS {
-                            g.error = Some(format!("A group has at most {MOST_BOTS} bots."));
+                            g.error = Some(said!("bot-group-too-many", most = MOST_BOTS));
                         } else {
                             g.picked.push(bid.clone());
                             // The first bot already marked lead leads, unless one was picked.
@@ -1049,7 +1048,7 @@ impl BotsView {
                     .test_support()
                     .text_size(px(text::LABEL))
                     .text_color(crate::palette::failed(cx))
-                    .child(e)
+                    .child(e.shown().into_owned())
                     .into_any_element(),
             );
         }
@@ -1065,9 +1064,9 @@ impl BotsView {
                         .small()
                         .outline()
                         .label(if editing.is_some() {
-                            "Save"
+                            t!("connections-save")
                         } else {
-                            "Make group"
+                            t!("bot-group-make")
                         })
                         .on_click(cx.listener(|this, _, _, cx| this.save_group(cx))),
                 )
@@ -1075,7 +1074,7 @@ impl BotsView {
                     Button::new("group-cancel")
                         .small()
                         .ghost()
-                        .label("Cancel")
+                        .label(t!("connections-cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.grouping = None;
                             cx.notify();
@@ -1089,9 +1088,9 @@ impl BotsView {
                             .ghost()
                             .destructive()
                             .label(if confirm {
-                                "Remove? Its bots' threads stay"
+                                t!("bot-group-remove-sure")
                             } else {
-                                "Remove group"
+                                t!("bot-group-remove")
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let Some(g) = this.grouping.as_mut() else {
@@ -1151,18 +1150,24 @@ pub(super) fn and_list(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => t!("workers-list", some = rest.join(", "), last = last),
     }
 }
 
 /// A line as the list shows it: who said it, then what.
 fn said_by(ws: &Workspace, l: &group::Line) -> String {
     let who = match &l.from {
-        Speaker::You => "You".to_string(),
-        Speaker::Bot(id) => ws.bot(id).map_or("A bot".into(), |b| b.name.clone()),
-        Speaker::Trek => return super::plain(&l.text),
+        Speaker::You => t!("message-from-you"),
+        Speaker::Bot(id) => ws
+            .bot(id)
+            .map_or_else(|| t!("bot-someone"), |b| b.name.clone()),
+        Speaker::Trek => return super::plain(&l.text.shown()),
     };
-    format!("{who}: {}", super::plain(&l.text))
+    t!(
+        "bot-group-said",
+        who = who,
+        text = super::plain(&l.text.shown())
+    )
 }
 
 /// Who's at work in a group, in words for its row.
@@ -1174,9 +1179,9 @@ fn working_words(ws: &Workspace, g: &Group) -> String {
         .filter_map(|o| ws.bot(&o.bot).map(|b| b.name.clone()))
         .collect();
     match at.as_slice() {
-        [] => "Working".into(),
-        [one] => format!("{one} is working"),
-        more => format!("{} are working", and_list(more)),
+        [] => t!("mark-working"),
+        [one] => t!("bot-group-working", bot = one),
+        more => t!("bot-group-many-work", bots = and_list(more)),
     }
 }
 

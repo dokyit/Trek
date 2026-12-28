@@ -1096,7 +1096,7 @@ fn a_problem_there_is_said_as_its_own_and_once() {
                     .insert(b.clone(), "It isn't signed in.".into())
             });
             ticking(&trek, cx, "its problem here", |ws| {
-                ws.bots.errors.get(&id).map(String::as_str) == Some(why)
+                ws.bots.errors.get(&id).is_some_and(|e| *e == why)
             })
             .await;
             trek.update(cx, |ws, _| ws.bots.errors.remove(&b));

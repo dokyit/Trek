@@ -15,6 +15,7 @@ use trek_apple::{
     AccountKind, Calendar, Event, EventFields, Failure, Part, Permission, Person, Reminder,
     ReminderFields, Text,
 };
+use trek_i18n::{Said, said};
 
 pub mod elsewhere;
 pub mod feeds;
@@ -620,34 +621,51 @@ fn one_line(text: &str) -> String {
 }
 
 /// "Fri 18 Dec 2026, 15:00 to 16:00", in this computer's time.
-pub fn when_words(start: i64, end: i64, all_day: bool) -> String {
+pub fn when_words(start: i64, end: i64, all_day: bool) -> Said {
     let (a, b) = (at_local(start), at_local(end));
-    let day = |t: &DateTime<Local>| t.format("%a %-d %b %Y").to_string();
+    let day = |t: &DateTime<Local>| {
+        said!(
+            "bot-card-date",
+            weekday = said!("time-weekday", weekday = t.weekday().number_from_monday()),
+            day = t.day(),
+            month = said!("time-month", month = t.month()),
+            year = t.year().to_string()
+        )
+    };
+    let time = |t: &DateTime<Local>| t.format("%H:%M").to_string();
     match (all_day, a.date_naive() == b.date_naive()) {
-        (true, true) => format!("{}, all day", day(&a)),
-        (true, false) => format!("{} to {}, all day", day(&a), day(&b)),
-        (false, true) if start == end => format!("{}, {}", day(&a), a.format("%H:%M")),
-        (false, true) => format!(
-            "{}, {} to {}",
-            day(&a),
-            a.format("%H:%M"),
-            b.format("%H:%M")
+        (true, true) => said!("bot-card-all-day", day = day(&a)),
+        (true, false) => said!("bot-card-all-days", from = day(&a), to = day(&b)),
+        (false, true) if start == end => said!("bot-card-at", day = day(&a), time = time(&a)),
+        (false, true) => said!(
+            "bot-card-from-to",
+            day = day(&a),
+            from = time(&a),
+            to = time(&b)
         ),
-        (false, false) => format!(
-            "{}, {} to {}, {}",
-            day(&a),
-            a.format("%H:%M"),
-            day(&b),
-            b.format("%H:%M")
+        (false, false) => said!(
+            "bot-card-days-from-to",
+            day = day(&a),
+            from = time(&a),
+            last = day(&b),
+            to = time(&b)
         ),
     }
 }
 
-fn due_words(due: Option<i64>, all_day: bool) -> String {
+fn due_words(due: Option<i64>, all_day: bool) -> Said {
     match due {
-        None => "No date".into(),
+        None => said!("bot-card-no-date"),
         Some(at) => when_words(at, at, all_day),
     }
+}
+
+/// The card's lines, one under the other.
+fn lines(lines: Vec<Said>) -> Said {
+    lines
+        .into_iter()
+        .reduce(|all, line| all.and("\n", line))
+        .unwrap_or_default()
 }
 
 /// Who `to` is in the owner's Contacts, as the card says it: what Trek found, never what the
@@ -660,36 +678,52 @@ pub enum Known {
 }
 
 /// The card for a text: who gets it, then the whole of it.
-pub fn text_card(text: &Text, known: &Known) -> String {
+pub fn text_card(text: &Text, known: &Known) -> Said {
     let who = match known {
-        Known::People(p) if p.is_empty() => "Not in your Contacts".to_string(),
-        Known::People(p) => {
-            let names: Vec<String> = p.iter().take(3).map(|p| one_line(&p.name)).collect();
-            format!("In your Contacts as {}", names.join(", or "))
-        }
-        Known::CantSay => {
-            "Trek can't say whose it is: Trek Bots isn't allowed to look in Contacts".into()
-        }
+        Known::People(p) => (p.iter().take(3))
+            .map(|p| Said::from(one_line(&p.name)))
+            .reduce(|some, last| said!("bot-card-or", some = some, last = last))
+            .map_or_else(
+                || said!("bot-card-unknown"),
+                |names| said!("bot-card-known", names = names),
+            ),
+        Known::CantSay => said!("bot-card-cant-say"),
     };
-    format!(
-        "To: {}\n{who}\nSent as: {}\n\nThe whole text:\n{}",
-        one_line(&text.to),
-        if text.sms { "SMS" } else { "iMessage" },
-        shown(&text.text)
-    )
+    let head = lines(vec![
+        said!("bot-card-to", to = one_line(&text.to)),
+        who,
+        said!(
+            "bot-card-sent-as",
+            kind = if text.sms { "SMS" } else { "iMessage" }
+        ),
+    ]);
+    head.and("\n\n", said!("bot-card-whole-text"))
+        .and("\n", shown(&text.text))
 }
 
-fn field(out: &mut Vec<String>, name: &str, value: &str) {
+/// `line` of `value`, unless there's nothing in it.
+fn field(out: &mut Vec<Said>, line: impl FnOnce(String) -> Said, value: &str) {
     if !value.trim().is_empty() {
-        out.push(format!("{name}: {}", one_line(value)));
+        out.push(line(one_line(value)));
     }
 }
 
+fn where_line(location: impl Into<Said>) -> Said {
+    said!("bot-card-where", location = location.into())
+}
+
+fn notes_line(notes: impl Into<Said>) -> Said {
+    said!("bot-card-notes", notes = notes.into())
+}
+
 /// An event in the card's lines.
-fn event_lines(e: &Event) -> Vec<String> {
+fn event_lines(e: &Event) -> Said {
     let mut out = vec![
-        format!("Title: {}", one_line(&e.title)),
-        format!("When: {}", when_words(e.start, e.end, e.all_day)),
+        said!("bot-card-title", title = one_line(&e.title)),
+        said!(
+            "bot-card-when",
+            when = when_words(e.start, e.end, e.all_day)
+        ),
     ];
     let guests: Vec<String> = e
         .guests
@@ -702,43 +736,37 @@ fn event_lines(e: &Event) -> Vec<String> {
         })
         .collect();
     if !guests.is_empty() {
-        out.push(format!("Other people on it: {}", guests.join(", ")));
+        out.push(said!("bot-card-guests", guests = guests.join(", ")));
     }
-    out.push(format!("Calendar: {}", one_line(&e.calendar)));
-    field(&mut out, "Where", &e.location);
-    field(&mut out, "Notes", &e.notes);
-    out
+    out.push(said!("bot-card-calendar", calendar = one_line(&e.calendar)));
+    field(&mut out, where_line, &e.location);
+    field(&mut out, notes_line, &e.notes);
+    lines(out)
 }
 
 /// What a card about `e` starts with, always in sight however long the rest is: which event it
 /// is, whether a change reaches anyone, and whether it's one time of it or (`series`) all.
-fn event_head(e: &Event, series: bool) -> String {
+fn event_head(e: &Event, series: bool) -> Said {
     let title = one_line(&e.title);
     let title = match title.char_indices().nth(80) {
         Some((at, _)) => format!("{}…", &title[..at]),
         None => title,
     };
-    let mut out = vec![format!(
-        "{}, {}",
-        match title.trim().is_empty() {
-            true => "An event without a title",
-            false => &title,
-        },
-        when_words(e.start, e.end, e.all_day)
-    )];
+    let title = match title.trim().is_empty() {
+        true => said!("bot-card-untitled"),
+        false => title.into(),
+    };
+    let mut out = vec![title.and(", ", when_words(e.start, e.end, e.all_day))];
     match e.guests.iter().filter(|g| !g.me).count() {
         0 => {}
-        1 => out.push("1 other person is on it and may be told of this.".into()),
-        n => out.push(format!(
-            "{n} other people are on it and may be told of this."
-        )),
+        n => out.push(said!("bot-card-others", count = n)),
     }
     if series {
-        out.push("It repeats, and this is the whole series: every time of it.".into());
+        out.push(said!("bot-card-series"));
     } else if e.repeats {
-        out.push("It repeats: this is about this one time of it only.".into());
+        out.push(said!("bot-card-once"));
     }
-    out.join("\n")
+    lines(out)
 }
 
 /// Whether other people are on `e`, so a change to it can reach them.
@@ -746,42 +774,48 @@ pub fn reaches_others(e: &Event) -> bool {
     e.guests.iter().any(|g| !g.me)
 }
 
-fn set_lines(was: Option<&Event>, set: &EventFields) -> Vec<String> {
+fn set_lines(was: Option<&Event>, set: &EventFields) -> Vec<Said> {
     let mut out = vec![];
     if let Some(t) = &set.title {
-        out.push(format!("Title: {}", one_line(t)));
+        out.push(said!("bot-card-title", title = one_line(t)));
     }
     if set.start.is_some() || set.end.is_some() {
         let start = set.start.or(was.map(|w| w.start)).unwrap_or_default();
         let end = set.end.or(was.map(|w| w.end)).unwrap_or(start);
         let all_day = set.all_day.or(was.map(|w| w.all_day)).unwrap_or_default();
-        out.push(format!("When: {}", when_words(start, end, all_day)));
+        out.push(said!(
+            "bot-card-when",
+            when = when_words(start, end, all_day)
+        ));
     }
     if let Some(l) = &set.location {
-        out.push(format!("Where: {}", or_nothing(l)));
+        out.push(where_line(or_nothing(l)));
     }
     if let Some(n) = &set.notes {
-        out.push(format!("Notes: {}", or_nothing(n)));
+        out.push(notes_line(or_nothing(n)));
     }
     out
 }
 
-fn or_nothing(text: &str) -> String {
+fn or_nothing(text: &str) -> Said {
     match text.trim().is_empty() {
-        true => "(nothing)".into(),
-        false => one_line(text),
+        true => said!("bot-card-nothing"),
+        false => one_line(text).into(),
     }
 }
 
 /// The card for a new event in `calendar`.
-pub fn add_event_card(calendar: &Calendar, set: &EventFields) -> String {
-    let mut out = vec![format!(
-        "Calendar: {} ({})",
-        one_line(&calendar.title),
-        one_line(&calendar.account)
+pub fn add_event_card(calendar: &Calendar, set: &EventFields) -> Said {
+    let mut out = vec![said!(
+        "bot-card-calendar",
+        calendar = format!(
+            "{} ({})",
+            one_line(&calendar.title),
+            one_line(&calendar.account)
+        )
     )];
     out.extend(set_lines(None, set));
-    out.join("\n")
+    lines(out)
 }
 
 /// The times a change moves `was` to: a new start alone keeps how long it is. `Err`: why it
@@ -805,63 +839,59 @@ pub fn moved(was: &Event, set: &EventFields) -> Result<EventFields, String> {
 }
 
 /// What changes comes before the event as it is: a long one would push it out of sight.
-pub fn change_event_card(was: &Event, set: &EventFields) -> String {
-    format!(
-        "{}\n\nWhat changes:\n{}\n\nThe event now:\n{}",
-        event_head(was, false),
-        set_lines(Some(was), set).join("\n"),
-        event_lines(was).join("\n")
-    )
+pub fn change_event_card(was: &Event, set: &EventFields) -> Said {
+    event_head(was, false)
+        .and("\n\n", said!("bot-card-changes"))
+        .and("\n", lines(set_lines(Some(was), set)))
+        .and("\n\n", said!("bot-card-event-now"))
+        .and("\n", event_lines(was))
 }
 
-pub fn delete_event_card(was: &Event) -> String {
-    format!(
-        "{}\n\nAll of it:\n{}",
-        event_head(was, false),
-        event_lines(was).join("\n")
-    )
+pub fn delete_event_card(was: &Event) -> Said {
+    event_head(was, false)
+        .and("\n\n", said!("bot-card-event-whole"))
+        .and("\n", event_lines(was))
 }
 
-pub fn add_reminder_card(list: &str, set: &ReminderFields) -> String {
-    let mut out = vec![format!("List: {}", one_line(list))];
+pub fn add_reminder_card(list: &str, set: &ReminderFields) -> Said {
+    let mut out = vec![said!("bot-card-list", list = one_line(list))];
     out.extend(reminder_set_lines(set));
-    out.join("\n")
+    lines(out)
 }
 
-fn reminder_set_lines(set: &ReminderFields) -> Vec<String> {
+fn reminder_set_lines(set: &ReminderFields) -> Vec<Said> {
     let mut out = vec![];
     if let Some(t) = &set.title {
-        out.push(format!("Reminder: {}", one_line(t)));
+        out.push(said!("bot-card-reminder", title = one_line(t)));
     }
     if set.due.is_some() {
-        out.push(format!(
-            "Due: {}",
-            due_words(set.due, set.all_day.unwrap_or_default())
+        out.push(said!(
+            "bot-card-due",
+            when = due_words(set.due, set.all_day.unwrap_or_default())
         ));
     }
     if let Some(n) = &set.notes {
-        out.push(format!("Notes: {}", or_nothing(n)));
+        out.push(notes_line(or_nothing(n)));
     }
     match set.done {
-        Some(true) => out.push("Marked as done".into()),
-        Some(false) => out.push("Marked as not done".into()),
+        Some(true) => out.push(said!("bot-card-done")),
+        Some(false) => out.push(said!("bot-card-not-done")),
         None => {}
     }
     out
 }
 
-pub fn change_reminder_card(was: &Reminder, set: &ReminderFields) -> String {
+pub fn change_reminder_card(was: &Reminder, set: &ReminderFields) -> Said {
     let mut now = vec![
-        format!("Reminder: {}", one_line(&was.title)),
-        format!("List: {}", one_line(&was.list)),
-        format!("Due: {}", due_words(was.due, was.all_day)),
+        said!("bot-card-reminder", title = one_line(&was.title)),
+        said!("bot-card-list", list = one_line(&was.list)),
+        said!("bot-card-due", when = due_words(was.due, was.all_day)),
     ];
-    field(&mut now, "Notes", &was.notes);
-    format!(
-        "What changes:\n{}\n\nThe reminder now:\n{}",
-        reminder_set_lines(set).join("\n"),
-        now.join("\n")
-    )
+    field(&mut now, notes_line, &was.notes);
+    said!("bot-card-changes")
+        .and("\n", lines(reminder_set_lines(set)))
+        .and("\n\n", said!("bot-card-reminder-now"))
+        .and("\n", lines(now))
 }
 
 // ---------- one route per calendar ----------
@@ -929,33 +959,30 @@ pub fn other_routes(calendars: &[Calendar], connected: &[Connected]) -> HashMap<
 // ---------- what was found ----------
 
 /// What the owner has to do before `part` works, for an agent to tell them.
-pub fn not_allowed(part: Part, now: Permission) -> String {
-    let what = match part {
-        Part::Contacts => "Contacts",
-        Part::Calendar => "Calendar",
-        Part::Reminders => "Reminders",
-        Part::Messages => "Messages",
+pub fn not_allowed(part: Part, now: Permission) -> Said {
+    let app = match part {
+        Part::Contacts => said!("bot-tool-contacts"),
+        Part::Calendar => said!("bot-tool-calendar"),
+        Part::Reminders => said!("bot-tool-reminders"),
+        Part::Messages => said!("bot-day-messages"),
     };
     match now {
-        Permission::Restricted => format!(
-            "This Mac doesn't let any app use {what}: a profile from a school or company stops it."
-        ),
-        _ => format!(
-            "macOS doesn't let Trek Bots use {what} yet. The owner allows it in this bot's settings › Access."
-        ),
+        Permission::Restricted => said!("bot-day-restricted", app = app),
+        _ => said!("bot-day-not-allowed", app = app),
     }
 }
 
 /// What went wrong, for the agent.
-pub fn failed(f: &Failure) -> String {
+pub fn failed(f: &Failure) -> Said {
     match f {
         Failure::Permission(part, now) => not_allowed(*part, *now),
-        Failure::Changed => {
-            "It changed while the owner was being asked, so nothing was done. Read it again, then ask again.".into()
-        }
-        Failure::NotFound => "It isn't there any more. List them again.".into(),
-        Failure::NotTrek => "This copy of Trek isn't signed, so macOS can't give Trek Bots permission here.".into(),
-        Failure::Other(why) => format!("It didn't work: {why}"),
+        Failure::Changed => said!("bot-day-changed"),
+        Failure::NotFound => said!("bot-day-gone"),
+        Failure::NotTrek => said!("bot-day-not-trek"),
+        Failure::OtherFolder => said!("bot-day-failed", why = said!("helper-other-folder")),
+        Failure::Late => said!("bot-day-failed", why = said!("helper-late")),
+        Failure::Stopped => said!("bot-day-failed", why = said!("helper-stopped")),
+        Failure::Other(why) => said!("bot-day-failed", why = why),
     }
 }
 

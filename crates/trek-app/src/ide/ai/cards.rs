@@ -63,6 +63,7 @@ pub fn approval(
 ) -> AnyElement {
     let theme = cx.theme();
     let unread = crate::workspace::muse_control::is_card(request_id) && !seen.to_the_end;
+    let more = crate::workspace::muse_control::more_label(request_id);
     let respond = |decision: Decision| {
         let (ws, id, rid) = (ws.clone(), thread.to_string(), request_id.to_string());
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -141,7 +142,7 @@ pub fn approval(
                         Button::new("ai-allow-session")
                             .xsmall()
                             .outline()
-                            .label(crate::workspace::muse_control::more_label(request_id))
+                            .label(more.shown().into_owned())
                             .disabled(unread)
                             .on_click(respond(Decision::AllowForSession)),
                     )

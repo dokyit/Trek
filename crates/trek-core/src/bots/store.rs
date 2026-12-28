@@ -7,6 +7,7 @@ use crate::unread_file::{self, keep, readable};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
+use trek_i18n::Said;
 
 /// The most messages kept for one bot; older ones go first.
 const KEEP_MESSAGES: usize = 2000;
@@ -372,7 +373,8 @@ const NOW: &str = "\n\nNow: ";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogEntry {
     pub at: i64,
-    pub text: String,
+    #[serde(flatten)]
+    pub text: Said,
     /// An error rather than a step.
     #[serde(default)]
     pub failed: bool,
@@ -426,34 +428,30 @@ impl Log {
         added
     }
 
-    pub fn note(&mut self, text: impl Into<String>, failed: bool) {
+    pub fn note(&mut self, text: impl Into<Said>, failed: bool) {
         self.add_note(text.into(), failed, false, None);
     }
 
     /// [`Self::note`] of a change that `undo` puts back.
-    pub fn note_change(
-        &mut self,
-        text: impl Into<String>,
-        undo: Option<super::muse_control::Undo>,
-    ) {
+    pub fn note_change(&mut self, text: impl Into<Said>, undo: Option<super::muse_control::Undo>) {
         self.add_note(text.into(), false, false, undo);
     }
 
     /// [`Self::note`] of something minor ([`LogEntry::minor`]).
-    pub fn note_minor(&mut self, text: impl Into<String>, failed: bool) {
+    pub fn note_minor(&mut self, text: impl Into<Said>, failed: bool) {
         self.add_note(text.into(), failed, true, None);
     }
 
     fn add_note(
         &mut self,
-        text: String,
+        text: Said,
         failed: bool,
         minor: bool,
         undo: Option<super::muse_control::Undo>,
     ) {
         self.activity.push(LogEntry {
             at: crate::store::now_ms(),
-            text: crate::scrub::redact_secrets(&text),
+            text: text.rewritten(crate::scrub::redact_secrets),
             failed,
             minor,
             undo,

@@ -12,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::bots::muse_control::{self as control, Control, Mode};
 use trek_core::bots::{Bot, muse_link::State, reply};
+use trek_i18n::{Said, said, t};
 
 /// Put Muse's key on the clipboard, and clear it after a minute if it's still there. On macOS it's
 /// kept from clipboard history too.
@@ -31,26 +32,20 @@ pub(crate) fn from_muse(ws: &Workspace, ix: usize, cx: &App) -> AnyElement {
         .text_size(px(text::LABEL))
         .text_color(cx.theme().muted_foreground)
         .children(ws.muse_bot().map(|b| super::avatar(b, 16.)))
-        .child("From Muse")
+        .child(t!("bot-from-muse"))
         .into_any_element()
 }
 
 /// How the line stands, in words, and whether that's good, wrong, or on its way.
-pub(crate) fn words(state: &State) -> (String, Option<bool>) {
+pub(crate) fn words(state: &State) -> (Said, Option<bool>) {
     match state {
-        State::Connecting => ("Connecting…".into(), None),
-        State::Connected => ("Connected".into(), Some(true)),
-        State::Refused => (
-            "The Worker has another key. Deploy it again.".into(),
-            Some(false),
-        ),
-        State::Locked => ("macOS needs your permission to read its keys.".into(), None),
-        State::NotThere => ("Trek's Worker isn't at that address.".into(), Some(false)),
-        State::Unreachable(why) => (format!("Can't reach the Worker: {why}."), Some(false)),
-        State::Replaced => (
-            "Another Trek is connected with these keys.".into(),
-            Some(false),
-        ),
+        State::Connecting => (said!("bot-muse-connecting"), None),
+        State::Connected => (said!("connections-connected"), Some(true)),
+        State::Refused => (said!("bot-muse-refused"), Some(false)),
+        State::Locked => (said!("bot-muse-locked"), None),
+        State::NotThere => (said!("bot-muse-not-there"), Some(false)),
+        State::Unreachable(why) => (said!("bot-muse-unreachable", why = why), Some(false)),
+        State::Replaced => (said!("bot-muse-replaced"), Some(false)),
     }
 }
 
@@ -61,7 +56,7 @@ impl BotsView {
         bot: &Bot,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let mut out = vec![section("Let Muse use Trek", cx)];
+        let mut out = vec![section(t!("bot-muse-control"), cx)];
         match bot.control.as_ref().filter(|c| c.on) {
             None => out.extend(self.muse_steps(cx)),
             Some(c) => {
@@ -76,8 +71,8 @@ impl BotsView {
     fn muse_steps(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let ready = self.muse_has_address(cx);
         let mut out = vec![control_row(
-            "1. Deploy the Worker",
-            "It links Muse to Trek from your own Cloudflare account.",
+            t!("bot-muse-step-deploy"),
+            t!("bot-muse-step-deploy-note"),
             self.deploy_buttons(!ready, cx),
             cx,
         )];
@@ -90,15 +85,15 @@ impl BotsView {
                         .text_size(px(text::BODY))
                         .font_weight(FontWeight::MEDIUM)
                         .child(match ready {
-                            true => "2. Check the address",
-                            false => "2. The address it prints",
+                            true => t!("bot-muse-step-check"),
+                            false => t!("bot-muse-step-address"),
                         }),
                 )
                 .child(
                     div()
                         .id("muse-worker")
                         .test_support()
-                        .child(self.fields.worker.view("Worker address")),
+                        .child(self.fields.worker.view(t!("bot-muse-worker"))),
                 )
                 .into_any_element(),
             h_flex()
@@ -109,7 +104,7 @@ impl BotsView {
                     Button::new("muse-on")
                         .small()
                         .map(|b| if ready { b.primary() } else { b.outline() })
-                        .label("Turn on")
+                        .label(t!("bot-muse-turn-on"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             let address = this.fields.worker.value(cx);
                             this.muse_turn_on(&address, cx);
@@ -132,7 +127,7 @@ impl BotsView {
             .pt(px(2.))
             .text_size(px(text::LABEL))
             .text_color(crate::palette::failed(cx))
-            .child(error);
+            .child(error.shown().into_owned());
         Some(error.into_any_element())
     }
 
@@ -166,7 +161,7 @@ impl BotsView {
                         div()
                             .text_size(px(text::BODY))
                             .font_weight(FontWeight::MEDIUM)
-                            .child(said),
+                            .child(said.shown().into_owned()),
                     )
                     .child(
                         div()
@@ -184,7 +179,7 @@ impl BotsView {
                     Button::new("muse-unlock")
                         .small()
                         .primary()
-                        .label("Allow access")
+                        .label(t!("managers-allow-access"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.workspace.update(cx, |ws, cx| ws.muse_unlock(cx));
                         })),
@@ -194,7 +189,7 @@ impl BotsView {
                 Button::new("muse-off")
                     .small()
                     .outline()
-                    .label("Turn off")
+                    .label(t!("bot-muse-turn-off"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.replies_error = None;
                         this.deploy = None;
@@ -206,12 +201,12 @@ impl BotsView {
         let message = control::message_for_muse(&c.worker);
         let give = [
             control_row(
-                "Message for Muse",
-                "Send it in Muse's chat, again after Replace. It asks Muse to add Trek, in place of an older one.",
+                t!("bot-muse-message"),
+                t!("bot-muse-message-note"),
                 Button::new("muse-copy-message")
                     .small()
                     .outline()
-                    .label("Copy")
+                    .label(t!("connections-copy"))
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(message.clone()))
                     })
@@ -219,15 +214,15 @@ impl BotsView {
                 cx,
             ),
             control_row(
-                "Key",
-                "Paste it only where Muse asks for it securely, never in the chat.",
+                t!("settings-icon-key"),
+                t!("bot-muse-key-note"),
                 h_flex()
                     .gap(px(6.))
                     .child(
                         Button::new("muse-replace")
                             .small()
                             .ghost()
-                            .label("Replace")
+                            .label(t!("managers-key-replace"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let done =
                                     this.workspace.update(cx, |ws, cx| ws.muse_replace_keys(cx));
@@ -239,7 +234,7 @@ impl BotsView {
                         Button::new("muse-copy-key")
                             .small()
                             .outline()
-                            .label("Copy")
+                            .label(t!("connections-copy"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(key) = this.workspace.read(cx).muse_key() {
                                     copy_key(key, cx);
@@ -250,8 +245,8 @@ impl BotsView {
                 cx,
             ),
             control_row(
-                "Always allow this site",
-                "Pick this when Muse asks to contact your address, or it asks every time. It covers only that address.",
+                t!("bot-muse-always"),
+                t!("bot-muse-always-note"),
                 div()
                     .id("muse-always-allow")
                     .test_support()
@@ -259,19 +254,19 @@ impl BotsView {
                 cx,
             ),
             control_row(
-                "Test",
+                t!("bot-muse-test"),
                 match &test {
-                    None => "Calls Trek as Muse would, with its key.".to_string(),
-                    Some(None) => "Calling Trek…".into(),
+                    None => t!("bot-muse-test-note"),
+                    Some(None) => t!("bot-muse-testing"),
                     Some(Some(Ok(took))) => {
-                        format!("It works: {} ms there and back.", took.as_millis())
+                        t!("bot-muse-test-took", ms = took.as_millis() as u64)
                     }
-                    Some(Some(Err(why))) => why.clone(),
+                    Some(Some(Err(why))) => why.shown().into_owned(),
                 },
                 Button::new("muse-test")
                     .small()
                     .outline()
-                    .label("Test")
+                    .label(t!("bot-muse-test"))
                     .loading(test == Some(None))
                     .disabled(!connected)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -291,9 +286,11 @@ impl BotsView {
     /// What it may do, and where.
     fn muse_access(&self, c: &Control, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let ws = self.workspace.clone();
-        let modes = Mode::ALL.map(|m| (m, m.label())).to_vec();
+        let modes = Mode::ALL
+            .map(|m| (m, m.label().shown().into_owned()))
+            .to_vec();
         let mut out = vec![
-            section("Muse may", cx),
+            section(t!("bot-muse-may"), cx),
             // In a row, so it's as wide as its words.
             h_flex()
                 .id("muse-mode")
@@ -308,19 +305,16 @@ impl BotsView {
                 .into_any_element(),
             caption(
                 match c.mode {
-                    Mode::Read => "It changes nothing in Trek.",
-                    Mode::Ask => "Whatever it wants done waits for your yes.",
+                    Mode::Read => t!("bot-muse-may-read"),
+                    Mode::Ask => t!("bot-muse-may-ask"),
                     Mode::Run => {
-                        "Everyday things happen at once, starting and stopping threads too. Most have an Undo in Activity. Anything riskier waits for your yes."
+                        t!("bot-muse-may-run")
                     }
                 },
                 cx,
             ),
-            section("Muse can read", cx),
-            caption(
-                "Threads and their changes, in the projects switched on. Also your usage, bots, connections and settings, without keys.",
-                cx,
-            ),
+            section(t!("bot-muse-reads"), cx),
+            caption(t!("bot-muse-reads-note"), cx),
         ];
         let all = Switch::new("muse-all-projects")
             .checked(c.all_projects)
@@ -332,8 +326,8 @@ impl BotsView {
             }));
         out.push(self.muse_row(
             "muse-all-projects-row",
-            "All projects",
-            "Those you add later too. What Muse reads goes to Meta.",
+            t!("sidebar-all-projects"),
+            t!("bot-muse-all-projects-note"),
             all,
             cx,
         ));
@@ -370,8 +364,8 @@ impl BotsView {
             }));
         out.push(self.muse_row(
             "muse-notes-row",
-            "Notes",
-            "What you keep in Trek's Notes.",
+            t!("sidebar-notes"),
+            t!("bot-muse-notes-note"),
             notes,
             cx,
         ));

@@ -132,7 +132,7 @@ fn wire_check(id: &str, c: &Check, ws: &Workspace) -> tr::BotCheck {
         check_id: id.to_string(),
         code: c.code.clone(),
         account: c.account.as_ref().map(|a| tr::BotAccount {
-            name: a.name.clone(),
+            name: a.name.to_string(),
             bots: a
                 .bots
                 .iter()
@@ -145,7 +145,7 @@ fn wire_check(id: &str, c: &Check, ws: &Workspace) -> tr::BotCheck {
                     }),
                 })
                 .collect(),
-            note: a.note.clone(),
+            note: a.note.clone().map(String::from),
             models: a.models.clone(),
         }),
         error: c.error.clone(),
@@ -184,9 +184,9 @@ impl Workspace {
                         missing_key_words(b.platform).to_string(),
                     )
                 } else if let Some(words) = conflict.clone() {
-                    (tr::BotState::Error, words)
+                    (tr::BotState::Error, words.into())
                 } else if let Some(e) = self.bots.errors.get(&b.id) {
-                    (tr::BotState::Error, e.clone())
+                    (tr::BotState::Error, e.to_string())
                 } else {
                     let state = match status {
                         Status::Paused => tr::BotState::Paused,
@@ -245,10 +245,10 @@ impl Workspace {
                 credential: p
                     .credential()
                     .filter(|_| p != Platform::MausBot)
-                    .map(str::to_string),
+                    .map(String::from),
                 credential_page: p.credential_page().map(str::to_string),
                 credential_optional: p == Platform::Custom,
-                endpoint: p.endpoint().map(str::to_string),
+                endpoint: p.endpoint().map(String::from),
                 signs_in: p == Platform::MausBot,
                 picks_model: p.capabilities().edit_model.yes(),
                 remote_id: (p == Platform::GrokBot)
@@ -259,8 +259,8 @@ impl Workspace {
         let roles = bots::plain_roles()
             .map(|r| tr::BotRole {
                 key: r.key.to_string(),
-                title: r.title.to_string(),
-                blurb: r.blurb.to_string(),
+                title: r.title().into(),
+                blurb: r.blurb().into(),
                 name: r.name.to_string(),
                 pal: r.pal,
                 instructions: r.instructions.to_string(),
@@ -379,7 +379,7 @@ impl Workspace {
         }
         if secret.is_empty() && platform != Platform::Custom {
             checks(|all| all.remove(&id));
-            let what = platform.credential().unwrap_or("credential");
+            let what = platform.credential().unwrap_or_else(|| "credential".into());
             let _ = reply.send(Err(bad(format!(
                 "Paste the {} first.",
                 what.to_lowercase()
@@ -610,7 +610,7 @@ impl Workspace {
         let new = NewTrekBot {
             name: req.name,
             role: match role {
-                Some(r) if req.role.trim().is_empty() && r.key != "own" => r.title.to_string(),
+                Some(r) if req.role.trim().is_empty() && r.key != "own" => r.title().into(),
                 _ => req.role,
             },
             instructions,

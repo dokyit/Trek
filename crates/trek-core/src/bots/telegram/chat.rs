@@ -465,7 +465,7 @@ impl Chat for Telegram {
         let (t, base) = (self.transport.clone(), self.base.clone());
         Box::pin(async move {
             if file.size > gateway::MAX_FETCH {
-                return Err(Error::Other(gateway::words::too_large(&file.name)));
+                return Err(Error::Other(gateway::words::too_large(&file.name).into()));
             }
             let token = credential.secret.trim().to_string();
             let info = call(
@@ -478,19 +478,21 @@ impl Chat for Telegram {
             .await
             .map_err(|e| match e {
                 Error::Other(why) if why.contains("too big") => {
-                    Error::Other(gateway::words::too_large(&file.name))
+                    Error::Other(gateway::words::too_large(&file.name).into())
                 }
                 e => e,
             })?;
             let path = info["file_path"]
                 .as_str()
                 .filter(|p| !p.contains(".."))
-                .ok_or_else(|| Error::Other(gateway::words::fetch_failed(&file.name)))?;
+                .ok_or_else(|| Error::Other(gateway::words::fetch_failed(&file.name).into()))?;
             let r = t
                 .send(Request::get(format!("{base}/file/bot{token}/{path}")))
                 .await?;
             if !r.ok() {
-                return Err(Error::Other(gateway::words::fetch_failed(&file.name)));
+                return Err(Error::Other(
+                    gateway::words::fetch_failed(&file.name).into(),
+                ));
             }
             Ok(r.body)
         })
@@ -510,15 +512,15 @@ impl Chat for Telegram {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| "file".into());
             let size = std::fs::metadata(&path)
-                .map_err(|_| Error::Other(format!("{name} isn't there to send.")))?
+                .map_err(|_| Error::Other(format!("{name} isn't there to send.").into()))?
                 .len();
             if size > MAX_UPLOAD {
-                return Err(Error::Other(format!(
-                    "{name} is over 50 MB, the most Telegram takes from a bot."
-                )));
+                return Err(Error::Other(
+                    format!("{name} is over 50 MB, the most Telegram takes from a bot.").into(),
+                ));
             }
             let bytes = std::fs::read(&path)
-                .map_err(|e| Error::Other(format!("Couldn't read {name}: {e}")))?;
+                .map_err(|e| Error::Other(format!("Couldn't read {name}: {e}").into()))?;
             let ext = path
                 .extension()
                 .map(|e| e.to_string_lossy().to_ascii_lowercase())
@@ -821,7 +823,7 @@ mod tests {
         fake.set_down(true);
         let e = run(tg.read(cred(), bot(), None, 30)).unwrap_err();
         assert!(
-            matches!(&e, Error::Other(why) if why.starts_with("Couldn't reach it")),
+            matches!(&e, Error::Unreachable(_)) && e.to_string().starts_with("Couldn't reach it"),
             "{e}"
         );
         fake.set_down(false);

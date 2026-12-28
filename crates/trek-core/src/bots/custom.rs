@@ -16,6 +16,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
+use trek_i18n::said;
 
 pub const CAPABILITIES: Capabilities = Capabilities {
     list: Can::Yes,
@@ -55,9 +56,7 @@ pub fn base_url(url: Option<&str>) -> super::Result<String> {
         || url.contains(char::is_whitespace)
         || url.len() < 10
     {
-        return Err(Error::Other(
-            "The base URL starts with https:// (or http://localhost for a server on this computer).".into(),
-        ));
+        return Err(Error::Other(said!("bot-custom-url")));
     }
     Ok(url.to_string())
 }
@@ -96,9 +95,7 @@ impl Provider for Custom {
                 return Err(super::status_error(&r, error_text(&v)));
             }
             let Some(list) = v["data"].as_array() else {
-                return Err(Error::Other(
-                    "That address answered, but not with a list of models ({\"data\": […]}): is it the API's base URL?".into(),
-                ));
+                return Err(Error::Other(said!("bot-custom-no-list")));
             };
             let bots: Vec<Remote> = list
                 .iter()
@@ -113,10 +110,8 @@ impl Provider for Custom {
                 })
                 .collect();
             Ok(Account {
-                name: base.clone(),
-                note: bots
-                    .is_empty()
-                    .then(|| "It lists no models: name the model yourself after adding it.".into()),
+                name: base.clone().into(),
+                note: bots.is_empty().then(|| said!("bot-custom-no-models")),
                 models: bots.iter().map(|b| b.id.clone()).collect(),
                 bots,
             })
@@ -133,7 +128,7 @@ impl Provider for Custom {
                 .clone()
                 .or(bot.remote_id.clone())
                 .filter(|m| !m.trim().is_empty())
-                .ok_or_else(|| Error::Other("Set this bot's model first (Configure).".into()))?;
+                .ok_or_else(|| Error::Other(said!("bot-custom-no-model")))?;
             let mut messages = vec![];
             if let Some(i) = bot
                 .config
@@ -194,10 +189,7 @@ impl Provider for Custom {
                     .collect::<Vec<_>>()
                     .join("\n"),
                 _ => {
-                    return Err(Error::Other(
-                        "The bot answered without a message (no choices[0].message.content)."
-                            .into(),
-                    ));
+                    return Err(Error::Other(said!("bot-custom-no-message")));
                 }
             };
             let now = crate::store::now_ms();
@@ -263,7 +255,7 @@ impl Provider for Custom {
             match control {
                 super::Control::Pause | super::Control::Resume | super::Control::TakeOver => Ok(()),
                 super::Control::RunNow => Err(Error::Unsupported(
-                    "A custom endpoint has no routines: make a Trek bot for a schedule.",
+                    "A custom endpoint has no routines: make a Trek bot for a schedule.".into(),
                 )),
             }
         })

@@ -43,14 +43,14 @@ impl BotsView {
             return Button::new(id)
                 .small()
                 .outline()
-                .label("New bot")
+                .label(t!("bot-new"))
                 .on_click(cx.listener(|this, _, window, cx| this.start_hiring(window, cx)))
                 .into_any_element();
         }
         let now = bot.link.as_ref().and_then(|l| l.answers.clone());
         let label = self
             .answers_name(bot, cx)
-            .unwrap_or_else(|| "You, from Trek".into());
+            .unwrap_or_else(|| t!("bot-answers-you").into());
         let ws = self.workspace.downgrade();
         let bid = bot.id.clone();
         Button::new(id)
@@ -73,7 +73,7 @@ impl BotsView {
                 }
                 let (ws, bid) = (ws.clone(), bid.clone());
                 menu.separator().item(
-                    PopupMenuItem::new("You, from Trek")
+                    PopupMenuItem::new(t!("bot-answers-you"))
                         .checked(now.is_none())
                         .on_click(move |_, _, cx| {
                             let _ = ws.update(cx, |ws, cx| ws.bot_set_answers(&bid, None, cx));
@@ -118,14 +118,9 @@ impl BotsView {
                         div()
                             .text_size(px(text::BODY))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("Pair your {app}")),
+                            .child(t!("bot-pair-title", app = app)),
                     )
-                    .child(caption(
-                        format!(
-                            "Scan this with your phone, or open the link where {app} is. Then press Start."
-                        ),
-                        cx,
-                    ))
+                    .child(caption(t!("bot-pair-note", app = app), cx))
                     .child(
                         div()
                             .id("bot-pair-code")
@@ -137,11 +132,7 @@ impl BotsView {
                             .child(code.shown()),
                     )
                     .child(caption(
-                        format!(
-                            "Or send this code to {}. It works once, until {}.",
-                            bot.detail,
-                            clock(code.until)
-                        ),
+                        t!("bot-pair-code", bot = &bot.detail, time = clock(code.until)),
                         cx,
                     ))
                     .child(
@@ -153,14 +144,14 @@ impl BotsView {
                                 Button::new("bot-pair-open")
                                     .small()
                                     .primary()
-                                    .label(format!("Open {app}"))
+                                    .label(t!("bot-pair-open", app = app))
                                     .on_click(move |_, _, cx| cx.open_url(&open)),
                             )
                             .child(
                                 Button::new("bot-pair-copy")
                                     .small()
                                     .outline()
-                                    .label("Copy link")
+                                    .label(t!("connections-copy-link"))
                                     .on_click(move |_, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
                                             copy.clone(),
@@ -184,18 +175,20 @@ impl BotsView {
             .unwrap_or_default();
         let answers = self.answers_name(bot, cx);
         let line = match (&answers, people.first()) {
-            (Some(a), Some(p)) => format!(
-                "Paired with {}. Write to {} in {app}, and {a} does the work here and answers there.",
-                p.name, bot.detail
+            (Some(a), Some(p)) => t!(
+                "bot-hello-paired",
+                person = &p.name,
+                bot = &bot.detail,
+                app = app,
+                answers = a
             ),
-            (Some(a), None) => format!(
-                "Write to {} from {app}, and {a} does the work on this computer and answers there.",
-                bot.name
+            (Some(a), None) => t!(
+                "bot-hello-answered",
+                bot = &bot.name,
+                app = app,
+                answers = a
             ),
-            (None, _) => format!(
-                "Pick which of your bots answers {}. Until then its messages show here, and you answer as the bot.",
-                bot.name
-            ),
+            (None, _) => t!("bot-hello-unanswered", bot = &bot.name),
         };
         let picker = self.answers_picker(bot, "bot-answers-hello", cx);
         // Pairing goes through the bot's messages: while another program takes them, a code
@@ -233,7 +226,7 @@ impl BotsView {
                         div()
                             .text_size(px(text::LABEL))
                             .text_color(theme.muted_foreground)
-                            .child("Answered by"),
+                            .child(t!("bot-answered-by")),
                     )
                     .child(picker),
             )
@@ -260,7 +253,7 @@ impl BotsView {
             .find(|(c, _, _)| c == chat)
             .map(|(_, t, _)| t.clone())
             .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| "this chat".into());
+            .unwrap_or_else(|| t!("bot-this-chat").into());
         let (answered, thread) = {
             let ws = self.workspace.read(cx);
             (
@@ -271,14 +264,14 @@ impl BotsView {
         if answered {
             let action = thread.map(|t| {
                 (
-                    "Open thread",
+                    t!("toast-open-thread"),
                     Box::new(cx.listener(move |this, _, _, cx| this.open_thread(t.clone(), cx)))
                         as Click,
                 )
             });
             return Some(banner(
                 "bot-chat-answered",
-                format!("{answers} answers {title} here."),
+                t!("bot-chat-answered", answers = answers, title = title),
                 action,
                 false,
                 cx,
@@ -291,9 +284,9 @@ impl BotsView {
         let (bid, user, name) = (bot.id.clone(), chat.to_string(), title.clone());
         Some(banner(
             "bot-chat-pair",
-            format!("Pair {title} to let {answers} answer them."),
+            t!("bot-chat-unpaired", title = title, answers = answers),
             Some((
-                "Pair",
+                t!("bot-pair"),
                 Box::new(cx.listener(move |this, _, _, cx| {
                     this.workspace
                         .update(cx, |ws, cx| ws.bot_pair_person(&bid, &user, &name, cx));
@@ -340,15 +333,15 @@ impl BotsView {
                 .into_any_element(),
         );
         out.push(control_row(
-            "Answered by",
-            format!("Who does the work when a paired person writes to it in {app}."),
+            t!("bot-answered-by"),
+            t!("bot-answered-by-note", app = app),
             self.answers_picker(bot, "bot-answers", cx),
             cx,
         ));
         let approve_id = bot.id.clone();
         out.push(control_row(
-            format!("Approve from {app}"),
-            "Approvals and questions come to the chat with buttons, and to Trek as always. Whichever answers first settles it.",
+            t!("bot-approve-chat", app = app),
+            t!("bot-approve-chat-note"),
             Switch::new("bot-approve-chat")
                 .checked(link.approve)
                 .small()
@@ -360,7 +353,7 @@ impl BotsView {
                 .into_any_element(),
             cx,
         ));
-        out.push(section(format!("People · {}", link.people.len()), cx));
+        out.push(section(t!("bot-people", count = link.people.len()), cx));
         let mut rows: Vec<AnyElement> = vec![];
         for (i, p) in link.people.iter().enumerate() {
             let (bid, user) = (bot.id.clone(), p.user.clone());
@@ -394,7 +387,7 @@ impl BotsView {
                             .xsmall()
                             .outline()
                             .destructive()
-                            .label("Unpair")
+                            .label(t!("mobile-unpair"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.workspace
                                     .update(cx, |ws, cx| ws.bot_unpair(&bid, &user, cx));
@@ -429,7 +422,11 @@ impl BotsView {
                         Button::new("bot-pair")
                             .small()
                             .outline()
-                            .label(if open { "Done" } else { "Pair someone else" })
+                            .label(if open {
+                                t!("settings-setup-done")
+                            } else {
+                                t!("bot-pair-another")
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.pairing = match this.pairing.as_deref() == Some(bid.as_str()) {
                                     true => None,
@@ -448,14 +445,8 @@ impl BotsView {
     pub(super) fn reached_section(&mut self, bot: &Bot, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let from = self.workspace.read(cx).bot_reached_from(&bot.id);
-        let mut out: Vec<AnyElement> = vec![section("Chat apps", cx)];
-        out.push(caption(
-            format!(
-                "Write to {} from your phone: it does the work on this computer and answers in the chat.",
-                bot.name
-            ),
-            cx,
-        ));
+        let mut out: Vec<AnyElement> = vec![section(t!("bot-chat-apps"), cx)];
+        out.push(caption(t!("bot-chat-apps-note", bot = &bot.name), cx));
         for (i, b) in from.iter().enumerate() {
             let id = b.id.clone();
             let people = b.link.as_ref().map_or(0, |l| l.people.len());
@@ -484,9 +475,8 @@ impl BotsView {
                                     .text_size(to_rems(text::META))
                                     .text_color(theme.muted_foreground)
                                     .child(match people {
-                                        0 => "Nobody paired yet".to_string(),
-                                        1 => "1 person paired".to_string(),
-                                        n => format!("{n} people paired"),
+                                        0 => t!("bot-reached-none"),
+                                        n => t!("bot-reached-people", count = n),
                                     }),
                             ),
                     )
@@ -494,7 +484,7 @@ impl BotsView {
                         Button::new(("bot-reached-open", i))
                             .xsmall()
                             .outline()
-                            .label("Open")
+                            .label(t!("settings-open"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.settings = false;
                                 this.pick(id.clone(), cx);
@@ -510,7 +500,7 @@ impl BotsView {
                     Button::new("bot-connect-telegram")
                         .small()
                         .outline()
-                        .label("Connect Telegram")
+                        .label(t!("bot-connect-telegram"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.start_connecting(window, cx);
                             this.connect_for = Some(me.clone());

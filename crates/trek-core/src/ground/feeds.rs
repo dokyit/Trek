@@ -8,9 +8,10 @@
 //! and to no agent.
 
 use super::ics;
-use chrono::{Duration, Local, NaiveTime, TimeZone};
+use chrono::{Datelike, Duration, Local, NaiveTime, TimeZone};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use trek_i18n::{Said, said};
 
 /// The most a feed may hold, and how long it may take.
 const MOST_BYTES: usize = 10 * 1024 * 1024;
@@ -73,7 +74,7 @@ pub struct Item {
 
 /// `address` as it's fetched: HTTPS (a `webcal:` one is), on the open internet. `Err`: what's
 /// wrong with it, for the owner.
-pub fn address(text: &str) -> Result<String, &'static str> {
+pub fn address(text: &str) -> Result<String, Said> {
     let text = text.trim();
     let lower = text.to_ascii_lowercase();
     let text = match () {
@@ -81,14 +82,11 @@ pub fn address(text: &str) -> Result<String, &'static str> {
         _ if lower.starts_with("webcals://") => format!("https://{}", &text["webcals://".len()..]),
         _ => text.to_string(),
     };
-    let url = reqwest::Url::parse(&text)
-        .map_err(|_| "That isn't a calendar address. It starts with https:// or webcal://.")?;
+    let url = reqwest::Url::parse(&text).map_err(|_| said!("bot-feed-not-address"))?;
     match open(&url) {
         true => Ok(url.to_string()),
-        false if url.scheme() == "http" => {
-            Err("That address isn't private on the way (http). Use the one that starts with https.")
-        }
-        false => Err("Trek can't read a calendar from there."),
+        false if url.scheme() == "http" => Err(said!("bot-feed-http")),
+        false => Err(said!("bot-feed-refused")),
     }
 }
 
@@ -185,7 +183,7 @@ fn remember(id: &str, address: &str) {
 }
 
 /// Fetch the calendar at `address`. Errors never hold the address.
-pub async fn fetch(address: &str) -> Result<String, String> {
+pub async fn fetch(address: &str) -> Result<String, Said> {
     let address = self::address(address)?;
     let client = reqwest::Client::builder()
         .timeout(TIMEOUT)
@@ -201,40 +199,37 @@ pub async fn fetch(address: &str) -> Result<String, String> {
             }
         }))
         .build()
-        .map_err(|_| "Trek couldn't start the request.".to_string())?;
+        .map_err(|_| said!("bot-feed-not-started"))?;
     let mut response = client
         .get(address)
         .send()
         .await
         .map_err(|e| match e.is_timeout() {
-            true => "It took too long to answer.".to_string(),
-            false => "Trek couldn't reach it.".to_string(),
+            true => said!("bot-feed-too-slow"),
+            false => said!("bot-feed-unreachable"),
         })?;
     let status = response.status();
     if !status.is_success() {
         return Err(match status.as_u16() {
-            401 | 403 | 404 | 410 => {
-                "The address doesn't work any more. Get a new one from your school's calendar page."
-                    .into()
-            }
-            n => format!("It answered with an error ({n})."),
+            401 | 403 | 404 | 410 => said!("bot-feed-dead"),
+            n => said!("bot-feed-error", status = n),
         });
     }
     let mut bytes = vec![];
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| "It stopped partway.".to_string())?
+        .map_err(|_| said!("bot-feed-partway"))?
     {
         if bytes.len() + chunk.len() > MOST_BYTES {
-            return Err("It's too big to read.".into());
+            return Err(said!("bot-feed-too-big"));
         }
         bytes.extend_from_slice(&chunk);
     }
     let text = String::from_utf8_lossy(&bytes).into_owned();
     match ics::is_calendar(&text) {
         true => Ok(text),
-        false => Err("That address doesn't give a calendar.".into()),
+        false => Err(said!("bot-feed-no-calendar")),
     }
 }
 
@@ -333,7 +328,7 @@ pub fn to_remind(items: &[Item], said: &mut BTreeSet<String>, now: i64) -> Vec<I
 }
 
 /// The reminder's words: one thing, or how many and the first few.
-pub fn reminder_words(due: &[Item], now: i64) -> Option<String> {
+pub fn reminder_words(due: &[Item], now: i64) -> Option<Said> {
     let name = |i: &Item| {
         let flat = crate::staff::bus::clean(&i.title)
             .split_whitespace()
@@ -350,35 +345,53 @@ pub fn reminder_words(due: &[Item], now: i64) -> Option<String> {
             Local.timestamp_opt(now, 0).earliest()?,
         );
         let days = (due.date_naive() - today.date_naive()).num_days();
+        let weekday = due.weekday().number_from_monday();
         let day = match days {
-            0 => "today".to_string(),
-            1 => "tomorrow".to_string(),
-            2..=6 => due.format("on %A").to_string(),
-            _ => due.format("on %A %-d %B").to_string(),
+            0 => said!("bot-due-today"),
+            1 => said!("bot-due-tomorrow"),
+            2..=6 => said!("bot-due-on", day = said!("bot-weekday", weekday = weekday)),
+            _ => said!(
+                "bot-due-on",
+                day = said!(
+                    "bot-long-date",
+                    weekday = said!("bot-weekday", weekday = weekday),
+                    day = due.day(),
+                    month = said!("bot-month", month = due.month())
+                )
+            ),
         };
         Some(match i.all_day {
             true => day,
-            false => format!("{day} at {}", due.format("%H:%M")),
+            false => said!(
+                "bot-due-at",
+                day = day,
+                time = due.format("%H:%M").to_string()
+            ),
         })
     };
     match due {
         [] => None,
-        [one] => Some(format!("{} is due {}", name(one), when(one)?)),
+        [one] => Some(said!("bot-due", what = name(one), when = when(one)?)),
         many => {
-            let first: Vec<String> = many
+            let first: Vec<Said> = many
                 .iter()
                 .take(3)
-                .filter_map(|i| Some(format!("{} ({})", name(i), when(i)?)))
+                .filter_map(|i| Some(Said::from(name(i)).and(" (", when(i)?).and(")", "")))
                 .collect();
-            let more = match many.len() - first.len() {
-                0 => String::new(),
-                n => format!(" and {n} more"),
-            };
-            Some(format!(
-                "{} things are due: {}{more}",
-                many.len(),
-                first.join(", ")
-            ))
+            let more = many.len() - first.len();
+            let first = first
+                .into_iter()
+                .reduce(|all, one| all.and(", ", one))
+                .unwrap_or_default();
+            Some(match more {
+                0 => said!("bot-due-several", count = many.len(), first = first),
+                more => said!(
+                    "bot-due-several-more",
+                    count = many.len(),
+                    first = first,
+                    more = more
+                ),
+            })
         }
     }
 }

@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// The longest CV.
 pub const LONGEST_CV: usize = 100_000;
@@ -201,28 +202,29 @@ pub fn cv(bot: &str) -> Option<String> {
 }
 
 /// Keep `text` as the CV.
-pub fn set_cv(bot: &str, text: &str) -> Result<(), String> {
+pub fn set_cv(bot: &str, text: &str) -> Result<(), Said> {
     if text.trim().is_empty() {
-        return Err("There's nothing in it.".into());
+        return Err(said!("bot-desk-empty-cv"));
     }
     if text.chars().count() > LONGEST_CV {
-        return Err("That's too long for a CV.".into());
+        return Err(said!("bot-cv-too-long"));
     }
     let _turn = turn(bot)?;
     write(&cv_path(bot), text.as_bytes())
 }
 
 /// What the bot keeps. An index that can't be read is an error, so nothing is written over it.
-pub fn load(bot: &str) -> Result<Desk, String> {
+pub fn load(bot: &str) -> Result<Desk, Said> {
     match std::fs::read(folder(bot).join("desk.json")) {
-        Ok(b) => serde_json::from_slice(&b)
-            .map_err(|e| format!("Trek couldn't read the list of drafts ({e}).")),
+        Ok(b) => {
+            serde_json::from_slice(&b).map_err(|e| said!("bot-desk-unread", why = e.to_string()))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Desk::default()),
-        Err(e) => Err(format!("Trek couldn't read the list of drafts ({e}).")),
+        Err(e) => Err(said!("bot-desk-unread", why = e.to_string())),
     }
 }
 
-fn save(bot: &str, desk: &Desk) -> Result<(), String> {
+fn save(bot: &str, desk: &Desk) -> Result<(), Said> {
     let bytes = serde_json::to_vec_pretty(desk).map_err(|e| e.to_string())?;
     write(&folder(bot).join("desk.json"), &bytes)
 }
@@ -236,22 +238,22 @@ static GONE: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> =
 type Gone = std::sync::MutexGuard<'static, std::collections::BTreeSet<PathBuf>>;
 
 /// The turn to write to bot `bot`'s folder, if there's still such a bot.
-fn turn(bot: &str) -> Result<Gone, String> {
+fn turn(bot: &str) -> Result<Gone, Said> {
     let gone = GONE.lock().unwrap_or_else(|e| e.into_inner());
     match gone.contains(&folder(bot)) {
-        true => Err("This bot was removed.".into()),
+        true => Err(said!("bot-desk-bot-removed")),
         false => Ok(gone),
     }
 }
 
 /// Change what the bot keeps.
-pub fn change<T>(bot: &str, act: impl FnOnce(&mut Desk) -> T) -> Result<T, String> {
+pub fn change<T>(bot: &str, act: impl FnOnce(&mut Desk) -> T) -> Result<T, Said> {
     let _turn = turn(bot)?;
     changed(bot, act)
 }
 
 /// [`change`], by whoever has the turn.
-fn changed<T>(bot: &str, act: impl FnOnce(&mut Desk) -> T) -> Result<T, String> {
+fn changed<T>(bot: &str, act: impl FnOnce(&mut Desk) -> T) -> Result<T, Said> {
     let mut desk = load(bot)?;
     let out = act(&mut desk);
     save(bot, &desk)?;
@@ -259,7 +261,7 @@ fn changed<T>(bot: &str, act: impl FnOnce(&mut Desk) -> T) -> Result<T, String> 
 }
 
 /// Keep `draft` with `text`, under an id of its own.
-pub fn add_draft(bot: &str, mut draft: Draft, text: &str) -> Result<Draft, String> {
+pub fn add_draft(bot: &str, mut draft: Draft, text: &str) -> Result<Draft, Said> {
     draft.id = new_id();
     draft.at = crate::store::now_ms();
     let _turn = turn(bot)?;
@@ -288,7 +290,7 @@ pub fn draft_text(bot: &str, draft: &Draft) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).trim_end().to_string())
 }
 
-pub fn remove_draft(bot: &str, id: &str) -> Result<(), String> {
+pub fn remove_draft(bot: &str, id: &str) -> Result<(), Said> {
     let gone = change(bot, |d| {
         let at = d.drafts.iter().position(|d| d.id == id)?;
         Some(d.drafts.remove(at))
@@ -300,7 +302,7 @@ pub fn remove_draft(bot: &str, id: &str) -> Result<(), String> {
 }
 
 /// Keep `job`: the same page again is the same job, with what's new about it.
-pub fn add_job(bot: &str, job: Job) -> Result<Job, String> {
+pub fn add_job(bot: &str, job: Job) -> Result<Job, Said> {
     change(bot, |d| {
         if let Some(old) = d.jobs.iter_mut().find(|j| j.link == job.link) {
             *old = Job {
@@ -344,7 +346,7 @@ fn new_id() -> String {
 }
 
 /// Written whole or not at all, and the owner's alone to read.
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn write(path: &Path, bytes: &[u8]) -> Result<(), Said> {
     let put = || -> std::io::Result<()> {
         let dir = path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)?;
@@ -357,7 +359,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         }
         std::fs::rename(&tmp, path)
     };
-    put().map_err(|e| format!("Trek couldn't save it ({e})."))
+    put().map_err(|e| said!("bot-desk-not-saved", why = e.to_string()))
 }
 
 #[cfg(test)]

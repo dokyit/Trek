@@ -36,7 +36,6 @@ unclaimed = [
 "crates/trek-app/src/attachments.rs" = 18
 "crates/trek-app/src/background_strip.rs" = 4
 "crates/trek-app/src/background_use.rs" = 4
-"crates/trek-app/src/bots/digest.rs" = 1
 "crates/trek-app/src/bots/muse_deploy.rs" = 1
 "crates/trek-app/src/bots/muse_settings.rs" = 2
 "crates/trek-app/src/chrome.rs" = 20

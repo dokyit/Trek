@@ -14,6 +14,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
+use trek_i18n::said;
 
 pub const OPENAI: &str = "https://api.openai.com/v1";
 pub const XAI: &str = "https://api.x.ai/v1";
@@ -104,16 +105,14 @@ pub(crate) fn picture(path: &std::path::Path) -> super::Result<String> {
         Some("gif") => "image/gif",
         Some("webp") => "image/webp",
         _ => {
-            return Err(Error::Unsupported(
-                "This bot takes pictures (PNG, JPEG, GIF, WebP); other files aren't sent.",
-            ));
+            return Err(Error::Unsupported(said!("bot-pictures-only")));
         }
     };
     if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > MAX_PICTURE {
-        return Err(Error::Other("That picture is over 20 MB.".into()));
+        return Err(Error::Other(said!("bot-picture-size")));
     }
-    let bytes =
-        std::fs::read(path).map_err(|e| Error::Other(format!("Couldn't read the picture: {e}")))?;
+    let bytes = std::fs::read(path)
+        .map_err(|e| Error::Other(said!("bot-picture-unread", why = e.to_string())))?;
     use base64::Engine as _;
     Ok(format!(
         "data:{kind};base64,{}",
@@ -144,12 +143,12 @@ impl Provider for Responses {
                 .collect();
             models.sort();
             Ok(Account {
-                name: format!("{} API key", platform.label()),
+                name: said!("bot-account-key", platform = platform.label()),
                 bots: vec![],
-                note: Some(format!(
-                    "The key works ({} models). {} has no bots to import: make one with a model and instructions.",
-                    models.len(),
-                    platform.label()
+                note: Some(said!(
+                    "bot-account-models",
+                    count = models.len(),
+                    platform = platform.label()
                 )),
                 models,
             })
@@ -262,10 +261,7 @@ impl Provider for Responses {
                 if !r.ok() {
                     let v = r.json().unwrap_or(Value::Null);
                     return Err(match r.status {
-                        404 => Error::Other(format!(
-                            "This key has no model called “{}”.",
-                            model.trim()
-                        )),
+                        404 => Error::Other(said!("bot-no-such-model", model = model.trim())),
                         _ => super::status_error(&r, error_text(&v)),
                     });
                 }
@@ -290,7 +286,8 @@ impl Provider for Responses {
                 // Trek's: a paused API bot isn't sent to.
                 super::Control::Pause | super::Control::Resume | super::Control::TakeOver => Ok(()),
                 super::Control::RunNow => Err(Error::Unsupported(
-                    "API bots have no routines: make a Trek bot on this model for a schedule.",
+                    "API bots have no routines: make a Trek bot on this model for a schedule."
+                        .into(),
                 )),
             }
         })

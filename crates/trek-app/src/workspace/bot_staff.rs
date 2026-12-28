@@ -28,6 +28,7 @@ use trek_core::staff::trail::{self, Entry, Kind};
 use trek_core::staff::writer;
 use trek_core::store::{Item, UsageRow, now_ms};
 use trek_core::{AgentId, HandHolding, RunState};
+use trek_i18n::{Said, said, t};
 
 /// What a bot's alert names instead of a bot: Bots opens on Staff.
 pub const ALERT: &str = "staff";
@@ -37,7 +38,9 @@ pub const ALERT: &str = "staff";
 const UNPRICED_PER_M: f64 = 5.;
 
 /// Why a task for a routine waits on the owner.
-const LEAVES: &str = "Waits for your OK before it leaves Trek";
+fn leaves() -> Said {
+    said!("bot-staff-leaves")
+}
 
 /// Whose word the staff goes by, as its trail keeps it.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -75,9 +78,9 @@ pub struct StaffState {
     /// about everything ([`Workspace::staff_access`]).
     narrowed: HashSet<String>,
     /// Why the last refusal was, when it's in the trail already.
-    refused: Option<String>,
+    refused: Option<Said>,
     /// Requests stopped while the store was locked, and why: the staff is read again once it opens.
-    stopped: Vec<(String, String)>,
+    stopped: Vec<(String, Said)>,
     /// The trail, as last read ([`Workspace::staff_trail`]).
     pub(super) trail: super::kept_log::KeptLog<Entry>,
     /// The product digest's work (`super::staff_digest`).
@@ -134,8 +137,9 @@ fn answer_to(items: &[Item], sent: &str) -> Option<String> {
 }
 
 /// `Workspace::second_here`, for the owner.
-pub(super) const ELSEWHERE: &str =
-    "Your bots run in the other Trek that's open. Write to them and change them there.";
+pub(super) fn elsewhere() -> Said {
+    said!("bot-elsewhere")
+}
 
 impl Workspace {
     pub fn staff(&self) -> &Staff {
@@ -158,7 +162,7 @@ impl Workspace {
         // What was stopped while the store was locked is still stopped.
         if !self.seal_locked() && !self.bots.staff.stopped.is_empty() {
             for (id, why) in std::mem::take(&mut self.bots.staff.stopped) {
-                self.bots.staff.staff.stop(&id, &why, now_ms());
+                self.bots.staff.staff.stop(&id, why, now_ms());
             }
             self.staff_save();
         }
@@ -203,14 +207,14 @@ impl Workspace {
         });
     }
 
-    fn staff_name(&self, id: &str) -> String {
+    fn staff_name(&self, id: &str) -> Said {
         match id {
-            "you" => "You".into(),
+            "you" => said!("message-from-you"),
             "muse" => "Muse".into(),
             "trek" => "Trek".into(),
             _ => self
                 .bot(id)
-                .map_or_else(|| "A bot".into(), |b| b.name.clone()),
+                .map_or_else(|| said!("bot-someone"), |b| (&b.name).into()),
         }
     }
 
@@ -239,13 +243,13 @@ impl Workspace {
             e.from = "muse".into();
         }
         if !e.from.is_empty() {
-            e.from_name = self.staff_name(&e.from);
+            e.from_name = self.staff_name(&e.from).into();
         }
         if e.from == "you" && word == Word::OwnerForMuse {
-            e.from_name = "You, asked by Muse".into();
+            e.from_name = said!("bot-log-you-for-muse").into();
         }
         if !e.to.is_empty() {
-            e.to_name = self.staff_name(&e.to);
+            e.to_name = self.staff_name(&e.to).into();
         }
         trail::note(e);
     }
@@ -253,26 +257,21 @@ impl Workspace {
     // ---------- who is on it ----------
 
     /// Why `bot` can't be on the staff, in words for the owner. `None`: it can.
-    pub fn staff_cant_join(&self, bot: &Bot) -> Option<String> {
+    pub fn staff_cant_join(&self, bot: &Bot) -> Option<Said> {
         match bot.platform {
             Platform::Trek => self.bot_cant_join(bot),
-            Platform::GrokBot if bot.replies.is_none() => {
-                Some("Turn on Replies in its settings first, so its answers come back.".into())
-            }
+            Platform::GrokBot if bot.replies.is_none() => Some(said!("bot-staff-needs-replies")),
             Platform::GrokBot => None,
-            p => Some(format!(
-                "Trek's own bots and Grok Bot routines can be on the staff, not {}'s.",
-                p.label()
-            )),
+            p => Some(said!("bot-staff-not-this-kind", platform = p.label())),
         }
     }
 
     /// Why `bot` can't lead, in words for the owner. `None`: it can. What comes from outside
     /// reaches the lead as a quote and no other way, so it runs on an agent Trek can keep off the
     /// web and to reading: the others search and fetch by themselves.
-    pub fn staff_cant_lead(&self, bot: &Bot) -> Option<String> {
+    pub fn staff_cant_lead(&self, bot: &Bot) -> Option<Said> {
         let Some(t) = &bot.trek else {
-            return Some("The lead is one of Trek's own bots.".into());
+            return Some(said!("bot-staff-lead-own"));
         };
         let agent = self.bot_agent(t);
         let held = match &agent {
@@ -281,10 +280,10 @@ impl Workspace {
             _ => false,
         };
         (!held).then(|| {
-            format!(
-                "{} runs on {}. The lead runs on Claude Code or Codex, which Trek can keep to reading. Change its agent in its settings, or pick another lead.",
-                bot.name,
-                agent.display_name()
+            said!(
+                "bot-staff-lead-agent",
+                bot = &bot.name,
+                agent = agent.display_name()
             )
         })
     }
@@ -295,26 +294,26 @@ impl Workspace {
         lead: &str,
         members: Vec<Member>,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         self.bots_ensure(cx);
         if let Some(why) = self.staff_waits() {
             return Err(why);
         }
         if self.bot(lead).is_none_or(|b| b.platform != Platform::Trek) {
-            return Err("The lead is one of Trek's own bots.".into());
+            return Err(said!("bot-staff-lead-own"));
         }
         if let Some(why) = self.bot(lead).and_then(|b| self.staff_cant_lead(b)) {
             return Err(why);
         }
         if !members.iter().any(|m| m.bot == lead) || members.len() < 2 {
-            return Err("Choose a lead and at least one other bot.".into());
+            return Err(said!("bot-staff-too-few"));
         }
         for m in &members {
             let Some(b) = self.bot(&m.bot) else {
-                return Err("One of those bots is gone.".into());
+                return Err(said!("bot-staff-one-gone"));
             };
             if let Some(why) = self.staff_cant_join(b) {
-                return Err(format!("{}: {why}", b.name));
+                return Err(said!("bot-staff-bot-cannot", bot = &b.name, why = why));
             }
         }
         let was = (self.staff().lead.clone(), self.staff().members.clone());
@@ -500,21 +499,25 @@ impl Workspace {
     }
 
     /// Whom a bot's card in `thread` is for, as the card says it.
-    pub(super) fn staff_card_note(&self, thread: &str) -> Option<String> {
+    pub(super) fn staff_card_note(&self, thread: &str) -> Option<Said> {
         let (r, bot) = self.staff().of_thread(thread)?;
         if r.digest.is_some() {
-            return Some("For the product digest Trek made, which quotes other people.".into());
+            return Some(said!("bot-staff-note-digest"));
         }
-        let of = if r.muse { "Muse's" } else { "your" };
+        let (asker, request) = (if r.muse { "muse" } else { "you" }, short(&r.text, 120));
         let by = match r.lead == bot {
-            true => format!("For {of} request"),
-            false => format!("Asked by {} for {of} request", self.staff_name(&r.lead)),
+            true => said!("bot-staff-note-lead", asker = asker, request = request),
+            false => said!(
+                "bot-staff-note-task",
+                asker = asker,
+                bot = self.staff_name(&r.lead),
+                request = request
+            ),
         };
-        let care = match r.heard() {
-            true => " Answers from other bots had come in by then.",
-            false => "",
-        };
-        Some(format!("{by} “{}”.{care}", short(&r.text, 120)))
+        Some(match r.heard() {
+            true => by.and(" ", said!("bot-staff-note-heard")),
+            false => by,
+        })
     }
 
     /// The owner answered a bot's card in `thread`: the trail keeps it.
@@ -532,7 +535,7 @@ impl Workspace {
             task: r.task_of(bot).map(|t| t.id.clone()).unwrap_or_default(),
             from: "you".into(),
             to: bot.to_string(),
-            text: title.to_string(),
+            text: title.into(),
             ..Default::default()
         };
         self.staff_log(e);
@@ -613,19 +616,16 @@ impl Workspace {
     /// Why events start nothing for bot `id` now, in words: the staff is paused, or a day's limit
     /// is reached, the bot's or everyone's. They hold here for a bot that isn't on the staff too,
     /// whose own conversations have none.
-    pub fn events_halted(&self, id: &str) -> Option<String> {
+    pub fn events_halted(&self, id: &str) -> Option<Said> {
         if let Some(why) = self.staff_halted(id) {
             return Some(why);
         }
         // Whether the staff is paused isn't known then.
         if self.seal_locked() {
-            let store = crate::words::words().your_credential_store;
-            return Some(format!(
-                "It starts nothing by itself while {store} is locked."
-            ));
+            return Some(said!("bot-starts-nothing-locked"));
         }
         if self.staff().paused && !self.staff().members.is_empty() {
-            return Some("Staff is paused. Resume it in Staff.".into());
+            return Some(said!("bot-staff-paused-resume"));
         }
         let all = self.staff_money(ALL).0
             + self.bots.staff.apart.values().sum::<f64>()
@@ -635,29 +635,29 @@ impl Workspace {
             .into_iter()
             .find_map(|(who, spent)| {
                 let limit = self.staff().limit(who, &today());
-                let name = match who {
-                    ALL => "Your bots".to_string(),
-                    id => self.staff_name(id),
-                };
                 (spent >= limit).then(|| {
-                    format!(
-                        "{name} spent {} of {} today. Events can start work again tomorrow.",
-                        dollars(spent),
-                        dollars(limit)
-                    )
+                    let (spent, limit) = (dollars(spent), dollars(limit));
+                    match who {
+                        ALL => said!("bot-spent-all-today", spent = spent, limit = limit),
+                        id => said!(
+                            "bot-spent-today",
+                            bot = self.staff_name(id),
+                            spent = spent,
+                            limit = limit
+                        ),
+                    }
                 })
             })
     }
 
     /// Why bot `id` starts nothing by itself now, in words: [`Self::events_halted`], or an edit of
     /// it waits for the owner, who may have more to look at than that.
-    pub fn events_held(&self, id: &str) -> Option<String> {
+    pub fn events_held(&self, id: &str) -> Option<Said> {
         if self.second_here() {
-            return Some(ELSEWHERE.into());
+            return Some(elsewhere());
         }
         if self.seal_edit_waits(id) {
-            let why = "It starts nothing by itself until you've looked at what was changed in it outside Trek.";
-            return Some(why.into());
+            return Some(said!("bot-starts-nothing-changed"));
         }
         self.events_halted(id)
     }
@@ -695,17 +695,15 @@ impl Workspace {
 
     /// Why the staff can't work or be changed here just now, in words: another Trek has it, the
     /// store it's checked by is locked, or some of its bots wait for the owner's word.
-    pub(super) fn staff_waits(&self) -> Option<String> {
+    pub(super) fn staff_waits(&self) -> Option<Said> {
         if self.second_here() {
-            return Some(ELSEWHERE.into());
+            return Some(elsewhere());
         }
         if self.seal_locked() {
-            let store = crate::words::words().your_credential_store;
-            return Some(format!("Your staff waits, as {store} is locked."));
+            return Some(said!("bot-staff-waits-locked"));
         }
         let held = |m: &Member| self.seal_holds_bot(&m.bot);
-        (self.staff().members.iter().any(held))
-            .then(|| "Some of your staff wait for you: say whether they're yours first.".into())
+        (self.staff().members.iter().any(held)).then(|| said!("bot-staff-some-wait"))
     }
 
     /// Whether the owner can't change the staff just now, as it isn't saved: says so.
@@ -713,7 +711,8 @@ impl Workspace {
         if !self.second_here() && !self.seal_locked() {
             return false;
         }
-        if let Some(message) = self.staff_waits() {
+        if let Some(why) = self.staff_waits() {
+            let message = why.shown().into_owned();
             cx.emit(WorkspaceEvent::Failure { message });
         }
         true
@@ -721,9 +720,9 @@ impl Workspace {
 
     /// Why bot `id` does nothing for now, in words: the staff is paused, or it reached its day's
     /// limit (`None` for a bot that isn't on the staff); or another Trek runs it.
-    pub fn staff_halted(&self, id: &str) -> Option<String> {
+    pub fn staff_halted(&self, id: &str) -> Option<Said> {
         if self.second_here() {
-            return Some(ELSEWHERE.into());
+            return Some(elsewhere());
         }
         if !self.staff().has(id) {
             return None;
@@ -732,19 +731,20 @@ impl Workspace {
             return Some(why);
         }
         if self.staff().paused {
-            return Some("Staff is paused. Resume it in Staff.".into());
+            return Some(said!("bot-staff-paused-resume"));
         }
         let who = self.staff_over(id)?;
         let (spent, limit) = self.staff_money(&who);
-        let name = match who.as_str() {
-            ALL => "The staff".to_string(),
-            id => self.staff_name(id),
-        };
-        Some(format!(
-            "{name} spent {} of {} today. It goes on tomorrow, or when you allow more.",
-            dollars(spent),
-            dollars(limit)
-        ))
+        let (spent, limit) = (dollars(spent), dollars(limit));
+        Some(match who.as_str() {
+            ALL => said!("bot-staff-spent-all", spent = spent, limit = limit),
+            id => said!(
+                "bot-staff-spent",
+                bot = self.staff_name(id),
+                spent = spent,
+                limit = limit
+            ),
+        })
     }
 
     /// Grok Bot runs Trek started in the last hour, and when the oldest of them was.
@@ -858,16 +858,22 @@ impl Workspace {
             if !self.bots.staff.staff.tell_once(who, what, &day) {
                 continue;
             }
-            let name = match who {
-                ALL => "The staff".to_string(),
-                id => self.staff_name(id),
-            };
-            let text = match what {
-                "reached" => format!("{name} reached {} for today and stopped", dollars(limit)),
-                _ => format!(
-                    "{name} spent {} of {} today",
-                    dollars(spent),
-                    dollars(limit)
+            let (spent, limit) = (dollars(spent), dollars(limit));
+            let text = match (who, what) {
+                (ALL, "reached") => said!("bot-staff-reached-all", limit = limit),
+                (id, "reached") => {
+                    said!(
+                        "bot-staff-reached",
+                        bot = self.staff_name(id),
+                        limit = limit
+                    )
+                }
+                (ALL, _) => said!("bot-staff-near-all", spent = spent, limit = limit),
+                (id, _) => said!(
+                    "bot-staff-near",
+                    bot = self.staff_name(id),
+                    spent = spent,
+                    limit = limit
                 ),
             };
             self.staff_log(Entry {
@@ -878,7 +884,7 @@ impl Workspace {
                 } else {
                     who.into()
                 },
-                text: text.clone(),
+                text: text.to_string(),
                 ..Default::default()
             });
             self.staff_alert(text, cx);
@@ -893,14 +899,14 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn staff_alert(&mut self, message: String, cx: &mut Context<Self>) {
+    pub(super) fn staff_alert(&mut self, message: impl Into<Said>, cx: &mut Context<Self>) {
         if self.route == Route::Bots && self.bots.staff.open {
             return;
         }
         cx.emit(WorkspaceEvent::Attention {
             message: message.into(),
             thread: format!("{ALERT_PREFIX}{ALERT}"),
-            button: Some("Open Staff".into()),
+            button: Some(t!("bot-open-staff")),
         });
     }
 
@@ -1047,7 +1053,7 @@ impl Workspace {
     // ---------- a request ----------
 
     /// The owner asks the staff for `text`.
-    pub fn staff_ask(&mut self, text: &str, cx: &mut Context<Self>) -> Result<String, String> {
+    pub fn staff_ask(&mut self, text: &str, cx: &mut Context<Self>) -> Result<String, Said> {
         self.bots_ensure(cx);
         if let Some(why) = self.staff_waits() {
             return Err(why);
@@ -1090,22 +1096,22 @@ impl Workspace {
         if self.staff_shut(cx) {
             return;
         }
-        self.staff_stop_as(id, "You stopped it.", cx);
+        self.staff_stop_as(id, said!("bot-staff-you-stopped"), cx);
     }
 
     /// Muse was turned off, or given another key (`why`): what it had asked of the staff stops, as
     /// the rest of its does.
-    pub(super) fn staff_stop_muses(&mut self, why: &str, cx: &mut Context<Self>) {
+    pub(super) fn staff_stop_muses(&mut self, why: &Said, cx: &mut Context<Self>) {
         let its: Vec<String> = (self.staff().requests.iter())
             .filter(|r| r.muse && r.open())
             .map(|r| r.id.clone())
             .collect();
         for id in its {
-            self.staff_stop_as(&id, why, cx);
+            self.staff_stop_as(&id, why.clone(), cx);
         }
     }
 
-    fn staff_stop_as(&mut self, id: &str, why: &str, cx: &mut Context<Self>) {
+    fn staff_stop_as(&mut self, id: &str, why: Said, cx: &mut Context<Self>) {
         let Some(r) = self.staff().request(id).filter(|r| r.open()) else {
             return;
         };
@@ -1113,9 +1119,9 @@ impl Workspace {
         for t in &threads {
             self.staff_unpause(t, cx);
         }
-        self.bots.staff.staff.stop(id, why, now_ms());
+        self.bots.staff.staff.stop(id, why.clone(), now_ms());
         if self.seal_locked() {
-            self.bots.staff.stopped.push((id.into(), why.into()));
+            self.bots.staff.stopped.push((id.into(), why.clone()));
         }
         self.staff_save();
         self.staff_log(Entry {
@@ -1197,7 +1203,7 @@ impl Workspace {
             let t = r.task(task).filter(|t| t.stage == Stage::Sent)?;
             r.threads.get(&t.to).cloned()
         });
-        self.staff_task_failed(request, task, "The owner went on without it.", cx);
+        self.staff_task_failed(request, task, said!("bot-staff-skipped"), cx);
         if let Some(t) = thread {
             self.staff_interrupt(&t, cx);
         }
@@ -1219,7 +1225,7 @@ impl Workspace {
                 usize::from(r.cut_off)
                     + r.tasks
                         .iter()
-                        .filter(|t| t.held.as_deref() == Some(LEAVES))
+                        .filter(|t| Self::staff_asks(t.held.as_deref()))
                         .count()
             })
             .sum::<usize>()
@@ -1235,7 +1241,7 @@ impl Workspace {
             Some(r) => {
                 usize::from(r.cut_off)
                     + (r.tasks.iter())
-                        .filter(|t| t.held.as_deref() == Some(LEAVES))
+                        .filter(|t| Self::staff_asks(t.held.as_deref()))
                         .count()
                     + r.threads.values().filter(|t| asks(t)).count()
                     + s.drafts.len()
@@ -1273,15 +1279,15 @@ impl Workspace {
 
     /// Whether a task's hold is one the owner answers.
     pub fn staff_asks(held: Option<&str>) -> bool {
-        held == Some(LEAVES)
+        held == Some(leaves().as_str())
     }
 
     /// Why nothing can be sent to bot `id` now, in words for the owner.
-    fn staff_hold(&self, id: &str) -> Option<String> {
+    fn staff_hold(&self, id: &str) -> Option<Said> {
         self.staff_halted(id).or_else(|| {
             self.bot(id)
                 .filter(|b| b.paused)
-                .map(|b| format!("{} is paused. Resume it to go on.", b.name))
+                .map(|b| said!("bot-staff-bot-paused", bot = &b.name))
         })
     }
 
@@ -1322,7 +1328,7 @@ impl Workspace {
                             }
                         }
                         Err(why) => {
-                            self.staff_ended_badly(&id, &why, cx);
+                            self.staff_ended_badly(&id, why, cx);
                             continue;
                         }
                     }
@@ -1349,15 +1355,16 @@ impl Workspace {
                     // What the lead writes may hold what it read here, or in an answer, and
                     // what's sent can't be called back.
                     if !t.allowed {
-                        return Some(LEAVES.to_string());
+                        return Some(leaves());
                     }
                     let (runs, first) = self.staff_grok_hour();
                     (runs >= bus::GROK_HOUR).then(|| {
                         let mins = first
                             .map_or(60, |at| (at + bus::HOUR_MS - now_ms()).max(0) / 60_000 + 1);
-                        format!(
-                            "{} Grok Bot runs started this hour. It goes in {mins} min.",
-                            bus::GROK_HOUR
+                        said!(
+                            "bot-staff-grok-hour",
+                            count = bus::GROK_HOUR,
+                            minutes = mins
                         )
                     })
                 });
@@ -1366,11 +1373,15 @@ impl Workspace {
                     if let Some(q) = self.bots.staff.staff.task_mut(&id, &t.id) {
                         q.held = Some(why.clone());
                     }
-                    if new && why == LEAVES {
+                    if new && Self::staff_asks(Some(&why)) {
                         let alert = match r.digest.is_some() {
-                            true => "A product digest is ready for you to look at".to_string(),
+                            true => said!("bot-staff-digest-ready"),
                             false => {
-                                format!("{} wants to send {} a task", name(&r.lead), name(&t.to))
+                                said!(
+                                    "bot-staff-wants-to-send",
+                                    lead = name(&r.lead),
+                                    bot = name(&t.to)
+                                )
                             }
                         };
                         self.staff_alert(alert, cx);
@@ -1395,7 +1406,7 @@ impl Workspace {
                     Ok(()) => {
                         self.bots.staff.staff.sent(&id, &t.id, now_ms());
                     }
-                    Err(why) => self.staff_task_failed(&id, &t.id, &why, cx),
+                    Err(why) => self.staff_task_failed(&id, &t.id, why, cx),
                 }
             }
             // One that couldn't be sent may have been the last the lead waited on.
@@ -1431,12 +1442,12 @@ impl Workspace {
         bot: &str,
         say: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let Some(b) = self.bot(bot).cloned() else {
-            return Err("It isn't in Trek any more.".into());
+            return Err(said!("bot-staff-bot-gone"));
         };
         let Some(trek) = b.trek.clone() else {
-            return Err("It isn't one of Trek's bots.".into());
+            return Err(said!("bot-staff-not-trek"));
         };
         // Its agent may have been changed since it was made the lead.
         if self.staff().request(request).is_some_and(|r| r.lead == bot)
@@ -1447,7 +1458,7 @@ impl Workspace {
         let r = self
             .staff()
             .request(request)
-            .ok_or("That request is over.")?;
+            .ok_or(said!("bot-staff-over"))?;
         let title = format!("Staff: {} · {}", b.name, short(&r.text, 48));
         let (care, lead) = (r.care().is_some(), r.lead == bot);
         let thread = r
@@ -1471,7 +1482,7 @@ impl Workspace {
                 .errors
                 .get(bot)
                 .cloned()
-                .unwrap_or_else(|| "It can't run here.".into()));
+                .unwrap_or_else(|| said!("bot-cannot-run")));
         };
         if care || lead {
             prefs.hand_holding = HandHolding::Supervised;
@@ -1490,7 +1501,7 @@ impl Workspace {
                 },
                 cx,
             )
-            .map_err(|e| format!("Its thread didn't start: {e}"))?;
+            .map_err(|e| said!("bot-staff-no-thread", error = e.to_string()))?;
         // Known as the staff's before its session starts: what it's given depends on it.
         if let Some(r) = self.bots.staff.staff.request_mut(request) {
             r.threads.insert(bot.to_string(), thread.clone());
@@ -1499,7 +1510,7 @@ impl Workspace {
             self.bots.staff.narrowed.insert(thread.clone());
         }
         self.staff_save();
-        self.bot_note(bot, "Was given a task by the staff", false);
+        self.bot_note(bot, said!("bot-log-staff-task"), false);
         self.send_to(&thread, first, vec![], cx);
         Ok(())
     }
@@ -1529,17 +1540,17 @@ impl Workspace {
         bot: &str,
         text: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let from = self
             .staff()
             .request(request)
-            .map(|r| self.staff_name(&r.lead))
+            .map(|r| String::from(self.staff_name(&r.lead)))
             .unwrap_or_default();
         let Some(b) = self.bot(bot).cloned() else {
-            return Err("It isn't in Trek any more.".into());
+            return Err(said!("bot-staff-bot-gone"));
         };
         if b.replies.is_none() {
-            return Err("Its Replies are off, so no answer could come back.".into());
+            return Err(said!("bot-staff-replies-off"));
         }
         // Nothing Trek holds in secret leaves with it.
         let known = trek_core::session_secrets::known();
@@ -1578,7 +1589,7 @@ impl Workspace {
     pub(super) fn staff_run_failed(
         &mut self,
         run: &bots::StaffTask,
-        why: &str,
+        why: Said,
         cx: &mut Context<Self>,
     ) {
         self.staff_task_failed(&run.request, &run.task, why, cx);
@@ -1646,14 +1657,19 @@ impl Workspace {
         true
     }
 
-    fn staff_task_failed(&mut self, request: &str, task: &str, why: &str, cx: &mut Context<Self>) {
+    fn staff_task_failed(&mut self, request: &str, task: &str, why: Said, cx: &mut Context<Self>) {
         let bot = self
             .staff()
             .request(request)
             .and_then(|r| r.task(task))
             .map(|t| t.to.clone())
             .unwrap_or_default();
-        if !self.bots.staff.staff.failed(request, task, why, now_ms()) {
+        if !self
+            .bots
+            .staff
+            .staff
+            .failed(request, task, why.clone(), now_ms())
+        {
             return;
         }
         self.staff_save();
@@ -1669,13 +1685,13 @@ impl Workspace {
     }
 
     /// The lead itself came to nothing: so does the request.
-    fn staff_ended_badly(&mut self, request: &str, why: &str, cx: &mut Context<Self>) {
+    fn staff_ended_badly(&mut self, request: &str, why: Said, cx: &mut Context<Self>) {
         let lead = self
             .staff()
             .request(request)
             .map(|r| r.lead.clone())
             .unwrap_or_default();
-        if !self.bots.staff.staff.stop(request, why, now_ms()) {
+        if !self.bots.staff.staff.stop(request, why.clone(), now_ms()) {
             return;
         }
         self.staff_save();
@@ -1683,10 +1699,17 @@ impl Workspace {
             kind: Kind::Failed,
             request: request.into(),
             from: lead.clone(),
-            why: why.into(),
+            why: why.to_string(),
             ..Default::default()
         });
-        self.staff_alert(format!("{} stopped: {why}", self.staff_name(&lead)), cx);
+        self.staff_alert(
+            said!(
+                "bot-staff-lead-stopped",
+                bot = self.staff_name(&lead),
+                why = why
+            ),
+            cx,
+        );
         cx.notify();
     }
 
@@ -1722,9 +1745,9 @@ impl Workspace {
             .thread(thread)
             .is_some_and(|t| t.run_state == RunState::Failed);
         let why = if interrupted {
-            Some("It was stopped.")
+            Some(said!("bot-staff-was-stopped"))
         } else if failed {
-            Some("Its thread failed.")
+            Some(said!("bot-staff-thread-failed"))
         } else {
             None
         };
@@ -1746,10 +1769,10 @@ impl Workspace {
                     from: bot.clone(),
                     to: "you".into(),
                     trust: "staff".into(),
-                    text: said,
+                    text: said.into(),
                     ..Default::default()
                 });
-                self.staff_alert(format!("{} reported back", self.staff_name(&bot)), cx);
+                self.staff_alert(said!("bot-group-reported", bot = self.staff_name(&bot)), cx);
             }
         } else {
             let Some(t) = r
@@ -1766,7 +1789,7 @@ impl Workspace {
             match why {
                 Some(why) => self.staff_task_failed(&request, &t.id, why, cx),
                 None if said.is_empty() => {
-                    self.staff_task_failed(&request, &t.id, "It said nothing.", cx)
+                    self.staff_task_failed(&request, &t.id, said!("bot-staff-silent"), cx)
                 }
                 None => {
                     self.staff_task_answered(&request, &t.id, &bot, &said, false, cx);
@@ -1818,7 +1841,7 @@ impl Workspace {
                     }
                 }
                 Some(thread) => {
-                    self.staff_task_failed(&r, &t, "It didn't answer within an hour.", cx);
+                    self.staff_task_failed(&r, &t, said!("bot-staff-no-answer"), cx);
                     if let Some(t) = thread {
                         self.staff_interrupt(&t, cx);
                     }
@@ -1849,7 +1872,7 @@ impl Workspace {
                 }
                 continue;
             }
-            self.staff_ended_badly(&request, "It didn't finish within an hour.", cx);
+            self.staff_ended_badly(&request, said!("bot-staff-not-finished"), cx);
             self.staff_interrupt(&thread, cx);
         }
     }
@@ -1861,12 +1884,14 @@ impl Workspace {
     pub(super) fn staff_call(&mut self, call: Call, cx: &mut Context<Self>) {
         let result = self.staff_answer(&call.thread, &call.method, &call.params, cx);
         self.staff_note_refusal(&call, &result);
-        let _ = call.reply.try_send(Reply::Done(result));
+        let _ = call
+            .reply
+            .try_send(Reply::Done(result.map_err(String::from)));
     }
 
     /// A hand-off refused before it got as far as the rules ([`Staff::hand`], whose refusals are
     /// logged with their task) is in the trail too.
-    fn staff_note_refusal(&mut self, call: &Call, result: &Result<Value, String>) {
+    fn staff_note_refusal(&mut self, call: &Call, result: &Result<Value, Said>) {
         let Err(why) = result else { return };
         let Some(bot) = self.bot_of_thread(&call.thread) else {
             return;
@@ -1891,7 +1916,7 @@ impl Workspace {
                 .unwrap_or_default(),
             from: bot,
             text: format!("To {}: {}", short(&text("to"), 60), text("task")),
-            why: why.clone(),
+            why: why.to_string(),
             ..Default::default()
         });
     }
@@ -1902,11 +1927,11 @@ impl Workspace {
         method: &str,
         params: &Value,
         cx: &mut Context<Self>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, Said> {
         let Some((r, bot)) = self.staff().of_thread(thread) else {
             return Err(match self.bot_of_thread(thread) {
-                Some(_) => "These tools work on a request the owner made in Staff. Say what you'd ask for, and they can ask there.".into(),
-                None => "Only the lead of the owner's bots has these tools.".into(),
+                Some(_) => said!("bot-refused-no-request"),
+                None => said!("bot-refused-no-lead"),
             });
         };
         let (request, bot, lead) = (r.id.clone(), bot.to_string(), r.lead.clone());
@@ -1920,13 +1945,13 @@ impl Workspace {
                     .request(&request)
                     .is_some_and(|r| r.stage == LeadStage::Sent);
                 if bot == lead && !turn {
-                    return Err("This request isn't waiting on you: end your turn.".into());
+                    return Err(said!("bot-refused-not-waiting"));
                 }
                 if let Some(b) = self.bot(&target)
                     && b.platform == Platform::GrokBot
                     && b.replies.is_none()
                 {
-                    return Err(format!("{} can't answer: its Replies are off.", b.name));
+                    return Err(said!("bot-refused-replies-off", bot = &b.name));
                 }
                 let handed = self
                     .bots
@@ -1942,12 +1967,12 @@ impl Workspace {
                             request,
                             from: bot.clone(),
                             to: target,
-                            text: task,
-                            why: no.why.clone(),
+                            text: task.into(),
+                            why: no.why.to_string(),
                             ..Default::default()
                         });
                         if matches!(no.guard, Guard::Loop | Guard::NotLead) {
-                            self.bot_note(&bot, "Tried to hand work on: Trek refused it", true);
+                            self.bot_note(&bot, said!("bot-log-refused"), true);
                         }
                         cx.notify();
                         self.bots.staff.refused = Some(no.why.clone());
@@ -1962,7 +1987,7 @@ impl Workspace {
                     from: bot,
                     to: target.clone(),
                     trust: "staff".into(),
-                    text: task,
+                    text: task.into(),
                     ..Default::default()
                 });
                 self.staff_pump(cx);
@@ -1973,13 +1998,13 @@ impl Workspace {
                     .and_then(|t| t.held.clone());
                 Ok(json!({
                     "task": id,
-                    "to": self.staff_name(&target),
+                    "to": self.staff_name(&target).as_str(),
                     "status": if held.is_some() { "waiting" } else { "sent" },
-                    "why": held,
+                    "why": held.as_deref(),
                     "note": "Send the rest of the parts, then end your turn: their answers come to you together.",
                 }))
             }
-            _ if bot != lead => Err("Only the lead has these tools.".into()),
+            _ if bot != lead => Err(said!("bot-refused-only-lead")),
             trek_ipc::staff::READ => {
                 let names = self.staff_names();
                 let read = self
@@ -2001,7 +2026,7 @@ impl Workspace {
     }
 
     /// The bot on the staff called `name` (or with that id).
-    fn staff_named(&self, name: &str) -> Result<String, String> {
+    fn staff_named(&self, name: &str) -> Result<String, Said> {
         let found: Vec<String> = self
             .staff()
             .members
@@ -2016,11 +2041,8 @@ impl Workspace {
             .collect();
         match &found[..] {
             [one] => Ok(one.clone()),
-            [] => Err(format!(
-                "Nobody on the staff is called “{}”. staff_status lists who is.",
-                short(name, 60)
-            )),
-            _ => Err("Two on the staff have that name: the owner can rename one.".into()),
+            [] => Err(said!("bot-refused-no-name", name = short(name, 60))),
+            _ => Err(said!("bot-refused-two-names")),
         }
     }
 
@@ -2219,7 +2241,7 @@ impl Workspace {
             ..Default::default()
         };
         if let Some(t) = open.tasks.last_mut() {
-            t.held = Some(LEAVES.into());
+            t.held = Some(leaves());
         }
         type Steps = Vec<(&'static str, ToolStatus)>;
         let threads: [(&String, &str, Steps, &str, DemoEnd, i64); 4] = [

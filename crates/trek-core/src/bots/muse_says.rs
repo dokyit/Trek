@@ -26,7 +26,7 @@ pub const ASKED_LATELY_MS: i64 = 24 * HOUR;
 
 /// The most of a title, and of an agent's words in a list: enough for what it's at, as "Linux
 /// passed; macOS and Windows still running".
-const TITLE: usize = 120;
+pub const TITLE: usize = 120;
 const WORDS: usize = 280;
 
 const MINUTE: i64 = 60_000;
@@ -568,7 +568,7 @@ pub fn one_line(text: &str, most: usize) -> String {
 /// The same for a card, where nothing may be left out: what `plain_preview` drops (a line of
 /// backticks, a heading's marks) would be hidden from who's asked, and done all the same.
 pub mod whole {
-    use super::{TITLE, scrubbed};
+    use super::scrubbed;
 
     pub fn one_line(text: &str, most: usize) -> String {
         let some: String = text.chars().take(most * 20).collect();
@@ -578,14 +578,6 @@ pub mod whole {
             Some((at, _)) => format!("{}…", line[..at].trim_end()),
             None => line,
         }
-    }
-
-    pub fn quoted(text: &str, most: usize) -> String {
-        format!("“{}”", one_line(text, most))
-    }
-
-    pub fn named(title: &str, project: &str) -> String {
-        format!("{} in {}", quoted(title, TITLE), one_line(project, TITLE))
     }
 }
 

@@ -344,6 +344,13 @@ pub enum Failure {
     /// This copy of Trek can't show who it is (it isn't signed by a team), or it wasn't Trek
     /// asking.
     NotTrek,
+    /// The Trek asking runs on a folder made up for it, not the owner's own. Said by Trek, as the
+    /// next two are.
+    OtherFolder,
+    /// The helper didn't answer in time.
+    Late,
+    /// The helper ended before it answered.
+    Stopped,
     /// What went wrong, in macOS's words.
     Other(String),
 }

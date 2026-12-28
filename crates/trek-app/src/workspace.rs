@@ -9350,7 +9350,7 @@ impl Workspace {
                 .filter(|t| lineage::agent_started(t))
                 .map(|_| t!("toast-open-thread"));
             cx.emit(WorkspaceEvent::Attention {
-                message,
+                message: message.into(),
                 thread: id.to_string(),
                 button,
             });

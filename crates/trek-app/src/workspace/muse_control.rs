@@ -39,15 +39,19 @@ use trek_core::orchestrate::is_wake;
 use trek_core::rewind::ends_turn;
 use trek_core::store::{Item, Thread, now_ms};
 use trek_core::{AgentId, HandHolding};
+use trek_i18n::said;
 use trek_remote as tr;
 use trek_remote::muse_policy::{About as PolicyAbout, Class, Facts, ruling};
 
 /// What a card of Muse's says Trek always asks about.
-pub const EVERY_TIME_REASON: &str = "what Muse does here";
-/// And what a card in one of its threads does ([`Workspace::asks_always_for_muse`]).
-pub const THREAD_REASON: &str = "what Muse's threads do";
+pub fn every_time_reason() -> trek_i18n::Said {
+    said!("asks-always-muse")
+}
 
-const LOCKED: &str = "macOS needs your permission for Trek to read its keys: press Allow access.";
+/// And what a card in one of its threads does ([`Workspace::asks_always_for_muse`]).
+pub fn thread_reason() -> trek_i18n::Said {
+    said!("asks-always-muse-threads")
+}
 
 /// Why what the person allowed isn't done.
 pub(super) const CHANGED: &str = "Its agent or access changed while Muse waited.";
@@ -65,10 +69,10 @@ pub fn offers_hour(request: &str) -> bool {
 }
 
 /// What the button that says yes to more than card `request` alone is called.
-pub fn more_label(request: &str) -> &'static str {
+pub fn more_label(request: &str) -> trek_i18n::Said {
     match offers_hour(request) {
-        true => "Allow messages to this thread for an hour",
-        false => "Allow for session",
+        true => said!("approval-messages-hour"),
+        false => said!("keys-allow-session"),
     }
 }
 
@@ -95,7 +99,7 @@ pub struct MuseState {
     /// read): the request they're of, and what they may run on.
     held: HashMap<String, (String, RunsOn)>,
     /// The Test button's answer. `None` inside: under way.
-    pub test: Option<Option<Result<Duration, String>>>,
+    pub test: Option<Option<Result<Duration, trek_i18n::Said>>>,
 }
 
 /// What a call is answered.
@@ -286,10 +290,8 @@ impl Workspace {
         let title = self.thread(thread).map(|t| t.title.clone());
         self.muse_unqueue(thread, cx);
         if let Some(id) = self.muse_bot().map(|b| b.id.clone()) {
-            let text = format!(
-                "Message “{}”: not done. {CHANGED}",
-                title.unwrap_or_default()
-            );
+            let title = title.unwrap_or_default();
+            let text = said!("bot-log-muse-changed", title = title);
             self.bot_note(&id, text, true);
         }
         cx.notify();
@@ -390,9 +392,9 @@ impl Workspace {
     /// Everything Muse has at work stops, and nothing of it goes on later: whatever runs in a
     /// thread it started, and in the person's a turn its words began, with what that sent out.
     /// `why`: what the staff's page says ended its requests there.
-    fn muse_halt(&mut self, why: &str, cx: &mut Context<Self>) {
+    fn muse_halt(&mut self, why: trek_i18n::Said, cx: &mut Context<Self>) {
         self.muse_recall(None, cx);
-        self.staff_stop_muses(why, cx);
+        self.staff_stop_muses(&why, cx);
         // One a quit cut off isn't there to resume.
         for id in self.interrupted.keys().cloned().collect::<Vec<_>>() {
             if self.held_for_muse(&id) || self.muse_began(&id) {
@@ -461,45 +463,46 @@ impl Workspace {
 
     /// The Worker written to its folder with a key of this Trek's, and the command that deploys
     /// it. What the Copy button does.
-    pub fn muse_worker(&mut self, cx: &mut Context<Self>) -> Result<String, String> {
-        self.bots_are_here().map_err(|e| e.to_string())?;
-        let id = self.muse_bot().ok_or("Add Muse first.")?.id.clone();
+    pub fn muse_worker(&mut self, cx: &mut Context<Self>) -> Result<String, trek_i18n::Said> {
+        (self.bots_are_here()).map_err(|e| trek_i18n::Said::of(e.as_ref()))?;
+        let muse = self.muse_bot().ok_or_else(|| said!("bot-muse-add-first"))?;
+        let id = muse.id.clone();
         self.muse_keys_here(&id)?;
-        let said = |e: &dyn std::fmt::Display| format!("Couldn't make the Worker: {e}");
+        let failed = |e: &dyn std::fmt::Display| said!("bot-muse-no-worker", error = e.to_string());
         let keys = match control::read_keys(&id) {
             Some(k) => k,
             None => {
                 let k = control::Keys::new();
-                control::set_keys(&id, &k).map_err(|e| said(&e))?;
+                control::set_keys(&id, &k).map_err(|e| failed(&e))?;
                 self.bot_keys_save(&id, cx);
                 k
             }
         };
         let dir = control::worker_dir();
-        control::write_worker(&dir, &keys).map_err(|e| said(&e))?;
+        control::write_worker(&dir, &keys).map_err(|e| failed(&e))?;
         Ok(control::deploy_command(&dir))
     }
 
     /// Whether Muse's keys can be read, and why not.
-    fn muse_keys_here(&self, id: &str) -> Result<(), String> {
+    fn muse_keys_here(&self, id: &str) -> Result<(), trek_i18n::Said> {
         if !bots::keys_at_hand(id) {
-            return Err("Trek is still reading Muse's keys. Try again in a moment.".into());
+            return Err(said!("bot-muse-reading-keys"));
         }
         match control::keys_locked(id) {
-            true => Err(LOCKED.into()),
+            true => Err(said!("bot-muse-allow-first")),
             false => Ok(()),
         }
     }
 
     /// Turn it on with the Worker at `address`. It starts as it was left: read only and no
     /// project, the first time.
-    pub fn muse_on(&mut self, address: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let worker = reply::check_relay(address).map_err(|_| {
-            format!(
-                "The address is the one wrangler printed, like {}.",
-                control::ADDRESS_HINT
-            )
-        })?;
+    pub fn muse_on(
+        &mut self,
+        address: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), trek_i18n::Said> {
+        let worker = reply::check_relay(address)
+            .map_err(|_| said!("bot-muse-bad-address", example = control::ADDRESS_HINT))?;
         self.muse_worker(cx)?;
         let was = self.muse_control().is_some_and(|c| c.on);
         self.muse_change(
@@ -510,7 +513,7 @@ impl Workspace {
             cx,
         );
         if let Some(bot) = self.muse_bot().map(|b| b.id.clone()).filter(|_| !was) {
-            self.bot_note(&bot, "Turned on", false);
+            self.bot_note(&bot, said!("bot-log-muse-on"), false);
         }
         self.muse_connect(cx);
         Ok(())
@@ -519,14 +522,14 @@ impl Workspace {
     /// Turn it off: from now no call is answered, what waits on the person is dropped, and what
     /// Muse has at work stops. The Worker is told, to take Muse's key no more.
     pub fn muse_off(&mut self, cx: &mut Context<Self>) {
-        self.muse_off_noted("Turned off", cx);
+        self.muse_off_noted(said!("bot-log-muse-off"), cx);
     }
 
     /// [`Self::muse_off`], with what its Activity says of it.
-    pub(crate) fn muse_off_noted(&mut self, said: &str, cx: &mut Context<Self>) {
+    pub(crate) fn muse_off_noted(&mut self, note: trek_i18n::Said, cx: &mut Context<Self>) {
         if let Err(e) = self.bots_are_here() {
             if let Some(bot) = self.muse_bot().map(|b| b.id.clone()) {
-                self.bot_failed(&bot, e.to_string(), cx);
+                self.bot_failed(&bot, trek_i18n::Said::of(e.as_ref()), cx);
             }
             return;
         }
@@ -534,7 +537,7 @@ impl Workspace {
         self.muse_disconnect(cx);
         self.muse_change(|c| c.on = false, cx);
         if let Some(bot) = self.muse_bot().map(|b| b.id.clone()).filter(|_| was) {
-            self.bot_note(&bot, said, false);
+            self.bot_note(&bot, note, false);
         }
     }
 
@@ -554,7 +557,7 @@ impl Workspace {
         self.muse_hang_up();
         self.bots.muse.pace = Pace::default();
         self.muse_drop_waiting(false, cx);
-        self.muse_halt("Muse was turned off.", cx);
+        self.muse_halt(said!("bot-log-muse-was-off"), cx);
         if let (Some(keys), Some(worker)) = (keys, worker.filter(|w| !w.is_empty())) {
             trek_core::runtime().spawn(async move {
                 if !link::turn_off(Http::shared(), &worker, &keys).await {
@@ -574,26 +577,28 @@ impl Workspace {
     /// Both keys replaced: Muse's old one is refused from now, and Trek's goes as soon as the
     /// Worker has the new one. Whoever had the old one may have asked for what's waiting and
     /// what's running, so that stops as on Turn off.
-    pub fn muse_replace_keys(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        self.bots_are_here().map_err(|e| e.to_string())?;
-        let id = self.muse_bot().ok_or("Add Muse first.")?.id.clone();
+    pub fn muse_replace_keys(&mut self, cx: &mut Context<Self>) -> Result<(), trek_i18n::Said> {
+        (self.bots_are_here()).map_err(|e| trek_i18n::Said::of(e.as_ref()))?;
+        let muse = self.muse_bot().ok_or_else(|| said!("bot-muse-add-first"))?;
+        let id = muse.id.clone();
         self.muse_keys_here(&id)?;
         let mut keys = control::read_keys(&id).unwrap_or_default();
         keys.replace();
-        control::set_keys(&id, &keys).map_err(|e| format!("Couldn't replace the keys: {e}"))?;
+        control::set_keys(&id, &keys)
+            .map_err(|e| said!("bot-muse-keys-kept", error = e.to_string()))?;
         self.bot_keys_save(&id, cx);
         // Deployed again from the folder, the Worker takes the new one too.
         let _ = control::write_worker(&control::worker_dir(), &keys);
-        self.bot_note(&id, "Replaced Muse's key", false);
+        self.bot_note(&id, said!("bot-log-muse-key"), false);
         self.muse_drop_waiting(false, cx);
-        self.muse_halt("Muse's key was replaced.", cx);
+        self.muse_halt(said!("bot-log-muse-key-replaced"), cx);
         self.muse_connect(cx);
         cx.notify();
         Ok(())
     }
 
     /// What the person has to put right before Muse reaches Trek again, for its row in the list.
-    pub fn muse_trouble(&self, bot: &Bot) -> Option<&'static str> {
+    pub fn muse_trouble(&self, bot: &Bot) -> Option<trek_i18n::Said> {
         let on = bot.control.as_ref().is_some_and(|c| c.on);
         match &self.bots.muse.state {
             Some(
@@ -601,7 +606,7 @@ impl Workspace {
                 | link::State::Locked
                 | link::State::NotThere
                 | link::State::Replaced,
-            ) if on => Some("Can't reach Trek"),
+            ) if on => Some(said!("bot-muse-trouble")),
             _ => None,
         }
     }
@@ -677,7 +682,8 @@ impl Workspace {
         for thread in threads {
             let title = self.thread(&thread).map(|t| t.title.clone());
             if let Some((bot, title)) = self.muse_bot().map(|b| b.id.clone()).zip(title) {
-                self.bot_note(&bot, format!("“{title}”: not answered"), false);
+                let what = said!("rules-quoted", part = title);
+                self.bot_note(&bot, said!("bot-log-muse-unanswered", what = what), false);
             }
             self.muse_drop_empty(&thread, cx);
         }
@@ -1049,26 +1055,22 @@ impl Workspace {
         let on = self.muse_control().is_some_and(|c| c.on);
         let known = |k: &String| control::same(key, k);
         if !on || !self.bots.muse.key.as_ref().is_some_and(known) {
-            self.muse_note_once(
-                &id,
-                "Refused a call with a key Trek doesn't take any more",
-                cx,
-            );
+            self.muse_note_once(&id, said!("bot-log-muse-old-key"), cx);
             return Said::Now(Err("Trek doesn't take this key any more.".into()));
         }
         if let Err(why) = self.bots.muse.pace.call(now_ms()) {
-            self.muse_note_once(&id, "Refused: too many calls in a minute", cx);
+            self.muse_note_once(&id, said!("bot-log-muse-too-many"), cx);
             return Said::Now(Err(why));
         }
         let call = match Call::parse(tool, args) {
             Ok(c) => c,
             Err(why) => {
                 // Why names what the call had in it, which is anyone's words.
-                self.muse_note_once(&id, "Refused a call Trek couldn't read", cx);
+                self.muse_note_once(&id, said!("bot-log-muse-unreadable"), cx);
                 return Said::Now(Err(why));
             }
         };
-        let label = format!("{}{}", call.label(), self.muse_about(&call));
+        let label = self.muse_label(&call);
         let (want, request) = match &call {
             Call::Do { want, request } => (want, request),
             _ => {
@@ -1088,9 +1090,12 @@ impl Workspace {
         // What was done is noted where it's done, and a card's answer when it's given. A retry or
         // a refusal is minor: however many there are, what was done stays in sight.
         match &said {
-            _ if again => self.bot_note_minor(&id, format!("{label}: asked again"), false),
+            _ if again => {
+                self.bot_note_minor(&id, said!("bot-log-muse-again", what = &label), false)
+            }
             Said::Now(Err(why)) => {
-                self.bot_note_minor(&id, format!("{label}: refused. {why}"), true);
+                let note = said!("bot-log-muse-refused", what = &label, why = why);
+                self.bot_note_minor(&id, note, true);
             }
             _ => {}
         }
@@ -1099,19 +1104,19 @@ impl Workspace {
     }
 
     /// Note that Muse looked at something, or why it couldn't.
-    pub(super) fn muse_note_look(&mut self, label: &str, why: Option<&String>) {
+    pub(super) fn muse_note_look(&mut self, label: &trek_i18n::Said, why: Option<&String>) {
         let Some(id) = self.muse_bot().map(|b| b.id.clone()) else {
             return;
         };
         let text = match why {
-            None => format!("{label}: allowed"),
-            Some(why) => format!("{label}: refused. {why}"),
+            None => said!("bot-log-muse-allowed", what = label),
+            Some(why) => said!("bot-log-muse-refused", what = label, why = why),
         };
         self.bot_note_minor(&id, text, why.is_some());
     }
 
     /// Note a refusal once, not for each of a flood.
-    fn muse_note_once(&mut self, id: &str, text: &str, cx: &mut Context<Self>) {
+    fn muse_note_once(&mut self, id: &str, text: trek_i18n::Said, cx: &mut Context<Self>) {
         let last = self.bots.log(id).and_then(|l| l.activity.last());
         if last.is_none_or(|l| l.text != text) {
             self.bot_note_minor(id, text, true);
@@ -1119,8 +1124,10 @@ impl Workspace {
         }
     }
 
-    /// The thread or project a call is about, as the Activity names it: only one Muse may see.
-    fn muse_about(&self, call: &Call) -> String {
+    /// What the Activity calls a call, with the thread or project it's about: only one Muse may
+    /// see.
+    fn muse_label(&self, call: &Call) -> trek_i18n::Said {
+        let label = call.label();
         let thread = match call {
             Call::ReadThread { thread, .. } => Some(thread.as_str()),
             // Where, and not the thread, which goes by its own title once it's answered.
@@ -1128,18 +1135,18 @@ impl Workspace {
                 want: Want::Start { project, .. },
                 ..
             } => {
-                let project = self.muse_project(project).ok();
-                return project
-                    .map(|p| format!(" in “{}”", p.0))
-                    .unwrap_or_default();
+                return match self.muse_project(project) {
+                    Ok(p) => said!("bot-muse-in-project", what = label, project = p.0),
+                    Err(_) => label,
+                };
             }
             Call::Do { want, .. } => want.thread(),
             _ => None,
         };
-        thread
-            .and_then(|t| self.muse_thread(t).ok())
-            .map(|(t, _)| format!(" “{}”", t.title))
-            .unwrap_or_default()
+        match thread.and_then(|t| self.muse_thread(t).ok()) {
+            Some((t, _)) => label.and(" ", said!("rules-quoted", part = &t.title)),
+            None => label,
+        }
     }
 
     /// Do what Muse asks, put it to the person, or say why neither.
@@ -1148,7 +1155,7 @@ impl Workspace {
         want: &Want,
         request: &str,
         what: &str,
-        label: &str,
+        label: &trek_i18n::Said,
         cx: &mut Context<Self>,
     ) -> Said {
         if let Err(why) = self.muse_may_act() {

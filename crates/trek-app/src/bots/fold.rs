@@ -5,6 +5,7 @@
 use super::BotsView;
 use crate::ui;
 use gpui_kit::*;
+use trek_i18n::t;
 
 /// The list of bots' width beside a page.
 pub(super) const LIST_W: f32 = 300.;
@@ -64,12 +65,16 @@ impl BotsView {
     pub(super) fn list_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let none = self.workspace.read(cx).bots.bots.is_empty();
         (self.narrow() && !none).then(|| {
-            ui::icon_button("bot-list-open", crate::assets::Lucide::List, "Bots")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.fold.list = true;
-                    cx.notify();
-                }))
-                .into_any_element()
+            ui::icon_button(
+                "bot-list-open",
+                crate::assets::Lucide::List,
+                t!("sidebar-bots"),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.fold.list = true;
+                cx.notify();
+            }))
+            .into_any_element()
         })
     }
 }

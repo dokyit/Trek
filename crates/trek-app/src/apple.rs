@@ -116,9 +116,7 @@ mod helper {
         // What macOS allows is for the owner's Trek, which asks them. One started on a folder made
         // up for it, by an agent's shell say, has nobody to ask.
         if !trek_core::paths::owners_own() {
-            return Err(Failure::Other(
-                "This Trek isn't running on its usual data folder, so it can't use Contacts, Calendar, Reminders or Messages.".into(),
-            ));
+            return Err(Failure::OtherFolder);
         }
         // A build run outside its bundle has no helper, as one that isn't signed has none that
         // answers.
@@ -155,13 +153,10 @@ mod helper {
             BufReader::new(Read::by_ref(&mut ours).take(LONGEST))
                 .read_line(&mut said)
                 .map_err(|e| match e.kind() {
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
-                        Failure::Other("Trek Bots took too long to answer.".into())
-                    }
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => Failure::Late,
                     _ => other(e),
                 })?;
-            serde_json::from_str::<Outcome>(&said)
-                .map_err(|_| Failure::Other("Trek Bots stopped before it answered.".into()))?
+            serde_json::from_str::<Outcome>(&said).map_err(|_| Failure::Stopped)?
         })();
         // It has answered and is on its way out, or it's stuck.
         let _ = child.kill();
@@ -200,16 +195,16 @@ mod helper {
         #[test]
         fn one_that_dies_or_hangs_is_an_answer_too() {
             let died = run(stand_in("exit 1"), &Request::Permissions, WAIT);
-            assert!(matches!(died, Err(Failure::Other(_))), "{died:?}");
+            assert!(
+                matches!(died, Err(Failure::Stopped | Failure::Other(_))),
+                "{died:?}"
+            );
             let stuck = run(
                 stand_in("exec sleep 60"),
                 &Request::Permissions,
                 Duration::from_millis(200),
             );
-            assert_eq!(
-                stuck,
-                Err(Failure::Other("Trek Bots took too long to answer.".into()))
-            );
+            assert_eq!(stuck, Err(Failure::Late));
         }
     }
 }

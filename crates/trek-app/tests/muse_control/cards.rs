@@ -667,7 +667,7 @@ fn looking_is_only_that() {
         // What a service says of a bot can name an account there.
         let quill = bot(&trek, cx, "Quill", Access::safe());
         let why = "No such organization: person@example.com".to_string();
-        trek.update(cx, |ws, _| ws.bots.errors.insert(quill, why));
+        trek.update(cx, |ws, _| ws.bots.errors.insert(quill, why.into()));
         let said = ask(&trek, cx, "look_at", look("bots")).await.unwrap();
         assert!(said.contains("“Quill”"), "{said}");
         assert!(said.contains("isn't working now"), "{said}");

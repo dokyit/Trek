@@ -26,7 +26,6 @@ setup-mac-permissions = Mac permissions
 setup-mac-permissions-note = Optional: each is asked for when a feature first needs it.
 setup-card = Set up the rest when you like · { $done } of { $total } done · next: { $next }
 setup-card-open = Get set up
-
 ## Ways to start, on a new thread's screen with no agent ready
 
 setup-how = How do you want to start?
@@ -279,3 +278,9 @@ checkout-shipping = Shipping and tax: worked out on the shop's page
 checkout-shop-says = The shop says:
 checkout-summary = The shop's summary: { $summary }
 checkout-buys-nothing = Opening it buys nothing. You give your details and pay on the shop's own page, where agents can't act.
+
+## Trek Bots, the helper that reaches Contacts, Calendar, Reminders and Messages
+
+helper-other-folder = This Trek isn't running on its usual data folder, so it can't use Contacts, Calendar, Reminders or Messages.
+helper-late = Trek Bots took too long to answer.
+helper-stopped = Trek Bots stopped before it answered.

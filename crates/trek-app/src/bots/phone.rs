@@ -13,7 +13,7 @@ pub(crate) fn look(bot: &Bot, status: Status, ws: &Workspace) -> Option<trek_rem
     Some(trek_remote::BotLook {
         character: who.key.into(),
         dressed,
-        wears: dressed.then(|| who.wears.into()),
+        wears: dressed.then(|| who.wears().to_string()),
         mood: match mood(bot, status, ws) {
             Mood::Idle => "idle",
             Mood::Thinking => "thinking",
@@ -27,19 +27,24 @@ pub(crate) fn look(bot: &Bot, status: Status, ws: &Workspace) -> Option<trek_rem
     })
 }
 
-/// What `thread` is at: the step running, else thinking or writing its answer.
+/// What `thread` is at: the step running, else thinking or writing its answer. In English, as all
+/// a phone is told.
 pub(crate) fn step(thread: &str, ws: &Workspace) -> String {
     let items = ws.bot_transcript(thread);
     // Its last task alone: a thread can be long.
     let from = (items.iter())
         .rposition(|i| matches!(i, Item::User { aside: false, .. }))
         .unwrap_or(0);
-    now::doing(turns(&items[from..]).last())
+    now::doing(turns(&items[from..]).last()).to_string()
 }
 
 /// What `bot` needs the user for, where its threads say.
 pub(crate) fn wants(bot: &Bot, ws: &Workspace) -> Option<String> {
-    now::wants(bot, ws)
+    let threads = &bot.trek.as_ref()?.threads;
+    match (threads.iter().rev()).find_map(|t| ws.bot_thread_asks_phone(t)) {
+        Some(asks) => Some(one_line(&asks, 80)),
+        None => now::failed(bot, ws).then(|| said!("bot-now-failed").to_string()),
+    }
 }
 
 /// `text` as a row previews it: one line, without markdown's marks, `most` characters at most.

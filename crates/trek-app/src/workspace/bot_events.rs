@@ -25,6 +25,7 @@ use trek_core::staff::digest::{Pick, Source};
 use trek_core::staff::redact::short;
 use trek_core::store::now_ms;
 use trek_core::types::HandHolding;
+use trek_i18n::{Said, said, t};
 
 /// What the workspace keeps of it while it runs.
 #[derive(Default)]
@@ -43,7 +44,7 @@ pub struct EventsState {
     /// may go on with it after that.
     stopped: HashMap<String, String>,
     /// When each bot's work last couldn't start, in ms, and why, as its page says it.
-    failed: HashMap<String, (i64, String)>,
+    failed: HashMap<String, (i64, Said)>,
 }
 
 /// One kind to read, and how it was set when the reading began.
@@ -52,7 +53,7 @@ struct Ask {
     watch: Watch,
 }
 
-type Got = (On, Watch, Result<Read, String>);
+type Got = (On, Watch, Result<Read, Said>);
 
 impl Workspace {
     /// What bot `id` watches for.
@@ -172,8 +173,7 @@ impl Workspace {
         }
         self.bots_save();
         for id in off {
-            let what = "Stopped looking for emails: the inbox was signed in to again or removed";
-            self.bot_note(&id, what, false);
+            self.bot_note(&id, said!("bot-log-inbox-gone"), false);
         }
     }
 
@@ -242,7 +242,7 @@ impl Workspace {
         self.staff_count_spend();
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         // At everyone's limit the others stop too. The staff stops its own at its limits.
-        let over: Vec<(String, String)> = (self.bots.bots.iter())
+        let over: Vec<(String, Said)> = (self.bots.bots.iter())
             .filter(|b| {
                 let events = b.trek.as_ref().and_then(|t| t.events.as_ref());
                 events.is_some_and(|e| !e.threads.is_empty())
@@ -254,8 +254,7 @@ impl Workspace {
         for (id, why) in over {
             self.bots.events.stopped.insert(id.clone(), today.clone());
             if self.events_stop(&id, cx) {
-                let what = format!("Stopped what it started by itself: {why}");
-                self.bot_note(&id, what, false);
+                self.bot_note(&id, said!("bot-log-events-stopped", why = why), false);
             }
         }
     }
@@ -311,17 +310,17 @@ impl Workspace {
     }
 
     /// Where bot `id`'s events are read from for `on`, as its page says it.
-    pub fn event_places(&self, id: &str, on: On) -> Vec<&'static str> {
+    pub fn event_places(&self, id: &str, on: On) -> Vec<String> {
         let (calendar, reminders) = self.events_apple(id);
         let mut out = vec![];
         if !self.events_feeds(id).is_empty() {
-            out.push("its calendar feeds");
+            out.push(t!("bot-event-school-calendars"));
         }
         if calendar {
-            out.push("Apple's Calendar");
+            out.push(t!("bot-event-apple-calendar"));
         }
         if reminders && on == On::Deadline {
-            out.push("Reminders");
+            out.push(t!("bot-tool-reminders"));
         }
         out
     }
@@ -469,20 +468,17 @@ impl Workspace {
                 (w.mailbox, w.account) = (picked, account);
             }
         });
-        let what = match on {
-            On::Error => "errors that pass a number",
-            On::Email => "emails",
-            On::Deadline => "deadlines",
-            On::Clash => "two things at the same time",
+        let what = match (on, to) {
+            (On::Error, true) => said!("bot-log-event-error-on"),
+            (On::Error, false) => said!("bot-log-event-error-off"),
+            (On::Email, true) => said!("bot-log-event-email-on"),
+            (On::Email, false) => said!("bot-log-event-email-off"),
+            (On::Deadline, true) => said!("bot-log-event-deadline-on"),
+            (On::Deadline, false) => said!("bot-log-event-deadline-off"),
+            (On::Clash, true) => said!("bot-log-event-clash-on"),
+            (On::Clash, false) => said!("bot-log-event-clash-off"),
         };
-        self.bot_note(
-            id,
-            format!(
-                "{} starting work on {what}",
-                if to { "Turned on" } else { "Turned off" }
-            ),
-            false,
-        );
+        self.bot_note(id, what, false);
         if to && on == On::Error && self.bot_events(id).watch(on).pick.is_none() {
             self.bot_events_list(id, cx);
         }
@@ -561,7 +557,7 @@ impl Workspace {
 
     /// List them, and pick the one when there's only one.
     pub fn bot_events_list(&mut self, id: &str, cx: &mut Context<Self>) {
-        let through: Vec<(String, Result<Through, String>)> = (self.events_sentry(id).into_iter())
+        let through: Vec<(String, Result<Through, Said>)> = (self.events_sentry(id).into_iter())
             .map(|c| (c.clone(), self.digest_through(Source::Sentry, &c)))
             .collect();
         let id = id.to_string();
@@ -571,7 +567,7 @@ impl Workspace {
         self.bots.events.listing.insert(id.clone(), this_one);
         let listing = trek_core::runtime().spawn(staff_digest::list(Source::Sentry, through));
         cx.spawn(async move |this, cx| {
-            let listed = listing.await.unwrap_or_else(|e| Err(e.to_string()));
+            let listed = listing.await.unwrap_or_else(|e| Err(e.to_string().into()));
             let _ = this.update(cx, |ws, cx| {
                 if ws.bots.events.listing.get(&id) != Some(&this_one) {
                     return;
@@ -750,7 +746,7 @@ impl Workspace {
             let read = match read {
                 Ok(r) => r,
                 Err(why) => {
-                    w.failed = Some(short(&why, 200));
+                    w.failed = Some(why.rewritten(|w| short(w, 200)));
                     continue;
                 }
             };
@@ -772,16 +768,14 @@ impl Workspace {
             }
         }
         if missed {
-            let what =
-                "Its inbox had more new mail than Trek reads at once: the oldest wasn't looked at";
-            self.bot_note(id, what, false);
+            self.bot_note(id, said!("bot-log-mail-missed"), false);
         }
         if pieces.is_empty() {
             return self.bots_save();
         }
         let gist = events::gist(&pieces);
         if let Some(e) = self.events_mut(id) {
-            e.began(&gist, at);
+            e.began(gist.clone(), at);
         }
         // What isn't on disk would start again after a restart.
         let started = match self.bots_saved() {
@@ -791,8 +785,11 @@ impl Workspace {
                 self.bot_start_thread_briefed(id, &ask, vec![], By::Event, "", cx)
             }
             Err(e) => {
-                let why =
-                    format!("{gist}, but Trek couldn't write that down, so it didn't start: {e}");
+                let why = said!(
+                    "bot-event-not-saved",
+                    what = gist.clone(),
+                    why = e.to_string()
+                );
                 self.bot_failed(id, why, cx);
                 None
             }
@@ -816,7 +813,7 @@ impl Workspace {
         {
             self.bots.errors.remove(id);
         }
-        self.bot_note(id, format!("Started by itself: {gist}"), false);
+        self.bot_note(id, said!("bot-log-started-itself", what = gist), false);
     }
 }
 
@@ -831,7 +828,7 @@ async fn read(
     now: i64,
     cx: &mut AsyncApp,
 ) -> Vec<Got> {
-    let gone = || "Trek is closing.".to_string();
+    let gone = || Said::from("Trek is closing.");
     // The calendar is read once for both.
     let due = asks.iter().any(|a| a.on == On::Deadline);
     let day = match due || asks.iter().any(|a| a.on == On::Clash) {
@@ -854,7 +851,7 @@ async fn read(
                         .spawn(staff_digest::errors_over(through, pick, over, people))
                 });
                 match started {
-                    Ok(reading) => reading.await.unwrap_or_else(|e| Err(e.to_string())),
+                    Ok(reading) => reading.await.unwrap_or_else(|e| Err(e.to_string().into())),
                     Err(_) => Err(gone()),
                 }
             }
@@ -873,15 +870,15 @@ async fn read(
                     Err(_) => Err(gone()),
                 }
             }
-            On::Deadline => (day.as_ref().map_err(String::clone)).and_then(|(school, d)| {
-                let reminders = d.reminders.as_ref().map_err(String::clone)?;
+            On::Deadline => (day.as_ref().map_err(Said::clone)).and_then(|(school, d)| {
+                let reminders = d.reminders.as_ref().map_err(Said::clone)?;
                 let all = [&d.going[..], &d.followed[..]].concat();
                 let to = d.going_to.min(d.followed_to).min(d.reminders_to);
                 let mut read = events::deadlines(school, reminders, &all, now / 1000);
                 read.full |= to <= now / 1000 + events::NEAR;
                 Ok(read)
             }),
-            On::Clash => (day.as_ref().map_err(String::clone)).map(|(school, d)| {
+            On::Clash => (day.as_ref().map_err(Said::clone)).map(|(school, d)| {
                 let mut read = events::clashes(school, &d.going, now / 1000);
                 read.full |= d.going_to <= now / 1000 + events::AHEAD;
                 read
@@ -901,8 +898,8 @@ async fn read_day(
     due: bool,
     now: i64,
     cx: &mut AsyncApp,
-) -> Result<(Vec<Item>, Day), String> {
-    let gone = |_| "Trek is closing.".to_string();
+) -> Result<(Vec<Item>, Day), Said> {
+    let gone = |_| Said::from("Trek is closing.");
     let (tx, rx) = async_channel::bounded(1);
     let (calendar, reminders) = this
         .update(cx, |ws, cx| {
@@ -914,7 +911,7 @@ async fn read_day(
             ws.events_apple(id)
         })
         .map_err(gone)?;
-    let school = rx.recv().await.map_err(|e| e.to_string())?;
+    let school = rx.recv().await.map_err(|e| Said::from(e.to_string()))?;
     let read = trek_core::runtime().spawn_blocking(move || {
         let (items, problems) = school();
         if let Some(why) = problems.into_iter().next() {
@@ -923,7 +920,7 @@ async fn read_day(
         let day = ground::day(calendar, due, due && reminders, now, now + events::AHEAD)?;
         Ok((items, day))
     });
-    read.await.unwrap_or_else(|e| Err(e.to_string()))
+    read.await.unwrap_or_else(|e| Err(e.to_string().into()))
 }
 
 /// `bots events <what>`, for captures and live checks: the demo's Wren with things to watch for,

@@ -18,9 +18,10 @@
 //! A bot made before this has no `access`: it's given the safe set, and what it had then is
 //! kept in `before`, so the owner sees what changed and can give any of it back.
 
-use crate::HandHolding;
 use crate::permission_rules::PermissionRule;
+use crate::{Effort, HandHolding};
 use serde::{Deserialize, Serialize};
+use trek_i18n::{Said, said};
 
 /// The levels a bot can have: Full access isn't one. A bot can be reached from a phone or a chat
 /// app, and runs on a timer with nobody watching.
@@ -34,39 +35,45 @@ pub const LEVELS: [HandHolding; 3] = [
 pub const PHONE: &str = "trek-phone";
 
 /// What giving a bot [`PHONE`] means, under its switch.
-pub const PHONE_MEANS: &str = "Your whole iPhone, without asking you first: it can open any app, read your messages and send texts";
+pub fn phone_means() -> Said {
+    said!("bot-phone-means")
+}
 
 /// The same in passing, in a list of what a bot uses.
 pub const PHONE_MEANS_SHORT: &str = "your whole iPhone without asking, its texts too";
 
-/// Trek's own tool servers a bot can be given, with the name the owner sees. Its transcript
-/// tools (`trek-orchestrate`, without sub-agents) every bot has.
-pub const TREK_TOOLS: [(&str, &str); 14] = [
-    ("trek-browser", "Browser"),
-    ("trek-computer", "Computer use"),
-    (PHONE, "iPhone"),
-    ("trek-simulator", "Simulator"),
-    ("trek-video", "Video"),
-    (crate::app_store_connect::SERVER, "App Store Connect"),
+/// Trek's own tool servers a bot can be given, with the message of the name the owner sees. Its
+/// transcript tools (`trek-orchestrate`, without sub-agents) every bot has.
+const TREK_TOOLS: [(&str, &str); 14] = [
+    ("trek-browser", "settings-browser"),
+    ("trek-computer", "settings-computer-use"),
+    (PHONE, "bot-tool-iphone"),
+    ("trek-simulator", "palette-simulator"),
+    ("trek-video", "settings-video"),
+    (crate::app_store_connect::SERVER, "bot-tool-app-store"),
     // The owner's day (docs/ground-worker.md), each on its own.
-    (crate::ground::CONTACTS, "Contacts"),
-    (crate::ground::CALENDAR, "Calendar"),
-    (crate::ground::REMINDERS, "Reminders"),
-    (crate::ground::MESSAGES, "Send texts"),
-    (crate::ground::SCHOOL, "Calendar feeds"),
+    (crate::ground::CONTACTS, "bot-tool-contacts"),
+    (crate::ground::CALENDAR, "bot-tool-calendar"),
+    (crate::ground::REMINDERS, "bot-tool-reminders"),
+    (crate::ground::MESSAGES, "bot-tool-texts"),
+    (crate::ground::SCHOOL, "bot-tool-feeds"),
     // The Career template's (docs/career.md), each on its own.
-    (crate::desk::CV, "CV and drafts"),
-    (crate::desk::PROFILE, "GitHub profile"),
-    (crate::desk::JOBS, "Job search"),
+    (crate::desk::CV, "bot-tool-cv"),
+    (crate::desk::PROFILE, "bot-tool-profile"),
+    (crate::desk::JOBS, "bot-tool-jobs"),
 ];
 
 /// The name the owner sees for connection `name`: Trek's own by its word, the owner's as named.
-pub fn shown_name(name: &str) -> String {
+pub fn shown_name(name: &str) -> Said {
     TREK_TOOLS
         .iter()
         .find(|(n, _)| *n == name)
-        .map(|(_, shown)| shown.to_string())
-        .unwrap_or_else(|| name.to_string())
+        .map_or_else(|| name.into(), |(_, key)| Said::message(key, []))
+}
+
+/// The tool servers of [`TREK_TOOLS`], by name.
+pub fn trek_tools() -> impl Iterator<Item = &'static str> {
+    TREK_TOOLS.iter().map(|(n, _)| *n)
 }
 
 /// Whether `name` is one of Trek's own tool servers (not a connection of the owner's).
@@ -257,35 +264,57 @@ impl Access {
     }
 
     /// What changed for a bot moved to the safe set, in a line for its Activity.
-    pub fn moved_note(&self) -> Option<String> {
+    pub fn moved_note(&self) -> Option<Said> {
         let before = self.before.as_ref()?;
         let mut lost = vec![];
         if before.level != self.level() {
-            lost.push(format!(
-                "its level is now {} (its threads had copied {} from the composer)",
-                self.level().label(),
-                before.level.label()
+            lost.push(said!(
+                "bot-access-lost-level",
+                level = level_name(self.level()),
+                before = level_name(before.level)
             ));
         }
-        let gone: Vec<String> = before
+        let gone = before
             .connections
             .iter()
             .filter(|c| !self.has(Conn::named(c)))
             .map(|c| shown_name(c))
-            .collect();
-        if !gone.is_empty() {
-            lost.push(format!("it no longer has {}", gone.join(", ")));
+            .reduce(|all, one| all.and(", ", one));
+        if let Some(gone) = gone {
+            lost.push(said!("bot-access-lost-connections", connections = gone));
         }
         if before.agent_servers {
-            lost.push("the agent's own connectors (claude.ai, its MCP config) are left out".into());
+            lost.push(said!("bot-access-lost-connectors"));
         }
-        lost.push(
-            "sending, submitting, deleting, spending and sharing now ask you every time".into(),
-        );
-        Some(format!(
-            "Access is now the bot's own: {}. Give any of it back in its settings › Access.",
-            lost.join("; ")
-        ))
+        let asks = said!("bot-access-now-asks");
+        let lost = lost
+            .into_iter()
+            .chain([asks])
+            .reduce(|all, one| all.and("; ", one));
+        Some(said!("bot-access-moved", lost = lost?))
+    }
+}
+
+/// `effort` as the owner sees it.
+pub fn effort_name(effort: Effort) -> Said {
+    match effort {
+        Effort::Off => said!("effort-off"),
+        Effort::Minimal => said!("effort-minimal"),
+        Effort::Low => said!("effort-low"),
+        Effort::Medium => said!("effort-medium"),
+        Effort::High => said!("effort-high"),
+        Effort::XHigh => said!("effort-xhigh"),
+        Effort::Max => said!("effort-max"),
+    }
+}
+
+/// `level` as the owner sees it.
+pub fn level_name(level: HandHolding) -> Said {
+    match level {
+        HandHolding::Supervised => said!("palette-supervised"),
+        HandHolding::AutoAcceptEdits => said!("palette-edits"),
+        HandHolding::Auto => said!("palette-auto"),
+        HandHolding::FullAccess => said!("palette-full"),
     }
 }
 
@@ -298,7 +327,7 @@ mod tests {
         let new = Access::safe();
         assert!(!new.has(Conn::named(PHONE)) && new.connections.is_empty());
         for said in ["whole iPhone", "without asking", "send texts"] {
-            assert!(PHONE_MEANS.contains(said), "{said}");
+            assert!(phone_means().contains(said), "{said}");
         }
     }
 

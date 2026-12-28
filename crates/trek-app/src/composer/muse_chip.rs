@@ -7,6 +7,7 @@ use crate::ui::Tip as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
 use gpui_kit::*;
 use std::time::Duration;
+use trek_i18n::t;
 
 /// Less than this left is said to be a minute.
 const MINUTE: Duration = Duration::from_secs(60);
@@ -14,7 +15,10 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// "52 min", and never none while there's any.
 pub(super) fn left(until: std::time::Instant) -> String {
     let left = until.saturating_duration_since(std::time::Instant::now());
-    format!("{} min", left.max(MINUTE).as_secs().div_ceil(60))
+    t!(
+        "context-minutes",
+        minutes = left.max(MINUTE).as_secs().div_ceil(60)
+    )
 }
 
 impl Composer {
@@ -46,14 +50,18 @@ impl Composer {
             crate::pr_card::over_page(h_flex().id("muse-hour"), cx)
                 .test_support()
                 .children(face)
-                .child(div().text_color(theme.foreground).child("Muse can message"))
+                .child(
+                    div()
+                        .text_color(theme.foreground)
+                        .child(t!("composer-muse")),
+                )
                 .child(div().text_color(theme.muted_foreground).child(left(until)))
                 .child(
                     div()
                         .id("muse-hour-end")
                         .test_support()
-                        .aria_label("Have Muse ask again")
-                        .tip("Have Muse ask again")
+                        .aria_label(t!("composer-muse-end"))
+                        .tip(t!("composer-muse-end"))
                         .flex_none()
                         .size(px(16.))
                         .flex()

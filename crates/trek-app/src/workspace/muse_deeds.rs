@@ -20,13 +20,13 @@ use std::pin::Pin;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 use trek_agents::{Command, Decision, Prompt};
-use trek_core::bots::access::{Access, Grant, shown_name};
+use trek_core::bots::access::{Access, Grant, effort_name, level_name, shown_name};
 use trek_core::bots::muse_control::{
     self as control, ASK_WAIT, About, Control, MAX_WAITING, MAX_WORKING, MESSAGES_FOR,
     State as Asked, Undo, said_by_muse,
 };
-use trek_core::bots::muse_says::whole::{named, one_line, quoted};
-use trek_core::bots::muse_says::{Kind, Wait, count};
+use trek_core::bots::muse_says::whole::one_line;
+use trek_core::bots::muse_says::{Kind, TITLE, Wait, count};
 use trek_core::bots::muse_tools::{
     BotAct, Change, ConnectAct, GitAct, Given, MAX_NOTE, Off, OnStaff, Place, Reply, Rule, Runs,
     Setting, Snooze, StaffAct, ThreadAct, TrekAct, Want,
@@ -39,6 +39,7 @@ use trek_core::secrets::{Reference, audit, providers};
 use trek_core::staff::bus::{self, ALL, LEAD_ROLE, Stage};
 use trek_core::store::{Item, Thread, now_ms};
 use trek_core::{AgentId, Effort, HandHolding};
+use trek_i18n::said;
 use trek_remote as tr;
 use trek_remote::muse_policy::{Class, Facts, message_to_bot};
 use zeroize::Zeroizing;
@@ -78,16 +79,41 @@ pub(super) enum Act {
 #[derive(Clone, PartialEq)]
 pub(super) struct Deed {
     step: Step,
-    /// After "wants to": "pin “Fix the login” in acorn".
-    what: String,
-    /// Once it has: "Pinned “Fix the login” in acorn."
-    done: String,
+    words: Words,
     /// What else the person reads before they say yes.
-    card: String,
+    card: trek_i18n::Said,
     undo: Option<Undo>,
     /// The thread it's about, when that's one.
     thread: Option<String>,
     project: PathBuf,
+}
+
+/// What a deed is called.
+#[derive(Clone, PartialEq)]
+struct Words {
+    /// On its card: "Muse wants to pin “Fix the login” in acorn".
+    wants: trek_i18n::Said,
+    /// Once it's done: "Pinned “Fix the login” in acorn."
+    did: trek_i18n::Said,
+    /// Otherwise: "Pin “Fix the login” in acorn".
+    does: trek_i18n::Said,
+}
+
+/// A `bot-deed-…` message in each of its forms, picked by its `$how`.
+fn words(say: impl Fn(&'static str) -> trek_i18n::Said) -> Words {
+    Words {
+        wants: say("wants"),
+        did: say("did"),
+        does: say("does"),
+    }
+}
+
+impl Words {
+    /// After "wants to", for Muse: "pin “Fix the login” in acorn".
+    fn what(&self) -> String {
+        let wants = self.wants.as_str();
+        wants.strip_prefix("Muse wants to ").unwrap_or(wants).into()
+    }
 }
 
 /// One request of a phone's, or a message to a bot (which phones don't send).
@@ -530,7 +556,7 @@ fn floor(want: &Want) -> Class {
 }
 
 /// A connection a bot was given, as the person knows it.
-fn given_name(grant: &Grant) -> String {
+fn given_name(grant: &Grant) -> trek_i18n::Said {
     let kind = |id: &str| mcp_catalog::by_id(id).map_or_else(|| shown_name(id), |e| e.name.into());
     match grant {
         Grant::Connection(name) => kind(name),
@@ -553,21 +579,37 @@ pub(super) fn access_of(level: HandHolding) -> tr::Access {
     }
 }
 
-/// "pin “a”" as a sentence begins.
-fn capital(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(c) => c.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
+/// `text` in quotes: none of its own end them, in any language.
+fn quoted(text: &str, most: usize) -> trek_i18n::Said {
+    let part = one_line(text, most).replace(['«', '»'], "\"");
+    said!("rules-quoted", part = part)
+}
+
+/// A thread by its title and its project's name.
+fn named(title: &str, project: &str) -> trek_i18n::Said {
+    let project = one_line(project, TITLE);
+    said!(
+        "bot-muse-thread",
+        name = quoted(title, TITLE),
+        project = project
+    )
+}
+
+/// `all`, with `between` each two.
+fn joined(all: &[trek_i18n::Said], between: &str) -> trek_i18n::Said {
+    let all = all.iter().cloned();
+    all.reduce(|a, b| a.and(between, b)).unwrap_or_default()
 }
 
 /// Lines of a card, without the empty ones.
-fn lines(all: &[String]) -> String {
-    let kept: Vec<&str> = (all.iter().map(String::as_str))
-        .filter(|l| !l.is_empty())
-        .collect();
-    kept.join("\n")
+fn lines(all: &[trek_i18n::Said]) -> trek_i18n::Said {
+    let kept: Vec<_> = all.iter().filter(|l| !l.is_empty()).cloned().collect();
+    joined(&kept, "\n")
+}
+
+/// `card`'s line for how much an agent may do.
+fn access_line(level: HandHolding) -> trek_i18n::Said {
+    said!("bot-muse-card-access", level = level_name(level))
 }
 
 fn on_off(to: &str, what: &str) -> Result<bool, String> {
@@ -650,7 +692,7 @@ impl Workspace {
     pub(crate) fn held_from(&self, thread: &str, agent: &AgentId) -> Option<String> {
         self.thread_bot(thread)?;
         let t = self.thread(thread).filter(|t| t.agent != *agent)?;
-        Self::bot_refusal(agent, t.cwd.as_deref())
+        Self::bot_refusal(agent, t.cwd.as_deref()).map(String::from)
     }
 
     /// Whether Trek hears of every file `agent` opens outside its project. Codex's sandbox keeps
@@ -716,7 +758,7 @@ impl Workspace {
             google::check(a, Some(project), Driver::StartThread)
                 .err()
                 .map(String::from)
-                .or_else(|| Self::bot_refusal(a, Some(project)))
+                .or_else(|| Self::bot_refusal(a, Some(project)).map(String::from))
         };
         if let Some(name) = &asked.agent {
             let agent = self.muse_agent(name)?;
@@ -907,7 +949,7 @@ impl Workspace {
             };
             self.muse_ask(
                 &thread,
-                "Muse wants to start this thread",
+                said!("bot-muse-wants-start"),
                 card,
                 request,
                 act,
@@ -918,7 +960,7 @@ impl Workspace {
     }
 
     /// All a yes lets through, then the whole prompt.
-    fn muse_start_card(&self, project: &str, prefs: &Prefs, prompt: &str) -> String {
+    fn muse_start_card(&self, project: &str, prefs: &Prefs, prompt: &str) -> trek_i18n::Said {
         let agent = prefs.agent.display_name();
         let model = (prefs.model.as_ref())
             .map(|id| {
@@ -927,29 +969,23 @@ impl Workspace {
                 format!(" ({})", label.unwrap_or_else(|| id.clone()))
             })
             .unwrap_or_default();
-        let more = match prefs.hand_holding {
-            HandHolding::Supervised => "",
-            _ => ", with your connections and Trek's tools",
-        };
-        format!(
-            "{}\n\n{prompt}",
-            lines(&[
-                format!("Project: {project}"),
-                format!("Agent: {agent}{model}"),
-                format!("Access: {}{more}", prefs.hand_holding.label()),
-                format!("Effort: {}", prefs.effort.label()),
-                if prefs.plan {
-                    "Plan mode: on".into()
-                } else {
-                    String::new()
-                },
-                if prefs.worktree {
-                    "Works in: a new worktree".into()
-                } else {
-                    String::new()
-                },
-            ])
-        )
+
+        let mut card = vec![
+            said!("bot-muse-card-project", project = project),
+            said!("bot-muse-card-agent", agent = format!("{agent}{model}")),
+            match prefs.hand_holding {
+                HandHolding::Supervised => access_line(prefs.hand_holding),
+                level => said!("bot-muse-card-access-more", level = level_name(level)),
+            },
+            said!("bot-muse-card-effort", effort = effort_name(prefs.effort)),
+        ];
+        if prefs.plan {
+            card.push(said!("bot-muse-card-plan"));
+        }
+        if prefs.worktree {
+            card.push(said!("bot-muse-card-worktree"));
+        }
+        lines(&card).and("\n\n", prompt)
     }
 
     /// Send `message` to a thread of the person's or of Muse's own: at once where the person lets
@@ -983,39 +1019,29 @@ impl Workspace {
             self.muse_put_in(id, message, request, on, class, cx)?;
             self.muse_keep(request, what, about, Asked::Done, cx);
             if let Some(bot) = self.muse_bot().map(|b| b.id.clone()) {
-                let how = if told {
-                    " You allowed an hour of them."
-                } else {
-                    ""
+                let sent = said!("bot-log-muse-sent", name = named(&t.title, &project));
+                let text = match told {
+                    true => sent.and(" ", said!("bot-log-muse-hour")),
+                    false => sent,
                 };
-                let text = format!("Sent a message to {}.{how}", named(&t.title, &project));
                 self.bot_note(&bot, text, false);
             }
             return Ok(Asked::Done);
         }
         self.bots.muse.pace.ask(now_ms())?;
-        let detail = format!(
-            "{}\n\n{message}",
-            lines(&[
-                format!("Thread: {}", one_line(&t.title, NAME)),
-                self.muse_was_called(&t),
-                format!("Project: {project}"),
-                self.muse_goes_on(&t),
-            ])
-        );
+        let detail = lines(&[
+            said!("bot-muse-card-thread", name = one_line(&t.title, NAME)),
+            self.muse_was_called(&t),
+            said!("bot-muse-card-project", project = &project),
+            self.muse_goes_on(&t),
+        ])
+        .and("\n\n", message);
         self.muse_keep(request, what, about, Asked::Waiting, cx);
         let act = Act::Send {
             message: message.into(),
             on,
         };
-        self.muse_ask(
-            id,
-            "Muse wants to send this message",
-            detail,
-            request,
-            act,
-            cx,
-        );
+        self.muse_ask(id, said!("bot-muse-wants-send"), detail, request, act, cx);
         Ok(Asked::Waiting)
     }
 
@@ -1095,7 +1121,7 @@ impl Workspace {
         if self.held_for_muse(&t.id)
             && let Some(why) = Self::bot_refusal(&agent, t.cwd.as_deref())
         {
-            return Err(why);
+            return Err(why.into());
         }
         if super::worktree_missing(t) {
             return Err("That thread's folder is gone, so it can't go on.".into());
@@ -1111,14 +1137,14 @@ impl Workspace {
     }
 
     /// The agent and access `t` goes on with, as a card says it.
-    fn muse_goes_on(&self, t: &Thread) -> String {
+    fn muse_goes_on(&self, t: &Thread) -> trek_i18n::Said {
         let (agent, level) = self.muse_runs_on(t);
-        format!("Agent: {}\nAccess: {}", agent.display_name(), level.label())
+        said!("bot-muse-card-agent", agent = agent.display_name()).and("\n", access_line(level))
     }
 
     /// What `t` was called before Muse changed that, so a card about it says which thread it is
     /// by a name the person gave it or saw it get.
-    fn muse_was_called(&self, t: &Thread) -> String {
+    fn muse_was_called(&self, t: &Thread) -> trek_i18n::Said {
         let log = self.muse_bot().and_then(|b| self.bots.log(&b.id));
         let mut name = t.title.as_str();
         for l in log.iter().flat_map(|l| l.activity.iter().rev()) {
@@ -1130,8 +1156,8 @@ impl Workspace {
             }
         }
         match name == t.title {
-            true => String::new(),
-            false => format!("Muse renamed it from {}.", quoted(name, NAME)),
+            true => trek_i18n::Said::default(),
+            false => said!("bot-muse-card-renamed", name = quoted(name, NAME)),
         }
     }
 
@@ -1147,7 +1173,7 @@ impl Workspace {
         let (t, project) = self.muse_thread(id)?;
         let name = named(&t.title, &project);
         let detail = lines(&[
-            format!("Thread: {}", one_line(&t.title, NAME)),
+            said!("bot-muse-card-thread", name = one_line(&t.title, NAME)),
             self.muse_was_called(t),
         ]);
         let about = self.muse_concerning(Kind::Stop, t);
@@ -1160,7 +1186,7 @@ impl Workspace {
             self.muse_interrupt(id, cx)?;
             self.muse_keep(request, what, about, Asked::Done, cx);
             if !its_own && let Some(bot) = self.muse_bot().map(|b| b.id.clone()) {
-                self.bot_note(&bot, format!("Stopped {name}."), false);
+                self.bot_note(&bot, said!("bot-log-muse-stopped", name = name), false);
             }
             return Ok(Asked::Done);
         }
@@ -1169,14 +1195,7 @@ impl Workspace {
         self.muse_keep(request, what, about, Asked::Waiting, cx);
         let turn = self.live.get(id).and_then(|l| l.turn_started);
         let act = Act::Stop { turn };
-        self.muse_ask(
-            id,
-            "Muse wants to stop this thread",
-            detail,
-            request,
-            act,
-            cx,
-        );
+        self.muse_ask(id, said!("bot-muse-wants-stop"), detail, request, act, cx);
         Ok(Asked::Waiting)
     }
 
@@ -1228,13 +1247,13 @@ impl Workspace {
         want: &Want,
         request: &str,
         what: &str,
-        label: &str,
+        label: &trek_i18n::Said,
         cx: &mut Context<Self>,
     ) -> Said {
         self.bots.muse.preparing.insert(request.to_string());
         let (tx, rx) = async_channel::bounded(1);
         let (want, request) = (want.clone(), request.to_string());
-        let (what, label) = (what.to_string(), label.to_string());
+        let (what, label) = (what.to_string(), label.clone());
         cx.spawn(async move |this, cx| {
             let found = find_out(&this, cx, &want).await;
             let _ = this.update(cx, |ws, cx| {
@@ -1247,7 +1266,8 @@ impl Workspace {
                 if let Err(why) = &done
                     && let Some(bot) = ws.muse_bot().map(|b| b.id.clone())
                 {
-                    ws.bot_note_minor(&bot, format!("{label}: refused. {why}"), true);
+                    let note = said!("bot-log-muse-refused", what = &label, why = why);
+                    ws.bot_note_minor(&bot, note, true);
                 }
                 cx.notify();
                 let _ = tx.try_send(ws.muse_said(done, &request));
@@ -1277,7 +1297,7 @@ impl Workspace {
             thread: deed.thread.clone().unwrap_or_default(),
             title: String::new(),
             project: deed.project.clone(),
-            what: deed.what.clone(),
+            what: deed.words.what(),
             came: String::new(),
         };
         if class <= Class::Everyday && self.muse_runs_trek() {
@@ -1294,10 +1314,10 @@ impl Workspace {
             ..about
         };
         self.muse_keep(request, what, about, Asked::Waiting, cx);
-        let (title, detail) = (format!("Muse wants to {}", deed.what), deed.card.clone());
+        let (title, detail) = (deed.words.wants.clone(), deed.card.clone());
         self.muse_ask(
             &on,
-            &title,
+            title,
             detail,
             request,
             Act::Do(want, Box::new(deed)),
@@ -1365,7 +1385,7 @@ impl Workspace {
         let mut prefs = self.draft_prefs.clone();
         (prefs.worktree, prefs.plan) = (false, false);
         prefs.hand_holding = Access::safe().level();
-        let title = one_line(&capital(&deed.what), 80);
+        let title = one_line(&deed.words.does, 80);
         self.make_thread(
             None,
             prefs,
@@ -1399,8 +1419,8 @@ impl Workspace {
                     .and_then(|f| ws.muse_deed(&want, &f));
                 let why = match again {
                     Ok(again)
-                        if (&again.step, &again.card, &again.what)
-                            == (&deed.step, &deed.card, &deed.what) =>
+                        if (&again.step, &again.card, &again.words)
+                            == (&deed.step, &deed.card, &deed.words) =>
                     {
                         return ws.muse_go(again, Some(card), &request, Class::Tap, cx);
                     }
@@ -1427,7 +1447,7 @@ impl Workspace {
             let class = self.muse_class_of(&deed.step);
             let done = match (class > most, self.bot_cant_take(bot, false)) {
                 (true, _) => Err("That needs a yes in Trek first.".into()),
-                (_, Some(why)) => Err(why),
+                (_, Some(why)) => Err(why.into()),
                 (false, None) => {
                     self.bot_send(bot, None, control::from_muse(message), vec![], cx);
                     Ok(Came::default())
@@ -1455,7 +1475,7 @@ impl Workspace {
             agent: "Muse".into(),
             references: references.iter().map(|r| r.text.clone()).collect(),
             mode: "connection".into(),
-            command: capital(&deed.what),
+            command: deed.words.does.to_string(),
             by: format!("{} (this computer)", crate::remote::computer_name()),
             ..Default::default()
         };
@@ -1524,15 +1544,10 @@ impl Workspace {
         came: Result<Came, String>,
         cx: &mut Context<Self>,
     ) {
-        let allowed = if card.is_some() {
-            " You allowed it."
-        } else {
-            ""
-        };
         let bot = self.muse_bot().map(|b| b.id.clone());
         match came {
             Ok(came) => {
-                let text = came.text.unwrap_or_else(|| deed.done.clone());
+                let text = came.text.unwrap_or_else(|| deed.words.did.to_string());
                 let undo = match (came.undo, &deed.undo) {
                     // What a note said is the deed's, and how it was left is the answer's.
                     (Some(Undo::Note { id, modified, .. }), Some(Undo::Note { was, .. })) => {
@@ -1546,14 +1561,20 @@ impl Workspace {
                     (None, undo) => undo.clone(),
                 };
                 if let Some(bot) = bot {
-                    self.bot_note_change(&bot, format!("{}{allowed}", deed.done), undo);
+                    let did = deed.words.did.clone();
+                    let note = match card.is_some() {
+                        true => did.and(" ", said!("bot-log-muse-with-yes")),
+                        false => did,
+                    };
+                    self.bot_note_change(&bot, note, undo);
                 }
                 self.muse_came(request, Asked::Done, text, cx);
             }
             Err(why) => {
                 if let Some(bot) = bot {
-                    let what = capital(&deed.what);
-                    self.bot_note(&bot, format!("{what}: not done. {why}"), true);
+                    let what = &deed.words.does;
+                    let note = said!("bot-log-muse-not-done", what = what, why = &why);
+                    self.bot_note(&bot, note, true);
                 }
                 self.muse_came(request, not, why, cx);
             }
@@ -1646,8 +1667,7 @@ impl Workspace {
                     undo: Some(Undo::Connection { name }),
                     ..Deed::of_trek(
                         Step::Connection(req),
-                        format!("turn off {title}"),
-                        format!("Turned off {title}."),
+                        words(|how| said!("bot-deed-connection-off", how = how, name = &title)),
                     )
                 })
             }
@@ -1660,12 +1680,11 @@ impl Workspace {
     }
 
     /// A deed of `step` about `t`.
-    fn muse_deed_of(&self, t: &Thread, step: Step, what: String, done: String) -> Deed {
+    fn muse_deed_of(&self, t: &Thread, step: Step, words: Words) -> Deed {
         Deed {
             step,
-            what,
-            done,
-            card: String::new(),
+            words,
+            card: trek_i18n::Said::default(),
             undo: None,
             thread: Some(t.id.clone()),
             project: self.project_dir(t).unwrap_or_default(),
@@ -1693,13 +1712,19 @@ impl Workspace {
                 .ok_or_else(|| format!("{name} isn't paused at a usage limit."))
         };
         let pinned = t.pinned_at.is_some();
-        let (action, what, done, undo) = match change {
+        let (action, words, undo) = match change {
             Change::Rename(title) => (
                 A::Rename {
                     title: title.clone(),
                 },
-                format!("rename {name} to {}", quoted(title, NAME)),
-                format!("Renamed {name} to {}.", quoted(title, NAME)),
+                words(|how| {
+                    said!(
+                        "bot-deed-rename",
+                        how = how,
+                        name = &name,
+                        to = quoted(title, NAME)
+                    )
+                }),
                 Some(Undo::Title {
                     thread: thread.clone(),
                     was: t.title.clone(),
@@ -1709,14 +1734,19 @@ impl Workspace {
             Change::Pin if pinned => return already("pinned"),
             Change::Unpin if !pinned => return Err(format!("{name} isn't pinned.")),
             Change::Pin | Change::Unpin => {
-                let (action, does, did) = match pinned {
-                    true => (A::Unpin, "unpin", "Unpinned"),
-                    false => (A::Pin, "pin", "Pinned"),
+                let (action, words) = match pinned {
+                    true => (
+                        A::Unpin,
+                        words(|how| said!("bot-deed-unpin", how = how, name = &name)),
+                    ),
+                    false => (
+                        A::Pin,
+                        words(|how| said!("bot-deed-pin", how = how, name = &name)),
+                    ),
                 };
                 (
                     action,
-                    format!("{does} {name}"),
-                    format!("{did} {name}."),
+                    words,
                     Some(Undo::Pin {
                         thread: thread.clone(),
                         was: pinned,
@@ -1726,8 +1756,7 @@ impl Workspace {
             Change::Settle if t.settled_at.is_some() => return already("settled"),
             Change::Settle => (
                 A::Settle,
-                format!("settle {name}"),
-                format!("Settled {name}."),
+                words(|how| said!("bot-deed-settle", how = how, name = &name)),
                 shelf(),
             ),
             Change::Unsettle if t.settled_at.is_none() => {
@@ -1735,8 +1764,7 @@ impl Workspace {
             }
             Change::Unsettle => (
                 A::Unsettle,
-                format!("bring {name} back from Settled"),
-                format!("Brought {name} back from Settled."),
+                words(|how| said!("bot-deed-unsettle", how = how, name = &name)),
                 shelf(),
             ),
             // Its agent would stop and what waits in it go, which no Undo brings back.
@@ -1752,8 +1780,7 @@ impl Workspace {
             }
             Change::Archive => (
                 A::Archive,
-                format!("archive {name}"),
-                format!("Archived {name}."),
+                words(|how| said!("bot-deed-archive", how = how, name = &name)),
                 Some(Undo::Unarchive {
                     thread: thread.clone(),
                 }),
@@ -1764,27 +1791,36 @@ impl Workspace {
                     until: None,
                     preset: Some(p),
                 };
-                let (action, how) = match to {
-                    Snooze::Hour => (preset(P::Hour), "for an hour".to_string()),
-                    Snooze::ThreeHours => (preset(P::ThreeHours), "for three hours".into()),
-                    Snooze::Tomorrow => (preset(P::Tomorrow), "until tomorrow morning".into()),
-                    Snooze::NextWeek => (preset(P::NextWeek), "for a week".into()),
+                let mut time = trek_i18n::Said::default();
+                let (action, until) = match to {
+                    Snooze::Hour => (preset(P::Hour), "hour"),
+                    Snooze::ThreeHours => (preset(P::ThreeHours), "hours"),
+                    Snooze::Tomorrow => (preset(P::Tomorrow), "tomorrow"),
+                    Snooze::NextWeek => (preset(P::NextWeek), "week"),
                     Snooze::Reset => {
                         pause()?;
-                        (A::SnoozeUntilReset, "until its limit resets".into())
+                        (A::SnoozeUntilReset, "reset")
                     }
-                    Snooze::Until(at) => (
-                        A::Snooze {
+                    Snooze::Until(at) => {
+                        time = when(*at)?;
+                        let action = A::Snooze {
                             until: Some(*at),
                             preset: None,
-                        },
-                        format!("until {}", when(*at)?),
-                    ),
+                        };
+                        (action, "time")
+                    }
                 };
                 (
                     action,
-                    format!("snooze {name} {how}"),
-                    format!("Snoozed {name} {how}."),
+                    words(|how| {
+                        said!(
+                            "bot-deed-snooze",
+                            how = how,
+                            name = &name,
+                            until = until,
+                            time = &time
+                        )
+                    }),
                     shelf(),
                 )
             }
@@ -1793,8 +1829,7 @@ impl Workspace {
             }
             Change::Wake => (
                 A::Wake,
-                format!("wake {name}"),
-                format!("Woke {name}."),
+                words(|how| said!("bot-deed-wake", how = how, name = &name)),
                 shelf(),
             ),
             Change::ResumeAtReset | Change::CancelResume => {
@@ -1823,14 +1858,12 @@ impl Workspace {
                 match on {
                     true => (
                         A::ResumeAtReset,
-                        format!("have {name} go on when its limit resets"),
-                        format!("{name} goes on when its limit resets."),
+                        words(|how| said!("bot-deed-at-reset", how = how, name = &name)),
                         undo,
                     ),
                     false => (
                         A::CancelResume,
-                        format!("have {name} wait when its limit resets"),
-                        format!("{name} waits when its limit resets."),
+                        words(|how| said!("bot-deed-not-at-reset", how = how, name = &name)),
                         undo,
                     ),
                 }
@@ -1840,8 +1873,7 @@ impl Workspace {
                 self.muse_waits(t, &name)?;
                 (
                     A::TryAgain,
-                    format!("have {name} try again now"),
-                    format!("Had {name} try again."),
+                    words(|how| said!("bot-deed-try-again", how = how, name = &name)),
                     None,
                 )
             }
@@ -1854,8 +1886,7 @@ impl Workspace {
                 self.muse_waits(t, &name)?;
                 (
                     A::ResumeInterrupted,
-                    format!("resume {name}"),
-                    format!("Resumed {name}."),
+                    words(|how| said!("bot-deed-resume", how = how, name = &name)),
                     None,
                 )
             }
@@ -1863,8 +1894,7 @@ impl Workspace {
                 self.muse_free(t, &name)?;
                 (
                     A::Compact,
-                    format!("compact {name}"),
-                    format!("Asked the agent of {name} to compact it."),
+                    words(|how| said!("bot-deed-compact", how = how, name = &name)),
                     None,
                 )
             }
@@ -1879,11 +1909,16 @@ impl Workspace {
         });
         Ok(Deed {
             undo,
-            ..self.muse_deed_of(t, step, what, done)
+            ..self.muse_deed_of(t, step, words)
         })
     }
 
-    fn muse_unqueue_deed(&self, t: &Thread, name: &str, n: u32) -> Result<Deed, String> {
+    fn muse_unqueue_deed(
+        &self,
+        t: &Thread,
+        name: &trek_i18n::Said,
+        n: u32,
+    ) -> Result<Deed, String> {
         let all = self.remote_queued(t);
         let at = n as usize - 1;
         let q = all.get(at).ok_or_else(|| match all.len() {
@@ -1909,11 +1944,10 @@ impl Workspace {
             text: q.text.clone(),
             action: tr::QueueAction::Remove,
         });
-        let what = format!("remove a message from {name}'s queue");
-        let done = format!("Removed a message from {name}'s queue.");
+        let words = words(|how| said!("bot-deed-unqueue", how = how, name = name));
         Ok(Deed {
-            card: said,
-            ..self.muse_deed_of(t, step, what, done)
+            card: said.into(),
+            ..self.muse_deed_of(t, step, words)
         })
     }
 
@@ -1934,7 +1968,12 @@ impl Workspace {
         req
     }
 
-    fn muse_runs_deed(&self, t: &Thread, name: &str, change: &Change) -> Result<Deed, String> {
+    fn muse_runs_deed(
+        &self,
+        t: &Thread,
+        name: &trek_i18n::Said,
+        change: &Change,
+    ) -> Result<Deed, String> {
         self.muse_waits(t, name)?;
         // What it would be switched on has no account in it: the one they picked would be lost.
         let other_account = |p: &super::switching::PendingSwitch| {
@@ -1948,7 +1987,7 @@ impl Workspace {
         let (agent, model, effort) = self.muse_runs_next(t);
         let plan = self.live.get(&t.id).is_some_and(|l| l.plan);
         let mut req = self.muse_picks(t);
-        let to = match change {
+        let words = match change {
             Change::Agent(to) => {
                 let to = self.muse_agent(to)?;
                 if to == agent {
@@ -1961,7 +2000,8 @@ impl Workspace {
                 // Nothing of a switch that waits goes with it: its model and effort were picked for
                 // the agent it was to.
                 (req.agent, req.model, req.effort) = (Some(to.key()), None, None);
-                to.display_name().to_string()
+                let agent = to.display_name();
+                words(|how| said!("bot-deed-agent", how = how, name = name, agent = &agent))
             }
             Change::Model(to) => {
                 let (id, _) = self.muse_model(&agent, to)?;
@@ -1972,7 +2012,7 @@ impl Workspace {
                     return Err(format!("{name} is on {label} already."));
                 }
                 req.model = Some(id);
-                label
+                words(|how| said!("bot-deed-model", how = how, name = name, model = &label))
             }
             Change::Effort(to) => {
                 let models = self.models_for(&agent);
@@ -1987,7 +2027,8 @@ impl Workspace {
                     return Err(format!("{name} is at {} effort already.", to.as_str()));
                 }
                 req.effort = Some(to.as_str().to_string());
-                format!("{} effort", to.as_str())
+                let effort = said!("bot-muse-effort", effort = to.as_str());
+                words(|how| said!("bot-deed-effort", how = how, name = name, effort = &effort))
             }
             Change::Plan(on) => {
                 if plan == *on {
@@ -1995,20 +2036,12 @@ impl Workspace {
                     return Err(format!("{name} is {is} plan mode already."));
                 }
                 req.plan = Some(*on);
-                format!("plan mode {}", if *on { "on" } else { "off" })
+                match on {
+                    true => words(|how| said!("bot-deed-plan-on", how = how, name = name)),
+                    false => words(|how| said!("bot-deed-plan-off", how = how, name = name)),
+                }
             }
             _ => return Err("Trek has no such tool.".into()),
-        };
-        let moves = matches!(change, Change::Agent(_));
-        let (what, done) = match moves {
-            true => (
-                format!("move {name} to {to}"),
-                format!("{name} goes on with {to} from its next message."),
-            ),
-            false => (
-                format!("switch {name} to {to}"),
-                format!("Switched {name} to {to}."),
-            ),
         };
         Ok(Deed {
             undo: Some(Undo::Runs {
@@ -2018,7 +2051,7 @@ impl Workspace {
                 effort,
                 plan,
             }),
-            ..self.muse_deed_of(t, Step::Prefs(req), what, done)
+            ..self.muse_deed_of(t, Step::Prefs(req), words)
         })
     }
 
@@ -2058,7 +2091,7 @@ impl Workspace {
                     _ => None,
                 })
             });
-            (text.map(|t| format!("The turn was asked: {}", quoted(&t, 400)))).unwrap_or_default()
+            (text.map(|t| said!("bot-muse-card-turn", text = quoted(&t, 400)))).unwrap_or_default()
         };
         let busy = || match self.muse_busy(id) {
             true => Err(format!("{name} is still working. Stop it first.")),
@@ -2066,7 +2099,7 @@ impl Workspace {
         };
         // Where its agent goes on, what it's on and may do is part of what's allowed.
         let on = self.muse_goes_on(t);
-        let (step, what, done, card) = match act {
+        let (step, words, card) = match act {
             ThreadAct::Delete => {
                 busy()?;
                 let loses = found
@@ -2075,9 +2108,8 @@ impl Workspace {
                     .ok_or("Trek couldn't see what that would delete.")?;
                 (
                     action(A::Delete { confirmed: true }),
-                    format!("delete {name}"),
-                    format!("Deleted {name}."),
-                    loses,
+                    words(|how| said!("bot-deed-delete", how = how, name = &name)),
+                    loses.into(),
                 )
             }
             ThreadAct::UndoTurn => {
@@ -2085,13 +2117,8 @@ impl Workspace {
                 self.muse_waits(t, &name)?;
                 (
                     turn(tr::TurnAction::Undo)?,
-                    format!("undo the last turn of {name}"),
-                    format!("Undid the last turn of {name}."),
-                    lines(&[
-                        asked(),
-                        "Its files go back to how they were before it, where Trek kept them."
-                            .into(),
-                    ]),
+                    words(|how| said!("bot-deed-undo-turn", how = how, name = &name)),
+                    lines(&[asked(), said!("bot-muse-card-files-back")]),
                 )
             }
             ThreadAct::RetryTurn => {
@@ -2099,16 +2126,14 @@ impl Workspace {
                 self.muse_waits(t, &name)?;
                 (
                     turn(tr::TurnAction::Retry)?,
-                    format!("retry the last turn of {name}"),
-                    format!("Retried the last turn of {name}."),
-                    lines(&[on, asked(), "Its files go back to how they were before it, where Trek kept them, and the agent starts again.".into()]),
+                    words(|how| said!("bot-deed-retry-turn", how = how, name = &name)),
+                    lines(&[on, asked(), said!("bot-muse-card-files-again")]),
                 )
             }
             ThreadAct::Fork => (
                 turn(tr::TurnAction::Fork)?,
-                format!("fork {name}"),
-                format!("Forked {name}."),
-                String::new(),
+                words(|how| said!("bot-deed-fork", how = how, name = &name)),
+                trek_i18n::Said::default(),
             ),
             ThreadAct::StopBackground(task) => {
                 let all = self.remote_background(t);
@@ -2119,9 +2144,8 @@ impl Workspace {
                         thread: id.to_string(),
                         task: task.clone(),
                     },
-                    format!("stop background work in {name}"),
-                    format!("Stopped background work in {name}."),
-                    b.title.clone(),
+                    words(|how| said!("bot-deed-stop-background", how = how, name = &name)),
+                    (&b.title).into(),
                 )
             }
             ThreadAct::StopSubAgent(item) => {
@@ -2145,9 +2169,8 @@ impl Workspace {
                 };
                 (
                     step,
-                    format!("stop a sub-agent of {name}"),
-                    format!("Stopped a sub-agent of {name}."),
-                    a.title.clone(),
+                    words(|how| said!("bot-deed-stop-sub-agent", how = how, name = &name)),
+                    (&a.title).into(),
                 )
             }
             ThreadAct::SendFailedChecks => {
@@ -2157,11 +2180,13 @@ impl Workspace {
                     .ok_or("No check of its pull request is failing now.")?;
                 (
                     action(A::SendFailedChecks),
-                    format!("send the failing checks to {name}"),
-                    format!("Sent the failing checks to {name}."),
+                    words(|how| said!("bot-deed-send-checks", how = how, name = &name)),
                     lines(&[
                         on,
-                        format!("Failing: {}", one_line(&failing.failing.join(", "), 400)),
+                        said!(
+                            "bot-muse-card-failing",
+                            checks = one_line(&failing.failing.join(", "), 400)
+                        ),
                     ]),
                 )
             }
@@ -2172,15 +2197,14 @@ impl Workspace {
                     .ok_or("It isn't paused, or no other account of its agent has room now.")?;
                 (
                     action(A::ContinueOnAccount { account: next.id }),
-                    format!("go on with {name} on another account"),
-                    format!("{name} goes on with another account."),
-                    lines(&[on, format!("Account: {}", next.label)]),
+                    words(|how| said!("bot-deed-other-account", how = how, name = &name)),
+                    lines(&[on, said!("bot-muse-card-account", account = &next.label)]),
                 )
             }
         };
         Ok(Deed {
             card,
-            ..self.muse_deed_of(t, step, what, done)
+            ..self.muse_deed_of(t, step, words)
         })
     }
 
@@ -2201,11 +2225,11 @@ impl Workspace {
                 ..Default::default()
             };
             return Ok(Deed {
-                card: format!("Now: {}\nThen: {}", was.label(), level.label()),
+                card: said!("bot-muse-card-now", now = level_name(was))
+                    .and("\n", said!("bot-muse-card-then", then = level_name(level))),
                 ..Deed::of_trek(
                     Step::Settings(change),
-                    format!("start every new thread with “{}”", level.label()),
-                    format!("New threads start with “{}”.", level.label()),
+                    words(|how| said!("bot-deed-new-access", how = how, level = level_name(level))),
                 )
             });
         };
@@ -2225,21 +2249,30 @@ impl Workspace {
             ..Default::default()
         };
         let more = match self.held_for_muse(id) {
-            true => "It gets your connections and Trek's tools with it.",
-            false => "",
+            true => said!("bot-muse-card-gets-more"),
+            false => trek_i18n::Said::default(),
         };
         Ok(Deed {
             card: lines(&[
-                format!("Agent: {}", self.muse_runs_on(t).0.display_name()),
-                format!("Now: {}", now.label()),
-                format!("Then: {}", level.label()),
-                more.into(),
+                said!(
+                    "bot-muse-card-agent",
+                    agent = self.muse_runs_on(t).0.display_name()
+                ),
+                said!("bot-muse-card-now", now = level_name(now)),
+                said!("bot-muse-card-then", then = level_name(level)),
+                more,
             ]),
             ..self.muse_deed_of(
                 t,
                 Step::Prefs(req),
-                format!("give {name} “{}”", level.label()),
-                format!("Gave {name} “{}”.", level.label()),
+                words(|how| {
+                    said!(
+                        "bot-deed-access",
+                        how = how,
+                        name = &name,
+                        level = level_name(level)
+                    )
+                }),
             )
         })
     }
@@ -2250,7 +2283,7 @@ impl Workspace {
         let card = (self.live.get(id)).and_then(|l| l.permissions.first());
         let nothing = || format!("{name} asks nothing that can be answered from Muse.");
         let card = card.ok_or_else(nothing)?;
-        let (response, what, done, shown) = match (&card.prompt, answer) {
+        let (response, words, shown) = match (&card.prompt, answer) {
             (Some(Prompt::Questions(all)), Reply::Questions(answers)) => {
                 if all.iter().any(|q| q.secret) {
                     return Err("It asks for a secret, which is typed only into Trek.".into());
@@ -2272,8 +2305,7 @@ impl Workspace {
                     .collect();
                 (
                     tr::AnswerResponse::Questions { answers },
-                    format!("answer {name}"),
-                    format!("Answered {name}."),
+                    words(|how| said!("bot-deed-answer", how = how, name = &name)),
                     shown.join("\n\n"),
                 )
             }
@@ -2285,14 +2317,12 @@ impl Workspace {
                 match approve {
                     true => (
                         response,
-                        format!("approve the plan of {name}"),
-                        format!("Approved the plan of {name}."),
+                        words(|how| said!("bot-deed-plan-approve", how = how, name = &name)),
                         plan.clone(),
                     ),
                     false => (
                         response,
-                        format!("ask for changes to the plan of {name}"),
-                        format!("Asked for changes to the plan of {name}."),
+                        words(|how| said!("bot-deed-plan-change", how = how, name = &name)),
                         feedback.clone().unwrap_or_default(),
                     ),
                 }
@@ -2317,8 +2347,8 @@ impl Workspace {
             response,
         });
         Ok(Deed {
-            card: format!("{}\n\n{shown}", self.muse_goes_on(t)),
-            ..self.muse_deed_of(t, step, what, done)
+            card: self.muse_goes_on(t).and("\n\n", shown),
+            ..self.muse_deed_of(t, step, words)
         })
     }
 
@@ -2332,13 +2362,12 @@ impl Workspace {
             }
             Place::Project(name) => {
                 let (name, path) = self.muse_project(name)?;
-                (name, None, path)
+                (name.into(), None, path)
             }
         };
-        let deed = |step, what: String, done: String, card: String| Deed {
+        let deed = |step, words: Words, card: trek_i18n::Said| Deed {
             step,
-            what,
-            done,
+            words,
             card,
             undo: None,
             thread: thread.clone(),
@@ -2346,7 +2375,7 @@ impl Workspace {
         };
         let id = thread.clone().unwrap_or_default();
         // A pull request's button, as its card in the thread has it. `more`: what else it does.
-        let pressed = |action, does: &str, did: &str, more: &str| {
+        let pressed = |action, more: trek_i18n::Said| {
             let c = (found.card.as_ref())
                 .ok_or_else(|| format!("No pull request in {name} can have that done now."))?;
             let number = c.number.map(|n| format!(" #{n}")).unwrap_or_default();
@@ -2362,9 +2391,12 @@ impl Workspace {
             let commit = (head.as_ref()).map(|h| {
                 let newest =
                     (c.history.iter()).find(|c| !c.oid.is_empty() && h.starts_with(&c.oid));
-                let said = newest.map(|c| format!(" {}", quoted(&c.title, NAME)));
                 let short: String = h.chars().take(10).collect();
-                format!("Latest commit: {short}{}", said.unwrap_or_default())
+                let commit = match newest {
+                    Some(c) => trek_i18n::Said::from(short).and(" ", quoted(&c.title, NAME)),
+                    None => short.into(),
+                };
+                said!("bot-muse-card-commit", commit = commit)
             });
             let step = Step::Card(tr::CardActionRequest {
                 thread_id: id.clone(),
@@ -2372,55 +2404,66 @@ impl Workspace {
                 action,
                 commit: head,
             });
-            let what = if c.kind == tr::CardKind::Pr {
-                "pull request"
+            let kind = if c.kind == tr::CardKind::Pr {
+                "pr"
             } else {
                 "run"
             };
             let card = lines(&[
-                (c.url.clone()).unwrap_or_default(),
+                (c.url.clone()).unwrap_or_default().into(),
                 match c.kind {
-                    tr::CardKind::Pr => format!("{} into {}", c.head, c.base),
-                    _ => String::new(),
+                    tr::CardKind::Pr => {
+                        said!("bot-muse-card-into", head = &c.head, base = &c.base)
+                    }
+                    _ => trek_i18n::Said::default(),
                 },
                 commit.unwrap_or_default(),
-                more.to_string(),
-                format!("Thread: {name}"),
+                more,
+                said!("bot-muse-card-thread", name = &name),
             ]);
-            Ok::<Deed, String>(deed(
-                step,
-                format!("{does} {what}{number} {title}"),
-                format!("{did} {what}{number} {title}."),
-                card,
-            ))
+            let words = match action {
+                tr::CardActionKind::Merge => words(|how| {
+                    said!(
+                        "bot-deed-merge",
+                        how = how,
+                        kind = kind,
+                        number = &number,
+                        title = &title
+                    )
+                }),
+                tr::CardActionKind::Resolve => words(|how| {
+                    said!(
+                        "bot-deed-conflicts",
+                        how = how,
+                        kind = kind,
+                        number = &number,
+                        title = &title
+                    )
+                }),
+                _ => words(|how| {
+                    said!(
+                        "bot-deed-rerun",
+                        how = how,
+                        kind = kind,
+                        number = &number,
+                        title = &title
+                    )
+                }),
+            };
+            Ok::<Deed, String>(deed(step, words, card))
         };
         match act {
             GitAct::MergePullRequest => {
-                return pressed(
-                    tr::CardActionKind::Merge,
-                    "merge",
-                    "Began to merge",
-                    "Its branch is deleted once it's merged.",
-                );
+                return pressed(tr::CardActionKind::Merge, said!("bot-muse-card-merged"));
             }
             GitAct::FixConflicts => {
                 // Its thread's agent is asked to, by a message.
                 let t = self.muse_thread(&id)?.0;
                 self.muse_can_message(t)?;
-                return pressed(
-                    tr::CardActionKind::Resolve,
-                    "have an agent fix the conflicts and push, for",
-                    "An agent fixes the conflicts and pushes, for",
-                    &self.muse_goes_on(t),
-                );
+                return pressed(tr::CardActionKind::Resolve, self.muse_goes_on(t));
             }
             GitAct::RerunChecks => {
-                return pressed(
-                    tr::CardActionKind::Rerun,
-                    "rerun the failed checks of",
-                    "Reran the failed checks of",
-                    "",
-                );
+                return pressed(tr::CardActionKind::Rerun, trek_i18n::Said::default());
             }
             _ => {}
         }
@@ -2431,7 +2474,11 @@ impl Workspace {
         if !s.is_repo {
             return Err("That folder isn't in git.".into());
         }
-        let branch = s.branch.clone().unwrap_or_else(|| "no branch".into());
+        let branch: trek_i18n::Said = match &s.branch {
+            Some(b) => b.into(),
+            None => said!("bot-muse-card-no-branch"),
+        };
+        let on_branch = said!("bot-muse-card-branch", branch = &branch);
         // A worktree's status has all that's changed since it left its base, committed or not.
         let Ready { files, to, commits } = &found.ready;
         let n = files.len();
@@ -2442,13 +2489,9 @@ impl Workspace {
                     target,
                     message: message.clone(),
                 }),
-                format!("commit {} in {name}", count(n, "file", "files")),
-                format!("Committed {} in {name}.", count(n, "file", "files")),
+                words(|how| said!("bot-deed-commit", how = how, count = n, name = &name)),
                 // The message is Muse's, so nothing of Trek's comes after it.
-                format!(
-                    "Branch: {branch}\n{}\n\n{message}",
-                    file_lines(files, FILES)
-                ),
+                (on_branch.and("\n", file_lines(files, FILES))).and("\n\n", message),
             ),
             GitAct::Push if to.is_none() => {
                 return Err("There's nowhere to push that to: it has no remote.".into());
@@ -2458,18 +2501,19 @@ impl Workspace {
             }
             GitAct::Push => deed(
                 Step::Push(target),
-                format!("push {name}"),
-                format!("Pushed {name}."),
+                words(|how| said!("bot-deed-push", how = how, name = &name)),
                 lines(&[
-                    format!("Branch: {branch}"),
-                    (to.as_ref()).map_or(String::new(), |t| format!("To: {}", t.place)),
+                    on_branch,
+                    (to.as_ref())
+                        .map(|t| said!("bot-muse-card-goes-to", to = &t.place))
+                        .unwrap_or_default(),
                     match to.as_ref().is_some_and(|t| t.new) {
-                        true => "The branch is new there.".into(),
-                        false => String::new(),
+                        true => said!("bot-muse-card-branch-new"),
+                        false => trek_i18n::Said::default(),
                     },
-                    match commits {
-                        0 => String::new(),
-                        n => format!("Commits: {n}"),
+                    match *commits {
+                        0 => trek_i18n::Said::default(),
+                        n => said!("bot-muse-card-commits", count = n),
                     },
                 ]),
             ),
@@ -2486,18 +2530,19 @@ impl Workspace {
                     target,
                     branch: to.clone(),
                 }),
-                format!("switch {name} to another branch"),
-                format!("Switched {name} to another branch."),
-                format!("From: {branch}\nTo: {to}"),
+                words(|how| said!("bot-deed-switch-branch", how = how, name = &name)),
+                said!("bot-muse-card-from", from = branch)
+                    .and("\n", said!("bot-muse-card-goes-to", to = to)),
             ),
             GitAct::MergeWorktree | GitAct::RemoveWorktree => {
                 let w = s.worktree.as_ref().ok_or("That thread has no worktree.")?;
                 if matches!(act, GitAct::MergeWorktree) {
                     return Ok(deed(
                         Step::MergeWorktree(id),
-                        format!("merge the worktree of {name}"),
-                        format!("Merged the worktree of {name}."),
-                        format!("From: {branch}\nInto: {}\nCommits: {}", w.base, w.unmerged),
+                        words(|how| said!("bot-deed-merge-worktree", how = how, name = &name)),
+                        said!("bot-muse-card-from", from = branch)
+                            .and("\n", said!("bot-muse-card-into-line", into = &w.base))
+                            .and("\n", said!("bot-muse-card-commits", count = w.unmerged)),
                     ));
                 }
                 if n > 0 || w.unmerged > 0 {
@@ -2511,9 +2556,8 @@ impl Workspace {
                         delete_branch: false,
                         force: false,
                     }),
-                    format!("remove the worktree of {name}"),
-                    format!("Removed the worktree of {name}."),
-                    format!("Branch: {branch}, which stays"),
+                    words(|how| said!("bot-deed-remove-worktree", how = how, name = &name)),
+                    said!("bot-muse-card-branch-stays", branch = branch),
                 )
             }
             GitAct::MergePullRequest | GitAct::FixConflicts | GitAct::RerunChecks => {
@@ -2526,7 +2570,7 @@ impl Workspace {
         let mut change = tr::SettingsChange::default();
         let general = &self.settings.general;
         let theme = |t: trek_core::settings::ThemeChoice| format!("{t:?}").to_lowercase();
-        let (was, what) = match to {
+        let (was, words) = match to {
             Setting::Theme(t) => {
                 change.theme = Some(match t.as_str() {
                     "night" => tr::Theme::Night,
@@ -2534,7 +2578,10 @@ impl Workspace {
                     _ => tr::Theme::System,
                 });
                 let was = Setting::Theme(theme(self.settings.appearance.theme));
-                (was, format!("Trek's theme to {t}"))
+                (
+                    was,
+                    words(|how| said!("bot-deed-theme", how = how, theme = t)),
+                )
             }
             Setting::Notifications(n) => {
                 change.notifications = Some(notify_of(n));
@@ -2544,10 +2591,9 @@ impl Workspace {
                     trek_core::settings::NotifyMode::Sound => "sound",
                     trek_core::settings::NotifyMode::BannerAndSound => "banner_and_sound",
                 };
-                let shown = n.replace('_', " ");
                 (
                     Setting::Notifications(was.into()),
-                    format!("Trek's notifications to {shown}"),
+                    words(|how| said!("bot-deed-notifications", how = how, mode = n)),
                 )
             }
             Setting::DefaultModel(m) => {
@@ -2556,26 +2602,30 @@ impl Workspace {
                     "" | "default" => String::new(),
                     name => self.muse_model(&agent, name)?.0,
                 };
-                let label = match id.is_empty() {
-                    true => "its own".to_string(),
-                    false => (self.models_for(&agent).into_iter())
-                        .find(|m| m.id == id)
-                        .map_or_else(|| id.clone(), |m| m.name),
+                let on = agent.display_name();
+                let words = match id.is_empty() {
+                    true => words(|how| said!("bot-deed-own-model", how = how, agent = &on)),
+                    false => {
+                        let model = (self.models_for(&agent).into_iter())
+                            .find(|m| m.id == id)
+                            .map_or_else(|| id.clone(), |m| m.name);
+                        words(|how| {
+                            said!("bot-deed-new-model", how = how, agent = &on, model = &model)
+                        })
+                    }
                 };
                 change.default_model = Some(id);
                 let was = Setting::DefaultModel(general.default_model.clone().unwrap_or_default());
-                (
-                    was,
-                    format!(
-                        "the model of new {} threads to {label}",
-                        agent.display_name()
-                    ),
-                )
+                (was, words)
             }
             Setting::DefaultEffort(e) => {
                 change.default_effort = Some(e.as_str().to_string());
                 let was = Setting::DefaultEffort(general.default_effort);
-                (was, format!("the effort of new threads to {}", e.as_str()))
+                let effort = said!("bot-muse-effort", effort = e.as_str());
+                (
+                    was,
+                    words(|how| said!("bot-deed-new-effort", how = how, effort = &effort)),
+                )
             }
         };
         // Setting a default ends "Last selected" (`fix_default`): putting it back starts it again.
@@ -2590,11 +2640,7 @@ impl Workspace {
         };
         Ok(Deed {
             undo: Some(undo),
-            ..Deed::of_trek(
-                Step::Settings(change),
-                format!("change {what}"),
-                format!("Changed {what}."),
-            )
+            ..Deed::of_trek(Step::Settings(change), words)
         })
     }
 
@@ -2606,15 +2652,12 @@ impl Workspace {
     ) -> Result<Deed, String> {
         self.muse_may_see_notes()?;
         let Some((id, version)) = of else {
+            let title = quoted(text.lines().next().unwrap_or_default(), NAME);
             return Ok(Deed {
-                card: text.to_string(),
+                card: text.into(),
                 ..Deed::of_trek(
                     Step::NewNote(text.to_string()),
-                    "write a note".into(),
-                    format!(
-                        "Wrote the note {}.",
-                        quoted(text.lines().next().unwrap_or_default(), NAME)
-                    ),
+                    words(|how| said!("bot-deed-write-note", how = how, title = &title)),
                 )
             });
         };
@@ -2631,7 +2674,7 @@ impl Workspace {
         }
         let title = quoted(&was.title, NAME);
         Ok(Deed {
-            card: text.to_string(),
+            card: text.into(),
             undo: Some(Undo::Note {
                 id: id.clone(),
                 was: Some(was.body.clone()),
@@ -2643,8 +2686,7 @@ impl Workspace {
                     body: text.to_string(),
                     modified: Some(*version),
                 }),
-                format!("write over the note {title}"),
-                format!("Changed the note {title}."),
+                words(|how| said!("bot-deed-change-note", how = how, title = &title)),
             )
         })
     }
@@ -2692,8 +2734,7 @@ impl Workspace {
                 undo: Some(Undo::Bot { id: bot_id.clone() }),
                 ..Deed::of_trek(
                     Step::Bot(B::Pause { bot_id }),
-                    format!("pause the bot {name}"),
-                    format!("Paused the bot {name}."),
+                    words(|how| said!("bot-deed-pause-bot", how = how, bot = &name)),
                 )
             },
             Want::Bot(BotAct::Resume(_)) if !bot.paused && !its_own => {
@@ -2701,22 +2742,19 @@ impl Workspace {
             }
             Want::Bot(BotAct::Resume(_)) => Deed::of_trek(
                 Step::Bot(B::Resume { bot_id }),
-                format!("resume the bot {name}"),
-                format!("Resumed the bot {name}."),
+                words(|how| said!("bot-deed-resume-bot", how = how, bot = &name)),
             ),
             _ => Deed {
                 card: lines(&[
-                    "Its messages and what it keeps are deleted from Trek. This can't be undone."
-                        .into(),
+                    said!("bot-muse-card-bot-goes"),
                     match self.staff().has(&bot_id) {
-                        true => "It leaves your staff, and stops what it does there.".into(),
-                        false => String::new(),
+                        true => said!("bot-muse-card-bot-leaves"),
+                        false => trek_i18n::Said::default(),
                     },
                 ]),
                 ..Deed::of_trek(
                     Step::Bot(B::Remove { bot_id }),
-                    format!("remove the bot {name}"),
-                    format!("Removed the bot {name}."),
+                    words(|how| said!("bot-deed-remove-bot", how = how, bot = &name)),
                 )
             },
         })
@@ -2725,9 +2763,9 @@ impl Workspace {
     fn muse_hire_deed(&self, h: &trek_core::bots::muse_tools::Hire) -> Result<Deed, String> {
         let asked = h.role.trim();
         let role = bots::plain_roles()
-            .find(|r| r.key.eq_ignore_ascii_case(asked) || r.title.eq_ignore_ascii_case(asked))
+            .find(|r| r.key.eq_ignore_ascii_case(asked) || r.title().eq_ignore_ascii_case(asked))
             .ok_or_else(|| {
-                let all: Vec<&str> = bots::plain_roles().map(|r| r.title).collect();
+                let all: Vec<String> = bots::plain_roles().map(|r| r.title().into()).collect();
                 format!("No such role. There are: {}.", all.join("; "))
             })?;
         let agent = h.agent.as_ref().map(|a| self.muse_agent(a)).transpose()?;
@@ -2750,33 +2788,37 @@ impl Workspace {
         };
         let (schedule, routine) = (or(&h.schedule, role.schedule), or(&h.routine, role.routine));
         let schedule_said = match schedule.is_empty() {
-            true => String::new(),
+            true => trek_i18n::Said::default(),
             false => {
                 bots::Schedule::parse(&schedule)?;
-                format!("Runs: {schedule}")
+                said!("bot-muse-card-runs", schedule = &schedule)
             }
         };
         let shown = quoted(&name, NAME);
         Ok(Deed {
             card: lines(&[
-                format!("Role: {}", role.title),
+                said!("bot-muse-card-role", role = role.title()),
                 match &agent {
-                    Some(a) => format!("Agent: {}", a.display_name()),
-                    None => format!(
-                        "Agent: the one you pick for new threads, {} now",
-                        self.draft_prefs.agent.display_name()
+                    Some(a) => said!("bot-muse-card-agent", agent = a.display_name()),
+                    None => said!(
+                        "bot-muse-card-any-agent",
+                        agent = self.draft_prefs.agent.display_name()
                     ),
                 },
-                format!("Access: {}", Access::safe().level().label()),
+                access_line(Access::safe().level()),
                 schedule_said,
                 // Trek's own lines are over at the first empty one: what's Muse's comes after.
                 match routine.trim().is_empty() {
-                    true => String::new(),
-                    false => format!("\nWhat it does each time:\n{routine}"),
+                    true => trek_i18n::Said::default(),
+                    false => (trek_i18n::Said::from("\n"))
+                        .and("", said!("bot-muse-card-routine"))
+                        .and("\n", &routine),
                 },
                 match instructions.trim().is_empty() {
-                    true => String::new(),
-                    false => format!("\nIts instructions:\n{instructions}"),
+                    true => trek_i18n::Said::default(),
+                    false => (trek_i18n::Said::from("\n"))
+                        .and("", said!("bot-muse-card-instructions"))
+                        .and("\n", &instructions),
                 },
             ]),
             ..Deed::of_trek(
@@ -2790,8 +2832,7 @@ impl Workspace {
                     routine,
                     pal: None,
                 }),
-                format!("hire the bot {shown}"),
-                format!("Hired the bot {shown}."),
+                words(|how| said!("bot-deed-hire-bot", how = how, bot = &shown)),
             )
         })
     }
@@ -2813,36 +2854,41 @@ impl Workspace {
             }
         }
         Ok(Deed {
-            card: format!("{}\n\n{message}", self.muse_bot_can(bot).join("\n")),
+            card: joined(&self.muse_bot_can(bot), "\n").and("\n\n", message),
             ..Deed::of_trek(
                 Step::Tell {
                     bot: bot.id.clone(),
                     message: message.to_string(),
                 },
-                format!("send a message to the bot {name}"),
-                format!("Sent a message to the bot {name}."),
+                words(|how| said!("bot-deed-tell-bot", how = how, bot = &name)),
             )
         })
     }
 
     /// What runs `bot`, and what it may do.
-    fn muse_bot_can(&self, bot: &Bot) -> Vec<String> {
+    fn muse_bot_can(&self, bot: &Bot) -> Vec<trek_i18n::Said> {
         self.muse_bot_at(bot, bot_access(bot).level())
     }
 
     /// The same, where it has `level` whatever its own.
-    fn muse_bot_at(&self, bot: &Bot, level: HandHolding) -> Vec<String> {
+    fn muse_bot_at(&self, bot: &Bot, level: HandHolding) -> Vec<trek_i18n::Said> {
         let (Some(b), Platform::Trek) = (&bot.trek, bot.platform) else {
-            return vec![format!("On: {}", bot.platform.label())];
+            return vec![said!("bot-muse-card-on", platform = bot.platform.label())];
         };
         let access = bot_access(bot);
-        let has: Vec<String> = access.connections.iter().map(given_name).collect();
+        let has: Vec<_> = access.connections.iter().map(given_name).collect();
         let mut can = vec![
-            format!("Agent: {}", self.muse_bot_runs(b).display_name()),
-            format!("Access: {}", level.label()),
+            said!(
+                "bot-muse-card-agent",
+                agent = self.muse_bot_runs(b).display_name()
+            ),
+            access_line(level),
         ];
         if !has.is_empty() {
-            can.push(format!("It can use: {}", has.join(", ")));
+            can.push(said!(
+                "bot-muse-card-uses",
+                connections = joined(&has, ", ")
+            ));
         }
         can
     }
@@ -2856,8 +2902,8 @@ impl Workspace {
         }
     }
 
-    fn muse_bot_name(&self, id: &str) -> String {
-        (self.bot(id)).map_or_else(|| "a bot".into(), |b| quoted(&b.name, NAME))
+    fn muse_bot_name(&self, id: &str) -> trek_i18n::Said {
+        (self.bot(id)).map_or_else(|| said!("bot-some-bot"), |b| quoted(&b.name, NAME))
     }
 
     fn muse_pause_staff_deed(&self) -> Result<Deed, String> {
@@ -2866,12 +2912,11 @@ impl Workspace {
             return Err("The staff is paused already.".into());
         }
         Ok(Deed {
-            card: "Every bot on it stops, and starts nothing until you resume it.".into(),
+            card: said!("bot-muse-card-staff-stops"),
             undo: Some(Undo::Staff),
             ..Deed::of_trek(
                 Step::Staff(tr::StaffActionRequest::Pause),
-                "pause the staff".into(),
-                "Paused the staff.".into(),
+                words(|how| said!("bot-deed-pause-staff", how = how)),
             )
         })
     }
@@ -2889,16 +2934,15 @@ impl Workspace {
                 .ok_or("No such request is under way. look_at staff lists them.")
         };
         let asked = |r: &bus::Request| {
-            let whose = if r.muse {
-                "Muse's request"
-            } else {
-                "The request"
-            };
-            format!("{whose}: {}", quoted(&r.text, 400))
+            let text = quoted(&r.text, 400);
+            match r.muse {
+                true => said!("bot-muse-card-its-request", request = text),
+                false => said!("bot-muse-card-request", request = text),
+            }
         };
-        let deed = |req: S, what: &str, done: &str, card: &[String]| Deed {
+        let deed = |req: S, words: Words, card: &[trek_i18n::Said]| Deed {
             card: lines(card),
-            ..Deed::of_trek(Step::Staff(req), what.into(), done.into())
+            ..Deed::of_trek(Step::Staff(req), words)
         };
         Ok(match act {
             StaffAct::Set { lead, members } => return self.muse_set_staff_deed(lead, members),
@@ -2919,28 +2963,28 @@ impl Workspace {
                     ));
                 }
                 let lead = staff.lead.as_deref().unwrap_or_default();
-                let mut card = vec![format!(
-                    "Goes to: {}, who leads it and can hand parts to:",
-                    self.muse_bot_name(lead)
+                let mut card = vec![said!(
+                    "bot-muse-card-staff-to",
+                    bot = self.muse_bot_name(lead)
                 )];
                 // Each asks first on it, whatever it does elsewhere (`Request::care`).
                 let others = (staff.members.iter())
                     .filter(|m| m.bot != lead)
                     .filter_map(|m| Some((m, self.bot(&m.bot)?)));
                 card.extend(others.map(|(m, b)| {
-                    format!(
-                        "{} as {}. {}",
-                        quoted(&b.name, NAME),
-                        quoted(&m.role, NAME),
-                        self.muse_bot_at(b, HandHolding::Supervised).join(", ")
+                    let can = self.muse_bot_at(b, HandHolding::Supervised);
+                    said!(
+                        "bot-muse-card-bot-as",
+                        bot = quoted(&b.name, NAME),
+                        role = quoted(&m.role, NAME)
                     )
+                    .and(". ", joined(&can, ", "))
                 }));
-                card.push(format!("\n{text}"));
+                card.push(format!("\n{text}").into());
                 let req = S::Ask { text: text.clone() };
                 deed(
                     req,
-                    "ask the staff for something",
-                    "Asked the staff.",
+                    words(|how| said!("bot-deed-ask-staff", how = how)),
                     &card,
                 )
             }
@@ -2952,8 +2996,12 @@ impl Workspace {
                 if staff.altered {
                     return Err("Something else changed the staff's file, so it stays paused until the user has looked at it: in Trek, Bots, Staff.".into());
                 }
-                let card = ["Its bots go on with what was under way, and take messages and run their schedules again.".to_string()];
-                deed(S::Resume, "resume the staff", "Resumed the staff.", &card)
+                let card = [said!("bot-muse-card-staff-resumes")];
+                deed(
+                    S::Resume,
+                    words(|how| said!("bot-deed-resume-staff", how = how)),
+                    &card,
+                )
             }
             StaffAct::AllowMore(name) => {
                 let bot = name.as_ref().map(|n| self.muse_find_bot(n)).transpose()?;
@@ -2966,28 +3014,32 @@ impl Workspace {
                         return Err(format!("Trek sets no limit for {name}."));
                     }
                 }
-                let who = bot.map_or_else(|| "the staff".into(), |b| quoted(&b.name, NAME));
                 let (_, now) = self.staff_money(bot.map_or(ALL, |b| &b.id));
                 let more = super::bot_staff::dollars;
                 let card = [
-                    format!("Today's limit now: {}", more(now)),
-                    format!("Then: {}", more(now + bus::RAISE)),
+                    said!("bot-muse-card-limit", amount = more(now)),
+                    said!("bot-muse-card-then", then = more(now + bus::RAISE)),
                 ];
-                let what = format!("let {who} spend {} more today", more(bus::RAISE));
-                let done = format!("Let {who} spend {} more today.", more(bus::RAISE));
+                let amount = more(bus::RAISE);
+                let words = match bot.map(|b| quoted(&b.name, NAME)) {
+                    Some(bot) => words(|how| {
+                        said!("bot-deed-bot-more", how = how, bot = &bot, amount = &amount)
+                    }),
+                    None => words(|how| said!("bot-deed-staff-more", how = how, amount = &amount)),
+                };
                 let bot_id = bot.map(|b| b.id.clone());
-                deed(S::AllowMore { bot_id }, &what, &done, &card)
+                deed(S::AllowMore { bot_id }, words, &card)
             }
             StaffAct::Stop(id) => {
-                let card = [
-                    asked(open(id)?),
-                    "Its bots stop, and it can't be gone on with.".into(),
-                ];
+                let card = [asked(open(id)?), said!("bot-muse-card-request-ends")];
                 let req = S::Stop {
                     request_id: id.clone(),
                 };
-                let what = "stop a request the staff is working on";
-                deed(req, what, "Stopped the staff's request.", &card)
+                deed(
+                    req,
+                    words(|how| said!("bot-deed-staff-stop", how = how)),
+                    &card,
+                )
             }
             StaffAct::GoOn(id) => {
                 let r = open(id)?;
@@ -2997,8 +3049,11 @@ impl Workspace {
                 let req = S::GoOn {
                     request_id: id.clone(),
                 };
-                let what = "have the staff go on with a request that was cut off";
-                deed(req, what, "The staff goes on with it.", &[asked(r)])
+                deed(
+                    req,
+                    words(|how| said!("bot-deed-staff-go-on", how = how)),
+                    &[asked(r)],
+                )
             }
             StaffAct::Part {
                 request,
@@ -3014,42 +3069,40 @@ impl Workspace {
                 let to = self.muse_bot_name(&t.to);
                 let card = [
                     match self.bot(&t.to) {
-                        Some(b) => format!("{}. It leaves this computer.", self.muse_bot_can(b)[0]),
-                        None => String::new(),
+                        Some(b) => {
+                            said!("bot-muse-card-leaves", agent = &self.muse_bot_can(b)[0])
+                        }
+                        None => trek_i18n::Said::default(),
                     },
                     asked(r),
-                    format!("\n{}", t.text),
+                    format!("\n{}", t.text).into(),
                 ];
-                let (what, done) = match allow {
-                    true => (
-                        format!("send {to} its part"),
-                        format!("Sent {to} its part."),
-                    ),
-                    false => (
-                        format!("say no to a part for {to}"),
-                        format!("Said no to the part for {to}."),
-                    ),
+                let words = match allow {
+                    true => words(|how| said!("bot-deed-part-send", how = how, bot = &to)),
+                    false => words(|how| said!("bot-deed-part-refuse", how = how, bot = &to)),
                 };
                 let req = S::Answer {
                     request_id: request.clone(),
                     part_id: part.clone(),
                     allow: *allow,
                 };
-                deed(req, &what, &done, &card)
+                deed(req, words, &card)
             }
             StaffAct::Skip { request, part } => {
                 let r = open(request)?;
                 let t = (r.task(part).filter(|t| t.stage == Stage::Sent))
                     .ok_or("Nobody is working on that part.")?;
                 let to = self.muse_bot_name(&t.to);
-                let card = [asked(r), format!("\n{}", t.text)];
+                let card = [asked(r), format!("\n{}", t.text).into()];
                 let req = S::Skip {
                     request_id: request.clone(),
                     part_id: part.clone(),
                 };
-                let what = format!("have the staff go on without {to}");
-                let done = format!("The staff goes on without {to}.");
-                deed(req, &what, &done, &card)
+                deed(
+                    req,
+                    words(|how| said!("bot-deed-part-skip", how = how, bot = &to)),
+                    &card,
+                )
             }
         })
     }
@@ -3093,7 +3146,7 @@ impl Workspace {
         // Muse itself is the policy's to refuse, whatever it's called.
         if !all.iter().any(|(b, _)| b.platform == Platform::Muse) {
             if let Some(why) = self.staff_cant_lead(lead) {
-                return Err(why);
+                return Err(why.into());
             }
             for (b, _) in &all {
                 if let Some(why) = self.staff_cant_join(b) {
@@ -3108,31 +3161,38 @@ impl Workspace {
         if same {
             return Err("That's who is on the staff already.".into());
         }
-        let mut card: Vec<String> = (all.iter())
+        let mut card: Vec<trek_i18n::Said> = (all.iter())
             .map(|(b, role)| {
+                let bot = quoted(&b.name, NAME);
                 let as_what = match b.id == lead.id {
-                    true => format!("{} leads it", quoted(&b.name, NAME)),
-                    false => format!("{} as {}", quoted(&b.name, NAME), quoted(role, NAME)),
+                    true => said!("bot-muse-card-bot-leads", bot = bot),
+                    false => {
+                        said!("bot-muse-card-bot-as", bot = bot, role = quoted(role, NAME))
+                    }
                 };
                 match staff.has(&b.id) {
                     true => as_what,
-                    false => format!("{as_what}. New: {}", self.muse_bot_can(b).join(", ")),
+                    false => said!(
+                        "bot-muse-card-bot-new",
+                        bot = as_what,
+                        can = joined(&self.muse_bot_can(b), ", ")
+                    ),
                 }
             })
             .collect();
-        let gone: Vec<String> = (staff.members.iter())
+        let gone: Vec<_> = (staff.members.iter())
             .filter(|m| !all.iter().any(|(b, _)| b.id == m.bot))
             .map(|m| self.muse_bot_name(&m.bot))
             .collect();
         if !gone.is_empty() {
-            card.push(format!(
-                "Off the staff, and stops what it does there: {}",
-                gone.join(", ")
+            card.push(said!(
+                "bot-muse-card-staff-gone",
+                bots = joined(&gone, ", ")
             ));
         }
-        let (what, done) = match staff.set_up() {
-            true => ("change who is on the staff", "Changed who is on the staff."),
-            false => ("set up the staff", "Set up the staff."),
+        let words = match staff.set_up() {
+            true => words(|how| said!("bot-deed-staff-change", how = how)),
+            false => words(|how| said!("bot-deed-staff-set-up", how = how)),
         };
         Ok(Deed {
             card: lines(&card),
@@ -3146,8 +3206,7 @@ impl Workspace {
                         })
                         .collect(),
                 }),
-                what.into(),
-                done.into(),
+                words,
             )
         })
     }
@@ -3156,7 +3215,7 @@ impl Workspace {
 
     /// The connection called `name`: what Trek has it under, and how it's shown. One of several
     /// accounts is named with its address ("Gmail maya@example.com").
-    fn muse_connection(&self, name: &str) -> Result<(String, String), String> {
+    fn muse_connection(&self, name: &str) -> Result<(String, trek_i18n::Said), String> {
         let name = name.trim().to_lowercase();
         let servers = &self.settings.tools.mcp_servers;
         let found: Vec<_> = (servers.iter())
@@ -3184,7 +3243,11 @@ impl Workspace {
                 let title = match e.is_some_and(|e| servers.iter().filter(|o| e.is(o)).count() > 1)
                     && !whose.is_empty()
                 {
-                    true => format!("{} of {}", quoted(title, NAME), quoted(whose, NAME)),
+                    true => said!(
+                        "bot-muse-account",
+                        name = quoted(title, NAME),
+                        account = quoted(whose, NAME)
+                    ),
                     false => quoted(title, NAME),
                 };
                 (s.name.clone(), title)
@@ -3208,14 +3271,13 @@ impl Workspace {
         let entry = mcp_catalog::of(server);
         // A connection goes to whoever answers there: said each time it gets something.
         let at = match &server.url {
-            Some(url) => format!("Address: {url}"),
-            None => format!("Runs on this computer: {}", server.summary()),
+            Some(url) => said!("bot-muse-card-address", address = url),
+            None => said!("bot-muse-card-runs-here", command = server.summary()),
         };
-        let of = |step, does: &str, did: &str, card: String| {
-            let what = format!("{does} {title}");
+        let of = |step, words: Words, card: trek_i18n::Said| {
             Ok(Deed {
                 card,
-                ..Deed::of_trek(step, what, format!("{did} {title}."))
+                ..Deed::of_trek(step, words)
             })
         };
         match act {
@@ -3235,43 +3297,48 @@ impl Workspace {
                         a.label
                     ));
                 }
-                let card = format!("{at}\n{}", filled_lines(entry, &filled));
+                let card = at.and("\n", filled_lines(entry, &filled));
                 let step = Step::Fill {
                     add: false,
                     name: name.clone(),
                     values: filled,
                 };
-                of(step, "fill in", "Filled in", card)
+                of(
+                    step,
+                    words(|how| said!("bot-deed-connection-fill", how = how, name = &title)),
+                    card,
+                )
             }
             ConnectAct::SignIn => {
                 if let Some(e) = entry {
                     self.muse_can_sign_in(e)?;
                 }
-                let card = format!("{at}\nThe sign-in opens in Trek's Browser.");
+                let card = at.and("\n", said!("bot-muse-card-sign-in"));
                 of(
                     Step::Connection(C::SignIn { name }),
-                    "sign in to",
-                    "Opened the sign-in of",
+                    words(|how| said!("bot-deed-connection-sign-in", how = how, name = &title)),
                     card,
                 )
             }
             ConnectAct::TurnOn if server.enabled => Err(format!("{title} is on already.")),
             ConnectAct::TurnOn => {
                 let step = Step::Connection(C::SetOn { name, on: true });
-                of(step, "turn on", "Turned on", at)
+                of(
+                    step,
+                    words(|how| said!("bot-deed-connection-on", how = how, name = &title)),
+                    at,
+                )
             }
             ConnectAct::SignOut => of(
                 Step::Connection(C::SignOut { name }),
-                "sign out of",
-                "Signed out of",
+                words(|how| said!("bot-deed-connection-sign-out", how = how, name = &title)),
                 at,
             ),
             ConnectAct::Remove => {
-                let card = format!("{at}\nIts keys and its sign-in go too.");
+                let card = at.and("\n", said!("bot-muse-card-keys-go"));
                 of(
                     Step::Connection(C::Remove { name }),
-                    "remove",
-                    "Removed",
+                    words(|how| said!("bot-deed-connection-remove", how = how, name = &title)),
                     card,
                 )
             }
@@ -3319,24 +3386,24 @@ impl Workspace {
         use mcp_catalog::Access as A;
         let next = match entry.access {
             A::SignIn | A::OwnClient { .. } | A::DeviceCode => {
-                "The sign-in opens in Trek's Browser."
+                said!("bot-muse-card-sign-in")
             }
-            _ => "",
+            _ => trek_i18n::Said::default(),
         };
         // One of the user's own has its shape there, and its address among what's filled in.
         let at = match entry.url {
-            _ if entry.asks_address() => String::new(),
-            "" => String::new(),
-            run if entry.runs_here() => format!("Runs on this computer: {run}"),
-            url => format!("Address: {url}"),
+            _ if entry.asks_address() => trek_i18n::Said::default(),
+            "" => trek_i18n::Said::default(),
+            run if entry.runs_here() => said!("bot-muse-card-runs-here", command = run),
+            url => said!("bot-muse-card-address", address = url),
         };
         Ok(Deed {
             card: lines(&[
-                sentence(entry.about),
+                sentence(entry.about).into(),
                 at,
                 filled_lines(entry, &filled),
-                "Your agents can use it from their next session.".into(),
-                next.into(),
+                said!("bot-muse-card-next-session"),
+                next,
             ]),
             ..Deed::of_trek(
                 Step::Fill {
@@ -3344,11 +3411,7 @@ impl Workspace {
                     name: entry.id.to_string(),
                     values: filled,
                 },
-                format!("add the connection {}", entry.name),
-                format!(
-                    "Added {}. look_at connections says how it stands.",
-                    entry.name
-                ),
+                words(|how| said!("bot-deed-connection-add", how = how, name = entry.name)),
             )
         })
     }
@@ -3418,7 +3481,7 @@ impl Workspace {
     // ---------- Trek itself ----------
 
     fn muse_trek_deed(&self, act: &TrekAct, found: &Found) -> Result<Deed, String> {
-        let with = |card: String, deed: Deed| Ok(Deed { card, ..deed });
+        let with = |card: trek_i18n::Said, deed: Deed| Ok(Deed { card, ..deed });
         match act {
             TrekAct::Clone { url, name } => {
                 let https = url.strip_prefix("https://").or(url.strip_prefix("git@"));
@@ -3449,18 +3512,19 @@ impl Workspace {
                     .filter(|f| crate::remote::machines::clone_folder(f).is_some())
                     .unwrap_or_else(|| into(None));
                 let all = self.muse_control().is_some_and(|c| c.all_projects);
-                let shared = match all {
-                    true => " It's shared with Muse, as all projects are.",
-                    false => " It isn't shared with Muse till the user does that.",
+                let told = |how: &str| match how {
+                    "did" if all => "shared",
+                    "did" => "not-shared",
+                    _ => "no",
                 };
                 with(
                     lines(&[
-                        format!("From: {url}"),
-                        format!("Into: {folder}"),
-                        "What's in it may run as soon as an agent starts there.".into(),
+                        said!("bot-muse-card-from", from = url),
+                        said!("bot-muse-card-into-line", into = &folder),
+                        said!("bot-muse-card-clone-runs"),
                         match all {
-                            true => "It's shared with Muse, as all projects are.".into(),
-                            false => String::new(),
+                            true => said!("bot-muse-card-clone-shared"),
+                            false => trek_i18n::Said::default(),
                         },
                     ]),
                     Deed::of_trek(
@@ -3469,8 +3533,9 @@ impl Workspace {
                             folder,
                             name: name.clone(),
                         }),
-                        format!("clone the project {name}"),
-                        format!("Cloned {name}.{shared}"),
+                        words(|how| {
+                            said!("bot-deed-clone", how = how, name = &name, told = told(how))
+                        }),
                     ),
                 )
             }
@@ -3479,22 +3544,20 @@ impl Workspace {
                 let note = found.note.as_ref().ok_or("No such note.")?;
                 let title = quoted(&note.title, NAME);
                 with(
-                    format!("This can't be undone.\n\n{}", one_line(&note.body, 400)),
+                    said!("asc-delete-why").and("\n\n", one_line(&note.body, 400)),
                     Deed::of_trek(
                         Step::DeleteNote(id.clone()),
-                        format!("delete the note {title}"),
-                        format!("Deleted the note {title}."),
+                        words(|how| said!("bot-deed-delete-note", how = how, title = &title)),
                     ),
                 )
             }
             TrekAct::AddRule(rule) => {
                 let (does, rule) = self.muse_rule(rule)?;
                 with(
-                    "It holds for every agent, in every project.".into(),
+                    said!("bot-muse-card-rule-holds"),
                     Deed::of_trek(
                         Step::Rule(tr::RuleActionRequest::Add { rule }),
-                        format!("add a rule: {does}"),
-                        format!("Added a rule: {does}."),
+                        words(|how| said!("bot-deed-rule-add", how = how, rule = &does)),
                     ),
                 )
             }
@@ -3503,11 +3566,10 @@ impl Workspace {
                 let at = (self.remote_rules().rules.iter()).position(|r| *r == rule);
                 let index = at.ok_or("Trek has no such rule.")? as u32;
                 with(
-                    "It held for every agent, in every project.".into(),
+                    said!("bot-muse-card-rule-held"),
                     Deed::of_trek(
                         Step::Rule(tr::RuleActionRequest::Remove { index, rule }),
-                        format!("remove a rule: {does}"),
-                        format!("Removed a rule: {does}."),
+                        words(|how| said!("bot-deed-rule-remove", how = how, rule = &does)),
                     ),
                 )
             }
@@ -3518,14 +3580,10 @@ impl Workspace {
                     .and_then(|s| s.resets.first())
                     .ok_or_else(|| format!("{name} has no reset to spend."))?;
                 with(
-                    lines(&[
-                        credit.title.clone(),
-                        "It's spent, and can't be had back.".into(),
-                    ]),
+                    lines(&[(&credit.title).into(), said!("bot-muse-card-reset-spent")]),
                     Deed::of_trek(
                         Step::Reset(credit.id.clone()),
-                        format!("spend a reset of {name}'s limit"),
-                        format!("Spent a reset of {name}'s limit."),
+                        words(|how| said!("bot-deed-reset", how = how, agent = &name)),
                     ),
                 )
             }
@@ -3533,7 +3591,7 @@ impl Workspace {
         }
     }
 
-    fn muse_rule(&self, rule: &Rule) -> Result<(String, tr::Rule), String> {
+    fn muse_rule(&self, rule: &Rule) -> Result<(trek_i18n::Said, tr::Rule), String> {
         if !self.settings.mobile.phone_rules {
             return Err(format!(
                 "Permission rules are changed only in Trek. The user lets them be changed from elsewhere on the {}: Settings, Phone.",
@@ -3551,19 +3609,13 @@ impl Workspace {
             "ask" => tr::RuleVerdict::Ask,
             _ => tr::RuleVerdict::Deny,
         };
-        let does = match rule.verdict.as_str() {
-            "allow" => "always allow",
-            "ask" => "always ask about",
-            _ => "always refuse",
-        };
-        let of = match rule.kind.as_str() {
-            "command" => "the command",
-            "edit" => "edits of",
-            "fetch" => "fetching",
-            _ => "the tool",
-        };
         Ok((
-            format!("{does} {of} {}", quoted(&rule.pattern, NAME)),
+            said!(
+                "bot-muse-rule",
+                verdict = &rule.verdict,
+                kind = &rule.kind,
+                pattern = quoted(&rule.pattern, NAME)
+            ),
             tr::Rule {
                 kind,
                 pattern: rule.pattern.clone(),
@@ -3574,42 +3626,53 @@ impl Workspace {
 
     fn muse_trek_setting(&self, name: &str, to: &str) -> Result<Deed, String> {
         let mut c = tr::SettingsChange::default();
-        let (what, card) = match name {
+        let mut card = trek_i18n::Said::default();
+        let words = match name {
             "default_agent" => {
                 let agent = self.muse_agent(to)?;
                 let was = AgentId::from_key(&self.settings.general.default_agent);
                 c.default_agent = Some(agent.key());
-                (
-                    format!("start new threads on {}", agent.display_name()),
-                    format!("Now: {}", was.display_name()),
-                )
+                card = said!("bot-muse-card-now", now = was.display_name());
+                let agent = agent.display_name();
+                words(|how| said!("bot-deed-default-agent", how = how, agent = &agent))
             }
             "follow_up" => {
-                let (mode, what) = match to {
-                    "steer" => (tr::SendMode::Steer, "steer it"),
-                    "queue" => (tr::SendMode::Queue, "wait for it"),
+                let (mode, words) = match to {
+                    "steer" => (
+                        tr::SendMode::Steer,
+                        words(|how| said!("bot-deed-follow-steer", how = how)),
+                    ),
+                    "queue" => (
+                        tr::SendMode::Queue,
+                        words(|how| said!("bot-deed-follow-queue", how = how)),
+                    ),
                     _ => return Err("to is steer or queue for follow_up.".into()),
                 };
                 c.follow_up = Some(mode);
-                (
-                    format!("have messages to a working thread {what}"),
-                    String::new(),
-                )
+                words
             }
             "push" => {
                 let on = on_off(to, name)?;
                 c.push = Some(on);
-                let does = if on { "turn on" } else { "turn off" };
-                (format!("{does} notifications to your phone"), String::new())
+                match on {
+                    true => words(|how| said!("bot-deed-push-on", how = how)),
+                    false => words(|how| said!("bot-deed-push-off", how = how)),
+                }
             }
             "push_when" => {
-                let (when, what) = match to {
-                    "away" => (tr::PushWhen::Away, "only while you're away"),
-                    "always" => (tr::PushWhen::Always, "always"),
+                let (when, words) = match to {
+                    "away" => (
+                        tr::PushWhen::Away,
+                        words(|how| said!("bot-deed-push-away", how = how)),
+                    ),
+                    "always" => (
+                        tr::PushWhen::Always,
+                        words(|how| said!("bot-deed-push-always", how = how)),
+                    ),
                     _ => return Err("to is away or always for push_when.".into()),
                 };
                 c.push_when = Some(when);
-                (format!("notify your phone {what}"), String::new())
+                words
             }
             "push_server" => {
                 let host = to.strip_prefix("https://").unwrap_or_default();
@@ -3619,56 +3682,49 @@ impl Workspace {
                     );
                 }
                 c.push_server = Some(to.to_string());
-                (
-                    "send your phone's notifications through another server".into(),
-                    format!(
-                        "Now: {}\nThen: {to}\nThey say what your agents are doing.",
-                        self.settings.mobile.push_server
-                    ),
-                )
+                card = lines(&[
+                    said!("bot-muse-card-now", now = &self.settings.mobile.push_server),
+                    said!("bot-muse-card-then", then = to),
+                    said!("bot-muse-card-push-says"),
+                ]);
+                words(|how| said!("bot-deed-push-server", how = how))
             }
             "new_push_topic" => {
                 c.new_push_topic = true;
-                (
-                    "replace the address your phone's notifications go to".into(),
-                    "The ntfy app has to be given the new one.".into(),
-                )
+                card = said!("bot-muse-card-push-new");
+                words(|how| said!("bot-deed-push-topic", how = how))
             }
             "auto_settle_days" => {
                 let days: u32 = to
                     .parse()
                     .map_err(|_| "to is a number of days, 0 for never.")?;
                 c.auto_settle_days = Some(days);
-                let after = match days {
-                    0 => "never settle threads by itself".to_string(),
-                    n => format!("settle threads after {}", count(n as usize, "day", "days")),
-                };
-                (format!("have Trek {after}"), String::new())
+                match days {
+                    0 => words(|how| said!("bot-deed-settle-never", how = how)),
+                    n => words(|how| said!("bot-deed-settle-after", how = how, days = n)),
+                }
             }
             "resume_interrupted" => {
                 let on = on_off(to, name)?;
                 c.resume_interrupted = Some(on);
-                let does = if on { "resume" } else { "not resume" };
-                (
-                    format!("have Trek {does} threads it cut off by quitting"),
-                    String::new(),
-                )
+                match on {
+                    true => words(|how| said!("bot-deed-interrupted-on", how = how)),
+                    false => words(|how| said!("bot-deed-interrupted-off", how = how)),
+                }
             }
             "continue_on_other_account" => {
                 let on = on_off(to, name)?;
                 c.continue_on_other_account = Some(on);
-                let does = if on { "go on" } else { "not go on" };
-                (
-                    format!("have threads {does} with another account at a limit"),
-                    String::new(),
-                )
+                match on {
+                    true => words(|how| said!("bot-deed-accounts-on", how = how)),
+                    false => words(|how| said!("bot-deed-accounts-off", how = how)),
+                }
             }
             _ => return Err("Trek has no such setting.".into()),
         };
-        let done = format!("Done: {what}.");
         Ok(Deed {
             card,
-            ..Deed::of_trek(Step::Settings(c), what, done)
+            ..Deed::of_trek(Step::Settings(c), words)
         })
     }
 
@@ -3689,8 +3745,8 @@ impl Workspace {
     fn muse_ask(
         &mut self,
         thread: &str,
-        title: &str,
-        detail: String,
+        title: trek_i18n::Said,
+        detail: trek_i18n::Said,
         request: &str,
         act: Act,
         cx: &mut Context<Self>,
@@ -3752,11 +3808,15 @@ impl Workspace {
             None => {}
         }
         let title = (self.thread(thread).map(|t| t.title.clone())).unwrap_or_default();
+        let title = said!("rules-quoted", part = title);
         let (label, made) = match &act {
-            Act::Start { .. } => (format!("Start a thread “{title}”"), true),
-            Act::Send { .. } => (format!("Send a message “{title}”"), false),
-            Act::Stop { .. } => (format!("Stop a thread “{title}”"), false),
-            Act::Do(_, deed) => (capital(&deed.what), deed.thread.as_deref() != Some(thread)),
+            Act::Start { .. } => (said!("bot-muse-start-thread").and(" ", title), true),
+            Act::Send { .. } => (said!("bot-muse-send-message").and(" ", title), false),
+            Act::Stop { .. } => (said!("bot-muse-stop-thread").and(" ", title), false),
+            Act::Do(_, deed) => (
+                deed.words.does.clone(),
+                deed.thread.as_deref() != Some(thread),
+            ),
         };
         // Allowed, it's still only done if Muse may do it now: the person may have turned it
         // off, or taken the project back, while the card was up.
@@ -3771,19 +3831,24 @@ impl Workspace {
             true => self.muse_act(thread, request, act, hour, cx),
             false => Err(String::new()),
         };
-        let (state, said) = match (&done, &decision) {
-            (Ok(()), _) if hour => (
-                Asked::Done,
-                "you allowed it, and more messages there for an hour".to_string(),
+        let (state, note) = match (&done, &decision) {
+            (Ok(()), _) if hour => (Asked::Done, said!("bot-log-muse-yes-hour", what = label)),
+            (Ok(()), _) => (Asked::Done, said!("bot-log-muse-yes", what = label)),
+            (Err(_), Some(Decision::Deny)) => {
+                (Asked::Denied, said!("bot-log-muse-no", what = label))
+            }
+            (Err(why), Some(_)) => (
+                Asked::Changed,
+                said!("bot-log-muse-not-done", what = label, why = why),
             ),
-            (Ok(()), _) => (Asked::Done, "you allowed it".to_string()),
-            (Err(_), Some(Decision::Deny)) => (Asked::Denied, "you said no".to_string()),
-            (Err(why), Some(_)) => (Asked::Changed, format!("not done. {why}")),
-            (Err(_), None) => (Asked::Dropped, "not answered".to_string()),
+            (Err(_), None) => (
+                Asked::Dropped,
+                said!("bot-log-muse-unanswered", what = label),
+            ),
         };
         if let Some(id) = self.muse_bot().map(|b| b.id.clone()) {
             let failed = allowed && done.is_err();
-            self.bot_note(&id, format!("{label}: {said}"), failed);
+            self.bot_note(&id, note, failed);
         }
         self.muse_settle(request, state, cx);
         if made && state != Asked::Done {
@@ -3912,11 +3977,13 @@ impl Workspace {
         &mut self,
         entry: &bots::LogEntry,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let bot = (self.muse_bot().map(|b| b.id.clone())).ok_or("Muse isn't in Trek any more.")?;
+    ) -> Result<(), trek_i18n::Said> {
+        let bot = self.muse_bot().ok_or_else(|| said!("bot-undo-no-muse"))?;
+        let bot = bot.id.clone();
         let its = |l: &bots::LogEntry| l == entry && !l.undone;
         let there = (self.bots.log(&bot)).is_some_and(|l| l.activity.iter().any(its));
-        let undo = (entry.undo.clone().filter(|_| there)).ok_or("It has been undone already.")?;
+        let undo =
+            (entry.undo.clone().filter(|_| there)).ok_or_else(|| said!("bot-undo-already"))?;
         self.muse_put_back(undo, cx)?;
         if let Some(l) = (self.bot_log_mut(&bot).activity.iter_mut()).find(|l| its(l)) {
             l.undone = true;
@@ -3927,18 +3994,24 @@ impl Workspace {
     }
 
     /// A setting of Trek's as it was before Muse changed it.
-    fn muse_set_back(&mut self, was: &Setting, cx: &mut Context<Self>) -> Result<(), String> {
+    fn muse_set_back(
+        &mut self,
+        was: &Setting,
+        cx: &mut Context<Self>,
+    ) -> Result<(), trek_i18n::Said> {
         let Step::Settings(change) = self.muse_setting_deed(was)?.step else {
-            return Err("Trek couldn't put that back.".into());
+            return Err(said!("bot-undo-failed"));
         };
         self.remote_set_settings(change, cx)
             .map(|_| ())
-            .map_err(|e| sentence(&e.message))
+            .map_err(|e| sentence(&e.message).into())
     }
 
-    fn muse_put_back(&mut self, undo: Undo, cx: &mut Context<Self>) -> Result<(), String> {
-        let gone = "That thread isn't there any more.";
-        let there = |ws: &Self, id: &str| ws.thread(id).map(|_| ()).ok_or(gone.to_string());
+    fn muse_put_back(&mut self, undo: Undo, cx: &mut Context<Self>) -> Result<(), trek_i18n::Said> {
+        let there = |ws: &Self, id: &str| match ws.thread(id) {
+            Some(_) => Ok(()),
+            None => Err(said!("bot-undo-no-thread")),
+        };
         match undo {
             Undo::Title { thread, was, .. } => {
                 there(self, &thread)?;
@@ -3990,7 +4063,7 @@ impl Workspace {
             Undo::AtReset { thread, was } => {
                 there(self, &thread)?;
                 if self.pause(&thread).is_none() {
-                    return Err("It isn't paused any more.".into());
+                    return Err(said!("bot-undo-not-paused"));
                 }
                 match was {
                     true => self.resume_at_reset(&thread, cx),
@@ -4012,10 +4085,9 @@ impl Workspace {
                 self.save_settings(cx);
             }
             Undo::Note { id, was, modified } => {
-                let now = crate::remote::notes::get(&id)
-                    .map_err(|_| "That note isn't there any more.")?;
+                let now = crate::remote::notes::get(&id).map_err(|_| said!("bot-undo-no-note"))?;
                 if now.modified != modified {
-                    return Err("The note was changed since, so it stays.".into());
+                    return Err(said!("bot-undo-note-changed"));
                 }
                 let done = match was {
                     Some(body) => {
@@ -4032,23 +4104,23 @@ impl Workspace {
             }
             Undo::Bot { id } => {
                 let paused = self.bot(&id).map(|b| b.paused);
-                if paused.ok_or("That bot isn't there any more.")? {
+                if paused.ok_or_else(|| said!("bot-undo-no-bot"))? {
                     self.bot_control(&id, bots::Control::Resume, cx);
                 }
             }
             Undo::Staff => {
                 if self.staff().altered {
-                    return Err("Look at it in Staff first.".into());
+                    return Err(said!("bot-undo-staff-look"));
                 }
                 if !self.staff().muse_paused {
-                    return Err("The staff was resumed since, so it stays as it is.".into());
+                    return Err(said!("bot-undo-staff-resumed"));
                 }
                 self.staff_pause(false, cx);
             }
             Undo::Connection { name } => {
                 let all = &self.settings.tools.mcp_servers;
                 if !all.iter().any(|s| s.name == name) {
-                    return Err("That connection isn't there any more.".into());
+                    return Err(said!("bot-undo-no-connection"));
                 }
                 self.set_mcp_enabled(&name, true, cx);
             }
@@ -4059,12 +4131,11 @@ impl Workspace {
 
 impl Deed {
     /// A deed about Trek, and no thread.
-    fn of_trek(step: Step, what: String, done: String) -> Deed {
+    fn of_trek(step: Step, words: Words) -> Deed {
         Deed {
             step,
-            what,
-            done,
-            card: String::new(),
+            words,
+            card: trek_i18n::Said::default(),
             undo: None,
             thread: None,
             project: PathBuf::new(),
@@ -4090,37 +4161,48 @@ fn notify_of(mode: &str) -> tr::NotifyMode {
     }
 }
 
-/// "Tue 9:00 AM" here, for a time to come.
-fn when(at: i64) -> Result<String, String> {
+/// "Tue 5 Jan, 9:00 AM" here, for a time to come.
+fn when(at: i64) -> Result<trek_i18n::Said, String> {
+    use chrono::{Datelike as _, Timelike as _};
     if at <= now_ms() {
         return Err("That time has passed.".into());
     }
     let t = chrono::DateTime::from_timestamp_millis(at).ok_or("That isn't a time.")?;
-    Ok(t.with_timezone(&chrono::Local)
-        .format("%a %-d %b, %-I:%M %p")
-        .to_string())
+    let t = t.with_timezone(&chrono::Local);
+    let minute = format!("{:02}", t.minute());
+    Ok(said!(
+        "bot-muse-when",
+        weekday = said!("time-weekday", weekday = t.weekday().number_from_monday()),
+        day = t.day(),
+        month = said!("time-month", month = t.month()),
+        time = said!("time-clock", hour = t.hour(), minute = minute)
+    ))
 }
 
 /// What goes in each of `entry`'s fields, as a card shows it, and where a key is sent when Muse
 /// gave that.
-fn filled_lines(entry: &mcp_catalog::Entry, values: &[Value]) -> String {
+fn filled_lines(entry: &mcp_catalog::Entry, values: &[Value]) -> trek_i18n::Said {
     let filled = || entry.asks.iter().zip(values);
     let to = filled().find_map(|(a, v)| match v {
         Value::Plain(url) if a.names_host() => Some(reply::host(url)),
         _ => None,
     });
     let key = filled().any(|(_, v)| matches!(v, Value::Key(_)));
-    let mut all: Vec<String> = filled()
+    let mut all: Vec<trek_i18n::Said> = filled()
         .filter_map(|(a, v)| match v {
             Value::Nothing => None,
-            Value::Plain(text) => Some(format!("{}: {text}", a.label)),
-            Value::Key(r) => Some(format!("{}: {}, read by Trek", a.label, r.text)),
+            Value::Plain(text) => Some(format!("{}: {text}", a.label).into()),
+            Value::Key(r) => Some(said!(
+                "bot-muse-card-key-read",
+                field = a.label,
+                reference = &r.text
+            )),
         })
         .collect();
     if let Some(to) = to.filter(|_| key) {
-        all.push(format!("The key is sent to {to}."));
+        all.push(said!("bot-muse-card-key-sent", host = to));
     }
-    all.join("\n")
+    joined(&all, "\n")
 }
 
 /// Read the keys `references` are for, off the main thread, and log that Trek did. They're known

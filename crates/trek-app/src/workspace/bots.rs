@@ -21,6 +21,7 @@ use trek_core::bots::{
 use trek_core::store::Item;
 use trek_core::store::now_ms;
 use trek_core::{AgentId, Effort, HandHolding};
+use trek_i18n::{Said, said, t};
 
 /// How often bots that receive messages are read, and schedules checked.
 const TICK: Duration = Duration::from_secs(20);
@@ -45,13 +46,14 @@ pub enum DemoEnd {
 /// A bot's conversation in the alert's tag: Bots opens on it (`crate::root`).
 pub const ALERT_PREFIX: &str = "bot:";
 
-/// What a request asks for, on a line of its own: "Run ./scripts/migrate.sh?".
-fn asked_for(request: &super::PendingPermission) -> String {
+/// What a request asks for, on a line of its own ("Run ./scripts/migrate.sh?"), in the language
+/// `read` reads it in.
+fn asked_for(request: &super::PendingPermission, read: fn(&Said) -> String) -> String {
     if request.detail.is_empty() && request.prompt.is_none() {
-        return request.title.to_string();
+        return read(&request.title);
     }
-    let words = super::attention::Why::of_request(request).words();
-    let words = words.strip_prefix("Waiting: ").unwrap_or(words.as_str());
+    let why = super::attention::Why::of_request(request);
+    let words = read(&why.asks().unwrap_or_else(|| why.words()));
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()
@@ -87,7 +89,7 @@ pub struct BotsState {
     /// Changes to reply permission, independent of transient keychain read failures.
     reply_generation: HashMap<String, u64>,
     /// The last thing that went wrong with each, until the next success.
-    pub errors: HashMap<String, String>,
+    pub errors: HashMap<String, Said>,
     /// Bots that were told something waits for their agent, or to be written down.
     waits: HashMap<String, Wait>,
     /// When agents were last looked for because one of those waits for its own.
@@ -175,7 +177,7 @@ pub struct NewTrekBot {
 /// Why a bot couldn't start, as it was last said: once, not on every tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Wait {
-    why: String,
+    why: Said,
     /// A run that's due waits. Not: only a message was refused.
     run: bool,
 }
@@ -290,7 +292,7 @@ impl Workspace {
             let Err(e) = saved.await else { return };
             let _ = this.update(cx, |ws, cx| {
                 if ws.bot(&id).is_some() {
-                    ws.bot_failed(&id, format!("Its key couldn't be saved: {e}"), cx);
+                    ws.bot_failed(&id, said!("bot-key-not-saved", error = e.to_string()), cx);
                     ws.bots_keys_fetch(vec![id], cx);
                 }
             });
@@ -318,11 +320,8 @@ impl Workspace {
     /// ([`Self::second_here`]): their keys aren't to be changed here either. Or where their file
     /// can't be read, so that no change would be saved.
     pub(super) fn bots_are_here(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(!self.second_here(), super::bot_staff::ELSEWHERE);
-        anyhow::ensure!(
-            bots::store::may_save().is_ok(),
-            "Trek couldn't read what it saved for your bots. Open Trek again, then try this again."
-        );
+        anyhow::ensure!(!self.second_here(), super::bot_staff::elsewhere());
+        anyhow::ensure!(bots::store::may_save().is_ok(), said!("bot-file-kept"));
         Ok(())
     }
 
@@ -349,7 +348,7 @@ impl Workspace {
 
     fn bots_saved_by(&self, save: fn(&[Bot]) -> std::io::Result<()>) -> std::io::Result<()> {
         if self.seal_pending() || self.second_here() {
-            return Err(std::io::Error::other(super::bot_staff::ELSEWHERE));
+            return Err(std::io::Error::other(super::bot_staff::elsewhere()));
         }
         save(&self.bots_for_the_file())?;
         self.seal_the_bots();
@@ -369,7 +368,7 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn bot_note(&mut self, id: &str, text: impl Into<String>, failed: bool) {
+    pub(crate) fn bot_note(&mut self, id: &str, text: impl Into<Said>, failed: bool) {
         self.bot_log_mut(id).note(text, failed);
         self.bot_log_save(id);
     }
@@ -378,7 +377,7 @@ impl Workspace {
     pub(super) fn bot_note_change(
         &mut self,
         id: &str,
-        text: impl Into<String>,
+        text: impl Into<Said>,
         undo: Option<bots::muse_control::Undo>,
     ) {
         self.bot_log_mut(id).note_change(text, undo);
@@ -386,7 +385,7 @@ impl Workspace {
     }
 
     /// [`Self::bot_note`] of something minor: it goes first when there's too much to keep or show.
-    pub(super) fn bot_note_minor(&mut self, id: &str, text: impl Into<String>, failed: bool) {
+    pub(super) fn bot_note_minor(&mut self, id: &str, text: impl Into<Said>, failed: bool) {
         self.bot_log_mut(id).note_minor(text, failed);
         self.bot_log_save(id);
     }
@@ -568,6 +567,15 @@ impl Workspace {
     /// What one of a Trek bot's threads waits on the user for, in words (its first approval or
     /// question), while it waits.
     pub fn bot_thread_asks(&self, thread: &str) -> Option<String> {
+        self.bot_thread_asks_in(thread, |words| words.shown().into_owned())
+    }
+
+    /// [`Self::bot_thread_asks`] for a phone, in English.
+    pub(crate) fn bot_thread_asks_phone(&self, thread: &str) -> Option<String> {
+        self.bot_thread_asks_in(thread, |words| words.to_string())
+    }
+
+    fn bot_thread_asks_in(&self, thread: &str, read: fn(&Said) -> String) -> Option<String> {
         if self.thread_state(thread) != super::ThreadState::NeedsApproval {
             return None;
         }
@@ -575,8 +583,8 @@ impl Workspace {
             self.live
                 .get(thread)
                 .and_then(|l| l.permissions.first())
-                .map(asked_for)
-                .unwrap_or_else(|| "Needs you".into()),
+                .map(|request| asked_for(request, read))
+                .unwrap_or_else(|| read(&said!("mark-needs-you"))),
         )
     }
 
@@ -662,9 +670,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Task<bots::Result<Account>> {
         let Some(p) = self.provider(platform) else {
-            return Task::ready(Err(bots::Error::Unsupported(
-                "Trek's own bots need no credential.",
-            )));
+            return Task::ready(Err(bots::Error::Unsupported(said!(
+                "bot-no-credential-needed"
+            ))));
         };
         if !secret.trim().is_empty() {
             trek_core::session_secrets::remember("BOT_CREDENTIAL", secret.trim());
@@ -724,7 +732,7 @@ impl Workspace {
             .filter(|_| name.trim().is_empty())
             .unwrap_or_else(|| name.trim().to_string());
         if name.is_empty() {
-            anyhow::bail!("Give the bot a name.");
+            anyhow::bail!(said!("bot-name-needed"));
         }
         // MausBot connected again (it ended Trek's sign-in): the bots already here take the new
         // session, and keep their chats.
@@ -745,7 +753,7 @@ impl Workspace {
             }
             self.bots_save();
             self.bots.errors.remove(&id);
-            self.bot_note(&id, "Connected again", false);
+            self.bot_note(&id, said!("bot-log-connected-again"), false);
             self.bots.selected = Some(id.clone());
             self.bot_poll(&id, cx);
             cx.notify();
@@ -791,8 +799,8 @@ impl Workspace {
         self.bot_note(
             &id,
             match platform {
-                Platform::Muse => "Added".to_string(),
-                _ => format!("Added from {}", platform.label()),
+                Platform::Muse => said!("bot-log-added"),
+                _ => said!("bot-log-added-from", platform = platform.label()),
             },
             false,
         );
@@ -828,20 +836,12 @@ impl Workspace {
     }
 
     /// Why no bot may run on `agent` in `project`: `None` when one may.
-    pub(crate) fn bot_refusal(
-        agent: &AgentId,
-        project: Option<&std::path::Path>,
-    ) -> Option<String> {
+    pub(crate) fn bot_refusal(agent: &AgentId, project: Option<&std::path::Path>) -> Option<Said> {
         trek_core::google::check(agent, project, trek_core::google::Driver::Bot)
             .err()
-            .map(String::from)
             .or_else(|| {
-                (!Self::keeps_to_given_servers(agent)).then(|| {
-                    format!(
-                        "Bots can't run on {}: it also uses the connections in its own settings, and Trek can't keep it to the ones the bot was given. Pick Claude Code or Codex for the bot.",
-                        agent.display_name()
-                    )
-                })
+                (!Self::keeps_to_given_servers(agent))
+                    .then(|| said!("bot-agent-refused", agent = agent.display_name()))
             })
     }
 
@@ -854,7 +854,7 @@ impl Workspace {
         self.bots_are_here()?;
         self.bots_ensure(cx);
         if new.name.trim().is_empty() {
-            anyhow::bail!("Give the bot a name.");
+            anyhow::bail!(said!("bot-name-needed"));
         }
         if let Some(why) = new
             .agent
@@ -889,7 +889,7 @@ impl Workspace {
         self.bots.bots.push(bot);
         Avatar::assign_missing(&mut self.bots.bots);
         self.bots_save();
-        self.bot_note(&id, "Made in Trek", false);
+        self.bot_note(&id, said!("bot-log-made"), false);
         self.bots.selected = Some(id.clone());
         crate::privacy::count_action("bot-added");
         cx.notify();
@@ -905,20 +905,20 @@ impl Workspace {
     ) -> anyhow::Result<()> {
         self.bots_are_here()?;
         let Some(bot) = self.bot(id) else {
-            anyhow::bail!("That bot isn't here any more.");
+            anyhow::bail!(said!("bot-not-here"));
         };
         if bot.platform == Platform::Trek {
-            anyhow::bail!("Trek's own bots need no credential.");
+            anyhow::bail!(said!("bot-no-credential-needed"));
         }
         if secret.trim().is_empty() && bot.platform != Platform::Custom {
-            anyhow::bail!("Paste its key first.");
+            anyhow::bail!(said!("bot-key-needed"));
         }
         let incoming = bot.platform.capabilities().incoming.yes();
         bots::set_secret(id, secret.trim());
         self.bot_keys_save(id, cx);
         self.bots.missing_keys.remove(id);
         self.bots.errors.remove(id);
-        self.bot_note(id, "Credential given again", false);
+        self.bot_note(id, said!("bot-log-key-again"), false);
         if incoming {
             self.bot_poll(id, cx);
         }
@@ -938,7 +938,7 @@ impl Workspace {
     pub fn bot_remove(&mut self, id: &str, cx: &mut Context<Self>) {
         // What's kept of it would go, and the bot would stay.
         if let Err(e) = self.bots_are_here() {
-            return self.bot_failed(id, e.to_string(), cx);
+            return self.bot_failed(id, Said::of(e.as_ref()), cx);
         }
         // Another computer that has its schedule, or that it's from, is to know.
         if let Err(e) = self.schedule_drop_bot(id, cx) {
@@ -1073,7 +1073,7 @@ impl Workspace {
                         return;
                     }
                     self.send_to(&thread, text, files, cx);
-                    self.bot_note(id, "Was given a task", false);
+                    self.bot_note(id, said!("bot-log-task"), false);
                 }
                 None => {
                     if self.bot_start_thread(id, &text, files, false, cx).is_none() {
@@ -1104,7 +1104,7 @@ impl Workspace {
         staff: Option<bots::StaffTask>,
         phone: bool,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let bot = bot.clone();
         let id = bot.id.as_str();
         if !bot.paused && !bots::keys_ready(id) {
@@ -1124,7 +1124,7 @@ impl Workspace {
                         ws.bot_send_now(&bot, conversation, text, files, staff.clone(), phone, cx);
                     if let Err(why) = sent {
                         match &staff {
-                            Some(run) => ws.staff_run_failed(run, &why, cx),
+                            Some(run) => ws.staff_run_failed(run, why.clone(), cx),
                             None => ws.bot_keep_unsent(&bot.id, talk, said, &why, phone),
                         }
                         ws.bot_failed(&bot.id, why, cx);
@@ -1147,26 +1147,26 @@ impl Workspace {
         staff: Option<bots::StaffTask>,
         phone: bool,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let bot = bot.clone();
         let id = bot.id.as_str();
         let (said, talk) = (text.clone(), conversation.clone());
         if bot.paused {
-            return Err("This bot is paused: resume it to send.".into());
+            return Err(said!("bot-paused-send"));
         }
         let Some(credential) = self.credential(&bot) else {
             let why = if bot.replies.is_some() && bots::read_reply_route(id).is_none() {
-                "Its reply token isn't available in the keychain. Unlock it, or turn Replies off and on again in settings."
+                said!("bot-replies-no-token")
             } else if bot.platform == Platform::MausBot {
                 // Connecting again keeps the bot and its chat.
-                "Trek's MausBot sign-in isn't in the keychain any more. Connect MausBot again (New bot › Connect)."
+                said!("bot-mausbot-sign-in-gone")
             } else {
-                "Its credential isn't in the keychain any more: remove the bot and add it again."
+                said!("bot-credential-gone-again")
             };
-            return Err(why.into());
+            return Err(why);
         };
         let Some(p) = self.provider(bot.platform) else {
-            return Err("Trek can't reach its platform.".into());
+            return Err(said!("bot-platform-unreached"));
         };
         let log = self.bot_log_mut(id);
         let conv = conversation.clone().or(bot.conversation.clone());
@@ -1238,10 +1238,10 @@ impl Workspace {
                     }
                     Err(e) => {
                         match &staff {
-                            Some(run) => ws.staff_run_failed(run, &e.to_string(), cx),
-                            None => ws.bot_keep_unsent(&id, talk, said, &e.to_string(), phone),
+                            Some(run) => ws.staff_run_failed(run, e.said(), cx),
+                            None => ws.bot_keep_unsent(&id, talk, said, &e.said(), phone),
                         }
-                        ws.bot_failed(&id, e.to_string(), cx)
+                        ws.bot_failed(&id, e.said(), cx)
                     }
                 }
                 cx.notify();
@@ -1277,14 +1277,14 @@ impl Workspace {
         model: Option<String>,
         effort: Option<Effort>,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         if let Some(why) = (self.schedule_fixed(id))
             .or_else(|| agent.as_ref().and_then(|a| Self::bot_refusal(a, None)))
         {
             return Err(why);
         }
         let Some(b) = self.bot_mut(id) else {
-            return Err("That bot is gone.".into());
+            return Err(said!("bot-gone"));
         };
         if let Some(t) = b.trek.as_mut() {
             t.agent = agent.map(|a| a.key());
@@ -1303,7 +1303,7 @@ impl Workspace {
         bot: &Bot,
         thread: &str,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
+    ) -> Option<Said> {
         let t = bot.trek.as_ref()?;
         let agent = AgentId::from_key(t.agent.as_deref()?);
         if let Some(why) = self.bot_held_back(bot, Some(thread)) {
@@ -1332,7 +1332,7 @@ impl Workspace {
     }
 
     /// Why `bot` can't take a message in `thread` (`None`: a new one) while its agent isn't ready.
-    fn bot_held_back(&self, bot: &Bot, thread: Option<&str>) -> Option<String> {
+    fn bot_held_back(&self, bot: &Bot, thread: Option<&str>) -> Option<Said> {
         let t = bot.trek.as_ref()?;
         let why = self.bot_agent_missing(t)?;
         let on_it = (thread.and_then(|t| self.thread(t)))
@@ -1342,7 +1342,7 @@ impl Workspace {
 
     /// Why bot `id` can't take the owner's next message now (`fresh`: in a new thread), before
     /// it's taken from where it was written.
-    pub fn bot_cant_take(&self, id: &str, fresh: bool) -> Option<String> {
+    pub fn bot_cant_take(&self, id: &str, fresh: bool) -> Option<Said> {
         let bot = self.bot(id)?;
         let goes_on = (!fresh).then(|| self.bot_chat_goes_on(bot)).flatten();
         self.bot_held_back(bot, goes_on.as_deref())
@@ -1365,7 +1365,7 @@ impl Workspace {
         id: &str,
         avatar: Avatar,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let avatar = match avatar {
             Avatar::Image(from) => {
                 let ext = from
@@ -1377,13 +1377,14 @@ impl Workspace {
                 if let Some(dir) = to.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
-                std::fs::copy(&from, &to).map_err(|e| format!("Couldn't copy the picture: {e}"))?;
+                std::fs::copy(&from, &to)
+                    .map_err(|e| said!("bot-picture-not-copied", error = e.to_string()))?;
                 Avatar::Image(to)
             }
             pal => pal,
         };
         let Some(b) = self.bot_mut(id) else {
-            return Err("That bot is gone.".into());
+            return Err(said!("bot-gone"));
         };
         b.avatar = Some(avatar);
         self.bots_save();
@@ -1391,7 +1392,13 @@ impl Workspace {
         Ok(())
     }
 
-    pub(super) fn bot_failed(&mut self, id: &str, message: String, cx: &mut Context<Self>) {
+    pub(super) fn bot_failed(
+        &mut self,
+        id: &str,
+        message: impl Into<Said>,
+        cx: &mut Context<Self>,
+    ) {
+        let message: Said = message.into();
         self.bot_note(id, message.clone(), true);
         self.bots.errors.insert(id.to_string(), message);
         cx.notify();
@@ -1424,14 +1431,10 @@ impl Workspace {
 
     /// Why the agent a Trek bot is set to can't run now (it isn't installed, signed in or turned
     /// on). `None`: it can, or the bot has none of its own.
-    pub(super) fn bot_agent_missing(&self, trek: &TrekBot) -> Option<String> {
+    pub(super) fn bot_agent_missing(&self, trek: &TrekBot) -> Option<Said> {
         let agent = AgentId::from_key(trek.agent.as_deref()?);
-        (!self.ready_agents_found().contains(&agent)).then(|| {
-            format!(
-                "Its agent, {}, can't run now. Sign in to it or turn it on in Settings, or pick another agent for this bot.",
-                agent.display_name()
-            )
-        })
+        (!self.ready_agents_found().contains(&agent))
+            .then(|| said!("bot-agent-cant-run", agent = agent.display_name()))
     }
 
     /// The first look for agents since Trek opened isn't over: one that's missing may be found.
@@ -1508,10 +1511,7 @@ impl Workspace {
             prefs.hand_holding = HandHolding::Supervised;
             // Its first message wouldn't be sent, and what happened would be used up.
             if let Some(gone) = trek.project.as_ref().filter(|p| !p.is_dir()) {
-                let why = format!(
-                    "Couldn't start: its folder {} isn't there any more. Put it back, or pick another in its settings.",
-                    trek_core::paths::tildify(gone)
-                );
+                let why = said!("bot-folder-gone", folder = trek_core::paths::tildify(gone));
                 self.bot_failed(id, why, cx);
                 return None;
             }
@@ -1551,7 +1551,11 @@ impl Workspace {
         let thread = match made {
             Ok(t) => t,
             Err(e) => {
-                self.bot_failed(id, format!("Couldn't start its thread: {e}"), cx);
+                self.bot_failed(
+                    id,
+                    said!("bot-thread-not-started", error = e.to_string()),
+                    cx,
+                );
                 return None;
             }
         };
@@ -1577,14 +1581,18 @@ impl Workspace {
                     }
                 }
                 self.delete_thread(&thread, cx);
-                self.bot_failed(id, format!("Couldn't start its thread: {e}"), cx);
+                self.bot_failed(
+                    id,
+                    said!("bot-thread-not-started", error = e.to_string()),
+                    cx,
+                );
                 return None;
             }
             Err(e) => tracing::warn!("couldn't save bots: {e}"),
         }
         match by {
-            By::Routine => self.bot_note(id, "Ran its routine", false),
-            By::Owner => self.bot_note(id, "Started a conversation", false),
+            By::Routine => self.bot_note(id, said!("bot-log-routine"), false),
+            By::Owner => self.bot_note(id, said!("bot-log-conversation"), false),
             // Said with what happened.
             By::Event => {}
         }
@@ -1619,7 +1627,7 @@ impl Workspace {
                         }
                         ws.bots_save();
                     }
-                    Err(e) => ws.bot_failed(&id, e.to_string(), cx),
+                    Err(e) => ws.bot_failed(&id, e.said(), cx),
                 }
                 cx.notify();
             });
@@ -1636,9 +1644,9 @@ impl Workspace {
         config: Config,
         trek: Option<TrekBot>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(), String>> {
+    ) -> Task<Result<(), Said>> {
         let Some(bot) = self.bot(id).cloned() else {
-            return Task::ready(Err("That bot is gone.".into()));
+            return Task::ready(Err(said!("bot-gone")));
         };
         if bot.platform == Platform::Trek {
             if let Some(why) = self.schedule_fixed(id) {
@@ -1670,15 +1678,15 @@ impl Workspace {
                 }
             }
             self.bots_save();
-            self.bot_note(id, "Changed its setup", false);
+            self.bot_note(id, said!("bot-log-setup"), false);
             cx.notify();
             return Task::ready(Ok(()));
         }
         let Some(p) = self.provider(bot.platform) else {
-            return Task::ready(Err("No adapter for this platform.".into()));
+            return Task::ready(Err(said!("bot-no-adapter")));
         };
         let Some(credential) = self.credential(&bot) else {
-            return Task::ready(Err("Its credential isn't in the keychain any more.".into()));
+            return Task::ready(Err(said!("bot-credential-gone")));
         };
         let fut = p.configure(credential, bot, config);
         let id = id.to_string();
@@ -1699,17 +1707,17 @@ impl Workspace {
                         b.config = config;
                     }
                     ws.bots_save();
-                    ws.bot_note(&id, "Changed its setup", false);
+                    ws.bot_note(&id, said!("bot-log-setup"), false);
                     cx.notify();
                     Ok(())
                 }
                 Err(e) => {
-                    ws.bot_note(&id, format!("Couldn't change its setup: {e}"), true);
+                    ws.bot_note(&id, said!("bot-log-setup-failed", error = e.said()), true);
                     cx.notify();
-                    Err(e.to_string())
+                    Err(e.said())
                 }
             })
-            .unwrap_or(Err("Trek closed.".into()))
+            .unwrap_or(Err(said!("bot-trek-closed")))
         })
     }
 
@@ -1720,7 +1728,7 @@ impl Workspace {
             return;
         };
         if let Err(e) = self.bots_are_here() {
-            return self.bot_failed(id, e.to_string(), cx);
+            return self.bot_failed(id, Said::of(e.as_ref()), cx);
         }
         if bot.platform == Platform::Trek {
             match control {
@@ -1738,11 +1746,7 @@ impl Workspace {
                         return;
                     }
                     if routine.trim().is_empty() {
-                        self.bot_failed(
-                            id,
-                            "Give it a routine first (Configure): what to do when it runs.".into(),
-                            cx,
-                        );
+                        self.bot_failed(id, said!("bot-routine-needed"), cx);
                         return;
                     }
                     if let Err(why) = self.schedule_ran_now(id) {
@@ -1765,11 +1769,7 @@ impl Workspace {
             return;
         };
         let Some(credential) = self.credential(&bot) else {
-            self.bot_failed(
-                id,
-                "Its credential isn't in the keychain any more.".into(),
-                cx,
-            );
+            self.bot_failed(id, said!("bot-credential-gone"), cx);
             return;
         };
         let fut = p.control(credential, bot, control);
@@ -1787,17 +1787,17 @@ impl Workspace {
                             Control::Pause | Control::Resume => {
                                 ws.bot_set_paused(&id, control == Control::Pause, cx)
                             }
-                            Control::RunNow => ws.bot_note(&id, "Started a run", false),
+                            Control::RunNow => ws.bot_note(&id, said!("bot-log-run"), false),
                             Control::TakeOver => {
                                 ws.bots.conflicts.remove(&id);
                                 ws.bots.took_over.insert(id.clone());
                                 ws.gateway_reset(&id);
-                                ws.bot_note(&id, "Took over reading it", false);
+                                ws.bot_note(&id, said!("bot-log-took-over"), false);
                                 ws.bot_poll(&id, cx);
                             }
                         }
                     }
-                    Err(e) => ws.bot_failed(&id, e.to_string(), cx),
+                    Err(e) => ws.bot_failed(&id, e.said(), cx),
                 }
                 cx.notify();
             });
@@ -1820,7 +1820,11 @@ impl Workspace {
             b.paused = paused;
         }
         self.bots_save();
-        self.bot_note(id, if paused { "Paused" } else { "Resumed" }, false);
+        let said = match paused {
+            true => said!("sidebar-paused"),
+            false => said!("bot-trail-resumed"),
+        };
+        self.bot_note(id, said, false);
         if !paused {
             self.gateway_reset(id);
             self.bot_poll(id, cx);
@@ -1858,7 +1862,7 @@ impl Workspace {
             let before = t(ws, Some(now)).ok_or("the bot is gone")?;
             ws.bots_saved().map_err(|e| {
                 t(ws, before);
-                e.to_string()
+                e.to_string().into()
             })
         };
         self.bot_run_is_had(id, keep, cx)
@@ -1871,7 +1875,7 @@ impl Workspace {
     pub(super) fn bot_run_is_had(
         &mut self,
         id: &str,
-        keep: impl FnOnce(&mut Self) -> Result<(), String>,
+        keep: impl FnOnce(&mut Self) -> Result<(), Said>,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(trek) = self.bot(id).and_then(|b| b.trek.as_ref()) else {
@@ -1882,28 +1886,26 @@ impl Workspace {
             && let Some(why) = self.bot_agent_missing(trek)
         {
             if !self.agents_still_unknown() {
-                self.bot_run_waits(id, format!("Its run waits: {why}"), cx);
+                self.bot_run_waits(id, said!("bot-run-waits", why = why), cx);
             }
             return false;
         }
         if let Err(e) = keep(self) {
-            let why =
-                format!("Its run is due, but Trek couldn't write that down, so it waits: {e}");
-            self.bot_run_waits(id, why, cx);
+            self.bot_run_waits(id, said!("bot-run-not-written", error = e), cx);
             return false;
         }
         self.bot_waits_no_more(id);
         true
     }
 
-    fn bot_run_waits(&mut self, id: &str, why: String, cx: &mut Context<Self>) {
+    fn bot_run_waits(&mut self, id: &str, why: Said, cx: &mut Context<Self>) {
         if self.bot_waits(id, why.clone(), true) {
             self.bot_failed(id, why, cx);
         }
     }
 
     /// Bot `id` is told `why` it can't start. Whether that's news.
-    fn bot_waits(&mut self, id: &str, why: String, run: bool) -> bool {
+    fn bot_waits(&mut self, id: &str, why: Said, run: bool) -> bool {
         let said = self.bots.waits.get(id);
         // A message refused while a run waits: the run is still what's told when that changes.
         if said.is_some_and(|w| w.why == why || (w.run && !run)) {
@@ -2150,8 +2152,8 @@ impl Workspace {
                     }
                     Err(e) => {
                         // Said once, not every tick.
-                        if ws.bots.errors.get(&id) != Some(&e.to_string()) {
-                            ws.bot_failed(&id, e.to_string(), cx);
+                        if ws.bots.errors.get(&id) != Some(&e.said()) {
+                            ws.bot_failed(&id, e.said(), cx);
                         }
                     }
                 }
@@ -2170,17 +2172,17 @@ impl Workspace {
         id: &str,
         relay: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        self.bots_are_here().map_err(|e| e.to_string())?;
+    ) -> Result<(), Said> {
+        self.bots_are_here().map_err(|e| Said::of(e.as_ref()))?;
         let Some(bot) = self.bot(id) else {
-            return Err("That bot is gone.".into());
+            return Err(said!("bot-gone"));
         };
         if bot.platform != Platform::GrokBot {
-            return Err("Only a Grok Bot routine answers this way.".into());
+            return Err(said!("bot-replies-only-grok"));
         }
-        let relay = bots::reply::check_relay(relay).map_err(|e| e.to_string())?;
-        let route = bots::reply::Route::new(&relay).map_err(|e| e.to_string())?;
-        bots::set_reply_route(id, &route).map_err(|e| e.to_string())?;
+        let relay = bots::reply::check_relay(relay).map_err(|e| e.said())?;
+        let route = bots::reply::Route::new(&relay).map_err(|e| e.said())?;
+        bots::set_reply_route(id, &route).map_err(|e| Said::of(e.as_ref()))?;
         self.bot_keys_save(id, cx);
         *self
             .bots
@@ -2193,7 +2195,7 @@ impl Workspace {
             b.cursor = None;
         }
         self.bots_save();
-        self.bot_note(id, format!("Replies on, through {}", route.host()), false);
+        self.bot_note(id, said!("bot-log-replies-on", relay = route.host()), false);
         cx.notify();
         Ok(())
     }
@@ -2202,7 +2204,7 @@ impl Workspace {
     /// old token is never taken again.
     pub fn bot_replies_off(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Err(e) = self.bots_are_here() {
-            return self.bot_failed(id, e.to_string(), cx);
+            return self.bot_failed(id, Said::of(e.as_ref()), cx);
         }
         bots::forget_reply_route(id);
         self.bot_keys_save(id, cx);
@@ -2218,7 +2220,7 @@ impl Workspace {
         }
         self.bots.relay_read.remove(id);
         self.bots_save();
-        self.bot_note(id, "Replies off", false);
+        self.bot_note(id, said!("bot-log-replies-off"), false);
         cx.notify();
     }
 
@@ -2320,10 +2322,7 @@ impl Workspace {
         if dropped > 0 {
             self.bot_note(
                 id,
-                format!(
-                    "Set aside {dropped} message{} on its reply relay: not its signed answer to a run from Trek",
-                    if dropped == 1 { "" } else { "s" }
-                ),
+                said!("bot-log-replies-set-aside", count = dropped),
                 true,
             );
         }
@@ -2340,9 +2339,9 @@ impl Workspace {
         };
         if !on_screen {
             cx.emit(WorkspaceEvent::Attention {
-                message: format!("{name} answered").into(),
+                message: said!("bot-task-answered", bot = name),
                 thread: format!("{ALERT_PREFIX}{id}"),
-                button: Some("Open bot".into()),
+                button: Some(t!("bot-open")),
             });
         }
     }
@@ -2380,15 +2379,15 @@ impl Workspace {
                 continue;
             }
             let who = match &newest.author {
-                Author::Person(name) => name.clone(),
-                _ => "Someone".into(),
+                Author::Person(name) => Said::from(name),
+                _ => said!("bot-alert-someone"),
             };
             // The words are the platform's: only who wrote, never what (it's untrusted, and may
             // be private).
             cx.emit(WorkspaceEvent::Attention {
-                message: format!("{who} wrote to {}", bot.name).into(),
+                message: said!("bot-alert-wrote", who = who, bot = &bot.name),
                 thread: format!("{ALERT_PREFIX}{id}"),
-                button: Some("Open bot".into()),
+                button: Some(t!("bot-open")),
             });
         }
     }

@@ -257,7 +257,7 @@ impl Workspace {
             .unwrap_or_default();
         let message = why.alert(name);
         cx.emit(WorkspaceEvent::Attention {
-            message,
+            message: message.into(),
             thread: thread.to_string(),
             button: None,
         });

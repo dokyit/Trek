@@ -298,7 +298,7 @@ impl Workspace {
         // A turn that wrapped up has its own alert, as any finished turn: its answer says where it stopped.
         if resuming.is_none() && thread.parent_id.is_none() && !hit.wrapped {
             cx.emit(WorkspaceEvent::Attention {
-                message: notice,
+                message: notice.into(),
                 thread: id.to_string(),
                 button: None,
             });

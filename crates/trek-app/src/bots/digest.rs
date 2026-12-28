@@ -19,6 +19,7 @@ use trek_core::bots::Platform;
 use trek_core::bots::schedule::Schedule;
 use trek_core::staff::digest::{Pick, Reading, Source};
 use trek_core::staff::drafts::Draft;
+use trek_i18n::t;
 
 /// The hours a digest can be made at.
 const HOURS: std::ops::RangeInclusive<u32> = 5..=22;
@@ -42,11 +43,11 @@ impl Days {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Days::All => "Every day",
-            Days::Weekdays => "Weekdays",
-            Days::Asked => "Only when I ask",
+            Days::All => t!("bot-digest-every-day"),
+            Days::Weekdays => t!("bot-digest-weekdays"),
+            Days::Asked => t!("bot-digest-asked"),
         }
     }
 
@@ -70,8 +71,8 @@ fn hour_of(s: Option<Schedule>) -> u32 {
 fn opens_label(d: &Draft) -> String {
     let place = d.known().map_or(d.place.as_str(), |p| p.name());
     match d.answers() {
-        true => format!("Open the post on {place}"),
-        false => format!("Open {place}"),
+        true => t!("bot-post-open", place = place),
+        false => t!("bot-place-open", place = place),
     }
 }
 
@@ -99,16 +100,11 @@ impl BotsView {
             .collect();
         let who = reader
             .as_ref()
-            .map_or("your bot".into(), |b| b.name.clone());
-        let mut out = vec![caption(
-            format!(
-                "How your product is doing, for {who} to work from. Trek reads it on this computer, and takes out the names, addresses and keys it recognises."
-            ),
-            cx,
-        )];
+            .map_or_else(|| t!("bot-digest-your-bot"), |b| b.name.clone());
+        let mut out = vec![caption(t!("bot-digest-note", who = &who), cx)];
 
         // What it reads.
-        out.push(section("What it reads", cx));
+        out.push(section(t!("bot-digest-reads"), cx));
         let rows: Vec<AnyElement> = offered
             .iter()
             .enumerate()
@@ -132,10 +128,7 @@ impl BotsView {
                     .flex_wrap()
                     .gap(px(8.))
                     .when(offered.is_empty(), |el| {
-                        el.child(caption(match cfg!(target_os = "macos") {
-                                true => "Connect Sentry, GitHub or App Store Connect, and turn it on here.",
-                                false => "Connect Sentry or GitHub, and turn it on here.",
-                            }, cx))
+                        el.child(caption(t!("bot-digest-connect"), cx))
                     })
                     .child(
                         Button::new("digest-connect")
@@ -144,7 +137,7 @@ impl BotsView {
                                 true => b.outline(),
                                 false => b.ghost(),
                             })
-                            .label("Add a connection")
+                            .label(t!("mcp-add-connection"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.workspace.update(cx, |ws, cx| {
                                     ws.navigate(Route::Settings(SettingsPage::Connections), cx)
@@ -156,12 +149,12 @@ impl BotsView {
         }
 
         // When, and to whom.
-        out.push(section("When", cx));
+        out.push(section(t!("bot-digest-when"), cx));
         out.push(control_row(
-            "Make one",
+            t!("bot-digest-one"),
             match digest.next(trek_core::store::now_ms()) {
-                Some(at) if cant.is_none() => format!("The next is {}.", next_words(at)),
-                _ => "It's skipped when there's nothing new.".into(),
+                Some(at) if cant.is_none() => t!("bot-digest-next", when = next_words(at)),
+                _ => t!("bot-digest-no-news"),
             },
             self.when_picker(digest.schedule, cx),
             cx,
@@ -171,8 +164,8 @@ impl BotsView {
             .is_some_and(|b| b.platform == Platform::GrokBot)
         {
             out.push(control_row(
-                "Send without asking",
-                format!("{who} runs outside Trek. Off, each digest waits for your OK."),
+                t!("bot-digest-unasked"),
+                t!("bot-digest-unasked-note", who = &who),
                 Switch::new("digest-unasked")
                     .checked(
                         digest.unasked.is_some()
@@ -189,9 +182,13 @@ impl BotsView {
             ));
         }
         let said = match (&cant, busy, &digest.note) {
-            (_, true, _) => Some("Reading…".to_string()),
-            (Some(why), ..) => Some(why.clone()),
-            (None, _, Some((at, note))) => Some(format!("{}: {note}", clock(*at))),
+            (_, true, _) => Some(t!("connections-reading")),
+            (Some(why), ..) => Some(why.shown().into_owned()),
+            (None, _, Some((at, note))) => Some(t!(
+                "bot-digest-said",
+                when = clock(*at),
+                what = note.shown()
+            )),
             _ => None,
         };
         out.push(
@@ -203,7 +200,7 @@ impl BotsView {
                     Button::new("digest-make")
                         .small()
                         .outline()
-                        .label("Make one now")
+                        .label(t!("bot-digest-make"))
                         .loading(busy)
                         .disabled(cant.is_some() || busy)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -219,7 +216,7 @@ impl BotsView {
                         Button::new("digest-who")
                             .small()
                             .ghost()
-                            .label("Choose the staff")
+                            .label(t!("bot-digest-staff"))
                             .on_click(cx.listener(|this, _, _, cx| this.staff_choose(cx))),
                     )
                 })
@@ -245,8 +242,8 @@ impl BotsView {
         let theme = cx.theme().clone();
         let options = self.workspace.read(cx).digest_options(s).cloned();
         let failed = match &options {
-            Some(Options::Failed(why)) => Some(format!("It couldn't be listed: {why}")),
-            _ => r.failed.clone(),
+            Some(Options::Failed(why)) => Some(t!("bot-digest-unlisted", why = why.shown())),
+            _ => r.failed.as_ref().map(|why| why.shown().into_owned()),
         };
         v_flex()
             .id(("digest-source", i))
@@ -259,7 +256,7 @@ impl BotsView {
             })
             .child(control_row(
                 s.name(),
-                s.reads(),
+                s.reads().shown().into_owned(),
                 Switch::new(("digest-on", i))
                     .checked(r.on)
                     .small()
@@ -312,9 +309,17 @@ impl BotsView {
         let empty = matches!(&options, Some(Options::Listed(l)) if l.is_empty());
         let label = match (&now, &options) {
             (Some(p), _) => one_line(&p.label, 40),
-            (None, Some(Options::Listing)) => "Looking…".into(),
-            (None, _) if empty => format!("No {} found", s.what()),
-            (None, _) => format!("Choose the {}", s.what()),
+            (None, Some(Options::Listing)) => t!("bot-looking").into(),
+            (None, _) if empty => match s {
+                Source::Sentry => t!("bot-event-no-project"),
+                Source::AppStore => t!("bot-digest-no-app"),
+                Source::GitHub => t!("bot-digest-no-repo"),
+            },
+            (None, _) => match s {
+                Source::Sentry => t!("bot-event-choose-project"),
+                Source::AppStore => t!("bot-digest-choose-app"),
+                Source::GitHub => t!("bot-digest-choose-repo"),
+            },
         };
         // Listed again when there's nothing to choose from: after a relaunch, or a failure.
         if listed.is_empty() {
@@ -323,7 +328,11 @@ impl BotsView {
                 .outline()
                 .label(label)
                 .disabled(matches!(options, Some(Options::Listing)))
-                .tooltip(format!("Look for your {}s", s.what()))
+                .tooltip(match s {
+                    Source::Sentry => t!("bot-event-look-projects"),
+                    Source::AppStore => t!("bot-digest-look-apps"),
+                    Source::GitHub => t!("bot-digest-look-repos"),
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.workspace.update(cx, |ws, cx| ws.digest_list(s, cx))
                 }))
@@ -370,7 +379,7 @@ impl BotsView {
                     .flex_none()
                     .text_size(px(text::LABEL))
                     .text_color(cx.theme().muted_foreground)
-                    .child("Vendor number"),
+                    .child(t!("bot-digest-vendor")),
             )
             .child(
                 div()
@@ -384,7 +393,7 @@ impl BotsView {
                     Button::new("digest-vendor-save")
                         .small()
                         .outline()
-                        .label("Save")
+                        .label(t!("connections-save"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let typed = this.fields.vendor.read(cx).value().to_string();
                             this.workspace
@@ -464,11 +473,13 @@ impl BotsView {
     fn post_card(&self, i: usize, d: &Draft, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let bot = self.workspace.read(cx).bot(&d.from).cloned();
-        let name = bot.as_ref().map_or("A bot".into(), |b| b.name.clone());
+        let name = bot
+            .as_ref()
+            .map_or_else(|| t!("bot-someone"), |b| b.name.clone());
         let place = d.known().map_or(d.place.clone(), |p| p.name().to_string());
         let what = match d.answers() {
-            true => format!("{name} wrote an answer for {place}"),
-            false => format!("{name} wrote a post for {place}"),
+            true => t!("bot-post-answer", bot = name, place = place),
+            false => t!("bot-post-new", bot = name, place = place),
         };
         let copied = self.staff.copied.as_deref() == Some(&d.id);
         let (text, id, gone, opens) = (d.text.clone(), d.id.clone(), d.id.clone(), d.opens());
@@ -539,8 +550,8 @@ impl BotsView {
                         Button::new(("draft-done", i))
                             .small()
                             .ghost()
-                            .label("Done")
-                            .tooltip("Take it off this list")
+                            .label(t!("settings-setup-done"))
+                            .tooltip(t!("bot-post-done"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.workspace.update(cx, |ws, cx| {
                                     ws.staff_draft_done(&gone, cx);
@@ -551,7 +562,11 @@ impl BotsView {
                         Button::new(("draft-copy", i))
                             .small()
                             .outline()
-                            .label(if copied { "Copied" } else { "Copy" })
+                            .label(if copied {
+                                t!("connections-copied")
+                            } else {
+                                t!("connections-copy")
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                                 this.staff.copied = Some(id.clone());

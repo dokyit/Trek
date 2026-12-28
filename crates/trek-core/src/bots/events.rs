@@ -27,6 +27,7 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 use trek_apple::{Event, Reminder};
+use trek_i18n::{Said, said};
 
 const MINUTE: i64 = 60 * 1000;
 const HOUR: i64 = 60 * MINUTE;
@@ -84,12 +85,10 @@ impl On {
     }
 
     /// Why nothing more is started while there are more than are read at once.
-    fn too_many(self) -> &'static str {
+    fn too_many(self) -> Said {
         match self {
-            On::Error => {
-                "So many errors pass that number that Trek can't tell which is new. Pick a higher one."
-            }
-            _ => "There are so many that Trek can't tell which is new.",
+            On::Error => said!("bot-event-too-many-errors"),
+            _ => said!("bot-event-too-many"),
         }
     }
 
@@ -194,7 +193,9 @@ pub fn names(typed: &str) -> Vec<String> {
 }
 
 /// Said when a watch lost its mailbox ([`Watch::lose_mailbox`]).
-pub const OTHER_ACCOUNT: &str = "This inbox was signed in to again or removed, so Trek stopped looking in it. Turn this on again for the inbox you want.";
+pub fn other_account() -> Said {
+    said!("bot-event-other-account")
+}
 
 /// One event a bot watches for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,8 +238,12 @@ pub struct Watch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looked: Option<i64>,
     /// Why the last reading didn't work.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failed: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::staff::maybe_in_english"
+    )]
+    pub failed: Option<Said>,
     /// What matched already: a fingerprint of each, with when it's forgotten (ms).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub seen: BTreeMap<String, i64>,
@@ -289,21 +294,23 @@ impl Watch {
     }
 
     /// Which emails count, as it's said of one: "from Maya Orr or about “rent”".
-    pub fn which(&self) -> String {
+    pub fn which(&self) -> Said {
         match self.rule {
-            Rule::Named if self.unnamed() => "you name".into(),
             Rule::Named => {
-                let quoted: Vec<String> = self.about.iter().map(|a| format!("“{a}”")).collect();
-                [("from", &self.people), ("about", &quoted)]
-                    .into_iter()
-                    .filter(|(_, names)| !names.is_empty())
-                    .map(|(how, names)| format!("{how} {}", names.join(", ")))
-                    .collect::<Vec<_>>()
-                    .join(" or ")
+                let people = self.people.join(", ");
+                let quoted = self.about.iter().map(|a| said!("rules-quoted", part = a));
+                match (people.is_empty(), quoted.reduce(|a, b| a.and(", ", b))) {
+                    (true, None) => said!("email-which-unnamed"),
+                    (false, None) => said!("email-which-from", people = people),
+                    (true, Some(topics)) => said!("email-which-about", topics = topics),
+                    (false, Some(topics)) => {
+                        said!("email-which-either", people = people, topics = topics)
+                    }
+                }
             }
-            Rule::Bill => "that looks like a bill".into(),
-            Rule::Invitation => "that looks like an invitation".into(),
-            Rule::Recruiter => "that looks like a recruiter's".into(),
+            Rule::Bill => said!("bot-event-which-bill"),
+            Rule::Invitation => said!("bot-event-which-invitation"),
+            Rule::Recruiter => said!("bot-event-which-recruiter"),
         }
     }
 
@@ -332,7 +339,7 @@ impl Watch {
         self.mailbox = None;
         self.account.clear();
         self.rest();
-        self.failed = Some(OTHER_ACCOUNT.into());
+        self.failed = Some(other_account());
     }
 
     /// Since when a mailbox is read: a day before the last time, for what came in late, though
@@ -373,7 +380,7 @@ impl Watch {
         let full = read.full && on != On::Email;
         let was_full = std::mem::replace(&mut self.full, full);
         self.looked = Some(now);
-        self.failed = full.then(|| on.too_many().into());
+        self.failed = full.then(|| on.too_many());
         let mut new = vec![];
         for f in read.found {
             let forgotten = now + on.kept();
@@ -461,7 +468,7 @@ mod saved {
                 email,
                 most: e.most,
                 started: e.started,
-                last: e.last,
+                last: e.last.into(),
                 threads: e.threads,
             }
         }
@@ -490,7 +497,7 @@ mod saved {
                 watches,
                 most: e.most,
                 started: e.started,
-                last: e.last,
+                last: e.last.into(),
                 threads: e.threads,
             }
         }
@@ -507,7 +514,7 @@ pub struct Events {
     /// When it last started some, in ms, within a day.
     pub started: Vec<i64>,
     /// What the last one was about, in Trek's words.
-    pub last: String,
+    pub last: Said,
     /// The threads an event started. They stay held to the narrowest set whatever is said in
     /// them later, and whatever is turned off here.
     pub threads: Vec<String>,
@@ -519,7 +526,7 @@ impl Default for Events {
             watches: BTreeMap::new(),
             most: MOST,
             started: vec![],
-            last: String::new(),
+            last: Said::default(),
             threads: vec![],
         }
     }
@@ -548,10 +555,10 @@ impl Events {
     }
 
     /// A piece of work starts, about `gist`.
-    pub fn began(&mut self, gist: &str, now: i64) {
+    pub fn began(&mut self, gist: impl Into<Said>, now: i64) {
         self.started.retain(|at| at.abs_diff(now) < DAY as u64);
         self.started.push(now);
-        self.last = gist.to_string();
+        self.last = gist.into();
     }
 }
 
@@ -608,10 +615,10 @@ pub fn errors(
     pick: &Pick,
     over: u32,
     redact: impl FnOnce(Vec<String>) -> Redactor,
-) -> Result<Read, String> {
+) -> Result<Read, Said> {
     let all = answer["issues"]
         .as_array()
-        .ok_or("Sentry's answer couldn't be read.")?;
+        .ok_or_else(|| said!("bot-event-sentry-unread"))?;
     let passed: Vec<&Value> = (all.iter())
         .filter(|i| {
             i["occurrences"]
@@ -1036,45 +1043,41 @@ pub struct Piece {
 
 impl Piece {
     /// What happened, in Trek's words: nothing of the event's own.
-    pub fn gist(&self) -> String {
-        let n = self.new.len();
+    pub fn gist(&self) -> Said {
+        let count = self.new.len();
+        let over = self.watch.over();
         let many = match self.more {
-            true => format!("{n} or more"),
-            false => n.to_string(),
+            true => said!("bot-event-or-more", count = count),
+            false => count.to_string().into(),
         };
-        match (self.on, n == 1 && !self.more) {
-            (On::Error, true) => {
-                format!(
-                    "An error has happened more than {} times",
-                    self.watch.over()
-                )
-            }
-            (On::Error, _) => format!(
-                "{many} errors have happened more than {} times",
-                self.watch.over()
-            ),
+        match (self.on, count == 1 && !self.more) {
+            (On::Error, true) => said!("bot-event-error-came", over = over),
+            (On::Error, _) => said!("bot-event-errors-came", many = many, over = over),
             (On::Email, one) => match (self.watch.rule, one) {
-                (Rule::Named, true) => "An email you're waiting for came in".into(),
-                (Rule::Named, _) => format!("{many} emails you're waiting for came in"),
-                (Rule::Bill, true) => "An email looks like a bill".into(),
-                (Rule::Bill, _) => format!("{many} emails look like bills"),
-                (Rule::Invitation, true) => "An email looks like an invitation".into(),
-                (Rule::Invitation, _) => format!("{many} emails look like invitations"),
-                (Rule::Recruiter, true) => "An email looks like a recruiter's".into(),
-                (Rule::Recruiter, _) => format!("{many} emails look like recruiters'"),
+                (Rule::Named, true) => said!("bot-event-email-came"),
+                (Rule::Named, _) => said!("bot-event-emails-came", many = many),
+                (Rule::Bill, true) => said!("bot-event-bill-came"),
+                (Rule::Bill, _) => said!("bot-event-bills-came", many = many),
+                (Rule::Invitation, true) => said!("bot-event-invitation-came"),
+                (Rule::Invitation, _) => said!("bot-event-invitations-came", many = many),
+                (Rule::Recruiter, true) => said!("bot-event-recruiter-came"),
+                (Rule::Recruiter, _) => said!("bot-event-recruiters-came", many = many),
             },
-            (On::Deadline, true) => "Something is due within 48 hours".into(),
-            (On::Deadline, _) => format!("{many} things are due within 48 hours"),
-            (On::Clash, true) => "Two things in the calendar are at the same time".into(),
-            (On::Clash, _) => format!("{many} pairs in the calendar are at the same time"),
+            (On::Deadline, true) => said!("bot-event-deadline"),
+            (On::Deadline, _) => said!("bot-event-deadlines-came", many = many),
+            (On::Clash, true) => said!("bot-event-clash-came"),
+            (On::Clash, _) => said!("bot-event-clashes-came", many = many),
         }
     }
 }
 
 /// All of it in a line, for the bot's activity.
-pub fn gist(pieces: &[Piece]) -> String {
-    let all: Vec<String> = pieces.iter().map(Piece::gist).collect();
-    all.join(". ")
+pub fn gist(pieces: &[Piece]) -> Said {
+    pieces
+        .iter()
+        .map(Piece::gist)
+        .reduce(|all, one| all.and(". ", one))
+        .unwrap_or_default()
 }
 
 /// How every message an event starts a bot with goes on, after what happened.

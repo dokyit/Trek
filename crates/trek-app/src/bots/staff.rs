@@ -31,6 +31,7 @@ use trek_core::bots::{Bot, Platform, Status};
 use trek_core::staff::bus::{self, ALL, LEAD_ROLE, LeadStage, Member, ROLES, Request, Stage, Task};
 use trek_core::staff::trail::{Entry, Kind};
 use trek_core::store::{Item, ToolStatus};
+use trek_i18n::{Said, said, t};
 
 /// Trail lines drawn at first, and more each time they're asked for.
 const TRAIL_PAGE: usize = 60;
@@ -50,7 +51,7 @@ enum Tab {
 struct Choosing {
     picked: Vec<Member>,
     lead: Option<String>,
-    error: Option<String>,
+    error: Option<Said>,
     /// The bot whose role is being typed.
     naming: Option<String>,
 }
@@ -67,7 +68,7 @@ pub(super) struct StaffPage {
     only_bot: Option<String>,
     trail_shown: usize,
     /// Why the last message didn't go, or where the export went.
-    note: Option<(String, bool)>,
+    note: Option<(Said, bool)>,
     /// The draft whose text was copied last.
     pub(super) copied: Option<String>,
 }
@@ -80,7 +81,7 @@ impl StaffPage {
     }
 
     /// Say `words` over the page.
-    pub(super) fn say(&mut self, words: String, failed: bool) {
+    pub(super) fn say(&mut self, words: Said, failed: bool) {
         self.note = Some((words, failed));
     }
 }
@@ -107,8 +108,8 @@ impl BotsView {
     pub(super) fn staff_placeholder(&self, cx: &App) -> String {
         let ws = self.workspace.read(cx);
         match ws.staff().lead.as_deref().and_then(|l| ws.bot(l)) {
-            Some(b) => format!("Ask {}", b.name),
-            None => "Ask the staff".into(),
+            Some(b) => t!("bot-ask-bot", bot = &b.name),
+            None => t!("bot-ask-staff"),
         }
     }
 
@@ -147,14 +148,11 @@ impl BotsView {
         let active = self.shown_staff(cx);
         let quiet = crate::ui::muted_in(active, cx);
         let (words, color) = if !staff.set_up() {
-            ("Have your bots work together".to_string(), quiet)
+            (t!("bot-staff-pitch"), quiet)
         } else if staff.paused {
-            ("Paused".to_string(), quiet)
+            (t!("sidebar-paused"), quiet)
         } else if waiting > 0 {
-            (
-                "Waiting on you".to_string(),
-                crate::palette::needs_you_text(cx),
-            )
+            (t!("bot-waiting-on-you"), crate::palette::needs_you_text(cx))
         } else if let Some(r) = open.last() {
             (
                 one_line(&lead_words(ws, r), 60),
@@ -165,10 +163,13 @@ impl BotsView {
                 Some(r) if r.digest.is_some() => (one_line(&lead_words(ws, r), 60), quiet),
                 Some(r) if !r.report.is_empty() => (one_line(&plain(&r.report), 80), quiet),
                 Some(r) => (
-                    r.stopped.clone().unwrap_or_else(|| "Nothing yet".into()),
+                    (r.stopped.as_ref()).map_or_else(
+                        || t!("bot-staff-nothing-yet"),
+                        |why| why.shown().into_owned(),
+                    ),
                     quiet,
                 ),
-                None => ("Nothing asked yet".to_string(), quiet),
+                None => (t!("bot-staff-nothing-asked"), quiet),
             }
         };
         let last = staff.requests.last().map(|r| r.ended.unwrap_or(r.at));
@@ -177,7 +178,7 @@ impl BotsView {
                 .id("staff-row")
                 .test_support()
                 .role(Role::Button)
-                .aria_label(format!("Staff, {words}"))
+                .aria_label(t!("bot-staff-row", words = &words))
                 .flex_none()
                 .mx(px(6.))
                 .px(px(12.))
@@ -218,7 +219,7 @@ impl BotsView {
                                         .flex_none()
                                         .text_size(px(text::BODY))
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .child("Staff"),
+                                        .child(t!("bot-staff")),
                                 )
                                 .child(
                                     div()
@@ -228,7 +229,7 @@ impl BotsView {
                                         .text_size(to_rems(text::META))
                                         .text_color(quiet)
                                         .when(!bots.is_empty(), |el| {
-                                            el.child(format!("{} bots", bots.len()))
+                                            el.child(t!("bot-group-size", count = bots.len()))
                                         }),
                                 )
                                 .when_some(last, |el, at| {
@@ -397,7 +398,7 @@ impl BotsView {
                     .text_center()
                     .text_size(px(text::DISPLAY_S))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Ask one bot. The rest help."),
+                    .child(t!("bot-staff-headline")),
             )
             .child(
                 div()
@@ -405,13 +406,13 @@ impl BotsView {
                     .text_center()
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
-                    .child("Choose a lead. It splits what you ask into parts for your other bots, reads their answers and reports back to you. Each keeps its own access, and you see every message between them."),
+                    .child(t!("bot-staff-how")),
             )
             .child(
                 h_flex().pt(px(6.)).child(
                     Button::new("staff-choose")
                         .primary()
-                        .label("Choose the staff")
+                        .label(t!("bot-digest-staff"))
                         .on_click(cx.listener(|this, _, _, cx| this.staff_choose(cx))),
                 ),
             )
@@ -452,7 +453,7 @@ impl BotsView {
                         .truncate()
                         .text_size(to_rems(text::META))
                         .text_color(theme.muted_foreground)
-                        .child(staff.role(&b.id).unwrap_or_default().to_string()),
+                        .child(role_name(staff.role(&b.id).unwrap_or_default())),
                 )
         };
         let name = ws.bot(&lead).map(|b| b.name.clone()).unwrap_or_default();
@@ -486,9 +487,10 @@ impl BotsView {
                     .text_center()
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
-                    .child(format!(
-                        "Ask {name} below. It gives {} their parts and reports back to you.",
-                        and_list(&others.iter().map(|b| b.name.clone()).collect::<Vec<_>>())
+                    .child(t!(
+                        "bot-staff-hello",
+                        lead = name,
+                        bots = and_list(&others.iter().map(|b| b.name.clone()).collect::<Vec<_>>())
                     )),
             )
             .into_any_element()
@@ -508,11 +510,8 @@ impl BotsView {
             .and_then(|l| ws.bot(l))
             .map(|b| b.name.clone());
         let sub = match lead {
-            Some(l) if set_up => match bots.len() - 1 {
-                1 => format!("{l} leads one bot"),
-                n => format!("{l} leads {n} bots"),
-            },
-            _ => "No lead".to_string(),
+            Some(l) if set_up => t!("bot-staff-leads", lead = l, count = bots.len() - 1),
+            _ => t!("bot-staff-no-lead"),
         };
         h_flex()
             .flex_none()
@@ -537,7 +536,7 @@ impl BotsView {
                                 div()
                                     .text_size(px(text::TITLE))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Staff"),
+                                    .child(t!("bot-staff")),
                             )
                             .child(
                                 div()
@@ -550,7 +549,7 @@ impl BotsView {
                                     })
                                     .child(match waiting {
                                         0 => sub,
-                                        n => format!("{n} waiting on you"),
+                                        n => t!("bot-staff-waiting", count = n),
                                     }),
                             ),
                     ),
@@ -564,9 +563,12 @@ impl BotsView {
                     .child(ui::segmented(
                         "staff-tab",
                         {
-                            let mut tabs = vec![(Tab::Requests, "Requests"), (Tab::Trail, "Trail")];
+                            let mut tabs = vec![
+                                (Tab::Requests, t!("managers-activity-requests")),
+                                (Tab::Trail, t!("bot-trail")),
+                            ];
                             if set_up {
-                                tabs.push((Tab::Digest, "Digest"));
+                                tabs.push((Tab::Digest, t!("bot-digest")));
                             }
                             tabs
                         },
@@ -598,9 +600,9 @@ impl BotsView {
                                     crate::assets::Lucide::Pause
                                 }))
                                 .label(if paused {
-                                    "Resume staff"
+                                    t!("bot-staff-resume")
                                 } else {
-                                    "Pause staff"
+                                    t!("bot-staff-pause")
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.workspace
@@ -612,7 +614,7 @@ impl BotsView {
                         ui::icon_button(
                             "staff-settings",
                             gpui_kit::component::IconName::Ellipsis,
-                            "Who's on it, and their limits",
+                            t!("bot-staff-settings"),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.staff_choose(cx))),
                     ),
@@ -634,7 +636,7 @@ impl BotsView {
                         && !over.iter().any(|(w, _)| *w == who)
                         && let Some(why) = ws.staff_halted(&m.bot)
                     {
-                        over.push((who, why));
+                        over.push((who, why.shown().into_owned()));
                     }
                 }
             }
@@ -643,7 +645,7 @@ impl BotsView {
         if paused && altered {
             out.push(banner(
                 "staff-paused",
-                "The staff's file was changed outside Trek, so it's paused and no limit is raised. Check who is on it and what waits before you resume.",
+                t!("bot-staff-altered"),
                 None,
                 true,
                 cx,
@@ -651,7 +653,7 @@ impl BotsView {
         } else if paused {
             out.push(banner(
                 "staff-paused",
-                "Staff is paused. Every bot on it has stopped, and what they were doing waits for Resume staff.",
+                t!("bot-staff-paused-note"),
                 None,
                 false,
                 cx,
@@ -667,7 +669,10 @@ impl BotsView {
                     .child(banner(
                         "staff-limit",
                         why,
-                        Some(("Allow $5 more today", raise)),
+                        Some((
+                            t!("bot-staff-allow-more", amount = format!("${}", bus::RAISE)),
+                            raise,
+                        )),
                         false,
                         cx,
                     ))
@@ -681,8 +686,8 @@ impl BotsView {
             })) as Click;
             out.push(banner(
                 "staff-note",
-                words,
-                Some(("Dismiss", close)),
+                words.shown().into_owned(),
+                Some((t!("composer-dismiss"), close)),
                 failed,
                 cx,
             ));
@@ -716,7 +721,9 @@ impl BotsView {
         let digest = r.digest.clone();
         let lead_name = match &digest {
             Some(_) => "Trek".into(),
-            None => lead.as_ref().map_or("A bot".into(), |b| b.name.clone()),
+            None => lead
+                .as_ref()
+                .map_or_else(|| t!("bot-someone"), |b| b.name.clone()),
         };
         let halted = r
             .stage
@@ -729,11 +736,10 @@ impl BotsView {
             .id("request-top")
             .test_support()
             .role(Role::Button)
-            .aria_label(format!(
-                "{}: {}",
-                one_line(&r.text, 80),
-                if open { "fold" } else { "unfold" }
-            ))
+            .aria_label(match open {
+                true => t!("bot-request-fold", request = one_line(&r.text, 80)),
+                false => t!("bot-request-unfold", request = one_line(&r.text, 80)),
+            })
             .w_full()
             .items_start()
             .gap(px(8.))
@@ -794,12 +800,11 @@ impl BotsView {
                         .text_size(to_rems(text::META))
                         .text_color(muted)
                         .child(standing.mark)
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .child(format!("{lead_name}: {}", standing.words)),
-                        ),
+                        .child(div().min_w_0().truncate().child(t!(
+                            "bot-staff-line",
+                            bot = &lead_name,
+                            words = standing.words
+                        ))),
                 )
                 .into_any_element();
         }
@@ -816,7 +821,11 @@ impl BotsView {
                             true => ui::ember_button(b, cx),
                             false => b.ghost(),
                         })
-                        .label(if needs { "Review" } else { "Open thread" })
+                        .label(if needs {
+                            t!("changes-review")
+                        } else {
+                            t!("toast-open-thread")
+                        })
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.open_thread(t.clone(), cx)),
                         ),
@@ -827,7 +836,7 @@ impl BotsView {
                     Button::new("request-go-on")
                         .xsmall()
                         .map(|b| ui::ember_button(b, cx))
-                        .label("Go on")
+                        .label(t!("bot-staff-go-on"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace.update(cx, |ws, cx| ws.staff_go_on(&go, cx))
                         })),
@@ -839,17 +848,16 @@ impl BotsView {
                     Button::new("request-stop")
                         .xsmall()
                         .ghost()
-                        .label("Stop")
+                        .label(t!("composer-stop"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace.update(cx, |ws, cx| ws.staff_stop(&tid, cx))
                         })),
                 )
             });
         if let Some(d) = digest {
-            let hidden = match d.hidden {
-                0 => None,
-                1 => Some("1 private detail taken out".to_string()),
-                n => Some(format!("{n} private details taken out")),
+            let made = match d.hidden {
+                0 => t!("bot-digest-made"),
+                n => t!("bot-digest-made-hidden", count = n),
             };
             let tasks: Vec<AnyElement> = (r.tasks.iter().enumerate())
                 .map(|(n, t)| self.task_row(n, r, t, cx))
@@ -869,18 +877,15 @@ impl BotsView {
                                 .min_w(px(150.))
                                 .text_size(to_rems(text::META))
                                 .text_color(muted)
-                                .child(match hidden {
-                                    Some(h) => format!("Made by Trek. {h}."),
-                                    None => "Made by Trek.".into(),
-                                }),
+                                .child(made),
                         )
                         .child(actions),
                 )
                 .children(tasks)
                 .into_any_element();
         }
-        let role = LEAD_ROLE.to_string();
-        let count = (all > 0).then(|| format!("{done} of {all} answered"));
+        let role = role_name(LEAD_ROLE);
+        let count = (all > 0).then(|| t!("bot-staff-answered-of", done = done, all = all));
         let head = person_row(
             lead.as_ref(),
             LEAD,
@@ -942,8 +947,10 @@ impl BotsView {
         let line = theme.foreground.opacity(0.16);
         let ws = self.workspace.read(cx);
         let bot = ws.bot(&t.to).cloned();
-        let name = bot.as_ref().map_or("A bot".into(), |b| b.name.clone());
-        let role = ws.staff().role(&t.to).unwrap_or_default().to_string();
+        let name = bot
+            .as_ref()
+            .map_or_else(|| t!("bot-someone"), |b| b.name.clone());
+        let role = role_name(ws.staff().role(&t.to).unwrap_or_default());
         let asks =
             r.open() && Workspace::staff_asks(t.held.as_deref()) && t.stage == Stage::Waiting;
         let standing = task_standing(ws, r, t, cx);
@@ -957,7 +964,7 @@ impl BotsView {
         let halted = ws.staff_halted(&t.to).is_some();
         let lead = ws
             .bot(&r.lead)
-            .map_or("The lead".into(), |b| b.name.clone());
+            .map_or(t!("bot-staff-the-lead"), |b| b.name.clone());
         let digest = r.digest.is_some();
         let key = format!("{}/{}", r.id, t.id);
         let shown = asks || self.staff.toggled.contains(&key);
@@ -971,10 +978,10 @@ impl BotsView {
             .id("task-gist")
             .test_support()
             .role(Role::Button)
-            .aria_label(format!(
-                "{} {name}'s task and answer",
-                if shown { "Fold" } else { "Show" }
-            ))
+            .aria_label(match shown {
+                true => t!("bot-task-fold", bot = &name),
+                false => t!("bot-task-show", bot = &name),
+            })
             .min_w_0()
             .gap(px(4.))
             .cursor_pointer()
@@ -986,7 +993,7 @@ impl BotsView {
                     .min_w_0()
                     .truncate()
                     .child(match (digest, t.answer.is_empty()) {
-                        (true, true) => "What it was sent".into(),
+                        (true, true) => t!("bot-task-sent"),
                         (true, false) => one_line(&plain(&t.answer), 160),
                         _ => one_line(&plain(&t.text), 160),
                     }),
@@ -1051,7 +1058,7 @@ impl BotsView {
                     Button::new("task-decline")
                         .xsmall()
                         .ghost()
-                        .label("Don't send")
+                        .label(t!("bot-task-decline"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
                                 .update(cx, |ws, cx| ws.staff_allow(&no.0, &no.1, false, cx))
@@ -1061,7 +1068,7 @@ impl BotsView {
                     Button::new("task-allow")
                         .xsmall()
                         .map(|b| ui::ember_button(b, cx))
-                        .label("Send it")
+                        .label(t!("bot-task-send"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
                                 .update(cx, |ws, cx| ws.staff_allow(&yes.0, &yes.1, true, cx))
@@ -1076,7 +1083,11 @@ impl BotsView {
                             true => ui::ember_button(b, cx),
                             false => b.ghost(),
                         })
-                        .label(if needs { "Review" } else { "Open thread" })
+                        .label(if needs {
+                            t!("changes-review")
+                        } else {
+                            t!("toast-open-thread")
+                        })
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.open_thread(t.clone(), cx)),
                         ),
@@ -1087,7 +1098,7 @@ impl BotsView {
                     ui::icon_button(
                         "task-skip",
                         crate::assets::Lucide::X,
-                        format!("Go on without {name}"),
+                        t!("bot-task-skip", bot = &name),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.workspace
@@ -1145,9 +1156,9 @@ impl BotsView {
                         el.child(quote(
                             "task-text",
                             match (digest, t.stage == Stage::Waiting) {
-                                (true, true) => format!("What {name} gets"),
-                                (true, false) => format!("What {name} got"),
-                                _ => format!("{lead} asks"),
+                                (true, true) => t!("bot-task-gets", bot = &name),
+                                (true, false) => t!("bot-task-got", bot = &name),
+                                _ => t!("bot-task-asks", bot = lead),
                             },
                             &t.text,
                         ))
@@ -1155,8 +1166,8 @@ impl BotsView {
                             el.child(quote(
                                 "task-answer",
                                 match t.outside {
-                                    true => format!("{name} answered, from outside Trek"),
-                                    false => format!("{name} answered"),
+                                    true => t!("bot-task-answered-outside", bot = &name),
+                                    false => t!("bot-task-answered", bot = &name),
                                 },
                                 &t.answer,
                             ))
@@ -1175,10 +1186,17 @@ impl BotsView {
             .iter()
             .any(|b| b.platform == Platform::GrokBot)
             .then(|| ws.staff_grok_hour().0);
-        let mut today = format!("{} of {} today", dollars(spent), dollars(limit));
-        if let Some(n) = grok {
-            today.push_str(&format!(" · Grok Bot {n} of {} this hour", bus::GROK_HOUR));
-        }
+        let (spent, limit) = (dollars(spent), dollars(limit));
+        let today = match grok {
+            Some(n) => t!(
+                "bot-staff-today-grok",
+                spent = spent,
+                limit = limit,
+                runs = n,
+                most = bus::GROK_HOUR
+            ),
+            None => t!("bot-staff-today", spent = spent, limit = limit),
+        };
         v_flex()
             .flex_none()
             .items_center()
@@ -1192,7 +1210,7 @@ impl BotsView {
                     .child(
                         crate::composer::look::message_field().child(
                             Textarea::new(&self.fields.message)
-                                .aria_label("Ask the staff")
+                                .aria_label(t!("bot-ask-staff"))
                                 .appearance(false)
                                 .text_size(px(text::BODY)),
                         ),
@@ -1220,8 +1238,8 @@ impl BotsView {
                                         Icon::new(gpui_kit::component::IconName::ArrowUp)
                                             .size(px(16.)),
                                     )
-                                    .accessibility_label("Send")
-                                    .tooltip("Send")
+                                    .accessibility_label(t!("keys-send"))
+                                    .tooltip(t!("keys-send"))
                                     .disabled(paused)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.send_staff(window, cx)
@@ -1237,7 +1255,7 @@ impl BotsView {
     fn staff_trail_rows(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         // Read in the background: it draws again once it's here.
         let Some(read) = self.workspace.update(cx, |ws, cx| ws.staff_trail(cx)) else {
-            return vec![caption("Reading…", cx)];
+            return vec![caption(t!("connections-reading"), cx)];
         };
         let (entries, integrity) = &*read;
         let ws = self.workspace.read(cx);
@@ -1283,7 +1301,7 @@ impl BotsView {
                 .pb(px(8.))
                 .child(self.trail_filter(
                     "trail-request",
-                    "All requests",
+                    t!("bot-trail-all-requests"),
                     requests,
                     self.staff.only_request.clone(),
                     |page, id| page.only_request = id,
@@ -1291,7 +1309,7 @@ impl BotsView {
                 ))
                 .child(self.trail_filter(
                     "trail-bot",
-                    "Everyone",
+                    t!("bot-trail-everyone"),
                     who,
                     self.staff.only_bot.clone(),
                     |page, id| page.only_bot = id,
@@ -1302,14 +1320,19 @@ impl BotsView {
                     Button::new("trail-export")
                         .small()
                         .ghost()
-                        .label("Export CSV")
+                        .label(t!("bot-trail-export"))
                         .disabled(entries.is_empty())
                         .on_click(cx.listener(|this, _, _, cx| {
                             let saved = this.workspace.update(cx, |ws, cx| ws.staff_export(cx));
                             cx.spawn(async move |this, cx| {
                                 let note = match saved.await {
-                                    Ok(path) => (format!("Saved to {}", path.display()), false),
-                                    Err(e) => (format!("It wasn't saved: {e}"), true),
+                                    Ok(path) => (
+                                        said!("bot-trail-saved", path = path.display().to_string()),
+                                        false,
+                                    ),
+                                    Err(e) => {
+                                        (said!("bot-trail-not-saved", error = Said::of(&e)), true)
+                                    }
                                 };
                                 let _ = this.update(cx, |this, cx| {
                                     this.staff.note = Some(note);
@@ -1336,9 +1359,9 @@ impl BotsView {
         if shown.is_empty() {
             out.push(caption(
                 if entries.is_empty() {
-                    "Every message between your bots shows here, and what Trek refused."
+                    t!("bot-trail-empty")
                 } else {
-                    "Nothing in the trail for that."
+                    t!("bot-trail-no-match")
                 },
                 cx,
             ));
@@ -1365,7 +1388,7 @@ impl BotsView {
                         Button::new("trail-more")
                             .small()
                             .ghost()
-                            .label("Show earlier")
+                            .label(t!("bot-trail-earlier"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.staff.trail_shown = most + TRAIL_PAGE;
                                 cx.notify();
@@ -1380,7 +1403,7 @@ impl BotsView {
     fn trail_filter(
         &self,
         id: &'static str,
-        all: &'static str,
+        all: String,
         options: Vec<(String, String)>,
         current: Option<String>,
         set: fn(&mut StaffPage, Option<String>),
@@ -1389,7 +1412,7 @@ impl BotsView {
         let now = current
             .as_ref()
             .and_then(|c| options.iter().find(|(id, _)| id == c))
-            .map_or(all.to_string(), |(_, name)| one_line(name, 28));
+            .map_or(all.clone(), |(_, name)| one_line(name, 28));
         let me = cx.entity().downgrade();
         Button::new(id)
             .small()
@@ -1407,7 +1430,7 @@ impl BotsView {
                     }
                 };
                 menu = menu.item(
-                    PopupMenuItem::new(all)
+                    PopupMenuItem::new(all.clone())
                         .checked(current.is_none())
                         .on_click(pick(None)),
                 );
@@ -1434,10 +1457,14 @@ impl BotsView {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let stopped = matches!(e.kind, Kind::Refused | Kind::Failed | Kind::Declined);
-        let route = match (e.from_name.is_empty(), e.to_name.is_empty()) {
-            (false, false) => format!("{} to {}", e.from_name, e.to_name),
-            (false, true) => e.from_name.clone(),
-            (true, false) => e.to_name.clone(),
+        let (from, to) = (
+            trail_name(&e.from, &e.from_name),
+            trail_name(&e.to, &e.to_name),
+        );
+        let route = match (from.is_empty(), to.is_empty()) {
+            (false, false) => t!("bot-trail-route", from = from, to = to),
+            (false, true) => from,
+            (true, false) => to,
             (true, true) => String::new(),
         };
         let words = match (e.text.is_empty(), e.why.is_empty()) {
@@ -1452,7 +1479,12 @@ impl BotsView {
             .id(("trail-row", i))
             .test_support()
             .role(Role::Button)
-            .aria_label(format!("{} {route}: {words}", e.kind.label()))
+            .aria_label(t!(
+                "bot-trail-line",
+                kind = kind_name(e.kind),
+                route = &route,
+                words = &words
+            ))
             .w_full()
             .items_start()
             .gap(px(8.))
@@ -1485,7 +1517,7 @@ impl BotsView {
                                     .flex_none()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .when(stopped, |el| el.text_color(crate::palette::failed(cx)))
-                                    .child(e.kind.label()),
+                                    .child(kind_name(e.kind)),
                             )
                             .child(div().min_w_0().text_color(muted).child(route))
                             .when(e.trust == "outside", |el| {
@@ -1497,7 +1529,7 @@ impl BotsView {
                                         .bg(theme.foreground.opacity(0.06))
                                         .text_size(to_rems(text::META))
                                         .text_color(muted)
-                                        .child("From outside Trek"),
+                                        .child(t!("bot-trail-outside")),
                                 )
                             }),
                     )
@@ -1554,7 +1586,7 @@ impl BotsView {
         let ws = self.workspace.read(cx);
         let editing = ws.staff().set_up();
         let all = ws.staff_money(ALL);
-        let bots: Vec<(Bot, Option<String>, (f64, f64))> = ws
+        let bots: Vec<(Bot, Option<Said>, (f64, f64))> = ws
             .bots
             .bots
             .iter()
@@ -1567,22 +1599,16 @@ impl BotsView {
                 .text_size(px(text::DISPLAY_S))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(if editing {
-                    "The staff"
+                    t!("bot-staff-current")
                 } else {
-                    "Choose the staff"
+                    t!("bot-digest-staff")
                 })
                 .into_any_element(),
-            caption(
-                "You ask the lead, a bot of Trek's own. It only reads: it can't edit files or run commands, and only it can ask the others. Each of them keeps the access it has.",
-                cx,
-            ),
-            section("Bots", cx),
+            caption(t!("bot-staff-choose-note"), cx),
+            section(t!("sidebar-bots"), cx),
         ];
         if can < 2 {
-            body.push(caption(
-                "A staff is at least two bots. Make another with New bot.",
-                cx,
-            ));
+            body.push(caption(t!("bot-staff-needs-two"), cx));
         }
         for (i, (b, cant, (spent, limit))) in bots.iter().enumerate() {
             let member = picked.iter().find(|m| m.bot == b.id);
@@ -1591,12 +1617,16 @@ impl BotsView {
             let blocked = cant.is_some() && !on;
             let trek = b.platform == Platform::Trek;
             let detail = match cant {
-                Some(why) => why.clone(),
+                Some(why) => why.shown().into_owned(),
                 None if on && editing && trek => {
-                    format!("{} of {} today", dollars(*spent), dollars(*limit))
+                    t!(
+                        "bot-staff-today",
+                        spent = dollars(*spent),
+                        limit = dollars(*limit)
+                    )
                 }
-                None if !trek => "A Grok Bot routine: its tasks leave Trek".into(),
-                None => b.role(),
+                None if !trek => t!("bot-staff-routine"),
+                None => role_name(&b.role()),
             };
             let bid = b.id.clone();
             let own = b.role();
@@ -1605,11 +1635,10 @@ impl BotsView {
                     .id(("staff-pick", i))
                     .test_support()
                     .role(Role::CheckBox)
-                    .aria_label(format!(
-                        "{}{}",
-                        b.name,
-                        if on { ", on the staff" } else { "" }
-                    ))
+                    .aria_label(match on {
+                        true => t!("bot-staff-on-it", bot = &b.name),
+                        false => b.name.clone(),
+                    })
                     .flex_wrap()
                     .gap(px(8.))
                     .px(px(12.))
@@ -1661,7 +1690,11 @@ impl BotsView {
                                             .xsmall()
                                             .map(|b| if leads { b.outline() } else { b.ghost() })
                                             .selected(leads)
-                                            .label(if leads { "Lead" } else { "Make lead" })
+                                            .label(if leads {
+                                                t!("bot-lead")
+                                            } else {
+                                                t!("bot-group-make-lead")
+                                            })
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 if let Some(c) = this.staff.choosing.as_mut() {
@@ -1714,19 +1747,25 @@ impl BotsView {
                     .into_any_element(),
             );
         }
-        body.push(section("Limits", cx));
+        body.push(section(t!("bot-staff-limits"), cx));
+        let limits = t!(
+            "bot-staff-limits-note",
+            each = dollars(bus::BOT_DAY),
+            all = dollars(bus::STAFF_DAY),
+            runs = bus::GROK_HOUR
+        );
         body.push(caption(
-            format!(
-                "{} a day for each bot and {} for all of them, then they stop until tomorrow or until you allow more. Grok Bot routines start at most {} runs an hour.{}",
-                dollars(bus::BOT_DAY),
-                dollars(bus::STAFF_DAY),
-                bus::GROK_HOUR,
-                if editing {
-                    format!(" Today: {} of {}.", dollars(all.0), dollars(all.1))
-                } else {
-                    String::new()
-                }
-            ),
+            match editing {
+                true => format!(
+                    "{limits} {}",
+                    t!(
+                        "bot-staff-limits-today",
+                        spent = dollars(all.0),
+                        limit = dollars(all.1)
+                    )
+                ),
+                false => limits,
+            },
             cx,
         ));
         if let Some(e) = error {
@@ -1736,7 +1775,7 @@ impl BotsView {
                     .test_support()
                     .text_size(px(text::LABEL))
                     .text_color(crate::palette::failed(cx))
-                    .child(e)
+                    .child(e.shown().into_owned())
                     .into_any_element(),
             );
         }
@@ -1748,14 +1787,18 @@ impl BotsView {
                     Button::new("staff-save")
                         .small()
                         .outline()
-                        .label(if editing { "Save" } else { "Start the staff" })
+                        .label(if editing {
+                            t!("connections-save")
+                        } else {
+                            t!("bot-staff-start")
+                        })
                         .on_click(cx.listener(|this, _, _, cx| this.staff_save_form(cx))),
                 )
                 .child(
                     Button::new("staff-cancel")
                         .small()
                         .ghost()
-                        .label("Cancel")
+                        .label(t!("connections-cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.staff.choosing = None;
                             cx.notify();
@@ -1797,7 +1840,7 @@ impl BotsView {
                 .px(px(8.))
                 .text_size(px(text::LABEL))
                 .text_color(cx.theme().muted_foreground)
-                .child(LEAD_ROLE)
+                .child(role_name(LEAD_ROLE))
                 .into_any_element();
         }
         let naming = self.staff.choosing.as_ref().and_then(|c| c.naming.as_ref());
@@ -1817,7 +1860,7 @@ impl BotsView {
                     Button::new("staff-role-use")
                         .xsmall()
                         .outline()
-                        .label("Use")
+                        .label(t!("bot-staff-role-use"))
                         .on_click(cx.listener(|this, _, _, cx| this.role_typed(cx))),
                 )
                 .into_any_element();
@@ -1833,32 +1876,33 @@ impl BotsView {
         Button::new(("staff-role", i))
             .xsmall()
             .ghost()
-            .label(one_line(&m.role, 28))
-            .tooltip("Its role on the staff")
+            .label(one_line(&role_name(&m.role), 28))
+            .tooltip(t!("bot-staff-role"))
             .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
                 for r in &roles {
                     let (me, bid, role) = (me.clone(), bid.clone(), r.clone());
-                    menu = menu.item(PopupMenuItem::new(r.clone()).checked(*r == now).on_click(
-                        move |_, _, cx| {
-                            let _ = me.update(cx, |this, cx| {
-                                if let Some(m) = this
-                                    .staff
-                                    .choosing
-                                    .as_mut()
-                                    .and_then(|c| c.picked.iter_mut().find(|m| m.bot == bid))
-                                {
-                                    m.role = role.clone();
-                                }
-                                cx.notify();
-                            });
-                        },
-                    ));
+                    menu = menu.item(
+                        PopupMenuItem::new(role_name(r))
+                            .checked(*r == now)
+                            .on_click(move |_, _, cx| {
+                                let _ = me.update(cx, |this, cx| {
+                                    if let Some(m) =
+                                        this.staff.choosing.as_mut().and_then(|c| {
+                                            c.picked.iter_mut().find(|m| m.bot == bid)
+                                        })
+                                    {
+                                        m.role = role.clone();
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                    );
                 }
                 let (me, bid, now) = (me.clone(), bid.clone(), now.clone());
                 menu.separator()
-                    .item(
-                        PopupMenuItem::new("Name it yourself…").on_click(move |_, window, cx| {
+                    .item(PopupMenuItem::new(t!("bot-staff-role-own")).on_click(
+                        move |_, window, cx| {
                             let _ = me.update(cx, |this, cx| {
                                 this.role_typed(cx);
                                 if let Some(c) = this.staff.choosing.as_mut() {
@@ -1872,8 +1916,8 @@ impl BotsView {
                                 });
                                 cx.notify();
                             });
-                        }),
-                    )
+                        },
+                    ))
             })
             .into_any_element()
     }
@@ -1932,6 +1976,40 @@ pub(crate) fn first_role(b: &Bot) -> String {
     }
 }
 
+/// A role as the page says it ([`bus::role_said`]).
+pub(super) fn role_name(value: &str) -> String {
+    bus::role_said(value).shown().into_owned()
+}
+
+/// Who a line of the trail names: the owner in their language, a bot as it was called then.
+fn trail_name(id: &str, saved: &str) -> String {
+    match (id, saved) {
+        ("you", by) if by == said!("bot-log-you-for-muse").as_str() => {
+            t!("bot-log-you-for-muse")
+        }
+        ("you", _) => t!("message-from-you"),
+        _ => saved.to_string(),
+    }
+}
+
+fn kind_name(kind: Kind) -> String {
+    match kind {
+        Kind::Request => t!("bot-trail-asked"),
+        Kind::Task => t!("bot-trail-task"),
+        Kind::Answer => t!("bot-trail-answer"),
+        Kind::Report => t!("bot-trail-report"),
+        Kind::Refused => t!("bot-trail-refused"),
+        Kind::Allowed => t!("bot-trail-allowed"),
+        Kind::Declined => t!("bot-trail-declined"),
+        Kind::Failed => t!("bot-trail-failed"),
+        Kind::Limit => t!("bot-trail-limit"),
+        Kind::Paused => t!("sidebar-paused"),
+        Kind::Resumed => t!("bot-trail-resumed"),
+        Kind::Changed => t!("bot-trail-changed"),
+        Kind::Altered => t!("bot-trail-changed-outside"),
+    }
+}
+
 /// The staff's bots that are still here, the lead first.
 fn members(ws: &Workspace) -> Vec<Bot> {
     let staff = ws.staff();
@@ -1972,47 +2050,51 @@ fn doing(ws: &Workspace, thread: &str) -> Option<String> {
 /// What the lead is on, in words: who it waits for, while it waits.
 fn lead_words(ws: &Workspace, r: &Request) -> String {
     if let Some(why) = &r.stopped {
-        return why.clone();
+        return why.shown().into_owned();
     }
     if r.digest.is_some() && !r.open() {
         let t = r.tasks.first();
         return match t.filter(|t| t.stage == Stage::Answered) {
             Some(t) => {
-                let name = ws.bot(&t.to).map_or("A bot".into(), |b| b.name.clone());
-                format!("{name} answered")
+                let name = ws
+                    .bot(&t.to)
+                    .map_or_else(|| t!("bot-someone"), |b| b.name.clone());
+                t!("bot-task-answered", bot = name)
             }
-            None => "Nobody answered".into(),
+            None => t!("bot-staff-nobody-answered"),
         };
     }
     if !r.open() {
-        return "Reported back".into();
+        return t!("bot-staff-reported-back");
     }
     if r.cut_off {
-        return "Trek quit while this was under way".into();
+        return t!("bot-staff-cut-off");
     }
     if ws.staff().paused {
-        return "Paused".into();
+        return t!("sidebar-paused");
     }
     if ws.staff_over(&r.lead).is_some() {
-        return "At today's limit".into();
+        return t!("bot-staff-at-limit");
     }
     if let Some(why) = &r.held {
-        return why.clone();
+        return why.shown().into_owned();
     }
     match r.stage {
         LeadStage::Asked => {
             let mut on: Vec<String> = vec![];
             for t in r.tasks.iter().filter(|t| !t.stage.over()) {
-                let name = ws.bot(&t.to).map_or("a bot".into(), |b| b.name.clone());
+                let name = ws
+                    .bot(&t.to)
+                    .map_or_else(|| t!("bot-some-bot"), |b| b.name.clone());
                 if !on.contains(&name) {
                     on.push(name);
                 }
             }
-            format!("Waiting on {}", and_list(&on))
+            t!("bot-staff-waiting-on", bots = and_list(&on))
         }
-        _ if r.heard() => "Reading the answers".into(),
-        _ if r.tasks.is_empty() => "Working out who does what".into(),
-        _ => "Handing out the parts".into(),
+        _ if r.heard() => t!("bot-staff-reading"),
+        _ if r.tasks.is_empty() => t!("bot-staff-planning"),
+        _ => t!("bot-staff-handing-out"),
     }
 }
 
@@ -2055,7 +2137,7 @@ fn lead_standing(ws: &Workspace, r: &Request, cx: &App) -> Standing {
         return Standing {
             mood: Mood::Alert,
             mark: dot(crate::palette::needs_you(cx)),
-            words: asks.map_or(words, |a| format!("Needs you: {}", one_line(&a, 60))),
+            words: asks.map_or(words, |a| t!("bot-needs-you", ask = one_line(&a, 60))),
             color: crate::palette::needs_you_text(cx),
         };
     }
@@ -2102,53 +2184,55 @@ fn task_standing(ws: &Workspace, r: &Request, t: &Task, cx: &App) -> Standing {
             mood: Mood::Happy,
             mark: dot(crate::palette::emerald(cx)),
             words: match t.outside {
-                true => "Answered, from outside Trek".into(),
-                false => "Answered".into(),
+                true => t!("bot-task-done-outside"),
+                false => t!("bot-task-done"),
             },
             color: muted,
         },
         Stage::Failed(why) => Standing {
             mood: Mood::Sad,
             mark: quiet_mark(crate::assets::Lucide::CircleSlash, cx),
-            words: format!("No answer: {why}"),
+            words: t!("bot-task-failed", why = why.shown()),
             color: muted,
         },
-        _ if !r.open() => rest(crate::assets::Lucide::CircleSlash, "Not finished".into()),
-        _ if ws.staff().paused => rest(crate::assets::Lucide::Pause, "Paused".into()),
-        _ if r.cut_off => rest(
-            crate::assets::Lucide::Pause,
-            "Stopped when Trek quit".into(),
+        _ if !r.open() => rest(
+            crate::assets::Lucide::CircleSlash,
+            t!("bot-task-unfinished"),
         ),
+        _ if ws.staff().paused => rest(crate::assets::Lucide::Pause, t!("sidebar-paused")),
+        _ if r.cut_off => rest(crate::assets::Lucide::Pause, t!("bot-task-cut-off")),
         Stage::Waiting => {
             if Workspace::staff_asks(t.held.as_deref()) {
-                return needs(t.held.clone().unwrap_or_default());
+                return needs(
+                    t.held
+                        .as_ref()
+                        .map(|why| why.shown().into_owned())
+                        .unwrap_or_default(),
+                );
             }
             // The line over the page says how much, and allows more.
             let why = match ws.staff_over(&t.to) {
-                Some(_) => Some("At today's limit".into()),
-                None => t.held.clone(),
+                Some(_) => Some(t!("bot-staff-at-limit")),
+                None => t.held.as_ref().map(|why| why.shown().into_owned()),
             };
             let icon = match why.is_some() {
                 true => crate::assets::Lucide::Pause,
                 false => crate::assets::Lucide::Clock,
             };
-            rest(
-                icon,
-                why.unwrap_or_else(|| "Next, after what it's doing now".into()),
-            )
+            rest(icon, why.unwrap_or_else(|| t!("bot-task-next")))
         }
         Stage::Sent => {
             let thread = r.threads.get(&t.to).cloned();
             if let Some(asks) = thread.as_deref().and_then(|t| ws.bot_thread_asks(t)) {
-                return needs(format!("Needs you: {}", one_line(&asks, 60)));
+                return needs(t!("bot-needs-you", ask = one_line(&asks, 60)));
             }
             let outside = t.event.is_some();
             let words = if outside {
-                "Running on Grok Bot".to_string()
+                t!("bot-task-on-grok")
             } else {
                 match thread.as_deref().and_then(|t| doing(ws, t)) {
-                    Some(d) => format!("Working: {d}"),
-                    None => "Working".into(),
+                    Some(d) => t!("bot-task-doing", doing = d),
+                    None => t!("mark-working"),
                 }
             };
             Standing {

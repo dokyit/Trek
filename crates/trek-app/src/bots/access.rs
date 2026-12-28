@@ -12,12 +12,14 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_core::HandHolding;
 use trek_core::bots::Bot;
 use trek_core::bots::access::{self, Access, Conn, Grant};
 use trek_core::permission_rules::{self as rules, PermissionRule, RuleAction, RuleKind};
+use trek_i18n::{Said, said, t};
 
 /// A rule as typed for one bot: `[command|edit|fetch|tool] <pattern>`, a tool unless it says.
-pub fn parse_rule(typed: &str, action: RuleAction) -> Result<PermissionRule, String> {
+pub fn parse_rule(typed: &str, action: RuleAction) -> Result<PermissionRule, Said> {
     let typed = typed.trim();
     let (kind, pattern) = match typed.split_once(char::is_whitespace) {
         Some((k, rest)) => match k.to_ascii_lowercase().as_str() {
@@ -30,12 +32,10 @@ pub fn parse_rule(typed: &str, action: RuleAction) -> Result<PermissionRule, Str
         None => (RuleKind::Tool, typed),
     };
     if pattern.is_empty() {
-        return Err(
-            "Type what the rule is about, e.g. tool mcp__github__* or command git push".into(),
-        );
+        return Err(said!("bot-rule-empty"));
     }
     if let Some(problem) = rules::problem(kind, pattern) {
-        return Err(problem.to_string());
+        return Err(problem);
     }
     Ok(PermissionRule::new(kind, pattern, action))
 }
@@ -58,14 +58,8 @@ impl BotsView {
         };
         let mut offered = self.workspace.read(cx).bot_connections_offered();
         offered.retain(|o| !day(&o.name));
-        let mut out: Vec<AnyElement> = vec![section("Access", cx)];
-        out.push(caption(
-            format!(
-                "What {0} may do, whatever the composer is set to. Sending, submitting, deleting, spending, sharing and changing a calendar ask you every time, at any level. A tool Trek can't tell the purpose of is blocked.",
-                bot.name
-            ),
-            cx,
-        ));
+        let mut out: Vec<AnyElement> = vec![section(t!("bot-access"), cx)];
+        out.push(caption(t!("bot-access-note", bot = &bot.name), cx));
         // What changed for a bot from before access was its own.
         if let Some(note) = a.moved_note() {
             let bid = bot.id.clone();
@@ -77,13 +71,17 @@ impl BotsView {
                     .p(px(12.))
                     .rounded(px(crate::fluent::surface(radius::CARD)))
                     .bg(theme.foreground.opacity(0.04))
-                    .child(div().text_size(px(text::LABEL)).child(note))
+                    .child(
+                        div()
+                            .text_size(px(text::LABEL))
+                            .child(note.shown().into_owned()),
+                    )
                     .child(
                         h_flex().child(
                             Button::new("bot-access-changed-ok")
                                 .xsmall()
                                 .outline()
-                                .label("Got it")
+                                .label(t!("bot-access-changed-ok"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.change_access(&bid, cx, |a| a.before = None);
                                 })),
@@ -100,7 +98,9 @@ impl BotsView {
             .test_support()
             .child(crate::ui::segmented_held(
                 "bot-level",
-                access::LEVELS.map(|l| (l, l.label())).to_vec(),
+                access::LEVELS
+                    .map(|l| (l, access::level_name(l).shown().into_owned()))
+                    .to_vec(),
                 level_now,
                 held,
                 move |level, _, cx| {
@@ -117,13 +117,10 @@ impl BotsView {
                 .child(caption(
                     match held {
                         true if bot.trek.as_ref().is_some_and(|t| t.has_career()) => {
-                            "A bot that can read your mail, CV or profile asks before every edit and command.".to_string()
+                            t!("bot-level-held-career")
                         }
-                        true => "A bot that can read your mail asks before every edit and command.".to_string(),
-                        false => format!(
-                            "{} Full access isn't offered to bots.",
-                            level_now.description()
-                        ),
+                        true => t!("bot-level-held-mail"),
+                        false => t!("bot-level-note", level = level_note(level_now)),
                     },
                     cx,
                 ))
@@ -156,30 +153,30 @@ impl BotsView {
             let on = every || a.has(Conn::named(&o.name));
             // What the iPhone means is said whatever else there is to say of it.
             let note = if o.name == access::PHONE {
-                access::PHONE_MEANS.to_string()
+                access::phone_means().shown().into_owned()
             } else if was(&o.name) && !on {
-                "It had this before. Give it back here.".to_string()
+                t!("bot-connection-had")
             } else if o.trek {
-                "Trek's tool, with its own approvals".to_string()
+                t!("bot-connection-trek")
             } else if o.mail {
                 match &o.account {
                     Some(acct) if !grouped => {
-                        format!("{acct} · reads mail and writes drafts, never sends")
+                        t!("bot-connection-mail-account", account = acct)
                     }
-                    _ => "Reads mail and writes drafts, never sends".to_string(),
+                    _ => t!("bot-connection-mail"),
                 }
             } else if grouped {
-                format!("{}: every call is read first", o.name)
+                t!("bot-connection-read", connection = &o.name)
             } else {
                 match &o.account {
-                    Some(acct) => format!("{acct} · through Trek: every call is read first"),
-                    None => "Your connection, through Trek: every call is read first".to_string(),
+                    Some(acct) => t!("bot-connection-account", account = acct),
+                    None => t!("bot-connection-yours"),
                 }
             };
             RowSpec {
                 title: match (&o.account, grouped) {
                     (Some(acct), true) => acct.clone(),
-                    _ => o.shown.clone(),
+                    _ => o.shown.shown().into_owned(),
                 },
                 note,
                 on,
@@ -217,14 +214,8 @@ impl BotsView {
                 Some((id, kind_name)) if group.len() > 1 || a.has_kind(id) => {
                     let every = a.has_kind(id);
                     specs.push(RowSpec {
-                        title: format!("Every {kind_name} account"),
-                        note: format!(
-                            "{} now, and any you add later",
-                            match group.len() {
-                                1 => "1 account".to_string(),
-                                n => format!("{n} accounts"),
-                            }
-                        ),
+                        title: t!("bot-connection-every", kind = kind_name),
+                        note: t!("bot-connection-every-now", count = group.len()),
                         on: every,
                         locked: false,
                         indent: false,
@@ -248,8 +239,8 @@ impl BotsView {
             {
                 let shown = trek_core::mcp_catalog::by_id(kind).map_or(kind.as_str(), |e| e.name);
                 specs.push(RowSpec {
-                    title: format!("Every {shown} account"),
-                    note: "None added now; any you add later".to_string(),
+                    title: t!("bot-connection-every", kind = shown),
+                    note: t!("bot-connection-every-later"),
                     on: true,
                     locked: false,
                     indent: false,
@@ -259,10 +250,7 @@ impl BotsView {
         }
         let mut rows: Vec<AnyElement> = vec![];
         if specs.is_empty() {
-            rows.push(caption(
-                "No tools or connections are on in Trek yet (Settings › Connections).",
-                cx,
-            ));
+            rows.push(caption(t!("bot-connections-none"), cx));
         }
         let (mut one, mut whole) = (0usize, 0usize);
         for (i, spec) in specs.into_iter().enumerate() {
@@ -332,7 +320,7 @@ impl BotsView {
                         .text_size(px(text::LABEL))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.muted_foreground)
-                        .child("Connections"),
+                        .child(t!("settings-page-connections")),
                 )
                 .child(
                     v_flex()
@@ -343,10 +331,7 @@ impl BotsView {
                         .border_color(theme.foreground.opacity(0.08))
                         .children(rows),
                 )
-                .child(caption(
-                    "The agent's own connectors (claude.ai's, its MCP config) are never in a bot's threads, nor are sub-agents.",
-                    cx,
-                ))
+                .child(caption(t!("bot-connections-note"), cx))
                 .into_any_element(),
         );
         out.extend(self.day_section(bot, &a, cx));
@@ -370,13 +355,13 @@ impl BotsView {
                             .flex_1()
                             .min_w_0()
                             .text_size(px(text::LABEL))
-                            .child(String::from(r.named())),
+                            .child(r.named().shown().into_owned()),
                     )
                     .child(
                         Button::new(("bot-rule-remove", i))
                             .xsmall()
                             .ghost()
-                            .label("Remove")
+                            .label(t!("settings-remove"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_access(&bid, cx, move |a| {
                                     if i < a.rules.len() {
@@ -409,7 +394,7 @@ impl BotsView {
                 Button::new(key)
                     .xsmall()
                     .outline()
-                    .label(action.label())
+                    .label(action_name(action))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let typed = this.fields.bot_rule.read(cx).value().to_string();
                         match parse_rule(&typed, action) {
@@ -438,7 +423,7 @@ impl BotsView {
                         .text_size(px(text::LABEL))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.muted_foreground)
-                        .child("Rules for this bot only"),
+                        .child(t!("bot-rules")),
                 )
                 .when(!rule_rows.is_empty(), |el| {
                     el.child(
@@ -452,10 +437,7 @@ impl BotsView {
                     )
                 })
                 .child(add.child(answers))
-                .child(caption(
-                    "Tried before your rules in Settings › Permissions, for its threads only. A deny holds at every level; an allow never gets past the always-ask list.",
-                    cx,
-                ))
+                .child(caption(t!("bot-rules-note"), cx))
                 .into_any_element(),
         );
         out.extend(self.secrets_allowed(bot, cx));
@@ -496,7 +478,7 @@ impl BotsView {
                         Button::new(("bot-secret-revoke", i))
                             .xsmall()
                             .ghost()
-                            .label("Revoke")
+                            .label(t!("managers-activity-revoke"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.workspace
                                     .update(cx, |ws, cx| ws.secret_revoke(&grant, cx));
@@ -513,7 +495,7 @@ impl BotsView {
                         .text_size(px(text::LABEL))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.muted_foreground)
-                        .child("Secrets it may use without asking"),
+                        .child(t!("bot-secrets")),
                 )
                 .child(
                     v_flex()
@@ -524,10 +506,7 @@ impl BotsView {
                         .border_color(theme.foreground.opacity(0.08))
                         .children(rows),
                 )
-                .child(caption(
-                    "In your chats with it and on its schedule. In groups, the staff's work, work Muse asked for, and chats where a chat app or a plugin wrote, Trek asks each time.",
-                    cx,
-                ))
+                .child(caption(t!("bot-secrets-note"), cx))
                 .into_any_element(),
         )
     }
@@ -551,6 +530,24 @@ impl BotsView {
         f(&mut a);
         self.workspace
             .update(cx, |ws, cx| ws.bot_set_access(id, a, cx));
+    }
+}
+
+/// What a level does, under its buttons.
+pub(super) fn level_note(level: HandHolding) -> String {
+    match level {
+        HandHolding::Supervised => t!("level-supervised"),
+        HandHolding::AutoAcceptEdits => t!("level-edits"),
+        HandHolding::Auto => t!("level-auto"),
+        HandHolding::FullAccess => t!("level-full"),
+    }
+}
+
+fn action_name(action: RuleAction) -> String {
+    match action {
+        RuleAction::Allow => t!("rules-allow"),
+        RuleAction::Ask => t!("rules-ask"),
+        RuleAction::Deny => t!("rules-deny"),
     }
 }
 

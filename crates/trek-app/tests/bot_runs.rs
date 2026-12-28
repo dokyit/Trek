@@ -64,7 +64,7 @@ fn wrong(trek: &Trek, cx: &TestAppContext, id: &str) -> (Option<String>, usize) 
     trek.read(cx, |ws, _| {
         let log = ws.bots.log(id);
         (
-            ws.bots.errors.get(id).cloned(),
+            ws.bots.errors.get(id).map(ToString::to_string),
             log.map_or(0, |l| l.activity.iter().filter(|a| a.failed).count()),
         )
     })

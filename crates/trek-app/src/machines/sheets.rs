@@ -844,11 +844,3 @@ impl Render for CloneSheet {
             .into_any_element()
     }
 }
-
-pub(crate) fn capitalized(s: &str) -> String {
-    let mut out = s.to_string();
-    if let Some(first) = out.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    out
-}

@@ -28,6 +28,7 @@ use trek_core::settings::McpServerConfig;
 use trek_core::staff::{self, Outward};
 use trek_core::store::{Item, now_ms};
 use trek_core::types::HandHolding;
+use trek_i18n::{Said, said};
 
 /// What the workspace keeps of all this while it runs.
 #[derive(Default)]
@@ -47,7 +48,7 @@ pub struct Seen {
     /// The drafts' texts, by id.
     pub texts: HashMap<String, String>,
     /// Why it couldn't be read.
-    pub problem: Option<String>,
+    pub problem: Option<Said>,
 }
 
 // ---------- in place of GitHub and the internet, in test and capture builds ----------
@@ -72,7 +73,7 @@ pub fn stand_in_mail(mail: Option<StandInMail>) {
 /// What came to the mailbox `config` after `since`. It reads the Keychain, so never on the main
 /// thread.
 #[cfg(any(test, feature = "test-support", feature = "shots"))]
-async fn new_mail(config: McpServerConfig, since: i64) -> Result<mail::New, String> {
+async fn new_mail(config: McpServerConfig, since: i64) -> Result<mail::New, Said> {
     let stand_in = MAIL.lock().unwrap().clone();
     let stand_in = stand_in.ok_or("There's no mailbox here.")?;
     mail::new_since(since, now_ms(), |question| {
@@ -82,12 +83,12 @@ async fn new_mail(config: McpServerConfig, since: i64) -> Result<mail::New, Stri
 }
 
 #[cfg(not(any(test, feature = "test-support", feature = "shots")))]
-async fn new_mail(config: McpServerConfig, since: i64) -> Result<mail::New, String> {
+async fn new_mail(config: McpServerConfig, since: i64) -> Result<mail::New, Said> {
     let target = tokio::task::spawn_blocking(move || super::mcp::target_of(&config))
         .await
         .ok()
         .flatten()
-        .ok_or("The connection has no address.")?;
+        .ok_or_else(|| said!("bot-mailbox-no-address"))?;
     mail::new_since(since, now_ms(), |question| {
         let asked = trek_agents::mcp_remote::call(&target, mail::TOOL, question);
         async { asked.await.map_err(String::from) }
@@ -387,16 +388,12 @@ impl Workspace {
             wanted if server == desk::CV && wanted.reads() && self.bot_hears_others(&thread) => {
                 let away = cx.background_executor().clone();
                 let why = match self.event_thread(&thread) {
-                    true => {
-                        "It started by itself, on someone else's words, and what it reads here can end up in what it writes. Allow it only if this work needs your CV."
-                    }
-                    false => {
-                        "It's answering someone in a chat app, and what it reads here can end up there. Allow it only if that's you, or someone you'd show your CV to."
-                    }
+                    true => said!("bot-card-cv-started"),
+                    false => said!("bot-card-cv-chat"),
                 };
                 let asked = Asked {
-                    title: format!("{} wants to read your CV and drafts", bot.name),
-                    detail: why.into(),
+                    title: said!("bot-wants-read-cv", bot = &bot.name),
+                    detail: why,
                     thread,
                     server: server.to_string(),
                     tool,
@@ -431,10 +428,14 @@ impl Workspace {
                     if changes {
                         let _ = this.update(cx, |ws, cx| {
                             match &said {
-                                Ok(_) => ws.bot_note(&id, format!("Did {tool}"), false),
-                                Err(why) => {
-                                    ws.bot_note(&id, format!("{tool} didn't work: {why}"), true)
+                                Ok(_) => {
+                                    ws.bot_note(&id, said!("bot-log-did", tool = &tool), false)
                                 }
+                                Err(why) => ws.bot_note(
+                                    &id,
+                                    said!("bot-log-failed", tool = &tool, why = why),
+                                    true,
+                                ),
                             }
                             ws.desk_look(&id, cx);
                         });
@@ -484,23 +485,20 @@ impl Workspace {
         if page::is_job(&address) {
             self.bot_note(
                 &bot.id,
-                format!("Read a page at {}", page::site(&address)),
+                said!("bot-log-read-page", site = page::site(&address)),
                 false,
             );
             return read(address, reply);
         }
         let asked = Asked {
-            title: format!("{} wants to open a page", bot.name),
+            title: said!("bot-wants-open-page", bot = &bot.name),
             thread,
             server: server.to_string(),
             tool,
             // An address can carry something out, so it's answered where sending is.
             kind: Outward::Send,
-            detail: format!(
-                "Trek reads this page for it, without signing in. The address is sent to {}, so check that nothing of yours is in it.\n\n{}",
-                page::site(&address),
-                trek_core::approval_text::shown(&address)
-            ),
+            detail: said!("bot-card-page", site = page::site(&address))
+                .and("\n\n", trek_core::approval_text::shown(&address)),
             bot,
         };
         self.bot_card(asked, cx, move |ok| match ok {
@@ -533,10 +531,7 @@ impl Workspace {
             let (say, answered) = async_channel::bounded(1);
             let id = bot.id.clone();
             let asked = Asked {
-                title: format!(
-                    "{} wants to open a pull request on your GitHub profile",
-                    bot.name
-                ),
+                title: said!("bot-wants-profile-pr", bot = &bot.name),
                 thread,
                 bot,
                 server: server.to_string(),
@@ -565,8 +560,11 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |ws, cx| {
                 match &said {
-                    Ok(url) => ws.bot_note(&id, format!("Opened {url}"), false),
-                    Err(why) => ws.bot_note(&id, format!("{tool} didn't work: {why}"), true),
+                    Ok(url) => ws.bot_note(&id, said!("bot-log-opened", address = url), false),
+                    Err(why) => {
+                        let note = said!("bot-log-failed", tool = &tool, why = why);
+                        ws.bot_note(&id, note, true)
+                    }
                 }
                 cx.notify();
             });
@@ -621,8 +619,8 @@ impl Workspace {
         &mut self,
         id: &str,
         cx: &mut Context<Self>,
-        act: impl FnOnce(&str) -> Result<(), String> + Send + 'static,
-        told: impl FnOnce(&mut Self, Result<(), String>, &mut Context<Self>) + 'static,
+        act: impl FnOnce(&str) -> Result<(), Said> + Send + 'static,
+        told: impl FnOnce(&mut Self, Result<(), Said>, &mut Context<Self>) + 'static,
     ) {
         let bot = id.to_string();
         let done = cx.background_executor().spawn(async move { act(&bot) });
@@ -705,14 +703,14 @@ impl Workspace {
         mailbox: &str,
         since: i64,
         cx: &mut Context<Self>,
-    ) -> Task<Result<mail::New, String>> {
-        const NOT_GIVEN: &str = "The bot doesn't have that mailbox.";
+    ) -> Task<Result<mail::New, Said>> {
+        let not_given = || said!("bot-mailbox-not-given");
         let (id, mailbox) = (id.to_string(), mailbox.to_string());
         let config = (self.settings.tools.mcp_servers.iter())
             .find(|s| s.name == mailbox)
             .filter(|_| self.bot_mailboxes(&id).contains(&mailbox));
         let Some(config) = config.cloned() else {
-            return Task::ready(Err(NOT_GIVEN.into()));
+            return Task::ready(Err(not_given()));
         };
         let asked = trek_core::runtime().spawn(new_mail(config.clone(), since));
         cx.spawn(async move |this, cx| {
@@ -724,7 +722,7 @@ impl Workspace {
             });
             match still {
                 Ok(true) => found,
-                _ => Err(NOT_GIVEN.into()),
+                _ => Err(not_given()),
             }
         })
     }
@@ -750,11 +748,11 @@ impl Workspace {
         t.weekly = on.then(|| Weekly::from(now_ms()));
         t.career = true;
         self.bots_save();
-        let said = match on {
-            true => "Turned its weekly check on",
-            false => "Turned its weekly check off",
+        let note = match on {
+            true => said!("bot-log-weekly-on"),
+            false => said!("bot-log-weekly-off"),
         };
-        self.bot_note(id, said, false);
+        self.bot_note(id, note, false);
         cx.notify();
     }
 
@@ -790,7 +788,7 @@ impl Workspace {
             if !self.bot_own_run_is_had(&id, now, ran, cx) {
                 continue;
             }
-            self.bot_note(&id, "Its weekly check", false);
+            self.bot_note(&id, said!("bot-log-weekly"), false);
             self.bot_start_thread(&id, &desk::weekly_ask(profile), vec![], false, cx);
         }
     }
@@ -809,7 +807,7 @@ impl Workspace {
     /// - `clear`: nothing of it left.
     pub fn desk_demo(&mut self, what: &str, cx: &mut Context<Self>) -> anyhow::Result<()> {
         use trek_core::desk::Job;
-        let said = |e: String| anyhow::anyhow!("bots desk: {e}");
+        let failed = |e: Said| anyhow::anyhow!("bots desk: {e}");
         let bot = (self.bots.bots.iter())
             .find(|b| b.name == "Juniper")
             .map(|b| b.id.clone())
@@ -833,11 +831,11 @@ impl Workspace {
                 }));
                 if all {
                     let cv = "# Robin Vale\n\nStructural engineer, Larchford\n\n## Work\n\nSenior engineer, Alder & Finch, 2022 to now. Lead on 3 footbridges.\nEngineer, Harrow Bridgeworks, 2018 to 2022.\n\n## Skills\n\nSteel design, load modelling, Python\n";
-                    store::set_cv(&bot, cv).map_err(said)?;
+                    store::set_cv(&bot, cv).map_err(failed)?;
                     store::change(&bot, |d| {
                         d.criteria = "Senior structural work on bridges, in Larchford or remote, from 70,000 a year. No defence.".into();
                     })
-                    .map_err(said)?;
+                    .map_err(failed)?;
                     let job = |title: &str,
                                employer: &str,
                                link: &str,
@@ -852,7 +850,7 @@ impl Workspace {
                         why: why.into(),
                         ..Job::default()
                     };
-                    store::add_job(&bot, job("Bridge engineer", "Northway Rail", "https://careers.northway.example/jobs/118", "Remote", "", "Steel footbridges, as in your last three. The ad doesn't say what it pays.")).map_err(said)?;
+                    store::add_job(&bot, job("Bridge engineer", "Northway Rail", "https://careers.northway.example/jobs/118", "Remote", "", "Steel footbridges, as in your last three. The ad doesn't say what it pays.")).map_err(failed)?;
                     let lead = store::add_job(
                         &bot,
                         job(
@@ -864,7 +862,7 @@ impl Workspace {
                             "Bridges, in Larchford, and within what you asked for.",
                         ),
                     )
-                    .map_err(said)?;
+                    .map_err(failed)?;
                     self.desk_drafts_demo(&bot, &lead)?;
                 }
                 self.bot_set_access(&bot, access, cx);
