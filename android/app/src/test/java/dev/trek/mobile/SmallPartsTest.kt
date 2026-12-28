@@ -3,6 +3,7 @@ package dev.trek.mobile
 import android.os.Looper
 import androidx.compose.ui.text.SpanStyle
 import dev.trek.mobile.demo.DemoCards
+import dev.trek.mobile.demo.DemoComposer
 import dev.trek.mobile.demo.DemoData
 import dev.trek.mobile.demo.DemoHost
 import dev.trek.mobile.demo.DemoSwitches
@@ -85,6 +86,7 @@ class SmallPartsTest {
     @After fun stop() {
         scope.cancel()
         DemoSwitches.reset()
+        DemoComposer.held = false
     }
 
     private fun demo() = AppModel(PairingStore(File(Files.createTempDirectory("trek").toFile(), "p.bin"), Plain), OkHttpClient(), scope, "tests", { "Phone" })
@@ -230,9 +232,10 @@ class SmallPartsTest {
         until { model.ui.value.hosts.first { it.hostId == DemoHost.ID }.settings?.send_failed_checks == listOf("p-trek") }
     }
 
-    /** Refused, each is as it was: the row, what the project does by itself, and Compact. */
+    /** Refused, each is as it was: the row, what the project does by itself, the move that waits, and Compact. */
     @Test fun whatTheComputerRefusesIsPutBack() {
         DemoSwitches.bar = "muse"
+        DemoComposer.held = true
         val model = demo()
         val checks = key("t-tailscale")
         val muse = key("t-wrap")
@@ -249,6 +252,11 @@ class SmallPartsTest {
         model.actions.sendChecksByItself(DemoHost.ID, "p-trek", true)
         assertTrue(model.row(checks)!!.thread.checks!!.auto)
         until { !model.row(checks)!!.thread.checks!!.auto }
+        val moving = key("t-release")
+        val switch = model.row(moving)!!.thread.pending_switch!!
+        model.stayOnAgent(moving)
+        assertNull(model.row(moving)!!.thread.pending_switch)
+        until { model.row(moving)!!.thread.pending_switch == switch }
         val refused = AtomicBoolean()
         model.actions.compact(row) { refused.set(true) }
         until { refused.get() }

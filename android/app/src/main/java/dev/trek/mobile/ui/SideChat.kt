@@ -36,6 +36,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,7 +66,9 @@ import dev.trek.mobile.model.SideCommand
 import dev.trek.mobile.net.RequestFailed
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What a thread's screen does differently in a side chat's sheet: its bar closes the sheet and starts another side chat. */
 class SideChatHost(val close: () -> Unit, val startNew: () -> Unit)
@@ -95,53 +98,78 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close: () -> Unit = { scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() } }
 
+    // What's asked here goes on in the app's own scope: closing the sheet doesn't lose the words that
+    // came with it. Closed by the time they turn out to have nowhere to go, they wait in the thread.
+    val up = remember(parent) { booleanArrayOf(true) }
+    DisposableEffect(parent) { onDispose { up[0] = false } }
+    fun later(work: suspend () -> Unit) = model.inBackground { withContext(Dispatchers.Main.immediate) { work() } }
+
     // The first message starts the side chat; the sheet turns into it. What was typed stays if it doesn't.
     fun start() {
         val text = draft.unsent.trim()
         if (starting || text.isEmpty()) return
         starting = true
-        scope.launch {
+        fun failed(why: String?) {
+            model.notice(why ?: "The side chat didn't start.")
+            if (!up[0]) model.putBack(parent, SideCommand.typed(text))
+        }
+        later {
             try {
                 val key = model.startSideChat(parent, text)
-                if (key == null) model.notice("The side chat didn't start.") else {
+                if (key == null) failed(null) else {
                     draft = ComposerDraft()
                     fresh = false
                     phase = SideChatPhase.Chat(key)
                 }
             } catch (e: RequestFailed) {
-                model.notice(e.message ?: "The side chat didn't start.")
+                failed(e.message)
             } finally {
                 starting = false
             }
         }
     }
 
-    LaunchedEffect(parent) {
+    suspend fun find() {
         val waiting = question.trim().ifEmpty { null }
         try {
-            phase = SideChatPhase.found(phase, model.findSideChat(parent), fresh)
+            val found = model.findSideChat(parent)
+            if (!up[0]) {
+                if (waiting == null) return
+                if (found != null) return model.sendLater(found, waiting, null) {}
+                model.putBack(parent, SideCommand.typed(waiting))
+                return model.notice("The side chat didn't start.")
+            }
+            phase = SideChatPhase.found(phase, found, fresh)
             if (waiting != null) when (val p = phase) {
                 is SideChatPhase.Chat -> model.sendLater(p.key, waiting, null) {}
                 SideChatPhase.Draft -> {
-                    draft = ComposerDraft.of(waiting)
-                    start()
+                    // Ahead of what was typed here meanwhile; then it waits, as that may not be finished.
+                    val typed = draft.unsent.isNotBlank()
+                    draft = draft.restoring(waiting)
+                    if (!typed) start()
                 }
                 else -> Unit
             }
         } catch (e: RequestFailed) {
-            val was = phase
             val why = e.message ?: "The computer couldn't say."
+            if (!up[0]) {
+                if (waiting == null) return
+                model.putBack(parent, SideCommand.typed(waiting))
+                return model.notice(why)
+            }
+            val was = phase
             phase = SideChatPhase.failed(phase, why)
             // On a chat or a draft there's somewhere to say it.
             if (was != SideChatPhase.Finding) model.notice(why)
             // The question waits in the composer there is: the side chat's, a new one's, or the thread's, as it was typed there.
             if (waiting != null) when (val p = phase) {
                 is SideChatPhase.Chat -> model.putBack(p.key, waiting)
-                SideChatPhase.Draft -> draft = ComposerDraft.of(waiting)
+                SideChatPhase.Draft -> draft = draft.restoring(waiting)
                 else -> model.putBack(parent, SideCommand.typed(waiting))
             }
         }
     }
+    LaunchedEffect(parent) { later { find() } }
 
     // As on the iPhone, the sheet stops below the status bar, which stays in sight above it.
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()

@@ -39,6 +39,13 @@ struct SideChatSheet: View {
     @State private var starting = false
     /// What came with `/side`, until the Mac has said where it goes.
     @State private var waiting: SideChatAsk?
+    @State private var life = SheetLife()
+
+    /// Whether the sheet is still up. A class: what's asked here is answered after it closed, too,
+    /// when the rest of its state can't be read any more.
+    private final class SheetLife {
+        var open = true
+    }
 
     var body: some View {
         NavigationStack {
@@ -49,7 +56,11 @@ struct SideChatSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.impact(weight: .light), trigger: starting) { _, now in now }
-        .onAppear(perform: open)
+        .onAppear {
+            life.open = true
+            open()
+        }
+        .onDisappear { life.open = false }
     }
 
     @ViewBuilder
@@ -82,7 +93,9 @@ struct SideChatSheet: View {
         opened = true
         if !ask.isEmpty { waiting = ask }
         if let known = model.sideChats[parent] { phase = .chat(known) }
+        let (life, model, parent, ask) = (self.life, self.model, self.parent, self.ask)
         model.findSideChat(of: parent) { result in
+            guard life.open else { return Self.late(ask, result, beside: parent, model) }
             switch result {
             case .success(let found):
                 phase = phase.found(found, fresh: fresh)
@@ -104,18 +117,42 @@ struct SideChatSheet: View {
         waiting = nil
         switch phase {
         case .chat(let id):
-            let uploads = w.photos.compactMap(\.upload)
-            let words = w.question.isEmpty ? MessageFiles.caption(photos: uploads.count, videos: 0, files: 0) : w.question
-            model.send(words, to: id, mode: nil, images: uploads, failed: { _ in
-                model.composer(id).restore(text: w.question, photos: w.photos)
-            })
+            Self.send(w, to: id, model)
         case .draft:
-            composer.put(w.question)
-            composer.photos = w.photos
-            start()
+            // Ahead of what was typed here meanwhile; then it waits, as that may not be finished.
+            let typed = !composer.unsent.isEmpty || !composer.photos.isEmpty
+            composer.restore(text: w.question, photos: w.photos)
+            if !typed { start() }
         case .finding, .unavailable:
             break
         }
+    }
+
+    private static func send(_ w: SideChatAsk, to id: String, _ model: AppModel) {
+        let uploads = w.photos.compactMap(\.upload)
+        let words = w.question.isEmpty ? MessageFiles.caption(photos: uploads.count, videos: 0, files: 0) : w.question
+        model.send(words, to: id, mode: nil, images: uploads, failed: { _ in
+            model.composer(id).restore(text: w.question, photos: w.photos)
+        })
+    }
+
+    /// The Mac answered after the sheet closed: what came with `/side` goes into the side chat
+    /// there is. With none it waits in the thread, as it was typed there.
+    private static func late(_ w: SideChatAsk, _ result: Result<String?, SideChatFailure>, beside parent: String, _ model: AppModel) {
+        guard !w.isEmpty else { return }
+        switch result {
+        case .success(let id?):
+            send(w, to: id, model)
+        case .success(nil):
+            back(w, to: parent, "The side chat didn't start.", model)
+        case .failure(let why):
+            back(w, to: parent, why.message, model)
+        }
+    }
+
+    private static func back(_ w: SideChatAsk, to parent: String, _ why: String, _ model: AppModel) {
+        model.composer(parent).restore(text: SideCommand.typed(w.question), photos: w.photos)
+        model.show(why, error: true)
     }
 
     /// What came with `/side` and went nowhere waits in the composer there is: the side chat's, a
@@ -125,14 +162,14 @@ struct SideChatSheet: View {
         case .chat(let id):
             model.composer(id).restore(text: w.question, photos: w.photos)
         case .draft:
-            composer.put(w.question)
-            composer.photos = w.photos
+            composer.restore(text: w.question, photos: w.photos)
         case .finding, .unavailable:
             model.composer(parent).restore(text: SideCommand.typed(w.question), photos: w.photos)
         }
     }
 
-    /// The first message starts the side chat; the sheet turns into it.
+    /// The first message starts the side chat; the sheet turns into it. If it doesn't start, what
+    /// was typed stays here, or goes back to the thread when the sheet is closed by then.
     private func start() {
         // With what was quoted in the thread, when `/side` was typed there.
         let text = composer.unsent.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -146,7 +183,17 @@ struct SideChatSheet: View {
         guard model.mayShare(with: model.sharingRecipient(thread: parent), on: model.link(for: parent), then: { start() }) else { return }
         starting = true
         let words = text.isEmpty ? MessageFiles.caption(photos: uploads.count, videos: 0, files: 0) : text
+        let (life, model, parent) = (self.life, self.model, self.parent)
+        let went = SideChatAsk(question: text, photos: composer.photos)
         model.startSideChat(beside: parent, text: words, images: uploads) { result in
+            guard life.open else {
+                switch result {
+                case .success(_?): break
+                case .success(nil): Self.back(went, to: parent, "The side chat didn't start.", model)
+                case .failure(let why): Self.back(went, to: parent, why.message, model)
+                }
+                return
+            }
             starting = false
             switch result {
             case .success(let id?):
