@@ -2,31 +2,82 @@ import SwiftUI
 import UIKit
 
 /// Picking words of an answer to ask about: the answer as one text, and Quote. Beside the thread
-/// on an iPad, a sheet over it on an iPhone (`inspector`).
+/// on an iPad, a sheet over it on an iPhone.
 struct QuotePicker: View {
     /// The answer, as written. Empty as the picker closes: what it showed stays till it has.
     var markdown: String
     var quote: (Quote) -> Void
     var close: () -> Void
-    /// It's a sheet, over the app's own toasts.
-    var covers: Bool
+    /// It's a column beside the thread, under the thread's own bar. Else a sheet with a bar of its
+    /// own, over the app's toasts.
+    var beside: Bool
     @State private var pieces: [AnswerWords.Piece]?
     @State private var picked = NSRange(location: 0, length: 0)
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if covers { picker.showsToasts() } else { picker }
+        Group {
+            if beside { column } else { sheet.showsToasts() }
+        }
+        .task(id: markdown) {
+            guard !markdown.isEmpty else { return }
+            let markdown = markdown
+            picked = NSRange(location: 0, length: 0)
+            pieces = nil
+            pieces = await Task.detached(priority: .userInitiated) { AnswerWords.pieces(markdown) }.value
+        }
     }
 
-    private var picker: some View {
-        NavigationStack {
-            Group {
-                if let pieces {
-                    PickableText(pieces: pieces, scale: TextScale.factor(typeSize), picked: $picked, quote: take)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+    @ViewBuilder
+    private var words: some View {
+        if let pieces {
+            PickableText(pieces: pieces, scale: TextScale.factor(typeSize), picked: $picked, quote: take)
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var column: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Close")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Quote").font(.ui(.subheadline).weight(.semibold)).foregroundStyle(Trek.foreground)
+                    Text("Pick the words to ask about").font(.ui(.footnote)).foregroundStyle(Trek.muted)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button(action: take) {
+                    Text("Quote")
+                        .font(.ui(.subheadline).weight(.semibold))
+                        .foregroundStyle(picked.length == 0 ? Trek.muted : Trek.foreground)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(picked.length == 0)
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(Trek.foreground)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 6)
+            Divider().overlay(Trek.border)
+            words
+        }
+        .background(Trek.background)
+        .overlay(alignment: .leading) { Trek.border.frame(width: 1).ignoresSafeArea() }
+    }
+
+    private var sheet: some View {
+        NavigationStack {
+            words
             .background(Trek.background)
             .navigationTitle("Quote")
             .navigationSubtitle("Pick the words to ask about")
@@ -39,13 +90,6 @@ struct QuotePicker: View {
                     Button("Quote", action: take).disabled(picked.length == 0)
                 }
             }
-        }
-        .task(id: markdown) {
-            guard !markdown.isEmpty else { return }
-            let markdown = markdown
-            picked = NSRange(location: 0, length: 0)
-            pieces = nil
-            pieces = await Task.detached(priority: .userInitiated) { AnswerWords.pieces(markdown) }.value
         }
     }
 
