@@ -31,6 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -39,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.trek.mobile.model.Clock
 import dev.trek.mobile.proto.BasecampReply
@@ -210,16 +215,30 @@ private fun TileView(t: Tile, onUsage: () -> Unit, modifier: Modifier) {
     }
 }
 
-/** A thin bar, [percent] of it full; its colour by what's used, or by what's [left]. */
+/**
+ * A thin bar, [percent] of it full; its colour by what's used, or by what's [left]. [pace]: where an
+ * even pace would have it by now, 0 to 1: a mark over the bar.
+ */
 @Composable
-internal fun UsageBar(percent: Double, modifier: Modifier = Modifier, left: Boolean = false, height: Dp = 5.dp) {
+internal fun UsageBar(percent: Double, modifier: Modifier = Modifier, left: Boolean = false, height: Dp = 5.dp, pace: Double? = null) {
     val c = Trek.colors
     val color = when {
         if (left) percent <= 10 else percent >= 90 -> c.failed
         if (left) percent <= 30 else percent >= 70 -> c.caution
         else -> c.text.copy(alpha = 0.85f)
     }
-    Box(modifier.fillMaxWidth().height(height).clip(CircleShape).background(c.text.copy(alpha = 0.09f)).clearAndSetSemantics {}) {
+    val mark = if (pace == null) Modifier else Modifier.drawWithContent {
+        drawContent()
+        // A line in the text's colour inside a halo of the page's, so it shows over the track and
+        // over a fill of any colour.
+        val at = pace.toFloat().coerceIn(0f, 1f) * size.width
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - at else at
+        val tall = size.height + 6.dp.toPx()
+        fun line(width: Float, color: Color) = drawRect(color, Offset(x - width / 2, (size.height - tall) / 2), Size(width, tall))
+        line(3.5.dp.toPx(), c.window.copy(alpha = 0.9f))
+        line(1.5.dp.toPx(), c.text)
+    }
+    Box(modifier.fillMaxWidth().then(mark).height(height).clip(CircleShape).background(c.text.copy(alpha = 0.09f)).clearAndSetSemantics {}) {
         if (percent > 0) Box(Modifier.fillMaxWidth((percent / 100).toFloat().coerceIn(0f, 1f)).widthIn(min = height).fillMaxHeight().clip(CircleShape).background(color))
     }
 }

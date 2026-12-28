@@ -31,7 +31,7 @@ struct ServiceView: View {
     }
 
     private func list(_ scroll: ScrollViewProxy) -> some View {
-        List {
+        CardList {
             Section {
                 HStack(alignment: .top, spacing: 14) {
                     AgentGlyph(key: provider.id, size: 44)

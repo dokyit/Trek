@@ -22,7 +22,7 @@ struct FeedbackView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             if sent {
                 Section {
                     Label("Thanks, it's sent", symbol: TrekSymbol.done)

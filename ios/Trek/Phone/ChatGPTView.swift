@@ -18,7 +18,7 @@ struct ChatGPTView: View {
     }
 
     var body: some View {
-        List {
+        CardList {
             ChatGPTSection()
 
             ForEach(listed) { a in

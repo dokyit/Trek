@@ -197,12 +197,15 @@ final class AppModel {
     /// button), wherever Bots was opened: the tabs' New thread pill stays out from under them.
     var botFoots: Set<String> = []
     /// Messages on their way from each thread's composer: until the Mac has answered, an empty
-    /// composer doesn't drop the kept draft (the app may be ended before the answer comes).
-    @ObservationIgnored var sending: [String: Int] = [:]
+    /// composer doesn't drop the kept draft (the app may be ended before the answer comes). Watched:
+    /// a row's pencil waits for them too (`leftUnsent`).
+    var sending: [String: Int] = [:]
     /// Threads whose composer holds something typed under a secret's card: never kept on disk.
     @ObservationIgnored var offDisk: Set<String> = []
     /// The thread screens up, the one in view last (a side chat's sheet is over its thread's).
     @ObservationIgnored private(set) var screens: [String] = []
+    /// The project New thread was asked for in (a project's +), until its sheet has gone.
+    var newThreadProject: String?
     /// The views on each of those screens: an iPad window made narrow or wide draws the thread in
     /// a new view, and the old one goes after the new one is up.
     @ObservationIgnored private var views: [String: Set<UUID>] = [:]
@@ -1335,9 +1338,15 @@ final class AppModel {
         }
     }
 
-    func threadAction(_ tid: String, _ action: ThreadAction, done: String? = nil) {
-        act(.threadAction(threadId: tid, action: action)) { [weak self] _ in
-            if let done { self?.show(done) }
+    /// `refused`: it wasn't taken; the toast says why.
+    func threadAction(_ tid: String, _ action: ThreadAction, done: String? = nil, refused: (() -> Void)? = nil) {
+        request(.threadAction(threadId: tid, action: action)) { [weak self] reply in
+            if case .error(_, _, let text) = reply {
+                self?.show(text, error: true)
+                refused?()
+            } else if let done {
+                self?.show(done)
+            }
         }
     }
 
@@ -1705,7 +1714,7 @@ final class AppModel {
 
     /// Change a host's settings. Shown at once; its answer replaces it (or puts it back,
     /// saying why, when it refuses).
-    func changeSettings(_ change: SettingsChange, on link: HostLink? = nil, done: (() -> Void)? = nil) {
+    func changeSettings(_ change: SettingsChange, on link: HostLink? = nil, done: (() -> Void)? = nil, refused: (() -> Void)? = nil) {
         guard let link = link ?? selected else { return }
         let before = link.macSettings
         if let s = link.macSettings { link.macSettings = change.applied(to: s) }
@@ -1717,6 +1726,7 @@ final class AppModel {
             case .error(_, _, let text):
                 self?.show(text, error: true)
                 link?.macSettings = before
+                refused?()
             default: break
             }
         }

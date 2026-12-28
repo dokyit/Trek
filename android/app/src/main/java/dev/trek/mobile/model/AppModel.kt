@@ -405,6 +405,9 @@ class AppModel(
     /** Of those, ones emptied by a send that hasn't settled: words that come back stay off the phone too. */
     private val offDiskSending = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
+    /** The threads with a message typed here and not sent, for the list. */
+    val unsent = Unsent(draftStore.kept)
+
     /** What a thread's composer holds besides its words: one per thread while the app runs, as its draft. */
     private val attached = java.util.concurrent.ConcurrentHashMap<String, ComposerAttachments>()
     fun attachments(key: String): ComposerAttachments = attached.getOrPut(key) { ComposerAttachments() }
@@ -468,6 +471,7 @@ class AppModel(
     ) {
         val composer = attachments(key)
         composer.uploading = true
+        unsent.began(key)
         scope.launch {
             var failed: Pair<String, Boolean>? = "The message didn't go." to false
             try {
@@ -500,6 +504,7 @@ class AppModel(
                         if (result.second) files.forEach { f -> composer.change(f.id) { it.copy(sent = null) } }
                         notice(result.first)
                     }
+                    unsent.ended(key)
                     done(result?.first)
                 }
             }
@@ -582,10 +587,15 @@ class AppModel(
      * says why. `done` gets the refusal, or null.
      */
     fun sendLater(key: String, text: String, mode: String?, consult: Consult? = null, photos: List<PickedPhoto> = emptyList(), done: (String?) -> Unit) {
+        unsent.began(key)
         scope.launch {
-            // Photos as they go: smaller JPEGs, made off the main thread.
-            val images = withContext(Dispatchers.Default) { photos.mapNotNull { it.upload() } }
-            val failed = send(key, text, mode, consult, images)
+            val failed = try {
+                // Photos as they go: smaller JPEGs, made off the main thread.
+                val images = withContext(Dispatchers.Default) { photos.mapNotNull { it.upload() } }
+                send(key, text, mode, consult, images)
+            } finally {
+                unsent.ended(key)
+            }
             // On the main thread, in step with the typing it merges with.
             withContext(Dispatchers.Main) {
                 val wasOffDisk = offDiskSending.remove(key)
@@ -824,14 +834,18 @@ class AppModel(
         return row.key
     }
 
-    /** "Stay on …": the move waiting for the next message goes, at once here and then on the computer. */
+    /** "Stay on …": the move waiting for the next message goes, at once here and then on the computer; refused, it waits as before. */
     fun stayOnAgent(key: String) {
         val (hostId, threadId) = split(key) ?: return
-        patchRow(key) { it.copy(pending_switch = null) }
+        val before = row(key)?.thread ?: return
+        val after = before.copy(pending_switch = null)
+        patchRow(key) { after }
         scope.launch {
             try {
                 tell(hostId, dev.trek.mobile.proto.StayOnAgent(threadId))
             } catch (e: RequestFailed) {
+                // Unless the computer has sent a newer row since.
+                patchRow(key) { if (it == after) before else it }
                 notice(e.message ?: "The computer didn't take that.")
             }
         }
@@ -842,6 +856,10 @@ class AppModel(
         val (hostId, threadId) = split(key) ?: throw RequestFailed("That thread isn't here any more.")
         return ask(hostId, dev.trek.mobile.proto.AskSwitchPreview(threadId)).read()
     }
+
+    /** What fills the thread's context window, as its computer estimates it now. */
+    suspend fun contextCard(row: HostThread): dev.trek.mobile.proto.ContextCard =
+        ask(row.hostId, dev.trek.mobile.proto.AskContextCard(row.thread.id)).read()
 
     /** Stops the thread's running turn. Null when the computer took it, else its words. */
     suspend fun interrupt(key: String): String? {
@@ -1370,7 +1388,7 @@ class AppModel(
     suspend fun askSettings(hostId: String) = settings(hostId, ClientMessage.Settings)
 
     /** Changes a computer's settings: shown at once, then as it answers, or put back, saying why, when it refuses. */
-    fun changeSettings(hostId: String, change: SettingsChange, done: () -> Unit = {}) = later {
+    fun changeSettings(hostId: String, change: SettingsChange, done: () -> Unit = {}, refused: () -> Unit = {}) = later {
         val before = _ui.value.hosts.firstOrNull { it.hostId == hostId }?.settings
         setHost(hostId) { h -> h.copy(settings = h.settings?.let(change::appliedTo)) }
         try {
@@ -1379,7 +1397,11 @@ class AppModel(
         } catch (e: RequestFailed) {
             show(e.message.orEmpty(), error = true)
             // It may have gone through: ask, rather than show the old one as if it hadn't.
-            if (e.code == RequestFailed.UNSURE) loadSettings(hostId) else setHost(hostId) { it.copy(settings = before) }
+            if (e.code == RequestFailed.UNSURE) loadSettings(hostId)
+            else {
+                setHost(hostId) { it.copy(settings = before) }
+                refused()
+            }
         }
     }
 

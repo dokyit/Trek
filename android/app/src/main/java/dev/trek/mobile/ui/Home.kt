@@ -84,6 +84,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.ArtSurface
@@ -91,6 +92,7 @@ import dev.trek.mobile.model.HostThread
 import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.model.MachineKind
 import dev.trek.mobile.model.MachineNames
+import dev.trek.mobile.model.NewThreadIn
 import dev.trek.mobile.model.ProjectGroup
 import dev.trek.mobile.model.ThreadGrouping
 import dev.trek.mobile.model.ThreadGroups
@@ -123,7 +125,7 @@ private const val GROUPING = "threadGrouping"
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun HomeScreen(ui: UiState, model: AppModel, onOpen: (String) -> Unit, onNewThread: () -> Unit, onPairAgain: () -> Unit, onDemo: () -> Unit = {}) {
+fun HomeScreen(ui: UiState, model: AppModel, onOpen: (String) -> Unit, onNewThread: () -> Unit, onPairAgain: () -> Unit, onDemo: () -> Unit = {}, onNewThreadIn: (NewThreadIn) -> Unit = {}) {
     val c = Trek.colors
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("trek", Context.MODE_PRIVATE) }
@@ -166,6 +168,7 @@ fun HomeScreen(ui: UiState, model: AppModel, onOpen: (String) -> Unit, onNewThre
     }
     val sections = remember(shown) { ThreadSections.of(shown) }
     val hosts = remember(ui.hosts) { ui.hosts.associateBy { it.hostId } }
+    val unsent by model.unsent.threads.collectAsStateWithLifecycle(model.unsent.now)
 
     fun toggle(name: String, on: List<String>, set: (List<String>) -> Unit) = set(if (name in on) on - name else on + name)
     fun fold(key: String) = toggle(key, folded) { folded = it }
@@ -183,7 +186,7 @@ fun HomeScreen(ui: UiState, model: AppModel, onOpen: (String) -> Unit, onNewThre
                 Box(Modifier.needsWash(wash)) {
                     @OptIn(ExperimentalFoundationApi::class)
                     ThreadRow(
-                        row, showsProject = showsProject, machine = host?.name, kind = host?.kind ?: MachineKind.UNKNOWN,
+                        row, showsProject = showsProject, machine = host?.name, kind = host?.kind ?: MachineKind.UNKNOWN, unsent = row.key in unsent,
                         modifier = Modifier.combinedClickable(
                             onLongClickLabel = "Thread actions",
                             onLongClick = { menu = row.key },
@@ -196,7 +199,7 @@ fun HomeScreen(ui: UiState, model: AppModel, onOpen: (String) -> Unit, onNewThre
                 onDelete = { model.actions.delete(row, confirm = { deletes = it; deleting = row.key }) },
                 bounds = { place[0]?.takeIf { it.isAttached }?.let { Rect(it.positionInWindow(), it.size.toSize()) } },
             ) {
-                Box(Modifier.needsWash(wash)) { ThreadRow(row, showsProject = showsProject, machine = host?.name, kind = host?.kind ?: MachineKind.UNKNOWN) }
+                Box(Modifier.needsWash(wash)) { ThreadRow(row, showsProject = showsProject, machine = host?.name, kind = host?.kind ?: MachineKind.UNKNOWN, unsent = row.key in unsent) }
             }
         }
     }
@@ -212,7 +215,7 @@ fun HomeScreen(ui: UiState, model: AppModel, onOpen: (String) -> Unit, onNewThre
     fun LazyListScope.project(g: ProjectGroup) {
         val key = "project:${g.id}"
         val shut = key in folded
-        stickyHeader(key = key) { HeaderGround { ProjectHeader(g, shut) { fold(key) } } }
+        stickyHeader(key = key) { HeaderGround { ProjectHeader(g, shut, NewThreadIn.of(g, ui.projects)?.let { at -> { onNewThreadIn(at) } }) { fold(key) } } }
         if (shut) return
         val everything = key in showingAll
         items(if (everything) g.rows else g.rows.take(QUIET_SHOWN), key = { it.key }) { Row(it, showsProject = false) }
@@ -481,15 +484,15 @@ private fun ProjectsLabel(count: Int) {
     }
 }
 
-/** A project's header: its badge and name, what's new in it, how many, and the fold chevron. */
+/** A project's header: its badge and name, what's new in it, how many, the fold chevron, and a + that starts a thread in it (`onNew`). */
 @Composable
-private fun ProjectHeader(g: ProjectGroup, folded: Boolean, onFold: () -> Unit) {
+private fun ProjectHeader(g: ProjectGroup, folded: Boolean, onNew: (() -> Unit)?, onFold: () -> Unit) = Box(Modifier.fillMaxWidth()) {
     val c = Trek.colors
     val small = TrekType.inter(13f, FontWeight.Medium).copy(fontFeatureSettings = TrekType.tabular)
     Row(
         Modifier.fillMaxWidth()
             .clickable(onClickLabel = if (folded) "Shows its threads" else "Folds its threads away", onClick = onFold)
-            .padding(start = 20.dp, end = 17.dp, top = 29.dp, bottom = 11.dp)
+            .padding(start = 20.dp, end = if (onNew != null) 52.dp else 17.dp, top = 29.dp, bottom = 11.dp)
             .semantics(mergeDescendants = true) { heading() }.testTag("project-${g.name}"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -508,6 +511,12 @@ private fun ProjectHeader(g: ProjectGroup, folded: Boolean, onFold: () -> Unit) 
         Text("${g.count}", style = small, color = c.muted.copy(alpha = 0.7f))
         Chevron(folded)
     }
+    // A finger's width and height, over the header's own: the header is no taller for it.
+    if (onNew != null) Box(
+        Modifier.align(Alignment.CenterEnd).offset(y = 6.dp).padding(end = 4.dp).size(48.dp).clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onNew).semantics { contentDescription = "New thread in ${g.name}" }.testTag("new-in-${g.name}"),
+        contentAlignment = Alignment.Center,
+    ) { Symbol(R.drawable.ic_plus, 14f, c.muted, Modifier.offset(y = 3.dp)) }
 }
 
 /** Inside Settled: the project the threads under it are in. */

@@ -6,7 +6,7 @@ import UIKit
 /// Mac's), motion and row density.
 struct AppearanceView: View {
     var body: some View {
-        Form {
+        CardForm {
             AppearanceSection()
         }
         .scrollContentBackground(.hidden)

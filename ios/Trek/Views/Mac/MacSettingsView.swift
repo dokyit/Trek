@@ -13,7 +13,7 @@ struct MacSettingsView: View {
     private var link: HostLink? { machine ?? model.selected }
 
     var body: some View {
-        Form {
+        CardForm {
             if let s = link?.macSettings {
                 MacSettingsForm(s: s, link: link)
             } else {
@@ -225,7 +225,7 @@ private struct AccessPicker: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 ForEach(Access.allCases.filter { $0 != .fullAccess || unlocked || current == .fullAccess }) { a in
                     Button {

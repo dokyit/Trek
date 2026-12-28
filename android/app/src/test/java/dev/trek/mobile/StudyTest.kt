@@ -73,7 +73,7 @@ class StudyTest {
 
     /** The composer opens on the computer the Study page named, also after Android restarts the app. */
     @Test fun aNewSessionKeepsItsComputer() {
-        val stack = listOf(Screen.Home, Screen.NewStudy("learn", "mac-2"))
+        val stack = listOf(Screen.Home, Screen.NewStudy("learn", "mac-2"), Screen.NewThreadInProject("mac-2", "p-trek"))
         val kept = with(ScreenStackSaver) { SaverScope { true }.save(stack) }!!
         assertEquals(stack, ScreenStackSaver.restore(kept))
     }

@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import dev.trek.mobile.R
 import dev.trek.mobile.model.CardWords
 import dev.trek.mobile.model.baseOrMain
+import dev.trek.mobile.model.cancelledDetail
+import dev.trek.mobile.model.checksCancelled
 import dev.trek.mobile.model.checksState
 import dev.trek.mobile.model.conflictsTitle
 import dev.trek.mobile.model.earlierCommits
@@ -67,7 +69,7 @@ fun PrCard(card: RemoteCard, act: CardAct?) {
         act?.invoke(a) { refused -> if (refused != null && pressed == a) pressed = null }
     }
     CardFrame(card, prHeader(card), content = { PrMiddle(card) }, footer = {
-        PrOutcome(card, act, pressed, onResolve = { press(CardAction.RESOLVE) }, onMerge = { confirming = true })
+        PrOutcome(card, act, pressed, onResolve = { press(CardAction.RESOLVE) }, onMerge = { confirming = true }, onRerun = { press(CardAction.RERUN) })
     })
     if (confirming) {
         val c = Trek.colors
@@ -161,7 +163,7 @@ private fun CommitRow(c: CardCommit, merged: Boolean, now: Long) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PrOutcome(card: RemoteCard, act: CardAct?, pressed: CardAction?, onResolve: () -> Unit, onMerge: () -> Unit) {
+private fun PrOutcome(card: RemoteCard, act: CardAct?, pressed: CardAction?, onResolve: () -> Unit, onMerge: () -> Unit, onRerun: () -> Unit) {
     val base = card.baseOrMain
     val uri = LocalUriHandler.current
     val failure = card.openFailure
@@ -220,6 +222,19 @@ private fun PrOutcome(card: RemoteCard, act: CardAct?, pressed: CardAction?, onR
             CardOutcome(
                 R.drawable.card_triangle_alert, CardHue.RED, failure.first, failure.second,
                 inline = card.url?.let { url -> CardButtonSpec("View", ButtonLook.Link(CardHue.RED)) { runCatching { uri.openUri(url) } } },
+            )
+        }
+        card.checksCancelled -> {
+            CardDivider()
+            CardOutcome(
+                R.drawable.card_circle_x, null, card.step, card.cancelledDetail,
+                actions = {
+                    if (pressed == CardAction.RERUN) {
+                        CardActions { CardButton(CardButtonSpec("Running again", ButtonLook.Busy)) }
+                    } else if (CardAction.RERUN in card.actions && act != null) {
+                        CardActions { CardButton(CardButtonSpec("Run again", ButtonLook.Dark, onClick = onRerun)) }
+                    }
+                },
             )
         }
     }

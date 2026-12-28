@@ -82,6 +82,10 @@ data class FailingChecks(
     val auto: Boolean = false,
 )
 
+/** When the computer tries a turn the network failed again (ms); null: it is trying now. */
+@Serializable
+data class OfflineWait(val retries_at: Long? = null)
+
 /** A folder's git state in a row: files not committed, commits not pushed and not pulled, its default branch. */
 @Serializable
 data class GitSummary(
@@ -157,6 +161,12 @@ data class ThreadSummary(
     val fast: Boolean = false,
     /** Its last turn failed because its agent's login is gone (feature `turn_sign_in`). */
     val sign_in: TurnSignIn? = null,
+    /** Another thread edits its folder too. */
+    val shares_folder: Boolean = false,
+    /** The network failed its turn, and the computer tries again by itself. */
+    val offline_wait: OfflineWait? = null,
+    /** Until when Muse messages it without asking (ms). */
+    val muse_until: Long? = null,
 ) {
     val runState: RunState get() = RunState.of(run_state)
 

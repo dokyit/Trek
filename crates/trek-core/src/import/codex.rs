@@ -1160,7 +1160,7 @@ mod tests {
             // "/goal …" typed in the composer: the goal starts its turn, and the message is recorded
             // once the turn is under way.
             event(
-                json!({ "type": "thread_goal_updated", "goal": { "objective": "make my WiFi the best it can be", "tokensUsed": 0, "createdAt": 1, "updatedAt": 1 } }),
+                json!({ "type": "thread_goal_updated", "goal": { "objective": "draw a map of every harbour", "tokensUsed": 0, "createdAt": 1, "updatedAt": 1 } }),
                 "2026-08-17T02:01:56Z",
             ),
             event(json!({ "type": "task_started" }), "2026-08-17T02:01:56Z"),
@@ -1176,7 +1176,7 @@ mod tests {
             ),
             said(
                 "user",
-                "/goal make my WiFi the best it can be\n",
+                "/goal draw a map of every harbour\n",
                 "2026-08-17T02:02:00Z",
             ),
             said("assistant", "Scanning.", "2026-08-17T02:06:00Z"),
@@ -1219,7 +1219,7 @@ mod tests {
         assert_eq!(
             users,
             [
-                ("/goal make my WiFi the best it can be".to_string(), vec![]),
+                ("/goal draw a map of every harbour".to_string(), vec![]),
                 ("the header is misaligned".to_string(), vec![shot]),
                 ("--- Translated Report ---".to_string(), vec![]),
             ]

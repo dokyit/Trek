@@ -262,7 +262,7 @@ enum Launch {
 /// to: `-TrekCanvas 1376x1032` lays the app out at that size (a 13-inch iPad on its side) and
 /// scales it to fit the screen's width.
 struct DebugCanvas: ViewModifier {
-    private static let size: CGSize? = {
+    static let size: CGSize? = {
         let parts = (UserDefaults.standard.string(forKey: "TrekCanvas") ?? "").split(separator: "x").compactMap { Double($0) }
         return parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : nil
     }()
@@ -492,9 +492,10 @@ struct MainView: View {
                 tabs
             }
         }
-        .sheet(isPresented: $showNew) {
+        .sheet(isPresented: $showNew, onDismiss: { model.newThreadProject = nil }) {
             // Out of the pill over the tab bar, where there is one.
-            NewThreadSheet { open($0) }.grows(from: .newThread, in: growing)
+            let project = model.newThreadProject
+            NewThreadSheet(project: project, on: project.flatMap(model.link(for:))) { open($0) }.grows(from: .newThread, in: growing)
         }
         .onAppear {
             switch Launch.tab {

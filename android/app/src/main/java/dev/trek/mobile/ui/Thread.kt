@@ -331,6 +331,9 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
         ui.agents[row.hostId].orEmpty().firstOrNull { it.key == t.agent.key }
             .let { a -> TurnRows.retryModels(a?.models.orEmpty(), t.model, a?.default_model, t.agent.key) }
     }.orEmpty()
+    // The answer opened to select from; a bot's chat has none, as on the iPhone.
+    var selecting by remember(key) { mutableStateOf<String?>(null) }
+    val select: ((String) -> Unit)? = if (chatBot == null) ({ selecting = it }) else null
     fun perform(action: RowAction) {
         when (action) {
             is RowAction.Copy -> {
@@ -338,6 +341,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 // Android 13 on shows its own notice for what was copied.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) model.notice("Copied")
             }
+            is RowAction.SelectResponse -> selecting = TurnRows.responseText(state.store.items, action.end).ifEmpty { null }
             is RowAction.CopyResponse -> {
                 val words = TurnRows.responseText(state.store.items, action.end)
                 if (words.isEmpty()) model.notice("Nothing to copy in this turn") else {
@@ -454,10 +458,10 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                     }
                                     // A turn that stopped with an error, a limit or a notice: its actions go under it.
                                     b.id in ends -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        TranscriptItem(shown(b))
+                                        TranscriptItem(shown(b), select)
                                         TurnActions(b.id, null, null, latest = b.id == lastTurn, busy = working, models = retryModels, act = ::perform)
                                     }
-                                    else -> CompositionLocalProvider(LocalMessagePictures provides pictures) { TranscriptItem(shown(b)) }
+                                    else -> CompositionLocalProvider(LocalMessagePictures provides pictures) { TranscriptItem(shown(b), select) }
                                 }
                             }
                         }
@@ -596,13 +600,17 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                         }
                     },
                 )
-                // Another agent picked: the move waits for the next message, as on the computer.
+                // What stopped it, in the computer's order: the network, a limit or a closed Trek, failing checks.
+                if (row != null) OfflineBar(model, row)
                 if (row != null && !asking && !working) PauseNotice(model, row)
+                if (row != null && !asking && serves(Feature.FAILED_CHECKS)) ChecksBar(model, row)
+                // Another agent picked: the move waits for the next message, as on the computer.
                 val switchRow = row?.thread
                 val switching = switchRow?.pending_switch
                 if (switchRow != null && switching != null && serves("switch_preview")) SwitchBar(
                     switchRow, switching, onStay = { model.stayOnAgent(key) }, onPreview = { previewing = true },
                 )
+                if (row != null) MuseHourBar(model, row)
                 val agents = ui.agents[row?.hostId].orEmpty()
                 val canConsult = host?.features?.contains("consult") == true
                 if (picks.isNotEmpty()) {
@@ -611,6 +619,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                         model.keepDraft(key, text)
                     })
                 } else {
+                    if (row?.thread?.shares_folder == true) FolderSharedLine()
                     if (canConsult) ConsultLine(agents, consult) { consult = consult.copy(with = emptyList()) }
                     model.phone?.takeIf { host?.isPhone == true && row?.thread?.pause == null }?.let { p ->
                         val plan by p.accounts.state.collectAsStateWithLifecycle()
@@ -746,7 +755,11 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 .padding(horizontal = 14.dp),
         )
         if (usageOpen) UsageSheet(model, row?.hostId) { usageOpen = false }
-        if (costOpen) ContextSheet(t?.context, t?.cost, onDismiss = { costOpen = false })
+        if (costOpen) ContextSheet(
+            t?.context, t?.cost,
+            parts = if (row != null && serves(Feature.CONTEXT_CARD)) ({ ContextBreakdown(model, row) }) else null,
+            onDismiss = { costOpen = false },
+        )
         if (workOpen && t != null) AtWorkSheet(
             t, earlier,
             opens = { s -> opener(s.asLink(), s.thread_id, s.call_id, orSheet = true) != null },
@@ -761,6 +774,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
         if (gitOpen) GitSheet(model, key, onDismiss = { gitOpen = false })
         diff?.let { (files, path, turn) -> DiffSheet(model, key, files, path, turn = turn, onDismiss = { diff = null }) }
         sideAsk?.let { q -> SideChatSheet(model, key, q, onDismiss = { sideAsk = null }) }
+        selecting?.let { SelectAnswerSheet(it, onDismiss = { selecting = null }) }
         if (previewing) SwitchPreviewSheet(model, key, onDismiss = { previewing = false })
         confirming?.let { c ->
             ConfirmTurn(
@@ -802,13 +816,16 @@ private fun LatestButton(modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-/** One transcript item, as Trek on iPhone draws it. */
+/** One transcript item, as Trek on iPhone draws it. [onSelect]: an answer, held, opens to select part of it. */
 @Composable
-fun TranscriptItem(item: Item) {
+fun TranscriptItem(item: Item, onSelect: ((String) -> Unit)? = null) {
     val c = Trek.colors
     when (item.kind) {
         "user" -> UserMessage(item)
-        "assistant" -> Markdown(item.text.orEmpty(), live = item.streaming == true)
+        "assistant" -> Markdown(
+            item.text.orEmpty(), if (onSelect != null) Modifier.holdToSelect { onSelect(item.text.orEmpty()) }.testTag("answer") else Modifier,
+            live = item.streaming == true,
+        )
         "tool" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Icon(painterResource(TrekSymbol.command), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
             Text(

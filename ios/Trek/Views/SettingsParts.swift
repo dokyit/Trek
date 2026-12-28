@@ -278,7 +278,7 @@ struct StorageView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 SettingsValueRow {
                     Text(usage.map { PhoneStorage.count($0.threads, $0.threadBytes) } ?? "…")
@@ -338,7 +338,7 @@ struct PushSettingsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Form {
+        CardForm {
             PhoneNotificationsSection(machine: link)
         }
         .scrollContentBackground(.hidden)

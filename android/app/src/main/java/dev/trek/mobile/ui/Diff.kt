@@ -108,6 +108,7 @@ import dev.trek.mobile.ui.form.Chevron
 import dev.trek.mobile.ui.form.formGround
 import dev.trek.mobile.ui.form.label
 import dev.trek.mobile.ui.form.placeholder
+import dev.trek.mobile.ui.form.rowGround
 import dev.trek.mobile.ui.form.sectionName
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
@@ -220,7 +221,7 @@ private fun LeadingSwipe(action: ViewedSwipe?, content: @Composable () -> Unit) 
             contentAlignment = Alignment.CenterStart,
         ) { Text(action.title, style = TrekType.inter(15f, FontWeight.Medium), color = Color.White, maxLines = 1, softWrap = false) }
         Box(
-            Modifier.fillMaxWidth().offset { IntOffset(x.value.roundToInt(), 0) }.background(Trek.colors.sheetRow)
+            Modifier.fillMaxWidth().offset { IntOffset(x.value.roundToInt(), 0) }.background(Trek.colors.rowGround)
                 .draggable(
                     rememberDraggableState { d -> scope.launch { x.snapTo((x.value + d).coerceIn(0f, width.toFloat())) } },
                     Orientation.Horizontal,

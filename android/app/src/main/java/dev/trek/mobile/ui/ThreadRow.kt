@@ -109,7 +109,8 @@ internal fun StateColumn(state: RowState, modifier: Modifier = Modifier) {
  *
  * `showsProject`: left out under the project's own header. `machine` and `kind`: which computer
  * it's on, when several are paired and the list shows them all. `insets`: the room round it, where
- * a list spaces its rows otherwise.
+ * a list spaces its rows otherwise. `unsent`: a message typed here was left unsent: a pencil after
+ * its title.
  */
 @Composable
 fun ThreadRow(
@@ -119,6 +120,7 @@ fun ThreadRow(
     machine: String? = null,
     kind: MachineKind = MachineKind.UNKNOWN,
     insets: PaddingValues? = null,
+    unsent: Boolean = false,
 ) {
     val t = row.thread
     val state = RowState.of(t)
@@ -132,33 +134,36 @@ fun ThreadRow(
     ) {
         CompositionLocalProvider(LocalIconHost provides row.hostId) {
             when {
-                TrekType.scale >= LARGE_TEXT -> LargeRow(t, state, showsProject, machine, kind)
-                compact -> CompactRow(t, state, showsProject, machine, kind)
-                state.says -> TwoLines(t, state, showsProject, machine)
-                else -> OneLine(t, state, showsProject, machine, kind)
+                TrekType.scale >= LARGE_TEXT -> LargeRow(t, state, unsent, showsProject, machine, kind)
+                compact -> CompactRow(t, state, unsent, showsProject, machine, kind)
+                state.says -> TwoLines(t, state, unsent, showsProject, machine)
+                else -> OneLine(t, state, unsent, showsProject, machine, kind)
             }
         }
     }
 }
 
 @Composable
-private fun Title(t: ThreadSummary, state: RowState, modifier: Modifier = Modifier, lines: Int = 1) {
+private fun Title(t: ThreadSummary, state: RowState, unsent: Boolean, modifier: Modifier = Modifier, lines: Int = 1) {
     val c = Trek.colors
-    Text(
-        t.title.ifEmpty { "New thread" },
-        style = TrekType.rowTitle(if (t.unseen) FontWeight.SemiBold else FontWeight.Normal),
-        // Read, idle, nothing to say: its title steps back.
-        color = if (!state.says && !t.unseen) c.text.copy(alpha = 0.72f) else c.text,
-        maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = modifier,
-    )
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            t.title.ifEmpty { "New thread" },
+            style = TrekType.rowTitle(if (t.unseen) FontWeight.SemiBold else FontWeight.Normal),
+            // Read, idle, nothing to say: its title steps back.
+            color = if (!state.says && !t.unseen) c.text.copy(alpha = 0.72f) else c.text,
+            maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+        )
+        if (unsent) Symbol(TrekSymbol.edit, 12f, c.muted, label = "Message not sent")
+    }
 }
 
 @Composable
-private fun TwoLines(t: ThreadSummary, state: RowState, showsProject: Boolean, machine: String?) {
+private fun TwoLines(t: ThreadSummary, state: RowState, unsent: Boolean, showsProject: Boolean, machine: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StateColumn(state)
-            Title(t, state, Modifier.weight(1f).padding(end = 14.dp))
+            Title(t, state, unsent, Modifier.weight(1f).padding(end = 14.dp))
             SubAgentsPill(t.runningSubAgents)
             AgentLogo(t.agent.logo ?: t.agent.key, 18.dp, label = t.agent.name.ifEmpty { null })
         }
@@ -167,10 +172,10 @@ private fun TwoLines(t: ThreadSummary, state: RowState, showsProject: Boolean, m
 }
 
 @Composable
-private fun OneLine(t: ThreadSummary, state: RowState, showsProject: Boolean, machine: String?, kind: MachineKind) {
+private fun OneLine(t: ThreadSummary, state: RowState, unsent: Boolean, showsProject: Boolean, machine: String?, kind: MachineKind) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StateColumn(state)
-        Title(t, state, Modifier.weight(1f).padding(end = 14.dp))
+        Title(t, state, unsent, Modifier.weight(1f).padding(end = 14.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (showsProject) Badge(t)
             machine?.let { MachineMark(kind, 10.dp, "On $it") }
@@ -181,11 +186,11 @@ private fun OneLine(t: ThreadSummary, state: RowState, showsProject: Boolean, ma
 
 /** The setting for one line a row: the state column, the title, the state's words or the time. */
 @Composable
-private fun CompactRow(t: ThreadSummary, state: RowState, showsProject: Boolean, machine: String?, kind: MachineKind) {
+private fun CompactRow(t: ThreadSummary, state: RowState, unsent: Boolean, showsProject: Boolean, machine: String?, kind: MachineKind) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StateColumn(state)
         if (showsProject) Badge(t)
-        Title(t, state, Modifier.weight(1f).padding(end = 14.dp))
+        Title(t, state, unsent, Modifier.weight(1f).padding(end = 14.dp))
         SubAgentsPill(t.runningSubAgents)
         if (state.says) {
             Text(
@@ -202,12 +207,12 @@ private fun CompactRow(t: ThreadSummary, state: RowState, showsProject: Boolean,
 /** At the largest text sizes, a line for each: beside the status, the title was squeezed to nothing. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LargeRow(t: ThreadSummary, state: RowState, showsProject: Boolean, machine: String?, kind: MachineKind) {
+private fun LargeRow(t: ThreadSummary, state: RowState, unsent: Boolean, showsProject: Boolean, machine: String?, kind: MachineKind) {
     val c = Trek.colors
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StateColumn(state, Modifier.padding(top = 8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Title(t, state, lines = 3)
+            Title(t, state, unsent, lines = 3)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (state.says) Text(standingWords(t, state), style = TrekType.subheadline, color = c.words(state.tone))
                 SubAgentsPill(t.runningSubAgents)

@@ -266,13 +266,13 @@ internal const val WRAP_ANSWER = """---
 - **The "low contrast" fault on the New note button wasn't real.** Measured from the pixels, it was already 7.64:1, and it's 7.51:1 now. The change is its size: as wide as the card row and 44 px tall."""
 
 /**
- * A crash report pasted whole: a message of a megabyte and more, with the underscores and
+ * A log pasted whole: a message of a megabyte and more, with the underscores and
  * backticks that make Markdown cut it into thousands of runs.
  */
-internal fun crashReport(): String =
-    "I tried using a reset and clicking to use it. Trek crashed and struggled to reopen.\n-------------------------------------\nTranslated Report\n\n" +
+internal fun longLog(): String =
+    "The tide table stops loading after the third harbour. Here is the whole log.\nTide table, one line a request\n\n" +
         (0 until 14_000).joinToString("\n") { i ->
-            "${i % 60}   Trek  0x00000001${"%08x".format(i * 2_654_435_761L % 0xFFFF_FFFFL)} __CFRUNLOOP_IS_CALLING_OUT_TO_AN_OBSERVER_CALLBACK_FUNCTION__ + ${i % 97} `crates/trek-app/src/remote/usage.rs:${i % 400}` _dispatch_main_queue_drain"
+            "${i % 60}   tides  ${"%08x".format(i * 2_654_435_761L % 0xFFFF_FFFFL)} __HARBOUR_${i % 97}__ asked_for_the_next_page_of_the_tide_table_and_waited `src/tides/harbour_list.rs:${i % 400}` _still_waiting_for_an_answer"
         }
 
 /** The end of a demo background task's output; it grows a little each time it's read. */

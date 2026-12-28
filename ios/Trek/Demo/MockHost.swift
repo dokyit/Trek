@@ -1107,7 +1107,7 @@ final class MockHost: Backend {
             t("t-onboarding", "Onboarding copy pass", "p-field", "acp:cursor", "composer-2", .idle, section: .settled,
               branch: "main", ago: 60 * 24 * 4, add: 40, del: 37),
             // Failed, then settled: history, not something waiting on you.
-            t("t-crash", "A crash report too long to send", "p-trek", "codex", "gpt-6-astra", .failed,
+            t("t-crash", "A log too long to send", "p-trek", "codex", "gpt-6-astra", .failed,
               needs: Needs(kind: .failed, text: "Client error: Protocol error (invalid_argument)"), section: .settled,
               branch: "main", ago: 60 * 20),
             // Study sessions, in no project, titled as the Mac titles them (the Study page's past
@@ -1133,12 +1133,12 @@ final class MockHost: Backend {
             .tool(ToolCall(callId: UUID().uuidString, tool: kind, title: title, detail: detail, status: status, output: out, added: add, removed: del))
         }
 
-        // A crash report pasted whole: a message of a megabyte and more, with the underscores and
+        // A log pasted whole: a message of a megabyte and more, with the underscores and
         // backticks that make Markdown cut it into thousands of runs.
         let report = (0..<14_000).map { i in
-            "\(i % 60)   Trek  0x00000001\(String(format: "%08lx", i * 2654435761 % 0xFFFF_FFFF)) __CFRUNLOOP_IS_CALLING_OUT_TO_AN_OBSERVER_CALLBACK_FUNCTION__ + \(i % 97) `crates/trek-app/src/remote/usage.rs:\(i % 400)` _dispatch_main_queue_drain"
+            "\(i % 60)   tides  \(String(format: "%08lx", i * 2654435761 % 0xFFFF_FFFF)) __HARBOUR_\(i % 97)__ asked_for_the_next_page_of_the_tide_table_and_waited `src/tides/harbour_list.rs:\(i % 400)` _still_waiting_for_an_answer"
         }.joined(separator: "\n")
-        add("t-crash", .user(text: "I tried using a reset and clicking to use it. Trek crashed and struggled to reopen.\n-------------------------------------\nTranslated Report\n\n" + report, images: 0), at: now - 21 * 60 * m)
+        add("t-crash", .user(text: "The tide table stops loading after the third harbour. Here is the whole log.\nTide table, one line a request\n\n" + report, images: 0), at: now - 21 * 60 * m)
         add("t-crash", .error("Client error: Protocol error (invalid_argument): the request was too large"))
         add("t-study-ratios", .user(text: "Ratios and rates, for my maths exam on Friday", images: 0), at: now - 5 * 60 * m)
         add("t-study-ratios", .assistant(text: StudyDemo.first, streaming: false))

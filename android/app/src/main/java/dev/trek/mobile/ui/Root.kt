@@ -55,6 +55,8 @@ sealed interface Screen {
     data object NewThread : Screen
     /** The same, on one of a computer's agents (a plan picked in Settings). */
     data class NewThreadOn(val hostId: String, val agent: String) : Screen
+    /** The same, in one of a computer's projects (its + in the list). */
+    data class NewThreadInProject(val hostId: String, val project: String) : Screen
     data class Thread(val key: String, val plain: Boolean = false) : Screen
     /** A screen pushed by name ([Places]), with an optional argument (an id). */
     data class Place(val route: String, val arg: String? = null) : Screen
@@ -185,6 +187,7 @@ fun TrekRoot(model: AppModel, startTab: Tab = Tab.Threads, start: List<Screen> =
                                 ui, model, onOpen = { pushScreen(Screen.Thread(it)) }, onNewThread = { pushScreen(Screen.NewThread) },
                                 onPairAgain = { pushScreen(Screen.Scan) },
                                 onDemo = { model.startDemo() },
+                                onNewThreadIn = { pushScreen(Screen.NewThreadInProject(it.hostId, it.projectId)) },
                             )
                             Tab.Basecamp -> BasecampScreen(model, onOpen = { pushScreen(Screen.Thread(it)) }, onNewThread = { pushScreen(Screen.NewThread) }, nav = nav)
                             Tab.Notes -> NotesScreen(model, onOpen = { h, n -> nav.push(place(Places.NOTE, h, n)) })
@@ -220,7 +223,7 @@ fun TrekRoot(model: AppModel, startTab: Tab = Tab.Threads, start: List<Screen> =
         )
         Screen.EnterCode -> EnterCodeScreen(model, onBack = ::popScreen)
         // Drawn over the rest, below.
-        is Screen.NewStudy, is Screen.NewThreadOn, Screen.NewThread -> Unit
+        is Screen.NewStudy, is Screen.NewThreadOn, is Screen.NewThreadInProject, Screen.NewThread -> Unit
     }
 
     val still = reduceMotion()
@@ -263,8 +266,9 @@ fun TrekRoot(model: AppModel, startTab: Tab = Tab.Threads, start: List<Screen> =
             onStarted = { if (stack.last() == sheet) go(stack.dropLast(1) + Screen.Thread(it)) },
             onSetUp = { pushScreen(place(Places.PHONE_MODELS)) },
             startStudy = (sheet as? Screen.NewStudy)?.let { StudyKind.of(it.kind) },
-            startOn = (sheet as? Screen.NewStudy)?.hostId ?: (sheet as? Screen.NewThreadOn)?.hostId,
+            startOn = (sheet as? Screen.NewStudy)?.hostId ?: (sheet as? Screen.NewThreadOn)?.hostId ?: (sheet as? Screen.NewThreadInProject)?.hostId,
             startAgent = (sheet as? Screen.NewThreadOn)?.agent,
+            startProject = (sheet as? Screen.NewThreadInProject)?.project,
         )
     }
     }
@@ -277,13 +281,14 @@ fun TrekRoot(model: AppModel, startTab: Tab = Tab.Threads, start: List<Screen> =
 private fun List<Screen>.places() = takeWhile { it is Screen.Place }.filterIsInstance<Screen.Place>()
 
 /** New thread comes up from the bottom, over the screen it was opened from. */
-private val Screen.isSheet get() = this is Screen.NewThread || this is Screen.NewStudy || this is Screen.NewThreadOn
+private val Screen.isSheet get() = this is Screen.NewThread || this is Screen.NewStudy || this is Screen.NewThreadOn || this is Screen.NewThreadInProject
 
 /** A screen's name for its saved state. */
 private fun screenKey(s: Screen) = when (s) {
     is Screen.Thread -> (if (s.plain) "PlainThread:" else "Thread:") + s.key
     is Screen.ScanAgain -> "ScanAgain:" + s.name
     is Screen.NewThreadOn -> "NewThreadOn:" + s.hostId + "/" + s.agent
+    is Screen.NewThreadInProject -> "NewThreadInProject:" + s.hostId + "/" + s.project
     is Screen.NewStudy -> "NewStudy:" + s.kind + "/" + s.hostId
     is Screen.Place -> "Place:" + s.route + (s.arg?.let { "/$it" } ?: "")
     else -> s.javaClass.simpleName
@@ -304,6 +309,7 @@ internal val ScreenStackSaver = androidx.compose.runtime.saveable.Saver<List<Scr
                     it.startsWith("PlainThread:") -> Screen.Thread(it.removePrefix("PlainThread:"))
                     it.startsWith("ScanAgain:") -> Screen.ScanAgain(it.removePrefix("ScanAgain:"))
                     it.startsWith("NewThreadOn:") -> it.removePrefix("NewThreadOn:").split('/', limit = 2).takeIf { p -> p.size == 2 }?.let { (h, a) -> Screen.NewThreadOn(h, a) }
+                    it.startsWith("NewThreadInProject:") -> it.removePrefix("NewThreadInProject:").split('/', limit = 2).takeIf { p -> p.size == 2 }?.let { (h, p) -> Screen.NewThreadInProject(h, p) }
                     it.startsWith("NewStudy:") -> it.removePrefix("NewStudy:").split('/', limit = 2).takeIf { p -> p.size == 2 }?.let { (k, h) -> Screen.NewStudy(k, h) }
                     it.startsWith("Place:") -> it.removePrefix("Place:").split('/', limit = 2).let { p -> Screen.Place(p[0], p.getOrNull(1)) }
                     else -> null

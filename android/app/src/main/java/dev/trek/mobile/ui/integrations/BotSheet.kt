@@ -226,22 +226,21 @@ internal fun BotSheet(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, clos
             }
             Spacer(Modifier.height(18.dp))
             if (bot.state == BotState.signed_out || bot.can_take_over == true) {
-                QuietButton(when (bot.state) {
-                    BotState.signed_out -> "Sign in"
-                    else -> "Take over"
-                }, {
+                CalmButton({
                     close()
                     if (bot.state == BotState.signed_out) nav.push(place(Places.CONNECT_BOT, id, bot.platform))
                     else state.startOrSay(model, "bot-${bot.id}") { state.act(BotAction.TakeOver(bot.id)) }
-                })
+                }, Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                    Text(if (bot.state == BotState.signed_out) "Sign in" else "Take over", style = TrekType.body, color = c.text)
+                }
             }
-            if (bot.can_pause == true) Row(Modifier.fillMaxWidth().clip(CircleShape).background(if (c.dark) c.glassTint else c.text.copy(alpha = .06f)).border(.5.dp, c.glassRim, CircleShape).clickable {
+            if (bot.can_pause == true) CalmButton({
                 state.startOrSay(model, "bot-${bot.id}") { state.act(if (bot.on) BotAction.Pause(bot.id) else BotAction.Resume(bot.id)) }
-            }.padding(14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            }, Modifier.fillMaxWidth()) {
                 if (bot.on) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     repeat(2) { Box(Modifier.size(5.dp, 15.dp).background(c.text, RoundedCornerShape(1.dp))) }
                 } else Icon(painterResource(TrekSymbol.play), null, Modifier.size(15.dp), tint = c.text)
-                Text(if (bot.on) "  Pause" else "  Resume", style = TrekType.body, color = c.text)
+                Text(if (bot.on) "Pause" else "Resume", style = TrekType.body, color = c.text)
             }
             TextButton({ removing = true }, Modifier.testTag("remove-bot")) {
                 Text("Remove bot", style = TrekType.inter(15f, FontWeight.Medium), color = c.failed)

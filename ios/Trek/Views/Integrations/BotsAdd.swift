@@ -12,7 +12,7 @@ struct AddBotView: View {
     @State private var done = false
 
     var body: some View {
-        Form {
+        CardForm {
             if own, let trek = list.platforms.first(where: \.isTrek) {
                 Section {
                     NavigationLink {
@@ -70,7 +70,7 @@ struct HireBotView: View {
     @State private var error: String?
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 ForEach(list.roles) { r in
                     Button {
@@ -216,7 +216,7 @@ struct ConnectBotView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 if let credential = platform.credential {
                     SecretField(label: credential, text: $secret)

@@ -30,9 +30,11 @@ import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.model.connected
 import dev.trek.mobile.model.waitingWords
 import dev.trek.mobile.proto.BotRuns
+import dev.trek.mobile.ui.CheckRow
 import dev.trek.mobile.ui.GlassCircle
 import dev.trek.mobile.ui.Haptics
 import dev.trek.mobile.ui.Symbol
+import dev.trek.mobile.ui.TrekMenu
 import dev.trek.mobile.ui.TrekSymbol
 import dev.trek.mobile.ui.form.FormField
 import dev.trek.mobile.ui.form.SmallSpinner
@@ -135,7 +137,7 @@ internal fun BotWhoField(label: String, value: String, name: Boolean, set: (Stri
 
 /** What's picked from a menu, on a card of its own (`bare`: a line of the card it's in): with its `label` at the start, or by itself. */
 @Composable
-internal fun BotChoice(title: String, options: List<String>, label: String? = null, high: Dp = 48.dp, shape: Shape = formShape(), bare: Boolean = false, pick: (Int) -> Unit) {
+internal fun BotChoice(title: String, options: List<String>, label: String? = null, high: Dp = 48.dp, shape: Shape = formShape(), bare: Boolean = false, on: Int = options.indexOf(title), pick: (Int) -> Unit) {
     val c = Trek.colors
     var open by remember { mutableStateOf(false) }
     Box {
@@ -147,8 +149,8 @@ internal fun BotChoice(title: String, options: List<String>, label: String? = nu
                 textAlign = if (label != null) TextAlign.End else TextAlign.Start)
             Icon(painterResource(R.drawable.ic_chevron_up_chevron_down), null, Modifier.size(14.dp), tint = c.text)
         }
-        DropdownMenu(open, { open = false }) {
-            options.forEachIndexed { i, option -> DropdownMenuItem({ Text(option) }, { open = false; pick(i) }) }
+        TrekMenu(open, { open = false }) {
+            options.forEachIndexed { i, option -> CheckRow(option, i == on) { open = false; pick(i) } }
         }
     }
 }

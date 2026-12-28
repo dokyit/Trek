@@ -50,7 +50,7 @@ struct SubscriptionsView: View {
     private var computers: [HostLink] { model.links.filter { !$0.isPhone } }
 
     var body: some View {
-        List {
+        CardList {
             // What works at once comes first.
             if computers.isEmpty {
                 onPhone

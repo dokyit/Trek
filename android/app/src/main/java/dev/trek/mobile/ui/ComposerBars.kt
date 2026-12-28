@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -88,10 +89,10 @@ fun SwitchBar(thread: ThreadSummary, pending: PendingSwitch, onStay: () -> Unit,
 
 /** A bar's button, as the limit bar's: the strong one on the cards' button colour, the rest quiet. */
 @Composable
-fun BarButton(title: String, strong: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun BarButton(title: String, strong: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
     val source = remember { MutableInteractionSource() }
     Box(
-        modifier.heightIn(min = 32.dp).pressable(source, small = true).clip(CircleShape)
+        modifier.heightIn(min = 32.dp).pressable(source, small = true).clip(shape)
             .background(if (strong) CardInk.button else Trek.colors.text.copy(alpha = 0.06f))
             .clickable(source, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),

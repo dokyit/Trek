@@ -685,8 +685,14 @@ final class TranscriptController: UIViewController, UICollectionViewDataSource, 
         store = s
         // The list it takes over from is still there, or has only just gone (`AppModel.listGone`).
         takesOver = s.place
-        s.list = self
+        // One made ahead of being shown leaves it to the one on screen, and takes it as it appears:
+        // SwiftUI makes some that never do (an iPad's split view opening out), and one of those
+        // took it along when it went.
+        let other = s.list as? TranscriptController
+        if other?.onScreen != true || onScreen { s.list = self }
     }
+
+    private var onScreen: Bool { viewIfLoaded?.window != nil }
 
     /// The place this list starts at, when it takes over from another: one of another width, as an
     /// iPad window made narrow or wide has. One as wide is the thread opened again (from a

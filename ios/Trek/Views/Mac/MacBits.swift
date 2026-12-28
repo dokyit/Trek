@@ -54,6 +54,8 @@ struct UsageBar: View {
     /// The colour by what's left (the "Left on" tiles) rather than what's used.
     var left = false
     var height: CGFloat = 5
+    /// Where an even pace would have it by now, 0 to 1: a mark over the bar.
+    var pace: Double? = nil
 
     var body: some View {
         GeometryReader { g in
@@ -62,7 +64,16 @@ struct UsageBar: View {
                 Capsule().fill(color)
                     .frame(width: max(height, g.size.width * min(max(percent, 0), 100) / 100))
                     .opacity(percent > 0 ? 1 : 0)
+                if let pace {
+                    // A line in the text's colour inside a halo of the page's, so it shows over
+                    // the track and over a fill of any colour.
+                    Rectangle().fill(Trek.foreground).frame(width: 1.5, height: height + 6)
+                        .padding(.horizontal, 1)
+                        .background(Trek.background.opacity(0.9))
+                        .offset(x: g.size.width * min(max(pace, 0), 1) - 1.75)
+                }
             }
+            .frame(height: g.size.height)
         }
         .frame(height: height)
         .accessibilityHidden(true)

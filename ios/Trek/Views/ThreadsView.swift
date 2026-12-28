@@ -459,6 +459,16 @@ struct ThreadsView: View {
         settledSection(model.settledGroups(of: list))
     }
 
+    /// Starts a thread in `g`'s project, on the computer its first thread is on; nil where that
+    /// computer has no such project any more.
+    private func newThread(in g: ProjectGroup) -> (() -> Void)? {
+        guard let id = g.project?.id, !id.isEmpty, model.projects.contains(where: { $0.id == id }) else { return nil }
+        return {
+            model.newThreadProject = id
+            showNew = true
+        }
+    }
+
     /// A project's quiet threads under its badge: the first few, then "Show more". What waits on
     /// you and what's at work are above, in Needs you and Active.
     @ViewBuilder
@@ -478,7 +488,7 @@ struct ThreadsView: View {
                 }
             }
         } header: {
-            ProjectHeader(group: g, folded: folded) {
+            ProjectHeader(group: g, folded: folded, new: newThread(in: g)) {
                 withAnimation(.snappy) { if folded { collapsed.remove(key) } else { collapsed.insert(key) } }
             }
             .id(key)
@@ -583,7 +593,8 @@ struct ThreadsView: View {
         // A quiet thread is one 44 pt line; one with something to say is two.
         let quiet = compact || !RowState.of(t).says
         return PickOrPush(id: t.id, pick: splitting ? { pick($0) } : nil) {
-            ThreadRow(thread: t, showsProject: showsProject, host: host(of: t), hostKind: model.machineKind(of: t.id))
+            ThreadRow(thread: t, showsProject: showsProject, host: host(of: t), hostKind: model.machineKind(of: t.id),
+                      unsent: model.leftUnsent(t.id))
         }
         .id(t.id)
         .listRowBackground(RowGround(wash: wash, picked: splitting && current == .threads && path.first == t.id))
@@ -792,9 +803,33 @@ private struct SectionHeader: View {
 private struct ProjectHeader: View {
     var group: ProjectGroup
     var folded: Bool
+    /// Starts a thread in it.
+    var new: (() -> Void)?
     var toggle: () -> Void
 
     var body: some View {
+        HStack(spacing: 0) {
+            fold
+            if let new {
+                Button(action: new) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Trek.muted)
+                        // A finger's width and height; the header is no taller for it.
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -10)
+                .padding(.top, 12)
+                .padding(.trailing, -12)
+                .accessibilityLabel("New thread in \(group.name)")
+            }
+        }
+        .modifier(HeaderGround())
+    }
+
+    private var fold: some View {
         Button(action: toggle) {
             HStack(spacing: 8) {
                 if let p = group.project {
@@ -824,7 +859,6 @@ private struct ProjectHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .modifier(HeaderGround())
         .accessibilityElement(children: .combine)
         .accessibilityHint(folded ? "Shows its threads" : "Folds its threads away")
     }
@@ -963,6 +997,8 @@ struct ThreadRow: View {
     /// machine is.
     var host: String? = nil
     var hostKind: MachineKind = .unknown
+    /// A message typed here was left unsent: a pencil after its title.
+    var unsent = false
     @Environment(\.compactRows) private var compact
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -979,9 +1015,17 @@ struct ThreadRow: View {
     }
 
     private var title: some View {
-        Text(thread.title)
-            .scaledFont(17, weight: thread.unseen ? .semibold : .regular)
-            .foregroundStyle(recedes ? Trek.foreground.opacity(0.72) : Trek.foreground)
+        HStack(alignment: .center, spacing: 6) {
+            Text(thread.title)
+                .scaledFont(17, weight: thread.unseen ? .semibold : .regular)
+                .foregroundStyle(recedes ? Trek.foreground.opacity(0.72) : Trek.foreground)
+            if unsent {
+                Image(symbol: TrekSymbol.edit, label: "Message not sent")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Trek.muted)
+                    .fixedSize()
+            }
+        }
     }
 
     /// Something to say: the title (and its agent), then the state's words, why, and where.

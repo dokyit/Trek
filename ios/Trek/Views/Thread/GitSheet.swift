@@ -28,7 +28,7 @@ struct GitSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Form {
+            CardForm {
                 if status == nil, let why = model.gitUnavailable[target] {
                     // Nothing to show, and the Mac said why (a thread with no folder of its own):
                     // that, where the spinners would be.

@@ -21,7 +21,7 @@ struct LocalModelsView: View {
     private var isSearch: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        List {
+        CardList {
             if !model.allows(.deviceModels) {
                 Section { PlusRow(feature: .deviceModels, words: "Downloading a model comes with Trek Plus") }
             }

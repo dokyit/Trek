@@ -5,9 +5,10 @@ import Foundation
 /// by side. `-TrekDemoCard <state>` holds the `t-card` thread's card in one state; without it the
 /// card moves through them by itself, as a real one does.
 extension DemoMac {
-    /// Every state, in the order the live demo plays them (each family from its start).
+    /// Every state, in the order the live demo plays them (each family from its start). It never
+    /// comes to cancelled checks by itself: those are for a screenshot.
     static let cardStates = [
-        "pr-creating", "pr-checking", "pr-conflicted", "pr-resolving", "pr-ready", "pr-merging", "pr-merged",
+        "pr-creating", "pr-checking", "pr-cancelled", "pr-conflicted", "pr-resolving", "pr-ready", "pr-merging", "pr-merged",
         "run-running", "run-passed", "run-failed",
         "release-building", "release-publishing", "release-published", "release-failed",
     ]
@@ -81,6 +82,13 @@ extension DemoMac {
             pr.phase = .checking
             pr.checks = [CardCheck(name: "build (macos)", state: .pass), CardCheck(name: "build (windows)", state: .running),
                          CardCheck(name: "clippy", state: .queued)]
+            return pr
+        case "pr-cancelled":
+            pr.phase = .open
+            pr.checks = [CardCheck(name: "build (macos)", state: .pass), CardCheck(name: "build (windows)", state: .skipped),
+                         CardCheck(name: "clippy", state: .skipped)]
+            pr.step = "2 checks were cancelled"
+            pr.actions = [.rerun]
             return pr
         case "pr-conflicted":
             pr.phase = .conflicted
@@ -194,6 +202,7 @@ extension DemoMac {
         switch (action, state) {
         case (.resolve, "pr-conflicted"): "pr-resolving"
         case (.merge, "pr-ready"): "pr-merging"
+        case (.rerun, "pr-cancelled"): "pr-checking"
         case (.rerun, "run-failed"): "run-running"
         case (.rerun, "release-failed"): "release-building"
         default: nil

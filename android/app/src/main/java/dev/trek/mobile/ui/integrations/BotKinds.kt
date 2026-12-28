@@ -175,7 +175,7 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
 
     when (kind.needs) {
         BotNeeds.PROJECT -> if (works != null) BotFormPart("Works in") {
-            BotChoice(works.name, repositories.map { it.name }) { project = repositories[it].id }
+            BotChoice(works.name, repositories.map { it.name }, on = repositories.indexOf(works)) { project = repositories[it].id }
         }
         BotNeeds.MAIL -> if (kind.gives.isNotEmpty()) {
             val inbox = kind.gives.firstOrNull { it.key in gives }

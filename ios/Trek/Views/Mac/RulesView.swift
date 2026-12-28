@@ -19,7 +19,7 @@ struct RulesView: View {
     private var editable: Bool { list?.editable ?? false }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 if let list {
                     if list.rules.isEmpty {
@@ -197,7 +197,7 @@ struct AlwaysAllowSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardForm {
                 Section {
                     Text(request.detail)
                         .font(.code(.footnote))

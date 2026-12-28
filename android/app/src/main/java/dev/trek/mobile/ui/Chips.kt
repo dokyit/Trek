@@ -28,8 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -231,38 +229,25 @@ private fun AccessChip(
             if (label != null) ChipWords(label)
             Icon(painterResource(R.drawable.ic_chevron_down), null, tint = c.muted, modifier = Modifier.size(sym(9f)))
         }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
+        TrekMenu(open, { open = false }) {
             for (a in Access.entries) {
                 val locked = a == Access.Full && !allowed
-                DropdownMenuItem(
-                    text = {
-                        Column(Modifier.padding(vertical = 2.dp)) {
-                            Text(a.label, style = TrekType.body, color = if (locked) c.muted else c.text)
-                            Text(if (locked) "Locked on your computer" else a.help, style = TrekType.footnote, color = c.muted)
+                CheckRow(
+                    a.label, a == access, accessIcon(a), Modifier.testTag("access-${a.wire}"),
+                    about = if (locked) "Locked on your computer" else a.help, enabled = !locked,
+                ) {
+                    open = false
+                    if (a == access) return@CheckRow
+                    if (a != Access.Full) return@CheckRow onPick(a)
+                    val act = activity ?: return@CheckRow
+                    scope.launch {
+                        when (val r = DeviceOwner.confirm(act, "Let $agentName run with no prompts and no sandbox")) {
+                            DeviceOwner.Result.Confirmed -> onPick(a)
+                            DeviceOwner.Result.Cancelled -> Unit
+                            is DeviceOwner.Result.Refused -> onNotice(r.message)
                         }
-                    },
-                    leadingIcon = {
-                        Icon(
-                            painterResource(if (a == access) R.drawable.ic_checkmark else accessIcon(a)), null,
-                            tint = if (locked) c.muted else c.text, modifier = Modifier.requiredSize(sym(15f)),
-                        )
-                    },
-                    enabled = !locked,
-                    onClick = {
-                        open = false
-                        if (a == access) return@DropdownMenuItem
-                        if (a != Access.Full) return@DropdownMenuItem onPick(a)
-                        val act = activity ?: return@DropdownMenuItem
-                        scope.launch {
-                            when (val r = DeviceOwner.confirm(act, "Let $agentName run with no prompts and no sandbox")) {
-                                DeviceOwner.Result.Confirmed -> onPick(a)
-                                DeviceOwner.Result.Cancelled -> Unit
-                                is DeviceOwner.Result.Refused -> onNotice(r.message)
-                            }
-                        }
-                    },
-                    modifier = Modifier.testTag("access-${a.wire}"),
-                )
+                    }
+                }
             }
         }
     }
@@ -393,12 +378,8 @@ private fun ConsultRow(a: AgentOption, m: ModelOption, picked: String?, onToggle
                 Text(effortLabel(effort), style = TrekType.inter(13f, FontWeight.Medium), color = c.text)
                 Icon(painterResource(R.drawable.ic_chevron_up_chevron_down), null, tint = c.muted, modifier = Modifier.size(sym(9f)))
             }
-            DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
-                for (e in m.efforts) DropdownMenuItem(
-                    text = { Text(effortLabel(e), style = TrekType.body, color = c.text) },
-                    trailingIcon = if (e == effort) { { Icon(painterResource(R.drawable.ic_checkmark), null, tint = c.text, modifier = Modifier.size(sym(15f))) } } else null,
-                    onClick = { open = false; onEffort(e) },
-                )
+            TrekMenu(open, { open = false }) {
+                for (e in m.efforts) CheckRow(effortLabel(e), e == effort) { open = false; onEffort(e) }
             }
         }
     }

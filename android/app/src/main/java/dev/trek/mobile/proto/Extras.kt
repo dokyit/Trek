@@ -96,6 +96,30 @@ data class ResetCredit(val id: String, val title: String = "", val description: 
 data class Limit(val label: String = "", val percent: Double = 0.0, val resets_at: Long? = null, val window: String? = null) {
     /** How much is left, in whole percent. */
     val left: Int get() = max(0.0, 100 - percent).roundToInt()
+
+    /**
+     * How far through its window it is at `now` (0 to 1): where its use would stand at an even
+     * pace, so a bar past this is running ahead. Null without a reset ahead or a window to go by.
+     */
+    fun pace(now: Long): Double? {
+        val whole = length(window) ?: return null
+        val left = (resets_at ?: return null) - now
+        return if (left in 1..whole) 1 - left.toDouble() / whole else null
+    }
+
+    companion object {
+        /** "5h", "7d" or "90m", in milliseconds. */
+        fun length(window: String?): Long? {
+            if (window.isNullOrEmpty()) return null
+            val n = window.dropLast(1).toLongOrNull()?.takeIf { it in 1 until 100_000 } ?: return null
+            return when (window.last()) {
+                'm' -> n * 60_000
+                'h' -> n * 3_600_000
+                'd' -> n * 86_400_000
+                else -> null
+            }
+        }
+    }
 }
 
 @Serializable

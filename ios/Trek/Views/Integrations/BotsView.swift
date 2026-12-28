@@ -25,7 +25,7 @@ struct BotsView: View {
     @State private var removing: BotRow?
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 if let list {
                     if list.bots.isEmpty, list.muse == nil {
@@ -157,7 +157,7 @@ struct BotDetailView: View {
     private var bot: BotRow? { list?.bots.first { $0.id == botId } }
 
     var body: some View {
-        Form {
+        CardForm {
             if let bot {
                 let platform = list?.platform(bot.platform)
                 Section {
