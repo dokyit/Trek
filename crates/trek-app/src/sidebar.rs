@@ -1671,9 +1671,10 @@ impl Sidebar {
         // An open project of the live list shows its + all the time, faint, where its count
         // would be; folded, its count, with the + over it on hover. Settled history's, as folded.
         let always = !settled && fold == Some(false) && here.is_some();
-        let keep = !settled
-            && (here.as_ref())
-                .is_some_and(|p| self.workspace.read(cx).draft_left_unsent(p.as_deref()));
+        let left = (here.as_ref())
+            .filter(|_| !settled)
+            .and_then(|p| self.workspace.read(cx).draft_left_unsent(p.as_deref()));
+        let keep = left.is_some();
         let header = h_flex()
             .id(SharedString::from(format!("{prefix}-proj-head-{pid}")))
             .test_support()
@@ -1776,13 +1777,16 @@ impl Sidebar {
                     }),
             )
             .when_some(here, |el, project| {
-                if keep {
+                if let Some(left) = left {
                     return el.child(
                         div()
                             .id(SharedString::from(format!("{prefix}-proj-keep-{pid}")))
                             .keyboard_reachable(cx)
                             .test_support()
                             .flex_none()
+                            .h_full()
+                            .flex()
+                            .items_center()
                             .pl(px(look::MARK_GAP))
                             .text_size(px(look::LABEL_SIZE))
                             .text_color(theme.foreground)
@@ -1793,9 +1797,8 @@ impl Sidebar {
                             .child(t!("sidebar-keep-writing"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                let project = project.clone();
-                                this.workspace
-                                    .update(cx, |ws, cx| ws.navigate(Route::Draft { project }, cx))
+                                let left = left.clone();
+                                this.workspace.update(cx, |ws, cx| ws.navigate(left, cx))
                             })),
                     );
                 }
@@ -3516,7 +3519,8 @@ impl Render for Sidebar {
                         groups.push((pid.to_string(), name, vec![]));
                     }
                 };
-                if ws.draft_holds_unsent(None) {
+                let (holding, none) = ws.projects_with_unsent_draft();
+                if none {
                     add("", t!("sidebar-no-project").into());
                 }
                 for p in ws.workspace_projects() {
@@ -3525,9 +3529,12 @@ impl Render for Sidebar {
                         .user_projects
                         .iter()
                         .any(|u| std::path::Path::new(u) == p.path);
-                    if added || ws.draft_holds_unsent(Some(&p.path)) {
+                    if added {
                         add(&p.id, p.name.clone());
                     }
+                }
+                for p in holding {
+                    add(&p.id, p.name.clone());
                 }
             }
             // Groups with something to say first, then unread, then their newest activity.

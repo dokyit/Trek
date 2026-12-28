@@ -186,7 +186,18 @@ impl UnsentBook {
 
     pub(super) fn take(&mut self, key: &str) -> Option<(String, Vec<PathBuf>)> {
         let m = self.restored.remove(key)?;
-        let images = m.images.into_iter().filter(|p| p.exists()).collect();
+        let images: Vec<PathBuf> = m.images.into_iter().filter(|p| p.exists()).collect();
+        // Attachments gone from the disk are no message any more: what's left is what it holds.
+        if let Some((None, kept)) = self.noted.get_mut(key)
+            && kept.text == m.text
+            && kept.images != images
+        {
+            kept.images = images.clone();
+            if kept.text.is_empty() && kept.images.is_empty() {
+                self.noted.remove(key);
+            }
+            self.dirty = true;
+        }
         Some((m.text, images))
     }
 }
@@ -419,17 +430,57 @@ impl Workspace {
         !self.on_screen(id) && self.holds_unsent(id)
     }
 
-    /// The new thread in `project` (`None`: in no project) holds a message the user typed and
-    /// didn't send.
-    pub fn draft_holds_unsent(&self, project: Option<&Path>) -> bool {
-        let path = project.map(|p| p.display().to_string());
-        (self.unsent).holds(&format!("draft:{}", path.unwrap_or_default()))
+    /// The folders whose new thread holds a message the user typed and didn't send (`None`: the one
+    /// in no project), on screen or not.
+    fn unsent_drafts(&self) -> impl Iterator<Item = Option<PathBuf>> + '_ {
+        (self.unsent.noted.keys())
+            .filter(|key| self.unsent.holds(key))
+            .filter_map(|key| key.strip_prefix("draft:"))
+            .map(|path| (!path.is_empty()).then(|| PathBuf::from(path)))
     }
 
-    /// The same, and it isn't on screen: "Keep writing" on the project brings it back.
-    pub fn draft_left_unsent(&self, project: Option<&Path>) -> bool {
-        let shown = matches!(&self.route, Route::Draft { project: p } if p.as_deref() == project);
-        !shown && self.draft_holds_unsent(project)
+    /// The project a new thread in `folder` is in: the folder's own, or the nearest one round it
+    /// (a thread can work in a folder inside its repository).
+    fn draft_project(&self, folder: &Path) -> Option<&trek_core::store::Project> {
+        let users = &self.settings.user_projects;
+        (self.projects.iter())
+            .filter(|p| p.path == folder || (folder.starts_with(&p.path) && p.is_workspace(users)))
+            .max_by_key(|p| p.path.components().count())
+    }
+
+    /// The projects whose new thread holds a message not sent, and whether the one in no project
+    /// does: they stay in the sidebar without a thread.
+    pub fn projects_with_unsent_draft(&self) -> (Vec<&trek_core::store::Project>, bool) {
+        let hidden = &self.settings.hidden_projects;
+        let (mut projects, mut none) = (vec![], false);
+        for folder in self.unsent_drafts() {
+            let Some(folder) = folder else {
+                none = true;
+                continue;
+            };
+            if let Some(p) = self.draft_project(&folder)
+                && !hidden.contains(&p.path.display().to_string())
+            {
+                projects.push(p);
+            }
+        }
+        projects.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+        projects.dedup_by(|a, b| a.id == b.id);
+        (projects, none)
+    }
+
+    /// The new thread left in `project` with a message not sent, for "Keep writing" to go back to:
+    /// its own folder, the project's first. None while it's on screen.
+    pub fn draft_left_unsent(&self, project: Option<&Path>) -> Option<Route> {
+        (self.unsent_drafts())
+            .filter(|folder| match (folder, project) {
+                (None, None) => true,
+                (Some(f), Some(p)) => self.draft_project(f).is_some_and(|own| own.path == p),
+                _ => false,
+            })
+            .filter(|f| !matches!(&self.route, Route::Draft { project } if project == f))
+            .min()
+            .map(|project| Route::Draft { project })
     }
 
     /// Thread `id`'s own window closed: what was typed there and not sent goes to the next
@@ -605,6 +656,23 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An attachment kept from the last run and gone from the disk since is no message any more.
+    #[test]
+    fn a_kept_attachment_that_is_gone_is_no_message() {
+        let mut book = UnsentBook::default();
+        let m = Unsent {
+            key: "draft:/p".into(),
+            text: String::new(),
+            images: vec!["/nowhere/gone.png".into()],
+        };
+        book.restored.insert(m.key.clone(), m.clone());
+        book.noted.insert(m.key.clone(), (None, m));
+        assert!(book.holds("draft:/p"));
+        assert_eq!(book.take("draft:/p"), Some((String::new(), vec![])));
+        assert!(!book.holds("draft:/p"));
+        assert!(book.dirty, "and it isn't kept again");
+    }
 
     #[test]
     fn a_threads_message_goes_by_the_thread_a_new_threads_by_its_composer() {
