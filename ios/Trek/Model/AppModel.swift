@@ -1714,7 +1714,7 @@ final class AppModel {
 
     /// Change a host's settings. Shown at once; its answer replaces it (or puts it back,
     /// saying why, when it refuses).
-    func changeSettings(_ change: SettingsChange, on link: HostLink? = nil, done: (() -> Void)? = nil) {
+    func changeSettings(_ change: SettingsChange, on link: HostLink? = nil, done: (() -> Void)? = nil, refused: (() -> Void)? = nil) {
         guard let link = link ?? selected else { return }
         let before = link.macSettings
         if let s = link.macSettings { link.macSettings = change.applied(to: s) }
@@ -1726,6 +1726,7 @@ final class AppModel {
             case .error(_, _, let text):
                 self?.show(text, error: true)
                 link?.macSettings = before
+                refused?()
             default: break
             }
         }

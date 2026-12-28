@@ -1384,7 +1384,7 @@ class AppModel(
     suspend fun askSettings(hostId: String) = settings(hostId, ClientMessage.Settings)
 
     /** Changes a computer's settings: shown at once, then as it answers, or put back, saying why, when it refuses. */
-    fun changeSettings(hostId: String, change: SettingsChange, done: () -> Unit = {}) = later {
+    fun changeSettings(hostId: String, change: SettingsChange, done: () -> Unit = {}, refused: () -> Unit = {}) = later {
         val before = _ui.value.hosts.firstOrNull { it.hostId == hostId }?.settings
         setHost(hostId) { h -> h.copy(settings = h.settings?.let(change::appliedTo)) }
         try {
@@ -1393,7 +1393,11 @@ class AppModel(
         } catch (e: RequestFailed) {
             show(e.message.orEmpty(), error = true)
             // It may have gone through: ask, rather than show the old one as if it hadn't.
-            if (e.code == RequestFailed.UNSURE) loadSettings(hostId) else setHost(hostId) { it.copy(settings = before) }
+            if (e.code == RequestFailed.UNSURE) loadSettings(hostId)
+            else {
+                setHost(hostId) { it.copy(settings = before) }
+                refused()
+            }
         }
     }
 

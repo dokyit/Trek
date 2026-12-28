@@ -35,6 +35,7 @@ import dev.trek.mobile.proto.ProjectSummary
 import dev.trek.mobile.proto.PushSettings
 import dev.trek.mobile.proto.RemoteCard
 import dev.trek.mobile.proto.RunState
+import dev.trek.mobile.proto.ServerMessage
 import dev.trek.mobile.proto.SetSettings
 import dev.trek.mobile.proto.SettingsChange
 import dev.trek.mobile.proto.ThreadAction
@@ -47,6 +48,7 @@ import dev.trek.mobile.ui.CHIP_ROOM
 import dev.trek.mobile.ui.settings.NtfyWords
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -228,6 +230,30 @@ class SmallPartsTest {
         until { model.ui.value.hosts.first { it.hostId == DemoHost.ID }.settings?.send_failed_checks == listOf("p-trek") }
     }
 
+    /** Refused, each is as it was: the row, what the project does by itself, and Compact. */
+    @Test fun whatTheComputerRefusesIsPutBack() {
+        DemoSwitches.bar = "muse"
+        val model = demo()
+        val checks = key("t-tailscale")
+        val muse = key("t-wrap")
+        val row = model.row(checks)!!
+        val hour = model.row(muse)!!
+        DemoSwitches.refuses = true
+        model.actions.dismissFailedChecks(row)
+        assertNull(model.row(checks)!!.thread.checks)
+        until { model.row(checks)!!.thread.checks != null }
+        assertEquals(row.thread.needs, model.row(checks)!!.thread.needs)
+        model.actions.endMuseHour(hour)
+        assertNull(model.row(muse)!!.thread.muse_until)
+        until { model.row(muse)!!.thread.muse_until == hour.thread.muse_until }
+        model.actions.sendChecksByItself(DemoHost.ID, "p-trek", true)
+        assertTrue(model.row(checks)!!.thread.checks!!.auto)
+        until { !model.row(checks)!!.thread.checks!!.auto }
+        val refused = AtomicBoolean()
+        model.actions.compact(row) { refused.set(true) }
+        until { refused.get() }
+    }
+
     // The network, a shared folder, Muse
 
     @Test fun offlineSaysWhenItTriesAgain() {
@@ -338,12 +364,13 @@ class SmallPartsTest {
 
     @Test fun theContextCardIsReadPartByPart() {
         assertEquals("context_card", json(AskContextCard("t"))["type"]!!.jsonPrimitive.content)
-        val card = wireJson.decodeFromString<ContextCard>(
-            """{"thread_id":"t","used":120000,"window":200000,"reserved":6666,"parts":[
+        val said = ServerMessage.decode(
+            """{"type":"context_card","re":"1","thread_id":"t","used":120000,"window":200000,"reserved":6666,"parts":[
             {"kind":"system","label":"System","tokens":21000,"detail":[{"label":"Its own prompt","value":null}],"note":"Estimated."},
             {"kind":"messages","label":"Messages","tokens":99000,"detail":[],"note":null},
             {"kind":"free","label":"Free","tokens":73334},{"kind":"reserved","label":"Reserved","tokens":6666}],"compact":"ready"}""",
         )
+        val card = (said as ServerMessage.Reply).read<ContextCard>()
         assertEquals(listOf("system", "messages"), card.filled.map { it.kind })
         assertEquals(73_334L, card.free)
         assertEquals(6_666L, card.held)

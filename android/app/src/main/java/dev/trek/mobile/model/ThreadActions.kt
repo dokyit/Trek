@@ -7,6 +7,7 @@ import dev.trek.mobile.proto.RunState
 import dev.trek.mobile.proto.SettingsChange
 import dev.trek.mobile.proto.SnoozePreset
 import dev.trek.mobile.proto.ThreadAction
+import dev.trek.mobile.proto.ThreadSummary
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -21,14 +22,23 @@ class ThreadActions(private val model: AppModel) {
     fun serves(row: HostThread, feature: String): Boolean =
         model.ui.value.hosts.firstOrNull { it.hostId == row.hostId }?.features?.contains(feature) == true
 
-    /** Asks for `action`; once the computer took it, `done` says so. */
-    fun act(row: HostThread, action: ThreadAction, done: String? = null) = model.inBackground {
+    /** Asks for `action`; once the computer took it, `done` says so. `refused`: it didn't, and a notice says why. */
+    fun act(row: HostThread, action: ThreadAction, done: String? = null, refused: () -> Unit = {}) = model.inBackground {
         try {
             request(row, action)
             done?.let { model.notice(it, isError = false) }
         } catch (e: RequestFailed) {
             model.notice(e.message ?: "The computer didn't take that.")
+            refused()
         }
+    }
+
+    /** Asks for `action` with what it does shown at once. Refused, the row is as it was, unless the computer has sent a newer one since. */
+    private fun atOnce(row: HostThread, action: ThreadAction, change: (ThreadSummary) -> ThreadSummary) {
+        val before = model.row(row.key)?.thread ?: return
+        val after = change(before)
+        model.patchRow(row.key) { after }
+        act(row, action, refused = { model.patchRow(row.key) { if (it == after) before else it } })
     }
 
     /** Hide the offer while its reply travels. A later event for this thread always wins. */
@@ -56,30 +66,25 @@ class ThreadActions(private val model: AppModel) {
     fun unsettle(row: HostThread) = act(row, ThreadAction.Unsettle)
     fun wake(row: HostThread) = act(row, ThreadAction.Wake, "Back in the inbox")
     fun regenerateTitle(row: HostThread) = act(row, ThreadAction.RegenerateTitle, "Writing a new title…")
-    fun compact(row: HostThread) = act(row, ThreadAction.Compact, "Compacting")
+    fun compact(row: HostThread, refused: () -> Unit = {}) = act(row, ThreadAction.Compact, "Compacting", refused)
 
     fun sendFailedChecks(row: HostThread) = act(row, ThreadAction.SendFailedChecks, "Sent to ${row.thread.agent.name.ifEmpty { "the agent" }}")
 
     /** Dealt with: gone here at once, and on the computer. */
-    fun dismissFailedChecks(row: HostThread) {
-        model.patchRow(row.key) { t ->
-            t.copy(checks = null, needs = t.needs.takeUnless { it?.kind == "failed" && t.runState != RunState.FAILED })
-        }
-        act(row, ThreadAction.DismissFailedChecks)
+    fun dismissFailedChecks(row: HostThread) = atOnce(row, ThreadAction.DismissFailedChecks) { t ->
+        t.copy(checks = null, needs = t.needs.takeUnless { it?.kind == "failed" && t.runState != RunState.FAILED })
     }
 
     /** Whether a project sends its failing checks by itself: every bar of the project says so at once. */
     fun sendChecksByItself(hostId: String, project: String, on: Boolean) {
-        model.ui.value.threads.filter { it.hostId == hostId && it.thread.project?.id == project && it.thread.checks != null }
-            .forEach { r -> model.patchRow(r.key) { it.copy(checks = it.checks?.copy(auto = on)) } }
-        model.changeSettings(hostId, SettingsChange(sendFailedChecks = ProjectSwitch(project, on)))
+        val changed = model.ui.value.threads.filter { it.hostId == hostId && it.thread.project?.id == project && it.thread.checks?.auto == !on }
+        fun show(on: Boolean) = changed.forEach { r -> model.patchRow(r.key) { it.copy(checks = it.checks?.copy(auto = on)) } }
+        show(on)
+        model.changeSettings(hostId, SettingsChange(sendFailedChecks = ProjectSwitch(project, on)), refused = { show(!on) })
     }
 
     /** Muse asks again before it messages the thread. */
-    fun endMuseHour(row: HostThread) {
-        model.patchRow(row.key) { it.copy(muse_until = null) }
-        act(row, ThreadAction.EndMuseHour)
-    }
+    fun endMuseHour(row: HostThread) = atOnce(row, ThreadAction.EndMuseHour) { it.copy(muse_until = null) }
 
     fun snooze(row: HostThread, preset: SnoozePreset) = act(row, ThreadAction.Snooze(preset = preset), snoozed(preset))
 
@@ -93,19 +98,7 @@ class ThreadActions(private val model: AppModel) {
     }
 
     /** Unread again: here at once, and on the computer; back as it was if the computer refuses. */
-    fun markUnread(row: HostThread) {
-        val before = model.row(row.key)?.thread ?: return
-        val after = before.copy(unseen = true)
-        model.patchRow(row.key) { after }
-        model.inBackground {
-            try {
-                request(row, ThreadAction.MarkUnread)
-            } catch (e: RequestFailed) {
-                model.patchRow(row.key) { if (it == after) before else it }
-                model.notice(e.message ?: "The computer didn't take that.")
-            }
-        }
-    }
+    fun markUnread(row: HostThread) = atOnce(row, ThreadAction.MarkUnread) { it.copy(unseen = true) }
 
     fun stop(row: HostThread) = model.inBackground { model.interrupt(row.key)?.let { model.notice(it) } }
 
