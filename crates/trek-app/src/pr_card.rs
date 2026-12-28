@@ -952,7 +952,8 @@ fn collect(
     }
     for segment in segments(text) {
         for body in substitutions(&segment) {
-            collect(&body, vars, out, depth + 1);
+            // What it sets ends with it.
+            collect(&body, &mut vars.clone(), out, depth + 1);
         }
         let words = expanded(&segment, vars);
         let cmd = command(&words);
@@ -987,13 +988,16 @@ fn expand(word: String, vars: &std::collections::HashMap<String, String>) -> Str
 }
 
 /// `name=<number>` assignments a segment starts with (`id=45009652043; while …`), or the body it
-/// opens (`try { id=5 }`), for [`expand`].
+/// opens (`try { id=5 }`), for [`expand`]. One set in a body that may not run (`then id=5`) isn't
+/// known after it.
 fn note_numbers(words: &[String], vars: &mut std::collections::HashMap<String, String>) {
-    for w in words.iter().skip_while(|w| is_control(w)) {
+    let (lead, words) = words.split_at(words.iter().take_while(|w| is_control(w)).count());
+    let runs = lead.first().is_none_or(|w| w == "try");
+    for w in words {
         let Some((name, value)) = w.split_once('=').filter(|(n, _)| is_name(n)) else {
             break;
         };
-        if is_number(value) {
+        if runs && is_number(value) {
             vars.insert(name.to_string(), value.to_string());
         } else {
             vars.remove(name);
@@ -1206,6 +1210,19 @@ fn pr_arg(words: &[String], sub: &[&str]) -> Option<String> {
         .filter(|w| w.contains("/pull/") || is_number(w))
 }
 
+/// Whether the PR `gh <sub…>` is for is one the shell fills in (`$id`, `$(…)`), so not known here.
+/// A redirection (`2>$null`, `> $log`) isn't an argument.
+fn pr_unknown(words: &[String], sub: &[&str]) -> bool {
+    let mut to = false;
+    positional(after(words, sub))
+        .iter()
+        .find(|w| {
+            let file = std::mem::replace(&mut to, w.ends_with(['>', '<']));
+            !file && !w.contains(['>', '<'])
+        })
+        .is_some_and(|w| w.contains(['$', '`']))
+}
+
 /// The run `gh <sub…>` names, when it names one by its id.
 fn run_arg(words: &[String], sub: &[&str]) -> Option<String> {
     positional(after(words, sub))
@@ -1286,6 +1303,10 @@ fn positional(words: &[String]) -> Vec<String> {
         "--tag",
         "--target",
         "--subject",
+        "--body-file",
+        "--match-head-commit",
+        "--author-email",
+        "-A",
         // `gh`'s output and selection flags (`gh pr checks 49 --jq …`, `gh run view 9 --job 4`).
         "--jq",
         "-q",
@@ -1355,6 +1376,10 @@ fn call_in(words: &[String]) -> Option<Call> {
             base: flag(words, &["--base", "-B"]),
             head: flag(words, &["--head", "-H"]),
         });
+    }
+    // One of a PR the line doesn't spell out isn't of the branch's own: no card can say which.
+    if pr_unknown(words, &["pr", "merge"]) || pr_unknown(words, &["pr", "checks"]) {
+        return None;
     }
     if is_gh(words, &["pr", "merge"]) {
         return Some(Call::PrMerge(pr_arg(words, &["pr", "merge"])));
@@ -1464,9 +1489,13 @@ fn is_here_string(rest: &str, quote: char) -> bool {
 }
 
 /// Whether the backtick before `rest`, at a line's end, opens a POSIX shell's substitution rather
-/// than join PowerShell's lines: the next backtick closes one, alone on its line or right after a
-/// word, where PowerShell's own stand after a blank or before what they escape.
+/// than join PowerShell's lines: what follows can be a command, not a number or a flag, and the next
+/// backtick closes one, alone on its line or right after a word, where PowerShell's own stand after
+/// a blank or before what they escape.
 fn is_substitution(rest: &str) -> bool {
+    if (rest.trim_start()).starts_with(|c: char| c == '-' || c.is_ascii_digit()) {
+        return false;
+    }
     let Some((body, after)) = rest.split_once('`') else {
         return false;
     };
@@ -1478,14 +1507,45 @@ fn is_substitution(rest: &str) -> bool {
             .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')'))
 }
 
-/// Whether a backtick inside double quotes, between `before` and `next`, is PowerShell's escape of
-/// a quote (`` "say `"hi`"" ``). `open`: a POSIX shell's substitution is open there, which a
-/// backtick before the closing quote ends (`` "`git log`" ``) unless a blank comes before it.
-fn escapes_quote(before: Option<char>, next: Option<&char>, open: &mut bool) -> bool {
-    let escapes = next == Some(&'"') && (!*open || matches!(before, Some(' ' | '\t')));
-    *open = !escapes && !*open;
-    escapes
+/// What the backticks inside a pair of double quotes are, as the first of them tells.
+#[derive(Clone, Copy, Default)]
+enum Ticks {
+    /// None yet.
+    #[default]
+    Unseen,
+    /// PowerShell's escapes: the first is before a quote (`` "say `"hi`"" ``), where no
+    /// substitution starts.
+    Escapes,
+    /// A POSIX shell's substitution (`` "`git log`" ``).
+    Substitution,
+    /// Either, as the first is before a letter PowerShell escapes too (`` `n ``, `` `npm ls` ``).
+    /// `open`: a substitution would be open here.
+    Unsure { open: bool },
 }
+
+impl Ticks {
+    /// Whether the backtick between `before` and `next` escapes `next`. Where either shell could
+    /// have written it, one before a quote ends an open substitution unless a blank comes first.
+    fn escape(&mut self, before: Option<char>, next: Option<&char>) -> bool {
+        let quote = next == Some(&'"');
+        *self = match *self {
+            Ticks::Unseen if quote => Ticks::Escapes,
+            Ticks::Unseen if next.is_some_and(|c| "0abefnrtv$`".contains(*c)) => {
+                Ticks::Unsure { open: true }
+            }
+            Ticks::Unseen => Ticks::Substitution,
+            Ticks::Unsure { open } if quote && (!open || matches!(before, Some(' ' | '\t'))) => {
+                Ticks::Escapes
+            }
+            Ticks::Unsure { open } => Ticks::Unsure { open: !open },
+            told => told,
+        };
+        matches!(self, Ticks::Escapes)
+    }
+}
+
+/// The longest command line read for its commands, in bytes.
+const LONGEST: usize = 20_000;
 
 /// The command line cut into its commands: at `&`, `;`, `|`, a subshell's parentheses and line
 /// ends, but not inside quotes (`git commit -m "fix; gh pr merge 5"` is one command), a `$(…)` or
@@ -1494,13 +1554,15 @@ fn escapes_quote(before: Option<char>, next: Option<&char>, open: &mut bool) -> 
 /// and the body of a heredoc (`<<EOF` … `EOF`), of PowerShell's here-string (`@'` … `'@`) or of
 /// its block comment (`<#` … `#>`) is text, not commands. Which shell a line is for isn't said,
 /// so what both write is told apart by what's around it (`is_substitution`, `is_here_string`,
-/// `escapes_quote`).
+/// [`Ticks`]). A line longer than [`LONGEST`] has none.
 fn segments(text: &str) -> Vec<String> {
+    if text.len() > LONGEST {
+        return vec![];
+    }
     let mut out = vec![];
     let mut cur = String::new();
     let mut quote: Option<char> = None;
-    // A backtick is open inside the double quotes this is in (`escapes_quote`).
-    let mut ticked = false;
+    let mut ticks = Ticks::default();
     // How deep in `$(…)` this is, unquoted (inside, nothing cuts).
     let mut subst = 0usize;
     // Heredoc terminators waiting for the end of the line that named them.
@@ -1513,9 +1575,8 @@ fn segments(text: &str) -> Vec<String> {
                 cur.push(c);
                 if c == q {
                     quote = None;
-                    ticked = false;
-                } else if q == '"'
-                    && (c == '\\' || c == '`' && escapes_quote(before, chars.peek(), &mut ticked))
+                    ticks = Ticks::default();
+                } else if q == '"' && (c == '\\' || c == '`' && ticks.escape(before, chars.peek()))
                 {
                     cur.extend(chars.next());
                 }
@@ -1548,7 +1609,17 @@ fn segments(text: &str) -> Vec<String> {
                 }
                 // A redirection, not a separator: `2>&1`, `>&2`, `&>/dev/null`.
                 '&' if cur.ends_with('>') || chars.peek() == Some(&'>') => cur.push(c),
-                '(' | ')' => out.push(std::mem::take(&mut cur)),
+                '(' | ')' => {
+                    // PowerShell's `gh pr merge (…)`: what it's given is worked out.
+                    if c == '(' {
+                        let words = posix_assignment(&cur);
+                        let words = command(&words);
+                        if is_gh(words, &["pr", "merge"]) || is_gh(words, &["pr", "checks"]) {
+                            cur.push_str("$(");
+                        }
+                    }
+                    out.push(std::mem::take(&mut cur));
+                }
                 '"' | '\''
                     if cur.ends_with('@')
                         && is_here_string(&chars.clone().collect::<String>(), c) =>
@@ -1573,14 +1644,16 @@ fn segments(text: &str) -> Vec<String> {
                     None => cur.push(c),
                 },
                 // PowerShell's block comment, to its `#>`.
-                '<' if chars.peek() == Some(&'#')
-                    && chars.clone().collect::<String>().contains("#>") =>
-                {
+                '<' if chars.peek() == Some(&'#') => {
+                    let mut ahead = chars.clone();
+                    ahead.next();
                     let mut last = ' ';
-                    chars
-                        .by_ref()
-                        .any(|b| std::mem::replace(&mut last, b) == '#' && b == '>');
-                    cur.push(' ');
+                    if ahead.any(|b| std::mem::replace(&mut last, b) == '#' && b == '>') {
+                        chars = ahead;
+                        cur.push(' ');
+                    } else {
+                        cur.push(c);
+                    }
                 }
                 '<' if chars.peek() == Some(&'<') => {
                     chars.next();
@@ -1648,12 +1721,14 @@ fn segments(text: &str) -> Vec<String> {
     out
 }
 
-/// `words` of a shell segment: whitespace-split, single and double quotes honoured.
+/// `words` of a shell segment: whitespace-split, single and double quotes honoured, and the quotes
+/// escaped inside double ones. A backslash before the last quote is a Windows folder's
+/// (`"C:\repo\"`), and that quote ends the word.
 fn shell_words(segment: &str) -> Vec<String> {
     let mut out = vec![];
     let mut cur = String::new();
     let mut quote: Option<char> = None;
-    let mut ticked = false;
+    let mut ticks = Ticks::default();
     let mut before = None;
     let mut chars = segment.chars().peekable();
     while let Some(c) = chars.next() {
@@ -1661,9 +1736,23 @@ fn shell_words(segment: &str) -> Vec<String> {
         match quote {
             Some(q) if c == q => {
                 quote = None;
-                ticked = false;
+                ticks = Ticks::default();
             }
-            Some('"') if c == '`' && escapes_quote(last, chars.peek(), &mut ticked) => {
+            Some('"') if c == '`' && ticks.escape(last, chars.peek()) => {
+                if !matches!(chars.peek(), Some('"' | '`')) {
+                    cur.push(c);
+                }
+                cur.extend(chars.next());
+            }
+            Some('"') if c == '\\' && chars.peek() == Some(&'\\') => {
+                cur.push(c);
+                cur.extend(chars.next());
+            }
+            Some('"')
+                if c == '\\'
+                    && chars.peek() == Some(&'"')
+                    && chars.clone().skip(1).any(|c| c == '"') =>
+            {
                 cur.extend(chars.next());
             }
             Some(_) => cur.push(c),
@@ -7000,6 +7089,39 @@ mod tests {
             assert!(loops(line), "{line}");
         }
         assert!(!loops("if ($?) { gh pr checks 5 }; echo while"));
+    }
+
+    /// A long script is read up to a length, past which it makes no cards.
+    #[test]
+    fn a_very_long_command_line_makes_no_cards() {
+        use super::{Call, calls, command_dir};
+        let here = Path::new("here");
+        let started = std::time::Instant::now();
+        for piece in [
+            "<#",
+            "`\n",
+            "@'",
+            "a'b ",
+            "\"\\\" ",
+            "gh pr view 5;",
+            "$(",
+            "(",
+        ] {
+            let line = format!(
+                "cd web; gh pr view 5; {}",
+                piece.repeat(200_000 / piece.len())
+            );
+            assert_eq!(calls("Run command", &line), vec![], "{piece:?}");
+            assert_eq!(command_dir(&line, here), here, "{piece:?}");
+            assert!(!loops(&line), "{piece:?}");
+        }
+        let took = started.elapsed();
+        assert!(took.as_secs() < 5, "{took:?}");
+        let script = format!("cat > f <<'EOF'\n{}\nEOF\n", "a line\n".repeat(2_000));
+        assert_eq!(
+            calls("Run command", &format!("{script}gh pr view 5")),
+            [Call::PrView("5".into())]
+        );
     }
 
     #[test]
