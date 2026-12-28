@@ -37,6 +37,8 @@ mod checkout;
 mod frames;
 mod isolated;
 pub use agent::{AgentCall, AgentCallSlot};
+#[cfg(windows)]
+pub(super) use frames::cdp_in;
 // What pages ask of the user, and what wry leaves out of WebKit's delegates and WebView2's events
 // (popups, dialogs, permissions, links for other apps, why a load failed).
 mod asks;
@@ -386,12 +388,18 @@ fn to_view(url: &str) -> Cow<'_, str> {
 }
 
 /// A URL a view reported, in Trek's form.
-fn from_view(url: String) -> String {
+pub(super) fn from_view(url: String) -> String {
     if cfg!(windows) {
         from_webview2(url)
     } else {
         url
     }
+}
+
+/// Whether `url` (WebView2's form) is a link another app takes: no page comes of it.
+#[cfg(windows)]
+pub(super) fn is_app_link(url: &str) -> bool {
+    asks::link_kind(&from_view(url.to_string())) == asks::LinkKind::App
 }
 
 /// The address a page's message (`window.ipc`) came from, as the panel reads it (wry's
@@ -2956,6 +2964,10 @@ impl BrowserPanel {
         };
         #[cfg(windows)]
         {
+            // Before the first page, whose requests it answers.
+            if !site {
+                browser_adblock::page::install(&built, id);
+            }
             native::watch(&built, id, &tx);
             webview2::hook(&built, id, &tx);
         }
@@ -3605,7 +3617,10 @@ impl BrowserPanel {
             waiting.into_iter().for_each(Self::drop_popup);
         }
         #[cfg(windows)]
-        webview2::unhook(id);
+        {
+            browser_adblock::page::remove(id);
+            webview2::unhook(id);
+        }
     }
 
     /// Let go of popup `id`, which no panel took.
@@ -5209,32 +5224,33 @@ impl BrowserPanel {
         cx.notify();
     }
 
-    /// Have the ad blocker's lists ready for the sites allowed now (macOS, Linux; found in WebKit's
-    /// store at once when they were compiled before).
+    /// Have the ad blocker ready for the sites allowed now (what WebKit compiled before is found
+    /// in its store at once).
     fn compile_adblock(&mut self, cx: &mut Context<Self>) {
         if self.site.is_some() {
             return;
         }
+        let browser = self.workspace.read(cx).settings.browser.clone();
         #[cfg(not(windows))]
-        {
-            let browser = self.workspace.read(cx).settings.browser.clone();
-            if browser.ad_blocker {
-                let allowed = browser.ad_allow.clone();
-                self.adblock.update(cx, |a, cx| a.compile(allowed, cx));
-            }
-            // Trek's own blocker (uBlock Origin's lists), on unless turned off.
-            self.adblock.update(cx, |a, cx| {
-                a.run_blocker(
-                    browser_adblock::blocker_on(&browser),
-                    browser.ad_allow.clone(),
-                    browser.my_filters.clone(),
-                    false,
-                    cx,
-                )
-            });
+        if browser.ad_blocker {
+            let allowed = browser.ad_allow.clone();
+            self.adblock.update(cx, |a, cx| a.compile(allowed, cx));
         }
+        // Trek's own blocker (uBlock Origin's lists), when it's on.
+        let on = self.blocker_on(cx);
+        self.adblock.update(cx, |a, cx| {
+            a.run_blocker(on, browser.ad_allow, browser.my_filters, false, cx)
+        });
+    }
+
+    /// Whether Trek's own blocker is on: as the settings say, and on Windows not beside the uBlock
+    /// Origin the user imported.
+    fn blocker_on(&self, cx: &App) -> bool {
         #[cfg(windows)]
-        let _ = cx;
+        if self.adblock.read(cx).own_blocks() {
+            return false;
+        }
+        browser_adblock::blocker_on(&self.workspace.read(cx).settings.browser)
     }
 
     /// Put the ad blocker's current lists on every tab's view (macOS, Linux), in place of the ones it
@@ -5269,12 +5285,29 @@ impl BrowserPanel {
     }
 
     /// Install an imported ad blocker waiting for a view (Windows: the extension itself, in the
-    /// profile every tab shares).
+    /// profile every tab shares), and keep Trek's own off while that one is on.
     #[cfg(windows)]
     fn sync_adblock(&mut self, cx: &mut Context<Self>) {
+        if self.adblock.update(cx, |a, _| a.take_own_turned_on()) {
+            self.workspace.update(cx, |ws, cx| {
+                ws.settings.browser.blocker_off = true;
+                ws.save_settings(cx);
+            });
+            self.compile_adblock(cx);
+        }
         let Some(view) = self.active_tab().map(|t| t.view.clone()) else {
             return;
         };
+        if self.adblock.update(cx, |a, _| a.ask_own()) {
+            let view = view.clone();
+            self._tasks.push(cx.spawn(async move |this, cx| {
+                let on = browser_extensions::imported_ad_blocker(view, false, cx).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.adblock.update(cx, |a, _| a.own_is(on));
+                    this.compile_adblock(cx);
+                });
+            }));
+        }
         let Some(folder) = self.adblock.update(cx, |a, _| a.take_pending()) else {
             cx.notify();
             return;
@@ -5286,6 +5319,7 @@ impl BrowserPanel {
                 .recv()
                 .await
                 .unwrap_or_else(|_| Err(t!("browser-webview2-silent")));
+            let id = answer.as_ref().ok().map(|ext| ext.id.clone());
             let message = match answer {
                 Ok(ext) => t!("browser-adblock-installed", name = ext.name),
                 Err(e) => t!("browser-adblock-install-failed", error = e),
@@ -5296,7 +5330,14 @@ impl BrowserPanel {
                     undo: None,
                 })
             });
-            let _ = this.update(cx, |this, cx| this.reload_page_in_front(cx));
+            let _ = this.update(cx, |this, cx| {
+                this.adblock.update(cx, |a, cx| match id {
+                    Some(id) => a.own_installed(id, cx),
+                    None => a.own_is(Ok(false)),
+                });
+                this.compile_adblock(cx);
+                this.reload_page_in_front(cx);
+            });
         }));
     }
 
@@ -5310,18 +5351,16 @@ impl BrowserPanel {
         }
     }
 
-    /// The site of the page in front, for "Allow ads on this site" (macOS, Linux).
-    #[cfg(not(windows))]
+    /// The site of the page in front, for "Allow ads on this site".
     fn site_in_front(&self) -> Option<String> {
         self.active_tab()
             .filter(|t| t.page.failed.is_none())
             .and_then(|t| browser_adblock::site_of(&t.page.url))
     }
 
-    /// Let ads load on `site`, or stop (macOS, Linux). Allowing shows at once: the tab in front goes
-    /// without the lists and loads again, while they compile with the site let through (the
-    /// other tabs get them then). Blocking again waits for that compile, then loads again.
-    #[cfg(not(windows))]
+    /// Let ads load on `site`, or stop. Allowing shows at once: the tab in front goes without the
+    /// lists and loads again, while they compile with the site let through (the other tabs get
+    /// them then). Blocking again waits for that compile, then loads again.
     fn toggle_allow_site(&mut self, site: String, cx: &mut Context<Self>) {
         let allowed = self.workspace.update(cx, |ws, cx| {
             let list = &mut ws.settings.browser.ad_allow;
@@ -5339,7 +5378,11 @@ impl BrowserPanel {
             ws.save_settings(cx);
             allowed
         });
-        let imported = self.workspace.read(cx).settings.browser.ad_blocker;
+        // An import blocks by itself on Windows, where it's an extension.
+        let imported = !cfg!(windows) && self.workspace.read(cx).settings.browser.ad_blocker;
+        #[cfg(windows)]
+        let _ = allowed;
+        #[cfg(not(windows))]
         if allowed && imported {
             if let Some(tab) = self.active_tab() {
                 let view = tab.view.read(cx).raw();
@@ -5358,16 +5401,39 @@ impl BrowserPanel {
         cx.notify();
     }
 
-    /// Turn Trek's own blocker on or off (macOS, Linux): the setting, then every tab's next page (the
-    /// one in front loads again).
-    #[cfg(not(windows))]
+    /// Turn Trek's own blocker on or off: the setting, then every tab's next page (the one in
+    /// front loads again). On Windows the uBlock Origin the user imported goes off first.
     fn set_blocker(&mut self, on: bool, cx: &mut Context<Self>) {
-        if on {
-            self.adblock.update(cx, |a, _| a.retry_failed());
+        #[cfg(windows)]
+        if on
+            && self.adblock.read(cx).own_blocks()
+            && let Some(view) = self.active_tab().map(|t| t.view.clone())
+        {
+            self._tasks.push(cx.spawn(async move |this, cx| {
+                let still = browser_extensions::imported_ad_blocker(view, true, cx).await;
+                let _ = this.update(cx, |this, cx| {
+                    let off = still == Ok(false);
+                    this.adblock.update(cx, |a, cx| {
+                        a.own_is(still);
+                        cx.notify();
+                    });
+                    if off {
+                        this.set_blocker(true, cx);
+                    }
+                });
+            }));
+            return;
         }
+        self.adblock.update(cx, |a, _| {
+            if on {
+                a.retry_failed();
+            } else {
+                a.blocker.error = None;
+            }
+        });
         self.workspace.update(cx, |ws, cx| {
             ws.settings.browser.blocker_off = !on;
-            ws.settings.browser.blocker_agreed |= on && cfg!(target_os = "linux");
+            ws.settings.browser.blocker_agreed |= on && browser_adblock::ASKS_FIRST;
             ws.save_settings(cx);
         });
         self.compile_adblock(cx);
@@ -5380,9 +5446,8 @@ impl BrowserPanel {
         cx.notify();
     }
 
-    /// Let the user pick an element on the page in front to block there from now on (macOS, Linux):
+    /// Let the user pick an element on the page in front to block there from now on:
     /// `site##selector` joins their own filters, and the element goes at once.
-    #[cfg(not(windows))]
     fn pick_element(&mut self, cx: &mut Context<Self>) {
         let Some((tab, site)) = self
             .active_tab()
@@ -5403,7 +5468,6 @@ impl BrowserPanel {
     }
 
     /// Block `selector` on `site` from now on (and on tab `tab`'s page at once).
-    #[cfg(not(windows))]
     fn block_selector(&mut self, tab: u64, site: &str, selector: &str, cx: &mut Context<Self>) {
         let line = format!("{site}##{selector}");
         browser_adblock::page::hide_now(tab, selector);
@@ -5465,8 +5529,8 @@ impl BrowserPanel {
         .into_any_element()
     }
 
-    /// The ⋯ menu's ad blocker rows: import, or on/off and the site in front let through
-    /// (macOS, Linux); on Windows the import, the extension then managed on the Extensions page.
+    /// The ⋯ menu's ad blocker rows: Trek's own on or off, the site in front let through, and the
+    /// import, on or off too (on Windows that's an extension, managed on the Extensions page).
     fn adblock_rows(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
@@ -5485,16 +5549,12 @@ impl BrowserPanel {
         );
         let settings = &self.workspace.read(cx).settings.browser;
         let (on, allowed) = (settings.ad_blocker, settings.ad_allow.clone());
-        #[cfg(not(windows))]
-        let trek_on = browser_adblock::blocker_on(settings);
-        #[cfg(target_os = "linux")]
+        let trek_on = self.blocker_on(cx);
+        #[cfg(not(target_os = "macos"))]
         let agreed = settings.blocker_agreed;
-        #[cfg(windows)]
-        let trek_on = false;
         let mut rows = vec![];
-        // Trek's own blocker (macOS, Linux): uBlock Origin's lists, on unless turned off (on Linux
+        // Trek's own blocker: uBlock Origin's lists, on unless turned off (on Linux and Windows
         // once the user has turned it on: the row says what that downloads).
-        #[cfg(not(windows))]
         {
             let state = blocker.blocker.clone();
             rows.push(
@@ -5549,7 +5609,7 @@ impl BrowserPanel {
                         .child(busy.clone())
                         .into_any_element(),
                 ),
-                (None, Some(e), _) if trek_on => Some(
+                (None, Some(e), _) if trek_on || cfg!(windows) => Some(
                     div()
                         .text_color(theme.red)
                         .child(e.clone())
@@ -5560,7 +5620,7 @@ impl BrowserPanel {
                         .child(browser_adblock::blocker_summary(stats, &state))
                         .into_any_element(),
                 ),
-                #[cfg(target_os = "linux")]
+                #[cfg(not(target_os = "macos"))]
                 (None, _, _) if !trek_on && !agreed => Some(
                     div()
                         .child(t!(
@@ -6565,7 +6625,6 @@ impl BrowserPanel {
             // or off, let the site in front through or not (macOS).
             "adblock-import" => browser_adblock::import(&self.workspace.clone(), arg.into(), cx),
             "adblock" => browser_adblock::set_enabled(&self.workspace.clone(), arg == "on", cx),
-            #[cfg(not(windows))]
             "adblock-allow" => {
                 let site = self.site_in_front();
                 let site =
@@ -6574,22 +6633,14 @@ impl BrowserPanel {
             }
             // Trek's own blocker: on or off, its lists fetched again now, and an element on the
             // page in front blocked as the picker would (`blocker-hide <selector>`).
-            #[cfg(not(windows))]
             "blocker" => self.set_blocker(arg == "on", cx),
-            #[cfg(not(windows))]
             "blocker-refresh" => {
                 let mine = self.workspace.read(cx).settings.browser.clone();
+                let on = self.blocker_on(cx);
                 self.adblock.update(cx, |a, cx| {
-                    a.run_blocker(
-                        browser_adblock::blocker_on(&mine),
-                        mine.ad_allow,
-                        mine.my_filters,
-                        true,
-                        cx,
-                    )
+                    a.run_blocker(on, mine.ad_allow, mine.my_filters, true, cx)
                 });
             }
-            #[cfg(not(windows))]
             "blocker-hide" => {
                 let (tab, site) = self
                     .active_tab()
@@ -6846,32 +6897,24 @@ impl BrowserPanel {
     }
 
     fn shots_blocker(&self, cx: &App) -> serde_json::Value {
-        #[cfg(not(windows))]
-        {
-            let b = &self.adblock.read(cx).blocker;
-            serde_json::json!({
-                "on": browser_adblock::blocker_on(&self.workspace.read(cx).settings.browser),
-                "ready": browser_adblock::page::ready(),
-                "busy": b.busy,
-                "error": b.error,
-                "release": b.release,
-                "scriptlets": b.scriptlets,
-                "failed": b.failed,
-                "stats": b.stats.as_ref().map(|s| serde_json::json!({
-                    "lists": s.lists, "network": s.network, "converted": s.converted,
-                    "rules": s.rules, "webkit_lists": s.webkit_lists, "rules_ms": s.took.as_millis(),
-                    "engine_ms": s.engine_took.as_millis(), "webkit_ms": s.webkit_took.as_millis(),
-                    "webkit_compiled": s.compiled,
-                })),
-                "page": self.active_tab().and_then(|t| browser_adblock::page::last(t.id)),
-                "my_filters": self.workspace.read(cx).settings.browser.my_filters,
-            })
-        }
-        #[cfg(windows)]
-        {
-            let _ = cx;
-            serde_json::Value::Null
-        }
+        let b = &self.adblock.read(cx).blocker;
+        serde_json::json!({
+            "on": self.blocker_on(cx),
+            "ready": browser_adblock::page::ready(),
+            "busy": b.busy,
+            "error": b.error,
+            "release": b.release,
+            "scriptlets": b.scriptlets,
+            "failed": b.failed,
+            "stats": b.stats.as_ref().map(|s| serde_json::json!({
+                "lists": s.lists, "network": s.network, "converted": s.converted,
+                "rules": s.rules, "webkit_lists": s.webkit_lists, "rules_ms": s.took.as_millis(),
+                "engine_ms": s.engine_took.as_millis(), "webkit_ms": s.webkit_took.as_millis(),
+                "webkit_compiled": s.compiled,
+            })),
+            "page": self.active_tab().and_then(|t| browser_adblock::page::last(t.id)),
+            "my_filters": self.workspace.read(cx).settings.browser.my_filters,
+        })
     }
 
     fn shots_passwords(&self) -> serde_json::Value {
@@ -7879,7 +7922,7 @@ mod tests {
     // Named, not `super::*`: that would bring GPUI's `test` attribute over the standard one.
     use super::asks::Heading;
     #[cfg(windows)]
-    use super::{Captures, Msg, PAGES_SCHEME, native, webview2};
+    use super::{Captures, Msg, PAGES_SCHEME, browser_adblock, native, webview2};
     use super::{
         DRAWN_DARK_JS, ERROR_URL, FAVICON_MAX_BYTES, Page, SAFARI_FALLBACK, START_URL,
         decode_favicon, download_favicon, error_page_why, extract_title, favicon_url, for_log,
@@ -8256,7 +8299,7 @@ mod tests {
     /// activated, on a data folder of its own.
     #[cfg(windows)]
     mod real {
-        use super::{Msg, PAGES_SCHEME, from_view, native, webview2};
+        use super::{Msg, PAGES_SCHEME, browser_adblock, from_view, native, webview2};
         use raw_window_handle::{
             HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
         };
@@ -8414,6 +8457,7 @@ mod tests {
                 let wv = builder
                     .build_as_child(&Parent(parent))
                     .expect("a WebView2 (is the runtime installed?)");
+                browser_adblock::page::install(&wv, tab);
                 native::watch(&wv, tab, &tx);
                 webview2::hook(&wv, tab, &tx);
                 View {
@@ -8499,7 +8543,7 @@ mod tests {
         }
 
         /// A web server on loopback with `pages` by path (`redirect:<address>` sends the browser
-        /// there, `silent` never answers), until dropped. `http://127.0.0.1:<port>` and
+        /// there, `silent` never answers, `nothing` is a 204: no page), until dropped. `http://127.0.0.1:<port>` and
         /// `http://localhost:<port>` are two origins of it, as a site and its sign-in are.
         pub struct Server {
             pub port: u16,
@@ -8542,8 +8586,22 @@ mod tests {
                             Some(to) => format!(
                                 "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                             ),
+                            None if body == "nothing" => {
+                                "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".into()
+                            }
                             None => format!(
-                                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                "HTTP/1.1 200 OK\r\nContent-Type: {}; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                if path.ends_with(".js") {
+                                    "text/javascript"
+                                } else {
+                                    "text/html"
+                                },
+                                // Kept by the browser, for the test of what it has already.
+                                if path.starts_with("/kept") {
+                                    "max-age=3600"
+                                } else {
+                                    "no-store"
+                                },
                                 body.len()
                             ),
                         };
@@ -9166,6 +9224,385 @@ mod tests {
         native::stop(&view.wv);
         named(view.drain(Duration::from_millis(500)));
 
+        unsafe { DestroyWindow(parent as _) };
+        pump();
+        view.finish();
+    }
+
+    /// An engine for the ad blocker's tests below: `news.localhost`'s and `other.localhost`'s
+    /// filters, and one scriptlet that sets a word on the page's window.
+    #[cfg(windows)]
+    fn ad_filters() -> std::sync::Arc<browser_adblock::engine::Pages> {
+        use adblock::resources::{MimeType, Resource, ResourceType};
+        use base64::Engine as _;
+        let set_flag = Resource {
+            name: "set-flag.js".into(),
+            aliases: vec![],
+            kind: ResourceType::Mime(MimeType::ApplicationJavascript),
+            content: base64::engine::general_purpose::STANDARD
+                .encode("function setFlag(name, value) { window[name] = value; }"),
+            dependencies: vec![],
+            permission: Default::default(),
+        };
+        let list = browser_adblock::engine::Source {
+            list: None,
+            text: "/ads.js\n/kept-ad.js\n/ad-frame$subdocument\n||news.localhost^*/strict^$document\n\
+                   ||cdn.localhost^*/t.js$third-party\n@@||news.localhost^*/plain^$generichide\n\
+                   ##.banner-ad\n##p[data-ad]\n##.late-0\n##.late-1\n##.late-2\n##.late-3\nnews.localhost##.promo\nother.localhost##.promo\n\
+                   news.localhost##.card:has-text(Sponsored)\n\
+                   news.localhost##+js(set-flag, flag, news)\n\
+                   other.localhost##+js(set-flag, flag, other)"
+                .into(),
+        };
+        std::sync::Arc::new(browser_adblock::engine::Pages {
+            engine: browser_adblock::engine::engine(&[list], "", vec![set_flag]),
+            isolated: Default::default(),
+        })
+    }
+
+    /// Trek's ad blocker in a real WebView2: a page's, its frames' and its worker's requests are
+    /// stopped, its ads hidden and its scriptlets run before its first script, in frames and
+    /// popups too; the page sees none of it and can't take it off; a site let through, and the
+    /// blocker off, leave pages as they are.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "creates a real WebView2 window, which needs a desktop session and the WebView2 runtime (CI runs without one)"]
+    fn a_real_webview2_blocks_ads_in_pages_frames_workers_and_popups() {
+        use browser_adblock::page;
+        use real::{Server, View, eval, eval_later, parent_window, pump, wait_for};
+        use std::time::Duration;
+        use windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow;
+        use wry::WebViewExtWindows as _;
+
+        const NEWS: &str = r#"<!doctype html><title>News</title>
+            <script>window.first = String(window.flag); window.got = {};
+              addEventListener('message', (e) => Object.assign(window.got, e.data));</script>
+            <div class="promo">p</div><div class="banner-ad">b</div><div class="story">s</div>
+            <div class="card">Sponsored</div><div class="card">News</div>
+            <script src="/ads.js" onerror="got.script = 'stopped'" onload="got.script = 'ran'"></script>
+            <script src="/app.js"></script>
+            <script type="module" src="//cdn.localhost:PORT/x/mod.js" onerror="got.module = 'stopped'" onload="got.module = 'ran'"></script>
+            <iframe src="//other.localhost:PORT/frame"></iframe>
+            <iframe src="/ad-frame"></iframe>
+            <iframe srcdoc="<div class=banner-ad>b</div><script>const f = String(window.flag);
+              setTimeout(() => parent.postMessage({ blank: f + getComputedStyle(document.querySelector('.banner-ad')).display }, '*'), 700)</script>"></iframe>
+            <script>new Worker('/worker.js').onmessage = (e) => { got.worker = e.data }</script>"#;
+        let server = |port: &str| {
+            Server::start(vec![
+                ("/", NEWS.replace(":PORT", port)),
+                (
+                    "/frame",
+                    "<!doctype html><script>const first = String(window.flag)</script><div class=promo>p</div>\
+                     <script>setTimeout(() => parent.postMessage({ frame: first + getComputedStyle(document.querySelector('.promo')).display }, '*'), 500)</script>"
+                        .into(),
+                ),
+                ("/ad-frame", "<script>parent.postMessage({ adFrame: 'ran' }, '*')</script>".into()),
+                ("/ads.js", "window.ads = 'ran'".into()),
+                ("/app.js", "window.app = 'ran'".into()),
+                (
+                    "/worker.js",
+                    "fetch('/ads.js').then((r) => postMessage(r.ok ? 'ran' : 'stopped'), () => postMessage('stopped'))"
+                        .into(),
+                ),
+                (
+                    "/strict",
+                    "<!doctype html><meta http-equiv=Content-Security-Policy content=\"style-src 'none'\"><title>Strict</title><div class=promo>p</div>"
+                        .into(),
+                ),
+                ("/none", "nothing".into()),
+                ("/x/mod.js", "import './t.js'".into()),
+                ("/x/t.js", "1".into()),
+                (
+                    "/plain",
+                    "<!doctype html><title>Plain</title><div class=promo>p</div><div class=banner-ad>b</div><p data-ad>g</p>"
+                        .into(),
+                ),
+                (
+                    "/hidden",
+                    "<!doctype html><title>Hidden</title><div class=banner-ad>b</div><p data-ad>g</p>"
+                        .into(),
+                ),
+                (
+                    "/first",
+                    "<!doctype html><title>First</title><script>var first = String(window.flag)</script>".into(),
+                ),
+                (
+                    "/over",
+                    format!("redirect:http://other.localhost{port}/first"),
+                ),
+                ("/old", "redirect:/plain".into()),
+                ("/plain/back", "redirect:/hidden".into()),
+            ])
+        };
+        // The frame's address needs the port, which the server only has once it runs: the frames
+        // of the first server's pages are the second's.
+        let frames = server("");
+        let server = server(&format!(":{}", frames.port));
+        let parent = parent_window();
+        let news = server.url("news.localhost", "/");
+        let shown = |view: &View, css: &str| {
+            eval(
+                &view.wv,
+                &format!("getComputedStyle(document.querySelector({css:?})).display"),
+            )
+        };
+        let got = |view: &View, key: &str| {
+            wait_for(&format!("got.{key}"), || {
+                let v = eval(&view.wv, &format!("window.got && got.{key} || null"));
+                (v != "null").then_some(v)
+            })
+        };
+        let becomes = |view: &View, css: &str, want: &str| {
+            wait_for(&format!("{css} to be {want}"), || {
+                (shown(view, css) == format!("{want:?}")).then_some(())
+            })
+        };
+
+        // A script the browser keeps once it's loaded.
+        let kept = |view: &View| {
+            eval(
+                &view.wv,
+                "got.kept = null; { const s = document.createElement('script'); s.src = '/kept-ad.js';\
+                 s.onload = () => { got.kept = 'ran' }; s.onerror = () => { got.kept = 'stopped' };\
+                 document.head.append(s) } 1",
+            );
+            got(view, "kept")
+        };
+
+        // Off: the page is as it is, and nothing of the blocker's is on the view.
+        let view = View::build(parent, 1, Some(news.as_str()), None);
+        view.loaded(&news);
+        assert_eq!(got(&view, "script"), r#""ran""#);
+        assert_eq!(got(&view, "worker"), r#""ran""#);
+        assert_eq!(got(&view, "adFrame"), r#""ran""#);
+        assert_eq!(got(&view, "frame"), r#""undefinedblock""#);
+        assert_eq!(shown(&view, ".promo"), r#""block""#);
+        assert_eq!(got(&view, "module"), r#""ran""#);
+        assert_eq!(kept(&view), r#""ran""#);
+        assert_eq!(kept(&view), r#""ran""#);
+        assert!(!page::ready() && page::last(1).is_none());
+        // Turned on with the page open: what it asks for from now on is asked about.
+        page::set(true, vec![], Some(ad_filters()), vec![]);
+        eval(
+            &view.wv,
+            "fetch('/ads.js?2').then((r) => { got.later = r.ok ? 'ran' : 'stopped' }); 1",
+        );
+        assert_eq!(got(&view, "later"), r#""stopped""#);
+        assert_eq!(kept(&view), r#""stopped""#, "not from the page's memory");
+        page::set(false, vec![], None, vec![]);
+        view.finish();
+
+        // On, from a new view's first page.
+        page::set(true, vec![], Some(ad_filters()), vec![]);
+        let view = View::build(parent, 1, Some(news.as_str()), None);
+        let blocked = |view: &View| {
+            view.loaded(&news);
+            assert_eq!(
+                eval(&view.wv, "first"),
+                r#""news""#,
+                "before its first script"
+            );
+            assert_eq!(got(view, "script"), r#""stopped""#);
+            assert_eq!(got(view, "worker"), r#""stopped""#);
+            // Its import is the page's, not the module's own server's.
+            assert_eq!(got(view, "module"), r#""stopped""#);
+            assert_eq!(got(view, "frame"), r#""othernone""#);
+            assert_eq!(got(view, "blank"), r#""newsnone""#);
+            assert_eq!(eval(&view.wv, "got.adFrame || null"), "null");
+            assert_eq!(eval(&view.wv, "app"), r#""ran""#);
+            becomes(view, ".promo", "none");
+            becomes(view, ".banner-ad", "none");
+            becomes(view, ".card", "none");
+            assert_eq!(shown(view, ".story"), r#""block""#);
+            assert_eq!(shown(view, ".card:nth-of-type(5)"), r#""block""#);
+        };
+        blocked(&view);
+        for _ in 0..5 {
+            view.wv.reload().expect("reload");
+            blocked(&view);
+        }
+        let last = page::last(1).unwrap_or_default();
+        println!("the page: {last}");
+        assert!(last["blocked"].as_u64() >= Some(3), "{last}");
+
+        // The page finds nothing of Trek's, and what it takes away comes back.
+        let seen = "Object.getOwnPropertyNames(window).filter((n) => /adblock/i.test(n)).length";
+        assert_eq!(eval(&view.wv, seen), "0");
+        eval(
+            &view.wv,
+            "document.querySelectorAll('style').forEach((s) => s.remove()); 1",
+        );
+        becomes(&view, ".promo", "none");
+
+        // A navigation that comes to nothing (no page, a jump, another app's link, a stopped one)
+        // leaves the page heard: a new ad is asked about, and requests are still stopped.
+        for (n, to) in ["/none", "#story", "mailto:a@example.com", "/none"]
+            .iter()
+            .enumerate()
+        {
+            eval(&view.wv, &format!("location.href = {to:?}; 1"));
+            view.drain(Duration::from_millis(600));
+            eval(
+                &view.wv,
+                &format!(
+                    "document.body.insertAdjacentHTML('beforeend', '<div class=late-{n}>l</div>');\
+                     fetch('/ads.js?{n}').then((r) => {{ got.late{n} = r.ok ? 'ran' : 'stopped' }}); 1"
+                ),
+            );
+            becomes(&view, &format!(".late-{n}"), "none");
+            assert_eq!(
+                got(&view, &format!("late{n}")),
+                r#""stopped""#,
+                "after {to}"
+            );
+        }
+
+        // What the user picked goes at once.
+        page::hide_now(1, ".story");
+        becomes(&view, ".story", "none");
+
+        // A page whose policy forbids styles still hides.
+        let strict = server.url("news.localhost", "/strict");
+        view.wv.load_url(&strict).expect("navigate");
+        view.loaded(&strict);
+        becomes(&view, ".promo", "none");
+        eval(
+            &view.wv,
+            "document.body.insertAdjacentHTML('beforeend', '<div class=late-1>l</div>'); 1",
+        );
+        becomes(&view, ".late-1", "none");
+
+        // An address that sends on gets the rules of the page it comes to.
+        let old = server.url("news.localhost", "/old");
+        view.wv.load_url(&old).expect("navigate");
+        view.loaded(&server.url("news.localhost", "/plain"));
+        becomes(&view, ".promo", "none");
+        view.drain(Duration::from_millis(300));
+        assert_eq!(shown(&view, "p[data-ad]"), r#""block""#);
+        assert_eq!(shown(&view, ".banner-ad"), r#""block""#);
+        // Another site's too, whose scripts come in the same load.
+        let over = server.url("news.localhost", "/over");
+        view.wv.load_url(&over).expect("navigate");
+        view.loaded(&frames.url("other.localhost", "/first"));
+        assert_eq!(eval(&view.wv, "first"), r#""other""#);
+        // And the other way.
+        let back = server.url("news.localhost", "/plain/back");
+        view.wv.load_url(&back).expect("navigate");
+        view.loaded(&server.url("news.localhost", "/hidden"));
+        becomes(&view, ".banner-ad", "none");
+        becomes(&view, "p[data-ad]", "none");
+
+        // A popup is a page like another.
+        view.wv.load_url(&news).expect("navigate");
+        blocked(&view);
+        let _opened = eval_later(
+            &view.wv,
+            &format!("!!window.open({news:?}, 'more', 'width=500,height=600')"),
+        );
+        let (from, made) = view.next("the popup's request", |m| match m {
+            Msg::OpenPopup { from, made, .. } => Some((from, made)),
+            _ => None,
+        });
+        let popup = View::build(parent, 2, None, Some(from.environment.clone()));
+        made.send(Some(webview2::NewView(popup.wv.webview())))
+            .expect("wry waits for it");
+        blocked(&popup);
+        page::remove(2);
+        popup.finish();
+        // So is one opened empty, and sent to a page after.
+        let _opened = eval_later(
+            &view.wv,
+            "window.later = window.open('', 'later', 'width=500,height=600'); 1",
+        );
+        let (from, made) = view.next("the empty popup's request", |m| match m {
+            Msg::OpenPopup { from, made, .. } => Some((from, made)),
+            _ => None,
+        });
+        let popup = View::build(parent, 3, None, Some(from.environment.clone()));
+        made.send(Some(webview2::NewView(popup.wv.webview())))
+            .expect("wry waits for it");
+        popup.drain(Duration::from_millis(500));
+        eval(&view.wv, &format!("later.location = {news:?}; 1"));
+        blocked(&popup);
+        page::remove(3);
+        popup.finish();
+
+        // A page's dialog still comes to Trek, and holds the page.
+        let _ = eval_later(&view.wv, "confirm('Sure?')");
+        let (id, _, kind) = view.next("the dialog", asked);
+        assert_eq!(kind, super::AskKind::Confirm("Sure?".into()));
+        webview2::answer(id, &super::Reply::No);
+
+        // A site let through is left alone, and so is every page once the blocker is off.
+        for (on, allowed) in [(true, vec!["news.localhost".to_string()]), (false, vec![])] {
+            page::set(on, allowed, None, vec![]);
+            view.wv.load_url(&news).expect("navigate");
+            view.loaded(&news);
+            assert_eq!(eval(&view.wv, "first"), r#""undefined""#);
+            assert_eq!(got(&view, "script"), r#""ran""#);
+            assert_eq!(got(&view, "worker"), r#""ran""#);
+            assert_eq!(shown(&view, ".promo"), r#""block""#);
+            assert!(page::last(1).is_none());
+        }
+        assert!(page::engine().is_none(), "off, the engine is let go");
+
+        page::remove(1);
+        unsafe { DestroyWindow(parent as _) };
+        pump();
+        view.finish();
+    }
+
+    /// What a site's service worker asks for goes through the lists too: from its first start,
+    /// and when it was there from an earlier visit.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "creates a real WebView2 window, which needs a desktop session and the WebView2 runtime (CI runs without one)"]
+    fn a_real_webview2_blocks_what_a_service_worker_asks_for() {
+        use browser_adblock::page;
+        use real::{Server, View, eval, parent_window, pump, wait_for};
+        use windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow;
+
+        let server = Server::start(vec![
+            (
+                "/",
+                "<!doctype html><title>News</title><script>\
+                 navigator.serviceWorker.onmessage = (e) => { window.said = e.data };\
+                 window.ask = () => { window.said = null; navigator.serviceWorker.ready.then((r) => r.active.postMessage('go')) };\
+                 navigator.serviceWorker.register('/sw.js')</script>"
+                    .into(),
+            ),
+            (
+                "/sw.js",
+                "addEventListener('message', async (e) => {\
+                 const get = (u) => fetch(u).then((r) => r.ok ? 'ran' : 'stopped', () => 'stopped');\
+                 e.source.postMessage(await get('/ads.js') + ' ' + await get('/app.js')) })"
+                    .into(),
+            ),
+            ("/ads.js", "1".into()),
+            ("/app.js", "1".into()),
+        ]);
+        let parent = parent_window();
+        let news = server.url("news.localhost", "/");
+        let ask = |view: &View| {
+            eval(&view.wv, "ask(); 1");
+            wait_for("the worker's answer", || {
+                let said = eval(&view.wv, "window.said");
+                (said != "null").then_some(said)
+            })
+        };
+        // The worker starts with the blocker off, then is there already when it's turned on.
+        let view = View::build(parent, 1, Some(news.as_str()), None);
+        view.loaded(&news);
+        assert_eq!(ask(&view), r#""ran ran""#);
+        page::set(true, vec![], Some(ad_filters()), vec![]);
+        for _ in 0..3 {
+            view.wv.load_url(&news).expect("navigate");
+            view.loaded(&news);
+            assert_eq!(ask(&view), r#""stopped ran""#);
+        }
+        page::set(false, vec![], None, vec![]);
+        assert_eq!(ask(&view), r#""ran ran""#, "off, it's left alone at once");
+        page::remove(1);
         unsafe { DestroyWindow(parent as _) };
         pump();
         view.finish();

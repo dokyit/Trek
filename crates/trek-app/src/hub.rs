@@ -121,7 +121,7 @@ impl RenderOnce for Hub {
                     .ghost()
                     .small()
                     .icon(Icon::empty().path("icons/hub.svg"))
-                    .tooltip("Overview"),
+                    .tooltip(t!("hub-title")),
             )
             .content(move |_, window, cx| {
                 let pop = cx.entity();
@@ -143,11 +143,7 @@ pub fn toggle(ws: Entity<Workspace>, scope: Scope, open: bool, room: bool) -> An
         .small()
         .selected(open)
         .icon(Icon::empty().path("icons/hub.svg"))
-        .tooltip(if open {
-            "Hide overview"
-        } else {
-            "Show overview"
-        })
+        .tooltip(if open { t!("hub-hide") } else { t!("hub-show") })
         .on_click(move |_, _, cx| {
             ws.update(cx, |ws, cx| {
                 ws.settings.layout.hub_open = !ws.settings.layout.hub_open;
@@ -229,14 +225,34 @@ fn subject(ws: &Workspace, scope: &Scope) -> Option<Subject> {
     }
 }
 
+/// How the thread used a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Use {
+    Attached,
+    Mentioned,
+    Edited,
+    Read,
+}
+
+impl Use {
+    fn label(self) -> String {
+        match self {
+            Use::Attached => t!("hub-source-attached"),
+            Use::Mentioned => t!("hub-source-mentioned"),
+            Use::Edited => t!("hub-source-edited"),
+            Use::Read => t!("hub-source-read"),
+        }
+    }
+}
+
 /// Something the thread used.
 #[derive(Debug, Clone, PartialEq)]
 enum Source {
     /// A file: attached, mentioned, read or edited (`verb` says which, last first).
-    File { path: PathBuf, verb: &'static str },
+    File { path: PathBuf, verb: Use },
     /// A file on the machine the thread runs on, by its path there: never looked for on this
     /// disk, where something else may be at it.
-    There { path: String, verb: &'static str },
+    There { path: String, verb: Use },
     /// The `number`th picture of a message, on the machine.
     Picture {
         there: crate::there::There,
@@ -362,7 +378,7 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
         _ => git
             .as_ref()
             .filter(|g| g.changed > 0)
-            .map(|g| format!("{} changed", g.changed)),
+            .map(|g| t!("composer-branch-changed", changed = g.changed)),
     };
     let context = live.and_then(|l| l.context);
     let usage = thread
@@ -461,7 +477,7 @@ fn model(ws: &Workspace, scope: &Scope, cx: &App) -> Option<Model> {
     })
 }
 
-/// This computer's name ("Jordan's MacBook Pro"), read once off the main thread; "this Mac"
+/// This computer's name ("Jordan's MacBook Pro"), read once off the main thread; "This Mac"
 /// until it's in.
 fn this_computer() -> String {
     use std::sync::OnceLock;
@@ -476,12 +492,7 @@ fn this_computer() -> String {
             let _ = NAME.set(crate::machines::this_name());
         });
     }
-    let words = crate::words::words();
-    let mut name = words.this_computer.to_string();
-    if let Some(first) = name.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    name
+    t!("machine-this-computer")
 }
 
 /// `sources` of `thread`, worked out once for each change to its items. The hub is drawn with the
@@ -578,7 +589,7 @@ fn sources(items: &[Item], cwd: Option<&Path>) -> Vec<Source> {
                 for image in images.iter().rev() {
                     push(Source::File {
                         path: PathBuf::from(image),
-                        verb: "Attached",
+                        verb: Use::Attached,
                     });
                 }
                 for word in text.split_whitespace().rev() {
@@ -592,7 +603,7 @@ fn sources(items: &[Item], cwd: Option<&Path>) -> Vec<Source> {
                     if let Some(path) = resolve(m).filter(|p| p.exists()) {
                         push(Source::File {
                             path,
-                            verb: "Mentioned",
+                            verb: Use::Mentioned,
                         });
                     }
                 }
@@ -607,9 +618,9 @@ fn sources(items: &[Item], cwd: Option<&Path>) -> Vec<Source> {
                 match tool_kind(title) {
                     kind @ (ToolKind::Read | ToolKind::Edit) => {
                         let verb = if kind == ToolKind::Edit {
-                            "Edited"
+                            Use::Edited
                         } else {
-                            "Read"
+                            Use::Read
                         };
                         for p in detail.split(", ") {
                             if let Some(path) = resolve(p) {
@@ -658,7 +669,7 @@ fn sources_there(thread: &str, live: &crate::workspace::LiveThread) -> Vec<Sourc
                     push(match picture {
                         Attached::Here(path) => Source::File {
                             path: path.clone(),
-                            verb: "Attached",
+                            verb: Use::Attached,
                         },
                         Attached::There(number) => Source::Picture {
                             there: crate::there::There {
@@ -672,7 +683,7 @@ fn sources_there(thread: &str, live: &crate::workspace::LiveThread) -> Vec<Sourc
                 for path in message.files.iter().rev() {
                     push(Source::File {
                         path: path.clone(),
-                        verb: "Mentioned",
+                        verb: Use::Mentioned,
                     });
                 }
             }
@@ -684,8 +695,8 @@ fn sources_there(thread: &str, live: &crate::workspace::LiveThread) -> Vec<Sourc
             } if !status.fell_short() => match tool_kind(title) {
                 kind @ (ToolKind::Read | ToolKind::Edit) => {
                     let verb = match kind {
-                        ToolKind::Edit => "Edited",
-                        _ => "Read",
+                        ToolKind::Edit => Use::Edited,
+                        _ => Use::Read,
                     };
                     for path in detail.split(", ").map(str::trim).filter(|p| !p.is_empty()) {
                         push(Source::There {
@@ -720,7 +731,7 @@ fn lineage(ws: &Workspace, t: &Thread, items: &[Item]) -> Vec<Lineage> {
     let title_of = |id: &str| {
         ws.thread(id)
             .map(|t| t.title.clone())
-            .unwrap_or_else(|| "A thread no longer in Trek".to_string())
+            .unwrap_or_else(|| t!("hub-lineage-gone"))
     };
     let open = |id: &str| ws.thread(id).map(|_| id.to_string());
     let mut out = vec![];
@@ -758,7 +769,7 @@ fn lineage(ws: &Workspace, t: &Thread, items: &[Item]) -> Vec<Lineage> {
                     .unwrap_or_else(|| AgentId::from_key(key).display_name())
             };
             out.push(Lineage {
-                label: "Handed over".to_string(),
+                label: t!("hub-handed-over"),
                 title: format!("{} → {}", name(from, from_name), name(to, to_name)),
                 open: None,
                 state: None,
@@ -791,6 +802,7 @@ enum GitOp {
 }
 
 impl GitOp {
+    /// Git's own name for it.
     fn label(self) -> &'static str {
         match self {
             GitOp::Pull => "Pull",
@@ -861,11 +873,7 @@ fn start_git(
     }
     // A pull rewrites files as a branch switch does: not under a working agent.
     if op == GitOp::Pull && ws.read(cx).working_in_checkout(&cwd, "").is_some() {
-        crate::toast::push(
-            window,
-            "A thread is working in this folder: pull once it's done.",
-            cx,
-        );
+        crate::toast::push(window, t!("hub-pull-blocked"), cx);
         return;
     }
     ui.update(cx, |u, cx| {
@@ -885,10 +893,15 @@ fn start_git(
                     cx.notify();
                 });
                 match result {
-                    Ok(()) => crate::toast::push(window, format!("{} done", op.label()), cx),
+                    Ok(()) => {
+                        crate::toast::push(window, t!("hub-git-done", command = op.label()), cx)
+                    }
                     Err(e) => crate::toast::push(
                         window,
-                        crate::panels::git::failure_toast(&e, &format!("{} failed", op.label())),
+                        crate::panels::git::failure_toast(
+                            &e,
+                            &t!("hub-git-failed", command = op.label()),
+                        ),
                         cx,
                     ),
                 }
@@ -986,7 +999,7 @@ fn close(pop: &Closer, window: &mut Window, cx: &mut App) {
     }
 }
 
-fn header(text: &'static str, cx: &App) -> Div {
+fn header(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .px(px(8.))
         .pt(px(8.))
@@ -994,7 +1007,7 @@ fn header(text: &'static str, cx: &App) -> Div {
         .text_size(px(text::LABEL))
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
-        .child(text)
+        .child(text.into())
 }
 
 fn rule(cx: &App) -> Div {
@@ -1022,7 +1035,7 @@ fn trailing(text: impl Into<SharedString>, cx: &App) -> Div {
 
 /// The caret half of a split row: it unfolds the row's menu in the card.
 /// A split row's caret, named for a screen reader by what it lists (`name`) and whether it's open.
-fn caret(id: impl Into<ElementId>, name: &'static str, open: bool, cx: &App) -> Stateful<Div> {
+fn caret(id: impl Into<ElementId>, name: String, open: bool, cx: &App) -> Stateful<Div> {
     look::row(id, open, cx)
         .aria_label(name)
         .aria_expanded(open)
@@ -1101,7 +1114,7 @@ fn card(
     let mut sections: Vec<AnyElement> = vec![];
 
     // ----- Where -----
-    let mut place = v_flex().child(header("Where", cx)).child(
+    let mut place = v_flex().child(header(t!("hub-where"), cx)).child(
         plain_row("hub-where")
             .test_support()
             .child(icon(
@@ -1149,7 +1162,7 @@ fn card(
                         .ghost()
                         .xsmall()
                         .icon(icon(Lucide::Ellipsis, cx))
-                        .tooltip("Project settings")
+                        .tooltip(t!("sidebar-project-settings"))
                         .on_click(move |_, window, cx| {
                             close(&pop, window, cx);
                             let pid = pid.clone();
@@ -1168,7 +1181,7 @@ fn card(
         let main = look::row("hub-open", false, cx)
             .test_support()
             .child(icon(Lucide::FolderOpen, cx))
-            .child(label(format!("Open in {}", first.0)))
+            .child(label(t!("hub-open-in-file-manager")))
             .on_click(move |_, window, cx| {
                 close(&pop1, window, cx);
                 (first.1)(cx);
@@ -1179,7 +1192,7 @@ fn card(
         place = if more {
             place.child(split(
                 main,
-                caret("hub-open-more", "Other ways to open", open_in, cx)
+                caret("hub-open-more", t!("hub-open-more"), open_in, cx)
                     .test_support()
                     .on_click(toggle(ui, |u| u.open_in = !u.open_in)),
                 cx,
@@ -1232,7 +1245,7 @@ fn card(
                     look::row("hub-run", false, cx)
                         .test_support()
                         .child(icon(Lucide::Play, cx))
-                        .child(label("Add a project action…"))
+                        .child(label(t!("hub-run-add")))
                         .on_click(edit),
                 );
             }
@@ -1240,11 +1253,11 @@ fn card(
                 let main = look::row("hub-run", false, cx)
                     .test_support()
                     .child(icon(Lucide::Play, cx))
-                    .child(label(format!("Run {}", first.name)))
+                    .child(label(t!("hub-run", action = &first.name)))
                     .on_click(run(first));
                 place = place.child(split(
                     main,
-                    caret("hub-run-more", "Other actions to run", run_open, cx)
+                    caret("hub-run-more", t!("hub-run-more"), run_open, cx)
                         .test_support()
                         .on_click(toggle(ui, |u| u.run = !u.run)),
                     cx,
@@ -1263,7 +1276,7 @@ fn card(
                         sub_row("hub-run-edit", false, cx)
                             .test_support()
                             .text_color(theme.muted_foreground)
-                            .child(label("Edit actions…"))
+                            .child(label(t!("hub-run-edit")))
                             .on_click(edit),
                     );
                 }
@@ -1285,11 +1298,14 @@ fn card(
                         .test_support()
                         .child(icon(Lucide::GitBranch, cx))
                         .child(label(wt.branch.clone()))
-                        .child(trailing(format!("off {}", wt.base), cx)),
+                        .child(trailing(t!("composer-worktree-base", base = &wt.base), cx)),
                 );
             }
             None => {
-                let name = g.branch.clone().unwrap_or_else(|| "detached HEAD".into());
+                let name = g
+                    .branch
+                    .clone()
+                    .unwrap_or_else(|| t!("composer-detached-head"));
                 git = git.child(
                     look::row("hub-branch", branch_open, cx)
                         .test_support()
@@ -1325,7 +1341,7 @@ fn card(
                                     .size(px(12.))
                                     .text_color(theme.muted_foreground),
                             )
-                            .child(label("New branch…"))
+                            .child(label(t!("composer-branch-new")))
                             .when(!blocked, |el| {
                                 el.on_click(move |_, window, cx| {
                                     close(&pop, window, cx);
@@ -1345,9 +1361,9 @@ fn card(
                         let taken = g.elsewhere.contains(b);
                         let off = !current && (taken || m.switch_blocked.is_some());
                         let note = if taken {
-                            Some("in another worktree")
+                            Some(t!("hub-branch-elsewhere"))
                         } else if g.default_branch.as_ref() == Some(b) {
-                            Some("default")
+                            Some(t!("hub-branch-default"))
                         } else {
                             None
                         };
@@ -1415,13 +1431,17 @@ fn card(
                 plain_row("hub-pull")
                     .test_support()
                     .child(icon(Lucide::ArrowDown, cx))
-                    .child(label(if none { "No remote" } else { "Not on a branch" }))
+                    .child(label(if none {
+                        t!("hub-no-remote")
+                    } else {
+                        t!("hub-no-branch")
+                    }))
                     .text_color(theme.muted_foreground)
                     .child(trailing(
                         if none {
-                            "pull and push need one"
+                            t!("hub-no-remote-note")
                         } else {
-                            "switch to one to pull"
+                            t!("hub-no-branch-note")
                         },
                         cx,
                     )),
@@ -1455,14 +1475,14 @@ fn card(
                 })
                 .child(label(match (busy, row) {
                     (Some(op), _) => format!("{}…", op.label()),
-                    (None, PullRow::Publish) => "Publish branch".to_string(),
+                    (None, PullRow::Publish) => t!("hub-publish"),
                     (None, _) => main_op.label().to_string(),
                 }))
                 .child(counts)
                 .when(!pull_busy, |el| el.on_click(git_op(main_op)));
             git = git.child(split(
                 main,
-                caret("hub-pull-more", "Other Git actions", pull_open, cx)
+                caret("hub-pull-more", t!("hub-git-more"), pull_open, cx)
                     .test_support()
                     .on_click(toggle(ui, |u| u.pull = !u.pull)),
                 cx,
@@ -1534,7 +1554,7 @@ fn card(
             look::row("hub-changes", false, cx)
                 .test_support()
                 .child(icon(Lucide::GitCompare, cx))
-                .child(label("Changes"))
+                .child(label(t!("hub-changes")))
                 .map(|el| match (plus, minus) {
                     (Some(p), Some(m)) => el.child(
                         h_flex()
@@ -1583,13 +1603,13 @@ fn card(
                             .justify_center()
                             .child(crate::context_popover::ring(used, window, cx)),
                     )
-                    .child(label("Context"))
+                    .child(label(t!("context-title")))
                     .child(trailing(
-                        format!(
-                            "{:.0}% · {} of {}",
-                            frac * 100.,
-                            crate::context_popover::fmt_tokens(used),
-                            crate::context_popover::fmt_tokens(window)
+                        t!(
+                            "hub-context",
+                            percent = format!("{:.0}", frac * 100.),
+                            used = crate::context_popover::fmt_tokens(used),
+                            window = crate::context_popover::fmt_tokens(window)
                         ),
                         cx,
                     ))
@@ -1602,11 +1622,15 @@ fn card(
         }
         if let Some((agent, limit)) = m.usage.clone() {
             rows += 1;
-            let left = (100. - limit.percent).clamp(0., 100.);
-            let resets = limit
-                .resets_at
-                .map(|r| format!(" · resets {}", crate::time::until(r)))
-                .unwrap_or_default();
+            let left = format!("{:.0}", (100. - limit.percent).clamp(0., 100.));
+            let left = match limit.resets_at {
+                Some(at) => t!(
+                    "hub-usage-resets",
+                    left = left,
+                    when = crate::time::until(at).shown()
+                ),
+                None => t!("usage-left", left = left),
+            };
             let tint = match limit.percent {
                 p if p >= 95. => crate::palette::red(cx),
                 p if p >= 80. => crate::palette::caution(cx),
@@ -1624,7 +1648,7 @@ fn card(
                             .child(crate::ui::agent_logo(&agent, px(12.), cx)),
                     )
                     // The value gives way before its name does.
-                    .child(div().flex_none().child("Usage"))
+                    .child(div().flex_none().child(t!("usage-title")))
                     .child(div().flex_1())
                     .child(
                         div()
@@ -1632,7 +1656,7 @@ fn card(
                             .truncate()
                             .text_size(px(text::LABEL))
                             .text_color(tint)
-                            .child(format!("{left:.0}% left{resets}")),
+                            .child(left),
                     )
                     .tooltip({
                         let tip = format!("{} · {}", agent.display_name(), limit.label);
@@ -1651,21 +1675,21 @@ fn card(
             let done = count(|s| s == TaskState::Done);
             let failed = count(|s| matches!(s, TaskState::Failed | TaskState::Cancelled));
             let summary = [
-                (running, "running"),
-                (waiting, "waiting"),
-                (done, "done"),
-                (failed, "stopped"),
+                (running, t!("hub-agents-running", count = running)),
+                (waiting, t!("hub-agents-waiting", count = waiting)),
+                (done, t!("hub-agents-done", count = done)),
+                (failed, t!("hub-agents-stopped", count = failed)),
             ]
             .into_iter()
             .filter(|(n, _)| *n > 0)
-            .map(|(n, w)| format!("{n} {w}"))
+            .map(|(_, said)| said)
             .collect::<Vec<_>>()
             .join(" · ");
             this = this.child(
                 look::row("hub-subagents", agents_open, cx)
                     .test_support()
                     .child(icon(Lucide::Users, cx))
-                    .child(label(format!("Sub-agents · {}", m.agents.len())))
+                    .child(label(t!("hub-agents", count = m.agents.len())))
                     .child(trailing(summary, cx))
                     .on_click(toggle(ui, |u| u.agents = !u.agents)),
             );
@@ -1694,7 +1718,7 @@ fn card(
         if rows > 0 {
             sections.push(
                 v_flex()
-                    .child(header("This thread", cx))
+                    .child(header(t!("hub-this-thread"), cx))
                     .child(this)
                     .into_any_element(),
             );
@@ -1705,7 +1729,7 @@ fn card(
     if !m.sources.is_empty() {
         let n = m.sources.len();
         let shown = if all_sources { n } else { n.min(SOURCES) };
-        let mut list = v_flex().child(header("Sources", cx));
+        let mut list = v_flex().child(header(t!("hub-sources"), cx));
         for (i, s) in m.sources.iter().take(shown).enumerate() {
             let pop = pop.clone();
             let (glyph, name, detail, s2) = match s {
@@ -1714,7 +1738,7 @@ fn card(
                     (
                         if image {
                             Lucide::Image
-                        } else if *verb == "Edited" {
+                        } else if *verb == Use::Edited {
                             Lucide::Pencil
                         } else {
                             Lucide::FileText
@@ -1722,23 +1746,26 @@ fn card(
                         path.file_name()
                             .map(|n| n.to_string_lossy().to_string())
                             .unwrap_or_else(|| path.display().to_string()),
-                        verb.to_string(),
+                        verb.label(),
                         s.clone(),
                     )
                 }
                 Source::There { path, verb } => (
-                    match *verb {
-                        "Edited" => Lucide::Pencil,
+                    match verb {
+                        Use::Edited => Lucide::Pencil,
                         _ => Lucide::FileText,
                     },
                     crate::machines::media::file_name(path),
-                    verb.to_string(),
+                    verb.label(),
                     s.clone(),
                 ),
                 Source::Picture { number, .. } => (
                     Lucide::Image,
-                    format!("Image {}", number.parse().unwrap_or(0) + 1),
-                    "Attached".to_string(),
+                    t!(
+                        "hub-source-image",
+                        number = number.parse::<usize>().unwrap_or(0) + 1
+                    ),
+                    Use::Attached.label(),
                     s.clone(),
                 ),
                 Source::Link { url } => (
@@ -1748,14 +1775,16 @@ fn card(
                         .unwrap_or(url)
                         .trim_end_matches('/')
                         .to_string(),
-                    "Fetched".to_string(),
+                    t!("hub-source-fetched"),
                     s.clone(),
                 ),
             };
             let machine = &m.machine;
             let tip = match s {
-                Source::There { path, .. } => format!("On {machine}: {path}"),
-                Source::Picture { .. } => format!("On {machine}"),
+                Source::There { path, .. } => {
+                    t!("answer-on-machine", machine = machine, path = path)
+                }
+                Source::Picture { .. } => t!("hub-source-on", machine = machine),
                 _ => s.key(),
             };
             // A file of the machine's is only said to be there: nothing here opens it.
@@ -1782,9 +1811,9 @@ fn card(
                     .text_color(theme.muted_foreground)
                     .child(div().w(px(ICON)).flex_none())
                     .child(label(if all_sources {
-                        "Show fewer".to_string()
+                        t!("hub-sources-fewer")
                     } else {
-                        format!("View all {n}")
+                        t!("hub-sources-all", count = n)
                     }))
                     .on_click(toggle(ui, |u| u.sources = !u.sources)),
             );
@@ -1794,7 +1823,7 @@ fn card(
 
     // ----- Lineage -----
     if !m.lineage.is_empty() {
-        let mut list = v_flex().child(header("Lineage", cx));
+        let mut list = v_flex().child(header(t!("hub-lineage"), cx));
         for (i, l) in m.lineage.iter().enumerate() {
             let (ws, pop) = (ws.clone(), pop.clone());
             let row = match l.open {
@@ -1867,7 +1896,7 @@ fn open_source(s: &Source, window: &mut Window, cx: &mut App) {
     match s {
         Source::File { path, .. } if !path.exists() => crate::toast::push(
             window,
-            format!("{} isn't there any more", path.display()),
+            t!("hub-source-gone", path = path.display().to_string()),
             cx,
         ),
         Source::File { path, .. } if crate::image_preview::showable(path) => {
@@ -1882,7 +1911,7 @@ fn open_source(s: &Source, window: &mut Window, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{GitOp, PullRow, Source, kept_sources, pull_row, sources};
+    use super::{GitOp, PullRow, Source, Use, kept_sources, pull_row, sources};
     use crate::workspace::GitInfo;
     use std::path::{Path, PathBuf};
     use std::rc::Rc;
@@ -1929,15 +1958,15 @@ mod tests {
             [
                 Source::File {
                     path: own.clone().into(),
-                    verb: "Mentioned"
+                    verb: Use::Mentioned
                 },
                 Source::There {
                     path: "src/a.rs".into(),
-                    verb: "Edited"
+                    verb: Use::Edited
                 },
                 Source::There {
                     path: own,
-                    verb: "Read"
+                    verb: Use::Read
                 },
             ]
         );
@@ -2016,7 +2045,7 @@ mod tests {
             got[0],
             Source::File {
                 path: PathBuf::from(format!("/p/src/part_{}.rs", (5_999 * 7) % 600)),
-                verb: "Read"
+                verb: Use::Read
             }
         );
         let mut live = crate::workspace::LiveThread::default();
@@ -2064,18 +2093,18 @@ mod tests {
             vec![
                 Source::File {
                     path: PathBuf::from("/p/src/a.rs"),
-                    verb: "Edited"
+                    verb: Use::Edited
                 },
                 Source::File {
                     path: PathBuf::from("/p/src/b.rs"),
-                    verb: "Edited"
+                    verb: Use::Edited
                 },
                 Source::Link {
                     url: "https://example.com/docs".into()
                 },
                 Source::File {
                     path: PathBuf::from("/tmp/shot.png"),
-                    verb: "Attached"
+                    verb: Use::Attached
                 },
             ]
         );

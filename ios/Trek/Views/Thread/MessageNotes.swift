@@ -21,11 +21,11 @@ struct MessageNotes: View {
                 }
                 if !parts.context.isEmpty || parts.ask {
                     HStack(spacing: 5) {
-                        if parts.ask { note("Ask", systemImage: "questionmark.bubble") }
+                        if parts.ask { note("Ask", symbol: TrekSymbol.question) }
                         ForEach(Array(parts.context.prefix(4).enumerated()), id: \.offset) { _, label in
-                            note(label, systemImage: label == "Terminal" ? "apple.terminal" : "doc.text")
+                            note(label, symbol: label == "Terminal" ? TrekSymbol.command : TrekSymbol.read)
                         }
-                        if parts.context.count > 4 { note("+\(parts.context.count - 4)", systemImage: nil) }
+                        if parts.context.count > 4 { note("+\(parts.context.count - 4)", symbol: nil) }
                     }
                 }
                 if let consult = parts.consult {
@@ -53,9 +53,9 @@ struct MessageNotes: View {
         }
     }
 
-    private func note(_ text: String, systemImage: String?) -> some View {
+    private func note(_ text: String, symbol: String?) -> some View {
         HStack(spacing: 4) {
-            if let systemImage { Image(systemName: systemImage).font(.system(size: 10, weight: .medium)) }
+            if let symbol { Image(symbol: symbol).font(.system(size: 10, weight: .medium)) }
             Text(text).lineLimit(1)
         }
         .padding(.horizontal, 7)
@@ -98,7 +98,7 @@ struct WakeRow: View {
                 withAnimation(.snappy(duration: 0.2)) { open.toggle() }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "arrow.turn.down.right")
+                    Image(symbol: TrekSymbol.from)
                         .font(.system(size: 11, weight: .semibold))
                     Text(WakeNote.summary(text))
                         .lineLimit(1)

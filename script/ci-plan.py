@@ -84,6 +84,7 @@ WALKER_FILES = {
     'crates/trek-words/src/lib.rs': 'named',
     'crates/trek-agents/src/opencode.rs': 'named',
     'crates/trek-app/src/winsys.rs': 'named',
+    'crates/trek-assets/tests/phone_symbols.rs': 'named',
     'crates/trek-brand/src/small_icon_tests.rs': 'named',
     'crates/trek-core/src/artifact.rs': 'named',
     'crates/trek-core/src/artifact/net.rs': 'named',

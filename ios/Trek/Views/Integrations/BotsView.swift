@@ -192,7 +192,7 @@ struct BotDetailView: View {
                         Button {
                             act(.takeOver(bot.id))
                         } label: {
-                            SettingsLabel(title: "Take over", subtitle: "Make Trek the one that reads its messages", symbol: "arrow.triangle.2.circlepath")
+                            SettingsLabel(title: "Take over", subtitle: "Make Trek the one that reads its messages", symbol: TrekSymbol.retry)
                         }
                         .disabled(busy)
                     }

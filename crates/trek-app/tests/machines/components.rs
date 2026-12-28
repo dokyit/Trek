@@ -468,7 +468,14 @@ fn an_older_trek_leaves_out_what_it_cant_send() {
         .await;
         assert_eq!(
             trek.read(cx, |ws, _| typed_in(ws, &id)),
-            ["look\n\n(1 image)"],
+            ["look"],
+            "its text is what was typed"
+        );
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.live[&id].machine.messages["i0"]
+                .counted("look")
+                .into_owned()),
+            "look\n\n(1 image)",
             "a picture it can't send is said in words"
         );
         assert!(trek.visible(cx, ("pr-card", 1usize)));
@@ -704,10 +711,21 @@ fn a_path_of_the_other_machines_is_never_this_disks() {
         })
         .await;
         let picture = key(&id, "i1", What::Picture(slashed(&p)));
-        assert_eq!(
-            settled_media(&trek, cx, &picture).await,
-            Shown::Failed("Not found on Machine C".into())
+        let shown = settled_media(&trek, cx, &picture).await;
+        assert!(
+            matches!(&shown, Shown::Failed(why) if *why == "Not found on Machine C"),
+            "{shown:?}"
         );
+        // Kept as it was said, so it's read in whichever language Trek is in by then.
+        let Shown::Failed(why) = shown else {
+            unreachable!()
+        };
+        trek_i18n::test::preview(true);
+        trek_i18n::apply(Some("it"));
+        let there = why.shown().into_owned();
+        trek_i18n::set(trek_i18n::english());
+        trek_i18n::test::preview(false);
+        assert_eq!(there, "Non trovato su Machine C");
         for (item, path) in [("i0", m.clone()), ("i1", slashed(&m))] {
             let clip = key(&id, item, What::File(path));
             assert!(matches!(

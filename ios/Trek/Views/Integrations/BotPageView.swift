@@ -175,7 +175,7 @@ struct BotPageSheet: View {
         if bot.canTakeOver == true {
             VStack(spacing: 8) {
                 Button { act(.takeOver(bot.id)) } label: {
-                    Label("Take over", systemImage: "arrow.triangle.2.circlepath").frame(maxWidth: .infinity)
+                    Label("Take over", symbol: TrekSymbol.retry).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.content)
                 .controlSize(.large)
@@ -330,7 +330,7 @@ struct BotPageSheet: View {
                 }
                 if bot.canPause == true {
                     Button { act(bot.on ? .pause(bot.id) : .resume(bot.id)) } label: {
-                        Label(bot.on ? "Pause" : "Resume", systemImage: bot.on ? "pause.fill" : "play.fill").frame(maxWidth: .infinity)
+                        Label(bot.on ? "Pause" : "Resume", symbol: bot.on ? TrekSymbol.pause : TrekSymbol.play).frame(maxWidth: .infinity)
                     }
                     .disabled(busy || bot.busy == true)
                     .accessibilityHint(bot.on ? "Trek stops reading it and running its schedule" : "")
@@ -581,10 +581,9 @@ private struct BotMemory: View {
                         }
                         Spacer(minLength: 6)
                         if note.pinned == true {
-                            Image(systemName: "pin.fill")
+                            Image(symbol: TrekSymbol.pin, label: "Pinned")
                                 .font(.system(size: 11))
                                 .foregroundStyle(Trek.muted)
-                                .accessibilityLabel("Pinned")
                         }
                     }
                     .padding(.vertical, 11)

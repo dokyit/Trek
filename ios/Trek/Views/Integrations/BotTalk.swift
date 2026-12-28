@@ -168,7 +168,7 @@ struct BotTalk: View {
     private var waiting: some View {
         VStack(spacing: 10) {
             if let failure = feed.failure {
-                Image(systemName: "exclamationmark.bubble")
+                Image(symbol: TrekSymbol.alert)
                     .font(.system(size: 28, weight: .regular))
                     .foregroundStyle(Trek.muted)
                     .accessibilityHidden(true)
@@ -228,7 +228,7 @@ struct BotTalk: View {
                 ForEach(chat.conversations) { other in
                     Button { feed.open(other.id, model) } label: {
                         Label(other.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Chat",
-                              systemImage: other.id == chat.conversation ? "checkmark" : other.waits == true ? "ellipsis.bubble" : "bubble")
+                              symbol: other.id == chat.conversation ? "checkmark" : other.waits == true ? "ellipsis.bubble" : TrekSymbol.threads)
                     }
                 }
             } label: {
@@ -287,7 +287,7 @@ struct BotTalkRowView: View {
                 mine(entry.text, stamp: nil)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Didn't go: \(entry.text). \(entry.why)")
-                Label("Didn't go · \(entry.why)", systemImage: "exclamationmark.circle")
+                Label("Didn't go · \(entry.why)", symbol: TrekSymbol.alert)
                     .font(.ui(.caption))
                     .foregroundStyle(Trek.failed)
                     .multilineTextAlignment(.trailing)
@@ -372,7 +372,7 @@ struct BotTalkRowView: View {
                     .textSelection(.enabled)
             }
             ForEach(files, id: \.self) { name in
-                Label(name, systemImage: "paperclip")
+                Label(name, symbol: TrekSymbol.attachment)
                     .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                     .lineLimit(1)

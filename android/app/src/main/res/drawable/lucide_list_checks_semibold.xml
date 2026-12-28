@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Lucide (ISC), converted for Trek: tinted where it's drawn. The stroke is the iPhone's custom symbol's at Semibold (11.8 of 100 points, a Lucide unit 4.5 of them). -->
+<!-- Lucide "list-checks" (ISC License, lucide.dev), as the desktop app draws it; made by android/tools/trek-symbols.py. -->
+<!-- From: <path d="M13 5h8" /><path d="M13 12h8" /><path d="M13 19h8" /><path d="m3 17 2 2 4-4" /><path d="m3 7 2 2 4-4" /> -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M13 5h8" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M13 12h8" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M13 19h8" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="m3 17 2 2 4-4" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="m3 7 2 2 4-4" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    android:viewportWidth="26.6667" android:viewportHeight="26.6667">
+    <group android:translateX="1.3333" android:translateY="1.3333">
+        <path android:pathData="M13 5h8" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M13 12h8" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M13 19h8" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="m3 17 2 2 4-4" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="m3 7 2 2 4-4" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
 </vector>

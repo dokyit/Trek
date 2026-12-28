@@ -2,7 +2,6 @@
 //! memory, where the allocator kept hundreds of megabytes of it (`browser_adblock::build`).
 //! This counts the bytes this process allocates while a build is prepared and opened, with the
 //! real executable as the helper. One test: another beside it would be counted too.
-#![cfg(not(windows))]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fmt::Write as _;
@@ -80,7 +79,7 @@ fn a_build_of_the_ad_blocker_stays_out_of_trek_s_memory() {
     let ((engine, stats), with_helper) = peak(|| built(&base, Some(trek)));
     assert_eq!(
         (stats.lists, stats.network, stats.webkit_lists),
-        (1, 15_000, 1)
+        (1, 15_000, usize::from(build::WEBKIT))
     );
     let page = engine::page(&engine, "https://site7.example/");
     assert!(page.hide.contains(&".promo-7".to_string()), "{page:?}");

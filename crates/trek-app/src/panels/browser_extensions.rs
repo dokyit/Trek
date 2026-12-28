@@ -1081,7 +1081,47 @@ pub async fn change_for_driver(
     let id = ext.id.clone();
     let reply =
         cx.update(|cx| backend::change(view.as_ref().map(|v| v.read(cx).raw()), id, enable));
-    reply.recv().await.map_err(|e| e.to_string())?
+    reply.recv().await.map_err(|e| e.to_string())??;
+    #[cfg(windows)]
+    cx.update(|cx| tell_ad_blocker(ext, enable, cx));
+    Ok(())
+}
+
+/// Extension `ext` was turned on or off, or removed: when it's the uBlock Origin the user
+/// imported, Trek's own blocker follows (`AdBlocker::own_changed`).
+#[cfg(windows)]
+fn tell_ad_blocker(ext: &Extension, enable: Option<bool>, cx: &mut App) {
+    super::browser_adblock::AdBlocker::get(cx).update(cx, |a, cx| {
+        if a.is_own(ext) {
+            a.own_changed(enable == Some(true), cx);
+        }
+    });
+}
+
+/// Whether the uBlock Origin the user imported is installed and on (Windows), turned off first
+/// with `turn_off`.
+#[cfg(windows)]
+pub async fn imported_ad_blocker(
+    view: Entity<WebView>,
+    turn_off: bool,
+    cx: &mut AsyncApp,
+) -> Result<bool, String> {
+    let silent = |_| t!("browser-webview2-silent");
+    let reply = cx.update(|cx| native::list(view.read(cx).raw()));
+    let items = reply.recv().await.map_err(silent)??;
+    let own = cx.update(|cx| {
+        let blocker = super::browser_adblock::AdBlocker::get(cx);
+        let blocker = blocker.read(cx);
+        items.into_iter().find(|e| blocker.is_own(e))
+    });
+    let Some(own) = own.filter(|e| e.enabled) else {
+        return Ok(false);
+    };
+    if turn_off {
+        let reply = cx.update(|cx| native::change(view.read(cx).raw(), own.id, Some(false)));
+        reply.recv().await.map_err(silent)??;
+    }
+    Ok(!turn_off)
 }
 
 /// Let extension `spec` read other extensions, or take that back (`allow`), for the driver: the
@@ -1357,8 +1397,8 @@ impl ExtensionsPage {
 
     /// What the page offers about ads, once it has listed what's installed.
     fn ad_offer(&self) -> Option<catalog::AdOffer> {
-        // Trek's own blocker is on (macOS): ads are blocked already.
-        #[cfg(target_os = "macos")]
+        // Trek's own blocker is on: ads are blocked already.
+        #[cfg(any(target_os = "macos", windows))]
         if super::browser_adblock::page::ready() {
             return self.loaded.then_some(catalog::AdOffer::Blocking);
         }
@@ -1578,13 +1618,21 @@ impl ExtensionsPage {
 
     /// Turn extension `id` on or off (`Some`), or remove it (`None`).
     fn change(&mut self, id: String, enable: Option<bool>, cx: &mut Context<Self>) {
-        let reply = backend::change(self.raw(cx), id, enable);
+        let reply = backend::change(self.raw(cx), id.clone(), enable);
         let what = if enable.is_some() {
             said!("connections-saving")
         } else {
             said!("settings-keys-removing")
         };
-        self.run(what, reply, cx, |this, (), cx| this.refresh(cx));
+        #[cfg(windows)]
+        let ext = self.items.iter().find(|e| e.id == id).cloned();
+        self.run(what, reply, cx, move |this, (), cx| {
+            #[cfg(windows)]
+            if let Some(ext) = &ext {
+                tell_ad_blocker(ext, enable, cx);
+            }
+            this.refresh(cx)
+        });
     }
 
     fn icon(path: Option<&PathBuf>, name: &str, cx: &App) -> AnyElement {

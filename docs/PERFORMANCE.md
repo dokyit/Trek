@@ -356,7 +356,7 @@ examples has `test-support` on and skips that first read: for a large store's nu
 
 **The ad blocker's builds.** Trek's own blocker is built when it's turned on, at launch and when its
 lists are fetched again. A build parses every filter twice (Trek's engine, and WebKit's rules as
-JSON): hundreds of megabytes for a few seconds. All of it was freed, and `footprint` went up anyway:
+JSON; on Windows the engine alone): hundreds of megabytes for a few seconds. All of it was freed, and `footprint` went up anyway:
 the allocator keeps large blocks it's handed back ("Malloc Large (empty)"), and each build found
 other gaps. Five builds took a new Trek from 66 MB to 2.5 GB, with 95 MB of it in use. Now a build is
 made by a helper process, Trek's own executable started again
@@ -364,6 +364,12 @@ made by a helper process, Trek's own executable started again
 files that Trek maps; and nothing is made while the lists, the user's filters and the engine are the
 same as last time, a restart included. `tests/blocker_memory.rs` counts the bytes; `perf memory
 --mem-cases plain,blocker --mem-builds 4` shows it in the app.
+
+On Windows the engine is in Trek's private memory while the blocker is on: 127 MB off, 181 MB on,
+127 MB off again (three rounds of the isolated app, 2026-12-27, 489,076 network filters). It answers
+each request on the views' thread before it's sent: 0.7 ms at the median, 2.9 ms at the 99th
+percentile, on a PC that was building something else; 39 to 80 ms in all over a visit to forbes.com, whose
+load went from 2.5 s to 0.5 s. The Browser's state (`blocker.page.request_us`) has a page's own.
 
 ## Dictation
 

@@ -140,10 +140,10 @@ fun SettingsScreen(ui: UiState, model: AppModel, onScan: () -> Unit, nav: Nav) {
             "Steer adds your message to the running turn at its next step; Queue holds it until the turn ends. You can switch per message from the composer.",
             key = "threads",
         ) {
-            picker("While an agent works", SendMode.entries.map { it to it.label }, followUp, icon = R.drawable.ic_paperplane, key = "follow-up", tag = "follow-up", onPick = model::setFollowUp)
+            picker("While an agent works", SendMode.entries.map { it to it.label }, followUp, icon = TrekSymbol.send, key = "follow-up", tag = "follow-up", onPick = model::setFollowUp)
             computers.firstOrNull { it.hostId == model.mainComputer() }?.let { h ->
                 val agents = ui.agents[h.hostId].orEmpty()
-                valueLink("New threads", newThreads(h, agents, several = ui.hosts.size > 1), R.drawable.ic_square_and_pencil, defaultModel(h, agents).orEmpty(), "new-threads") {
+                valueLink("New threads", newThreads(h, agents, several = ui.hosts.size > 1), TrekSymbol.newThread, defaultModel(h, agents).orEmpty(), "new-threads") {
                     nav.push(place(Places.COMPUTER, h.hostId))
                 }
             }
@@ -151,7 +151,7 @@ fun SettingsScreen(ui: UiState, model: AppModel, onScan: () -> Unit, nav: Nav) {
         // About computers' approvals and connections: there with one paired (or the demo).
         if (computers.isNotEmpty()) approvals(ui)
         section("This ${ThisDevice.NOUN}", "Kept on this ${ThisDevice.NOUN} only. Your threads and notes stay on your machines.", key = "phone") {
-            valueLink("Appearance", AppearanceWords.summary(set), R.drawable.ic_circle_lefthalf_filled, look, "place-appearance") { nav.place(Places.APPEARANCE) }
+            valueLink("Appearance", AppearanceWords.summary(set), TrekSymbol.appearance, look, "place-appearance") { nav.place(Places.APPEARANCE) }
         }
         privacy(consent, open = nav::place) { model.sharing.withdraw(); model.show("Trek will ask before your next message") }
         about()
@@ -226,8 +226,8 @@ private fun Header(ui: UiState, icon: AppIconChoice, activity: String, onPair: (
                 when {
                     ui.demo -> SmallLine(R.drawable.ic_play_circle_fill, "Sample threads, on this ${ThisDevice.NOUN}", c.plan)
                     onlyPhone -> SmallLine(R.drawable.ic_iphone, "Threads run here; add a computer for coding agents", c.muted)
-                    plain == 0 -> SmallLine(R.drawable.ic_lock_fill, "Encrypted and pinned", c.done)
-                    else -> SmallLine(R.drawable.ic_lock_open_fill, if (glances.size == 1) "Unencrypted connection" else "$plain of ${glances.size} unencrypted", c.caution)
+                    plain == 0 -> SmallLine(TrekSymbol.supervised, "Encrypted and pinned", c.done)
+                    else -> SmallLine(TrekSymbol.fullAccess, if (glances.size == 1) "Unencrypted connection" else "$plain of ${glances.size} unencrypted", c.caution)
                 }
                 Text(activity, style = TrekType.subheadline, color = c.muted)
             }
@@ -323,10 +323,10 @@ private fun FormScope.approvals(ui: UiState) = section(
         WithValue({
             when {
                 ui.demo -> Text("Demo, on this ${ThisDevice.NOUN}", style = TrekType.body, color = c.muted)
-                plain == 0 -> SmallLine(R.drawable.ic_lock_fill, "Encrypted · pinned", c.done, body = true)
-                else -> SmallLine(R.drawable.ic_lock_open_fill, if (ui.computers.size == 1) "Unencrypted" else "$plain unencrypted", c.caution, body = true)
+                plain == 0 -> SmallLine(TrekSymbol.supervised, "Encrypted · pinned", c.done, body = true)
+                else -> SmallLine(TrekSymbol.fullAccess, if (ui.computers.size == 1) "Unencrypted" else "$plain unencrypted", c.caution, body = true)
             }
-        }, AfterTileIndent) { SettingsLabel("Connection", icon = R.drawable.ic_lock) }
+        }, AfterTileIndent) { SettingsLabel("Connection", icon = TrekSymbol.supervised) }
     }
 }
 
@@ -337,18 +337,18 @@ private fun FormScope.privacy(consent: SharingConsent?, open: (String) -> Unit, 
     "What you send in a computer's thread goes to that computer and on to the agent you chose there, which may be a cloud AI service. In a thread on this ${ThisDevice.NOUN} it goes straight to the service you chose, under your own account with it. Trek has no servers in between. The Android app sends no usage data or crash reports. Feedback goes only when you send it.",
     key = "privacy",
 ) {
-    link("Send feedback…", "A bug, an idea or anything else, to Trek's developer", R.drawable.ic_bubble_left, key = "feedback", tag = "place-feedback") { open(Places.FEEDBACK) }
+    link("Send feedback…", "A bug, an idea or anything else, to Trek's developer", TrekSymbol.feedback, key = "feedback", tag = "place-feedback") { open(Places.FEEDBACK) }
     raw("policy", AfterTile, closesAtText = true) {
         val context = LocalContext.current
         ArrowRow({ openUrl(context, SharingConsent.POLICY) }, "privacy-policy") {
-            SettingsLabel("Privacy policy", "What Trek sends, and what it never does", R.drawable.ic_hand_raised)
+            SettingsLabel("Privacy policy", "What Trek sends, and what it never does", TrekSymbol.privacy)
         }
     }
     // The yes asked for before the first message (SharingSheet), and taking it back.
     val stands = consent?.takeIf { it.stands }
-    tile("Messages to AI agents", R.drawable.ic_paperplane, stands?.line() ?: SharingConsent.ASKS, "sharing-line", onClick = null)
+    tile("Messages to AI agents", TrekSymbol.send, stands?.line() ?: SharingConsent.ASKS, "sharing-line", onClick = null)
     if (stands != null) {
-        tile("Withdraw permission", R.drawable.ic_arrow_uturn_backward, "Nothing more is sent until you allow it again", "sharing-withdraw", tint = { Trek.colors.failed }, onClick = withdraw)
+        tile("Withdraw permission", TrekSymbol.undo, "Nothing more is sent until you allow it again", "sharing-withdraw", tint = { Trek.colors.failed }, onClick = withdraw)
     }
 }
 

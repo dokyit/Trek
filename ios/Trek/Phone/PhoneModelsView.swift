@@ -87,7 +87,7 @@ struct PhoneModelsView: View {
                     NavigationLink {
                         ProvidersView()
                     } label: {
-                        AddRow(symbol: "key", name: "Add an API key", words: "Anthropic, OpenAI, Google and more")
+                        AddRow(symbol: TrekSymbol.key, name: "Add an API key", words: "Anthropic, OpenAI, Google and more")
                             .marksPlus(locked)
                     }
                     .accessibilityIdentifier("add-provider")
@@ -95,7 +95,7 @@ struct PhoneModelsView: View {
                 NavigationLink {
                     CustomServerView(server: nil)
                 } label: {
-                    AddRow(symbol: "server.rack", name: "Add your own server", words: "Ollama, LM Studio, llama.cpp or a company address")
+                    AddRow(symbol: TrekSymbol.server, name: "Add your own server", words: "Ollama, LM Studio, llama.cpp or a company address")
                         .marksPlus(locked)
                 }
                 .accessibilityIdentifier("add-server")
@@ -204,7 +204,7 @@ private struct AddRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(Trek.muted)
+            Image(symbol: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(Trek.muted)
                 .frame(width: 30, height: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(name).font(.ui(.headline))

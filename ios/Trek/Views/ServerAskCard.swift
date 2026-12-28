@@ -24,7 +24,7 @@ struct ServerAskCard: View {
     private static let folded: CGFloat = 170
 
     var body: some View {
-        CardChrome(tint: Trek.ember, wash: true, symbol: "checkmark.shield", title: form.title) {
+        CardChrome(tint: Trek.ember, wash: true, symbol: TrekSymbol.permissions, title: form.title) {
             if let account = form.account { line(account).padding(.top, -8) }
             if form.again { line("\(form.from) asks again: what it asked before ran out, or it has more to ask.") }
             if !form.message.isEmpty { message }
@@ -48,7 +48,7 @@ struct ServerAskCard: View {
                 }
             }
             if let note {
-                Label { Text(note) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                Label { Text(note) } icon: { Image(symbol: TrekSymbol.warning) }
                     .font(.ui(.footnote))
                     .foregroundStyle(Trek.caution)
                     .fixedSize(horizontal: false, vertical: true)

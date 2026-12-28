@@ -7,7 +7,7 @@ struct BackgroundTaskRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: task.kind.symbol)
+            Image(symbol: task.kind.symbol)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Trek.muted)
                 .frame(width: 22)
@@ -52,7 +52,7 @@ struct BackgroundTaskView: View {
                     if let task {
                         TimelineView(.periodic(from: .now, by: 1)) { ctx in
                             HStack(spacing: 8) {
-                                Image(systemName: task.kind.symbol)
+                                Image(symbol: task.kind.symbol)
                                 Text(task.kind.label)
                                 if let since = task.since {
                                     Text("·")
@@ -88,7 +88,7 @@ struct BackgroundTaskView: View {
         .toolbar {
             if let task, task.stoppable == true {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(task.stopping == true ? "Stopping…" : "Stop", systemImage: "stop.fill", role: .destructive) { confirmingStop = true }
+                    Button(task.stopping == true ? "Stopping…" : "Stop", symbol: TrekSymbol.stop, role: .destructive) { confirmingStop = true }
                         .labelStyle(.titleAndIcon)
                         .disabled(task.stopping == true)
                 }

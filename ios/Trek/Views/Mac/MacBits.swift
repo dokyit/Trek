@@ -22,12 +22,12 @@ struct MachinePicker: View {
                     get: { current?.id },
                     set: { model.selectedHostId = $0 })) {
                     ForEach(choices) { link in
-                        Label(link.name, systemImage: link.connection == .connected ? "laptopcomputer" : "laptopcomputer.slash")
+                        Label(link.name, symbol: link.connection == .connected ? TrekSymbol.computer : "wifi.exclamationmark")
                             .tag(Optional(link.id))
                     }
                 }
             } label: {
-                Label(current?.name ?? "Machine", systemImage: "laptopcomputer")
+                Label(current?.name ?? "Machine", symbol: TrekSymbol.computer)
                     .font(.ui(.subheadline).weight(.medium))
                     .foregroundStyle(Trek.muted)
             }

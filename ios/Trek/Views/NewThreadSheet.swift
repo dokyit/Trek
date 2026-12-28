@@ -143,13 +143,13 @@ struct NewThreadSheet: View {
                         NavigationLink {
                             PhoneModelsView()
                         } label: {
-                            Label("Set up a model on this \(ThisDevice.noun)", systemImage: "key")
+                            Label("Set up a model on this \(ThisDevice.noun)", symbol: TrekSymbol.key)
                                 .font(.ui(.subheadline).weight(.semibold))
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(Trek.ember)
                     } else if let why = cantStart {
-                        Label(why, symbol: study != nil && link?.serves(.study) == false ? "arrow.down.circle" : agent == nil && link?.agents.isEmpty == false ? TrekSymbol.models : "wifi.exclamationmark")
+                        Label(why, symbol: study != nil && link?.serves(.study) == false ? TrekSymbol.update : agent == nil && link?.agents.isEmpty == false ? TrekSymbol.models : "wifi.exclamationmark")
                             .font(.ui(.footnote))
                             .foregroundStyle(Trek.caution)
                             .multilineTextAlignment(.center)
@@ -271,7 +271,7 @@ struct NewThreadSheet: View {
     /// Photos, and (from a Mac that takes them) videos and files.
     private var photoChip: some View {
         AttachPicker(photos: $photos, files: $files, uploads: link?.serves(.uploads) == true) {
-            chip { Image(systemName: link?.serves(.uploads) == true ? "paperclip" : "photo.on.rectangle").font(.system(size: 14, weight: .medium)) }
+            chip { Image(symbol: link?.serves(.uploads) == true ? TrekSymbol.attachment : "photo.on.rectangle").font(.system(size: 14, weight: .medium)) }
         }
         .buttonStyle(.press)
         .disabled(uploading)
@@ -398,7 +398,7 @@ struct NewThreadSheet: View {
                 ForEach(linkProjects) { p in
                     Text(p.name).tag(Optional(p.id))
                 }
-                Label("No project", systemImage: "tray").tag(noProjectID)
+                Label("No project", symbol: TrekSymbol.threads).tag(noProjectID)
             }
         } label: {
             chip {
@@ -406,7 +406,7 @@ struct NewThreadSheet: View {
                     ProjectBadge(project: p.ref, size: 18)
                     Text(p.name)
                 } else if isNoProject {
-                    Image(systemName: "tray").font(.system(size: 13, weight: .medium))
+                    Image(symbol: TrekSymbol.threads).font(.system(size: 13, weight: .medium))
                     Text("No project")
                 } else {
                     Text("Project")

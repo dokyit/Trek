@@ -32,7 +32,7 @@ struct SecretCard: View {
         case .given, .declined:
             outcome
         case .typing, .sending:
-            CardChrome(tint: Trek.ember, symbol: "key", title: "\(agentName) needs a secret") {
+            CardChrome(tint: Trek.ember, symbol: TrekSymbol.key, title: "\(agentName) needs a secret") {
                 asked
                 if !served {
                     line("\(machine) needs Trek \(SecretAsk.since) or later to take it from here.")
@@ -207,7 +207,7 @@ struct SecretCard: View {
             Label {
                 Text(note)
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(symbol: TrekSymbol.warning)
             }
             .font(.ui(.footnote))
             .foregroundStyle(Trek.caution)

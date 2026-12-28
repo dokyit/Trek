@@ -56,6 +56,7 @@ import dev.trek.mobile.ui.form.words
 import dev.trek.mobile.ui.place
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -204,7 +205,7 @@ fun BotPage(model: AppModel, nav: Nav, hostId: String, botId: String) {
                 enabled = !busy && bot.busy != true, tint = { Trek.colors.done }, key = "on", tag = "bot-on",
             ) { act(if (it) BotAction.Resume(bot.id) else BotAction.Pause(bot.id)) }
             if (bot.can_take_over == true) row("take-over", AfterTile, { act(BotAction.TakeOver(bot.id)) }, enabled = !busy, tag = "take-over", closesAtText = true) {
-                SettingsLabel("Take over", "Make Trek the one that reads its messages", R.drawable.ic_arrow_triangle_2_circlepath, enabled = !busy)
+                SettingsLabel("Take over", "Make Trek the one that reads its messages", TrekSymbol.retry, enabled = !busy)
             }
         }
         if (!bot.answer.isNullOrEmpty()) section("Latest answer", key = "latest") {
@@ -280,7 +281,7 @@ fun MusePage(model: AppModel, nav: Nav, hostId: String) {
         }
         if (muse.state != MuseState.off) section("In these projects") {
             if (muse.projects.isEmpty()) words("None yet")
-            muse.projects.forEachIndexed { i, p -> row("project-$i", AfterTile, closesAtText = true) { SettingsLabel(p.name, icon = R.drawable.ic_folder) } }
+            muse.projects.forEachIndexed { i, p -> row("project-$i", AfterTile, closesAtText = true) { SettingsLabel(p.name, icon = TrekSymbol.folder) } }
         }
         if (muse.activity.isNotEmpty()) section("Activity") {
             muse.activity.forEachIndexed { i, note ->

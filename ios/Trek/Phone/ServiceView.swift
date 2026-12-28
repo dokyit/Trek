@@ -135,12 +135,12 @@ struct ServiceView: View {
                     page: PhoneUsage.page(provider.id),
                     fix: !a.ended && !book.refused(a) ? nil : a.signedIn || !provider.takesKey ? "Sign in again" : "New \(noun)", fixing: signingIn,
                     runFix: { again(a) }) {
-            Button("Rename…", systemImage: "pencil") { renaming = .init(id: a.name, now: a.label ?? "") }
+            Button("Rename…", symbol: TrekSymbol.rename) { renaming = .init(id: a.name, now: a.label ?? "") }
             if accounts.count > 1, a != accounts.first, !a.ended {
-                Button("Use for New Threads", systemImage: "square.and.pencil") { book.setDefault(a) }
+                Button("Use for New Threads", symbol: TrekSymbol.newThread) { book.setDefault(a) }
             }
             if !a.ended {
-                Button("Check Its Models", systemImage: "arrow.clockwise") {
+                Button("Check Its Models", symbol: TrekSymbol.retry) {
                     Task {
                         await book.check(a.name)
                         await book.readUsage(a.name)
@@ -153,10 +153,10 @@ struct ServiceView: View {
                     Toggle("Sync with iCloud Keychain", systemImage: "icloud",
                            isOn: Binding(get: { PhoneKeys.isSynced(a.name) }, set: { PhoneKeys.setSynced($0, for: a.name) }))
                 }
-                Button("Replace \(noun.capitalized)…", systemImage: "key") { replace(a) }
+                Button("Replace \(noun.capitalized)…", symbol: TrekSymbol.key) { replace(a) }
             }
             if provider.signsIn, !a.ended {
-                Button(a.signedIn ? "Sign In Again" : "Sign In Instead", systemImage: "person.crop.circle") { signIn(a.name) }
+                Button(a.signedIn ? "Sign In Again" : "Sign In Instead", symbol: TrekSymbol.agents) { signIn(a.name) }
             }
             Divider()
             Button(a.signedIn ? "Sign Out…" : "Remove…", systemImage: a.signedIn ? "rectangle.portrait.and.arrow.right" : "trash", role: .destructive) { removing = a }
@@ -226,7 +226,7 @@ struct ServiceView: View {
                 Button("Save \(noun)", action: save)
                     .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
                 if saveFailed {
-                    Label("The Keychain didn't take the \(noun). Try again.", systemImage: "exclamationmark.triangle.fill")
+                    Label("The Keychain didn't take the \(noun). Try again.", symbol: TrekSymbol.warning)
                         .font(.ui(.footnote)).foregroundStyle(Trek.failed)
                 }
                 if let url = URL(string: provider.keysPage) {
@@ -253,7 +253,7 @@ struct ServiceView: View {
     @ViewBuilder private var note: some View {
         if let note = book.notes[provider.id] {
             let advice = book.advice[provider.id] == note
-            Label(note, systemImage: advice ? "info.circle" : "exclamationmark.triangle.fill")
+            Label(note, symbol: advice ? TrekSymbol.about : TrekSymbol.warning)
                 .font(.ui(.footnote)).foregroundStyle(advice ? Trek.foreground : Trek.failed)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("account-note")

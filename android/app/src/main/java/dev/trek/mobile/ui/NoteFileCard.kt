@@ -202,7 +202,7 @@ fun NoteFileCard(file: NoteFileRef) {
         }
         if (!pdf) when {
             progress != null -> DownloadRing(progress, 22.dp, c.text)
-            here == null && !away -> Symbol(if (phase == FilePhase.Failed) R.drawable.ic_arrow_clockwise else R.drawable.ic_arrow_down_circle, 17f, c.muted)
+            here == null && !away -> Symbol(if (phase == FilePhase.Failed) TrekSymbol.retry else R.drawable.ic_arrow_down_circle, 17f, c.muted)
         }
     }
     reading?.let { PdfReader(it, file.label) { reading = null } }

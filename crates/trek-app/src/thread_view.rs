@@ -2782,6 +2782,8 @@ impl ThreadView {
                     Some(s) if own => s.words,
                     _ => words,
                 };
+                let counted = sent_there.as_ref().map(|s| s.message.counted(words));
+                let words = counted.as_deref().unwrap_or(words);
                 let sent_files: Vec<std::path::PathBuf> = sent_files
                     .into_iter()
                     .filter(|f| !videos.contains(f))

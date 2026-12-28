@@ -345,7 +345,6 @@ pub fn run() {
     // The crash reporter (this executable again, started by `crashes`) is that and nothing else.
     trek_telemetry::crashes::run_if_reporter();
     // So is the ad blocker's builder.
-    #[cfg(not(windows))]
     panels::browser_adblock::build::run_if_builder();
     // Before anything opens files or starts a process: those inherit it.
     let open_files = trek_core::open_files::raise();

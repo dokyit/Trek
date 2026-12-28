@@ -81,6 +81,7 @@ import dev.trek.mobile.ui.reduceMotion
 import dev.trek.mobile.ui.sym
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 import kotlinx.coroutines.delay
 
 // What the live cards (PrCard, RunCard, ReleaseCard) and the composer's chip are made of, as Trek
@@ -419,7 +420,7 @@ private fun CardMenu(card: RemoteCard, open: Boolean, onDismiss: () -> Unit) {
             MenuRow("Copy link", R.drawable.ic_link) { onDismiss(); copyLink(context, url) }
         }
         card.notesUrl?.let { notes ->
-            MenuRow("Release notes", R.drawable.ic_doc_text) { onDismiss(); runCatching { uri.openUri(notes) } }
+            MenuRow("Release notes", TrekSymbol.read) { onDismiss(); runCatching { uri.openUri(notes) } }
         }
     }
 }
@@ -579,7 +580,7 @@ fun LiveCard(card: RemoteCard, act: CardAct?) {
         CardKind.RUN -> RunCard(card, act)
         CardKind.RELEASE -> ReleaseCard(card, act)
         CardKind.OTHER -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(R.drawable.ic_info_circle), null, tint = Trek.colors.muted, modifier = Modifier.padding(top = 1.dp).size(sym(15f)))
+            Icon(painterResource(TrekSymbol.about), null, tint = Trek.colors.muted, modifier = Modifier.padding(top = 1.dp).size(sym(15f)))
             Text(card.summary, style = TrekType.subheadline, color = Trek.colors.muted)
         }
     }

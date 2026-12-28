@@ -304,7 +304,7 @@ struct PhoneNotificationsSection: View {
                     UIPasteboard.general.string = push.topic
                     model.show("Topic copied")
                 }
-                Button("Send a test", systemImage: "bell.badge") {
+                Button("Send a test", symbol: TrekSymbol.notifications) {
                     model.changeSettings(SettingsChange(pushTest: true), on: link) {
                         model.show("Sent. It should arrive through ntfy in a moment.")
                     }
@@ -335,7 +335,7 @@ struct PhoneNotificationsSection: View {
                         let value = server.trimmingCharacters(in: .whitespaces)
                         if !value.isEmpty, value != push.server { model.changeSettings(SettingsChange(pushServer: value), on: link) } else { server = push.server }
                     }
-                Button("New topic", systemImage: "arrow.triangle.2.circlepath", role: .destructive) { confirmNewTopic = true }
+                Button("New topic", symbol: TrekSymbol.retry, role: .destructive) { confirmNewTopic = true }
             } header: {
                 Text("ntfy server")
             } footer: {

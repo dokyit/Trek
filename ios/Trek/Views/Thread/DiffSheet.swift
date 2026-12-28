@@ -210,18 +210,18 @@ struct DiffScreen: View {
                 note("The diff is cut short here: it's longer than the Mac sends.", symbol: "scissors")
             }
         } else if let why {
-            note(why, symbol: "exclamationmark.triangle")
+            note(why, symbol: TrekSymbol.warning)
         } else if turn == nil && status != nil && !inStatus {
-            note("Git has no change to this file now: it was committed or changed back since.", symbol: "checkmark.circle")
+            note("Git has no change to this file now: it was committed or changed back since.", symbol: TrekSymbol.done)
         } else if gaveUp {
-            note("Couldn't load the diff.", symbol: "exclamationmark.triangle")
+            note("Couldn't load the diff.", symbol: TrekSymbol.warning)
         } else {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         }
     }
 
     private func note(_ text: String, symbol: String) -> some View {
-        Label(text, systemImage: symbol)
+        Label(text, symbol: symbol)
             .font(.ui(.subheadline))
             .foregroundStyle(Trek.muted)
             .padding(.horizontal, 16)
@@ -409,7 +409,7 @@ struct DiffText: View {
                         .accessibilityHint("Writes a comment on this line")
                     if let comment = comments.comment(path: path, row: line.id) {
                         Button { comments.compose(path: path, line: line) } label: {
-                            Label(comment.text, systemImage: "text.bubble")
+                            Label(comment.text, symbol: TrekSymbol.threads)
                                 .font(.ui(.footnote))
                                 .foregroundStyle(Trek.foreground)
                                 .frame(maxWidth: .infinity, alignment: .leading)
