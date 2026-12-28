@@ -23,6 +23,7 @@ use super::{Author, Error, Message};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use trek_i18n::said;
 
 /// What each event Trek posts says it is.
 pub const EVENT_SCHEMA: &str = "trek.bot-event/1";
@@ -91,12 +92,7 @@ pub fn host(url: &str) -> String {
 /// fragment or login in it. Without a trailing slash.
 pub fn check_relay(url: &str) -> super::Result<String> {
     let url = url.trim().trim_end_matches('/');
-    let bad = || {
-        Error::Other(
-            "The relay is your own Worker's https address, like https://trek-replies.<you>.workers.dev."
-                .into(),
-        )
-    };
+    let bad = || Error::Other(said!("bot-relay-address"));
     let rest = if let Some(r) = url.strip_prefix("https://") {
         r
     } else if let Some(r) = url.strip_prefix("http://") {
@@ -106,10 +102,7 @@ pub fn check_relay(url: &str) -> super::Result<String> {
             matches!(name, "localhost" | "127.0.0.1")
         };
         if !local {
-            return Err(Error::Other(
-                "A relay on another computer needs https, so the answers aren't sent in the clear."
-                    .into(),
-            ));
+            return Err(Error::Other(said!("bot-relay-https")));
         }
         r
     } else {
@@ -308,21 +301,16 @@ pub async fn read(
         return Err(Error::Limited(r.retry_after.unwrap_or(60)));
     }
     if !r.ok() {
-        return Err(Error::Other(format!(
-            "The reply relay ({}) answered HTTP {}.",
-            route.host(),
-            r.status
+        return Err(Error::Other(said!(
+            "bot-relay-status",
+            relay = route.host(),
+            status = r.status
         )));
     }
     let listing = serde_json::from_slice::<Listing>(&r.body)
         .ok()
         .filter(|l| l.schema == RELAY_SCHEMA)
-        .ok_or_else(|| {
-            Error::Other(format!(
-                "{} isn't a Trek reply relay: set up the Worker in docs/bot-replies.md.",
-                route.host()
-            ))
-        })?;
+        .ok_or_else(|| Error::Other(said!("bot-relay-not-one", relay = route.host())))?;
     let mut out = Read::default();
     for p in listing.messages {
         let Some(id) = safe_id(&p.id) else {

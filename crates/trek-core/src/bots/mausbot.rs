@@ -20,6 +20,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
+use trek_i18n::{Said, said};
 
 /// Where MausBot's server listens on this computer, in the order its own command looks.
 pub const PORTS: [u16; 3] = [8799, 18799, 28799];
@@ -47,11 +48,11 @@ pub const CAPABILITIES: Capabilities = Capabilities {
 };
 
 /// Said when MausBot doesn't answer on this computer.
-pub fn not_running_words(installed: bool) -> &'static str {
+pub fn not_running_words(installed: bool) -> Said {
     if installed {
-        "MausBot isn't running. Open it, then try again."
+        said!("bot-mausbot-closed")
     } else {
-        "MausBot isn't on this computer. Install it from mausbot.com, open it, then try again."
+        said!("bot-mausbot-missing")
     }
 }
 
@@ -82,7 +83,7 @@ pub fn find(transport: Arc<dyn Transport>) -> Fut<String> {
                 return Ok(base);
             }
         }
-        Err(Error::Other(not_running_words(installed()).into()))
+        Err(Error::Other(not_running_words(installed())))
     })
 }
 
@@ -128,12 +129,10 @@ pub fn sign_in(transport: Arc<dyn Transport>, base: String, label: String) -> Fu
                 &json!({"label": label, "scope": "client", "verifierHash": hash}),
             ))
             .await
-            .map_err(|_| Error::Other(not_running_words(true).into()))?;
+            .map_err(|_| Error::Other(not_running_words(true)))?;
         let v = r.json().unwrap_or(Value::Null);
         if r.status == 404 {
-            return Err(Error::Other(
-                "This MausBot is too old to let Trek sign in: update it, then try again.".into(),
-            ));
+            return Err(Error::Other(said!("bot-mausbot-old")));
         }
         if r.status != 201 {
             return Err(refusal(&r, &v));
@@ -158,17 +157,13 @@ pub fn signed_in(transport: Arc<dyn Transport>, sign_in: SignIn) -> Fut<Option<S
                 &json!({"verifier": sign_in.verifier}),
             ))
             .await
-            .map_err(|_| Error::Other(not_running_words(true).into()))?;
+            .map_err(|_| Error::Other(not_running_words(true)))?;
         let v = r.json().unwrap_or(Value::Null);
         match (r.status, v["token"].as_str()) {
             (202, _) => Ok(None),
             (200, Some(token)) if !token.trim().is_empty() => Ok(Some(token.trim().to_string())),
-            (404, _) => Err(Error::Other(
-                "MausBot ended the sign-in before it was allowed. Try again.".into(),
-            )),
-            _ if v["state"] == "denied" => {
-                Err(Error::Credential("It was denied in MausBot.".into()))
-            }
+            (404, _) => Err(Error::Other(said!("bot-mausbot-ended"))),
+            _ if v["state"] == "denied" => Err(Error::Credential(said!("bot-mausbot-denied"))),
             _ => Err(refusal(&r, &v)),
         }
     })
@@ -178,9 +173,7 @@ pub fn signed_in(transport: Arc<dyn Transport>, sign_in: SignIn) -> Fut<Option<S
 fn refusal(r: &Response, v: &Value) -> Error {
     let said = v["error"].as_str().map(str::to_string);
     match r.status {
-        401 => Error::Credential(
-            "MausBot ended Trek's sign-in. Connect MausBot again (New bot › Connect).".into(),
-        ),
+        401 => Error::Credential(said!("bot-mausbot-signed-out")),
         _ => super::status_error(r, said),
     }
 }
@@ -202,7 +195,7 @@ fn base(credential: &Credential) -> super::Result<String> {
         .as_deref()
         .map(|e| e.trim().trim_end_matches('/').to_string())
         .filter(|e| e.starts_with("http://127.0.0.1:"))
-        .ok_or_else(|| Error::Other("Trek doesn't know where MausBot is: connect it again.".into()))
+        .ok_or_else(|| Error::Other(said!("bot-mausbot-lost")))
 }
 
 async fn call(
@@ -213,7 +206,7 @@ async fn call(
     let r = t
         .send(request.bearer(credential.secret.trim()))
         .await
-        .map_err(|_| Error::Other(not_running_words(installed()).into()))?;
+        .map_err(|_| Error::Other(not_running_words(installed())))?;
     let v = r.json().unwrap_or(Value::Null);
     if r.ok() {
         return Ok(v);
@@ -236,7 +229,7 @@ async fn record(t: &Arc<dyn Transport>, credential: &Credential, id: &str) -> su
         .flatten()
         .find(|r| r["id"] == id)
         .cloned()
-        .ok_or_else(|| Error::Other("MausBot no longer has this bot.".into()))
+        .ok_or_else(|| Error::Other(said!("bot-mausbot-no-bot")))
 }
 
 /// The line under a bot's name: its title, else its model.
@@ -350,10 +343,8 @@ impl Provider for MausBot {
                 })
                 .collect();
             Ok(Account {
-                name: "MausBot on this computer".into(),
-                note: bots
-                    .is_empty()
-                    .then(|| "MausBot has no bots yet: make one in MausBot.".into()),
+                name: said!("bot-account-mausbot"),
+                note: bots.is_empty().then(|| said!("bot-mausbot-no-bots")),
                 bots,
                 models: vec![],
             })
@@ -364,7 +355,7 @@ impl Provider for MausBot {
         let t = self.transport.clone();
         Box::pin(async move {
             if !turn.files.is_empty() {
-                return Err(Error::Unsupported("Trek sends MausBot text only."));
+                return Err(Error::Unsupported(said!("bot-mausbot-text-only")));
             }
             let b = base(&credential)?;
             let id = bot.remote_id.clone().unwrap_or_default();
@@ -458,7 +449,11 @@ impl Provider for MausBot {
     }
 
     fn configure(&self, _credential: Credential, _bot: Bot, _config: Config) -> Fut<Config> {
-        Box::pin(async { Err(Error::Unsupported("Change a MausBot bot in MausBot.")) })
+        Box::pin(async {
+            Err(Error::Unsupported(
+                "Change a MausBot bot in MausBot.".into(),
+            ))
+        })
     }
 
     fn control(&self, credential: Credential, bot: Bot, control: super::Control) -> Fut<()> {
@@ -481,9 +476,9 @@ impl Provider for MausBot {
                     Ok(())
                 }
                 super::Control::Resume | super::Control::TakeOver => Ok(()),
-                super::Control::RunNow => {
-                    Err(Error::Unsupported("MausBot's routines run in MausBot."))
-                }
+                super::Control::RunNow => Err(Error::Unsupported(
+                    "MausBot's routines run in MausBot.".into(),
+                )),
             }
         })
     }

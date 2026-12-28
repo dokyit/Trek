@@ -520,6 +520,10 @@ fn a_message_formats_with_its_arguments_and_plurals() {
         trek_i18n::t!("settings-general-settle-days", days = 3),
         "3 days"
     );
+    assert_eq!(
+        trek_i18n::t!("bot-steps-failed", steps = "3 steps", failed = 1),
+        "3 steps, 1 failed"
+    );
     assert_eq!(trek_i18n::t!("no-such-key"), "no-such-key");
 }
 

@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+use trek_i18n::Said;
 
 /// The pictures' side, as `script/bots/pack.py` makes them.
 const SIDE: u32 = 256;
@@ -20,11 +21,12 @@ pub(super) const BREATH: f32 = 0.003;
 pub(super) const LEAN: f32 = 0.013;
 
 pub(super) struct Who {
-    pub name: &'static str,
+    /// The message of its name ([`Who::name`]).
+    name: &'static str,
     /// Its name in the pictures' files; its rig and temper go by it too.
     pub key: &'static str,
-    /// What it wears when dressed.
-    pub wears: &'static str,
+    /// The message of what it wears when dressed ([`Who::wears`]).
+    wears: &'static str,
     /// Its colour, for the tint behind its name.
     pub tint: u32,
 }
@@ -38,16 +40,32 @@ const fn who(name: &'static str, key: &'static str, wears: &'static str, tint: u
     }
 }
 
+impl Who {
+    pub fn name(&self) -> Said {
+        Said::message(self.name, [])
+    }
+
+    /// What it wears when dressed.
+    pub fn wears(&self) -> Said {
+        Said::message(self.wears, [])
+    }
+}
+
 /// In the order of `Avatar::look`'s numbers.
 pub(super) const CAST: [Who; 8] = [
-    who("Kitten", "kitten", "Scarf", 0x9b86d9),
-    who("Bunny", "bunny", "Bow", 0x6fb9a0),
-    who("Axolotl", "axolotl", "Headphones", 0xe88a9c),
-    who("Yeti", "yeti", "Scarf", 0x6fa9d8),
-    who("Frog", "frog", "Glasses", 0x7fae45),
-    who("Bear", "bear", "Glasses", 0xe0b040),
-    who("Dragon", "dragon", "Bow tie", 0x2f9c93),
-    who("Fox", "fox", "Beanie", 0xd99a66),
+    who("bot-pal-kitten", "kitten", "bot-wears-scarf", 0x9b86d9),
+    who("bot-pal-bunny", "bunny", "bot-wears-bow", 0x6fb9a0),
+    who(
+        "bot-pal-axolotl",
+        "axolotl",
+        "bot-wears-headphones",
+        0xe88a9c,
+    ),
+    who("bot-pal-yeti", "yeti", "bot-wears-scarf", 0x6fa9d8),
+    who("bot-pal-frog", "frog", "bot-wears-glasses", 0x7fae45),
+    who("bot-pal-bear", "bear", "bot-wears-glasses", 0xe0b040),
+    who("bot-pal-dragon", "dragon", "bot-wears-bow-tie", 0x2f9c93),
+    who("bot-pal-fox", "fox", "bot-wears-beanie", 0xd99a66),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

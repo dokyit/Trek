@@ -821,7 +821,7 @@ fn a_command_only_described_is_allowed_once_and_makes_no_rule() {
         assert!(trek.visible(cx, "deny"));
         assert!(!trek.visible(cx, "allow-session"));
         assert!(!trek.visible(cx, "always-allow"));
-        let says = trek.read(cx, |ws, _| ws.live[&id].permissions[0].detail.clone());
+        let says = trek.read(cx, |ws, _| ws.live[&id].permissions[0].detail.to_string());
         assert!(says.ends_with(" says: Tidy the folder"), "{says}");
 
         // The phone's card, and what it's refused.

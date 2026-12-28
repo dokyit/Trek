@@ -19,12 +19,6 @@ const STANDS: f32 = 56.;
 const ANSWER_WIDTH: f32 = 960.;
 /// How long it's glad about work that just ended in front of you.
 const GLAD: Duration = Duration::from_millis(3200);
-/// How work that failed ended.
-const COULDNT: &str = "It couldn't finish";
-/// How work the user stopped ended.
-const STOPPED: &str = "Stopped";
-/// Between two steps.
-const NEXT: &str = "Thinking about the next step";
 /// How long a step stays said once it's over, unless another starts: steps can follow each other
 /// faster than they're read.
 const LINGERS: Duration = Duration::from_millis(1200);
@@ -41,6 +35,8 @@ pub(super) struct Now {
     /// The thread it's about (none: another platform's bot).
     pub(super) thread: Option<String>,
     pub(super) state: ThreadState,
+    /// The user stopped it.
+    stopped: bool,
     words: String,
     /// A quieter second line: what's asked for, why it failed.
     more: Option<String>,
@@ -90,7 +86,7 @@ pub(super) fn wants(bot: &Bot, ws: &Workspace) -> Option<String> {
     let t = bot.trek.as_ref()?;
     match (t.threads.iter().rev()).find_map(|t| ws.bot_thread_asks(t)) {
         Some(asks) => Some(one_line(&asks, 80)),
-        None => failed(bot, ws).then(|| COULDNT.into()),
+        None => failed(bot, ws).then(|| t!("bot-now-failed")),
     }
 }
 
@@ -139,21 +135,26 @@ fn step_of(task: &Task) -> Option<String> {
 }
 
 /// What a task at work is at: the step running, else writing its answer, else thinking.
-pub(super) fn doing(task: Option<&Task>) -> String {
+pub(super) fn doing(task: Option<&Task>) -> Said {
     let Some(task) = task else {
-        return "Thinking".into();
+        return said!("doing-thinking");
     };
     if task.took.is_some() {
-        return "Answered, and still at work".into();
+        return said!("bot-now-answered");
     }
-    step_of(task).unwrap_or_else(|| {
-        match (task.steps.is_empty(), task.saying) {
-            (_, true) => "Writing it up",
-            (true, false) => "Thinking",
-            (false, false) => NEXT,
-        }
-        .into()
-    })
+    match step_of(task) {
+        Some(step) => step.into(),
+        None => match (task.steps.is_empty(), task.saying) {
+            (_, true) => said!("bot-now-writing"),
+            (true, false) => said!("doing-thinking"),
+            (false, false) => next(),
+        },
+    }
+}
+
+/// Between two steps.
+fn next() -> Said {
+    said!("bot-now-next")
 }
 
 /// `thread`'s last task, in words.
@@ -166,23 +167,23 @@ fn told(
 ) -> Option<Now> {
     let ask = (task.filter(|t| !t.ask.is_empty())).map(|t| (t.ask.clone(), t.images.clone()));
     let (words, more) = match state {
-        ThreadState::NeedsApproval => ("Needs you".into(), asks),
-        ThreadState::Working => (doing(task), None),
+        ThreadState::NeedsApproval => (t!("mark-needs-you"), asks),
+        ThreadState::Working => (doing(task).shown().into_owned(), None),
         ThreadState::Failed => (
-            COULDNT.into(),
-            task.and_then(|t| t.error.as_deref())
-                .map(|e| one_line(e, 400)),
+            t!("bot-now-failed"),
+            task.and_then(|t| t.error.as_ref())
+                .map(|e| one_line(&e.shown(), 400)),
         ),
-        ThreadState::Paused if offline => ("Waiting for the connection".into(), None),
-        ThreadState::Paused => ("Paused at a usage limit".into(), None),
+        ThreadState::Paused if offline => (t!("bot-now-offline"), None),
+        ThreadState::Paused => (t!("thread-paused-at-limit"), None),
         _ => {
             let task = task?;
             let words = match task.took {
-                _ if task.stopped => STOPPED.into(),
-                Some(took) => format!("Finished in {}", took_words(took)),
+                _ if task.stopped => t!("notice-stopped"),
+                Some(took) => t!("bot-finished-in", took = took_words(took)),
                 // Nothing came of it, or it ended without a word.
                 None if task.answer.is_empty() && task.steps.is_empty() => return None,
-                None => "Finished".into(),
+                None => t!("thread-finished"),
             };
             (words, None)
         }
@@ -190,6 +191,7 @@ fn told(
     Some(Now {
         thread: Some(thread),
         state,
+        stopped: task.is_some_and(|t| t.stopped),
         words,
         more,
         may: None,
@@ -227,7 +229,7 @@ impl Now {
 
     /// It got to the end, rather than being stopped.
     fn finished(&self) -> bool {
-        self.state == ThreadState::Finished && self.words.starts_with("Finished")
+        self.state == ThreadState::Finished && !self.stopped
     }
 }
 
@@ -312,7 +314,7 @@ impl BotsView {
         let ws = self.workspace.read(cx);
         let Some(t) = &bot.trek else {
             let (state, words, more) = match ws.bots.busy.contains(&bot.id) {
-                true => (ThreadState::Working, "Thinking", None),
+                true => (ThreadState::Working, t!("doing-thinking"), None),
                 false => {
                     if ws.bot_status(bot, &ws.threads_calling()) != Status::NeedsYou {
                         return None;
@@ -322,14 +324,15 @@ impl BotsView {
                     let waits = log.waiting();
                     let (_, who, _) = (log.conversations().into_iter())
                         .find(|(id, name, _)| waits.contains(id) && !name.is_empty())?;
-                    let more = format!("{} is waiting for a reply", one_line(&who, 40));
-                    (ThreadState::NeedsApproval, "Needs you", Some(more))
+                    let more = t!("bot-now-reply-wanted", who = one_line(&who, 40));
+                    (ThreadState::NeedsApproval, t!("mark-needs-you"), Some(more))
                 }
             };
             return Some(Now {
                 thread: None,
                 state,
-                words: words.into(),
+                stopped: false,
+                words,
                 more,
                 may: None,
                 ask: None,
@@ -339,7 +342,7 @@ impl BotsView {
         let (id, state) = ws.bot_speaks_of(t)?;
         let tasks = tasks_of(ws, id, state);
         // Where what it asks isn't known, there's only that it does.
-        let asks = ws.bot_thread_asks(id).filter(|a| a != "Needs you");
+        let asks = (ws.bot_thread_asks(id)).filter(|a| *a != t!("mark-needs-you"));
         let offline = (ws.thread(id).and_then(|t| t.paused.as_ref())).is_some_and(|p| p.offline);
         let mut now = told(id.clone(), state, tasks.last(), asks, offline)?;
         if state == ThreadState::Working {
@@ -397,18 +400,16 @@ impl BotsView {
         let from = (items.iter())
             .rposition(|i| matches!(i, Item::User { aside: false, .. }))
             .unwrap_or(0);
-        let words = doing(turns(&items[from..]).last());
+        let mut words = doing(turns(&items[from..]).last());
         let mut did = self.did.borrow_mut();
-        if words != NEXT {
+        if words != next() {
             did.insert(thread.to_string(), (words.clone(), self.frame_at));
-            return words;
+        } else if let Some((last, at)) = did.get(thread)
+            && self.frame_at.saturating_duration_since(*at) < LINGERS
+        {
+            words = last.clone();
         }
-        match did.get(thread) {
-            Some((last, at)) if self.frame_at.saturating_duration_since(*at) < LINGERS => {
-                last.clone()
-            }
-            _ => words,
-        }
+        words.shown().into_owned()
     }
 
     /// What `bot` is at, for its row in the list: of the thread its chat speaks about, when
@@ -573,7 +574,7 @@ impl BotsView {
                         })
                         .child(
                             div()
-                                .id(match n.words == STOPPED {
+                                .id(match n.stopped {
                                     true => "bot-now-stopped",
                                     false => "bot-now-told",
                                 })
@@ -685,7 +686,7 @@ impl BotsView {
         let Some(thread) = now.thread else {
             return div().into_any_element();
         };
-        let open = |label: &'static str| {
+        let open = |label: String| {
             let thread = thread.clone();
             Button::new(SharedString::from(format!("bot-open-{thread}")))
                 .small()
@@ -695,22 +696,18 @@ impl BotsView {
         let row = h_flex().flex_none().gap(px(4.));
         // Its thread is there for more, and stays quieter than what's said. It's last in the row,
         // so it's in the same place whatever comes and goes beside it.
-        let quiet = open("Open thread")
+        let quiet = open(t!("toast-open-thread"))
             .ghost()
             .text_color(cx.theme().muted_foreground);
         if let Some((request, _)) = now.may {
-            let answer = |id: &'static str, label: &'static str, decision: Decision| {
+            let answer = |id: &'static str, label: String, decision: Decision| {
                 let (thread, request, offer) = (thread.clone(), request.clone(), offer.clone());
                 Button::new(id).small().label(label).on_click(cx.listener(
                     move |this, press: &ClickEvent, window, cx| {
                         // A press meant for what was there a moment ago never allows.
                         if decision == Decision::Allow && !this.was_read(offer.as_ref(), press, cx)
                         {
-                            crate::toast::push(
-                                window,
-                                "It has only just asked. Read it, then press Allow again.",
-                                cx,
-                            );
+                            crate::toast::push(window, t!("bot-allow-early"), cx);
                             return;
                         }
                         // Nor does a double click refuse the next thing asked too.
@@ -724,21 +721,22 @@ impl BotsView {
             };
             return row
                 .child(crate::ui::ember_button(
-                    answer("bot-allow", "Allow", Decision::Allow),
+                    answer("bot-allow", t!("rules-allow"), Decision::Allow),
                     cx,
                 ))
-                .child(answer("bot-deny", "Deny", Decision::Deny).outline())
+                .child(answer("bot-deny", t!("rules-deny"), Decision::Deny).outline())
                 .child(quiet)
                 .into_any_element();
         }
         match now.state {
             ThreadState::NeedsApproval => {
                 // Review is for what needs you: ember, as Allow is.
-                row.child(crate::ui::ember_button(open("Review"), cx))
+                row.child(crate::ui::ember_button(open(t!("changes-review")), cx))
             }
             ThreadState::Working => {
                 let stop = thread.clone();
-                let button = Button::new("bot-stop").small().outline().label("Stop");
+                let button = Button::new("bot-stop").small().outline();
+                let button = button.label(t!("composer-stop"));
                 row.child(
                     button.on_click(cx.listener(move |this, press: &ClickEvent, _, cx| {
                         // The second half of a double click was for what stood here before.
@@ -753,23 +751,21 @@ impl BotsView {
                 let (bot, thread) = (bot.id.clone(), thread.clone());
                 let (ask, files) = now.ask.unwrap_or_default();
                 let button = Button::new("bot-again").small().outline();
-                row.child(button.label("Try again").on_click(cx.listener(
-                    move |this, press: &ClickEvent, window, cx| {
-                        // Stop was here: a press meant for it sends nothing again.
-                        if !this.was_read(offer.as_ref(), press, cx) {
-                            crate::toast::push(
-                                window,
-                                "It has only just ended. Press Try again to send it again.",
-                                cx,
-                            );
-                            return;
-                        }
-                        this.workspace.update(cx, |ws, cx| {
-                            let (ask, files) = (ask.clone(), files.clone());
-                            ws.bot_send(&bot, Some(thread.clone()), ask, files, cx)
-                        });
-                    },
-                )))
+                row.child(
+                    button
+                        .label(t!("connections-try-again"))
+                        .on_click(cx.listener(move |this, press: &ClickEvent, window, cx| {
+                            // Stop was here: a press meant for it sends nothing again.
+                            if !this.was_read(offer.as_ref(), press, cx) {
+                                crate::toast::push(window, t!("bot-again-early"), cx);
+                                return;
+                            }
+                            this.workspace.update(cx, |ws, cx| {
+                                let (ask, files) = (ask.clone(), files.clone());
+                                ws.bot_send(&bot, Some(thread.clone()), ask, files, cx)
+                            });
+                        })),
+                )
                 .child(quiet)
             }
             _ => row.child(quiet),
@@ -808,7 +804,10 @@ impl BotsView {
                             .text_color(crate::palette::emerald(cx)),
                         false => Icon::new(gpui_kit::component::IconName::Copy),
                     })
-                    .label(if copied { "Copied" } else { "Copy" })
+                    .label(match copied {
+                        true => t!("connections-copied"),
+                        false => t!("connections-copy"),
+                    })
                     .text_color(theme.muted_foreground)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(words.clone()));
@@ -830,8 +829,8 @@ impl BotsView {
                     )
                     .label(name)
                     .tooltip(match only_shown(p) {
-                        true => format!("Open {}", p.display()),
-                        false => format!("Show {} in its folder", p.display()),
+                        true => t!("palette-open-item", item = p.display().to_string()),
+                        false => t!("bot-file-show", file = p.display().to_string()),
                     })
                     .on_click(move |_, _, cx| open_result(&path, cx))
             }))
@@ -840,7 +839,7 @@ impl BotsView {
                     div()
                         .text_size(to_rems(text::META))
                         .text_color(theme.muted_foreground)
-                        .child(format!("and {more} more")),
+                        .child(t!("bot-files-more", count = more)),
                 )
             })
             .children(opens.map(|t| {
@@ -848,7 +847,7 @@ impl BotsView {
                 Button::new(SharedString::from(format!("bot-open-{t}")))
                     .xsmall()
                     .ghost()
-                    .label("Open thread")
+                    .label(t!("toast-open-thread"))
                     .text_color(theme.muted_foreground)
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.open_thread(thread.clone(), cx)),

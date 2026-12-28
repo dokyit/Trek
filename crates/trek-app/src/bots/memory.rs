@@ -11,20 +11,15 @@ use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_fle
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::bots::Bot;
+use trek_i18n::t;
 
 impl BotsView {
     pub(super) fn memory_section(&mut self, bot: &Bot, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let memory = self.workspace.read(cx).bot_memory(&bot.id);
         let notes: Vec<_> = memory.ordered().into_iter().cloned().collect();
-        let mut out: Vec<AnyElement> = vec![section(format!("Memory · {}", notes.len()), cx)];
-        out.push(caption(
-            format!(
-                "What {0} has learned, kept on this computer only. {0} is given it at the start of each thread, pinned notes first, whatever agent or model it runs on.",
-                bot.name
-            ),
-            cx,
-        ));
+        let mut out: Vec<AnyElement> = vec![section(t!("bot-memory", count = notes.len()), cx)];
+        out.push(caption(t!("bot-memory-note", bot = &bot.name), cx));
         let mut rows: Vec<AnyElement> = vec![];
         if notes.is_empty() {
             rows.push(
@@ -33,10 +28,7 @@ impl BotsView {
                     .py(px(8.))
                     .text_size(px(text::LABEL))
                     .text_color(theme.muted_foreground)
-                    .child(format!(
-                        "Nothing yet. When {} writes a line starting \"Remember:\" in an answer, it's kept here.",
-                        bot.name
-                    ))
+                    .child(t!("bot-memory-none", bot = &bot.name))
                     .into_any_element(),
             );
         }
@@ -63,9 +55,9 @@ impl BotsView {
                             crate::assets::Lucide::PinOff
                         },
                         if pinned {
-                            "Unpin"
+                            t!("bot-memory-unpin")
                         } else {
-                            "Pin: always given first"
+                            t!("bot-memory-pin")
                         },
                     )
                     .selected(pinned)
@@ -86,7 +78,7 @@ impl BotsView {
                     Button::new(("memory-save", i))
                         .xsmall()
                         .outline()
-                        .label("Save")
+                        .label(t!("connections-save"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let text = this.fields.memory_edit.read(cx).value().to_string();
                             this.workspace
@@ -99,7 +91,7 @@ impl BotsView {
                     Button::new(("memory-cancel", i))
                         .xsmall()
                         .ghost()
-                        .label("Cancel")
+                        .label(t!("connections-cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.memory_editing = None;
                             cx.notify();
@@ -122,34 +114,37 @@ impl BotsView {
                             div()
                                 .text_size(to_rems(text::META))
                                 .text_color(theme.muted_foreground)
-                                .child(format!(
-                                    "{}{}",
-                                    if n.thread.is_some() {
-                                        "Learned "
-                                    } else {
-                                        "Added "
-                                    },
-                                    super::clock(n.at)
-                                )),
+                                .child(match n.thread.is_some() {
+                                    true => t!("bot-memory-learned", when = super::clock(n.at)),
+                                    false => t!("bot-memory-added", when = super::clock(n.at)),
+                                }),
                         ),
                 )
                 .child(
-                    ui::icon_button(("memory-edit", i), crate::assets::Lucide::Pencil, "Edit")
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.memory_editing = Some(nid3.clone());
-                            let t = text_.clone();
-                            this.fields
-                                .memory_edit
-                                .update(cx, |s, cx| s.set_value(t, window, cx));
-                            cx.notify();
-                        })),
+                    ui::icon_button(
+                        ("memory-edit", i),
+                        crate::assets::Lucide::Pencil,
+                        t!("connections-edit"),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.memory_editing = Some(nid3.clone());
+                        let t = text_.clone();
+                        this.fields
+                            .memory_edit
+                            .update(cx, |s, cx| s.set_value(t, window, cx));
+                        cx.notify();
+                    })),
                 )
                 .child(
-                    ui::icon_button(("memory-forget", i), crate::assets::Lucide::X, "Forget")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.workspace
-                                .update(cx, |ws, cx| ws.bot_memory_forget(&bid3, &nid, cx));
-                        })),
+                    ui::icon_button(
+                        ("memory-forget", i),
+                        crate::assets::Lucide::X,
+                        t!("mobile-machine-forget"),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.workspace
+                            .update(cx, |ws, cx| ws.bot_memory_forget(&bid3, &nid, cx));
+                    })),
                 )
             };
             rows.push(row.into_any_element());
@@ -183,7 +178,7 @@ impl BotsView {
                     Button::new("memory-add-go")
                         .small()
                         .outline()
-                        .label("Add")
+                        .label(t!("connections-add"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.add_memory(&bid, window, cx)
                         })),

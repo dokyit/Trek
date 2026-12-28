@@ -433,7 +433,7 @@ fn bots_staff(ws: &mut Workspace, what: &str, cx: &mut Context<Workspace>) -> an
         "digest" => ws.digest_demo(rest == "drafts", cx).map_err(said)?,
         "clear" => ws.staff_demo_clear(cx),
         "ask" => {
-            ws.staff_ask(rest, cx).map_err(said)?;
+            ws.staff_ask(rest, cx).map_err(|e| said(e.to_string()))?;
         }
         "pause" => ws.staff_pause(true, cx),
         "resume" => ws.staff_pause(false, cx),

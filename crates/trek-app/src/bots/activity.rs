@@ -11,6 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::ops::Range;
 use trek_core::bots::LogEntry;
+use trek_i18n::t;
 
 /// The most of it that's read: what's folded takes no room.
 pub(super) const MOST: usize = 150;
@@ -45,12 +46,14 @@ impl BotsView {
             rows.extend(run.map(|n| entry(n, &entries[n], cx)));
         }
         vec![
-            section("Activity", cx),
+            section(t!("managers-activity"), cx),
             v_flex()
                 .id("bot-activity")
                 .test_support()
                 .gap(px(4.))
-                .when(rows.is_empty(), |el| el.child(caption("Nothing yet.", cx)))
+                .when(rows.is_empty(), |el| {
+                    el.child(caption(t!("managers-activity-none"), cx))
+                })
                 .children(rows)
                 .into_any_element(),
         ]
@@ -89,7 +92,7 @@ fn looks(
             h_flex()
                 .gap(px(4.))
                 .text_size(px(text::LABEL))
-                .child(format!("{n} calls that changed nothing"))
+                .child(t!("bot-activity-looks", count = n))
                 .child(
                     Icon::new(if open {
                         IconName::ChevronDown
@@ -119,7 +122,7 @@ fn entry(n: usize, e: &LogEntry, cx: &mut Context<BotsView>) -> AnyElement {
                 .min_w_0()
                 .text_size(px(text::LABEL))
                 .when(e.failed, |el| el.text_color(crate::palette::failed(cx)))
-                .child(e.text.clone()),
+                .child(e.text.shown().into_owned()),
         )
         .when(e.undone, |el| {
             el.child(
@@ -129,7 +132,7 @@ fn entry(n: usize, e: &LogEntry, cx: &mut Context<BotsView>) -> AnyElement {
                     .pr(px(4.))
                     .text_size(px(text::LABEL))
                     .text_color(cx.theme().muted_foreground)
-                    .child("Undone"),
+                    .child(t!("bot-activity-undone")),
             )
         })
         .when(e.undo.is_some() && !e.undone, |el| {
@@ -138,11 +141,13 @@ fn entry(n: usize, e: &LogEntry, cx: &mut Context<BotsView>) -> AnyElement {
                 Button::new(("activity-undo", n))
                     .xsmall()
                     .ghost()
-                    .label("Undo")
+                    .label(t!("toast-undo"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.workspace.update(cx, |ws, cx| {
                             if let Err(message) = ws.muse_undo(&entry, cx) {
-                                cx.emit(WorkspaceEvent::Failure { message });
+                                cx.emit(WorkspaceEvent::Failure {
+                                    message: message.shown().into_owned(),
+                                });
                             }
                         });
                     })),

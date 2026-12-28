@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use trek_i18n::{Said, said};
 
 /// The most tasks one of the owner's requests may come to.
 pub const HANDOFFS: usize = 16;
@@ -65,11 +66,26 @@ const RUN: usize = 7;
 pub const LEAD_ROLE: &str = "Chief of staff";
 /// Roles for the others, and only ones to start from: the owner can name one as they like ([`role_named`]), and the last is what a
 /// bot with none of its own gets.
-pub const ROLES: &[&str] = &[DIGEST, "Writing", "Research", "Everyday tasks"];
+pub const ROLES: &[&str] = &[DIGEST, WRITING, RESEARCH, EVERYDAY];
+const WRITING: &str = "Writing";
+const RESEARCH: &str = "Research";
+const EVERYDAY: &str = "Everyday tasks";
 /// Who reads the product digest, and whose answers hold drafts of posts.
 pub const DIGEST: &str = "Product digest";
 /// What that role was called before: a staff from then goes on as it was.
 const DIGEST_BEFORE: &str = "Marketing & R&D";
+/// `role` as the owner sees it: one of Trek's in their language, one they named as they typed it.
+pub fn role_said(role: &str) -> Said {
+    match role {
+        LEAD_ROLE => said!("bot-role-lead"),
+        DIGEST => said!("bot-role-digest"),
+        WRITING => said!("bot-role-writing"),
+        RESEARCH => said!("bot-role-research"),
+        EVERYDAY => said!("bot-role-everyday"),
+        own => own.into(),
+    }
+}
+
 /// How long a role is, at most.
 const LONGEST_ROLE: usize = 40;
 
@@ -161,7 +177,7 @@ pub enum Stage {
     Sent,
     Answered,
     /// It came to nothing: why.
-    Failed(String),
+    Failed(#[serde(serialize_with = "super::in_english")] Said),
 }
 
 impl Stage {
@@ -180,8 +196,8 @@ pub struct Task {
     #[serde(default)]
     pub stage: Stage,
     /// Why it isn't sent yet, in words for the owner.
-    #[serde(default)]
-    pub held: Option<String>,
+    #[serde(default, serialize_with = "super::maybe_in_english")]
+    pub held: Option<Said>,
     /// When it counts as unanswered, from when it was sent.
     #[serde(default)]
     pub deadline: Option<i64>,
@@ -226,8 +242,8 @@ pub struct Request {
     #[serde(default)]
     pub stage: LeadStage,
     /// Why the lead's message isn't sent yet, in words for the owner.
-    #[serde(default)]
-    pub held: Option<String>,
+    #[serde(default, serialize_with = "super::maybe_in_english")]
+    pub held: Option<Said>,
     #[serde(default)]
     pub tasks: Vec<Task>,
     /// The thread each bot works in for this request.
@@ -238,8 +254,8 @@ pub struct Request {
     /// When it ended, and why if it wasn't with a report.
     #[serde(default)]
     pub ended: Option<i64>,
-    #[serde(default)]
-    pub stopped: Option<String>,
+    #[serde(default, serialize_with = "super::maybe_in_english")]
+    pub stopped: Option<Said>,
     /// Trek quit while it was at work: it goes on when the owner says so.
     #[serde(default)]
     pub cut_off: bool,
@@ -345,10 +361,10 @@ pub enum Guard {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     pub guard: Guard,
-    pub why: String,
+    pub why: Said,
 }
 
-fn refuse<T>(guard: Guard, why: impl Into<String>) -> Result<T, Refusal> {
+fn refuse<T>(guard: Guard, why: impl Into<Said>) -> Result<T, Refusal> {
     Err(Refusal {
         guard,
         why: why.into(),
@@ -422,22 +438,20 @@ impl Staff {
         text: &str,
         brief: impl Fn(&str) -> String,
         now: i64,
-    ) -> Result<String, String> {
+    ) -> Result<String, Said> {
         let text = text.trim();
         if text.is_empty() {
-            return Err("Write what you want done.".into());
+            return Err(said!("bot-staff-nothing-typed"));
         }
         let Some(lead) = self.lead.clone().filter(|_| self.set_up()) else {
-            return Err("Choose a lead and at least one other bot first.".into());
+            return Err(said!("bot-staff-not-set-up"));
         };
         if self.paused {
-            return Err("Staff is paused. Resume it to ask.".into());
+            return Err(said!("bot-staff-paused-ask"));
         }
         let asked = (self.requests.iter()).filter(|r| r.open() && r.digest.is_none());
         if asked.count() >= OPEN_MAX {
-            return Err(format!(
-                "{OPEN_MAX} requests are under way. Wait for one to end, or stop one."
-            ));
+            return Err(said!("bot-staff-too-many-open", count = OPEN_MAX));
         }
         let id = new_id("r");
         self.keep(Request {
@@ -498,15 +512,15 @@ impl Staff {
         &mut self,
         written: digest::Written,
         now: i64,
-    ) -> Result<(String, String), String> {
+    ) -> Result<(String, String), Said> {
         if self.paused {
-            return Err("Staff is paused.".into());
+            return Err(said!("bot-staff-paused"));
         }
         if self.digest_open().is_some() {
-            return Err("The last digest is still with them.".into());
+            return Err(said!("bot-digest-still-out"));
         }
         let Some(to) = self.digest_reader().map(String::from) else {
-            return Err(format!("Nobody on the staff has the role {DIGEST}."));
+            return Err(said!("bot-digest-nobody", role = role_said(DIGEST)));
         };
         let (id, task) = (new_id("r"), new_id("t"));
         let allowed = self.digest.unasked.as_ref() == Some(&to);
@@ -611,69 +625,41 @@ impl Staff {
         let paused = self.paused;
         let on_staff = self.has(to);
         let Some(r) = self.request_mut(id).filter(|r| r.open()) else {
-            return refuse(
-                Guard::Over,
-                "That request is over. The owner starts the next one.",
-            );
+            return refuse(Guard::Over, said!("bot-refused-over"));
         };
         if to == from {
-            return refuse(Guard::Loop, "A bot can't hand work to itself.");
+            return refuse(Guard::Loop, said!("bot-refused-self"));
         }
         if from != r.lead {
             // It was handed work for this request, or is on no chain at all.
             return match to == r.lead || r.tasks.iter().any(|t| t.to == to) {
-                true => refuse(
-                    Guard::Loop,
-                    "That would go round in a loop: the work came from there. Answer, and your answer goes back to the lead.",
-                ),
-                false => refuse(
-                    Guard::NotLead,
-                    "Only the lead hands out work. Answer, and say in it who else is needed.",
-                ),
+                true => refuse(Guard::Loop, said!("bot-refused-loop")),
+                false => refuse(Guard::NotLead, said!("bot-refused-not-lead")),
             };
         }
         if !on_staff {
-            return refuse(
-                Guard::NotStaff,
-                "No such bot on the staff. staff_status lists who is.",
-            );
+            return refuse(Guard::NotStaff, said!("bot-refused-unknown"));
         }
         if paused {
-            return refuse(
-                Guard::Paused,
-                "The owner paused the staff. End your turn: you go on when they resume it.",
-            );
+            return refuse(Guard::Paused, said!("bot-refused-paused"));
         }
         let text = not_trek(&clean(text));
         let text = text.trim();
         if text.is_empty() {
-            return refuse(Guard::TooLong, "Write the task.");
+            return refuse(Guard::TooLong, said!("bot-refused-empty"));
         }
         if text.chars().count() > TASK_MAX {
-            return refuse(
-                Guard::TooLong,
-                format!(
-                    "A task is at most {TASK_MAX} characters, so the owner can read it whole. Shorten it."
-                ),
-            );
+            return refuse(Guard::TooLong, said!("bot-refused-long", count = TASK_MAX));
         }
         if r.tasks.len() >= HANDOFFS {
-            return refuse(
-                Guard::TooMany,
-                format!(
-                    "This request has had its {HANDOFFS} tasks. Report to the owner with what you have."
-                ),
-            );
+            return refuse(Guard::TooMany, said!("bot-refused-many", count = HANDOFFS));
         }
         let same = words(text);
         if r.tasks
             .iter()
             .any(|t| t.to == to && now - t.at < REPEAT_MS && words(&t.text) == same)
         {
-            return refuse(
-                Guard::Repeat,
-                "That bot was given the same task in the last ten minutes. Wait for its answer, or ask for something else.",
-            );
+            return refuse(Guard::Repeat, said!("bot-refused-repeat"));
         }
         // Another bot's words go to no bot but their author.
         let mut clear: Vec<&str> = vec![&r.text];
@@ -684,12 +670,7 @@ impl Staff {
             .filter(|t| t.to != to && !t.answer.is_empty())
             .find_map(|t| lifted(text, &t.answer, &clear))
         {
-            return refuse(
-                Guard::Words,
-                format!(
-                    "That task repeats another bot's answer (“{found}”). An answer is for you alone, since it may carry words from outside: say what you need in your own words, without its links."
-                ),
-            );
+            return refuse(Guard::Words, said!("bot-refused-quote", text = found));
         }
         let task = new_id("t");
         r.tasks.push(Task {
@@ -762,11 +743,11 @@ impl Staff {
         if let Some(d) = self.request_mut(request).and_then(|r| r.digest.as_mut()) {
             d.undo.clear();
         }
-        self.failed(request, id, "The owner didn't send it.", now)
+        self.failed(request, id, said!("bot-staff-not-sent"), now)
     }
 
     /// Task `id` came to nothing.
-    pub fn failed(&mut self, request: &str, id: &str, why: &str, now: i64) -> bool {
+    pub fn failed(&mut self, request: &str, id: &str, why: impl Into<Said>, now: i64) -> bool {
         let Some(t) = self
             .request_mut(request)
             .filter(|r| r.open())
@@ -776,7 +757,7 @@ impl Staff {
             return false;
         };
         let unsent = t.stage == Stage::Waiting;
-        t.stage = Stage::Failed(cut(&clean(why), WHY_MAX));
+        t.stage = Stage::Failed(why.into().rewritten(|w| cut(&clean(w), WHY_MAX)));
         t.held = None;
         t.answered = Some(now);
         if unsent {
@@ -839,19 +820,19 @@ impl Staff {
     }
 
     /// The owner, or Trek, ends `request` without a report.
-    pub fn stop(&mut self, request: &str, why: &str, now: i64) -> bool {
+    pub fn stop(&mut self, request: &str, why: impl Into<Said>, now: i64) -> bool {
         let Some(r) = self.request_mut(request).filter(|r| r.open()) else {
             return false;
         };
         for t in r.tasks.iter_mut().filter(|t| !t.stage.over()) {
-            t.stage = Stage::Failed("The request was stopped.".into());
+            t.stage = Stage::Failed(said!("bot-staff-request-stopped"));
             t.held = None;
         }
         r.stage = LeadStage::Over;
         r.held = None;
         r.cut_off = false;
         r.ended = Some(now);
-        r.stopped = Some(why.to_string());
+        r.stopped = Some(why.into());
         true
     }
 
@@ -943,10 +924,10 @@ impl Staff {
             .collect();
         for (r, led, tasks) in open {
             if led {
-                self.stop(&r, "Its lead left the staff.", now);
+                self.stop(&r, said!("bot-staff-lead-left"), now);
             }
             for t in tasks {
-                self.failed(&r, &t, "It left the staff.", now);
+                self.failed(&r, &t, said!("bot-staff-left"), now);
             }
         }
     }

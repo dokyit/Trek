@@ -3,7 +3,7 @@
 //! time zone the schedule was made in. Only the device that sent one is answered for it (`from`:
 //! the server's word for who's asking, never the message's).
 
-use super::{Schedules, Workspace};
+use super::{Schedules, Workspace, schedule_toast};
 use crate::workspace::ThreadState;
 use gpui_kit::Context;
 use trek_core::bots::access::Access;
@@ -11,6 +11,7 @@ use trek_core::bots::away::{self, Key, MAX_RUNS, Row, Stay, Taken, Times};
 use trek_core::bots::{Avatar, Bot, Platform, Schedule, TrekBot, memory};
 use trek_core::store::now_ms;
 use trek_core::{AgentId, HandHolding};
+use trek_i18n::{Said, said};
 use trek_remote as tr;
 
 /// The most moves remembered as over.
@@ -42,7 +43,7 @@ pub struct Question {
     pub agent: String,
     pub access: HandHolding,
     /// When it runs, in a sentence.
-    pub when: String,
+    pub when: Said,
     pub project: String,
 }
 
@@ -281,7 +282,7 @@ impl Workspace {
             paused: t.held || bot.map_or(t.paused, |b| b.paused),
             held: t.held,
             memory: None,
-            problem: self.bots.errors.get(&t.bot).cloned(),
+            problem: self.bots.errors.get(&t.bot).map(|e| e.to_string()),
             runs: runs[runs.len().saturating_sub(MAX_RUNS)..].to_vec(),
         }
     }
@@ -392,7 +393,7 @@ impl Workspace {
             }
         };
         if let Err(message) = self.keep_schedule(key, Some(row)) {
-            cx.emit(crate::workspace::WorkspaceEvent::Failure { message });
+            schedule_toast(&message, cx);
             return false;
         }
         self.schedules.here.questions.retain(|o| o != q);
@@ -494,14 +495,13 @@ impl Workspace {
             word: 0,
             notes: Some(memory::digest(&memory.texts())),
         };
-        let failed = |e: String| refuse(e);
         let bot_id = bot.id.clone();
         self.keep_schedule(row.key(), Some(Row::Taken(row.clone())))
-            .map_err(failed)?;
+            .map_err(refuse)?;
         self.bots.bots.push(bot);
         let made = memory::save(&bot_id, &memory)
             .and_then(|()| self.bots_saved_for_certain())
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string().into())
             .and_then(|()| {
                 let key = row.key();
                 let row = Taken {
@@ -516,11 +516,11 @@ impl Workspace {
             if self.bots_saved_for_certain().is_ok() {
                 let _ = self.keep_schedule(row.key(), None);
             }
-            return Err(failed(e));
+            return Err(refuse(e));
         }
         self.bot_note(
             &bot_id,
-            format!("Its schedule came from {}", row.name),
+            said!("bot-log-schedule-came", computer = &row.name),
             false,
         );
         cx.notify();
@@ -528,7 +528,7 @@ impl Workspace {
     }
 
     /// This computer runs `t` no more; when it last ran stays until the other one has it.
-    fn schedule_over(&mut self, t: Taken) -> Result<(), String> {
+    fn schedule_over(&mut self, t: Taken) -> Result<(), Said> {
         match t.step {
             Stay::Over | Stay::Ending => Ok(()),
             _ => {
@@ -544,7 +544,7 @@ impl Workspace {
     }
 
     /// No computer is to hear of `t` any more. Its last run ends as it would.
-    fn schedule_ends(&mut self, t: Taken, cx: &mut Context<Self>) -> Result<(), String> {
+    fn schedule_ends(&mut self, t: Taken, cx: &mut Context<Self>) -> Result<(), Said> {
         let ending = Taken {
             step: Stay::Ending,
             ..t
@@ -572,10 +572,7 @@ impl Workspace {
             if self.schedule_nothing_lost(&t) && !self.schedule_taught(&t, "").is_some_and(taught) {
                 let _ = self.schedule_forget(t, cx);
             } else if self.keep_schedule(t.key(), None).is_ok() {
-                let note = format!(
-                    "It has no schedule from {} any more. What it learned here is in its memory.",
-                    t.name
-                );
+                let note = said!("bot-log-schedule-ended", computer = &t.name);
                 self.bot_note(&t.bot, note, false);
             }
             cx.notify();
@@ -597,14 +594,14 @@ impl Workspace {
         match self.keep_schedule(held.key(), Some(Row::Taken(held))) {
             Ok(()) => true,
             Err(message) => {
-                cx.emit(crate::workspace::WorkspaceEvent::Failure { message });
+                schedule_toast(&message, cx);
                 false
             }
         }
     }
 
     /// Forget `t`, its bot with it. The runs' threads stay, as any thread.
-    fn schedule_forget(&mut self, t: Taken, cx: &mut Context<Self>) -> Result<(), String> {
+    fn schedule_forget(&mut self, t: Taken, cx: &mut Context<Self>) -> Result<(), Said> {
         let key = t.key();
         let bot = t.bot.clone();
         self.schedule_over(t)?;
@@ -621,7 +618,7 @@ impl Workspace {
 
     /// The person removes bot `id` here: the computer it's from hears that it isn't here, and is
     /// asked about the next one it sends.
-    pub(super) fn schedule_here_removed(&mut self, id: &str) -> Result<(), String> {
+    pub(super) fn schedule_here_removed(&mut self, id: &str) -> Result<(), Said> {
         if let Some(t) = self.taken_of(id).cloned() {
             if t.step == Stay::Ending {
                 return self.keep_schedule(t.key(), None);
@@ -689,7 +686,7 @@ impl Workspace {
             .collect();
         for t in taken {
             if let Err(message) = self.schedule_ends(t, cx) {
-                cx.emit(crate::workspace::WorkspaceEvent::Failure { message });
+                schedule_toast(&message, cx);
             }
         }
         let said: Vec<Key> = (self.schedules.rows.keys())
@@ -700,7 +697,7 @@ impl Workspace {
             .collect();
         for key in said {
             if let Err(message) = self.keep_schedule(key, None) {
-                cx.emit(crate::workspace::WorkspaceEvent::Failure { message });
+                schedule_toast(&message, cx);
             }
         }
     }
@@ -713,7 +710,7 @@ impl Workspace {
 
     /// The person here has bot `id` run now, which may run another computer's schedule: what was
     /// due of that is done with it. Not saved, it doesn't run, or it would again when it's due.
-    pub(in crate::workspace) fn schedule_ran_now(&mut self, id: &str) -> Result<(), String> {
+    pub(in crate::workspace) fn schedule_ran_now(&mut self, id: &str) -> Result<(), Said> {
         let Some(t) = self.taken_of(id).filter(|t| t.step == Stay::Here).cloned() else {
             return Ok(());
         };
