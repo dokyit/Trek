@@ -309,6 +309,7 @@ browser-blocker-building = Preparazione del blocco della pubblicità in corso…
 browser-blocker-no-lists = Non è stato possibile scaricare nessun elenco di filtri.
 browser-blocker-compiling = Compilazione delle regole per bloccare la pubblicità in corso…
 browser-blocker-rules = { $lists } elenchi · { $filters } filtri di rete → { $rules } regole WebKit
+browser-blocker-filters = { $lists } elenchi · { $filters } filtri di rete
 browser-blocker-scriptlets = { $count } scriptlet (uBlock Origin { $version })
 browser-blocker-stale = Elenchi non aggiornati: { $count }
 browser-adblock-import-button = Importa

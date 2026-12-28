@@ -124,17 +124,16 @@ tree-sitter-kotlin-sg = "0.4.1"
 tree-sitter-swift = "0.7.3"
 # Secret values held in memory are wiped when dropped (password managers, secret_use).
 zeroize = "1.8"
-
-[target.'cfg(not(windows))'.dependencies]
-# The ad blocker's engine and rules, tens of megabytes a file, read where they are on disk
+# Trek's ad blocker: uBlock Origin's lists read by Brave's engine (MPL-2.0, see NOTICE), which
+# answers WebView2's requests on Windows and whose network filters become WebKit content rules
+# elsewhere (`content-blocking`), and uBlock Origin's scriptlets and redirect resources read from
+# its release (`resource-assembler`).
+adblock = { version = "0.13", default-features = false, features = ["content-blocking", "css-validation", "embedded-domain-resolver", "full-regex-handling", "resource-assembler"] }
+# The blocker's engine and rules, tens of megabytes a file, read where they are on disk
 # (panels/browser_adblock/build.rs). The version already in the lock file.
 memmap2 = "0.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Trek's ad blocker: uBlock Origin's lists read by Brave's engine (MPL-2.0, see NOTICE), its
-# network filters made WebKit content rules (`content-blocking`), its scriptlets and redirect
-# resources read from uBlock Origin's release (`resource-assembler`).
-adblock = { version = "0.13", default-features = false, features = ["content-blocking", "css-validation", "embedded-domain-resolver", "full-regex-handling", "resource-assembler"] }
 # The iPhone tool: the real phone's screen, Bluetooth input, apps and files (no Xcode), and its
 # screen live over CoreDevice's display service once the developer disk image is mounted.
 trek-phone = { path = "../trek-phone", features = ["coredevice"] }
@@ -207,8 +206,6 @@ windows-61 = { package = "windows", version = "0.61", features = ["Win32_System_
 # The Browser's saved passwords, sealed under a key in the desktop's keyring, and polkit's question
 # that it's the user.
 trek-passkeys = { path = "../trek-passkeys" }
-# The ad blocker's engine, as on macOS (above).
-adblock = { version = "0.13", default-features = false, features = ["content-blocking", "css-validation", "embedded-domain-resolver", "full-regex-handling", "resource-assembler"] }
 # The iPhone tool's words for what a computer lacks to use one (`setup`), which build anywhere:
 # Linux has no iPhone tool (no Apple Mobile Device Service), so none of its device services.
 trek-phone = { path = "../trek-phone" }

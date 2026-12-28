@@ -314,6 +314,7 @@ Or download it yourself:
 - Closing the window keeps Trek in the tray, agents still working: its tray icon (behind the ^ arrow if Windows tucked it away) brings the window back, and its menu quits. Settings › General turns that off; then closing quits, asking first while agents are working.
 - The iPhone tool works through Apple Devices (from the Microsoft Store): the phone's apps, files and AssistiveTouch, for you and agents. On a PC, taps and screen stills come through CoreDevice once the phone's developer disk image, copied from a Mac's Xcode, is mounted. The live screen stream needs Trek on a Mac.
 - No iOS Simulator tool.
+- The Browser's ad blocker is off until you turn it on in its ⋯ menu (it downloads about 46 MB of lists).
 - The first time the phone server is on, allow Trek through Windows Firewall on private networks.
 - Windows 10 22H2 works on a best-effort basis.
 - Keep Trek out of folders that Controlled folder access guards (Documents, Desktop…), or updates can't install. Settings › Updates can move it.
