@@ -1342,9 +1342,9 @@ mod tests {
             "https://macapp.supply/ https://www.raycast.com/blog/a-techn…",
             links
         ));
-        let attached = "# Files mentioned by the user:\n\n## shot.png: /var/folders/x/shot.png\n\n## My request:\nI really don't like two things, (how codex is called/identified)";
+        let attached = "# Files mentioned by the user:\n\n## shot.png: /var/folders/x/shot.png\n\n## My request:\nThe map needs two more things, (how a harbour is named/labelled)";
         assert!(copies_message(
-            "I really don't like two things, (how codex is called/identi…",
+            "The map needs two more things, (how a harbour is named/lab…",
             attached
         ));
         assert!(copies_message(
@@ -1353,14 +1353,14 @@ mod tests {
         ));
         assert!(!copies_message("Review storage cleanup options", attached));
         // The request followed by the names of attached files, cut off.
-        let pasted = "# Files pasted by the user:\n\n## \"--- Translated Report ---\": /tmp/pasted.txt\n\n## My request:\nfm crashed, when I launched it";
+        let pasted = "# Files pasted by the user:\n\n## \"--- Translated Report ---\": /tmp/pasted.txt\n\n## My request:\nThe map stopped, when I opened it";
         assert!(copies_message(
-            "fm crashed, when I launched it Translated R…",
+            "The map stopped, when I opened it Translated R…",
             pasted
         ));
         // A name that only starts like the request is a name.
         assert!(!copies_message(
-            "fm crashed, when I launched it: Steam overlay",
+            "The map stopped, when I opened it: tide table",
             pasted
         ));
         // So is a short one the request happens to start with.

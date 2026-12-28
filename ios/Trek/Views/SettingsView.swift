@@ -64,7 +64,7 @@ struct SettingsView: View {
         @Bindable var model = model
         let update = model.appUpdate
         NavigationStack(path: $path) {
-            Form {
+            CardForm {
                 Section {
                     SettingsHeader(icon: icon)
                 }
@@ -563,7 +563,7 @@ struct MachineView: View {
     private var word: String { link.kind == .mac || link.kind == .unknown ? "Mac" : "PC" }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 MachineSummary(link: link)
                     .listRowBackground(Color.clear)
@@ -706,7 +706,7 @@ private struct MachineSummary: View {
             VStack(spacing: 6) {
                 MachineMark(kind: link.kind, size: 32)
                     .frame(width: 72, height: 72)
-                    .background(Trek.elevatedGrouped, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Trek.row, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .padding(.bottom, 4)
                 Text(link.name)
                     .font(.ui(.title2).weight(.semibold))
@@ -731,7 +731,7 @@ private struct MachineSummary: View {
                 figure(link.projects.count, link.projects.count == 1 ? "project" : "projects")
             }
             .padding(.vertical, 12)
-            .background(Trek.elevatedGrouped, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Trek.row, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 
@@ -808,11 +808,6 @@ private struct AgentRow: View {
         let used = plan?.tightest?.percent ?? 0
         return used >= 95 ? Trek.failed : used >= 80 ? Trek.caution : Trek.muted
     }
-}
-
-extension Trek {
-    /// A row's own fill in a grouped list (the system's, so it matches the rows around it).
-    static let elevatedGrouped = Color(uiColor: .secondarySystemGroupedBackground)
 }
 
 extension HostLink {
@@ -935,7 +930,7 @@ struct PageSitesView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 if sites.always.isEmpty {
                     Text("No sites yet").foregroundStyle(Trek.muted)

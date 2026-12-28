@@ -48,7 +48,7 @@ struct CustomServerView: View {
     private var empty: Bool { address.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
-        List {
+        CardList {
             // Said before anything is typed, not when it's saved.
             if server == nil, !model.allows(.deviceModels) {
                 Section { PlusRow(feature: .deviceModels, words: "Adding a server comes with Trek Plus") }

@@ -79,7 +79,7 @@ struct BotPageSheet: View {
                     BotMemory(link: link, botId: botId, notes: page?.memory ?? [], name: bot?.name ?? "It", edits: page?.edit != nil) { page = $0 }
                 case .edit:
                     if let page, let form = page.edit {
-                        BotEditView(link: link, page: page, form: form, agents: feed.list?.agents ?? []) {
+                        BotEditView(link: link, bot: bot, page: page, form: form, agents: feed.list?.agents ?? []) {
                             self.page = $0
                             // Its row may have another name now.
                             feed.ask(model)

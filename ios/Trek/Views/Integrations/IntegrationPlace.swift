@@ -71,7 +71,7 @@ struct IntegrationPlace: View {
         if serving.count == 1, let link = serving.first {
             page(link)
         } else if serving.count > 1 {
-            Form {
+            CardForm {
                 Section {
                     ForEach(serving) { link in
                         NavigationLink {

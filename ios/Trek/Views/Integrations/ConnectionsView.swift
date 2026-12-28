@@ -15,7 +15,7 @@ struct ConnectionsView: View {
     @Environment(\.webAuthenticationSession) private var web
 
     var body: some View {
-        Form {
+        CardForm {
             ForEach(list?.groups ?? []) { group in
                 ConnectionGroupSection(group: group, link: link, doing: doing, focus: $focus, list: $list) { act($0) }
             }
@@ -155,7 +155,7 @@ struct ConnectionDetailView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             if let row {
                 Section {
                     HStack(spacing: 14) {
@@ -293,7 +293,7 @@ struct CatalogView: View {
     @State private var category: String?
 
     var body: some View {
-        List {
+        CardList {
             if let catalog {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -409,7 +409,7 @@ struct CatalogEntryView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 HStack(spacing: 14) {
                     IntegrationLogo(hash: entry.logo, entry: entry.id, name: entry.name, link: link, size: 44)
