@@ -100,7 +100,7 @@ enum DemoMac {
             t.subAgents = [SubAgent(agent: claude, model: "Sonnet 5.5", title: "Benchmark the scroll path", state: .needsYou,
                                     since: now - 240_000, threadId: "t-profile-bench"),
                            SubAgent(agent: codex, title: "layout timer", state: .running, since: now - 70_000, callId: "agent-layout")]
-        case "t-worktree":
+        case "t-worktree" where t.signIn == nil:
             // An agent added on the Mac, with its registry icon.
             t.agent = vibe
             t.model = "devstral-2"
