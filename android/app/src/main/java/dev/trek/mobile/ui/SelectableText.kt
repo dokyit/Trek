@@ -113,7 +113,7 @@ private fun SelectSheet(title: String, detail: String?, copied: String, pieces: 
                     { clipboard.setText(AnnotatedString(copied)); done = true }, Modifier.align(Alignment.CenterStart).testTag("copy-all"),
                 )
                 Column(Modifier.align(Alignment.Center).padding(horizontal = 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(title, style = TrekType.headline, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                    Text(title, style = TrekType.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                     detail?.let { Text(it, style = TrekType.caption, color = c.muted, maxLines = 1) }
                 }
                 GlassCircle(R.drawable.ic_checkmark, "Done", { scope.launch { state.hide(); onDismiss() } }, Modifier.align(Alignment.CenterEnd).testTag("done"))
