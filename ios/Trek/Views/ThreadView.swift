@@ -115,17 +115,24 @@ final class ComposerState {
     func cleared(after text: String, quoted: [Quote]? = nil, carried: [PickedPhoto]? = nil, at time: Date? = nil) {
         KeyboardEcho.after(sending: text)
         sent = (text, time ?? now())
-        if quoted != nil, draft != text, text.allSatisfy(\.isWhitespace) {
-            // Only files went: whatever is here now came since.
-        } else if quoted != nil, draft.hasSuffix("\n" + text) {
-            draft = String(draft.dropLast(text.count + 1))
-        } else {
-            draft = ""
-        }
+        draft = quoted == nil ? "" : Self.left(of: draft, after: text)
         quotes = quoted.map { went in quotes.filter { q in !went.contains { $0.id == q.id } } } ?? []
         photos = carried.map { went in photos.filter { !went.contains($0) } } ?? []
         for f in files { f.discard() }
         files = []
+    }
+
+    /// What's left of `draft` once `text` went: words put back ahead of it (`restore`), a queued
+    /// message taken back after it (`add`), or all of it where another took its place (`put`).
+    nonisolated static func left(of draft: String, after text: String) -> String {
+        // Only files went: whatever is here now came since.
+        guard !text.allSatisfy(\.isWhitespace) else { return draft }
+        if draft == text { return "" }
+        if draft.hasSuffix("\n" + text) { return String(draft.dropLast(text.count + 1)) }
+        if draft.hasPrefix(text + "\n\n") { return String(draft.dropFirst(text.count + 2)) }
+        if let went = draft.range(of: "\n" + text + "\n\n") { return draft[..<went.lowerBound] + "\n\n" + draft[went.upperBound...] }
+        // As the keyboard corrected it when its field was locked.
+        return isEcho(draft, of: text) ? "" : draft
     }
 
     /// `f` done to the file `id`, if it's still with the message.
@@ -262,7 +269,7 @@ private struct ThreadScreen: View {
     /// The column has its room, or gets it from the sidebar; and gives it back.
     private func makeRoomForQuotes() {
         guard composer.quoting != nil else {
-            if madeRoom { sidebar?.yield(false) }
+            if madeRoom { withAnimation(.smooth(duration: 0.25)) { sidebar?.bringBack() } }
             madeRoom = false
             return
         }
@@ -272,7 +279,7 @@ private struct ThreadScreen: View {
             composer.quoting = nil
         } else {
             madeRoom = true
-            sidebar?.yield(true)
+            withAnimation(.smooth(duration: 0.25)) { sidebar?.putAway() }
         }
     }
 
@@ -459,6 +466,9 @@ private struct ThreadScreen: View {
                 model.unsubscribe(threadID, view: view)
                 // The composer outlives the screen: back here, the picker isn't up again.
                 composer.quoting = nil
+                // Nor is the sidebar kept away for it (nothing here is told of a change any more).
+                if madeRoom { sidebar?.bringBack() }
+                madeRoom = false
             }
     }
 

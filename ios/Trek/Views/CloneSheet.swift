@@ -18,7 +18,7 @@ struct CloneSheet: View {
     @FocusState private var focused: Bool
 
     private var source: CloneSource? { CloneSource(typed) }
-    private var into: String { CloneSource.folder(folder ?? source?.folder ?? "") }
+    private var into: String { CloneSource.folder(folder.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 } ?? source?.folder ?? "") }
     private var run: CloneRun? { link.cloning.flatMap { $0.running || started ? $0 : nil } }
     private var running: Bool { run?.running == true }
     /// Cloned, and in the list: the sheet has done what it's for.

@@ -139,13 +139,19 @@ data class ComposerDraft(val words: String = "", val quotes: List<Quote> = empty
         return ComposerDraft(if (said.isEmpty()) words else if (words.isBlank()) said else said + "\n" + words, quoted + quotes)
     }
 
-    /** What's left once [text] went: a quote picked while its files were going up, or words put back ahead of it ([restoring]), stay for the next. */
+    /**
+     * What's left once [text] went: a quote picked while its files were going up, words put back
+     * ahead of it ([restoring]) and a queued message taken back after it ([adding]) stay for the next.
+     */
     fun without(text: String): ComposerDraft {
         val (quoted, said) = Quote.split(text)
         val sent = said.trim()
         val left = when {
             words.trim() == sent -> ""
-            sent.isNotEmpty() && words.trimEnd().endsWith("\n" + sent) -> words.trimEnd().removeSuffix("\n" + sent)
+            sent.isEmpty() -> words
+            words.trimEnd().endsWith("\n" + sent) -> words.trimEnd().removeSuffix("\n" + sent)
+            words.trimStart().startsWith(sent + "\n\n") -> words.trimStart().removePrefix(sent + "\n\n")
+            ("\n" + sent + "\n\n") in words -> words.replaceFirst("\n" + sent + "\n\n", "\n\n")
             else -> words
         }
         return ComposerDraft(left, quotes.filter { it !in quoted })

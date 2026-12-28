@@ -885,7 +885,7 @@ struct CloudPushDetails: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            CardList {
                 if let rows {
                     ForEach(rows.indices, id: \.self) { i in
                         VStack(alignment: .leading, spacing: 2) {
@@ -898,6 +898,8 @@ struct CloudPushDetails: View {
                     ProgressView("Asking iCloud…")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Trek.grouped)
             .navigationTitle("iCloud Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

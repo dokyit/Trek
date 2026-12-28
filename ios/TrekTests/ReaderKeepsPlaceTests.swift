@@ -725,6 +725,18 @@ struct ReaderKeepsPlaceTests {
         #expect(abs(again.left) < 1)
     }
 
+    /// A list made and dropped without ever being on screen leaves the thread with the one that is.
+    @Test func aListNeverShownTakesNothing() {
+        let shown = Bench()
+        #expect(shown.store.list === shown.list)
+        let ahead = TranscriptController()
+        ahead.loadViewIfNeeded()
+        ahead.show(shown.store)
+        #expect(shown.store.list === shown.list)
+        ahead.gone()
+        #expect(shown.store.list === shown.list)
+    }
+
     /// The same in the app itself: the thread is still followed, and still where it was, after
     /// the window went from an iPad's width to a phone's and back.
     @Test func anotherWidthKeepsTheThreadOpen() async throws {
