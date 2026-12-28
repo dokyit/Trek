@@ -1066,7 +1066,7 @@ fn alerts(trek: &Trek, cx: &mut TestAppContext) -> std::rc::Rc<std::cell::RefCel
             &trek.ws,
             move |_, event: &trek_app::workspace::WorkspaceEvent, _| {
                 if let trek_app::workspace::WorkspaceEvent::Attention { message, .. } = event {
-                    sink.borrow_mut().push(message.clone());
+                    sink.borrow_mut().push(message.to_string());
                 }
             },
         )

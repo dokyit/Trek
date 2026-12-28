@@ -2018,7 +2018,7 @@ impl Run<'_> {
             ));
         }
         let (request, rx) = workspace.update(self.cx, |ws, cx| {
-            let (title, detail) = (ask.title.clone().into(), ask.detail.clone().into());
+            let (title, detail) = (ask.title.clone(), ask.detail.clone());
             if held {
                 ws.browser_ask_for_bot(&thread, title, detail, cx)
             } else if always {

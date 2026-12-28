@@ -162,8 +162,8 @@ fn card(trek: &Trek, cx: &TestAppContext) -> Option<(String, String, String, Str
             Some((
                 t.clone(),
                 p.request_id.clone(),
-                p.title.clone(),
-                p.detail.clone(),
+                p.title.to_string(),
+                p.detail.to_string(),
             ))
         })
     })
@@ -2895,7 +2895,8 @@ fn alerts(trek: &Trek, cx: &mut TestAppContext) -> Rc<RefCell<Vec<(String, Strin
                 message, thread, ..
             } = event
             {
-                sink.borrow_mut().push((message.clone(), thread.clone()));
+                sink.borrow_mut()
+                    .push((message.to_string(), thread.clone()));
             }
         })
         .detach()

@@ -11,6 +11,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 impl Composer {
     pub(super) fn checks_bar(
@@ -25,7 +26,7 @@ impl Composer {
         let offer = self.workspace.read(cx).pr_checks_offer(id)?;
         let theme = cx.theme().clone();
         let tint = palette::failed(cx);
-        let action = |key: &'static str, label: &'static str, strong: bool| {
+        let action = |key: &'static str, label: String, strong: bool| {
             div()
                 .id(key)
                 .test_support()
@@ -52,9 +53,9 @@ impl Composer {
         let detail = offer.detail();
         let whole = SharedString::from(detail.clone());
         let title = if offer.stopped {
-            "CI still failing"
+            t!("composer-checks-still-failing")
         } else {
-            "CI failed"
+            t!("composer-checks-failed")
         };
         let (send, dismiss) = {
             let (ws, id) = (self.workspace.clone(), id.to_string());
@@ -127,16 +128,22 @@ impl Composer {
                                     .flex_none()
                                     .px(px(8.))
                                     .text_color(theme.muted_foreground)
-                                    .child("Reading the log…"),
+                                    .child(t!("composer-checks-reading")),
                             )
                         })
                         .when(!offer.sending, |el| {
-                            el.child(action("checks-send", "Send to agent", true).on_click(send))
-                                .child(
-                                    action("checks-open", "View on GitHub", false)
-                                        .on_click(move |_, _, cx| cx.open_url(&url)),
-                                )
-                                .child(action("checks-dismiss", "Dismiss", false).on_click(dismiss))
+                            el.child(
+                                action("checks-send", t!("sidebar-send-to-agent"), true)
+                                    .on_click(send),
+                            )
+                            .child(
+                                action("checks-open", t!("composer-checks-open"), false)
+                                    .on_click(move |_, _, cx| cx.open_url(&url)),
+                            )
+                            .child(
+                                action("checks-dismiss", t!("composer-dismiss"), false)
+                                    .on_click(dismiss),
+                            )
                         }),
                 )
                 .into_any_element(),

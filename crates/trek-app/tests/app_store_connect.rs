@@ -196,7 +196,7 @@ fn agents_reach_app_store_connect_through_trek_and_what_publishes_asks_every_tim
         );
         // A passkey is asked every time too, but may still be allowed for the session.
         let (passkey, _answer) = trek.update(cx, |ws, cx| {
-            ws.browser_ask_each_time(&id, "Use a passkey".into(), "example.com".into(), cx)
+            ws.browser_ask_each_time(&id, "Use a passkey", "example.com", cx)
         });
         assert!(trek.read(cx, |ws, _| ws.session_approval_offered(&id, &passkey)));
         assert!(

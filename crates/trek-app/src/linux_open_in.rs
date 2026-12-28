@@ -28,6 +28,14 @@ pub struct Opener {
 }
 
 impl Opener {
+    /// Its label in the menus: a program's name, or "Terminal" in Trek's language.
+    pub fn shown(&self) -> String {
+        match self.label {
+            "Terminal" => trek_i18n::t!("palette-terminal"),
+            name => name.to_string(),
+        }
+    }
+
     /// Start it on `dir`, detached from Trek's own input and output, in a process group of its
     /// own: the editor or terminal stays open when Trek quits.
     pub fn open(&self, dir: &Path) {
@@ -49,8 +57,21 @@ impl Opener {
     }
 }
 
-/// Those of `PROGRAMS` on the PATH, one per label (the first found).
+/// Those of `PROGRAMS` on the PATH, one per label (the first found). As last found
+/// (`trek_core::open_in::Kept`): the hub asks on every frame. None until the first look is done.
 pub fn openers() -> Vec<Opener> {
+    KEPT.get(find).unwrap_or_default()
+}
+
+/// Find them now, on the caller's thread, and keep them.
+pub fn warm() {
+    KEPT.look(find);
+}
+
+static KEPT: trek_core::open_in::Kept<Vec<Opener>> = trek_core::open_in::Kept::new();
+
+fn find() -> Vec<Opener> {
+    trek_core::open_in::looked();
     let path = std::env::var_os("PATH").unwrap_or_default();
     openers_on(&std::env::split_paths(&path).collect::<Vec<_>>())
 }

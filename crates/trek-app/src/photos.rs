@@ -28,19 +28,13 @@ pub enum Source {
     Folders,
 }
 
-/// The + menu's first group, as (label, source). Windows' open dialog picks files or folders,
-/// never both: each has its own item.
-pub fn menu() -> &'static [(&'static str, Source)] {
+/// The + menu's first group. Windows' open dialog picks files or folders, never both: each has
+/// its own item.
+pub fn menu() -> &'static [Source] {
     if cfg!(target_os = "macos") {
-        &[
-            ("Photos & videos…", Source::Photos),
-            ("Files…", Source::Files),
-        ]
+        &[Source::Photos, Source::Files]
     } else {
-        &[
-            ("Add photos & files", Source::Files),
-            ("Add folder", Source::Folders),
-        ]
+        &[Source::Files, Source::Folders]
     }
 }
 
@@ -288,22 +282,10 @@ mod tests {
     #[test]
     fn the_mac_gets_the_photos_picker_beside_the_open_panel() {
         if cfg!(target_os = "macos") {
-            assert_eq!(
-                menu(),
-                &[
-                    ("Photos & videos…", Source::Photos),
-                    ("Files…", Source::Files)
-                ]
-            );
+            assert_eq!(menu(), &[Source::Photos, Source::Files]);
         } else {
             // Windows' open dialog is how it picks photos, and picks files or folders, not both.
-            assert_eq!(
-                menu(),
-                &[
-                    ("Add photos & files", Source::Files),
-                    ("Add folder", Source::Folders)
-                ]
-            );
+            assert_eq!(menu(), &[Source::Files, Source::Folders]);
         }
     }
 
