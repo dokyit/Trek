@@ -273,14 +273,17 @@ private struct ThreadScreen: View {
             madeRoom = false
             return
         }
-        guard quotePlace == .besideWithoutSidebar else { return }
-        if madeRoom {
-            // The reader brought the sidebar back: they're done picking.
-            composer.quoting = nil
-        } else {
-            madeRoom = true
-            withAnimation(.smooth(duration: 0.25)) { sidebar?.putAway() }
-        }
+        // (Once: the width still passes through what it was while the sidebar slides away.)
+        guard quotePlace == .besideWithoutSidebar, !madeRoom else { return }
+        madeRoom = true
+        withAnimation(.smooth(duration: 0.25)) { sidebar?.putAway() }
+    }
+
+    /// The reader brought the sidebar back over the picker's room: they're done picking.
+    private func sidebarChanged() {
+        guard madeRoom, let sidebar, sidebar.columns != .detailOnly else { return }
+        madeRoom = false
+        composer.quoting = nil
     }
 
     private func quotePicker(beside: Bool) -> some View {
@@ -361,6 +364,7 @@ private struct ThreadScreen: View {
             .animation(.smooth(duration: 0.25), value: composer.quoting != nil)
             .onChange(of: composer.quoting != nil) { makeRoomForQuotes() }
             .onChange(of: quotePlace) { makeRoomForQuotes() }
+            .onChange(of: sidebar?.columns) { sidebarChanged() }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // Not in the Mac's list any more (deleted or archived there): nothing here can be sent.
             .overlay {
