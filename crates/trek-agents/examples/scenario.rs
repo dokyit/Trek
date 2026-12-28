@@ -68,6 +68,7 @@ impl Session {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         Session { h, seen: vec![] }
     }

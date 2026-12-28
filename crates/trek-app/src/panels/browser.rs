@@ -33,12 +33,24 @@ use trek_i18n::{Said, said, t};
 mod agent;
 mod agent_core;
 pub(crate) mod bar;
+pub mod bring;
 mod checkout;
 mod frames;
 mod isolated;
 pub use agent::{AgentCall, AgentCallSlot};
 #[cfg(windows)]
 pub(super) use frames::cdp_in;
+
+/// Run `js` in Trek's own script world of a page shown somewhere else than here (a board's
+/// frame), and hand `done` its value, a string: nothing where such a world can't be had, never the
+/// page's own word for it.
+pub(crate) fn ask_page(
+    web: &wry::WebView,
+    js: &str,
+    done: Box<dyn FnOnce(String)>,
+) -> Result<(), String> {
+    isolated::eval(web, js, "''", None, done)
+}
 // What pages ask of the user, and what wry leaves out of WebKit's delegates and WebView2's events
 // (popups, dialogs, permissions, links for other apps, why a load failed).
 mod asks;
@@ -75,6 +87,8 @@ pub(crate) fn stand_in_devices(wv: &wry::WebView) {
 }
 #[cfg(target_os = "linux")]
 mod webkitgtk;
+#[cfg(target_os = "linux")]
+pub(crate) use webkitgtk::capture_pixels;
 #[cfg(windows)]
 mod webview2;
 pub(crate) use asks::Settling;
@@ -180,7 +194,8 @@ const PICK_JS: &str = r#"(() => {
     const el = current || e.target;
     stop();
     if (!el || el.nodeType !== 1) return;
-    globalThis.__trekPicked = { t: 'pick', selector: selector(el), tag: el.tagName.toLowerCase(),
+    const at = el.getBoundingClientRect();
+    globalThis.__trekPicked = { t: 'pick', at: { x: at.left, y: at.top, w: at.width, h: at.height }, selector: selector(el), tag: el.tagName.toLowerCase(),
       text: (el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 200), html: el.outerHTML.slice(0, 1500) };
   };
   const key = (e) => { if (e.key === 'Escape' && e.isTrusted) { block(e); stop(); globalThis.__trekPicked = { t: 'cancel' }; } };
@@ -1459,6 +1474,10 @@ pub struct BrowserPanel {
     #[cfg(not(windows))]
     adblock_reload: bool,
     picking: bool,
+    /// A part is being picked for a board of screens (`bring`): where its picture goes.
+    part_wanted: Option<async_channel::Sender<Result<crate::designs::Page, String>>>,
+    /// A page is being taken for one, and is scrolled meanwhile.
+    taking: bool,
     /// Asks the picker what the user picked, while `picking` (`watch_pick`).
     pick_watch: Option<Task<()>>,
     /// What the picker last answered Trek (`waiting`, `pick`, `cancel`, `gone`), with ` (page)`
@@ -2478,6 +2497,8 @@ impl BrowserPanel {
             #[cfg(not(windows))]
             adblock_reload: false,
             picking: false,
+            part_wanted: None,
+            taking: false,
             pick_watch: None,
             pick_heard: None,
             capturing: false,
@@ -4146,6 +4167,7 @@ impl BrowserPanel {
                 self.checkout_went(id, &at, cx);
                 if !finished && self.active == id {
                     self.picking = false;
+                    self.part_wanted = None;
                 }
                 // A new page: what the last one asked Trek's authenticator for is over.
                 #[cfg(target_os = "macos")]
@@ -4748,6 +4770,7 @@ impl BrowserPanel {
 
     fn stop_picking(&mut self, cx: &mut Context<Self>) {
         self.pick_watch = None;
+        self.part_wanted = None;
         if self.picking {
             self.picking = false;
             self.with_active(cx, |wv| {
@@ -4836,8 +4859,11 @@ impl BrowserPanel {
             "pick" => {
                 self.picking = false;
                 if untrusted {
+                    self.part_wanted = None;
                     tracing::warn!("browser: a pick from the page's own world was ignored");
                     self.toast(t!("browser-pick-unchecked"), cx);
+                } else if self.part_picked(id, &msg, cx) {
+                    // A board of screens asked for it.
                 } else {
                     // The address is the tab's, not anything the page says.
                     let url = self
@@ -4856,7 +4882,10 @@ impl BrowserPanel {
                     });
                 }
             }
-            "cancel" | "gone" => self.picking = false,
+            "cancel" | "gone" => {
+                self.picking = false;
+                self.part_wanted = None;
+            }
             _ => return false,
         }
         cx.notify();
@@ -6041,7 +6070,7 @@ impl BrowserPanel {
             .child(separator())
             .child(zoom_row)
             .child(separator())
-            .child(row(
+            .child(div().text_color(theme.button_danger_foreground).child(row(
                 "browser-clear-data",
                 Icon::new(Lucide::Eraser),
                 t!("browser-clear-data"),
@@ -6058,7 +6087,7 @@ impl BrowserPanel {
                         })
                     });
                 },
-            ))
+            )))
             .into_any_element()
     }
 

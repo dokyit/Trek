@@ -12,6 +12,7 @@ use crate::store::{Activity, ToolKind, ToolStatus, WaitKind, WaitOutcome};
 use crate::types::AgentId;
 use chrono::{DateTime, Datelike as _, NaiveDate, TimeZone, Timelike as _};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use trek_i18n::{Said, said};
 
 /// What one thread did in a window, every figure Basecamp sums.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -483,22 +484,22 @@ pub struct Picked {
     pub longest_wait_ms: i64,
     /// For the failed turns: why each failed, most often first, with how many times
     /// (`with_reasons`).
-    pub reasons: Vec<(String, usize)>,
+    pub reasons: Vec<(Said, usize)>,
 }
 
 /// Give each of `picked` the reasons its turns in `failed` failed: the same reason once, with
 /// a count, most often (then most recent) first. A failure with no recorded reason says so.
 pub fn with_reasons(picked: &mut [Picked], failed: &[crate::store::FailedTurn]) {
     for p in picked.iter_mut() {
-        let mut reasons: Vec<(String, usize)> = vec![];
+        let mut reasons: Vec<(Said, usize)> = vec![];
         // Latest first, as the store gives them.
         for f in failed.iter().filter(|f| f.thread_id == p.id) {
             let why = f
                 .reason
                 .as_deref()
-                .map(|r| r.lines().next().unwrap_or(r).trim().to_string())
+                .map(|r| r.lines().next().unwrap_or(r).trim())
                 .filter(|r| !r.is_empty())
-                .unwrap_or_else(|| "No reason was recorded".to_string());
+                .map_or_else(|| said!("basecamp-no-reason"), Said::from);
             match reasons.iter_mut().find(|(r, _)| *r == why) {
                 Some((_, n)) => *n += 1,
                 None => reasons.push((why, 1)),

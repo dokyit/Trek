@@ -2750,6 +2750,7 @@ impl GitPanel {
                                     .small()
                                     .ghost()
                                     .icon(crate::assets::Lucide::Trash)
+                                    .destructive()
                                     .label(t!("git-worktree-remove"))
                                     .on_click(move |_, window, cx| {
                                         crate::worktree_ui::confirm_remove(

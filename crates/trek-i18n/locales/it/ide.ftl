@@ -29,7 +29,7 @@ terminal-links-note = Trek ricorda la tua scelta. Puoi cambiarla in Impostazioni
 branch-ready = Pronto per il merge
 branch-working = In corso…
 branch-blocked = Non pronto per il merge in { $base }
-branch-merged = Unito a { $base }
+branch-merged = Merge eseguito in { $base }
 
 ## The Git tool
 
@@ -93,7 +93,7 @@ git-uncommitted = { $count } senza commit
 git-message-write = Scrivi un messaggio dalle modifiche
 git-commit-all = Commit di tutto
 git-pr-create = Crea pull request
-git-merge-into = Unisci a { $base }
+git-merge-into = Merge in { $base }
 git-merging = Merge in { $base } in corso…
 git-pr-creating = Creazione della pull request in corso…
 git-generating = Scrittura del messaggio in corso…

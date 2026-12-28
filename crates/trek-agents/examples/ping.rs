@@ -30,6 +30,7 @@ fn main() {
         script: false,
         transcript: None,
         bot: None,
+        ignore_project_config: false,
     });
     trek_core::runtime().block_on(async {
         let images: Vec<std::path::PathBuf> = std::env::args().skip(2).map(Into::into).collect();

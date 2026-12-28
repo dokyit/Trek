@@ -16,6 +16,7 @@ pub mod changelog;
 pub mod changes;
 pub mod checkpoint;
 pub mod custom_endpoint;
+pub mod designs;
 pub mod desk;
 pub mod detect;
 mod durable;

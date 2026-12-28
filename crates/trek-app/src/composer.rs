@@ -44,6 +44,7 @@ mod machine_chip;
 mod model_names;
 mod muse_chip;
 mod predict;
+mod slim;
 pub use machine_chip::reach_dot;
 mod machine_upload;
 pub mod pickers;
@@ -52,6 +53,7 @@ mod switch_bar;
 pub mod voice;
 
 pub use pickers::{PickerHost, Pickers};
+pub use slim::{BoardEvent, OnBoard};
 
 pub struct Composer {
     workspace: Entity<Workspace>,
@@ -157,6 +159,8 @@ pub struct Composer {
     drafts: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Draft>>>,
     /// The attachments of a message to another machine, on their way there ahead of it.
     machine_upload: Option<machine_upload::MachineUpload>,
+    /// The board of designs this is the message box of (`Scope::Design`).
+    on_board: Option<OnBoard>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -477,9 +481,10 @@ impl Composer {
                     let note = ws
                         .thread_id_in(&this.scope)
                         .and_then(|id| ws.reply_note(id));
-                    match note {
-                        Some(note) => reply_placeholder(note),
-                        None => {
+                    match (&this.on_board, note) {
+                        (Some(board), _) => board.hint.to_string().into(),
+                        (_, Some(note)) => reply_placeholder(note),
+                        (_, None) => {
                             placeholder(running.then_some(ws.settings.general.follow_up), prompt)
                         }
                     }
@@ -575,6 +580,7 @@ impl Composer {
             plan_heard: Default::default(),
             drafts: Default::default(),
             machine_upload: None,
+            on_board: None,
             _subscriptions: subscriptions,
         };
         this.draft_key = this.target(cx);
@@ -660,6 +666,13 @@ impl Composer {
             }
             return;
         }
+        // Nothing on the board could be changed by it: what's typed stays.
+        if let Some(why) = self.on_board.as_ref().and_then(|b| b.cant.clone()) {
+            if !state.read(cx).value().trim().is_empty() || !self.outbox.is_empty() {
+                self.toast(why.to_string(), cx);
+            }
+            return;
+        }
         let target = self.target(cx);
         if self.outbox.hold_send(target) {
             cx.notify();
@@ -689,7 +702,9 @@ impl Composer {
             return;
         }
         // `/consult <models>: <message>` picks consultants (and sends, when there's a message).
-        let text = match self.consult_command(&text, cx) {
+        let boards = self.on_board.is_some();
+        let command = (!boards).then(|| self.consult_command(&text, cx));
+        let text = match command.flatten() {
             Some(Ok(Some(message))) => message,
             Some(Ok(None)) => {
                 state.update(cx, |s, cx| s.set_value("", window, cx));
@@ -715,7 +730,7 @@ impl Composer {
         // that on (or off) for the first message.
         let under_way =
             self.editing.is_none() && self.workspace.read(cx).thread_in(&self.scope).is_some();
-        let text = match restate_command(&text) {
+        let text = match restate_command(&text).filter(|_| !boards) {
             Some(None) if under_way => {
                 self.restate = true;
                 trek_core::restate::THREAD.to_string()
@@ -2326,7 +2341,8 @@ impl Composer {
     /// has its word at the caret, so counting it left the Browser's page hidden (black) while a
     /// draft held a path or a mention.
     fn sync_overlay(&self, cx: &mut Context<Self>) {
-        if !self.scope.in_main_window() {
+        // The board's box is over pages that run in web views.
+        if !self.scope.in_main_window() && self.scope != Scope::Design {
             return;
         }
         let open = self.pickers.model_open || self.pickers.access_open || self.consult_open;
@@ -5350,6 +5366,10 @@ impl Attaching for Composer {
     }
 
     fn target(&self, cx: &App) -> String {
+        // A board's is the same before its thread is made and after.
+        if let Some(board) = &self.on_board {
+            return format!("design:{}", board.board);
+        }
         let ws = self.workspace.read(cx);
         match ws.thread_id_in(&self.scope) {
             Some(id) => format!("thread:{id}"),
@@ -5390,6 +5410,8 @@ impl Attaching for Composer {
 const COMPACT: f32 = 600.;
 /// Below this card width the composer's pills get their narrowest form.
 const NARROW: f32 = 472.;
+/// The same beside a board, where the row has no access level, Consult or Plan to share with.
+const NARROW_BESIDE_BOARD: f32 = 330.;
 /// How much sooner they do with the context ring out: its own place, and room for a model name
 /// longer than most.
 const RING_ROOM: f32 = 75.;
@@ -5745,7 +5767,11 @@ impl Render for Composer {
         self.redraw_when_cache_lapses(cx);
         let ws = self.workspace.read(cx);
         let prefs = ws.prefs_in(&self.scope);
-        let thread = ws.thread_in(&self.scope).cloned();
+        // A board's box starts something each time: none of it is a turn of the thread beside it.
+        let thread = match self.on_board {
+            Some(_) => None,
+            None => ws.thread_in(&self.scope).cloned(),
+        };
         let is_draft = ws.is_draft_in(&self.scope);
         // Study's composer starts a session: no project, worktree or plan mode to choose.
         let study = ws.is_study_in(&self.scope);
@@ -5818,8 +5844,11 @@ impl Render for Composer {
         // A side bar's width (the editor's AI side bar): the model pill drops its effort and
         // cuts its name shorter, so the send button stays in view. What sits beside the send
         // button takes room from them.
-        let narrow_below = NARROW
-            + if ring_out { RING_ROOM } else { 0. }
+        let narrow_below = if self.on_board.is_some() {
+            NARROW_BESIDE_BOARD
+        } else {
+            NARROW
+        } + if ring_out { RING_ROOM } else { 0. }
             + if dictate::available() || dictate::fallback().is_some() {
                 MIC_ROOM
             } else {
@@ -5929,7 +5958,8 @@ impl Render for Composer {
         });
         let model_pill = pickers::model_pill(
             self,
-            narrow,
+            // The effort is in its menu, and beside it in the whole box.
+            narrow || self.is_slim(),
             compact,
             account_room,
             false,
@@ -6367,6 +6397,28 @@ impl Render for Composer {
         } else {
             None
         };
+        if self.is_slim() {
+            let card = self.slim_card(
+                model_pill,
+                send,
+                voice_row,
+                measure.into_any_element(),
+                window,
+                cx,
+            );
+            return self
+                .keyed(div().relative().w_full(), cx)
+                .child(card)
+                .into_any_element();
+        }
+        if self.on_board.is_some() {
+            let measure = measure.into_any_element();
+            let card = self.whole_card(model_pill, mic, send, voice_row, measure, window, cx);
+            return self
+                .keyed(div().relative().w_full(), cx)
+                .child(card)
+                .into_any_element();
+        }
         // How the agent runs: which model, what it may touch, and the modes that are on.
         let pills = h_flex()
             .min_w_0()
@@ -6528,33 +6580,7 @@ impl Render for Composer {
                                         cx,
                                     ))
                                 })
-                                .child(
-                                    Textarea::new(&self.input)
-                                        .aria_label("Message")
-                                        .appearance(false)
-                                        .text_size(rems(look::TEXT))
-                                        .token(|token, _, cx| {
-                                            // An accepted `/` command or skill: plain blue text, no pill.
-                                            div()
-                                                .text_color(crate::palette::token(cx))
-                                                .child(token.token().label().clone())
-                                        })
-                                        .on_paste({
-                                            let me = cx.entity().downgrade();
-                                            move |item, window, cx| match attachments::pasted(item)
-                                            {
-                                                Some(p) => me
-                                                    .update(cx, |this, cx| {
-                                                        let input = this.input.clone();
-                                                        attachments::paste(
-                                                            this, p, &input, window, cx,
-                                                        )
-                                                    })
-                                                    .is_ok(),
-                                                None => false,
-                                            }
-                                        }),
-                                )
+                                .child(self.textarea(cx))
                                 .children(pickers::slash_ghost_overlay(self, cx))
                                 .children(self.prediction_overlay(cx))
                                 .children(crate::plugins::render::text_effects(&self.input, cx))
@@ -6826,26 +6852,8 @@ impl Render for Composer {
                 })
         });
 
-        // Record the composer's height for the window's cache; a change re-renders it uncached.
-        let height_cell = self.height.clone();
-        let me = cx.entity().downgrade();
-        let measure_height = canvas(
-            move |bounds, _, cx| {
-                if height_cell.replace(bounds.size.height) != bounds.size.height {
-                    let me = me.clone();
-                    cx.defer(move |cx| {
-                        let _ = me.update(cx, |_, cx| cx.notify());
-                    });
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
-
-        h_flex()
+        let measure_height = self.measure_height(cx);
+        let all = h_flex()
             .relative()
             .w_full()
             .justify_center()
@@ -6853,8 +6861,56 @@ impl Render for Composer {
             .when(self.scope == Scope::Ide, |el| el.px_3())
             .when(self.scope != Scope::Ide, |el| el.px_6())
             .pb(px(if is_draft { 0. } else { 12. }))
-            .child(measure_height)
-            .key_context("Composer")
+            .child(measure_height);
+        self.keyed(all, cx)
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(self.workspace.read(cx).column())
+                    // Room for the hiker to walk the card's edge, above it and below.
+                    .when(ringed, |el| {
+                        el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
+                    })
+                    .child(card)
+                    .when(ringed, |el| {
+                        el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
+                    })
+                    // On Study the agent shows in the model pill; the strip would float alone.
+                    .when(!study && !closed, |el| el.children(status)),
+            )
+            .into_any_element()
+    }
+}
+
+impl Composer {
+    fn textarea(&self, cx: &mut Context<Self>) -> Textarea {
+        Textarea::new(&self.input)
+            .aria_label("Message")
+            .appearance(false)
+            .text_size(rems(look::TEXT))
+            .token(|token, _, cx| {
+                // An accepted `/` command or skill: plain blue text, no pill.
+                div()
+                    .text_color(crate::palette::token(cx))
+                    .child(token.token().label().clone())
+            })
+            .on_paste({
+                let me = cx.entity().downgrade();
+                move |item, window, cx| match attachments::pasted(item) {
+                    Some(p) => me
+                        .update(cx, |this, cx| {
+                            let input = this.input.clone();
+                            attachments::paste(this, p, &input, window, cx)
+                        })
+                        .is_ok(),
+                    None => false,
+                }
+            })
+    }
+
+    /// `el` with the keys the message box has, whatever it looks like.
+    fn keyed(&self, el: Div, cx: &mut Context<Self>) -> Div {
+        el.key_context("Composer")
             .capture_action(
                 cx.listener(|this, _: &gpui_kit::component::input::Undo, _, cx| {
                     if this
@@ -6927,18 +6983,28 @@ impl Render for Composer {
                 pickers::picker_key(this, ev, window, cx)
             }))
             // The textarea binds these keys to actions, which never reach key listeners.
-            .capture_action(
-                cx.listener(|this, _: &MoveUp, window, cx| this.picker_action("up", window, cx)),
-            )
-            .capture_action(
-                cx.listener(|this, _: &MoveDown, window, cx| {
+            .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
+                if !this.walks_board(false, cx) {
+                    this.picker_action("up", window, cx)
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                if !this.walks_board(true, cx) {
                     this.picker_action("down", window, cx)
-                }),
-            )
+                }
+            }))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 // A prediction is put away first (none is up while a picker or menu is).
                 if this.dismiss_prediction(window, cx) {
                     cx.stop_propagation();
+                    return;
+                }
+                if this.on_board.is_some()
+                    && this.pickers.trigger.is_none()
+                    && !this.pickers.model_open
+                {
+                    cx.stop_propagation();
+                    cx.emit(BoardEvent::Leave);
                     return;
                 }
                 this.picker_action("escape", window, cx)
@@ -6978,21 +7044,6 @@ impl Render for Composer {
                     .is_some();
                 pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable)
             }))
-            .child(
-                v_flex()
-                    .w_full()
-                    .max_w(self.workspace.read(cx).column())
-                    // Room for the hiker to walk the card's edge, above it and below.
-                    .when(ringed, |el| {
-                        el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
-                    })
-                    .child(card)
-                    .when(ringed, |el| {
-                        el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
-                    })
-                    // On Study the agent shows in the model pill; the strip would float alone.
-                    .when(!study && !closed, |el| el.children(status)),
-            )
     }
 }
 

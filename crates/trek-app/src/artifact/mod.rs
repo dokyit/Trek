@@ -19,8 +19,9 @@
 
 // Tests use stand-in views (`fake_web`): the native one is never made there.
 #[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
-mod native;
-mod surface;
+pub mod native;
+pub mod surface;
+pub mod weight;
 
 pub use native::page_has_keys;
 
@@ -2100,6 +2101,8 @@ impl ArtifactState {
                 }
             }
             native::Event::Wants { url, engine } => self.open_link(&url, engine, cx),
+            // A frame's page's alone: a card has its own word for it.
+            native::Event::Escape => {}
             native::Event::Ended => {
                 self.heard = true;
                 // By itself a few times, then the user is asked (`core::watch::RUNS_AGAIN`).

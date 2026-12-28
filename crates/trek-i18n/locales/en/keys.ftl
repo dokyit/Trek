@@ -85,10 +85,7 @@ keys-terminal-usual = Text at its usual size
 ## An image shown large
 
 keys-preview = Image preview
-keys-preview-actual = Actual pixels
-keys-preview-actual-shift = Actual pixels, with Shift
 keys-preview-fit = Fit to the window
-keys-preview-fit-minus = Fit to the window, with minus
 
 ## Notes
 

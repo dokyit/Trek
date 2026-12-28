@@ -903,7 +903,11 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
         ["i0", "i1", "i2"],
         "the turn's files and the cards aren't transcript rows"
     );
-    assert!(matches!(&mapped.rows[0].1, Item::User { text, .. } if text == "fix it\n\n(1 image)"));
+    assert!(matches!(&mapped.rows[0].1, Item::User { text, .. } if text == "fix it"));
+    assert_eq!(
+        mapped.parts.messages["i0"].untold, 1,
+        "a picture it can't send is counted"
+    );
     assert!(
         matches!(&mapped.rows[1].1, Item::Tool { id, status: trek_core::store::ToolStatus::Done, .. } if id == "call-1")
     );

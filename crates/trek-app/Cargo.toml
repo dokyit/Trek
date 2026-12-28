@@ -68,6 +68,7 @@ qrcode = { version = "0.14", default-features = false }
 gpui-kit.workspace = true
 anyhow.workspace = true
 async-channel.workspace = true
+futures.workspace = true
 chrono.workspace = true
 # Interactive artifacts: each web view's secret (`artifact::nonce`).
 uuid.workspace = true
@@ -142,6 +143,9 @@ trek-phone = { path = "../trek-phone", features = ["coredevice"] }
 trek-passkeys = { path = "../trek-passkeys" }
 # Frames of the window background computer use works in, for its picture-in-picture window.
 core-graphics = { version = "0.24", features = ["highsierra"] }
+# A frame's picture (src/artifact/native.rs): WebKit's own CGImage, held as core-graphics holds one.
+foreign-types = "0.5"
+core-foundation = "0.10"
 # Same versions tray-icon already pulls in; used for the Dock badge.
 # `exception`: what an Objective-C call raises is caught (`panels::browser::owed`).
 objc2 = { version = "0.6", features = ["exception"] }
@@ -175,6 +179,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
     "Win32_System_Power",
+    "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",

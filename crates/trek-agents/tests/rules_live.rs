@@ -410,6 +410,7 @@ fn config(agent: AgentId, level: HandHolding, dir: &Path) -> SessionConfig {
         script: false,
         transcript: None,
         bot: None,
+        ignore_project_config: false,
     }
 }
 

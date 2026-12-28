@@ -6,7 +6,7 @@ use crate::activity::{Place, ToolKind, kind_icon, placement, summarize, tool_kin
 use crate::composer::look;
 use crate::fluent;
 use crate::palette;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{radius, space, text, to_rems};
 use crate::setup::FreeHelp;
 use crate::ui::Tip as _;
 use crate::workspace::{ForkAt, ItemRef, Scope, Workspace, WorkspaceEvent};
@@ -490,7 +490,18 @@ fn layout(items: &[Item], live_reasoning: Option<usize>) -> (Vec<Slot>, Vec<usiz
     (slots, item_row)
 }
 
+/// What a board of designs draws with its thread, by the id of a message or of a turn's end.
+#[derive(Clone)]
+pub struct Around {
+    /// Over what was asked (when, too): the frame it's for.
+    pub over: Rc<dyn Fn(&str, Option<i64>, &App) -> Option<AnyElement>>,
+    /// Under what was answered: what came of it.
+    pub end: Rc<dyn Fn(&str, &App) -> Option<AnyElement>>,
+}
+
 pub struct ThreadView {
+    /// The board's own parts (`Scope::Design`).
+    pub around: Option<Around>,
     composer: Entity<crate::composer::Composer>,
     selection: selection::Selection,
     workspace: Entity<Workspace>,
@@ -878,6 +889,12 @@ impl ThreadView {
             .when_some(words, |el, words| el.aria_value(words))
     }
 
+    /// What the board draws in its thread isn't what it was, nor maybe as tall.
+    pub fn around_changed(&mut self, cx: &mut Context<Self>) {
+        self.scroller.update(cx, |s, cx| s.remeasure(cx));
+        cx.notify();
+    }
+
     pub fn new(
         composer: Entity<crate::composer::Composer>,
         workspace: Entity<Workspace>,
@@ -939,6 +956,7 @@ impl ThreadView {
         ];
         let scroller_sub = cx.observe(&scroller, |_, _, cx| cx.notify());
         let mut this = Self {
+            around: None,
             composer,
             selection: Default::default(),
             workspace,
@@ -2458,7 +2476,13 @@ impl ThreadView {
                 }
                 None => el,
             };
-            h_flex().w_full().justify_center().px_6().child(el)
+            let row = h_flex().w_full().justify_center();
+            // The panel beside a board is narrow, and its message box has less room beside it too.
+            match at.scope {
+                Scope::Design => row.px(px(space::L)),
+                _ => row.px_6(),
+            }
+            .child(el)
         };
         let toggle = move |key: SharedString| toggle_row(view.clone(), key, row_ix);
         let ends_turn = trek_core::rewind::ends_turn(&item);
@@ -2549,6 +2573,10 @@ impl ThreadView {
         // footer, its error, or its interruption). The latest turn's are always there; earlier
         // ones show on hover.
         let turn_actions = |ix: usize| -> AnyElement {
+            // Beside a board, a request's thread is looked at: the board has its undo.
+            if at.scope == Scope::Design {
+                return div().into_any_element();
+            }
             let end = live
                 .and_then(|l| l.items.id_at(ix))
                 .unwrap_or_default()
@@ -2782,6 +2810,8 @@ impl ThreadView {
                     Some(s) if own => s.words,
                     _ => words,
                 };
+                let counted = sent_there.as_ref().map(|s| s.message.counted(words));
+                let words = counted.as_deref().unwrap_or(words);
                 let sent_files: Vec<std::path::PathBuf> = sent_files
                     .into_iter()
                     .filter(|f| !videos.contains(f))
@@ -2964,13 +2994,15 @@ impl ThreadView {
                     .when(!rewinding, |el| {
                         el.invisible().group_hover("user-msg", |s| s.visible())
                     })
-                    .children(sent.map(crate::time::clock))
+                    .children(sent.filter(|_| at.around.is_none()).map(crate::time::clock))
                     // A command Trek answered or an answer to the agent's question isn't somewhere
                     // to go back to: it only gets copy.
                     .child(
                         h_flex()
                             .gap(px(2.))
-                            .when(!aside, |el| el.child(edit).child(rewind).child(fork))
+                            .when(!aside && at.scope != Scope::Design, |el| {
+                                el.child(edit).child(rewind).child(fork)
+                            })
                             .child(
                                 Button::new(("copy-user", ix))
                                     .ghost()
@@ -2990,6 +3022,11 @@ impl ThreadView {
                                     }),
                             ),
                     );
+                // On a board it's only Copy, on the line that says which frame it was for.
+                let (beside, meta) = match &at.around {
+                    Some(_) => (Some(meta), None),
+                    None => (None, Some(meta)),
+                };
                 // What stands over the words is on the first part's row, what stands under them
                 // on the last's.
                 let first = part == 0;
@@ -3012,6 +3049,13 @@ impl ThreadView {
                             })
                             .when(first, |el| el.pt_4())
                             .gap(px(4.))
+                            .children(at.around.as_ref().filter(|_| first).map(|a| {
+                                h_flex()
+                                    .max_w_full()
+                                    .gap(px(space::S))
+                                    .children(beside)
+                                    .children((a.over)(&key, sent, cx))
+                            }))
                             .when(first && !own, |el| {
                                 el.child(crate::bots::from_muse(at.workspace.read(cx), ix, cx))
                             })
@@ -3194,7 +3238,7 @@ impl ThreadView {
                                         .child("Asked to restate it first"),
                                 )
                             })
-                            .when(last, |el| el.child(meta)),
+                            .children(meta.filter(|_| last)),
                     ),
                 )
                 .into_any_element()
@@ -3206,6 +3250,12 @@ impl ThreadView {
                     took_secs,
                 },
             ) => {
+                if let Some(around) = &at.around {
+                    let item = live.and_then(|l| l.items.id_at(ix)).unwrap_or_default();
+                    let came = (around.end)(item, cx);
+                    return column(div().w_full().pb(px(space::S)).children(came))
+                        .into_any_element();
+                }
                 let (workspace, thread) = (at.workspace.clone(), at.thread.clone());
                 // In a study session, an answer worth keeping goes to the learner's notebook.
                 let save_note = at.study.then(|| {
@@ -6258,6 +6308,8 @@ struct RowContext {
     streaming: Option<usize>,
     /// The thread is a study session (it works in a learner's study folder).
     study: bool,
+    /// The thread is a board's own: Trek writes it, so there's no turn to undo, retry or fork.
+    around: Option<Around>,
 }
 
 impl SentThere<'_> {
@@ -6524,6 +6576,8 @@ impl Render for ThreadView {
             verify_probe: t.and_then(|t| ws.verify_probe(t)),
             streaming,
             study: ws.is_study_session_in(&self.scope),
+            around: (self.around.clone())
+                .filter(|_| self.scope == Scope::Design && t.is_some_and(|t| t.editor_chat)),
         };
         // While the turn runs (text streaming in, the bar's hiker, tool rows), the window draws
         // what it brings at most 33 times a second: half the frames of a 60 Hz display, the
