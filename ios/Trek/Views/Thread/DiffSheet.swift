@@ -28,7 +28,7 @@ struct DiffSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            CardList {
                 Section {
                     ForEach(files) { f in
                         let viewed = marks && status?.isViewed(f.path) == true

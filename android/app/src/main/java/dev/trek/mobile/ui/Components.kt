@@ -78,6 +78,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -226,6 +227,30 @@ fun InkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
 @Composable
 fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null, icon: Int? = null, enabled: Boolean = true) =
     Capsule(text, onClick, modifier, enabled, null, color ?: Trek.colors.text, FontWeight.Normal, icon)
+
+/**
+ * A button in the content, as the iPhone's: a thin line, no fill until it's pressed, and the
+ * theme's own corner, which stops short of a pill. [height] is the least it's drawn at.
+ */
+@Composable
+fun CalmButton(
+    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, height: Dp = 48.dp, onClickLabel: String? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val c = Trek.colors
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val shape = RoundedCornerShape(minOf(Trek.corner(10f), height * 0.4f))
+    Row(
+        modifier.heightIn(min = height).alpha(if (enabled) 1f else 0.5f).pressable(source).clip(shape)
+            .background(c.text.copy(alpha = if (pressed) (if (c.dark) 0.08f else 0.06f) else 0f))
+            .border(1.dp, c.text.copy(alpha = 0.18f), shape)
+            .clickable(source, indication = null, enabled = enabled, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
 
 /**
  * An iPhone symbol's size here: its points times its drawing's factor, from the icon table (1.2

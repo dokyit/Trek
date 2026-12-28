@@ -88,6 +88,16 @@ struct SplitBackdrop: View {
     var body: some View { SharedGround() }
 }
 
+extension GeometryProxy {
+    /// How much bigger the screen shows this than it's laid out: 1, but for the screenshots of an
+    /// iPad on its side (`DebugCanvas`), which are drawn smaller. A place in the window
+    /// (`.global`) is divided by it to be one in the view's own points.
+    var drawnScale: CGFloat {
+        let shown = frame(in: .global).width
+        return size.width > 0 && shown > 0 ? shown / size.width : 1
+    }
+}
+
 struct SidebarHairline: View {
     /// The sidebar's trailing edge in the window; nil while it's hidden.
     var edge: CGFloat?
@@ -96,11 +106,12 @@ struct SidebarHairline: View {
 
     var body: some View {
         GeometryReader { g in
+            let shown = g.drawnScale
             if let edge, edge - g.frame(in: .global).minX > 0 {
                 Rectangle()
                     .fill(Trek.foreground.opacity(scheme == .dark ? 0.14 : 0.12))
                     .frame(width: 1 / scale)
-                    .offset(x: edge - g.frame(in: .global).minX - 1 / scale)
+                    .offset(x: (edge - g.frame(in: .global).minX) / shown - 1 / scale)
             }
         }
         .ignoresSafeArea()

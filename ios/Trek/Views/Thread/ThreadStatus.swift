@@ -324,7 +324,7 @@ struct AtWorkSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            CardList {
                 let agents = thread?.subAgents ?? []
                 let background = thread?.background ?? []
                 let live = Set(agents.compactMap(\.threadId))

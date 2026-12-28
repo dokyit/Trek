@@ -135,8 +135,26 @@ private struct GrowsFrom: ViewModifier {
 /// The buttons that grow into their sheets.
 enum GrowingSheet: Hashable { case model, consult, work, git, newThread }
 
-/// A button in the content: the glass buttons' sizes and shape on a plain fill. Glass is for what
-/// floats; on a card it only lay flat on the card's own colour.
+/// The shapes of Trek's own controls (docs/CONTROLS.md, with a finger's sizes). Never a pill: a
+/// control's corner is the theme's, so Console's are nearly square and Alpenglow's rounder, and
+/// stops short of half its height whatever a theme of the user's own asks for.
+enum ControlLook {
+    /// What a finger needs, whatever is drawn.
+    static let touch: CGFloat = 44
+    /// A button or a quiet control `height` high. A small one's corner is smaller, so it doesn't
+    /// round into a pill.
+    static func shape(height: CGFloat = 36) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: min(Trek.corner(height < 32 ? 6 : 10), height * 0.4), style: .continuous)
+    }
+    /// Under the finger.
+    static func soft(_ scheme: ColorScheme) -> Double { scheme == .dark ? 0.08 : 0.06 }
+    /// What's on.
+    static func firm(_ scheme: ColorScheme) -> Double { scheme == .dark ? 0.14 : 0.10 }
+}
+
+/// A button in the content. The main one is filled with the tint it's given (the ink, or ember
+/// where it answers what waits on the user); every other is a thin line with no fill, so on a card
+/// the filled one is the one to press.
 struct ContentButton: ButtonStyle {
     /// Filled with the tint it's given (ember, the ink).
     var prominent = false
@@ -166,20 +184,21 @@ struct ContentButton: ButtonStyle {
 
         var body: some View {
             let down = configuration.isPressed && enabled
+            let shape = ControlLook.shape(height: metrics.height)
             configuration.label
                 .foregroundStyle(ink)
                 .padding(.horizontal, metrics.side)
                 .padding(.vertical, 5)
                 .frame(minHeight: metrics.height)
-                .background(fill, in: Capsule())
+                .background(fill(down: down), in: shape)
                 .overlay {
                     if !prominent {
-                        Capsule().strokeBorder(contrast == .increased ? Trek.muted : Trek.foreground.opacity(0.08), lineWidth: contrast == .increased ? 1 : 0.75)
+                        shape.strokeBorder(contrast == .increased ? Trek.muted : Trek.foreground.opacity(0.18), lineWidth: 1)
                     }
                 }
-                .contentShape([.interaction, .hoverEffect], Capsule())
+                .contentShape([.interaction, .hoverEffect], shape)
                 .hoverEffect(.highlight)
-                .opacity(down ? 0.75 : enabled || prominent ? 1 : 0.5)
+                .opacity(down && prominent ? 0.75 : enabled || prominent ? 1 : 0.5)
                 .scaleEffect(down && motion ? 0.97 : 1)
                 .animation(down ? .snappy(duration: 0.1) : .snappy(duration: 0.22), value: down)
         }
@@ -189,9 +208,10 @@ struct ContentButton: ButtonStyle {
             return configuration.role == .destructive ? Trek.failed : Trek.foreground
         }
 
-        private var fill: AnyShapeStyle {
+        private func fill(down: Bool) -> AnyShapeStyle {
             if prominent { return enabled ? AnyShapeStyle(.tint) : AnyShapeStyle(Trek.foreground.opacity(0.08)) }
-            return AnyShapeStyle(Trek.foreground.opacity(scheme == .dark ? 0.14 : 0.055))
+            // No fill at rest: the line says it's a button, its words what it does.
+            return AnyShapeStyle(Trek.foreground.opacity(down ? ControlLook.soft(scheme) : 0))
         }
     }
 }

@@ -308,7 +308,7 @@ internal class DemoData(val now: Long) {
             t("t-onboarding", "Onboarding copy pass", "p-field", "acp:cursor", "composer-2", "idle", section = "settled",
                 branch = "main", ago = 60 * 24 * 4, add = 40, del = 37),
             // Failed, then settled: history, not something waiting on you.
-            t("t-crash", "A crash report too long to send", "p-trek", "codex", "gpt-6-astra", "failed",
+            t("t-crash", "A log too long to send", "p-trek", "codex", "gpt-6-astra", "failed",
                 needs = Needs("failed", "Client error: Protocol error (invalid_argument)"), section = "settled",
                 branch = "main", ago = 60 * 20),
             // Native visualizations: one of each, one that won't draw, and one being written.
@@ -364,7 +364,7 @@ internal class DemoData(val now: Long) {
         )
 
         var id = "t-crash"
-        add(id, user(crashReport(), now - 21 * 60 * m))
+        add(id, user(longLog(), now - 21 * 60 * m))
         add(id, error("Client error: Protocol error (invalid_argument): the request was too large"))
 
         // Needs approval

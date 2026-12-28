@@ -257,7 +257,7 @@ struct ArtBackdrop: View {
                 // the bar, a held section header) lines up with the rest.
                 GeometryReader { g in
                     let frame = g.frame(in: .global)
-                    let window = Self.window
+                    let window = Self.window, shown = g.drawnScale
                     // An iPad draws the whole piece, a phone its tall cut (the image set holds both).
                     // Pixel art is drawn as it is; only Light's glows are smoothed.
                     Image(art.piece.asset)
@@ -267,7 +267,7 @@ struct ArtBackdrop: View {
                         .frame(width: window.width, height: window.height)
                         .clipped()
                         .overlay(Trek.background.opacity(alpha))
-                        .offset(x: -frame.minX, y: -frame.minY)
+                        .offset(x: -frame.minX / shown, y: -frame.minY / shown)
                 }
                 .ignoresSafeArea()
                 .clipped()
@@ -288,6 +288,9 @@ struct ArtBackdrop: View {
 
     /// The window's size: what edge-to-edge art is laid out across.
     private static var window: CGSize {
+        #if DEBUG
+        if let canvas = DebugCanvas.size { return canvas }
+        #endif
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         return scene?.windows.first?.bounds.size ?? scene?.screen.bounds.size ?? CGSize(width: 390, height: 844)
     }

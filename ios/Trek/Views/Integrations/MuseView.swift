@@ -16,7 +16,7 @@ struct MuseView: View {
     private var muse: MuseRow? { list?.muse }
 
     var body: some View {
-        Form {
+        CardForm {
             if let muse {
                 Section {
                     HStack(spacing: 14) {

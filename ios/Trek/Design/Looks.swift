@@ -340,6 +340,10 @@ nonisolated struct LookColors {
         // Links in answers: ember's ink, a shade darker on Paper so it reads at body size.
         link: Pair(light: 0xC23F0F, dark: 0xFF7A3D))
 
+    /// A row's card in a grouped list (Settings): in the dark what Usage's and a bot's cards are
+    /// drawn in, in light what stands out from the sidebar's colour behind it.
+    var row: Pair { Pair(light: elevated.light, dark: surface.dark) }
+
     init(background: Pair, grouped: Pair, surface: Pair, elevated: Pair, border: Pair, foreground: Pair,
          muted: Pair, ember: Pair, onEmber: Pair, emberInk: Pair, accent: Pair, onAccent: Pair, link: Pair) {
         self.background = background
@@ -402,11 +406,12 @@ nonisolated struct LookColors {
 
 /// A look's colours as SwiftUI's, each following light and dark.
 struct Paint {
-    var background, grouped, surface, elevated, border, foreground, muted, ember, onEmber, emberInk, accent, onAccent, link: Color
+    var background, grouped, row, surface, elevated, border, foreground, muted, ember, onEmber, emberInk, accent, onAccent, link: Color
 
     init(_ c: LookColors) {
         background = c.background.color
         grouped = c.grouped.color
+        row = c.row.color
         surface = c.surface.color
         elevated = c.elevated.color
         border = c.border.color

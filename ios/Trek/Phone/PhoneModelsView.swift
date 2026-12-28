@@ -17,7 +17,7 @@ struct PhoneModelsView: View {
     private func setUp(_ list: [PhoneProviderInfo]) -> [PhoneProviderInfo] { list.filter { !book.of($0.id).isEmpty } }
 
     var body: some View {
-        List {
+        CardList {
             if chatGPT.all.isEmpty { ChatGPTSection() }
             Section {
                 if !chatGPT.all.isEmpty {
@@ -221,7 +221,7 @@ struct ProvidersView: View {
     private var book: PhoneAccountBook { .shared }
 
     var body: some View {
-        List {
+        CardList {
             Section {
                 ForEach(PhoneCatalog.keyed) { p in
                     let added = !book.of(p.id).isEmpty

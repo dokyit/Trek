@@ -338,7 +338,7 @@ class SmallPartsTest {
         assertFalse(LongText.chunks("a\r\n".repeat(30)).any { it.endsWith("\r") })
     }
 
-    @Test fun theDemosCrashReportFolds() {
+    @Test fun theDemosLongLogFolds() {
         val report = DemoData(1_766_000_000_000L).items.getValue("t-crash").first { it.kind == "user" }.text!!
         assertTrue(LongText.preview(report)!!.length <= LongText.FOLD_BYTES + 2)
         assertTrue(LongText.size(report).endsWith(" MB"))
