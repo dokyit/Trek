@@ -553,7 +553,7 @@ impl SettingsView {
             .and_then(|r| r.finds_note())
         {
             out.push(div().h(px(8.)).into_any_element());
-            out.push(Self::note(note, cx));
+            out.push(Self::note(&note, cx));
         }
         // Windows Firewall keeping phones out on a network this PC is on, which nothing else says
         // (`remote::firewall`): read when the page opens, and again on Check again. Only for a
@@ -1165,7 +1165,7 @@ impl SettingsView {
             .loading(running)
             .on_click(move |_, window, cx| {
                 if let Err(e) = ws_entity.update(cx, |ws, cx| ws.update_phone(None, cx)) {
-                    crate::toast::push(window, e.as_str(), cx);
+                    crate::toast::push(window, e.shown().into_owned(), cx);
                 }
             });
         let rows = vec![Self::row(title, line, button, cx)];

@@ -8,6 +8,7 @@
 use crate::import::codex::codex_home_for;
 use crate::paths;
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SkillSource {
@@ -449,8 +450,7 @@ pub fn set_enabled(skill: &Skill, on: bool) -> anyhow::Result<PathBuf> {
         let origin = PathBuf::from(std::fs::read_to_string(skill.dir.join(ORIGIN_FILE))?.trim());
         anyhow::ensure!(
             !origin.exists(),
-            "A skill already exists at {}",
-            origin.display()
+            said!("skill-err-there", path = origin.display().to_string())
         );
         if let Some(parent) = origin.parent() {
             std::fs::create_dir_all(parent)?;
@@ -534,12 +534,23 @@ fn move_by_copy(from: &Path, to: &Path) -> anyhow::Result<()> {
     }
     #[cfg(windows)]
     if std::fs::read_link(from).is_ok() {
-        keep_link(from, to, true)
-            .map_err(|e| anyhow::anyhow!("Couldn't move {}: it {e:#}", from.display()))?;
+        keep_link(from, to, true).map_err(|e| {
+            anyhow::anyhow!(said!(
+                "skill-err-move-link",
+                path = from.display().to_string(),
+                why = Said::of(&*e)
+            ))
+        })?;
         remove_link(from)?;
         return Ok(());
     }
-    copy_dir(from, to).map_err(|e| anyhow::anyhow!("Couldn't move {}: {e:#}", from.display()))?;
+    copy_dir(from, to).map_err(|e| {
+        anyhow::anyhow!(said!(
+            "skill-err-move",
+            path = from.display().to_string(),
+            why = Said::of(&*e)
+        ))
+    })?;
     std::fs::remove_dir_all(from)?;
     Ok(())
 }
@@ -561,8 +572,7 @@ fn copy_tree(from: &Path, to: &Path, symlinks: bool) -> anyhow::Result<()> {
     let _ = symlinks;
     anyhow::ensure!(
         std::fs::symlink_metadata(to).is_err(),
-        "{} already exists",
-        to.display()
+        said!("skill-err-exists", path = to.display().to_string())
     );
     let copied = (|| {
         // The folder itself may be a symlink to the real one; its contents are what is wanted, so
@@ -583,7 +593,8 @@ fn copy_tree(from: &Path, to: &Path, symlinks: bool) -> anyhow::Result<()> {
                 // A junction is a link here too.
                 #[cfg(windows)]
                 keep_link(entry.path(), &dest, symlinks).map_err(|e| {
-                    anyhow::anyhow!("{} {e:#}", rel.display().to_string().replace('\\', "/"))
+                    let rel = rel.display().to_string().replace('\\', "/");
+                    anyhow::anyhow!(Said::from(rel).and(" ", Said::of(&*e)))
                 })?;
             }
         }
@@ -603,7 +614,8 @@ fn copy_tree(from: &Path, to: &Path, symlinks: bool) -> anyhow::Result<()> {
 #[cfg(windows)]
 fn keep_link(link: &Path, at: &Path, symlinks: bool) -> anyhow::Result<()> {
     use std::os::windows::fs::FileTypeExt as _;
-    let unreadable = |e: std::io::Error| anyhow::anyhow!("is a link that can't be read: {e}");
+    let unreadable =
+        |e: std::io::Error| anyhow::anyhow!(said!("skill-err-link-unread", error = e.to_string()));
     let target = std::fs::read_link(link).map_err(unreadable)?;
     let kind = std::fs::symlink_metadata(link).map_err(unreadable)?;
     if kind.file_type().is_symlink_dir() {
@@ -619,10 +631,11 @@ fn keep_link(link: &Path, at: &Path, symlinks: bool) -> anyhow::Result<()> {
             let _ = std::fs::remove_dir(at);
         }
         return link_folder(&resolved, at, false).map_err(|e| {
-            anyhow::anyhow!(
-                "is a link to the folder {}, which can't be kept: {e:#}",
-                target.display()
-            )
+            anyhow::anyhow!(said!(
+                "skill-err-link-folder",
+                target = target.display().to_string(),
+                why = Said::of(&*e)
+            ))
         });
     }
     if symlinks && std::os::windows::fs::symlink_file(&target, at).is_ok() {
@@ -633,10 +646,11 @@ fn keep_link(link: &Path, at: &Path, symlinks: bool) -> anyhow::Result<()> {
     }
     // What the link reads as now: the file it leads to, from where it is.
     std::fs::copy(link, at).map(|_| ()).map_err(|e| {
-        anyhow::anyhow!(
-            "is a link to the file {}, which can't be kept: it can't be copied in its place ({e}), and Windows makes links only in Developer Mode",
-            target.display()
-        )
+        anyhow::anyhow!(said!(
+            "skill-err-link-file",
+            target = target.display().to_string(),
+            error = e.to_string()
+        ))
     })
 }
 
@@ -654,9 +668,7 @@ fn link_folder(target: &Path, at: &Path, symlinks: bool) -> anyhow::Result<()> {
     // A link that can't be gone through keeps nothing.
     if !gone_through(at) {
         let _ = std::fs::remove_dir(at);
-        anyhow::bail!(
-            "this Windows goes through no junction made without an administrator (Redirection Guard), and makes links only in Developer Mode"
-        );
+        anyhow::bail!(said!("skill-err-junction"));
     }
     Ok(())
 }
@@ -799,9 +811,10 @@ pub fn trash(skill: &Skill) -> anyhow::Result<()> {
         skill.source.label()
     );
     paths::trash(&skill.dir).map_err(|e| {
-        e.context(format!(
-            "Couldn't move {} to the Trash",
-            skill.dir.display()
+        tracing::warn!("moving a skill to the Trash: {e:#}");
+        anyhow::anyhow!(said!(
+            "skill-err-trash",
+            path = skill.dir.display().to_string()
         ))
     })
 }
@@ -813,25 +826,21 @@ pub fn install_from(folder: &Path, home: SkillHome) -> anyhow::Result<PathBuf> {
 
 /// `install_from`, its copy made as `copy_tree` makes it with `symlinks`.
 fn install_with(folder: &Path, home: SkillHome, symlinks: bool) -> anyhow::Result<PathBuf> {
-    anyhow::ensure!(
-        folder.join("SKILL.md").exists(),
-        "That folder has no SKILL.md"
-    );
+    anyhow::ensure!(folder.join("SKILL.md").exists(), said!("skill-err-no-md"));
     let name = folder
         .file_name()
-        .ok_or_else(|| anyhow::anyhow!("Not a folder"))?;
+        .ok_or_else(|| anyhow::anyhow!(said!("skill-err-not-folder")))?;
     let root = home.dir();
     std::fs::create_dir_all(&root)?;
     let dest = root.join(name);
     anyhow::ensure!(
         !dest.exists(),
-        "A skill named {} is already there",
-        name.to_string_lossy()
+        said!("skill-err-name-there", name = name.to_string_lossy())
     );
     // The reason in the message itself: the error is shown as one line (a link that couldn't be
     // kept, say which).
     copy_tree(folder, &dest, symlinks)
-        .map_err(|e| anyhow::anyhow!("Couldn't copy the skill: {e:#}"))?;
+        .map_err(|e| anyhow::anyhow!(said!("skill-err-copy", why = Said::of(&*e))))?;
     Ok(dest)
 }
 
@@ -886,9 +895,9 @@ fn unescape_yaml(quoted: &str) -> String {
 /// Create a new skill with a starter SKILL.md; returns the file to open.
 pub fn create(name: &str, description: &str, home: SkillHome) -> anyhow::Result<PathBuf> {
     let slug = slug(name);
-    anyhow::ensure!(!slug.is_empty(), "Give the skill a name");
+    anyhow::ensure!(!slug.is_empty(), said!("skill-err-no-name"));
     let dir = home.dir().join(&slug);
-    anyhow::ensure!(!dir.exists(), "A skill named {slug} already exists");
+    anyhow::ensure!(!dir.exists(), said!("skill-err-name-taken", name = &slug));
     std::fs::create_dir_all(&dir)?;
     let description = if description.trim().is_empty() {
         "Describe when an agent should use this skill.".to_string()

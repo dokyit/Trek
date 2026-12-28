@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 use zeroize::Zeroizing;
 
 /// The Keychain's name for the machine identity.
@@ -31,7 +32,7 @@ pub enum Infisical {
     NoIdentity,
     IdentityLocked,
     /// The server it's for, and whether Infisical took the identity.
-    Identity(String, Result<(), String>),
+    Identity(String, Result<(), Said>),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -64,7 +65,7 @@ fn run(
     args: &[&str],
     env: &[(&str, &str)],
     timeout: Duration,
-) -> Result<Zeroizing<String>, String> {
+) -> Result<Zeroizing<String>, Said> {
     let alone = Alone::new("infisical")?;
     let mut env = env.to_vec();
     env.extend([
@@ -79,7 +80,7 @@ fn run(
 
 /// Trade the identity for an access token. The client secret goes in the environment, never on
 /// the command line.
-fn sign_in(infisical: &Path, identity: &Identity) -> Result<Zeroizing<String>, String> {
+fn sign_in(infisical: &Path, identity: &Identity) -> Result<Zeroizing<String>, Said> {
     super::remember_value("INFISICAL_CLIENT_SECRET", &identity.client_secret);
     let out = run(
         infisical,
@@ -96,14 +97,14 @@ fn sign_in(infisical: &Path, identity: &Identity) -> Result<Zeroizing<String>, S
     )
     .map_err(|e| {
         if e.contains("status-code=401") || e.contains("Invalid credentials") {
-            "it doesn't know that client ID and secret".into()
+            said!("managers-err-infisical-unknown")
         } else {
             e
         }
     })?;
     let token = Zeroizing::new(out.trim().to_string());
     if token.is_empty() || token.contains(char::is_whitespace) {
-        return Err("it didn't hand over an access token".into());
+        return Err(said!("managers-err-infisical-no-token"));
     }
     super::remember_value("INFISICAL_TOKEN", &token);
     *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -124,9 +125,8 @@ fn forget_token() {
     TOKEN.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
-fn identity(kept: &str) -> Result<Identity, String> {
-    serde_json::from_str(kept)
-        .map_err(|_| "Trek's copy of the machine identity can't be read: the user adds it again in Settings › Passwords & Keys.".into())
+fn identity(kept: &str) -> Result<Identity, Said> {
+    serde_json::from_str(kept).map_err(|_| said!("managers-err-infisical-copy"))
 }
 
 /// Where it stands. Blocking (signs in, unless Trek did in the last half hour).
@@ -153,16 +153,16 @@ pub fn status() -> Infisical {
 
 /// Keep a machine identity for `at` (a server's address; empty: Infisical's US cloud), after
 /// Infisical takes it.
-pub fn save(client_id: &str, client_secret: &str, at: &str) -> Result<(), String> {
+pub fn save(client_id: &str, client_secret: &str, at: &str) -> Result<(), Said> {
     let (client_id, client_secret) = (client_id.trim(), client_secret.trim());
     if client_id.is_empty() || client_secret.is_empty() {
-        return Err("Paste the machine identity's client ID and client secret.".into());
+        return Err(said!("managers-err-infisical-empty"));
     }
     if [client_id, client_secret]
         .iter()
         .any(|v| v.contains(char::is_whitespace))
     {
-        return Err("A client ID or secret has no spaces in it.".into());
+        return Err(said!("managers-err-infisical-spaces"));
     }
     let identity = Identity {
         server: match at.trim() {
@@ -172,11 +172,13 @@ pub fn save(client_id: &str, client_secret: &str, at: &str) -> Result<(), String
         client_id: client_id.into(),
         client_secret: client_secret.into(),
     };
-    let infisical = program(Provider::Infisical).ok_or("Infisical's CLI isn't installed.")?;
+    let infisical = program(Provider::Infisical)
+        .ok_or_else(|| said!("managers-err-no-cli", name = "Infisical"))?;
     forget_token();
-    sign_in(&infisical, &identity).map_err(|e| format!("Infisical didn't take it: {e}."))?;
+    sign_in(&infisical, &identity)
+        .map_err(|e| said!("managers-err-infisical-not-taken", why = e))?;
     let kept = Zeroizing::new(serde_json::to_string(&identity).map_err(|e| e.to_string())?);
-    crate::keychain::write(ACCOUNT, &kept).map_err(|e| e.to_string())
+    crate::keychain::write(ACCOUNT, &kept).map_err(|e| Said::of(&*e))
 }
 
 pub fn forget() {

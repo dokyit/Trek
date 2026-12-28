@@ -26,6 +26,7 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 use zeroize::Zeroizing;
 
 /// The pinned version.
@@ -166,36 +167,22 @@ pub enum Progress {
     Finishing,
 }
 
-impl Progress {
-    pub fn label(&self) -> String {
-        match self {
-            Progress::Downloading { done, total } if *total > 0 => {
-                format!("Downloading Link · {}%", (done * 100 / total).min(99))
-            }
-            Progress::Downloading { done, .. } => {
-                format!("Downloading Link · {:.0} MB", *done as f64 / 1e6)
-            }
-            Progress::Finishing => "Setting up Link…".into(),
-        }
-    }
-}
-
 /// Download and check the pinned CLI into [`dir`]. Never from a test process.
-pub async fn install(progress: &(dyn Fn(Progress) + Send + Sync)) -> Result<(), String> {
+pub async fn install(progress: &(dyn Fn(Progress) + Send + Sync)) -> Result<(), Said> {
     if crate::paths::isolated() {
         return Err("Link isn't downloaded from a test process.".into());
     }
     match asset_for(std::env::consts::OS, std::env::consts::ARCH) {
         Some(Install::Binary(asset)) => install_binary(asset, progress).await,
         Some(Install::Npm) => install_npm(progress).await,
-        None => Err("Stripe has no link-cli for this computer.".into()),
+        None => Err(said!("link-err-no-build")),
     }
 }
 
 async fn install_binary(
     asset: Asset,
     progress: &(dyn Fn(Progress) + Send + Sync),
-) -> Result<(), String> {
+) -> Result<(), Said> {
     use sha2::Digest as _;
     use tokio::io::AsyncWriteExt as _;
     let here = dir();
@@ -208,23 +195,23 @@ async fn install_binary(
         .user_agent(format!("Trek/{}", crate::VERSION))
         .build()
         .map_err(|e| e.to_string())?;
-    let result: Result<(), String> = async {
+    let result: Result<(), Said> = async {
         let mut resp = client
             .get(&url)
             .send()
             .await
-            .map_err(|_| "Couldn't reach GitHub to download Link. Check your connection, then try again.".to_string())?
+            .map_err(|_| said!("link-err-unreachable"))?
             .error_for_status()
-            .map_err(|e| format!("The download isn't there ({e})."))?;
+            .map_err(|e| said!("download-missing", error = e.to_string()))?;
         let mut out = tokio::fs::File::create(&staged)
             .await
             .map_err(|e| e.to_string())?;
         let mut hasher = sha2::Sha256::new();
         let mut done = 0u64;
-        while let Some(chunk) = resp.chunk().await.map_err(|_| "The download was cut off.".to_string())? {
+        while let Some(chunk) = resp.chunk().await.map_err(|_| said!("download-cut-off"))? {
             done += chunk.len() as u64;
             if done > asset.size + 1_000_000 {
-                return Err("The download is larger than Link's.".into());
+                return Err(said!("download-larger-than-its", name = "Link"));
             }
             hasher.update(&chunk);
             out.write_all(&chunk).await.map_err(|e| e.to_string())?;
@@ -238,9 +225,7 @@ async fn install_binary(
         progress(Progress::Finishing);
         let got = hex::encode(hasher.finalize());
         if got != asset.sha256 {
-            return Err(format!(
-                "The download isn't the link-cli {VERSION} Trek expects (its checksum differs), so Trek didn't keep it."
-            ));
+            return Err(said!("link-err-checksum", version = VERSION));
         }
         #[cfg(unix)]
         {
@@ -258,12 +243,12 @@ async fn install_binary(
     result
 }
 
-async fn install_npm(progress: &(dyn Fn(Progress) + Send + Sync)) -> Result<(), String> {
+async fn install_npm(progress: &(dyn Fn(Progress) + Send + Sync)) -> Result<(), Said> {
     progress(Progress::Downloading { done: 0, total: 0 });
     if !crate::node::installed() {
         crate::node::install(&|_| {})
             .await
-            .map_err(|e| format!("Trek couldn't set up its Node for Link: {e:#}"))?;
+            .map_err(|e| said!("link-err-node", error = Said::of(&*e)))?;
     }
     let here = dir();
     std::fs::create_dir_all(&here).map_err(|e| e.to_string())?;
@@ -287,21 +272,19 @@ async fn install_npm(progress: &(dyn Fn(Progress) + Send + Sync)) -> Result<(), 
     })
     .await
     .map_err(|e| e.to_string())?
-    .map_err(|e| format!("Trek couldn't run npm: {e}"))?;
+    .map_err(|e| said!("link-err-npm", error = e.to_string()))?;
     progress(Progress::Finishing);
     if !out.status.success() {
-        return Err("npm couldn't install Link.".into());
+        return Err(said!("link-err-npm-install"));
     }
     // npm checked each tarball against the registry; this checks it's the one Trek pinned.
     let lock = std::fs::read_to_string(here.join("node_modules/.package-lock.json"))
-        .map_err(|_| "npm left no lockfile to check Link against.".to_string())?;
+        .map_err(|_| said!("link-err-npm-lockfile"))?;
     let lock: Value = serde_json::from_str(&lock).map_err(|e| e.to_string())?;
     let entry = &lock["packages"]["node_modules/@stripe/link-cli"];
     if entry["version"] != VERSION || entry["integrity"] != NPM_INTEGRITY {
         let _ = std::fs::remove_dir_all(here.join("node_modules"));
-        return Err(format!(
-            "npm installed a link-cli other than the {VERSION} Trek pinned, so Trek removed it."
-        ));
+        return Err(said!("link-err-npm-other", version = VERSION));
     }
     Ok(())
 }
@@ -353,11 +336,11 @@ pub struct LinkError {
     /// Link's code (`NOT_AUTHENTICATED`, `POLLING_TIMEOUT`…), or Trek's (`NOT_INSTALLED`,
     /// `LOCKED`, `REFUSED`, `TIMEOUT`, `CANCELLED`, `FAILED`).
     pub code: String,
-    pub message: String,
+    pub message: Said,
 }
 
 impl LinkError {
-    fn trek(code: &str, message: impl Into<String>) -> Self {
+    fn trek(code: &str, message: impl Into<Said>) -> Self {
         LinkError {
             code: code.into(),
             message: message.into(),
@@ -618,10 +601,7 @@ fn check_pinned(program: &Program) -> Result<(), LinkError> {
         return Ok(());
     }
     let _ = std::fs::remove_file(&binary);
-    Err(LinkError::trek(
-        "TAMPERED",
-        "Trek's copy of link-cli isn't the one it downloaded (its checksum differs), so Trek removed it without running it. The user connects Link again in Settings › Connections › Link to download it afresh.",
-    ))
+    Err(LinkError::trek("TAMPERED", said!("link-err-tampered")))
 }
 
 /// What a run gave.
@@ -645,12 +625,8 @@ fn run(
     mut on_line: Option<&mut dyn FnMut(&str)>,
 ) -> Result<Ran, LinkError> {
     allowed(args).map_err(|e| LinkError::trek("REFUSED", e))?;
-    let program = program().ok_or_else(|| {
-        LinkError::trek(
-            "NOT_INSTALLED",
-            "Link isn't installed in Trek. The user connects it in Settings › Connections › Link.",
-        )
-    })?;
+    let program = program()
+        .ok_or_else(|| LinkError::trek("NOT_INSTALLED", said!("link-err-not-installed")))?;
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     check_pinned(&program)?;
     // Anything but a read may change what `status` would say.
@@ -664,10 +640,7 @@ fn run(
     let session: Option<Zeroizing<String>> = match crate::keychain::read(SESSION) {
         crate::keychain::Lookup::Found(s) if !s.trim().is_empty() => Some(Zeroizing::new(s)),
         crate::keychain::Lookup::Locked => {
-            return Err(LinkError::trek(
-                "LOCKED",
-                "Trek can't read its Link sign-in until the user allows it (Settings › Connections › Link, Allow access).",
-            ));
+            return Err(LinkError::trek("LOCKED", said!("link-err-locked")));
         }
         _ if signing_in => None,
         _ => {
@@ -744,7 +717,7 @@ fn watch(
 ) -> Result<Ran, LinkError> {
     let mut child = command
         .spawn()
-        .map_err(|e| LinkError::trek("FAILED", format!("Trek couldn't start link-cli: {e}")))?;
+        .map_err(|e| LinkError::trek("FAILED", said!("link-err-start", error = e.to_string())))?;
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     let out = child.stdout.take();
     let reader = std::thread::spawn(move || {
@@ -791,7 +764,7 @@ fn watch(
                 let _ = child.wait();
                 return Err(LinkError::trek(
                     "TIMEOUT",
-                    format!("Link didn't answer within {} seconds.", timeout.as_secs()),
+                    said!("link-err-timeout", seconds = timeout.as_secs()),
                 ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
@@ -830,16 +803,21 @@ fn answer(ran: Ran) -> Result<Value, LinkError> {
     if let Some((code, e)) = error.filter(|_| !ran.ok || value.get("ok") == Some(&json!(false))) {
         return Err(LinkError {
             code: code.to_string(),
-            message: tidy(e["message"].as_str().unwrap_or("Link refused.")),
+            message: refusal(e),
         });
     }
     if !ran.ok {
-        return Err(LinkError::trek(
-            "FAILED",
-            "link-cli failed without saying why.",
-        ));
+        return Err(LinkError::trek("FAILED", said!("link-err-silent")));
     }
     Ok(value)
+}
+
+/// Why Link refused, in its own words when it gave some.
+fn refusal(error: &Value) -> Said {
+    match error["message"].as_str() {
+        Some(words) => tidy(words).into(),
+        None => said!("link-err-refused"),
+    }
 }
 
 /// Link's words, cleaned for showing: one line, key-shaped strings taken out.
@@ -895,7 +873,7 @@ pub fn sign_in(cancel: &AtomicBool, shown: &mut dyn FnMut(Phrase)) -> Result<(),
             Some("error") => {
                 failed = Some(LinkError {
                     code: v["error"]["code"].as_str().unwrap_or("FAILED").into(),
-                    message: tidy(v["error"]["message"].as_str().unwrap_or("Link refused.")),
+                    message: refusal(&v["error"]),
                 });
             }
             _ => {}
@@ -923,10 +901,7 @@ pub fn sign_in(cancel: &AtomicBool, shown: &mut dyn FnMut(Phrase)) -> Result<(),
         return Err(e);
     }
     if !done || !ran.ok || session() != Session::Kept {
-        return Err(LinkError::trek(
-            "FAILED",
-            "The sign-in didn't finish in Link. Try again.",
-        ));
+        return Err(LinkError::trek("FAILED", said!("link-err-sign-in")));
     }
     Ok(())
 }

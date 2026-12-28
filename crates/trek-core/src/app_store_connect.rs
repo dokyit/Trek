@@ -103,21 +103,18 @@ pub fn masked(id: &str) -> String {
 
 impl Credentials {
     /// Checked and tidied: the ids trimmed and of their shape, the key a PEM private key.
-    pub fn new(issuer_id: &str, key_id: &str, private_key: &str) -> Result<Self, String> {
+    pub fn new(issuer_id: &str, key_id: &str, private_key: &str) -> Result<Self, Said> {
         let issuer_id = issuer_id.trim().to_ascii_lowercase();
         let key_id = key_id.trim().to_ascii_uppercase();
         if !is_issuer_id(&issuer_id) {
-            return Err("The issuer ID is a UUID, like 57246542-96fe-1a63-e053-0824d011072a. It's above the keys in App Store Connect › Users and Access › Integrations.".into());
+            return Err(said!("asc-err-issuer"));
         }
         if !is_key_id(&key_id) {
-            return Err(
-                "The key ID is 10 letters and digits, as in the key's file name (AuthKey_<key ID>.p8)."
-                    .into(),
-            );
+            return Err(said!("asc-err-key-id"));
         }
         let private_key = private_key.trim().to_string();
         if !is_private_key(&private_key) {
-            return Err("That isn't an App Store Connect key: the .p8 file holds a private key (-----BEGIN PRIVATE KEY-----).".into());
+            return Err(said!("asc-err-key"));
         }
         Ok(Self {
             issuer_id,
@@ -241,17 +238,18 @@ pub struct FoundKey {
 
 impl FoundKey {
     /// The key read from its file, with the issuer given (or the one found).
-    pub fn credentials(&self, issuer_id: Option<&str>) -> Result<Credentials, String> {
+    pub fn credentials(&self, issuer_id: Option<&str>) -> Result<Credentials, Said> {
+        let path = || self.path.display().to_string();
+        let unread =
+            |e: std::io::Error| said!("asc-err-unread", path = path(), error = e.to_string());
         let issuer = issuer_id
             .or(self.issuer_id.as_deref())
-            .ok_or("Type the issuer ID: no script names it.")?;
-        let meta = std::fs::metadata(&self.path)
-            .map_err(|e| format!("{} can't be read: {e}", self.path.display()))?;
+            .ok_or_else(|| said!("asc-err-no-issuer"))?;
+        let meta = std::fs::metadata(&self.path).map_err(unread)?;
         if meta.len() > 8 << 10 {
-            return Err(format!("{} is too big to be a key.", self.path.display()));
+            return Err(said!("asc-err-too-big", path = path()));
         }
-        let key = std::fs::read_to_string(&self.path)
-            .map_err(|e| format!("{} can't be read: {e}", self.path.display()))?;
+        let key = std::fs::read_to_string(&self.path).map_err(unread)?;
         Credentials::new(issuer, &self.key_id, &key)
     }
 }
@@ -940,21 +938,24 @@ pub enum Step {
 }
 
 /// Whether `bytes` are the pinned source: its SHA-256, in constant time for no reason but habit.
-pub fn verify(bytes: &[u8], expected: &str) -> Result<(), String> {
+pub fn verify(bytes: &[u8], expected: &str) -> Result<(), Said> {
     use sha2::Digest as _;
     let got = hex::encode(sha2::Sha256::digest(bytes));
     if got.eq_ignore_ascii_case(expected) {
         Ok(())
     } else {
-        Err(format!(
-            "The download doesn't match asc-mcp {VERSION}'s checksum (expected {expected}, got {got}), so nothing was installed."
+        Err(said!(
+            "asc-err-checksum",
+            version = VERSION,
+            expected = expected,
+            got = got
         ))
     }
 }
 
 /// Unpack a verified `.tar.gz` into `into`, without its top folder (`asc-mcp-4.3.0/`). Entries
 /// that would land outside `into` are refused.
-pub fn unpack(bytes: &[u8], into: &Path) -> Result<(), String> {
+pub fn unpack(bytes: &[u8], into: &Path) -> Result<(), Said> {
     let gz = flate2::read::GzDecoder::new(bytes);
     let mut archive = tar::Archive::new(gz);
     std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
@@ -969,9 +970,9 @@ pub fn unpack(bytes: &[u8], into: &Path) -> Result<(), String> {
             .components()
             .any(|c| !matches!(c, std::path::Component::Normal(_)))
         {
-            return Err(format!(
-                "The archive has an unsafe path: {}",
-                path.display()
+            return Err(said!(
+                "asc-err-unsafe-path",
+                path = path.display().to_string()
             ));
         }
         let kind = entry.header().entry_type();
@@ -988,7 +989,7 @@ pub fn unpack(bytes: &[u8], into: &Path) -> Result<(), String> {
 
 /// Download the pinned source, check it, build it with Xcode's Swift, and install the program
 /// and its resources into [`install_dir`]. Blocking: minutes, on a thread of its own.
-pub fn install(step: &dyn Fn(Step)) -> Result<(), String> {
+pub fn install(step: &dyn Fn(Step)) -> Result<(), Said> {
     if !cfg!(target_os = "macos") {
         return Err("asc-mcp runs only on a Mac.".into());
     }
@@ -998,12 +999,12 @@ pub fn install(step: &dyn Fn(Step)) -> Result<(), String> {
         .ok()
         .filter(|o| o.status.success());
     if swift.is_none() {
-        return Err("Building asc-mcp needs Xcode (Swift 6.2 or later). Install Xcode from the App Store, open it once, then try again.".into());
+        return Err(said!("asc-err-no-xcode"));
     }
     step(Step::Downloading);
     let bytes = crate::runtime()
         .block_on(download(SOURCE_URL))
-        .map_err(|e| format!("Couldn't download asc-mcp {VERSION}: {e}"))?;
+        .map_err(|e| said!("asc-err-download", version = VERSION, error = e))?;
     verify(&bytes, SOURCE_SHA256)?;
     let root = root();
     let work = root.join("build-work");
@@ -1020,7 +1021,7 @@ pub fn install(step: &dyn Fn(Step)) -> Result<(), String> {
         .arg(&scratch)
         .env("PATH", crate::detect::login_path())
         .output()
-        .map_err(|e| format!("Couldn't run swift build: {e}"))?;
+        .map_err(|e| said!("asc-err-swift", error = e.to_string()))?;
     if !out.status.success() {
         let said = String::from_utf8_lossy(&out.stderr).to_string()
             + &String::from_utf8_lossy(&out.stdout);
@@ -1031,9 +1032,9 @@ pub fn install(step: &dyn Fn(Step)) -> Result<(), String> {
             .collect();
         let _ = std::fs::remove_dir_all(&work);
         return Err(if tail.is_empty() {
-            "swift build failed. asc-mcp needs Xcode 26 or later (Swift 6.2).".into()
+            said!("asc-err-build")
         } else {
-            format!("swift build failed: {}", tail.join(" "))
+            said!("asc-err-build-said", why = tail.join(" "))
         });
     }
     let built = scratch.join("release");
@@ -1041,9 +1042,9 @@ pub fn install(step: &dyn Fn(Step)) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&staged);
     std::fs::create_dir_all(&staged).map_err(|e| e.to_string())?;
     std::fs::copy(built.join("asc-mcp"), staged.join("asc-mcp"))
-        .map_err(|e| format!("Couldn't copy the program: {e}"))?;
+        .map_err(|e| said!("asc-err-copy", error = e.to_string()))?;
     copy_dir(&built.join(BUNDLE), &staged.join(BUNDLE))
-        .map_err(|e| format!("Couldn't copy its resources: {e}"))?;
+        .map_err(|e| said!("asc-err-copy-resources", error = e.to_string()))?;
     let _ = std::fs::remove_dir_all(install_dir());
     std::fs::rename(&staged, install_dir()).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(&work);
@@ -1059,7 +1060,7 @@ pub fn install(step: &dyn Fn(Step)) -> Result<(), String> {
     Ok(())
 }
 
-async fn download(url: &str) -> Result<Vec<u8>, String> {
+async fn download(url: &str) -> Result<Vec<u8>, Said> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
         .build()
@@ -1072,7 +1073,7 @@ async fn download(url: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())?;
     let bytes = response.bytes().await.map_err(|e| e.to_string())?;
     if bytes.len() > MAX_ARCHIVE {
-        return Err("it's far bigger than the release".into());
+        return Err(said!("asc-err-too-large"));
     }
     Ok(bytes.to_vec())
 }

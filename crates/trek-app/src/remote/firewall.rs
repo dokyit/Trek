@@ -13,6 +13,8 @@
 // Elsewhere only the tests use it; Windows reads the firewall with it.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use trek_i18n::t;
+
 /// The firewall's network profiles, as its bits.
 const DOMAIN: i32 = 1;
 const PRIVATE: i32 = 2;
@@ -93,27 +95,32 @@ impl Firewall {
     pub fn note(&self) -> Option<String> {
         let mut said = vec![];
         for (kind, verdict, names) in &self.kinds {
-            let networks = match names.as_slice() {
-                [] => format!("this PC's {kind} network"),
-                [one] => format!("{one} (a {kind} network)"),
-                many => format!("{} ({kind} networks)", many.join(" and ")),
-            };
+            let count = names.len();
+            let all = (names.iter().cloned())
+                .reduce(|first, second| t!("mobile-firewall-and", first = first, second = second))
+                .unwrap_or_default();
+            let networks = t!(
+                "mobile-firewall-networks",
+                count = count,
+                names = all,
+                kind = *kind
+            );
             match verdict {
                 Verdict::Open => {}
-                Verdict::NotAsked => said.push(format!(
-                    "Windows Firewall keeps phones out on {networks} until its question is answered with Allow."
-                )),
-                Verdict::Blocked => {
-                    let other = if *kind == "public" {
-                        let name = names.first().map_or("it", String::as_str);
-                        format!(", or make {name} a private network in Windows' network settings")
-                    } else {
-                        String::new()
-                    };
-                    said.push(format!(
-                        "Windows Firewall keeps phones out on {networks}, so one there can't reach this PC. Allow Trek on {kind} networks in the firewall settings{other}."
-                    ));
+                Verdict::NotAsked => {
+                    said.push(t!("mobile-firewall-not-asked", networks = networks));
                 }
+                Verdict::Blocked if *kind == "public" => said.push(t!(
+                    "mobile-firewall-blocked-public",
+                    networks = networks,
+                    count = count,
+                    name = names.first().map_or("", String::as_str)
+                )),
+                Verdict::Blocked => said.push(t!(
+                    "mobile-firewall-blocked",
+                    networks = networks,
+                    kind = *kind
+                )),
             }
         }
         (!said.is_empty()).then(|| said.join(" "))
@@ -417,6 +424,24 @@ mod tests {
             .unwrap();
         assert!(
             note.contains("this PC's private network until its question is answered"),
+            "{note}"
+        );
+        let two = firewall(vec![(
+            "private",
+            Verdict::Blocked,
+            vec!["Home".into(), "Tailscale".into()],
+        )]);
+        let note = two.note().unwrap();
+        assert!(
+            note.contains("on Home and Tailscale (private networks), so"),
+            "{note}"
+        );
+        trek_i18n::set(trek_i18n::by_code("it").unwrap());
+        let note = two.note().unwrap();
+        trek_i18n::set(trek_i18n::english());
+        assert!(
+            note.contains("su Home e Tailscale (reti private), quindi")
+                && note.ends_with("consenti Trek sulle reti private."),
             "{note}"
         );
     }

@@ -60,7 +60,7 @@ pub static LANGUAGES: &[Language] = &[
         code: "it",
         name: "Italiano",
         english: "Italian",
-        ready: false,
+        ready: true,
     },
     Language {
         code: "ja",
@@ -106,7 +106,7 @@ pub static SCREENS: &[Screen] = &[
     },
     Screen {
         name: "Settings",
-        in_catalog: false,
+        in_catalog: true,
     },
     Screen {
         name: "Errors and notices",

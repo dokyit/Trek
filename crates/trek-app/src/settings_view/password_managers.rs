@@ -37,7 +37,7 @@ use trek_core::secrets::grants::Grant;
 use trek_core::secrets::infisical::{self, Infisical};
 use trek_core::secrets::providers::{self, Bitwarden, BitwardenSecrets, OnePassword};
 use trek_core::secrets::{Provider, audit, bws};
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 use zeroize::Zeroizing;
 
 /// Where each provider's CLI is explained and downloaded (its own docs).
@@ -146,11 +146,11 @@ pub(crate) struct ManagersRow {
     /// Something being saved, removed, unlocked or checked.
     busy: bool,
     /// Why the last step didn't go through, for the sheet.
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<Said>,
     /// A CLI being installed (`providers::install`).
     pub(crate) installing: Option<Provider>,
     /// Why the last install didn't go, for its row and sheet.
-    pub(crate) install_failed: Option<(Provider, String)>,
+    pub(crate) install_failed: Option<(Provider, Said)>,
 }
 
 impl ManagersRow {
@@ -247,26 +247,26 @@ pub(crate) fn status(
             OnePassword::ServiceAccount(Err(why)) => (
                 Tone::Bad,
                 t!("managers-1password-refused"),
-                Some(why.clone()),
+                Some(why.shown().into_owned()),
             ),
             OnePassword::ServiceAccount(Ok(url)) if !on => {
-                off(t!("managers-1password-account", url = url))
+                off(t!("managers-1password-account", url = url.shown()))
             }
             OnePassword::ServiceAccount(Ok(url)) => (
                 Tone::Good,
                 t!("connections-connected"),
-                Some(t!("managers-1password-account", url = url)),
+                Some(t!("managers-1password-account", url = url.shown())),
             ),
             OnePassword::DesktopApp(accounts) if accounts.is_empty() => (
                 Tone::NeedsYou,
                 t!("managers-1password-integration"),
                 Some(t!("managers-1password-integration-how")),
             ),
-            OnePassword::DesktopApp(accounts) if !on => off(accounts.join(", ")),
+            OnePassword::DesktopApp(accounts) if !on => off(listed(accounts)),
             OnePassword::DesktopApp(accounts) => (
                 Tone::Good,
                 t!("connections-connected"),
-                Some(accounts.join(", ")),
+                Some(listed(accounts)),
             ),
         },
         Provider::Bitwarden => match &p.bitwarden {
@@ -296,7 +296,7 @@ pub(crate) fn status(
             Bitwarden::Problem(why) => (
                 Tone::Bad,
                 t!("managers-bitwarden-unreadable"),
-                Some(why.clone()),
+                Some(why.shown().into_owned()),
             ),
         },
         Provider::BitwardenSecrets => match &p.bitwarden_secrets {
@@ -315,9 +315,11 @@ pub(crate) fn status(
                 t!("managers-allow-access"),
                 Some(t!("managers-bws-locked")),
             ),
-            BitwardenSecrets::Token(Err(why)) => {
-                (Tone::Bad, t!("managers-token-refused"), Some(why.clone()))
-            }
+            BitwardenSecrets::Token(Err(why)) => (
+                Tone::Bad,
+                t!("managers-token-refused"),
+                Some(why.shown().into_owned()),
+            ),
             BitwardenSecrets::Token(Ok((n, server))) => {
                 let mut projects = t!("managers-projects", count = *n);
                 if let Some(s) = server {
@@ -351,11 +353,10 @@ pub(crate) fn status(
                     return (
                         Tone::Bad,
                         t!("managers-token-refused"),
-                        Some(format!("{config}: {why}")),
+                        Some(format!("{}: {}", config.shown(), why.shown())),
                     );
                 }
-                let names: Vec<&str> = all.iter().map(|(c, _)| c.as_str()).collect();
-                let names = names.join(", ");
+                let names = listed(all.iter().map(|(c, _)| c));
                 if on {
                     (Tone::Good, t!("connections-connected"), Some(names))
                 } else {
@@ -382,7 +383,7 @@ pub(crate) fn status(
             Infisical::Identity(_, Err(why)) => (
                 Tone::Bad,
                 t!("managers-infisical-refused"),
-                Some(why.clone()),
+                Some(why.shown().into_owned()),
             ),
             Infisical::Identity(server, Ok(())) => {
                 let server = host_of(server).to_string();
@@ -396,6 +397,12 @@ pub(crate) fn status(
         // No row: the Browser's own passwords are under Website passwords.
         Provider::Vault => (Tone::Quiet, String::new(), None),
     }
+}
+
+/// Several accounts' names on one line.
+fn listed<'a>(names: impl IntoIterator<Item = &'a Said>) -> String {
+    let names: Vec<_> = names.into_iter().map(Said::shown).collect();
+    names.join(", ")
 }
 
 /// A server's address without its scheme, as a row shows it.
@@ -558,7 +565,7 @@ impl SettingsView {
     /// goes on the sheet.
     pub(crate) fn managers_do(
         &mut self,
-        work: impl FnOnce() -> Result<(), String> + Send + 'static,
+        work: impl FnOnce() -> Result<(), Said> + Send + 'static,
         then: impl FnOnce(&mut Workspace, &mut Context<Workspace>) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -575,7 +582,7 @@ impl SettingsView {
             let done = rx
                 .recv()
                 .await
-                .unwrap_or_else(|_| Err(t!("connections-stopped")));
+                .unwrap_or_else(|_| Err(said!("connections-stopped")));
             let _ = this.update(cx, |this, cx| {
                 this.managers.busy = false;
                 match done {
@@ -607,7 +614,7 @@ impl SettingsView {
             let done = rx
                 .recv()
                 .await
-                .unwrap_or_else(|_| Err(t!("connections-stopped")));
+                .unwrap_or_else(|_| Err(said!("connections-stopped")));
             let _ = this.update(cx, |this, cx| {
                 this.managers.installing = None;
                 if let Err(why) = done {
@@ -640,7 +647,7 @@ impl SettingsView {
             (Some((p, why)), _) if *p == provider && !installed => (
                 Tone::Bad,
                 t!("connections-install-failed"),
-                Some(why.clone()),
+                Some(why.shown().into_owned()),
             ),
             _ => status(provider, probe.as_ref(), on),
         };
@@ -1229,7 +1236,7 @@ impl KeySheet {
         let saved = name.clone();
         self.settings.update(cx, |s, cx| {
             s.managers_do(
-                move || providers::keychain_save(&name, &value).map_err(|e| e.to_string()),
+                move || providers::keychain_save(&name, &value).map_err(|e| Said::of(&*e)),
                 move |ws, cx| {
                     let list = &mut ws.settings.secrets.keychain;
                     if !list.contains(&saved) {
@@ -1269,7 +1276,8 @@ impl Render for KeySheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let name = self.name(cx);
-        let error = self.settings.read(cx).managers.error.clone();
+        let error = self.settings.read(cx).managers.error.as_ref();
+        let error = error.map(|e| e.shown().into_owned());
         let field = |label: String, input: AnyElement| {
             v_flex()
                 .gap(px(6.))
@@ -1587,6 +1595,7 @@ impl ManagerSheet {
             .map(|(_, why)| why);
         let ready = probe.is_some_and(|p| usable(provider, p));
         let error_line = error.map(|why| {
+            let why = why.shown().into_owned();
             #[cfg(any(test, feature = "test-support"))]
             super::shown::text(&why);
             div()
@@ -1636,7 +1645,7 @@ impl ManagerSheet {
                     ),
                     None => t!("managers-installing", program = program),
                 },
-                (Some(why), _) => t!("managers-install-failed", why = why),
+                (Some(why), _) => t!("managers-install-failed", why = why.shown()),
                 (None, Some(how)) => match how.download {
                     Some((version, _)) => t!(
                         "managers-runs-download",
@@ -1735,13 +1744,13 @@ impl ManagerSheet {
                     matches!(&state, Some(OnePassword::DesktopApp(a)) if !a.is_empty());
                 let connect_detail = match &state {
                     Some(OnePassword::ServiceAccount(Ok(url))) => {
-                        t!("managers-1password-kept", url = url)
+                        t!("managers-1password-kept", url = url.shown())
                     }
                     Some(OnePassword::ServiceAccount(Err(why))) => {
-                        t!("managers-1password-refused-why", why = why)
+                        t!("managers-1password-refused-why", why = why.shown())
                     }
                     Some(OnePassword::DesktopApp(a)) if !a.is_empty() => {
-                        t!("managers-1password-app", accounts = a.join(", "))
+                        t!("managers-1password-app", accounts = listed(a))
                     }
                     _ => t!("managers-1password-connect"),
                 };
@@ -1899,7 +1908,7 @@ impl ManagerSheet {
                                     t!("managers-bws-kept-us", count = *n)
                                 }
                                 Some(BitwardenSecrets::Token(Err(why))) => {
-                                    t!("managers-bws-refused", why = why)
+                                    t!("managers-bws-refused", why = why.shown())
                                 }
                                 _ => t!("managers-bws-connect"),
                             },
@@ -1945,7 +1954,7 @@ impl ManagerSheet {
                 let locked = matches!(state, Some(Doppler::TokenLocked));
                 let can = !Self::typed(&self.first, cx).trim().is_empty();
                 let rows = tokens.iter().enumerate().map(|(i, (config, took))| {
-                    let gone = config.clone();
+                    let gone = config.to_string();
                     h_flex()
                         .pl(px(32.))
                         .gap_2()
@@ -1956,12 +1965,12 @@ impl ManagerSheet {
                                 .truncate()
                                 .font_family(cx.theme().mono_font_family.clone())
                                 .text_size(px(text::LABEL))
-                                .child(config.clone()),
+                                .child(config.shown().into_owned()),
                         )
                         .child(div().text_size(px(text::LABEL)).text_color(muted).child(
                             match took {
                                 Ok(()) => t!("connections-connected"),
-                                Err(why) => t!("managers-doppler-refused", why = why),
+                                Err(why) => t!("managers-doppler-refused", why = why.shown()),
                             },
                         ))
                         .child(
@@ -2038,7 +2047,7 @@ impl ManagerSheet {
                                     t!("managers-infisical-kept", server = host_of(server))
                                 }
                                 Some(Infisical::Identity(_, Err(why))) => {
-                                    t!("managers-infisical-refused-why", why = why)
+                                    t!("managers-infisical-refused-why", why = why.shown())
                                 }
                                 _ => t!("managers-infisical-connect"),
                             },
