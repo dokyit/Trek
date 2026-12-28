@@ -96,7 +96,8 @@ class SmallPartsTest {
         val end = System.currentTimeMillis() + 10_000
         while (!done()) {
             check(System.currentTimeMillis() < end) { "It took too long" }
-            shadowOf(Looper.getMainLooper()).idle()
+            // The main thread's clock stands still by itself: what waits on it would never come.
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10))
             Thread.sleep(10)
         }
     }
