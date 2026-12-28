@@ -1,5 +1,6 @@
 package dev.trek.mobile
 
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,7 @@ import dev.trek.mobile.ui.SideChatSheet
 import dev.trek.mobile.ui.theme.TrekTheme
 import java.io.File
 import java.nio.file.Files
+import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** What followed `/side` isn't lost with the sheet, closed before the computer answered. */
@@ -60,18 +63,24 @@ class SideChatSheetTest {
         answer.complete(Unit)
     }
 
+    /** The main thread's clock stands still by itself: the answer waits on it. */
+    private fun waitsInTheThread(thread: String) = compose.waitUntil(10_000) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+        model.draft(thread).isNotEmpty()
+    }
+
     @Test fun refusedAfterItClosedTheQuestionWaitsInTheThread() {
         DemoSwitches.refuses = true
         val thread = "${DemoHost.ID}:t-tailscale"
         askAndClose(thread)
-        compose.waitUntil(10_000) { model.draft(thread).isNotEmpty() }
+        waitsInTheThread(thread)
         assertEquals("/side Why this one?", model.draft(thread))
     }
 
     @Test fun withNoSideChatYetItWaitsInTheThread() {
         val thread = "${DemoHost.ID}:t-release"
         askAndClose(thread)
-        compose.waitUntil(10_000) { model.draft(thread).isNotEmpty() }
+        waitsInTheThread(thread)
         assertEquals("/side Why this one?", model.draft(thread))
     }
 }
