@@ -75,7 +75,7 @@ struct ContextBreakdown: View {
         if card.compact != "none" {
             Button {
                 compacting = true
-                model.threadAction(threadID, .compact, done: "Compacting")
+                model.threadAction(threadID, .compact, done: "Compacting") { compacting = false }
             } label: {
                 HStack(spacing: 6) {
                     if running { ProgressView().controlSize(.mini) } else { Image(symbol: TrekSymbol.compact) }

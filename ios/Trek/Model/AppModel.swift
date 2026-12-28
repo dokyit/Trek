@@ -197,8 +197,9 @@ final class AppModel {
     /// button), wherever Bots was opened: the tabs' New thread pill stays out from under them.
     var botFoots: Set<String> = []
     /// Messages on their way from each thread's composer: until the Mac has answered, an empty
-    /// composer doesn't drop the kept draft (the app may be ended before the answer comes).
-    @ObservationIgnored var sending: [String: Int] = [:]
+    /// composer doesn't drop the kept draft (the app may be ended before the answer comes). Watched:
+    /// a row's pencil waits for them too (`leftUnsent`).
+    var sending: [String: Int] = [:]
     /// Threads whose composer holds something typed under a secret's card: never kept on disk.
     @ObservationIgnored var offDisk: Set<String> = []
     /// The thread screens up, the one in view last (a side chat's sheet is over its thread's).
@@ -1337,9 +1338,15 @@ final class AppModel {
         }
     }
 
-    func threadAction(_ tid: String, _ action: ThreadAction, done: String? = nil) {
-        act(.threadAction(threadId: tid, action: action)) { [weak self] _ in
-            if let done { self?.show(done) }
+    /// `refused`: it wasn't taken; the toast says why.
+    func threadAction(_ tid: String, _ action: ThreadAction, done: String? = nil, refused: (() -> Void)? = nil) {
+        request(.threadAction(threadId: tid, action: action)) { [weak self] reply in
+            if case .error(_, _, let text) = reply {
+                self?.show(text, error: true)
+                refused?()
+            } else if let done {
+                self?.show(done)
+            }
         }
     }
 

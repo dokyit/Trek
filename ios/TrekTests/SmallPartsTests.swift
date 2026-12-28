@@ -60,8 +60,18 @@ struct SmallPartsTests {
     // MARK: Run again
 
     @Test func cancelledChecksOfferToRunAgain() {
-        let card = DemoMac.card("pr-cancelled")
+        var card = DemoMac.card("pr-cancelled")
         #expect(card.checksCancelled && card.actions == [.rerun])
+        #expect(card.chipParts.state == "Checks cancelled")
+        // Red checks, a refused merge and a finished pull request have their own words.
+        for step in ["2 checks are failing", "Merge failed: 5 checks were cancelled"] {
+            card.step = step
+            #expect(!card.checksCancelled, "\(step)")
+        }
+        card.step = "1 check was cancelled"
+        #expect(card.checksCancelled)
+        card.phase = .merged
+        #expect(!card.checksCancelled)
         #expect(DemoMac.cardAfter(.rerun, on: "pr-cancelled") == "pr-checking")
     }
 }
