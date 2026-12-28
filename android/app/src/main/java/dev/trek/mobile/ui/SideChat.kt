@@ -61,6 +61,7 @@ import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.ComposerDraft
 import dev.trek.mobile.model.SideChatPhase
 import dev.trek.mobile.model.SideChatWords
+import dev.trek.mobile.model.SideCommand
 import dev.trek.mobile.net.RequestFailed
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
@@ -120,7 +121,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
         try {
             phase = SideChatPhase.found(phase, model.findSideChat(parent), fresh)
             if (waiting != null) when (val p = phase) {
-                is SideChatPhase.Chat -> model.send(p.key, waiting, null)?.let(model::notice)
+                is SideChatPhase.Chat -> model.sendLater(p.key, waiting, null) {}
                 SideChatPhase.Draft -> {
                     draft = ComposerDraft.of(waiting)
                     start()
@@ -131,9 +132,14 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
             val was = phase
             val why = e.message ?: "The computer couldn't say."
             phase = SideChatPhase.failed(phase, why)
-            // On a chat or a draft there's somewhere to say it; the question waits in a draft's composer.
+            // On a chat or a draft there's somewhere to say it.
             if (was != SideChatPhase.Finding) model.notice(why)
-            if (waiting != null && phase == SideChatPhase.Draft) draft = ComposerDraft.of(waiting)
+            // The question waits in the composer there is: the side chat's, a new one's, or the thread's, as it was typed there.
+            if (waiting != null) when (val p = phase) {
+                is SideChatPhase.Chat -> model.putBack(p.key, waiting)
+                SideChatPhase.Draft -> draft = ComposerDraft.of(waiting)
+                else -> model.putBack(parent, SideCommand.typed(waiting))
+            }
         }
     }
 

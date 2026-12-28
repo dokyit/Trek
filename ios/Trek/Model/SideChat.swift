@@ -30,6 +30,12 @@ nonisolated enum SideCommand {
         return rest.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The message `question` came from, quotes first: how it goes back in the thread's composer.
+    static func typed(_ question: String) -> String {
+        let (quotes, words) = Quote.split(question)
+        return Quote.prepend(quotes, words.isEmpty ? "/\(name)" : "/\(name) \(words)")
+    }
+
     /// Its row in the `/` picker, one of Trek's own.
     static let info = CommandInfo(name: name, description: "Ask a quick question beside this thread", kind: .command, trek: true)
 

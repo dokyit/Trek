@@ -69,10 +69,13 @@ nonisolated struct Quote: Equatable, Identifiable, Sendable {
 
     /// The words picked in `answer` (as it reads on screen), or nil when they're only spaces.
     static func picked(_ range: Range<String.Index>, in answer: String) -> Quote? {
+        // Spaces at its ends are beside it: there they say that it's whole words.
+        var range = range
+        while !range.isEmpty, answer[range.lowerBound].isWhitespace { range = answer.index(after: range.lowerBound)..<range.upperBound }
+        while !range.isEmpty, answer[answer.index(before: range.upperBound)].isWhitespace { range = range.lowerBound..<answer.index(before: range.upperBound) }
         let text = String(answer[range])
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         var quote = Quote(text: text, from: "assistant")
         if text.count <= short {

@@ -461,7 +461,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                     }
                                     // The turn's footer: copy, when and how long, then undo, retry and fork.
                                     b.item.kind == "turn_end" -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        if (chatBot != null) b.item.at?.let { Text(botClock(it), color = c.muted, style = TrekType.caption) }
+                                        if (chatBot != null) b.item.at?.let { BotAnswered(botClock(it), b.id, ::perform) }
                                         else TurnActions(
                                             b.id, b.item.took_secs, b.item.at, latest = b.id == lastTurn, busy = working, models = retryModels, act = ::perform,
                                         )

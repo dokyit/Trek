@@ -41,6 +41,12 @@ object SideCommand {
         return rest.trim()
     }
 
+    /** The message [question] came from, quotes first: how it goes back in the thread's composer. */
+    fun typed(question: String): String {
+        val (quotes, words) = Quote.split(question)
+        return Quote.prepend(quotes, if (words.isEmpty()) "/$NAME" else "/$NAME $words")
+    }
+
     /** Its row in the `/` picker, one of Trek's own. */
     val info = CommandInfo(NAME, "Ask a quick question beside this thread", "command", trek = true)
 

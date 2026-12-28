@@ -78,7 +78,7 @@ fun QuoteStrip(quotes: List<Quote>, onRemove: (Int) -> Unit) {
                 Symbol(TrekSymbol.quote, 13f, c.muted)
                 Text(quote.line, style = TrekType.subheadline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Box(
-                    Modifier.size(44.dp).clickable(role = Role.Button) { onRemove(i) }
+                    Modifier.size(48.dp).clickable(role = Role.Button) { onRemove(i) }
                         .semantics { contentDescription = "Remove quote: ${quote.line}" }.testTag("quote-remove"),
                     contentAlignment = Alignment.Center,
                 ) { Symbol(R.drawable.ic_xmark, 12f, c.muted) }
@@ -211,19 +211,16 @@ private class QuoteToolbar(private val view: View, private val onQuote: () -> Un
     }
 }
 
-/** A bot's answer, held for a menu: its chat has no rows of buttons under its messages. */
+/**
+ * A bot's answer, held for a menu: its chat has no rows of buttons under its messages. TalkBack
+ * reads it part by part, and has the same under it, at the time ([BotAnswered]).
+ */
 @Composable
 internal fun BotAnswer(text: String, act: (RowAction) -> Unit, answer: @Composable () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Box(
-        Modifier.fillMaxWidth().onPlaced { place[0] = it }.holdToSelect { open = true }
-            .semantics(mergeDescendants = true) {
-                customActions = listOf(
-                    CustomAccessibilityAction("Copy") { act(RowAction.Copy(text)); true },
-                    CustomAccessibilityAction("Quote") { act(RowAction.Quote(text)); true },
-                )
-            }.testTag("bot-answer"),
+        Modifier.fillMaxWidth().onPlaced { place[0] = it }.holdToSelect { open = true }.testTag("bot-answer"),
     ) {
         answer()
         LiftedMenu(
@@ -237,3 +234,15 @@ internal fun BotAnswer(text: String, act: (RowAction) -> Unit, answer: @Composab
         }
     }
 }
+
+/** When a bot answered, which offers TalkBack what's done with the answer. */
+@Composable
+internal fun BotAnswered(time: String, end: String, act: (RowAction) -> Unit) = Text(
+    time, color = Trek.colors.muted, style = TrekType.caption,
+    modifier = Modifier.semantics {
+        customActions = listOf(
+            CustomAccessibilityAction("Copy response") { act(RowAction.CopyResponse(end)); true },
+            CustomAccessibilityAction("Quote part of the response") { act(RowAction.QuoteResponse(end)); true },
+        )
+    },
+)

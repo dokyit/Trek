@@ -8,11 +8,17 @@ struct QuotePicker: View {
     var markdown: String
     var quote: (Quote) -> Void
     var close: () -> Void
+    /// It's a sheet, over the app's own toasts.
+    var covers: Bool
     @State private var pieces: [AnswerWords.Piece]?
     @State private var picked = NSRange(location: 0, length: 0)
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if covers { picker.showsToasts() } else { picker }
+    }
+
+    private var picker: some View {
         NavigationStack {
             Group {
                 if let pieces {

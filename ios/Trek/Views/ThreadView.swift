@@ -109,12 +109,13 @@ final class ComposerState {
     /// can land seconds after the message went; a keystroke ends the watch long before this.
     static let echoWindow: TimeInterval = 8
 
-    /// A message went: the composer starts empty.
-    func cleared(after text: String, at time: Date? = nil) {
+    /// A message went: the composer starts empty. `quoted`: what it quoted, where another quote
+    /// could be picked while its files went up; that one stays for the next.
+    func cleared(after text: String, quoted: [Quote]? = nil, at time: Date? = nil) {
         KeyboardEcho.after(sending: text)
         sent = (text, time ?? now())
         draft = ""
-        quotes = []
+        quotes = quoted.map { went in quotes.filter { q in !went.contains { $0.id == q.id } } } ?? []
         photos = []
         for f in files { f.discard() }
         files = []
@@ -346,7 +347,7 @@ private struct ThreadScreen: View {
                     }
                     composer.quoting = nil
                     composer.focusRequest += 1
-                }, close: { composer.quoting = nil })
+                }, close: { composer.quoting = nil }, covers: sizeClass != .regular)
                 .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
             }
             .sheet(isPresented: $showingGit) { GitSheet(threadID: threadID).grows(from: .git, in: growing) }
@@ -404,7 +405,11 @@ private struct ThreadScreen: View {
                 default: break
                 }
             }
-            .onDisappear { model.unsubscribe(threadID, view: view) }
+            .onDisappear {
+                model.unsubscribe(threadID, view: view)
+                // The composer outlives the screen: back here, the picker isn't up again.
+                composer.quoting = nil
+            }
     }
 
     /// The models a turn can be retried with: the thread's agent's others.
@@ -1753,6 +1758,7 @@ private struct ComposerArea: View {
         // Videos and files go up first, a piece at a time; the message waits as it is (and stays
         // in the composer if they, or it, don't go).
         let composer = composer, model = model, threadID = threadID, newPromptSent = newPromptSent
+        let quoted = composer.quotes
         composer.uploading = true
         Task {
             do {
@@ -1765,7 +1771,7 @@ private struct ComposerArea: View {
                 }, sent: {
                     composer.uploading = false
                     composer.consult = nil
-                    composer.cleared(after: composer.draft)
+                    composer.cleared(after: composer.draft, quoted: quoted)
                 })
             } catch {
                 composer.uploading = false

@@ -75,7 +75,12 @@ data class Quote(
 
         /** The words from [start] to [end] of [answer] (as it reads on screen), or null when they're only spaces. */
         fun picked(answer: String, start: Int, end: Int): Quote? {
-            val text = answer.substring(start, end).replace("\r\n", "\n").replace('\r', '\n').trim()
+            // Spaces at its ends are beside it: there they say that it's whole words.
+            var start = start
+            var end = end
+            while (start < end && answer[start].isWhitespace()) start++
+            while (end > start && answer[end - 1].isWhitespace()) end--
+            val text = answer.substring(start, end).replace("\r\n", "\n").replace('\r', '\n')
             if (text.isEmpty()) return null
             if (length(text) > SHORT) return Quote(text, from = "assistant")
             return Quote(text, "assistant", beside(answer.substring(0, start), left = true), beside(answer.substring(end), left = false))
@@ -132,6 +137,12 @@ data class ComposerDraft(val words: String = "", val quotes: List<Quote> = empty
     fun restoring(text: String): ComposerDraft {
         val (quoted, said) = Quote.split(text)
         return ComposerDraft(if (said.isEmpty()) words else if (words.isBlank()) said else said + "\n" + words, quoted + quotes)
+    }
+
+    /** What's left once [text] went: a quote picked while its files were going up stays for the next. */
+    fun without(text: String): ComposerDraft {
+        val (quoted, said) = Quote.split(text)
+        return ComposerDraft(if (words.trim() == said.trim()) "" else words, quotes.filter { it !in quoted })
     }
 
     /** A message taken back to change (one that was queued), after what's here. */

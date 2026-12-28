@@ -60,7 +60,9 @@ extension AppModel {
         guard declined || value != nil else { return }
         // Typed into a message box first, as it was: it mustn't go from there later by accident.
         if let typed = value?.reveal() {
-            for c in composers.values where c.draft.trimmingCharacters(in: .whitespacesAndNewlines) == typed { c.put("") }
+            for c in composers.values where c.draft.trimmingCharacters(in: .whitespacesAndNewlines) == typed {
+                c.put(Quote.prepend(c.quotes, ""))
+            }
         }
         let machine = link.name
         request(.answer(threadId: tid, requestId: ask.requestId, response: .secret(value))) { [weak self, weak entry] reply in

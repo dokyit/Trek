@@ -10,6 +10,7 @@ import dev.trek.mobile.model.MapPrefs
 import dev.trek.mobile.model.MessageText
 import dev.trek.mobile.model.QueueRows
 import dev.trek.mobile.model.Quote
+import dev.trek.mobile.model.SideCommand
 import dev.trek.mobile.store.PairingStore
 import dev.trek.mobile.store.Sealer
 import dev.trek.mobile.ui.AnswerText
@@ -88,6 +89,9 @@ class QuoteTest {
         fun pick(words: String, at: Int = answer.indexOf(words)) = Quote.picked(answer, at, at + words.length)
         assertEquals(Quote("cache", "assistant", "The ", " is filled first…"), pick("cache"))
         assertEquals(Quote("cache", "assistant", "…first. Then the ", " is read by…"), pick("cache", answer.lastIndexOf("cache")))
+        // Spaces picked with it are beside it.
+        assertEquals(pick("cache"), pick("cache "))
+        assertEquals(pick("cache"), pick(" cache "))
         // Long enough to be found by itself.
         assertEquals(Quote("Then the cache is read by the worker", "assistant"), pick("Then the cache is read by the worker"))
         assertNull(pick(" "))
@@ -173,6 +177,19 @@ class QuoteTest {
             Thread.sleep(10)
         }
         assertEquals(ComposerDraft("Why?\nAnd this", listOf(Quote("the cache", from = "assistant"))), ComposerDraft.of(model.draft("gone:t1")))
+    }
+
+    @Test fun aQuotePickedWhileFilesGoUpStaysForTheNext() {
+        val went = ComposerDraft("Look at this", listOf(Quote("one")))
+        assertEquals(ComposerDraft(), went.without(went.unsent))
+        assertEquals(ComposerDraft("", listOf(Quote("two"))), went.quoting(Quote("two"))!!.without(went.unsent))
+    }
+
+    @Test fun aSideQuestionGoesBackAsItWasTyped() {
+        val quotes = listOf(Quote("the cache", from = "assistant"))
+        assertEquals(Quote.prepend(quotes, "/side why?"), SideCommand.typed(Quote.prepend(quotes, "why?")))
+        assertEquals("/side why?", SideCommand.typed("why?"))
+        assertEquals(Quote.prepend(quotes, "/side"), SideCommand.typed(Quote.prepend(quotes, "")))
     }
 
     @Test fun aMessagePutBackHasItsQuotes() {

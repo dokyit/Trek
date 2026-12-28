@@ -44,6 +44,7 @@ struct QuoteTests {
         }
         let first = try #require(try pick("cache")), second = try #require(try pick("cache", last: true))
         #expect(first == Quote(text: "cache", from: "assistant", before: "The ", after: " is filled first…"))
+        #expect(try pick("cache ") == first && try pick(" cache ") == first, "spaces picked with it are beside it")
         #expect(second == Quote(text: "cache", from: "assistant", before: "…first. Then the ", after: " is read by…"))
         // Long enough to be found by itself.
         let long = try #require(try pick("Then the cache is read by the worker"))
@@ -115,6 +116,23 @@ struct QuoteTests {
         #expect(c.quotes.map(\.text) == ["one", "two"] && c.draft == "Why?\n\nAnd?")
         c.put("Only words")
         #expect(c.quotes.isEmpty && c.draft == "Only words")
+    }
+
+    @Test func aQuotePickedWhileFilesGoUpStaysForTheNext() {
+        let c = ComposerState()
+        c.draft = "Look at this"
+        #expect(c.quote(Quote(text: "one")))
+        let went = c.quotes
+        #expect(c.quote(Quote(text: "two")))
+        c.cleared(after: c.draft, quoted: went)
+        #expect(c.draft.isEmpty && c.quotes.map(\.text) == ["two"])
+    }
+
+    @Test func aSideQuestionGoesBackAsItWasTyped() {
+        let quotes = [Quote(text: "the cache", from: "assistant")]
+        #expect(SideCommand.typed(Quote.prepend(quotes, "why?")) == Quote.prepend(quotes, "/side why?"))
+        #expect(SideCommand.typed("why?") == "/side why?")
+        #expect(SideCommand.typed(Quote.prepend(quotes, "")) == Quote.prepend(quotes, "/side"))
     }
 
     @Test func aQueuedMessageIsShownWithoutItsMarks() {

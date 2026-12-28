@@ -90,10 +90,9 @@ struct SideChatSheet: View {
             case .failure(let why):
                 let was = phase
                 phase = phase.failed(why.message)
-                // On a chat or a draft there's somewhere to say it; the question waits in the
-                // composer of a draft, not lost.
+                // On a chat or a draft there's somewhere to say it.
                 if was != .finding { model.show(why.message, error: true) }
-                if let w = waiting, phase == .draft { composer.put(w.question); composer.photos = w.photos }
+                if let w = waiting { putBack(w) }
                 waiting = nil
             }
         }
@@ -107,13 +106,29 @@ struct SideChatSheet: View {
         case .chat(let id):
             let uploads = w.photos.compactMap(\.upload)
             let words = w.question.isEmpty ? MessageFiles.caption(photos: uploads.count, videos: 0, files: 0) : w.question
-            model.send(words, to: id, mode: nil, images: uploads)
+            model.send(words, to: id, mode: nil, images: uploads, failed: { _ in
+                model.composer(id).restore(text: w.question, photos: w.photos)
+            })
         case .draft:
             composer.put(w.question)
             composer.photos = w.photos
             start()
         case .finding, .unavailable:
             break
+        }
+    }
+
+    /// What came with `/side` and went nowhere waits in the composer there is: the side chat's, a
+    /// new one's, or the thread's, as it was typed there.
+    private func putBack(_ w: SideChatAsk) {
+        switch phase {
+        case .chat(let id):
+            model.composer(id).restore(text: w.question, photos: w.photos)
+        case .draft:
+            composer.put(w.question)
+            composer.photos = w.photos
+        case .finding, .unavailable:
+            model.composer(parent).restore(text: SideCommand.typed(w.question), photos: w.photos)
         }
     }
 

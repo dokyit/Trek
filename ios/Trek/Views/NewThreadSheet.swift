@@ -177,6 +177,8 @@ struct NewThreadSheet: View {
             }
         }
         .asksBeforeSharing()
+        // How a clone ended, once its own sheet is closed.
+        .showsToasts()
         .onAppear {
             // The machine it opened on stays its machine: a connection changing under it (a Mac
             // dropping off, so the selection falls to this phone) mustn't move it.

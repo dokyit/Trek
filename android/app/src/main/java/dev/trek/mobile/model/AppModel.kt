@@ -493,10 +493,8 @@ class AppModel(
                     composer.uploading = false
                     val result = failed
                     if (result == null) {
-                        if (draft(key).trim() == typed) {
-                            keepDraft(key, "")
-                            _draftResets.tryEmit(key)
-                        }
+                        keepDraft(key, ComposerDraft.of(draft(key)).without(typed).unsent)
+                        _draftResets.tryEmit(key)
                         composer.clear()
                     } else {
                         // The computer didn't take the message: a file it names may be gone from it, so
@@ -581,6 +579,12 @@ class AppModel(
         override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
     }
 
+    /** [text], which didn't go, waits in the thread's composer again, ahead of anything typed since. */
+    fun putBack(key: String, text: String) {
+        keepDraft(key, ComposerDraft.of(draft(key)).restoring(text).unsent)
+        _draftResets.tryEmit(key)
+    }
+
     /**
      * Sends in the app's own scope, so a message that doesn't go is never lost with its screen: its
      * words and quotes go back in the draft, ahead of anything typed since (as on the iPhone), and
@@ -600,12 +604,10 @@ class AppModel(
             withContext(Dispatchers.Main) {
                 val wasOffDisk = offDiskSending.remove(key)
                 if (failed != null) {
-                    val typed = draft(key)
                     if (wasOffDisk) offDisk.add(key)
-                    keepDraft(key, ComposerDraft.of(typed).restoring(text).unsent)
                     // Its photos too, ahead of any picked since.
                     attachments(key).photos.addAll(0, photos)
-                    _draftResets.tryEmit(key)
+                    putBack(key, text)
                     notice(failed)
                 }
                 done(failed)
