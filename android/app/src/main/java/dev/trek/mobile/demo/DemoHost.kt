@@ -9,6 +9,7 @@ import dev.trek.mobile.model.AppUpdate
 import dev.trek.mobile.model.Look
 import dev.trek.mobile.model.MacLook
 import dev.trek.mobile.model.ModelNaming
+import dev.trek.mobile.model.Quote
 import dev.trek.mobile.net.ConnectionState
 import dev.trek.mobile.net.HostLink
 import dev.trek.mobile.phone.ComputerPlan
@@ -48,6 +49,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** What the demo's computer has on it: its threads as they are, all of them settled, or none (`-TrekDemoEmpty` on the iPhone). */
 enum class DemoStage {
@@ -151,6 +153,7 @@ class DemoHost(
         // A computer takes a moment: so does this one. A piece of a file takes longer, as over Wi-Fi.
         delay((if (message is ClientMessage.UploadPart) 370 else 120) + git.extraDelay(message))
         if (DemoSwitches.asksWait && message is ClientMessage.Basecamp) delay(20_000)
+        if (message is HomeMessage.CloneProject) return clone(message)
         return synchronized(lock) {
             if (!started) throw RequestFailed("$name isn't connected.")
             if (DemoSwitches.asksFail && (message is GetBots || message is GetRules || message is ClientMessage.Basecamp || message is ClientMessage.Settings)) {
@@ -161,6 +164,32 @@ class DemoHost(
                 integrations.followThreads(::thread)
             }
             answer(message)
+        }
+    }
+
+    /**
+     * A clone, as git tells it: some seconds of progress, then a project. One named "private"
+     * fails, as a repository does that the computer isn't signed in to.
+     */
+    private suspend fun clone(m: HomeMessage.CloneProject): ServerMessage {
+        fun <T> there(run: () -> T): T = synchronized(lock) {
+            if (!started) throw RequestFailed("$name isn't connected.")
+            run()
+        }
+        val lines = listOf(
+            "Cloning into '${m.name}'...", "Receiving objects:  18% (412/2290)", "Receiving objects:  56% (1283/2290), 3.10 MiB | 2.06 MiB/s",
+            "Receiving objects: 100% (2290/2290), 5.62 MiB | 2.21 MiB/s, done.", "Resolving deltas:  71% (902/1270)",
+        )
+        delay(200)
+        lines.forEachIndexed { i, line ->
+            if (i == 2 && m.name == "private") throw RequestFailed("Repository not found.", "clone_failed")
+            there { deliver(ServerMessage.CloneProgress(m.folder, line)) }
+            delay(700)
+        }
+        return there {
+            val project = data.cloned(m.name)
+            snapshot()
+            ServerMessage.Ack(null, null, null, JsonObject(mapOf("project_id" to JsonPrimitive(project.id))))
         }
     }
 
@@ -371,7 +400,7 @@ class DemoHost(
         val text = m.text ?: return reads.reply(
             "side_chat", SideChatReply(parent.id, data.threads.lastOrNull { data.sideOf[it.id] == parent.id }),
         )
-        val words = text.split(' ').take(7).joinToString(" ")
+        val words = Quote.split(text).words.split(' ').take(7).joinToString(" ")
         val now = System.currentTimeMillis()
         val side = parent.copy(
             id = "t-side-${data.sideOf.size + 1}", title = words.ifEmpty { "Side chat" }, run_state = "working", needs = null,
@@ -770,12 +799,13 @@ class DemoHost(
     /** A short turn: a thought, a look around, then an answer. */
     private fun respond(tid: String, text: String, after: String? = null) {
         study.reply(tid)?.let { tutor -> return later(tid, 1_600) { finish(tid, tutor, 3) } }
+        val said = Quote.split(text).words
         later(tid, 1_000) {
-            append(tid, data.reasoning("The user wants: ${text.take(80)}. Let me look at the relevant code first."))
+            append(tid, data.reasoning("The user wants: ${said.take(80)}. Let me look at the relevant code first."))
             update(tid) { it.copy(activity = "Reading files") }
         }
         later(tid, 2_000) {
-            val word = text.split(' ').firstOrNull { it.length > 3 }?.trim('.', ',', '?', '!') ?: "todo"
+            val word = said.split(' ').firstOrNull { it.length > 3 }?.trim('.', ',', '?', '!') ?: "todo"
             append(tid, data.tool("search", "Search", "\"$word\" in src/"))
             append(tid, data.tool("read", "Read", "src/lib.rs"))
         }
@@ -865,7 +895,7 @@ class DemoHost(
             "diff_viewed", "secret_answer", "server_answer", "connections", "rules", "side_chat", "switch_preview",
             "queue_send", "turn_preview", "background", "compact_offer", AppUpdate.FEATURE,
             "approval_about", "usage_accounts", "stay_reachable", "turn_sign_in", "fast", "basecamp_waits", "last_selected",
-            Feature.FAILED_CHECKS, Feature.CONTEXT_CARD, Feature.BOT_SETUP,
+            Feature.FAILED_CHECKS, Feature.CONTEXT_CARD, Feature.BOT_SETUP, Feature.MACHINES,
         )
 
         private val BETTER_TITLES = mapOf(

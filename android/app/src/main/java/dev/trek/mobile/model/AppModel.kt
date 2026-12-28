@@ -583,8 +583,8 @@ class AppModel(
 
     /**
      * Sends in the app's own scope, so a message that doesn't go is never lost with its screen: its
-     * words go back in the draft, ahead of anything typed since (as on the iPhone), and the notice
-     * says why. `done` gets the refusal, or null.
+     * words and quotes go back in the draft, ahead of anything typed since (as on the iPhone), and
+     * the notice says why. `done` gets the refusal, or null.
      */
     fun sendLater(key: String, text: String, mode: String?, consult: Consult? = null, photos: List<PickedPhoto> = emptyList(), done: (String?) -> Unit) {
         unsent.began(key)
@@ -602,7 +602,7 @@ class AppModel(
                 if (failed != null) {
                     val typed = draft(key)
                     if (wasOffDisk) offDisk.add(key)
-                    keepDraft(key, if (typed.isBlank()) text else text + "\n" + typed)
+                    keepDraft(key, ComposerDraft.of(typed).restoring(text).unsent)
                     // Its photos too, ahead of any picked since.
                     attachments(key).photos.addAll(0, photos)
                     _draftResets.tryEmit(key)
@@ -1052,6 +1052,12 @@ class AppModel(
         later = ::inBackground, notice = ::notice,
     )
 
+    /** The clones asked for here, one a computer. */
+    val clones = Clones(
+        { id, m -> (connections[id] ?: throw RequestFailed("That computer isn't paired any more.")).request(m, timeoutMs = CloneRun.WAIT_MS) },
+        { id -> hostNow(id)?.name ?: "Your computer" }, ::inBackground, ::show,
+    )
+
     /** What the thread list's rows can do. */
     val actions = ThreadActions(this)
 
@@ -1316,6 +1322,8 @@ class AppModel(
 
     private fun connect(p: Pairing) {
         connections.remove(p.hostId)?.stop()
+        // The one that asked is gone: a clone's answer has nobody to come to.
+        clones.forget(p.hostId)
         val hostId = p.hostId
         lateinit var conn: TrekConnection
         // A connection that was replaced or unpaired may still deliver what it had queued: drop that.
@@ -1488,6 +1496,7 @@ class AppModel(
             }
             // Rewound, or this phone fell behind: subscribe afresh, whole.
             is ServerMessage.TranscriptReset -> open["$hostId:${m.threadId}"]?.let { subscribe("$hostId:${m.threadId}", it, afterSeq = null) }
+            is ServerMessage.CloneProgress -> clones.progress(hostId, m.folder, m.line)
             // Only from one that can install this app: another may be updating someone's iPhone.
             is ServerMessage.PhoneUpdated -> if (m.update.state != PhoneUpdate.State.UNKNOWN && _ui.value.hosts.any { it.hostId == hostId && AppUpdate.offers(it) }) {
                 _ui.update { it.copy(phoneUpdate = m.update) }
@@ -1653,6 +1662,7 @@ class AppModel(
         if (runCatching { store.remove(hostId) }.isFailure) return show("This ${ThisDevice.NOUN} couldn't save that. Try again.", error = true)
         integrations.remove(hostId)
         git.forget(hostId)
+        clones.forget(hostId)
         if (looks.appearance.value.lookHost == hostId) looks.set(AppearanceKey.LOOK_HOST, null)
         connections.remove(hostId)?.stop()
         // What was typed for its threads and never sent goes with the pairing.

@@ -138,6 +138,7 @@ class ScreenShots(private val name: String, private val mode: String) {
             Triple("newthread-model", Tab.Threads, listOf(Screen.NewThread)),
             Triple("newthread-access", Tab.Threads, listOf(Screen.NewThread)),
             Triple("newthread-project-menu", Tab.Threads, listOf(Screen.NewThread)),
+            Triple("newthread-clone", Tab.Threads, listOf(Screen.NewThread)),
             Triple("newthread-study-menu", Tab.Threads, listOf(Screen.NewThread)),
             Triple("newthread-study", Tab.Threads, listOf(Screen.NewStudy("learn", DemoHost.ID))),
             note("note"), note("note-edit"), note("note-colours"), note("note-menu"), note("note-delete"), note("note-conflict"),
@@ -261,6 +262,13 @@ class ScreenShots(private val name: String, private val mode: String) {
             "newthread-model" to { onNodeWithTag("pick-agent").performScrollTo().performClick(); waitForIdle(); onNodeWithTag("model-sheet").assertIsDisplayed() },
             "newthread-access" to { onNodeWithTag("pick-access").performScrollTo().performClick() },
             "newthread-project-menu" to { onNodeWithTag("pick-project").performClick() },
+            "newthread-clone" to {
+                onNodeWithTag("pick-project").performClick()
+                waitForIdle()
+                onNodeWithTag("clone-project").performScrollTo().performClick()
+                waitForIdle()
+                onNodeWithTag("clone-repository").performTextInput("octo/trail")
+            },
             "newthread-study-menu" to { onNodeWithTag("pick-study").performClick() },
             "search-hits" to { onNodeWithTag("search-field").performTextInput("rate") },
             "search-scrolled" to { onNodeWithTag("search-field").performTextInput("rate")

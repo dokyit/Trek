@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
+import dev.trek.mobile.model.ComposerDraft
 import dev.trek.mobile.model.SideChatPhase
 import dev.trek.mobile.model.SideChatWords
 import dev.trek.mobile.net.RequestFailed
@@ -71,9 +72,10 @@ class SideChatHost(val close: () -> Unit, val startNew: () -> Unit)
 /**
  * A side chat as a sheet over its thread, as the iPhone's: a quick question in a session of its
  * own that the thread's agent doesn't hear. The thread's newest side chat is found again; with
- * none, the first message starts one. [question] (what followed `/side`) goes at once, into the
- * side chat there is or as the first message of a new one. Under the sheet the thread stays as it
- * was, and closing the sheet is all it takes to be back there.
+ * none, the first message starts one. [question] (what followed `/side`, after what was quoted in
+ * the thread) goes at once, into the side chat there is or as the first message of a new one.
+ * Under the sheet the thread stays as it was, and closing the sheet is all it takes to be back
+ * there.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +88,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
     var fresh by remember(parent) { mutableStateOf(false) }
     // The chat left for a new one: the draft offers the way back.
     var previous by remember(parent) { mutableStateOf<String?>(null) }
-    var draft by remember(parent) { mutableStateOf("") }
+    var draft by remember(parent) { mutableStateOf(ComposerDraft()) }
     var starting by remember(parent) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -94,14 +96,14 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
 
     // The first message starts the side chat; the sheet turns into it. What was typed stays if it doesn't.
     fun start() {
-        val text = draft.trim()
+        val text = draft.unsent.trim()
         if (starting || text.isEmpty()) return
         starting = true
         scope.launch {
             try {
                 val key = model.startSideChat(parent, text)
                 if (key == null) model.notice("The side chat didn't start.") else {
-                    draft = ""
+                    draft = ComposerDraft()
                     fresh = false
                     phase = SideChatPhase.Chat(key)
                 }
@@ -120,7 +122,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
             if (waiting != null) when (val p = phase) {
                 is SideChatPhase.Chat -> model.send(p.key, waiting, null)?.let(model::notice)
                 SideChatPhase.Draft -> {
-                    draft = waiting
+                    draft = ComposerDraft.of(waiting)
                     start()
                 }
                 else -> Unit
@@ -131,7 +133,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
             phase = SideChatPhase.failed(phase, why)
             // On a chat or a draft there's somewhere to say it; the question waits in a draft's composer.
             if (was != SideChatPhase.Finding) model.notice(why)
-            if (waiting != null && phase == SideChatPhase.Draft) draft = waiting
+            if (waiting != null && phase == SideChatPhase.Draft) draft = ComposerDraft.of(waiting)
         }
     }
 
@@ -159,7 +161,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
                     project = parentRow?.project?.takeIf { !it.isNone }?.name,
                     beside = parentRow?.title,
                     previous = previous?.let { ui.unlisted[it]?.thread?.title },
-                    text = draft, onText = { draft = it }, starting = starting,
+                    draft = draft, onDraft = { draft = it }, starting = starting,
                     onBack = { previous?.let { phase = SideChatPhase.Chat(it); fresh = false } },
                     onClose = close, onSend = ::start,
                 )
@@ -214,7 +216,7 @@ private fun SideChatBar(beside: String?, onClose: () -> Unit) {
 @Composable
 private fun SideChatDraft(
     agent: String?, project: String?, beside: String?, previous: String?,
-    text: String, onText: (String) -> Unit, starting: Boolean,
+    draft: ComposerDraft, onDraft: (ComposerDraft) -> Unit, starting: Boolean,
     onBack: () -> Unit, onClose: () -> Unit, onSend: () -> Unit,
 ) {
     val c = Trek.colors
@@ -255,10 +257,16 @@ private fun SideChatDraft(
                 }
             }
         }
-        Composer(
-            text = text, onText = onText, placeholder = "Ask ${agent ?: "the agent"}", working = false, mode = "steer", onMode = {},
-            busy = starting, onSend = onSend, onStop = {},
-            modifier = Modifier.navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
-        )
+        Column(
+            Modifier.navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QuoteStrip(draft.quotes) { i -> onDraft(draft.copy(quotes = draft.quotes.filterIndexed { at, _ -> at != i })) }
+            Composer(
+                text = draft.words, onText = { onDraft(draft.copy(words = it)) }, placeholder = "Ask ${agent ?: "the agent"}",
+                working = false, mode = "steer", onMode = {},
+                busy = starting, onSend = onSend, onStop = {}, quoted = draft.quotes.isNotEmpty(),
+            )
+        }
     }
 }

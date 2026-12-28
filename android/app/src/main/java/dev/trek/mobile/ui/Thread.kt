@@ -27,7 +27,9 @@ import dev.trek.mobile.ui.phone.ChatGPTPlanRow
 import dev.trek.mobile.model.ArtSurface
 import dev.trek.mobile.model.ThreadStore
 import dev.trek.mobile.model.CommandRules
+import dev.trek.mobile.model.ComposerDraft
 import dev.trek.mobile.model.ComposerRules
+import dev.trek.mobile.model.Quote
 import dev.trek.mobile.model.SideCommand
 import dev.trek.mobile.model.MessageText
 import dev.trek.mobile.model.RestateCheck
@@ -280,7 +282,12 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
 
     // The composer.
     val working = row?.thread?.runState == RunState.WORKING
-    var text by remember(key) { mutableStateOf(model.draft(key)) }
+    // What it holds: the words typed, and the words of answers quoted ahead of them.
+    var composed by remember(key) { mutableStateOf(ComposerDraft.of(model.draft(key))) }
+    fun compose(draft: ComposerDraft, secret: Boolean = false) {
+        composed = draft
+        model.keepDraft(key, draft.unsent, secret = secret)
+    }
     var picked by remember(key) { mutableStateOf<String?>(null) }
     var busy by remember(key) { mutableStateOf(false) }
     // Who to consult with the next message: kept on the phone, cleared once it goes.
@@ -288,7 +295,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
     // Photos, videos and files to send with it.
     val attached = remember(key) { model.attachments(key) }
     // The draft changed behind this screen (a message with files went, or one came back): shown as it is.
-    LaunchedEffect(key) { model.draftResets.collect { if (it == key) text = model.draft(key) } }
+    LaunchedEffect(key) { model.draftResets.collect { if (it == key) composed = ComposerDraft.of(model.draft(key)) } }
     // The messages' images, from a computer that sends them.
     val pictures = remember(key, serves("attachment")) {
         if (serves("attachment")) MessagePictures { item, index, px, long -> model.attachment(key, item, index, px, long) } else null
@@ -301,7 +308,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
     // The `/` picker: the thread's commands that match what's typed after the slash, asked for
     // afresh each time a slash starts the message (the agent's may have changed).
     val commands by model.commands.collectAsStateWithLifecycle()
-    val query = CommandRules.query(text)
+    val query = CommandRules.query(composed.words)
     LaunchedEffect(key, query != null) { if (query != null) model.loadCommands(key) }
     val listed = commands[key].orEmpty().let { if (offersSide) SideCommand.adding(it) else it }
     val picks = query?.let { CommandRules.matches(listed, it) }.orEmpty()
@@ -331,9 +338,10 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
         ui.agents[row.hostId].orEmpty().firstOrNull { it.key == t.agent.key }
             .let { a -> TurnRows.retryModels(a?.models.orEmpty(), t.model, a?.default_model, t.agent.key) }
     }.orEmpty()
-    // The answer opened to select from; a bot's chat has none, as on the iPhone.
-    var selecting by remember(key) { mutableStateOf<String?>(null) }
-    val select: ((String) -> Unit)? = if (chatBot == null) ({ selecting = it }) else null
+    // The answer opened to select from, and what its sheet is called: "Quote" where that's what it
+    // was opened for. A bot's chat opens it from a held answer's menu, as on the iPhone.
+    var selecting by remember(key) { mutableStateOf<Pair<String, String>?>(null) }
+    val select: ((String) -> Unit)? = if (chatBot == null) ({ selecting = it to "Select text" }) else null
     fun perform(action: RowAction) {
         when (action) {
             is RowAction.Copy -> {
@@ -341,7 +349,12 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 // Android 13 on shows its own notice for what was copied.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) model.notice("Copied")
             }
-            is RowAction.SelectResponse -> selecting = TurnRows.responseText(state.store.items, action.end).ifEmpty { null }
+            is RowAction.SelectResponse -> selecting = TurnRows.responseText(state.store.items, action.end).ifEmpty { null }?.let { it to "Select text" }
+            is RowAction.Quote -> selecting = action.text to "Quote"
+            is RowAction.QuoteResponse -> {
+                val words = TurnRows.responseText(state.store.items, action.end)
+                if (words.isEmpty()) model.notice("Nothing to quote in this turn") else selecting = words to "Quote"
+            }
             is RowAction.CopyResponse -> {
                 val words = TurnRows.responseText(state.store.items, action.end)
                 if (words.isEmpty()) model.notice("Nothing to copy in this turn") else {
@@ -460,6 +473,9 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                     b.id in ends -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         TranscriptItem(shown(b), select)
                                         TurnActions(b.id, null, null, latest = b.id == lastTurn, busy = working, models = retryModels, act = ::perform)
+                                    }
+                                    chatBot != null && b.item.kind == "assistant" -> BotAnswer(b.item.text.orEmpty(), ::perform) {
+                                        CompositionLocalProvider(LocalMessagePictures provides pictures) { TranscriptItem(b.item) }
                                     }
                                     else -> CompositionLocalProvider(LocalMessagePictures provides pictures) { TranscriptItem(shown(b), select) }
                                 }
@@ -594,8 +610,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                     onEdit = { i, q, words -> model.queueAction(key, i, q, edit = words) },
                     onDontSend = { i, q ->
                         model.queueAction(key, i, q) { taken ->
-                            text = if (text.isEmpty()) taken else text + "\n\n" + taken
-                            model.keepDraft(key, text)
+                            compose(composed.adding(taken))
                             focusRequest++
                         }
                     },
@@ -615,8 +630,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 val canConsult = host?.features?.contains("consult") == true
                 if (picks.isNotEmpty()) {
                     CommandPicker(picks, onPick = { cmd ->
-                        text = "/${cmd.name} "
-                        model.keepDraft(key, text)
+                        compose(composed.copy(words = "/${cmd.name} "))
                     })
                 } else {
                     if (row?.thread?.shares_folder == true) FolderSharedLine()
@@ -635,9 +649,10 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                         )
                     }
                 }
+                QuoteStrip(composed.quotes) { i -> compose(composed.copy(quotes = composed.quotes.filterIndexed { at, _ -> at != i }), secret = secret) }
                 Composer(
-                    text = text,
-                    onText = { text = it; model.keepDraft(key, it, secret = secret) },
+                    text = composed.words,
+                    onText = { compose(composed.copy(words = it), secret = secret) },
                     placeholder = "Message ${row?.thread?.agent?.name?.ifEmpty { null } ?: "the agent"}",
                     working = working,
                     mode = mode ?: "steer",
@@ -655,7 +670,9 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                             return@send
                         }
                         row?.let { r -> model.beforeSharing(r.hostId, r.thread.agent) {
-                        val typed = text.trim()
+                        val unsent = composed.unsent.trim()
+                        val typed = composed.words.trim()
+                        val quotes = composed.quotes
                         val photos = attached.photos.toList()
                         val files = attached.files.toList()
                         // `/side`: the side chat's sheet opens over the thread, with what followed the
@@ -666,27 +683,27 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                 model.notice("A side chat takes words only. Take the attachments off, then send /side again.")
                                 return@beforeSharing
                             }
-                            text = ""
-                            model.keepDraft(key, "")
-                            sideAsk = aside
+                            compose(ComposerDraft())
+                            // What was quoted here goes along: it's what the question is about.
+                            sideAsk = Quote.prepend(quotes, aside)
                             return@beforeSharing
                         }
-                        val words = typed.ifEmpty {
-                            Uploads.caption(photos.size, files.count { it.video }, files.count { !it.video })
-                        }
+                        // Quotes say enough by themselves; attachments alone get a line of their own.
+                        val said = if (typed.isNotEmpty() || (photos.isEmpty() && files.isEmpty())) typed
+                            else Uploads.caption(photos.size, files.count { it.video }, files.count { !it.video })
+                        val words = Quote.prepend(quotes, said)
                         val asking = consult.takeIf { it.with.isNotEmpty() && host?.features?.contains("consult") == true }
                         // Sent while at the latest: the message joins the end and the reader with it,
                         // as following does. Sent from further up: the reader keeps their place.
                         if (files.isEmpty()) {
-                            text = ""
-                            model.keepDraft(key, "")
+                            compose(ComposerDraft())
                             attached.photos.clear()
                             busy = true
                             // Sent from the app's own scope: a message that doesn't go comes back in
                             // the draft, ahead of anything typed since, and its photos with it, even
                             // if this screen went.
                             model.sendLater(key, words, mode, asking, photos) { failed ->
-                                if (failed != null) text = model.draft(key)
+                                if (failed != null) composed = ComposerDraft.of(model.draft(key))
                                 else if (asking != null && consult == asking) consult = Consult()
                                 scope.launch {
                                     // The button turns to Stop as the turn runs: a quick second tap
@@ -698,7 +715,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                         } else {
                             // Videos and files go up first, a piece at a time; the message waits as it
                             // is, and stays in the composer if they, or it, don't go.
-                            model.sendWithFiles(key, words, typed, mode, asking, photos, files) { failed ->
+                            model.sendWithFiles(key, words, unsent, mode, asking, photos, files) { failed ->
                                 if (failed == null && asking != null && consult == asking) consult = Consult()
                             }
                         }
@@ -710,7 +727,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                             busy = false
                         }
                     },
-                    focusRequest = focusRequest,
+                    focusRequest = focusRequest, quoted = composed.quotes.isNotEmpty(),
                 )
             }
         }
@@ -774,7 +791,22 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
         if (gitOpen) GitSheet(model, key, onDismiss = { gitOpen = false })
         diff?.let { (files, path, turn) -> DiffSheet(model, key, files, path, turn = turn, onDismiss = { diff = null }) }
         sideAsk?.let { q -> SideChatSheet(model, key, q, onDismiss = { sideAsk = null }) }
-        selecting?.let { SelectAnswerSheet(it, onDismiss = { selecting = null }) }
+        selecting?.let { (answer, title) ->
+            val quoted = remember { booleanArrayOf(false) }
+            SelectAnswerSheet(
+                answer, title,
+                onQuote = { q ->
+                    val more = composed.quoting(q)
+                    if (more != null) {
+                        compose(more, secret = secret)
+                        quoted[0] = true
+                    }
+                    more != null
+                },
+                // With a quote, what to ask about it is typed next, once the sheet is down.
+                onDismiss = { selecting = null; if (quoted[0]) focusRequest++ },
+            )
+        }
         if (previewing) SwitchPreviewSheet(model, key, onDismiss = { previewing = false })
         confirming?.let { c ->
             ConfirmTurn(
@@ -783,8 +815,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 run = { restore ->
                     model.turnAction(key, c.item, c.action, c.model?.id, restore) { taken, _ ->
                         if (taken != null) {
-                            text = taken
-                            model.keepDraft(key, taken)
+                            compose(ComposerDraft.of(taken))
                         }
                         if (c.edit) focusRequest++
                     }

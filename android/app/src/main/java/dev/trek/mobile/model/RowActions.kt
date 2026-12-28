@@ -11,6 +11,9 @@ sealed interface RowAction {
     data class CopyResponse(val end: String) : RowAction
     /** The turn's answer opened to select part of it. */
     data class SelectResponse(val end: String) : RowAction
+    /** Pick words of an answer, to go with the next message: of this text, or of a turn's. */
+    data class Quote(val text: String) : RowAction
+    data class QuoteResponse(val end: String) : RowAction
     data class Undo(val end: String) : RowAction
     data class Retry(val end: String, val model: ModelOption?) : RowAction
     data class Fork(val item: String) : RowAction
@@ -146,10 +149,12 @@ object QueueRows {
         return if (q.reset) "From $from · $whenGoes" else "From $from"
     }
 
-    /** Its first line, or its images when it has no words. */
+    /** Its first line, or what it quotes, or its images when it has no words. */
     fun preview(text: String, images: Int): String {
-        val first = text.lineSequence().firstOrNull { it.isNotEmpty() }.orEmpty()
+        val (quotes, words) = Quote.split(text)
+        val first = words.lineSequence().firstOrNull { it.isNotEmpty() }.orEmpty()
         if (first.isNotEmpty()) return first
+        quotes.firstOrNull()?.let { return "“${it.line}”" }
         return "$images image${if (images == 1) "" else "s"}"
     }
 }
@@ -246,8 +251,7 @@ data class MessageText(
                 }
             }
             // The first message to a bot can itself start with a quote.
-            val open = "<conversation-quote>\n"
-            if (bot == null && !rest.startsWith(open) && !rest.contains("\n\n<trek-")) return MessageText(text)
+            if (bot == null && !rest.startsWith(Quote.OPEN) && !rest.contains("\n\n<trek-")) return MessageText(text)
             var consult: Consult? = null
             var restate = false
             var ask = false
@@ -261,21 +265,8 @@ data class MessageText(
                 context = contextLabels(rest.substring(at + "\n\n<trek-context>\n".length))
                 rest = rest.substring(0, at)
             }
-            val quotes = mutableListOf<String>()
-            val close = "\n</conversation-quote>"
-            while (rest.startsWith(open)) {
-                val end = rest.indexOf(close)
-                if (end < open.length) break
-                val tail = rest.substring(end + close.length)
-                if (tail.isNotEmpty() && !tail.startsWith("\n\n")) break
-                val words = rest.substring(open.length, end).split('\n').dropWhile {
-                    it.startsWith(">From: ") || it.startsWith(">Before: ") || it.startsWith(">After: ")
-                }
-                if (words.isEmpty() || words.any { !it.startsWith("> ") }) break
-                quotes.add(words.joinToString("\n") { it.drop(2) })
-                rest = tail.drop(2)
-            }
-            return MessageText(rest.trimEnd(), consult, restate, ask, context, bot = bot, quotes = quotes)
+            val (quotes, words) = Quote.split(rest)
+            return MessageText(words.trimEnd(), consult, restate, ask, context, bot = bot, quotes = quotes.map { it.text })
         }
 
         /** The text before a trailing `\n\n<open>…<close>` block, or null when it has none. */

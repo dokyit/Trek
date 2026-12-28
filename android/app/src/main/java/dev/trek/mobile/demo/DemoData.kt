@@ -31,13 +31,17 @@ import java.time.ZoneId
  * shows (ios/Trek/Demo/MockHost.swift, its seeding), all invented. Times are relative to `now`.
  */
 internal class DemoData(val now: Long) {
-    val projects = listOf(
+    var projects = listOf(
         project("p-trek", "trek", 272, "main"),
         project("p-api", "trek-api", 175, "main"),
         project("p-atlas", "atlas-web", 145, "develop", icon = DemoIcons.COMPASS),
         project("p-field", "fieldnotes-ios", 300, "main", icon = DemoIcons.PHOTO),
         project("p-mobile", "mobile", 335, "main"),
     )
+        private set
+
+    /** A repository cloned there becomes a project. */
+    fun cloned(name: String): ProjectSummary = project("p-clone-${projects.size}", name, 210, "main").also { projects = projects + it }
 
     private val efforts = listOf("low", "medium", "high", "xhigh", "max")
 

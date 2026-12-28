@@ -177,6 +177,7 @@ class ThreadShots(private val name: String, private val mode: String) {
             shot("image-viewer", "t-markdown") { scrollTo("answer-image"); first("answer-image") }
             shot("wrap-lists", "t-wrap")
             shot("select-answer", "t-wrap") { onAllNodesWithTag("answer").onFirst().performTouchInput { longClick() } }
+            shot("quote-picker", "t-wrap") { first("quote") }
             shot("math", "t-math")
             shot("viz", "t-viz")
 

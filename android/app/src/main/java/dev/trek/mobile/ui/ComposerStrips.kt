@@ -70,6 +70,7 @@ import dev.trek.mobile.model.Clock
 import dev.trek.mobile.R
 import dev.trek.mobile.model.BackgroundWords
 import dev.trek.mobile.model.QueueRows
+import dev.trek.mobile.model.Quote
 import dev.trek.mobile.proto.BackgroundOutput
 import dev.trek.mobile.proto.BackgroundTask
 import dev.trek.mobile.proto.Queued
@@ -188,12 +189,14 @@ private fun QueuedLine(label: String, icon: Int, tag: String, onClick: () -> Uni
     )
 }
 
-/** A queued message's words, changed before it goes. */
+/** A queued message's words, changed before it goes. What it quotes stays ahead of them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditQueued(q: Queued, onDismiss: () -> Unit, save: (String) -> Unit) {
     val c = Trek.colors
-    var text by remember { mutableStateOf(q.text) }
+    val (quotes, words) = remember { Quote.split(q.text) }
+    var text by remember { mutableStateOf(words) }
+    val savable = text.isNotBlank() || quotes.isNotEmpty()
     val focus = remember { FocusRequester() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.raised) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp).testTag("edit-queued")) {
@@ -204,9 +207,9 @@ private fun EditQueued(q: Queued, onDismiss: () -> Unit, save: (String) -> Unit)
                     Text(if (q.reset) "Sends when your limit resets" else "Sends after this turn", style = TrekType.footnote, color = c.muted)
                 }
                 TextButton(
-                    { save(text); onDismiss() }, Modifier.align(Alignment.CenterEnd).testTag("edit-queued-save"),
-                    enabled = text.isNotBlank(),
-                ) { Text("Save", style = TrekType.inter(17f, FontWeight.SemiBold), color = if (text.isNotBlank()) c.text else c.muted) }
+                    { save(Quote.prepend(quotes, text)); onDismiss() }, Modifier.align(Alignment.CenterEnd).testTag("edit-queued-save"),
+                    enabled = savable,
+                ) { Text("Save", style = TrekType.inter(17f, FontWeight.SemiBold), color = if (savable) c.text else c.muted) }
             }
             BasicTextField(
                 text, { text = it },

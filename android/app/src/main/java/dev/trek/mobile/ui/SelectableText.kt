@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -32,6 +33,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.trek.mobile.R
 import dev.trek.mobile.model.LongText
+import dev.trek.mobile.model.Quote
+import dev.trek.mobile.model.Toast
 import dev.trek.mobile.ui.form.Spinner
 import dev.trek.mobile.ui.theme.JetBrainsMono
 import dev.trek.mobile.ui.theme.Trek
@@ -68,10 +72,11 @@ fun LongTextSheet(title: String, text: String, onDismiss: () -> Unit) {
 /**
  * An answer to select part of. The transcript sets it in many texts, and Android copies a
  * selection over several run together, with the marks its chips stand on: here it's one text,
- * its paragraphs, lists and tables apart.
+ * its paragraphs, lists and tables apart. What's selected can go with the next message: [onQuote]
+ * says whether it still fits. [title]: what it was opened for.
  */
 @Composable
-fun SelectAnswerSheet(text: String, onDismiss: () -> Unit) {
+fun SelectAnswerSheet(text: String, title: String = "Select text", onQuote: (Quote) -> Boolean, onDismiss: () -> Unit) {
     val c = Trek.colors
     val body = TrekType.conversation(16f, extraLine = 3f).copy(color = c.text)
     val code = SpanStyle(fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = body.fontSize * 0.86f)
@@ -79,7 +84,7 @@ fun SelectAnswerSheet(text: String, onDismiss: () -> Unit) {
     val pieces by produceState<List<AnnotatedString>?>(null, text, link) {
         value = withContext(Dispatchers.Default) { AnswerText.pieces(text, code, link) }
     }
-    SelectSheet("Select text", null, text, pieces, body, "select-answer", onDismiss)
+    SelectSheet(title, null, text, pieces, body, "select-answer", onDismiss, onQuote)
 }
 
 /** Held, an answer opens to select from. Its links, buttons and sideways scrolling take their own touches first. */
@@ -97,13 +102,30 @@ fun Modifier.holdToSelect(onSelect: () -> Unit): Modifier {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectSheet(title: String, detail: String?, copied: String, pieces: List<AnnotatedString>?, style: TextStyle, tag: String, onDismiss: () -> Unit) {
+private fun SelectSheet(title: String, detail: String?, copied: String, pieces: List<AnnotatedString>?, style: TextStyle, tag: String, onDismiss: () -> Unit, onQuote: ((Quote) -> Boolean)? = null) {
     val c = Trek.colors
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var done by remember { mutableStateOf(false) }
     LaunchedEffect(done) { if (done) { delay(1600); done = false } }
+    val view = LocalView.current
+    val snack = remember { ToastState() }
+    val picked = remember { PickedWords() }
+    var quoted by remember { mutableStateOf(false) }
+    fun quote() {
+        val piece = pieces?.getOrNull(picked.piece)?.text ?: return
+        if (quoted || onQuote == null) return
+        val words = Quote.picked(piece, picked.range.min, picked.range.max) ?: return
+        if (onQuote(words)) {
+            // The sheet has done what it's for.
+            quoted = true
+            scope.launch { try { state.hide() } finally { onDismiss() } }
+        } else {
+            Haptics.reject(view)
+            scope.launch { snack.show(Toast("That's too long to quote. Pick a shorter part.")) }
+        }
+    }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     FullSheet(state, onDismiss, c.window, Modifier.testTag(tag)) {
         Column(Modifier.fillMaxSize()) {
@@ -112,20 +134,29 @@ private fun SelectSheet(title: String, detail: String?, copied: String, pieces: 
                     if (done) R.drawable.ic_checkmark else R.drawable.ic_doc_on_doc, if (done) "Copied" else "Copy",
                     { clipboard.setText(AnnotatedString(copied)); done = true }, Modifier.align(Alignment.CenterStart).testTag("copy-all"),
                 )
-                Column(Modifier.align(Alignment.Center).padding(horizontal = 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (onQuote != null) GlassCircle(
+                    TrekSymbol.quote, "Quote", ::quote, Modifier.align(Alignment.CenterStart).padding(start = 52.dp).testTag("quote-selection"),
+                    enabled = picked.any,
+                )
+                Column(Modifier.align(Alignment.Center).padding(horizontal = if (onQuote != null) 104.dp else 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(title, style = TrekType.headline, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                     detail?.let { Text(it, style = TrekType.caption, color = c.muted, maxLines = 1) }
                 }
                 GlassCircle(R.drawable.ic_checkmark, "Done", { scope.launch { state.hide(); onDismiss() } }, Modifier.align(Alignment.CenterEnd).testTag("done"))
             }
             if (pieces == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
-            else LazyColumn(
-                Modifier.fillMaxSize().testTag("select-text"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom + 24.dp),
-            ) {
+            else {
+                val room = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom + 24.dp)
                 // Each piece is selected within: a selection can't run on into one that isn't laid out.
-                items(pieces) { piece -> SelectionContainer { Text(piece, style = style, modifier = Modifier.fillMaxWidth()) } }
+                if (onQuote == null) LazyColumn(Modifier.fillMaxSize().testTag("select-text"), contentPadding = room) {
+                    items(pieces) { piece -> SelectionContainer { Text(piece, style = style, modifier = Modifier.fillMaxWidth()) } }
+                } else PicksToQuote(::quote) {
+                    LazyColumn(Modifier.fillMaxSize().testTag("select-text"), contentPadding = room) {
+                        itemsIndexed(pieces) { i, piece -> PickableText(piece, style, picked.within(i)) { picked.moved(i, it) } }
+                    }
+                }
             }
         }
+        Toasts(snack)
     }
 }

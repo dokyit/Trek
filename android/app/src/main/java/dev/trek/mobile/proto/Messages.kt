@@ -428,7 +428,12 @@ sealed interface ServerMessage {
     data class TranscriptPage(override val re: String?, val threadId: String, val items: List<Item>, val more: Boolean) : ServerMessage
     data class ItemUpdate(val threadId: String, val item: Item) : ServerMessage
     data class TranscriptReset(val threadId: String) : ServerMessage
-    data class Ack(override val re: String?, val threadId: String?, val text: String?, val raw: JsonObject) : ServerMessage
+    data class Ack(override val re: String?, val threadId: String?, val text: String?, val raw: JsonObject) : ServerMessage {
+        /** The project a clone became (`clone_project`). */
+        val projectId: String? get() = raw.str("project_id")
+    }
+    /** A line git said while it clones into [folder] for this phone. */
+    data class CloneProgress(val folder: String, val line: String) : ServerMessage
     data class Error(override val re: String?, val code: String, val message: String) : ServerMessage
     data class Pong(override val re: String?) : ServerMessage
     /** The reply to `settings` and `set_settings`. */
@@ -488,6 +493,7 @@ sealed interface ServerMessage {
                     "item" -> ItemUpdate(o.str("thread_id")!!, o.decode("item")!!)
                     "transcript_reset" -> TranscriptReset(o.str("thread_id")!!)
                     "ack" -> Ack(re, o.str("thread_id"), o.str("text"), o)
+                    "clone_progress" -> CloneProgress(o.str("folder")!!, o.str("line").orEmpty())
                     "error" -> Error(re, o.str("code") ?: "host_error", o.str("message") ?: "")
                     "pong" -> Pong(re)
                     "settings" -> Settings(

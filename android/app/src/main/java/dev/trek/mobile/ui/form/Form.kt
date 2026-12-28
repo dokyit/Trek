@@ -255,6 +255,8 @@ fun FormPage(
     below: (@Composable () -> Unit)? = null,
     belowHeight: Dp = 0.dp,
     overlay: @Composable BoxScope.() -> Unit = {},
+    /** On a sheet of its own: closes it, in place of [onBack]. */
+    onClose: (() -> Unit)? = null,
     content: FormScope.() -> Unit,
 ) {
     val c = Trek.colors
@@ -289,7 +291,10 @@ fun FormPage(
         }
         TopGround(
             under = under, title = null, showTitle = false, below = belowHeight, ground = c.formGround, bar = true,
-            leading = { onBack?.let { GlassCircle(R.drawable.ic_chevron_left, "Back", it, Modifier.testTag("back")) } },
+            leading = {
+                onBack?.let { GlassCircle(R.drawable.ic_chevron_left, "Back", it, Modifier.testTag("back")) }
+                onClose?.let { GlassCircle(R.drawable.ic_xmark, "Close", it, Modifier.testTag("close")) }
+            },
             trailing = trailing, above = if (LocalInSheet.current) SheetBarGap else 0.dp,
         )
         if (!large || past) Column(

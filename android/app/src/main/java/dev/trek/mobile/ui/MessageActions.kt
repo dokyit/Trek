@@ -68,12 +68,20 @@ private val RowTime = TrekType.caption.copy(fontFeatureSettings = TrekType.tabul
 /** The icons' drawing factor: the copy symbol is wider than the rest. */
 private fun factor(icon: Int) = if (icon == R.drawable.ic_doc_on_doc) 1.26f else 1.2f
 
-/** A small, muted icon button with a full-size tap target, for the rows under messages and turns. */
+/**
+ * A small, muted icon button with a full-size tap target, for the rows under messages and turns.
+ * [close]: set side by side as the iPhone's are, 48 high and as wide as drawn, where a row of them
+ * at 48 each wouldn't fit a phone.
+ */
 @Composable
-fun RowIconButton(icon: Int, label: String, disabled: Boolean = false, width: Dp = 36.dp, tag: String? = null, other: Pair<String, () -> Unit>? = null, onClick: () -> Unit) {
+fun RowIconButton(
+    icon: Int, label: String, disabled: Boolean = false, width: Dp = 36.dp, tag: String? = null, other: Pair<String, () -> Unit>? = null,
+    close: Boolean = false, onClick: () -> Unit,
+) {
     Box(
         // Drawn at 36 by 32, as the iPhone's; a tap anywhere in 48 by 48 still reaches it.
-        Modifier.minimumInteractiveComponentSize().width(width).height(32.dp).alpha(if (disabled) 0.35f else 1f)
+        (if (close) Modifier.width(width).height(48.dp) else Modifier.minimumInteractiveComponentSize().width(width).height(32.dp))
+            .alpha(if (disabled) 0.35f else 1f)
             .clickable(enabled = !disabled, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label
@@ -95,11 +103,11 @@ data class MenuLine(val label: String, val icon: Int?, val enabled: Boolean = tr
 
 /** A row icon that opens a menu, as the iPhone's `Menu` under a message. */
 @Composable
-fun RowMenu(icon: Int, label: String, lines: List<MenuLine>, width: Dp = 36.dp, disabled: Boolean = false, tag: String? = null) {
+fun RowMenu(icon: Int, label: String, lines: List<MenuLine>, width: Dp = 36.dp, disabled: Boolean = false, tag: String? = null, close: Boolean = false) {
     val c = Trek.colors
     var open by remember { mutableStateOf(false) }
     Box {
-        RowIconButton(icon, label, disabled, width, tag) { open = true }
+        RowIconButton(icon, label, disabled, width, tag, close = close) { open = true }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
             for (l in lines) {
                 if (l.header) {
@@ -118,9 +126,9 @@ fun RowMenu(icon: Int, label: String, lines: List<MenuLine>, width: Dp = 36.dp, 
 }
 
 /**
- * Under each turn, as on the computer: copy the response, when it finished and how long it took,
- * then undo, retry (or retry with another model) and fork. The latest turn's are out; earlier
- * turns keep theirs in a menu, so the transcript stays quiet.
+ * Under each turn, as on the computer: copy the response, quote words of it, when it finished and
+ * how long it took, then undo, retry (or retry with another model) and fork. The latest turn's are
+ * out; earlier turns keep theirs in a menu, so the transcript stays quiet.
  */
 @Composable
 fun TurnActions(
@@ -142,8 +150,9 @@ fun TurnActions(
     val copy: @Composable () -> Unit = {
         RowIconButton(
             R.drawable.ic_doc_on_doc, "Copy response", tag = "copy-response",
-            other = "Select text" to { act(RowAction.SelectResponse(end)) },
+            other = "Select text" to { act(RowAction.SelectResponse(end)) }, close = true,
         ) { act(RowAction.CopyResponse(end)) }
+        RowIconButton(TrekSymbol.quote, "Quote part of the response", tag = "quote", close = true) { act(RowAction.QuoteResponse(end)) }
     }
     // At large type, when it finished goes on a line of its own: beside the buttons, it pushed them off the side.
     if (TrekType.scale >= 1.3f) {
@@ -174,12 +183,12 @@ private fun TurnButtons(end: String, latest: Boolean, busy: Boolean, models: Lis
     val retryWith = if (models.isEmpty()) emptyList() else
         listOf(MenuLine("Retry with", null, header = true)) + models.map { m -> MenuLine(m.label.ifEmpty { m.id }, null, !busy) { act(RowAction.Retry(end, m)) } }
     if (latest) {
-        RowIconButton(TrekSymbol.undo, "Undo this turn", busy, tag = "undo") { act(RowAction.Undo(end)) }
-        RowIconButton(TrekSymbol.retry, "Retry", busy, tag = "retry") { act(RowAction.Retry(end, null)) }
-        if (models.isNotEmpty()) RowMenu(R.drawable.ic_chevron_down, "Retry with another model", retryWith, width = 24.dp, disabled = busy, tag = "retry-with")
-        RowIconButton(TrekSymbol.fork, "Fork from here", tag = "fork") { act(RowAction.Fork(end)) }
+        RowIconButton(TrekSymbol.undo, "Undo this turn", busy, tag = "undo", close = true) { act(RowAction.Undo(end)) }
+        RowIconButton(TrekSymbol.retry, "Retry", busy, tag = "retry", close = true) { act(RowAction.Retry(end, null)) }
+        if (models.isNotEmpty()) RowMenu(R.drawable.ic_chevron_down, "Retry with another model", retryWith, width = 24.dp, disabled = busy, tag = "retry-with", close = true)
+        RowIconButton(TrekSymbol.fork, "Fork from here", tag = "fork", close = true) { act(RowAction.Fork(end)) }
     } else {
-        RowMenu(R.drawable.ic_ellipsis, "Turn actions", listOf(undo, retry) + retryWith + fork, tag = "turn-menu")
+        RowMenu(R.drawable.ic_ellipsis, "Turn actions", listOf(undo, retry) + retryWith + fork, tag = "turn-menu", close = true)
     }
 }
 

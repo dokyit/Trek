@@ -257,7 +257,8 @@ fun TrekRoot(model: AppModel, startTab: Tab = Tab.Threads, start: List<Screen> =
             }
         }
     }
-    ShownToasts(model)
+    // Over a new thread's sheet, the sheet shows them.
+    if (sheet == null) ShownToasts(model)
     if (sheet != null) screenStates.SaveableStateProvider(screenKey(sheet)) {
         // Started: the thread takes the sheet's place, if that's still up (closed meanwhile, the
         // thread is just in the list).

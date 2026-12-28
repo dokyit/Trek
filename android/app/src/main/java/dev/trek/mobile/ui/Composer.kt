@@ -110,12 +110,14 @@ fun Composer(
     dictation: Dictation? = null,
     /** Raised to bring the keyboard up (a message taken back to edit). */
     focusRequest: Int = 0,
+    /** Words quoted over the field go with it: enough to send by themselves. */
+    quoted: Boolean = false,
 ) {
     val c = Trek.colors
     val view = LocalView.current
     val context = LocalContext.current
     val uploading = attached.uploading
-    val button = ComposerRules.button(working, text, attached = !attached.isEmpty)
+    val button = ComposerRules.button(working, text, attached = !attached.isEmpty || quoted)
     val given = dictation ?: LocalDictation.current
     val voice = given ?: remember { Dictation(context.applicationContext) }
     val keyboard = LocalSoftwareKeyboardController.current
