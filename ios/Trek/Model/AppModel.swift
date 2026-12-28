@@ -1465,6 +1465,12 @@ final class AppModel {
             case .basecamp(_, var b):
                 // Its review rows open threads and mark them seen: their ids join shared state.
                 for i in b.review.indices { b.review[i].threadId = link.qualified(b.review[i].threadId) }
+                // So do the ones that waited, from a computer that says so (`basecamp_waits`).
+                if !link.serves(.basecampWaits) { b.waits = nil }
+                if var waits = b.waits {
+                    for i in waits.threads.indices { waits.threads[i].threadId = link.qualified(waits.threads[i].threadId) }
+                    b.waits = waits
+                }
                 withAnimation(.snappy) { link.basecamp[range] = b }
             case .error(_, _, let text): self.show(text, error: true)
             default: break

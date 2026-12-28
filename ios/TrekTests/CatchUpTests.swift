@@ -65,6 +65,21 @@ struct CatchUpTests {
         #expect(settings.stayReachable == true && settings.stayRefused == true && settings.lastSelected == true)
     }
 
+    @Test func theThreadsThatWaitedOpen() throws {
+        let recap = try Self.fixture()[3]
+        func loaded(_ features: [MacFeature]) throws -> (HostLink, Basecamp?) {
+            let (model, link, computer) = try connected(features)
+            model.loadBasecamp(.week, on: link)
+            guard case .basecamp(_, let b) = recap else { throw CancellationError() }
+            model.handle(.basecamp(re: try #require(computer.sent.last?.id), b), from: link)
+            return (link, link.basecamp[.week])
+        }
+        let (link, said) = try loaded([.basecampV2, .basecampWaits])
+        #expect(said?.waits?.threads.map(\.threadId) == [link.qualified("t1"), link.qualified("t3")], "as the thread's page is asked for")
+        // A computer that doesn't list it: nothing of it is shown.
+        #expect(try loaded([.basecampV2]).1?.waits == nil)
+    }
+
     @Test func fastIsAskedForOnlyWhereTheModelHasIt() throws {
         let (model, link, computer) = try connected([.fast])
         let tid = link.qualified("t2")

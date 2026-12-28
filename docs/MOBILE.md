@@ -1504,8 +1504,10 @@ what was `left_out`; `not_found` when no move waits. `thread_action` `stay_on_ag
 move (`conflict` with none). The next `send` makes the move, as the Mac's composer does (not for a
 command Trek answers itself, nor `/compact`, which compacts the session there is; nor an answer to
 the old agent's question). A thread nothing has been said in has nothing to carry, and moves at
-once. Without `hold`, `set_prefs` moves the thread now, as it always has: older phones, and other
-Treks driving this one, rely on that.
+once. While a move waits, `set_prefs` with `hold` that names no agent, or the one waited for,
+changes the waiting move and keeps the rest of it (its model, effort and account); going back is
+`stay_on_agent`. Without `hold`, `set_prefs` moves the thread now, as it always has: older
+phones, and other Treks driving this one, rely on that.
 
 ```json
 {"type":"set_prefs","id":"10","thread_id":"t","agent":"codex","hold":true}   → ack
@@ -1824,7 +1826,8 @@ skips what it doesn't know, and one that knows them hides what its computer does
 `ios/TrekTests/Fixtures/catch-up-wire.jsonl`, there for the tests of both phone apps.
 
 **`approval_about`**: the line under a card's command, as the computer's card has it (in English,
-whatever language the computer's own is in). They're the agent's words, not Trek's and not the command: draw them quieter than the command, below it.
+whatever language the computer's own is in). They're the agent's words, not Trek's and not the
+command: draw them quieter than the command, below it.
 
 ```json
 item: {"id":"r1","seq":7,"at":null,"kind":"approval","request_id":"r1","title":"Run command","detail":"cargo test -p auth","state":"pending","about":"Claude Code says: Run the auth tests"}
