@@ -26,43 +26,46 @@ struct CloneSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("owner/repo or URL", text: $typed)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.go)
-                        .focused($focused)
-                        .disabled(running)
-                        .onSubmit(start)
-                        .accessibilityLabel("Repository")
-                        .accessibilityIdentifier("clone-repository")
-                } header: {
-                    Text("Repository")
-                } footer: {
-                    if asked, source == nil {
-                        Text("Type the repository as owner/repo, or paste its URL.").foregroundStyle(Trek.failed)
-                    } else {
-                        Text("\(link.name) clones it with its own git, signed in as it is there.")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        BotFormPart(title: "Repository", note: asked && source == nil ? nil : "\(link.name) clones it with its own git, signed in as it is there.") {
+                            TextField("owner/repo or URL", text: $typed)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .submitLabel(.go)
+                                .focused($focused)
+                                .disabled(running)
+                                .onSubmit(start)
+                                .accessibilityLabel("Repository")
+                                .accessibilityIdentifier("clone-repository")
+                                .padding(14)
+                        }
+                        if asked, source == nil {
+                            BotFormError(text: "Type the repository as owner/repo, or paste its URL.")
+                        }
                     }
+                    BotFormPart(title: "Folder on \(link.name)") {
+                        TextField(source?.folder ?? "~/repo", text: Binding(get: { folder ?? source?.folder ?? "" }, set: { folder = $0 }))
+                            .font(.code(.subheadline))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .disabled(running)
+                            .accessibilityLabel("Folder on \(link.name)")
+                            .accessibilityIdentifier("clone-folder")
+                            .padding(14)
+                    }
+                    if let run { progress(run) }
                 }
-                Section {
-                    TextField(source?.folder ?? "~/repo", text: Binding(get: { folder ?? source?.folder ?? "" }, set: { folder = $0 }))
-                        .font(.code(.subheadline))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .disabled(running)
-                        .accessibilityLabel("Folder on \(link.name)")
-                        .accessibilityIdentifier("clone-folder")
-                } header: {
-                    Text("Folder on \(link.name)")
-                }
-                if let run {
-                    Section { progress(run) }
-                }
+                .font(.ui(.subheadline))
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .readableWidth()
             }
-            .font(.ui(.body))
+            .scrollDismissesKeyboard(.interactively)
+            .background(Trek.background)
             .navigationTitle("Clone a project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -92,8 +95,7 @@ struct CloneSheet: View {
     @ViewBuilder
     private func progress(_ run: CloneRun) -> some View {
         if let error = run.error {
-            Label { Text(error).textSelection(.enabled) } icon: { Image(symbol: TrekSymbol.warning) }
-                .foregroundStyle(Trek.failed)
+            BotFormError(text: error).textSelection(.enabled)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 Text(run.project == nil ? "Cloning \(run.name) into \(run.folder)" : "Adding \(run.name)")
