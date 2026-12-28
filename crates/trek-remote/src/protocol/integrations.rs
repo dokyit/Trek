@@ -970,7 +970,9 @@ mod tests {
                 text: "Prefers short lists".into(),
                 at: 1766300000000,
                 pinned: true,
+                id: None,
             }],
+            edit: None,
         };
         (ServerMessage::BotChat(chat), ServerMessage::BotPage(page))
     }

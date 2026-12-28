@@ -61,7 +61,8 @@ impl Workspace {
             },
             when: r.when().label().map(str::to_string),
             runs: r.runs(),
-            schedule: r.schedule.into(),
+            // As `edit` and a phone's own picker write it: a role's may be put another way.
+            schedule: Schedule::parse(r.schedule).map_or(String::new(), Schedule::text),
             routine: r.routine.into(),
             needs: match r.uses {
                 Uses::Nothing => None,

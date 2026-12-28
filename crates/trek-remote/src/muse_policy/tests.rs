@@ -803,14 +803,8 @@ fn bots_and_connections_are_turned_off_freely_and_on_by_the_person() {
         assert_eq!(class(ask!(BotSend { req: req }), facts), want);
     }
     let hire = BotHireRequest {
-        role_key: String::new(),
         name: "Quill".into(),
-        role: String::new(),
-        instructions: String::new(),
-        agent: None,
-        schedule: String::new(),
-        routine: String::new(),
-        pal: None,
+        ..Default::default()
     };
     let add = BotAddRequest {
         check_id: "c".into(),

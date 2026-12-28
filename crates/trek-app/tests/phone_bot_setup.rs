@@ -91,6 +91,12 @@ fn a_phone_is_offered_every_kind_new_bot_has_with_what_it_needs() {
         assert_eq!(flaky.needs, Some(tr::BotNeeds::Project));
         assert_eq!(flaky.runs, "Mondays at 09:00");
         assert_eq!(flaky.schedule, "mondays 09:00");
+        // Every schedule is as a form's own picker writes it, however the kind puts it.
+        assert_eq!(kind("weekly").schedule, "fridays 16:00");
+        for k in kinds.iter().filter(|k| !k.schedule.is_empty()) {
+            let read = Schedule::parse(&k.schedule).expect(&k.schedule);
+            assert_eq!(read.text(), k.schedule);
+        }
         assert_eq!(flaky.may.as_ref().unwrap().level, HandHolding::Auto.label());
         assert!(flaky.ends.is_some() && flaky.gives.is_empty());
         // There's no inbox to give yet, and it says so.
