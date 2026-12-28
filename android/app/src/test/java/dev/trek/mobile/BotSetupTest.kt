@@ -66,7 +66,7 @@ class BotSetupTest {
                     theirs.text("role_key").orEmpty(), theirs.text("name").orEmpty(), theirs.text("role").orEmpty(), theirs.text("instructions").orEmpty(),
                     theirs.text("agent"), theirs.text("schedule").orEmpty(), theirs.text("routine").orEmpty(), theirs["pal"]?.jsonPrimitive?.int,
                     theirs.text("project_id"), theirs["gives"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(),
-                    theirs.text("people").orEmpty(), theirs.text("about").orEmpty(),
+                    theirs.text("people").orEmpty(), theirs.text("about").orEmpty(), theirs["picked"]?.jsonPrimitive?.boolean == true,
                 ))
                 "bot_edit" -> EditBot(BotEdit(
                     theirs.text("bot_id")!!, theirs.text("name"), theirs.text("role"), theirs.text("instructions"),
@@ -90,6 +90,14 @@ class BotSetupTest {
             seen += 1
         }
         assertTrue("$seen", seen >= 8)
+    }
+
+    /** A form shows the character the bot will be, and Your own none until one is picked. */
+    @Test fun aNewBotStartsAsTheOneItWillBe() {
+        val kinds = reply("bot_kinds", fixture()).read<BotKinds>().kinds
+        assertEquals("the second kind's own is another bot's already", listOf(6, 7, 5, null), kinds.map { it.stands })
+        assertEquals(kinds.map { it.stands }, kinds.map { it.start(emptyList()).pal })
+        assertFalse("picked" in json(HireBot(kinds[0].start(emptyList())).encode("1")))
     }
 
     @Test fun aHireSaysOnlyWhatItsKindNeeds() {

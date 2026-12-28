@@ -68,12 +68,17 @@ data class BotKind(
     @SerialName("may") val mayJson: JsonElement? = null,
     /** What it does with its work, whatever it may do. */
     val ends: String? = null,
+    /** The character one made now gets, where another bot has the kind's own already. */
+    val free: Int? = null,
 ) {
     /** In a shape this app doesn't know, it's left out and doesn't lose the kind. */
     val may: BotMay? by lazy { mayJson?.let { runCatching { wireJson.decodeFromJsonElement<BotMay>(it) }.getOrNull() } }
 
     /** Nothing is filled in for it. */
     val isOwn: Boolean get() = key == "own"
+
+    /** The character its form starts with: none for Your own, until one is picked. */
+    val stands: Int? get() = if (isOwn) null else free ?: pal
 
     /** A Study partner's instructions, schedule and folder are made on the computer. */
     val isStudyPartner: Boolean get() = key == "study"

@@ -223,6 +223,8 @@ data class BotHire(
     /** Whose emails start it, and what about, with commas between. */
     val people: String = "",
     val about: String = "",
+    /** The user chose [pal]: it's that one, though another bot has it too. */
+    val picked: Boolean = false,
 )
 
 // Connections
@@ -528,6 +530,7 @@ data class HireBot(val hire: BotHire) : ClientMessage {
         put("routine", hire.routine)
         hire.agent?.let { put("agent", it) }
         hire.pal?.let { put("pal", it) }
+        if (hire.picked) put("picked", true)
         hire.projectId?.let { put("project_id", it) }
         if (hire.gives.isNotEmpty()) put("gives", buildJsonArray { hire.gives.forEach { add(JsonPrimitive(it)) } })
         if (hire.people.isNotEmpty()) put("people", hire.people)

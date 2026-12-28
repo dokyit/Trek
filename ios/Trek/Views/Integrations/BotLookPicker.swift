@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Which of Trek's characters a bot is, as the computer's own settings of it have it: the bot as
+/// Which of Trek's characters a bot is, as the computer's own form of it has it: the bot as
 /// it will stand, the eight under it, and each plain or in its own thing. Another character keeps
 /// the outfit of the one before. A picture of the user's own is picked on the computer.
 struct BotLookPicker: View {
-    /// None: it has a picture of the user's own.
+    /// None: it has a picture of the user's own, or is new and none was picked.
     @Binding var pal: Int?
+    /// None: it's a new one.
     var bot: BotRow?
     var link: HostLink
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -19,6 +20,8 @@ struct BotLookPicker: View {
                     BotFigure(character: look.character, dressed: look.dressed, size: 96, id: "look", lively: true)
                 } else if let bot {
                     BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link, size: 88)
+                } else {
+                    BotOutline(size: 96)
                 }
             }
             .background(alignment: .bottom) { if look != nil { BotGround(width: 106) } }
