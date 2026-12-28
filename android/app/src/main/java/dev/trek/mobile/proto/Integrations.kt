@@ -216,6 +216,15 @@ data class BotHire(
     val schedule: String = "",
     val routine: String = "",
     val pal: Int? = null,
+    /** What its kind needs, on a computer that lists them (`bot_kinds`): the project it works in. */
+    val projectId: String? = null,
+    /** The keys of what it's given ([BotGive]). */
+    val gives: List<String> = emptyList(),
+    /** Whose emails start it, and what about, with commas between. */
+    val people: String = "",
+    val about: String = "",
+    /** The user chose [pal]: it's that one, though another bot has it too. */
+    val picked: Boolean = false,
 )
 
 // Connections
@@ -521,6 +530,11 @@ data class HireBot(val hire: BotHire) : ClientMessage {
         put("routine", hire.routine)
         hire.agent?.let { put("agent", it) }
         hire.pal?.let { put("pal", it) }
+        if (hire.picked) put("picked", true)
+        hire.projectId?.let { put("project_id", it) }
+        if (hire.gives.isNotEmpty()) put("gives", buildJsonArray { hire.gives.forEach { add(JsonPrimitive(it)) } })
+        if (hire.people.isNotEmpty()) put("people", hire.people)
+        if (hire.about.isNotEmpty()) put("about", hire.about)
     }
 }
 
@@ -571,5 +585,5 @@ val ClientMessage.carriesSecret: Boolean
 
 /** Only asks: when no answer comes, there's nothing that may have gone through. */
 val ClientMessage.onlyReads: Boolean
-    get() = this is GetBots || this is GetGitStatus || this is GetGitDiff || this is TurnDiff || this is GetToolOutput || this is GetGitBranches || this is GetConnections || this is GetConnectionCatalog || (this is CheckBot && platform == null) ||
+    get() = this is GetBots || this is GetBotKinds || this is GetGitStatus || this is GetGitDiff || this is TurnDiff || this is GetToolOutput || this is GetGitBranches || this is GetConnections || this is GetConnectionCatalog || (this is CheckBot && platform == null) ||
         this is ClientMessage.TurnPreview || this is ClientMessage.BackgroundOutput

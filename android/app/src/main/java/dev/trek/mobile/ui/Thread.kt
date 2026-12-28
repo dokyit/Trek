@@ -101,6 +101,8 @@ import dev.trek.mobile.model.TurnRows
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import dev.trek.mobile.proto.Consult
+import dev.trek.mobile.proto.Feature
+import dev.trek.mobile.proto.HomeMessage
 import dev.trek.mobile.proto.Item
 import dev.trek.mobile.proto.SubAgentLink
 import dev.trek.mobile.ui.theme.Trek
@@ -319,6 +321,12 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
     val lastUser = blocks.lastOrNull { TurnRows.isPrompt(it) }?.id
     // The latest turn restated what it was asked: under it, "Is that what you meant?".
     val goAhead = remember(blocks, lastTurn, working) { if (working) null else lastTurn?.let { RestateCheck.goAhead(blocks, it) } }
+    // A turn that failed for want of a sign-in: its button is under the transcript, and says where in place of the error's last line.
+    val signIn = row?.thread?.offeredSignIn(host?.features.orEmpty())
+    val signing = remember(key, signIn) { TurnSignInAsk() }
+    val lastBlock = blocks.lastOrNull()?.id
+    fun shown(b: Block.One): Item =
+        if (signIn != null && b.id == lastBlock && b.item.kind == "error") b.item.copy(text = signIn.without(b.item.text.orEmpty())) else b.item
     val retryModels = row?.thread?.let { t ->
         ui.agents[row.hostId].orEmpty().firstOrNull { it.key == t.agent.key }
             .let { a -> TurnRows.retryModels(a?.models.orEmpty(), t.model, a?.default_model, t.agent.key) }
@@ -446,10 +454,10 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                     }
                                     // A turn that stopped with an error, a limit or a notice: its actions go under it.
                                     b.id in ends -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        TranscriptItem(b.item)
+                                        TranscriptItem(shown(b))
                                         TurnActions(b.id, null, null, latest = b.id == lastTurn, busy = working, models = retryModels, act = ::perform)
                                     }
-                                    else -> CompositionLocalProvider(LocalMessagePictures provides pictures) { TranscriptItem(b.item) }
+                                    else -> CompositionLocalProvider(LocalMessagePictures provides pictures) { TranscriptItem(shown(b)) }
                                 }
                             }
                         }
@@ -468,6 +476,11 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                         s.thread_id?.let { kid -> scope.launch { model.interrupt("${r.hostId}:$kid")?.let(model::notice) } }
                                     } else null,
                                 )
+                            }
+                            if (signIn != null) item(key = "sign-in") {
+                                TurnSignInRow(signIn, host?.name ?: "your computer", signing) {
+                                    model.later { signing.ask { model.tell(r.hostId, HomeMessage.AgentSignIn(signIn.agent)) } }
+                                }
                             }
                         }
                     }
@@ -543,7 +556,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                                     answer = { r, done -> model.answerLater(owner, p.request_id.orEmpty(), r, done) },
                                     onNotice = model::notice,
                                     arm = armKey,
-                                    rulesServed = serves("rules"), phoneRules = host?.phoneRules,
+                                    rulesServed = serves("rules"), phoneRules = host?.phoneRules, aboutServed = serves(Feature.APPROVAL_ABOUT),
                                     alwaysAllow = { pattern, done -> model.alwaysAllow(owner, p.request_id.orEmpty(), pattern, done) },
                                 )
                             }
@@ -609,6 +622,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                             r.thread, agents, fullAccessAllowed = r.hostId in ui.fullAccess, canConsult = canConsult,
                             consult = consult, onConsult = { consult = it },
                             onPrefs = { model.setPrefs(key, it) }, onNotice = model::notice, onPhone = host?.isPhone == true,
+                            servesFast = serves(Feature.FAST),
                         )
                     }
                 }

@@ -862,6 +862,10 @@ impl Workspace {
                 req: tr::BotSeenRequest { bot_id, .. },
                 ..
             }
+            | tr::HostRequest::BotEdit {
+                req: tr::BotEditRequest { bot_id, .. },
+                ..
+            }
             | tr::HostRequest::BotPage { bot_id, .. } => {
                 // One that isn't here is ruled as Muse itself: never.
                 facts.muse = true;

@@ -39,6 +39,8 @@ struct NewThreadSheet: View {
     @State private var modelID: String?
     @State private var worktree = true
     @State private var effort: String?
+    /// Off until it's switched on here: what the computer's own composer is on isn't known.
+    @State private var fast = false
     @State private var access: Access?
     @State private var plan = false
     /// A study session of this kind instead of a thread in a project (the Mac's Study screen).
@@ -194,6 +196,11 @@ struct NewThreadSheet: View {
         .onChange(of: link?.macSettings) { startFromDefaults() }
         .onChange(of: link?.agents) { startFromDefaults() }
         .onChange(of: text) { model.drafts.set(DraftBook.newThread, text) }
+    }
+
+    /// The model picked has a fast mode, on a computer that serves it.
+    private var hasFast: Bool {
+        link?.serves(.fast) == true && ModelNaming.current(modelID, agent: agent)?.fast == true
     }
 
     /// The machine's default agent, model and effort, unless one was picked here.
@@ -378,6 +385,7 @@ struct NewThreadSheet: View {
                 projectID = linkProjects.first?.id ?? noProjectID
                 // Another machine: its own agents, and its own defaults among them.
                 pickedModel = false
+                fast = false
                 startFromDefaults()
             })) {
                 ForEach(model.links) { l in
@@ -433,11 +441,14 @@ struct NewThreadSheet: View {
                     pickedModel = true
                     agentKey = key
                     modelID = id
+                    if !hasFast { fast = false }
                 },
                 pickEffort: {
                     pickedModel = true
                     effort = $0
                 },
+                fast: fast,
+                pickFast: link?.serves(.fast) == true ? { fast = $0 } : nil,
                 plusFor: { model.plusFor($0, on: link, starting: true) },
                 offers: model.plusOffers(on: link, starting: true))
                 .showsPaywall()
@@ -484,7 +495,7 @@ struct NewThreadSheet: View {
                                 : words,
                             worktree: study == nil && worktree && (project?.isRepo ?? false),
                             effort: effort, access: study == nil ? access : nil, plan: plan && study == nil, images: images,
-                            files: ids, study: study, failed: failed) { tid in
+                            files: ids, study: study, fast: fast && hasFast, failed: failed) { tid in
                 // The machine has it: what was typed is the thread's first message now.
                 model.drafts.clear(DraftBook.newThread)
                 for f in files { f.discard() }

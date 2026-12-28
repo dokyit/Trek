@@ -2,10 +2,12 @@ package dev.trek.mobile.demo
 
 import dev.trek.mobile.model.NoteEditing
 import dev.trek.mobile.net.RequestFailed
+import dev.trek.mobile.proto.AccountUsage
 import dev.trek.mobile.proto.AddNoteImage
 import dev.trek.mobile.proto.AgentRef
 import dev.trek.mobile.proto.Bar
 import dev.trek.mobile.proto.BasecampReply
+import dev.trek.mobile.proto.BasecampWaits
 import dev.trek.mobile.proto.Chart
 import dev.trek.mobile.proto.Limit
 import dev.trek.mobile.proto.Note
@@ -27,6 +29,7 @@ import dev.trek.mobile.proto.Totals
 import dev.trek.mobile.proto.ResetCredit
 import dev.trek.mobile.proto.UsageReply
 import dev.trek.mobile.proto.UseRow
+import dev.trek.mobile.proto.WaitedThread
 import dev.trek.mobile.proto.wireJson
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -78,6 +81,14 @@ internal class DemoReads(private val data: DemoData) {
                             Limit("Weekly limit", 18.0, data.now + 96 * hour, "7d"),
                             Limit("Weekly · Opus", 64.0, data.now + 96 * hour, "7d"),
                         ),
+                        account = "Default",
+                        accounts = listOf(
+                            AccountUsage("Work", "Claude Team", listOf(
+                                Limit("5-hour limit", 12.0, data.now + 3 * hour, "5h"),
+                                Limit("Weekly limit", 47.0, data.now + 70 * hour, "7d"),
+                            )),
+                            AccountUsage("Side projects", error = "Not signed in"),
+                        ),
                     ),
                     Provider(
                         AgentRef("codex", "Codex", "codex"), "ChatGPT Pro",
@@ -113,6 +124,15 @@ internal class DemoReads(private val data: DemoData) {
             SearchHit(t, snippet, listOf(listOf(start, start + q.codePointCount(0, q.length))))
         }
         return reply("search_results", SearchReply(q, (titled.map { SearchHit(it) } + said).take(50)))
+    }
+
+    /** How long the demo's agents waited, in threads it has. */
+    private fun waits(): BasecampWaits? {
+        val times = listOf("38m" to "21m", "17m" to "9m", "12m" to "12m", "6m" to "4m", "3m" to "2m", "48s" to "48s", "12s" to "12s")
+        val waited = data.threads.filter { it.project?.isNone == false }.zip(times).map { (t, time) ->
+            WaitedThread(t.id, t.title, t.agent, t.project, waited = time.first, longest = time.second)
+        }
+        return if (waited.isEmpty()) null else BasecampWaits(14, "1m", "5m", "21m", waited)
     }
 
     /** The range in numbers, and what waits: as the iPhone's demo tells it. */
@@ -191,6 +211,7 @@ internal class DemoReads(private val data: DemoData) {
                     row("Claude Opus 5.5", 0.55, agent = claude, f = 1), row("GPT-6 Astra", 0.28, agent = AgentRef("codex", "Codex", "codex"), f = failed - 1),
                     row("Claude Sonnet 5.5", 0.11, agent = claude), row("Kimi K3", 0.06, agent = AgentRef("opencode", "OpenCode", "opencode"), priced = false),
                 ),
+                waits = waits(),
             ),
         )
     }

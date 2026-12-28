@@ -39,6 +39,9 @@ object Clock {
         return "Until " + if (at.toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) time(at) else weekday(at)
     }
 
+    /** A time of day by itself, as [time] says one. */
+    fun time(hour: Int, minute: Int): String = java.time.LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59)).format(pattern(if (hours24) "HH:mm" else "h:mm a"))
+
     /** "9:00 AM", or "09:00". */
     fun time(at: ZonedDateTime): String = at.format(pattern(if (hours24) "HH:mm" else "h:mm a"))
 
