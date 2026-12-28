@@ -65,7 +65,7 @@ enum Trek {
     static var grouped: Color { paint.grouped }
     /// A row's card in a grouped list (`CardForm`, `CardList`).
     static var row: Color { paint.row }
-    /// Cards, code and tool blocks (`muted.background`).
+    /// Cards and tool blocks (`muted.background`).
     static var surface: Color { paint.surface }
     /// Popovers and cards that float over content (`popover.background`).
     static var elevated: Color { paint.elevated }

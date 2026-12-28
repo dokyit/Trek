@@ -34,9 +34,34 @@ struct LargeTextTests {
 
     @Test func anApprovalsButtonsStayInTheScreen() {
         let ask = ApprovalRequest(requestId: "r", title: "Run command", detail: "cargo test -p auth", state: .pending)
+        // Its title is the whole question and nobody is named beside it.
+        let long = ApprovalRequest(requestId: "trek-browser-ask-each-time-no-session-bot-send-muse-1",
+                                   title: "Muse wants to send a long message to the thread about the release", detail: "Hello", state: .pending)
         for width in Self.widths {
-            let card = ApprovalCard(request: ask, agentName: "Claude Code", threadID: "h:t") { _ in }
+            for request in [ask, long] {
+                let card = ApprovalCard(request: request, agentName: "Claude Code", threadID: "h:t") { _ in }
+                #expect(size(card, width: width).width <= width + 0.5, "at \(Int(width)) pt")
+                // Deny and Allow beside each other, and beside the "…" where it shows.
+                #expect(size(card, width: width, type: .large).width <= width + 0.5, "the usual size at \(Int(width)) pt")
+                #expect(size(card, width: width, type: .xxxLarge).width <= width + 0.5, "large text at \(Int(width)) pt")
+                // An iPad's window: the buttons at their own width at the card's end.
+                let wide = card.environment(\.horizontalSizeClass, .regular)
+                #expect(size(wide, width: width, type: .large).width <= width + 0.5, "an iPad's narrow window at \(Int(width)) pt")
+            }
+        }
+    }
+
+    @Test func aQuestionsAnswersStayInTheCard() {
+        // Its rows reach past the card's text edge to put their marks on it, and no further.
+        let question = Question(header: "Database", question: "Which database should the migration run against first?", options: [
+            QuestionOption(label: "The staging copy", description: "Yesterday's snapshot, safe to break, slower to load than the others"),
+            QuestionOption(label: "A new empty one", description: ""),
+        ], multi: false, secret: false)
+        let request = QuestionRequest(requestId: "q", questions: [question], state: .pending, answers: nil)
+        for width in Self.widths {
+            let card = QuestionCard(request: request, agentName: "Claude Code") { _ in }
             #expect(size(card, width: width).width <= width + 0.5, "at \(Int(width)) pt")
+            #expect(size(card, width: width, type: .large).width <= width + 0.5, "the usual size at \(Int(width)) pt")
         }
     }
 

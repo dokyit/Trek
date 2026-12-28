@@ -204,7 +204,7 @@ struct AlwaysAllowSheet: View {
                         .foregroundStyle(Trek.muted)
                         .lineLimit(4)
                 } header: {
-                    Text(ApprovalCard.heading(agentName, request))
+                    Text(ApprovalCard.sentence(agentName, request))
                 }
                 Section {
                     TextField(draft.kind.placeholder, text: $pattern, axis: .vertical)

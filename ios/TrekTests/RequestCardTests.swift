@@ -87,8 +87,31 @@ struct SessionApprovalTests {
 }
 
 struct ApprovalHeadingTests {
-    @Test func anAgentsRequestNamesTheAgent() throws {
-        #expect(ApprovalCard.heading("Codex", try approval()) == "Codex wants to run a command")
+    @Test func anAgentsRequestAsksItsQuestionAndNamesTheAgent() throws {
+        let heading = ApprovalCard.heading("Codex", try approval())
+        #expect(heading.title == "Run this command?")
+        #expect(heading.who == "Codex")
+        #expect(ApprovalCard.sentence("Codex", try approval()) == "Codex wants to run a command")
+    }
+
+    @Test func eachKindOfRequestIsAQuestion() {
+        #expect(ApprovalCard.question("Run command") == "Run this command?")
+        #expect(ApprovalCard.question("Bash") == "Run this command?")
+        #expect(ApprovalCard.question("Edit file") == "Change these files?")
+        #expect(ApprovalCard.question("WebFetch") == "Go online?")
+        #expect(ApprovalCard.question("") == "Allow this?")
+        #expect(ApprovalCard.question("Linear") == "Use Linear?")
+    }
+
+    @Test func aTitleOfSeveralWordsIsTheQuestionAsItStands() {
+        // "Use Use tool?" and "Use Grant permissions?" were the card's headline.
+        #expect(ApprovalCard.question("Use tool") == "Use tool?")
+        #expect(ApprovalCard.question("Grant permissions") == "Grant permissions?")
+        #expect(ApprovalCard.question("Search the web") == "Search the web?")
+        #expect(ApprovalCard.question("Pay 12.00 USD to Example Shop") == "Pay 12.00 USD to Example Shop?")
+        // Not a command: the site it runs in stays in the question.
+        #expect(ApprovalCard.question("Run a script in example.com") == "Run a script in example.com?")
+        #expect(ApprovalCard.question("Send it now?") == "Send it now?", "one question mark")
     }
 
     @Test func aBotsOwnSaysWhoseItIs() throws {
@@ -96,7 +119,10 @@ struct ApprovalHeadingTests {
             "request_id": "trek-browser-ask-each-time-no-session-bot-send-muse-1",
             "title": "Muse wants to start this thread",
         ])
-        #expect(ApprovalCard.heading("Codex", muse) == "Muse wants to start this thread")
+        let heading = ApprovalCard.heading("Codex", muse)
+        #expect(heading.title == "Muse wants to start this thread")
+        #expect(heading.who == nil, "it says whose it is already")
+        #expect(ApprovalCard.sentence("Codex", muse) == "Muse wants to start this thread")
     }
 
     @Test func musesLongWordsAreOpenedBeforeAllow() throws {
