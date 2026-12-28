@@ -9,6 +9,7 @@ use crate::workspace::Workspace;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::worktree::{BRANCH_PREFIX, Removal, Worktree};
 use trek_i18n::{Said, said, t};
@@ -335,6 +336,8 @@ pub fn confirm_remove(ws: Entity<Workspace>, id: String, window: &mut Window, cx
                                 Button::new("wt-remove-keep")
                                     .small()
                                     .outline()
+                                    // The branch keeps its commits; uncommitted work is lost.
+                                    .when(discard > 0, |b| b.destructive())
                                     .label(t!("worktree-remove-keep-branch")),
                                 move |cx| {
                                     let id = id1.clone();

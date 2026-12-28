@@ -988,6 +988,7 @@ impl SettingsView {
                         Button::new("delete-all-data")
                             .small()
                             .outline()
+                            .destructive()
                             .label(t!("settings-general-delete-all-button"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 crate::wipe::confirm(this.workspace.clone(), window, cx)
@@ -1454,6 +1455,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("del-{id}")))
                             .small()
                             .ghost()
+                            .destructive()
                             .label(t!("settings-remove"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.remove_key(id, window, cx)
@@ -1519,6 +1521,7 @@ impl SettingsView {
                             Button::new("del-anthropic-workspace")
                                 .small()
                                 .ghost()
+                                .destructive()
                                 .label(t!("settings-remove"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.remove_anthropic_workspace(window, cx)
@@ -2088,6 +2091,9 @@ impl SettingsView {
                         .small()
                         .when(primary, |b| b.outline())
                         .when(!primary, |b| b.ghost())
+                        .when(matches!(action, UpdateAction::RemoveOldCopy), |b| {
+                            b.destructive()
+                        })
                         .label(action.label())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
@@ -2521,6 +2527,7 @@ impl SettingsView {
         let clear = Button::new("snap-clear")
             .small()
             .ghost()
+            .destructive()
             .label(t!("settings-snapshots-clear"))
             .disabled(count == 0)
             .on_click(cx.listener(move |_, _, window, cx| {

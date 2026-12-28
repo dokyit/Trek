@@ -280,6 +280,11 @@ impl Render for Sheet {
                         Button::new(("seal-drop", i))
                             .small()
                             .ghost()
+                            // What it was goes; the other answers only undo a change.
+                            .when(
+                                matches!(w, Waits::Phone(_) | Waits::Bot(_) | Waits::Group(_)),
+                                |b| b.destructive(),
+                            )
                             .label(label)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 let w = drop.clone();

@@ -877,6 +877,7 @@ impl SettingsView {
                     Button::new(("secrets-keychain-remove", i))
                         .small()
                         .ghost()
+                        .destructive()
                         .label(t!("settings-remove"))
                         .on_click(cx.listener(move |_, _, window, cx| {
                             confirm_remove_key(cx.entity().downgrade(), gone.clone(), window, cx)
@@ -1757,6 +1758,7 @@ impl ManagerSheet {
                                             .small()
                                             .ghost()
                                             .loading(busy)
+                                            .destructive()
                                             .label(t!("managers-1password-remove"))
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.forget(None, cx)),
@@ -1890,6 +1892,7 @@ impl ManagerSheet {
                                             .small()
                                             .ghost()
                                             .loading(busy)
+                                            .destructive()
                                             .label(t!("managers-bws-remove"))
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.forget(None, cx)),
@@ -1935,6 +1938,7 @@ impl ManagerSheet {
                                 .small()
                                 .ghost()
                                 .disabled(busy)
+                                .destructive()
                                 .label(t!("settings-remove"))
                                 .on_click(cx.listener({
                                     move |this, _, _, cx| this.forget(Some(gone.clone()), cx)
@@ -1968,6 +1972,7 @@ impl ManagerSheet {
                                             .small()
                                             .ghost()
                                             .disabled(busy)
+                                            .destructive()
                                             .label(t!("managers-doppler-remove"))
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.forget(None, cx)),
@@ -2028,6 +2033,7 @@ impl ManagerSheet {
                                         .small()
                                         .ghost()
                                         .loading(busy)
+                                        .destructive()
                                         .label(t!("managers-infisical-remove"))
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.forget(None, cx)),

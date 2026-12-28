@@ -2478,7 +2478,8 @@ fn toast(
     };
     let action = undo.map(|action| {
         let label = toast_button_label(&action);
-        (action, label)
+        let for_good = toast_button_deletes(&action);
+        (action, label, for_good)
     });
     // Spent once used: on its way out the toast takes no clicks, and this keeps a second press
     // before then from undoing twice.
@@ -2499,10 +2500,11 @@ fn toast(
                     .text_color(cx.theme().foreground)
                     .child(message.clone()),
             )
-            .when_some(action.clone(), |el, (action, label)| {
+            .when_some(action.clone(), |el, (action, label, for_good)| {
                 let (ws, gone, own) = (ws.clone(), gone.clone(), own.clone());
                 el.child(
                     Button::new("undo")
+                        .when(for_good, |b| b.destructive())
                         .label(label)
                         .small()
                         .flex_none()
@@ -2539,6 +2541,11 @@ pub fn toast_button_label(action: &UndoAction) -> String {
         UndoAction::InstallWhenFree => t!("toast-when-they-finish"),
         _ => t!("toast-undo"),
     }
+}
+
+/// Whether the button on a toast deletes something for good, so its words are red.
+pub fn toast_button_deletes(action: &UndoAction) -> bool {
+    matches!(action, UndoAction::RemoveOldCopy(_))
 }
 
 /// The least a failure toast stays up.

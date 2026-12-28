@@ -6041,7 +6041,7 @@ impl BrowserPanel {
             .child(separator())
             .child(zoom_row)
             .child(separator())
-            .child(row(
+            .child(div().text_color(theme.button_danger_foreground).child(row(
                 "browser-clear-data",
                 Icon::new(Lucide::Eraser),
                 t!("browser-clear-data"),
@@ -6058,7 +6058,7 @@ impl BrowserPanel {
                         })
                     });
                 },
-            ))
+            )))
             .into_any_element()
     }
 
