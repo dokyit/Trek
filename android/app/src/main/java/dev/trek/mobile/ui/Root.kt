@@ -257,13 +257,15 @@ fun TrekRoot(model: AppModel, startTab: Tab = Tab.Threads, start: List<Screen> =
             }
         }
     }
-    // Over a new thread's sheet, the sheet shows them.
-    if (sheet == null) ShownToasts(model)
+    // Over a new thread's sheet, the sheet draws them: one that's up goes along, and comes back.
+    val toasts = remember { ToastState() }
+    CollectShown(model.shown, toasts)
+    if (sheet == null) Toasts(toasts, "shown")
     if (sheet != null) screenStates.SaveableStateProvider(screenKey(sheet)) {
         // Started: the thread takes the sheet's place, if that's still up (closed meanwhile, the
         // thread is just in the list).
         NewThreadSheet(
-            model, onClosed = { if (stack.last() == sheet) popScreen() },
+            model, toasts, onClosed = { if (stack.last() == sheet) popScreen() },
             onStarted = { if (stack.last() == sheet) go(stack.dropLast(1) + Screen.Thread(it)) },
             onSetUp = { pushScreen(place(Places.PHONE_MODELS)) },
             startStudy = (sheet as? Screen.NewStudy)?.let { StudyKind.of(it.kind) },

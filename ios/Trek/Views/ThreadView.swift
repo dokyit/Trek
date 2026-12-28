@@ -73,7 +73,11 @@ final class ComposerState {
     /// What would go, quotes and all: how the draft is kept, and how it comes back (`put`).
     var unsent: String { Quote.prepend(quotes, draft) }
     /// The answer words are being picked in, as written: the picker is up.
-    var quoting: String?
+    var quoting: String? {
+        didSet { if quoting != oldValue, quoting != nil { picked = NSRange(location: 0, length: 0) } }
+    }
+    /// What's picked in it. Here, not in the picker: an iPad turned upright draws that anew.
+    var picked = NSRange(location: 0, length: 0)
     /// Bumped with the words each time the keyboard's write-back was emptied: the field showing
     /// them is cleared too.
     var echoDropped: (count: Int, text: String) = (0, "")
@@ -125,7 +129,7 @@ final class ComposerState {
         // may be new ones: they stay.
         let asSent = found.flatMap { Self.isEcho($0, of: text) && Self.words($0).count <= Self.words(text).count ? $0 : nil } ?? text
         let left = quoted == nil ? "" : Self.left(of: draft, after: asSent, corrected: found == nil)
-        found = nil
+        (found, aside) = (nil, nil)
         // What stays may be words of what went: it's no write-back.
         sent = left.isEmpty ? (text, time ?? now()) : nil
         draft = left
@@ -143,9 +147,12 @@ final class ComposerState {
         // Only files went: whatever is here now came since.
         guard !text.allSatisfy(\.isWhitespace) else { return draft }
         if draft == text { return "" }
+        if draft.hasSuffix("\n\n" + text) { return String(draft.dropLast(text.count + 2)) }
         if draft.hasSuffix("\n" + text) { return String(draft.dropLast(text.count + 1)) }
         if draft.hasPrefix(text + "\n\n") { return String(draft.dropFirst(text.count + 2)) }
-        if let went = draft.range(of: "\n" + text + "\n\n") { return draft[..<went.lowerBound] + "\n\n" + draft[went.upperBound...] }
+        if let went = draft.range(of: "\n\n" + text + "\n\n") ?? draft.range(of: "\n" + text + "\n\n") {
+            return draft[..<went.lowerBound] + "\n\n" + draft[went.upperBound...]
+        }
         // As the keyboard corrected it when its field was locked.
         return corrected && isEcho(draft, of: text) ? "" : draft
     }
@@ -157,7 +164,7 @@ final class ComposerState {
 
     /// A message that didn't go comes back, ahead of anything typed since.
     func restore(text: String, photos kept: [PickedPhoto], between: String = "\n") {
-        (sent, found) = (nil, found ?? draft)
+        (sent, found, aside) = (nil, found ?? draft, nil)
         let (quoted, text) = Quote.split(text)
         quotes = quoted + quotes
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -165,10 +172,42 @@ final class ComposerState {
         photos = kept + photos
     }
 
+    /// A `/side` question that came back with something already here: its words, quotes and photos.
+    /// It goes by itself (`takeSide`), and the rest stays.
+    @ObservationIgnored private(set) var aside: (words: String, quotes: [Quote], photos: [PickedPhoto])?
+
+    /// `w` was for the side chat and went nowhere: it waits here, as it was typed.
+    func restore(side w: SideChatAsk) {
+        let alone = draft.allSatisfy(\.isWhitespace) && quotes.isEmpty && photos.isEmpty && files.isEmpty
+        let had = quotes.count
+        let typed = SideCommand.typed(w.question)
+        restore(text: typed, photos: w.photos, between: "\n\n")
+        if !alone { aside = (Quote.split(typed).words, Array(quotes.dropLast(had)), w.photos) }
+    }
+
+    /// The question that came back, still as it was, at the start of what's here.
+    var hasAside: Bool { aside.map { draft == $0.words || draft.hasPrefix($0.words + "\n\n") } ?? false }
+
+    /// What `/side` here asks, which leaves the composer; nil when this isn't the command.
+    func takeSide() -> SideChatAsk? {
+        if hasAside, let aside, let question = SideCommand.question(aside.words) {
+            let mine = quotes.filter { q in aside.quotes.contains { $0.id == q.id } }
+            let ask = SideChatAsk(question: Quote.prepend(mine, question), photos: photos.filter(aside.photos.contains))
+            // (It stands where it was put: nothing here is told by how alike it reads.)
+            found = nil
+            cleared(after: aside.words, quoted: aside.quotes, carried: aside.photos, took: [])
+            return ask
+        }
+        guard let question = SideCommand.question(draft) else { return nil }
+        let ask = SideChatAsk(question: Quote.prepend(quotes, question), photos: photos)
+        cleared(after: draft)
+        return ask
+    }
+
     /// A message put back on purpose (undo, rewind, Edit): not an echo, however soon.
     func put(_ text: String) {
         // (In the place of what was there: none of that is left to find.)
-        (sent, found) = (nil, "")
+        (sent, found, aside) = (nil, "", nil)
         let (quoted, words) = Quote.split(text)
         quotes = quoted
         draft = words
@@ -184,7 +223,7 @@ final class ComposerState {
 
     /// `quote` goes with the next message. False when that would be more than one message quotes.
     func quote(_ quote: Quote) -> Bool {
-        guard (quotes + [quote]).reduce(0, { $0 + $1.text.count }) <= Quote.longest else { return false }
+        guard Quote.prepend(quotes + [quote], "").count <= Quote.longest else { return false }
         quotes.append(quote)
         return true
     }
@@ -282,7 +321,7 @@ private struct ThreadScreen: View {
     }
 
     private func quotePicker(beside: Bool) -> some View {
-        QuotePicker(markdown: composer.quoting ?? "", quote: { quote in
+        QuotePicker(markdown: composer.quoting ?? "", picked: Bindable(composer).picked, quote: { quote in
             guard composer.quote(quote) else {
                 return model.show("That's too long to quote. Pick a shorter part.", error: true)
             }
@@ -1796,14 +1835,14 @@ private struct ComposerArea: View {
         }
         // `/side`: the side chat's sheet opens over the thread, with what followed the command as
         // the first thing asked there. Nothing goes to this thread's agent.
-        if offersSide, let question = SideCommand.question(text) {
-            guard composer.files.isEmpty else {
+        if offersSide, SideCommand.question(text) != nil {
+            // (One that came back leaves what else is here, files too.)
+            guard composer.files.isEmpty || composer.hasAside else {
                 model.show("A side chat takes photos, not files. Take the files off, then send /side again.", error: true)
                 return
             }
             felt = Felt(feedback: .impact(weight: .light))
-            openSide(SideChatAsk(question: Quote.prepend(composer.quotes, question), photos: composer.photos))
-            composer.cleared(after: composer.draft)
+            if let ask = composer.takeSide() { openSide(ask) }
             return
         }
         // With a quote ahead of it a command would go to the agent as words.

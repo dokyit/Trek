@@ -107,7 +107,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
         onDispose {
             up[0] = false
             val left = draft.unsent.trim()
-            if (owed[0] && left.isNotEmpty()) model.putBack(parent, SideCommand.typed(left))
+            if (owed[0] && left.isNotEmpty()) model.putBackAside(parent, left)
             owed[0] = false
         }
     }
@@ -128,7 +128,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
                 owed[0] = true
             } else {
                 val both = if (waited == null) text else ComposerDraft.of(text).restoring(waited).unsent
-                model.putBack(parent, SideCommand.typed(both))
+                model.putBackAside(parent, both)
             }
         }
         later {
@@ -155,8 +155,10 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
             val found = model.findSideChat(parent)
             if (!up[0]) {
                 if (waiting == null) return
+                // The new side chat asked for before it closed is still on its way: there.
+                if (starting) return held.set(0, waiting)
                 if (found != null) return model.sendLater(found, waiting, null) {}
-                model.putBack(parent, SideCommand.typed(waiting))
+                model.putBackAside(parent, waiting)
                 return model.notice("The side chat didn't start.")
             }
             phase = SideChatPhase.found(phase, found, fresh)
@@ -176,7 +178,8 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
             val why = e.message ?: "The computer couldn't say."
             if (!up[0]) {
                 if (waiting == null) return
-                model.putBack(parent, SideCommand.typed(waiting))
+                if (starting) return held.set(0, waiting)
+                model.putBackAside(parent, waiting)
                 return model.notice(why)
             }
             val was = phase
@@ -190,7 +193,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
                     draft = draft.restoring(waiting)
                     owed[0] = true
                 }
-                else -> model.putBack(parent, SideCommand.typed(waiting))
+                else -> model.putBackAside(parent, waiting)
             }
         }
     }
