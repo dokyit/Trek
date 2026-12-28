@@ -37,7 +37,11 @@ internal object DemoSwitches {
     /** It takes its time over Basecamp: the page stays on "Reading the trail…". */
     @Volatile var asksWait: Boolean = false
 
+    /** `t-worktree`'s last turn failed because its agent's sign-in had ended (the iPhone's `-TrekDemoSignedOut 1`). */
+    @Volatile var signedOut: Boolean = false
+
     fun reset() {
+        signedOut = false
         steers = emptyList()
         bots = null
         cut = null

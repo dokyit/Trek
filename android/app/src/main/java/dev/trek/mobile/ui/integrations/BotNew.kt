@@ -33,11 +33,23 @@ internal fun botSchedule(kind: Int, day: Int, time: String, hours: Int): String 
     else -> ""
 }
 
+/**
+ * Making a bot of Trek's own. On a computer that lists its kinds (`bot_setup`): the list, or the
+ * form of one (`kind`). On another: the starters `bots` lists, picked on this page.
+ */
 @Composable
-internal fun NewBot(model: AppModel, nav: Nav, id: String) {
+internal fun NewBot(model: AppModel, nav: Nav, id: String, kind: String? = null) {
+    val host = hostOf(model, id) ?: return
+    if (kind != null) BotKindForm(model, nav, host, kind)
+    else if (host.serves(Feature.BOT_SETUP)) BotKindsPage(model, nav, host)
+    else NewBotFromRoles(model, nav, host)
+}
+
+@Composable
+private fun NewBotFromRoles(model: AppModel, nav: Nav, host: HostUi) {
+    val id = host.hostId
     val state = model.integrations(id)
     val asked by state.bots.collectAsStateWithLifecycle()
-    val host = hostOf(model, id) ?: return
     LaunchedEffect(id, host.connected) { if (asked.value == null) state.loadBots() }
     val c = Trek.colors
     val ctx = LocalContext.current
@@ -78,22 +90,8 @@ internal fun NewBot(model: AppModel, nav: Nav, id: String) {
                     field()
                 })
         }
-        @Composable fun choose(title: String, options: List<String>, label: String? = null, pick: (Int) -> Unit) {
-            var open by remember { mutableStateOf(false) }
-            Box {
-                Row(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(.5.dp, c.border, shape)
-                    .clickable { open = true }.heightIn(min = if (label == null) 44.dp else 48.dp).padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (label != null) Text(label, Modifier.weight(1f), style = TrekType.subheadline, color = c.text)
-                    Text(title, Modifier.weight(2f, fill = label != null), style = TrekType.subheadline, color = c.text,
-                        textAlign = if (label != null) TextAlign.End else TextAlign.Start)
-                    Icon(painterResource(R.drawable.ic_chevron_up_chevron_down), null, Modifier.size(14.dp), tint = c.text)
-                }
-                DropdownMenu(open, { open = false }) {
-                    options.forEachIndexed { i, option -> DropdownMenuItem({ Text(option) }, { open = false; pick(i) }) }
-                }
-            }
-        }
+        @Composable fun choose(title: String, options: List<String>, label: String? = null, pick: (Int) -> Unit) =
+            BotChoice(title, options, label, if (label == null) 44.dp else 48.dp, shape, pick = pick)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {

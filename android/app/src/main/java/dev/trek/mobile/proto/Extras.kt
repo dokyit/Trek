@@ -25,6 +25,8 @@ internal open class Each<T>(private val entry: KSerializer<T>) : KSerializer<Lis
 internal object EachProvider : Each<Provider>(Provider.serializer())
 internal object EachHit : Each<SearchHit>(SearchHit.serializer())
 internal object EachReview : Each<ReviewRow>(ReviewRow.serializer())
+internal object EachAccount : Each<AccountUsage>(AccountUsage.serializer())
+internal object EachWaited : Each<WaitedThread>(WaitedThread.serializer())
 internal object EachNote : Each<NoteSummary>(NoteSummary.serializer())
 
 /** What a computer is ("macos", "windows", "linux"). */
@@ -54,6 +56,10 @@ data class Provider(
     val error: String? = null,
     /** Resets the agent granted and the user hasn't spent. */
     val resets: List<ResetCredit> = emptyList(),
+    /** What the agent's own login is called beside its other accounts ("Default"). */
+    val account: String? = null,
+    /** The agent's other accounts, in the computer's order (feature `usage_accounts`). */
+    @Serializable(with = EachAccount::class) val accounts: List<AccountUsage> = emptyList(),
 ) {
     /** The limit closest to running out. */
     val tightest: Limit? get() = limits.maxByOrNull { it.percent }
@@ -62,6 +68,24 @@ data class Provider(
     val summary: String? get() = tightest?.let { "${it.left}% left · ${it.label}" }
 
     val saysNoLimits: Boolean get() = no_limits ?: (limits.isEmpty() && error == null && note == null)
+}
+
+/** Another account of an agent's, with a plan and limits of its own. */
+@Serializable
+data class AccountUsage(
+    val label: String = "",
+    val plan: String? = null,
+    val limits: List<Limit> = emptyList(),
+    val note: String? = null,
+    val error: String? = null,
+    val no_limits: Boolean? = null,
+    val as_of: Long? = null,
+) {
+    /** The computer says so only when it's so. */
+    val saysNoLimits: Boolean get() = no_limits == true
+
+    /** It has something to show; one that says nothing hasn't been read yet. */
+    val read: Boolean get() = saysNoLimits || limits.isNotEmpty() || note != null || error != null
 }
 
 @Serializable
@@ -98,6 +122,33 @@ data class BasecampReply(
     val projects: List<UseRow> = emptyList(),
     val models: List<UseRow> = emptyList(),
     val tiles: List<Tile> = emptyList(),
+    /** How long agents waited for the user; null when none asked (feature `basecamp_waits`). */
+    val waits: BasecampWaits? = null,
+)
+
+/** From an agent asking to the user's answer. The times are the computer's own words ("4m"). */
+@Serializable
+data class BasecampWaits(
+    val asks: Int = 0,
+    val median: String = "",
+    val average: String = "",
+    val longest: String = "",
+    /** The threads that waited longest, first. */
+    @Serializable(with = EachWaited::class) val threads: List<WaitedThread> = emptyList(),
+    /** Threads the computer has besides these. */
+    val more: Int = 0,
+)
+
+@Serializable
+data class WaitedThread(
+    val thread_id: String,
+    val title: String = "",
+    val agent: AgentRef? = null,
+    val project: ProjectRef? = null,
+    val sub_agent: Boolean = false,
+    /** All of its waits, and the longest one. */
+    val waited: String = "",
+    val longest: String = "",
 )
 
 @Serializable

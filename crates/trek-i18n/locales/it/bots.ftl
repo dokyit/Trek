@@ -1073,7 +1073,8 @@ bot-upkeep-every = { $weekday ->
    *[7] Ogni domenica
 }
 bot-upkeep-at = Alle { $time }
-bot-upkeep-may = { $access } Ha una propria copia del progetto e apre al massimo una pull request in bozza. Non esegue merge, non rilascia e non commenta mai.
+bot-upkeep-ends = Ha una propria copia del progetto e apre al massimo una pull request in bozza. Non esegue merge, non rilascia e non commenta mai.
+bot-upkeep-may = { $access } { bot-upkeep-ends }
 bot-not-a-repository = { $folder } non è un repository git. Scegli un progetto che lo sia.
 ## Connecting a bot from elsewhere
 

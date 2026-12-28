@@ -85,6 +85,7 @@ import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.AppModel.Companion.NEW_THREAD_DRAFT
 import dev.trek.mobile.model.ArtSurface
+import dev.trek.mobile.model.FastMode
 import dev.trek.mobile.model.ModelNaming
 import dev.trek.mobile.model.NewThreadStart
 import dev.trek.mobile.model.StudyKind
@@ -94,6 +95,7 @@ import dev.trek.mobile.phone.PhoneAgents
 import dev.trek.mobile.phone.ThisDevice
 import dev.trek.mobile.proto.Access
 import dev.trek.mobile.proto.AgentRef
+import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.effortLabel
 import dev.trek.mobile.ui.form.label
 import dev.trek.mobile.ui.integrations.serves
@@ -192,6 +194,8 @@ private fun NewThreadBody(
     }
     val agent = agents.firstOrNull { it.key == now.agent } ?: agents.firstOrNull { !it.unchosen }
     val runs = ModelNaming.current(now.model, agent)
+    // Off until it's switched on here: what the computer's own composer is on isn't known.
+    var fast by rememberSaveable(host?.hostId) { mutableStateOf(false) }
     val modelLabel = runs?.name ?: agent?.name ?: if (onPhone) "Pick a model" else "Agent"
 
     var accessWire by rememberSaveable { mutableStateOf<String?>(null) }
@@ -257,6 +261,7 @@ private fun NewThreadBody(
                 effort = now.effort,
                 access = access.takeIf { study == null && !onPhone },
                 plan = plan && study == null && !onPhone,
+                fast = fast,
             )
         }
     }
@@ -419,10 +424,15 @@ private fun NewThreadBody(
 
     if (choosingModel && agents.isNotEmpty()) ModelPickerSheet(
         agents, agent?.key.orEmpty(), now.model, now.effort,
-        onModel = { a, m -> pick(now.copy(agent = a, model = m)) },
+        onModel = { a, m ->
+            pick(now.copy(agent = a, model = m))
+            // A model without it leaves nothing on.
+            if (!FastMode.has(host?.features.orEmpty(), agents.firstOrNull { it.key == a }, m)) fast = false
+        },
         onEffort = { pick(now.copy(agent = agent?.key, effort = it)) },
         phone = model.phone.takeIf { onPhone },
         onDismiss = { choosingModel = false },
+        fast = fast, onFast = if (host?.serves(Feature.FAST) == true) { on -> fast = on } else null,
     )
 }
 

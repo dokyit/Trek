@@ -76,7 +76,7 @@ extension AppModel {
     /// thread (a new agent or model), when it has one: what `request` checks for Plus.
     func agentRun(by message: ClientMessage) -> String? {
         switch message {
-        case .newThread(_, let agent, _, _, _, _, _, _, _, _, _):
+        case .newThread(_, let agent, _, _, _, _, _, _, _, _, _, _):
             return agent
         case .send(let tid, _, _, _, _), .sendConsult(let tid, _, _, _, _, _):
             return thread(tid)?.agent.key
@@ -85,7 +85,7 @@ extension AppModel {
         case .threadAction(_, .continueOnAccount(let account)):
             // On this phone an account is an agent's key; on a computer, a name of its own.
             return account
-        case .setPrefs(let tid, let agent, let model, _, _, _):
+        case .setPrefs(let tid, let agent, let model, _, _, _, _):
             // An effort, access or plan alone chooses no model.
             return agent ?? (model != nil ? thread(tid)?.agent.key : nil)
         default:

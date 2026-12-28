@@ -139,6 +139,8 @@ object TrekSymbol {
     val sideChat = R.drawable.lucide_message_square
     /** The agent says back what was asked before it starts. */
     val restate = R.drawable.lucide_message_square_quote
+    /** Fast mode, for the models that have it. */
+    val fast = R.drawable.lucide_zap
     /** A slash command, and a command an agent runs. */
     val command = R.drawable.lucide_square_terminal
     val compact = R.drawable.lucide_chevrons_down_up

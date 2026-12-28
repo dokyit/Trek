@@ -120,6 +120,7 @@ sidebar-bots-waiting = Bots, { $bots_waiting } need you
 sidebar-bots-tip = Bots from Telegram, Manus, OpenAI and more, and Trek's own
 sidebar-new-thread-tip = New thread (⌘N)
 sidebar-new-here = New thread here
+sidebar-keep-writing = Keep writing
 sidebar-project-settings = Project settings
 
 ## A thread's row

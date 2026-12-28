@@ -3,6 +3,7 @@
 
 use super::{BotsView, caption, field_row, first_up};
 use crate::workspace::Workspace;
+use crate::workspace::bot_access::upkeep_in;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
@@ -10,8 +11,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 use trek_core::bots::access::{LEVELS, level_name};
-use trek_core::bots::{Schedule, Uses, upkeep};
-use trek_i18n::{said, t};
+use trek_core::bots::{Schedule, Uses};
+use trek_i18n::t;
 
 /// The projects a job can work in: a worktree needs a repository.
 fn repositories(ws: &Workspace) -> Vec<(String, PathBuf)> {
@@ -25,13 +26,7 @@ fn repositories(ws: &Workspace) -> Vec<(String, PathBuf)> {
 impl BotsView {
     /// Pick the project the job being made works in.
     fn hire_in(&mut self, project: PathBuf, cx: &mut Context<Self>) {
-        let picked =
-            upkeep::works_in(&project).and_then(
-                |root| match crate::study_partner::is_study_folder(&root) {
-                    true => Err(said!("bot-upkeep-study-folder")),
-                    false => Ok(root),
-                },
-            );
+        let picked = upkeep_in(&project);
         // The folder dialog can answer after another kind was picked.
         if let Some(h) =
             (self.hiring.as_mut()).filter(|h| h.role.is_some_and(|r| r.uses == Uses::Project))

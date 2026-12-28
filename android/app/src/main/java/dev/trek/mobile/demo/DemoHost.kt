@@ -8,6 +8,7 @@ import dev.trek.mobile.model.PhoneUpdate
 import dev.trek.mobile.model.AppUpdate
 import dev.trek.mobile.model.Look
 import dev.trek.mobile.model.MacLook
+import dev.trek.mobile.model.ModelNaming
 import dev.trek.mobile.net.ConnectionState
 import dev.trek.mobile.net.HostLink
 import dev.trek.mobile.phone.ComputerPlan
@@ -105,7 +106,7 @@ class DemoHost(
             listener.onState(ConnectionState.Searching("Connecting…"))
             delay(150)
             listener.onState(ConnectionState.Connected(ADDRESS))
-            listener.onWelcome(HostInfo(id, name, VERSION), ADDRESS, emptyList(), if (DemoSwitches.bots == "old") FEATURES - "bot_chats" else FEATURES)
+            listener.onWelcome(HostInfo(id, name, VERSION), ADDRESS, emptyList(), if (DemoSwitches.bots == "old") FEATURES - setOf("bot_chats", "bot_setup") else FEATURES)
             synchronized(lock) {
                 snapshot()
                 cards.start()
@@ -291,6 +292,8 @@ class DemoHost(
             if (m.access == "full-access") throw RequestFailed("Full access is locked on $name.", "bad_request")
             val agent = data.agents.firstOrNull { it.key == (m.agent ?: t.agent.key) }
             val model = agent?.models?.firstOrNull { it.id == m.model }
+            val hasFast = ModelNaming.current(m.model ?: t.model, agent)?.fast == true
+            if (m.fast == true && !hasFast) throw RequestFailed("That model has no fast mode.", "bad_request")
             update(t.id) {
                 it.copy(
                     agent = agent?.let { a -> dev.trek.mobile.proto.AgentRef(a.key, a.name, a.logo) } ?: it.agent,
@@ -300,6 +303,7 @@ class DemoHost(
                     effort_label = m.effort?.let { e -> dev.trek.mobile.proto.effortLabel(e) } ?: it.effort_label,
                     access = m.access ?: it.access,
                     plan = m.plan ?: it.plan,
+                    fast = (m.fast ?: it.fast) && hasFast,
                 )
             }
             ack(t.id)
@@ -583,6 +587,7 @@ class DemoHost(
         val id = "t-new-${++made}"
         val agent = data.agents.firstOrNull { it.key == m.agent } ?: data.agents[0]
         val model = m.model ?: agent.default_model
+        if (m.fast && ModelNaming.current(model, agent)?.fast != true) throw RequestFailed("That model has no fast mode.", "bad_request")
         val now = System.currentTimeMillis()
         val title = m.text.lineSequence().first().trim().let { if (it.length > 60) it.take(57).trimEnd() + "…" else it }
         val t = ThreadSummary(
@@ -590,7 +595,7 @@ class DemoHost(
             model_label = data.modelLabel(agent.key, model), run_state = "working", section = "working",
             branch = data.projects.firstOrNull { it.id == m.projectId }?.branch, worktree = m.worktree,
             activity = "Thinking", working_since = now, updated_at = now, effort = m.effort ?: "high", effort_label = effortLabel(m.effort ?: "high"),
-            access = m.access ?: "auto-accept-edits", plan = m.plan,
+            access = m.access ?: "auto-accept-edits", plan = m.plan, fast = m.fast,
         )
         data.threads.add(0, t)
         deliver(ServerMessage.Thread(t))
@@ -840,6 +845,7 @@ class DemoHost(
             "card_actions", "uploads", "attachment", "basecamp_v2", "use_reset", "media", "note_images", "note_files",
             "diff_viewed", "secret_answer", "server_answer", "connections", "rules", "side_chat", "switch_preview",
             "queue_send", "turn_preview", "background", "compact_offer", AppUpdate.FEATURE,
+            "approval_about", "usage_accounts", "stay_reachable", "turn_sign_in", "fast", "basecamp_waits", "last_selected", "bot_setup",
         )
 
         private val BETTER_TITLES = mapOf(

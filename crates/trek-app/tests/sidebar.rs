@@ -356,6 +356,140 @@ fn a_pencil_follows_the_title_of_a_thread_left_with_a_message() {
     });
 }
 
+/// A new thread left with a message has "Keep writing" on its project's header, folded too, where
+/// the + or the count was; it goes back to the message. None while it's on screen, none once it's
+/// sent.
+#[test]
+fn a_project_left_with_a_draft_says_keep_writing() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = quiet(&trek, cx, "Quiet", 0);
+        let pid = project_of(&trek, cx, &id);
+        let keep = format!("live-proj-keep-{pid}");
+        let go = |cx: &mut TestAppContext, route: Route| {
+            trek.update(cx, |ws, cx| ws.navigate(route, cx));
+            trek.render(cx);
+        };
+        let project = Some(trek.project.clone());
+        go(cx, Route::Draft { project });
+        trek.type_text(cx, "half a thought");
+        trek.render(cx);
+        assert!(!trek.visible(cx, keep.clone()), "not while on screen");
+
+        go(cx, Route::Thread(id.clone()));
+        assert!(trek.visible(cx, keep.clone()), "left with a message");
+        assert!(
+            !trek.visible(cx, format!("live-proj-new-{pid}")),
+            "in the +'s place"
+        );
+        let row = trek.bounds(cx, format!("live-proj-head-{pid}")).unwrap();
+        let words = trek.bounds(cx, keep.clone()).unwrap();
+        assert!(words.right() < row.right(), "{words:?} {row:?}");
+        for folded in [true, false] {
+            trek.click(cx, format!("live-fold-{pid}"));
+            trek.render(cx);
+            assert_eq!(trek.visible(cx, format!("live-line-{id}")), !folded);
+            assert!(trek.visible(cx, keep.clone()), "folded: {folded}");
+            assert!(!trek.visible(cx, format!("live-proj-count-{pid}")));
+        }
+
+        trek.click(cx, keep.clone());
+        trek.render(cx);
+        assert_eq!(trek.composer_text(cx), "half a thought");
+        assert!(!trek.visible(cx, keep.clone()), "on screen again");
+        assert!(
+            trek.visible(cx, format!("live-proj-new-{pid}")),
+            "the + is back"
+        );
+        trek.press(cx, "enter");
+        go(cx, Route::Thread(id));
+        assert!(!trek.visible(cx, keep), "gone once sent");
+    });
+}
+
+/// "No project" has no header without a thread, but for as long as its draft holds a message.
+#[test]
+fn a_draft_in_no_project_keeps_its_header_on_show() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (head, keep) = ("live-proj-head-", "live-proj-keep-");
+        let hold = |cx: &mut TestAppContext, text: &str| {
+            trek.update(cx, |ws, cx| {
+                let now = std::time::Instant::now();
+                ws.note_unsent(&Scope::Main, "draft:", text, vec![], now, cx)
+            });
+            trek.render(cx);
+        };
+        let id = quiet(&trek, cx, "Quiet", 0);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id), cx));
+        trek.render(cx);
+        assert!(!trek.visible(cx, head));
+        hold(cx, "half a thought");
+        assert!(trek.visible(cx, head) && trek.visible(cx, keep));
+        hold(cx, "");
+        assert!(!trek.visible(cx, head) && !trek.visible(cx, keep));
+    });
+}
+
+/// A new thread in a folder inside the project is the project's: "Keep writing" goes to that
+/// folder, where the + would open an empty one.
+#[test]
+fn keep_writing_goes_back_to_a_folder_inside_the_project() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = quiet(&trek, cx, "Quiet", 0);
+        let keep = format!("live-proj-keep-{}", project_of(&trek, cx, &id));
+        let inside = trek.project.join("inside");
+        std::fs::create_dir_all(&inside).unwrap();
+        let project = Some(inside);
+        let draft = Route::Draft { project };
+        trek.update(cx, |ws, cx| ws.navigate(draft.clone(), cx));
+        trek.render(cx);
+        trek.type_text(cx, "half a thought");
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id), cx));
+        trek.render(cx);
+        trek.click(cx, keep.clone());
+        trek.render(cx);
+        assert!(trek.read(cx, |ws, _| ws.route == draft));
+        assert_eq!(trek.composer_text(cx), "half a thought");
+        assert!(!trek.visible(cx, keep));
+    });
+}
+
+/// A folder that's in the list only for its threads stays while its new thread holds a message,
+/// an attachment alone included, and goes with it.
+#[test]
+fn a_folder_without_threads_stays_while_its_draft_holds_a_message() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = quiet(&trek, cx, "Quiet", 0);
+        let pid = project_of(&trek, cx, &id);
+        let (head, keep) = (
+            format!("live-proj-head-{pid}"),
+            format!("live-proj-keep-{pid}"),
+        );
+        trek.update(cx, |ws, cx| {
+            ws.settings.user_projects.clear();
+            ws.navigate(Route::Basecamp, cx);
+            ws.settle(&id, cx);
+        });
+        trek.render(cx);
+        assert!(!trek.visible(cx, head.clone()), "nothing to show it for");
+        let key = format!("draft:{}", trek.project.display());
+        let hold = |cx: &mut TestAppContext, images: Vec<std::path::PathBuf>| {
+            trek.update(cx, |ws, cx| {
+                let now = std::time::Instant::now();
+                ws.note_unsent(&Scope::Main, &key, "", images, now, cx)
+            });
+            trek.render(cx);
+        };
+        hold(cx, vec![trek.project.join("a.png")]);
+        assert!(trek.visible(cx, head.clone()) && trek.visible(cx, keep));
+        hold(cx, vec![]);
+        assert!(!trek.visible(cx, head));
+    });
+}
+
 /// Cleared rather than sent, the pencil goes too; spaces alone are no message.
 #[test]
 fn a_message_cleared_takes_its_pencil_with_it() {
@@ -680,7 +814,7 @@ fn an_open_project_shows_its_plus_and_a_folded_one_its_count() {
 /// A half-written new thread has no row and no mark: its project's + brings its words back,
 /// across a restart too.
 #[test]
-fn a_new_threads_words_come_back_with_its_projects_plus() {
+fn a_new_threads_words_come_back_from_its_project() {
     run(async |cx| {
         let db = common::new_project("draft-db").join("trek.sqlite");
         let project = common::new_project("project");
@@ -716,16 +850,20 @@ fn a_new_threads_words_come_back_with_its_projects_plus() {
         trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
         trek.render(cx);
         assert_eq!(trek.composer_text(cx), "");
-        trek.click(cx, format!("live-proj-new-{pid}"));
+        trek.click(cx, format!("live-proj-keep-{pid}"));
         trek.render(cx);
-        assert_eq!(trek.composer_text(cx), "a new idea", "back with the +");
+        assert_eq!(
+            trek.composer_text(cx),
+            "a new idea",
+            "back with Keep writing"
+        );
 
         // Across a restart.
         trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
         trek.update(cx, |ws, _| ws.save_unsent());
         trek.window(cx, |window, _| window.remove_window());
         let again = start(cx);
-        again.click(cx, format!("live-proj-new-{pid}"));
+        again.click(cx, format!("live-proj-keep-{pid}"));
         again.render(cx);
         assert_eq!(
             again.composer_text(cx),

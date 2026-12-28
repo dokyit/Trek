@@ -39,12 +39,33 @@ def num(v):
     return f"{v:.4f}".rstrip("0").rstrip(".")
 
 
+def flags_apart(d):
+    """Path data with a space after each flag of an arc: SVG may write `0 00-2.474`, where Compose
+    reads one number for the two flags and leaves the arc out."""
+    number = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+    def arc(m):
+        out, at, n = m[1], 0, 0
+        body = m[2]
+        while at < len(body):
+            if body[at] in " ,\t\n":
+                out, at = out + body[at], at + 1
+                continue
+            flag = n % 7 in (3, 4)
+            word = body[at] if flag else number.match(body, at)[0]
+            out, at, n = out + word, at + len(word), n + 1
+            if flag and re.match(r"[\d.]", body[at:]):
+                out += " "
+        return out
+    return re.sub(r"([aA])([^a-zA-Z]*)", arc, d)
+
+
 def path(kind, a):
     """A shape as path data: Lucide's paths as they are, the rest drawn out."""
     def n(key, default=0.0):
         return float(a.get(key, default))
     if kind == "path":
-        return a["d"]
+        return flags_apart(a["d"])
     if kind in ("circle", "ellipse"):
         rx, ry = (n("r"), n("r")) if kind == "circle" else (n("rx"), n("ry"))
         rx_, ry_, across = num(rx), num(ry), num(2 * rx)

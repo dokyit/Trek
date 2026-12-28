@@ -38,7 +38,12 @@ struct BotsHome: View {
             .navigationDestination(item: $adding) { adding in
                 if let list = feed.list {
                     switch adding {
-                    case .new: NewBotView(link: link, list: list) { made($0, $1) }
+                    case .new:
+                        if link.serves(.botSetup) {
+                            BotKindsView(link: link, list: list) { made($0, $1) }
+                        } else {
+                            NewBotView(link: link, list: list) { made($0, $1) }
+                        }
                     case .elsewhere: AddBotView(link: link, list: list, own: false) { feed.take($0) }
                     }
                 }

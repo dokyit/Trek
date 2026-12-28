@@ -32,7 +32,7 @@ class DemoSettings {
         auto_settle_days = 3, full_access = true, session_approvals = false,
         resume_interrupted = false, continue_on_other_account = true,
         // This demo computer lets the phone write rules (a real one starts with it off).
-        phone_rules = true, send_failed_checks = emptyList(),
+        phone_rules = true, send_failed_checks = emptyList(), stay_reachable = false, last_selected = false,
     )
     private val rules = mutableListOf(
         Rule(RuleKind.command, "rm", RuleVerdict.deny),
@@ -49,6 +49,9 @@ class DemoSettings {
             val c = m.change
             if (c.defaultAccess == Access.Full && settings.full_access != true) {
                 throw RequestFailed("Full access is locked on this Mac: unlock it in Trek's Permissions settings first.", "bad_request")
+            }
+            if (c.lastSelected == true && (c.defaultAgent != null || c.defaultModel != null || c.defaultEffort != null)) {
+                throw RequestFailed("Last selected goes without a default of its own.", "bad_request")
             }
             settings = c.appliedTo(settings)
             if (c.push == true && settings.push.topic.isEmpty() || c.newPushTopic) {

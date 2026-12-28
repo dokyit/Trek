@@ -70,6 +70,22 @@ nonisolated enum MacFeature: String, CaseIterable {
     /// The failing-checks bar (a row's `checks`), Send to agent and Dismiss, and each project's
     /// sending them by itself (`BarsProtocol.swift`).
     case failedChecks = "failed_checks"
+    /// An approval says what its agent says the command is for (`ApprovalRequest.about`, 0.4.84).
+    case approvalAbout = "approval_about"
+    /// Fast mode: a row's, a model's that has it, and turning it on and off.
+    case fast
+    /// Under a turn that failed for want of a sign-in, the button for it (`ThreadSummary.signIn`).
+    case turnSignIn = "turn_sign_in"
+    /// Each of an agent's accounts on Usage (`ProviderUsage.accounts`).
+    case usageAccounts = "usage_accounts"
+    /// "Waited on you" in Basecamp (`Basecamp.waits`).
+    case basecampWaits = "basecamp_waits"
+    /// "Stay reachable while plugged in", in the computer's settings.
+    case stayReachable = "stay_reachable"
+    /// Every kind of bot made from here, and one of Trek's own changed (`BotSetup.swift`).
+    case botSetup = "bot_setup"
+    /// New threads start with what was last selected, in the computer's settings.
+    case lastSelected = "last_selected"
     /// The permission rules: the list, the tester, adding and removing one, and an approval's
     /// "Always allow…" (writing only where the Mac's `phoneRules` lets this phone).
     case rules

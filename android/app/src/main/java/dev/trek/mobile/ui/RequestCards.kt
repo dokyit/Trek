@@ -130,6 +130,8 @@ fun RequestCard(
     /** The computer serves `rules`, and whether its Settings › Phone lets this phone write one. */
     rulesServed: Boolean = false,
     phoneRules: Boolean? = null,
+    /** It serves `approval_about`: what the agent says a command is for. */
+    aboutServed: Boolean = false,
     /** "Add rule and allow": `done(true)` once the computer has kept it. */
     alwaysAllow: (pattern: String, done: (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
 ) {
@@ -164,7 +166,7 @@ fun RequestCard(
         }
     }
     when (item.kind) {
-        "approval" -> ApprovalCard(item, agentName, sessionAllowed, busy, send, onNotice, ApprovalWords.offersRule(item, rulesServed, phoneRules), alwaysAllow)
+        "approval" -> ApprovalCard(item, agentName, sessionAllowed, busy, send, onNotice, ApprovalWords.offersRule(item, rulesServed, phoneRules), alwaysAllow, item.about.takeIf { aboutServed })
         "question" -> QuestionCard(item, agentName, busy, send)
         "plan" -> PlanCard(item, agentName, busy, send, onNotice)
     }
@@ -223,7 +225,7 @@ internal fun CardLink(text: String, onClick: () -> Unit) {
 @Composable
 private fun ApprovalCard(
     item: Item, agentName: String, sessionAllowed: Boolean?, busy: Boolean, send: (AnswerResponse) -> Unit, onNotice: (String) -> Unit,
-    offersRule: Boolean, alwaysAllow: (String, (Boolean) -> Unit) -> Unit,
+    offersRule: Boolean, alwaysAllow: (String, (Boolean) -> Unit) -> Unit, about: String?,
 ) {
     val c = Trek.colors
     val detail = item.detail.orEmpty()
@@ -251,6 +253,8 @@ private fun ApprovalCard(
             Text(detail, style = TrekType.mono(13f), color = c.text, modifier = Modifier.testTag("approval-detail"))
         }
         if (long) CardLink(if (expanded) "Show less" else "Show all ${ApprovalWords.estimatedLines(detail)} lines") { expanded = !expanded }
+        // Its agent's word for it, which nobody has checked: small, and over the warning.
+        if (!about.isNullOrEmpty()) Text(about, color = c.muted, style = TrekType.footnote, modifier = Modifier.testTag("approval-about"))
         warning?.let {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(painterResource(TrekSymbol.warning), null, tint = c.failed, modifier = Modifier.padding(top = 1.dp).size(sym(13f)))

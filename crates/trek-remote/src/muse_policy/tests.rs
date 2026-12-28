@@ -782,7 +782,9 @@ fn bots_and_connections_are_turned_off_freely_and_on_by_the_person() {
     assert_eq!(message_to_bot(MUSE), Class::Never);
     let seen = BotSeenRequest::default();
     let chat = BotChatRequest::default();
+    let edit = BotEditRequest::default();
     for req in [
+        ask!(BotEdit { req: edit }),
         ask!(BotChat { req: chat }),
         ask!(BotSeen { req: seen }),
         ask!(BotPage {
@@ -801,14 +803,8 @@ fn bots_and_connections_are_turned_off_freely_and_on_by_the_person() {
         assert_eq!(class(ask!(BotSend { req: req }), facts), want);
     }
     let hire = BotHireRequest {
-        role_key: String::new(),
         name: "Quill".into(),
-        role: String::new(),
-        instructions: String::new(),
-        agent: None,
-        schedule: String::new(),
-        routine: String::new(),
-        pal: None,
+        ..Default::default()
     };
     let add = BotAddRequest {
         check_id: "c".into(),
@@ -829,6 +825,28 @@ fn bots_and_connections_are_turned_off_freely_and_on_by_the_person() {
         ask!(BotCheck { req: check }),
     ] {
         assert_eq!(ruling(&req, HELD).class, Class::Tap);
+    }
+    // One that's given something is the person's to make.
+    let plain = BotHireRequest::default;
+    for hire in [
+        BotHireRequest {
+            project_id: Some("p1".into()),
+            ..plain()
+        },
+        BotHireRequest {
+            gives: vec!["gmail".into()],
+            ..plain()
+        },
+        BotHireRequest {
+            people: "ana@example.com".into(),
+            ..plain()
+        },
+        BotHireRequest {
+            about: "invoices".into(),
+            ..plain()
+        },
+    ] {
+        assert_eq!(class(ask!(BotHire { req: hire }), HELD), Class::Never);
     }
 
     let name = || "linear".to_string();

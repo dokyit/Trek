@@ -37,16 +37,16 @@ pub(super) struct DeskPage {
 }
 
 /// What each one does, under its name.
-pub(super) fn what(server: &str) -> String {
+pub(crate) fn what(server: &str) -> Said {
     match server {
         desk::CV => {
-            t!("bot-desk-cv")
+            said!("bot-desk-cv")
         }
         desk::PROFILE => {
-            t!("bot-desk-profile")
+            said!("bot-desk-profile")
         }
         _ => {
-            t!("bot-desk-jobs")
+            said!("bot-desk-jobs")
         }
     }
 }
@@ -190,7 +190,7 @@ impl BotsView {
                 ("bot-desk-row", i),
                 rows.is_empty(),
                 access::shown_name(server).shown().into_owned(),
-                what(server).into(),
+                what(server).shown().into_owned().into(),
                 open,
                 Switch::new(("bot-desk", i))
                     .checked(on)

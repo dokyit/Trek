@@ -1061,7 +1061,8 @@ bot-upkeep-every = { $weekday ->
    *[7] Every Sunday
 }
 bot-upkeep-at = At { $time }
-bot-upkeep-may = { $access } Has its own copy of the project, and opens one draft pull request at most. Never merges, releases or comments.
+bot-upkeep-ends = Has its own copy of the project, and opens one draft pull request at most. Never merges, releases or comments.
+bot-upkeep-may = { $access } { bot-upkeep-ends }
 bot-not-a-repository = { $folder } isn't a git repository. Choose a project that is one.
 ## Connecting a bot from elsewhere
 

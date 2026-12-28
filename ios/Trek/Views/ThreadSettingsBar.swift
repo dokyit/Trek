@@ -71,6 +71,10 @@ struct ThreadSettingsBar: View {
                     }
                 },
                 pickEffort: { model.setPrefs(thread.id, effort: $0) },
+                fast: thread.fast == true,
+                // With a move to another agent waiting, the next message is that agent's.
+                pickFast: model.serves(.fast, on: thread.id) && thread.pendingSwitch == nil
+                    ? { model.setPrefs(thread.id, fast: $0) } : nil,
                 // Any model on this phone but Apple's and the ChatGPT plan's is Plus.
                 plusFor: { model.plusFor($0, on: model.link(for: thread.id), starting: false) },
                 offers: model.plusOffers(on: model.link(for: thread.id), starting: false))

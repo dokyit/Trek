@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -73,6 +75,7 @@ import dev.trek.mobile.model.ModelNaming
 import dev.trek.mobile.proto.AgentOption
 import dev.trek.mobile.proto.ModelOption
 import dev.trek.mobile.proto.effortLabel
+import dev.trek.mobile.ui.form.TrekSwitch
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
 import kotlinx.coroutines.launch
@@ -98,12 +101,16 @@ fun ModelPickerSheet(
     onDismiss: () -> Unit,
     /** This phone's own accounts, where the thread runs on it. */
     phone: PhoneModels? = null,
+    /** Fast mode, where the computer serves it: on or off, and what switches it. */
+    fast: Boolean = false,
+    onFast: ((Boolean) -> Unit)? = null,
 ) {
     val c = Trek.colors
     val view = LocalView.current
     val agent = agents.firstOrNull { it.key == agentKey }
     val current = ModelNaming.current(modelId, agent)
     val efforts = current?.efforts.orEmpty()
+    val switchFast = onFast.takeIf { current?.fast == true }
     var rail by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = agents.firstOrNull { it.key == (rail ?: agentKey) } ?: agent
     val groups = remember(agents) { AgentGroup.of(agents) }
@@ -111,7 +118,7 @@ fun ModelPickerSheet(
     val list = (agents.maxOfOrNull { it.models.size } ?: 0) * 52 + 40
     val plan = if (agents.any { PhoneAgents.isChatGPT(it.key) }) 44 else 0
     val several = if (groups.any { it.agents.size > 1 }) 56 else 0
-    val fit = (96 + maxOf(groups.size * 56 + 8, list + plan + several) + if (efforts.isEmpty()) 16 else 128).coerceAtMost(640)
+    val fit = (96 + maxOf(groups.size * 56 + 8, list + plan + several) + (if (switchFast == null) 0 else 56) + if (efforts.isEmpty()) 16 else 128).coerceAtMost(640)
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.raised, dragHandle = { SheetGrabber() }) {
@@ -163,6 +170,10 @@ fun ModelPickerSheet(
                     }
                 }
             }
+            if (switchFast != null) FastRow(fast) {
+                Haptics.tick(view)
+                switchFast(it)
+            }
             if (efforts.isNotEmpty()) {
                 Box(Modifier.fillMaxWidth().height(0.5.dp).background(c.border))
                 Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -179,6 +190,22 @@ fun ModelPickerSheet(
                 }
             }
         }
+    }
+}
+
+/** Only for a model that has it, as the computer's model menu has it over Effort. */
+@Composable
+private fun FastRow(on: Boolean, onSwitch: (Boolean) -> Unit) {
+    val c = Trek.colors
+    Box(Modifier.fillMaxWidth().height(0.5.dp).background(c.border))
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onSwitch).testTag("model-fast")
+            .heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Symbol(TrekSymbol.fast, 14f, c.muted)
+        Text("Fast", style = TrekType.inter(15f, FontWeight.SemiBold), color = c.text, modifier = Modifier.weight(1f))
+        TrekSwitch(on, tint = c.done)
     }
 }
 

@@ -2829,7 +2829,8 @@ impl Workspace {
                     agent: agent.map(|a| a.key()),
                     schedule,
                     routine,
-                    pal: None,
+                    // A kind that needs a project or an inbox is the person's to make.
+                    ..Default::default()
                 }),
                 words(|how| said!("bot-deed-hire-bot", how = how, bot = &shown)),
             )

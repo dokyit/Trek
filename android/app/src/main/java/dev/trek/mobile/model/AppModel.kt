@@ -604,7 +604,7 @@ class AppModel(
     }
 
     /**
-     * Changes a thread's agent, model, effort, access or plan mode. The row shows it at once; if
+     * Changes a thread's agent, model, effort, access, plan or fast mode. The row shows it at once; if
      * the computer refuses, it goes back as it was and the notice says why.
      */
     fun setPrefs(key: String, prefs: ClientMessage.SetPrefs) {
@@ -622,6 +622,8 @@ class AppModel(
             effort_label = prefs.effort?.let(::effortLabel) ?: before.effort_label,
             access = prefs.access ?: before.access,
             plan = prefs.plan ?: before.plan,
+            // A model without it leaves nothing on.
+            fast = (prefs.fast ?: before.fast) && (prefs.agent == null && prefs.model == null || hasFast(hostId, agent, prefs.model ?: before.model)),
         )
         patchRow(key) { after }
         scope.launch {
@@ -634,6 +636,9 @@ class AppModel(
             }
         }
     }
+
+    private fun hasFast(hostId: String, agent: AgentOption?, model: String?): Boolean =
+        FastMode.has(_ui.value.hosts.firstOrNull { it.hostId == hostId }?.features.orEmpty(), agent, model)
 
     internal fun patchRow(key: String, change: (ThreadSummary) -> ThreadSummary) = _ui.update { s ->
         s.copy(
@@ -859,7 +864,10 @@ class AppModel(
     fun startThread(
         hostId: String, projectId: String, agent: String, model: String?, typed: String, worktree: Boolean, study: StudyKind? = null,
         effort: String? = null, access: Access? = null, plan: Boolean = false,
+        /** Sent only where the model has it. */
+        fast: Boolean = false,
     ): Long {
+        val quick = fast && hasFast(hostId, _ui.value.agents[hostId]?.firstOrNull { it.key == agent }, model)
         val id = java.util.UUID.randomUUID().mostSignificantBits
         val held = attachments(NEW_THREAD_DRAFT)
         val photos = held.photos.toList()
@@ -873,7 +881,7 @@ class AppModel(
                 result = try {
                     val images = withContext(Dispatchers.Default) { photos.mapNotNull { it.upload() } }
                     val ids = uploadTo(hostId, files) { file, f -> withContext(Dispatchers.Main) { held.change(file, f) } }
-                    newThread(hostId, ClientMessage.NewThread(projectId, agent, model, words, worktree, study?.key, effort, access?.wire, plan, images, ids))
+                    newThread(hostId, ClientMessage.NewThread(projectId, agent, model, words, worktree, study?.key, effort, access?.wire, plan, images, ids, quick))
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Throwable) {

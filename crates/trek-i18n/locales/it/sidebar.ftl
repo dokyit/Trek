@@ -135,6 +135,7 @@ sidebar-bots-waiting = { $bots_waiting ->
 sidebar-bots-tip = Bot di Telegram, Manus, OpenAI e altri, oltre a quelli di Trek
 sidebar-new-thread-tip = Nuovo thread (⌘N)
 sidebar-new-here = Nuovo thread qui
+sidebar-keep-writing = Continua a scrivere
 sidebar-project-settings = Impostazioni del progetto
 
 ## A thread's row

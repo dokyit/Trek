@@ -160,9 +160,11 @@ nonisolated struct BotNote: Decodable, Hashable {
     var text: String
     var at: Int64
     var pinned: Bool?
+    /// What `bot_edit` names it by, on a computer that serves it.
+    var id: String?
 }
 
-/// The reply to `bot_page`. All of it is to read: changing any of it stays on the computer.
+/// The reply to `bot_page`.
 nonisolated struct BotPage: Decodable, Hashable {
     var botId: String
     var instructions = ""
@@ -178,13 +180,17 @@ nonisolated struct BotPage: Decodable, Hashable {
     var may: BotMay?
     /// Pinned first, then newest.
     var memory: [BotNote] = []
+    /// What a form to change it starts with (`bot_setup`); none: it's only read here.
+    var edit: BotEditable?
 
     private enum CodingKeys: String, CodingKey {
-        case botId, instructions, threads, did, schedule, nextRun, lastRun, routine, may, memory
+        case botId, instructions, threads, did, schedule, nextRun, lastRun, routine, may, memory, edit
     }
 
     init(botId: String, instructions: String = "", threads: [BotThread] = [], did: [BotDid] = [], schedule: String? = nil,
-         nextRun: Int64? = nil, lastRun: Int64? = nil, routine: String = "", may: BotMay? = nil, memory: [BotNote] = []) {
+         nextRun: Int64? = nil, lastRun: Int64? = nil, routine: String = "", may: BotMay? = nil, memory: [BotNote] = [],
+         edit: BotEditable? = nil) {
+        self.edit = edit
         (self.botId, self.instructions, self.threads, self.did, self.schedule) = (botId, instructions, threads, did, schedule)
         (self.nextRun, self.lastRun, self.routine, self.may, self.memory) = (nextRun, lastRun, routine, may, memory)
     }
@@ -202,13 +208,14 @@ nonisolated struct BotPage: Decodable, Hashable {
         // What it may do in a shape this app doesn't know doesn't lose the page.
         may = (try? c.decodeIfPresent(BotMay.self, forKey: .may)) ?? nil
         memory = (try c.decodeIfPresent(Lossy<BotNote>.self, forKey: .memory))?.elements ?? []
+        edit = (try? c.decodeIfPresent(BotEditable.self, forKey: .edit)) ?? nil
     }
 }
 
 // MARK: Phone → Mac
 
 nonisolated extension ClientMessage {
-    /// The JSON of `bot_chat`, `bot_send`, `bot_seen` and `bot_page` (`json(id:)` hands them here).
+    /// The JSON of `bot_chat`, `bot_send`, `bot_seen`, `bot_page`, `bot_kinds` and `bot_edit` (`json(id:)` hands them here).
     var botChatsJSON: [String: Any] {
         switch self {
         case .botChat(let bot, let conversation, let before, let limit):
@@ -228,6 +235,10 @@ nonisolated extension ClientMessage {
             return o
         case .botPage(let bot):
             return ["type": "bot_page", "bot_id": bot]
+        case .botKinds:
+            return ["type": "bot_kinds"]
+        case .botEdit(let edit):
+            return edit.json.merging(["type": "bot_edit"]) { $1 }
         default:
             return [:]
         }
@@ -431,7 +442,16 @@ nonisolated struct BotRuns: Hashable {
     }
 
     /// In a sentence: "Every day at 09:00", "Mondays at 09:00", "Every 4 hours".
-    var said: String {
+    var said: String { said(at: time) }
+
+    /// As `said`, with the time as this device tells it ("Mondays at 9:00 AM"), like the form's
+    /// own time picker.
+    var saidHere: String {
+        let at = Calendar.current.date(bySettingHour: min(max(hour, 0), 23), minute: min(max(minute, 0), 59), second: 0, of: .now)
+        return said(at: at?.formatted(date: .omitted, time: .shortened) ?? time)
+    }
+
+    private func said(at time: String) -> String {
         switch kind {
         case .asked: "When you ask"
         case .daily: "Every day at \(time)"

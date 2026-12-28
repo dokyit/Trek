@@ -76,10 +76,10 @@ final class MockHost: Backend {
 
     var agents: [AgentOption] = [
         AgentOption(key: "claude-code", name: "Claude Code", defaultModel: "claude-opus-5-5", models: [
-            ModelOption(id: "claude-opus-5-5", label: "Opus 5.5"), ModelOption(id: "claude-sonnet-5-5", label: "Sonnet 5.5"),
+            ModelOption(id: "claude-opus-5-5", label: "Opus 5.5", fast: true), ModelOption(id: "claude-sonnet-5-5", label: "Sonnet 5.5"),
             ModelOption(id: "claude-haiku-4-5", label: "Haiku 4.5")], logo: "claude-code"),
         AgentOption(key: "codex", name: "Codex", defaultModel: "gpt-6-astra", models: [
-            ModelOption(id: "gpt-6-astra", label: "GPT-6 Astra"), ModelOption(id: "gpt-5.6-sol", label: "GPT-5.6 Sol"),
+            ModelOption(id: "gpt-6-astra", label: "GPT-6 Astra", fast: true), ModelOption(id: "gpt-5.6-sol", label: "GPT-5.6 Sol"),
             ModelOption(id: "gpt-5.6-luna", label: "GPT-5.6 Luna")], logo: "codex"),
         AgentOption(key: "opencode", name: "OpenCode", defaultModel: "kimi-k3", models: [
             ModelOption(id: "kimi-k3", label: "Kimi K3"), ModelOption(id: "glm-5", label: "GLM 5")], logo: "opencode"),
@@ -334,7 +334,7 @@ final class MockHost: Backend {
             append(tid, .user(text: text, images: images.count))
             update(tid) { $0.runState = .working; $0.needs = nil; $0.workingSince = Self.now; $0.activity = "Thinking"; $0.section = $0.pinned ? .pinned : .working }
             if sideOf[tid] != nil { answerAside(tid) } else if studyThreads[tid] != nil { tutor(tid) } else { respond(in: tid, to: text) }
-        case .setPrefs(let tid, let agentKey, let model, let effort, let access, let plan):
+        case .setPrefs(let tid, let agentKey, let model, let effort, let access, let plan, let fast):
             ack(id)
             update(tid) { t in
                 if let agentKey, let a = self.agents.first(where: { $0.key == agentKey }) {
@@ -349,6 +349,7 @@ final class MockHost: Backend {
                 if let effort { t.effort = effort }
                 if let access { t.access = access }
                 if let plan { t.plan = plan }
+                if let fast { t.fast = fast }
             }
         case .threadAction(let tid, let action):
             if barThreadAction(tid, action, id: id) { return }
@@ -363,9 +364,9 @@ final class MockHost: Backend {
                 default: break
                 }
             }
-        case .newThread(_, let agentKey, let model, let typed, _, _, _, _, _, _, let study?):
+        case .newThread(_, let agentKey, let model, let typed, _, _, _, _, _, _, let study?, _):
             startStudy(id: id, kind: study, text: typed, agentKey: agentKey, model: model)
-        case .newThread(let pid, let agentKey, let model, let typed, let worktree, _, _, _, let images, let files, _):
+        case .newThread(let pid, let agentKey, let model, let typed, let worktree, _, _, _, let images, let files, _, let fast):
             let text = mentioning(typed, files)
             let tid = "t-new-\(Int(Date().timeIntervalSince1970))"
             let project = projects.first { $0.id == pid } ?? projects[0]
@@ -378,7 +379,7 @@ final class MockHost: Backend {
                                   section: .working, unseen: false, pinned: false,
                                   branch: worktree ? "trek/\(words.lowercased().split(separator: " ").prefix(3).joined(separator: "-"))" : project.branch,
                                   worktree: worktree, activity: "Thinking", workingSince: Self.now, updatedAt: Self.nowMs,
-                                  additions: 0, deletions: 0)
+                                  additions: 0, deletions: 0, fast: fast)
             threads.insert(t, at: 0)
             items[tid] = []
             newestThread = tid
@@ -503,6 +504,8 @@ final class MockHost: Backend {
             }
         case .bots, .botAction, .botCheck, .botAdd, .botHire, .connections, .connectionCatalog, .connectionAction, .phoneSignIn, .integrationIcon:
             takeIntegrations(message, id: id)
+        case .botKinds, .botEdit:
+            takeBotSetup(message, id: id)
         case .botChat, .botSend, .botSeen, .botPage:
             takeBotChats(message, id: id)
         }
@@ -1162,7 +1165,8 @@ final class MockHost: Backend {
         add(id, tool(.edit, "Edit", "src/models/user.rs", add: 14, del: 2))
         add(id, .assistant(text: "Both edits are in. Migration 0042 is written but not applied, so I'd like to run `./migrate` on the development database. It applies 0042 and nothing else.", streaming: false))
         add(id, .approval(ApprovalRequest(requestId: "r-flaky", title: "Run command", detail: "./migrate", state: .pending,
-                                          alwaysAllow: RuleDraft(kind: .command, pattern: "./migrate"))))
+                                          alwaysAllow: RuleDraft(kind: .command, pattern: "./migrate"),
+                                          about: "Claude Code says: Apply migration 0042 to the development database")))
         if let i = threads.firstIndex(where: { $0.id == id }) {
             threads[i].ask = RowAsk(requestId: "r-flaky", detail: "./migrate")
         }
@@ -1542,6 +1546,16 @@ extension MockHost {
         add("t-profile-bench", .user(text: "Benchmark scrolling a 3,000-item transcript before and after caching row heights. Report frames dropped per second.", images: 0), at: now - 4 * m)
         add("t-profile-bench", tool(.read, "Read", "crates/trek-app/benches/transcript_scroll.rs"))
         add("t-profile-bench", .assistant(text: "The bench exists already. I'll run it on the current build first, for the baseline.", streaming: false))
+        // `-TrekDemoSignedOut 1`: a turn that failed because its agent's sign-in had ended.
+        if UserDefaults.standard.bool(forKey: "TrekDemoSignedOut"), let i = threads.firstIndex(where: { $0.id == "t-worktree" }) {
+            let hint = "Sign in to Codex again in Settings › Agents & Subscriptions."
+            threads[i].runState = .failed
+            threads[i].needs = Needs(kind: .failed, text: "Its sign-in has ended")
+            if let codex = threads.first(where: { $0.agent.key == "codex" })?.agent { threads[i].agent = codex }
+            threads[i].signIn = TurnSignIn(agent: "codex", label: "Sign in to Codex", hint: hint)
+            add("t-worktree", .user(text: "Which job removes a merged worktree?", images: 0), at: now - 3 * 60 * m)
+            add("t-worktree", .error("Unauthorized (401): the sign-in has ended. \(hint)"))
+        }
         // What it asks, for its parent's thread to show: an approval, or with `-TrekDemoSubAsk`
         // one that looks destructive (`risky`), a question or a plan.
         switch UserDefaults.standard.string(forKey: "TrekDemoSubAsk") {

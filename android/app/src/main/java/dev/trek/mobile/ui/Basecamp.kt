@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
@@ -98,11 +99,13 @@ import dev.trek.mobile.model.HeldBasecamp
 import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.model.waitingWords
 import dev.trek.mobile.proto.BasecampReply
+import dev.trek.mobile.proto.BasecampWaits
 import dev.trek.mobile.proto.Chart
 import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.ReviewRow
 import dev.trek.mobile.proto.Totals
 import dev.trek.mobile.proto.UseRow
+import dev.trek.mobile.proto.WaitedThread
 import dev.trek.mobile.ui.form.SmallSpinner
 import dev.trek.mobile.ui.form.Spinner
 import dev.trek.mobile.ui.form.label
@@ -120,6 +123,9 @@ private const val RANGE = "basecampRange"
 
 /** "Needs review" rows shown before "Show more", as on the computer. */
 private const val REVIEW_SHOWN = 8
+
+/** Threads of "Waited on you" shown before "Show more". */
+private const val WAITED_SHOWN = 5
 
 /** From this text size a row's state goes on a line of its own. */
 private const val LARGE_TEXT = 1.6f
@@ -197,7 +203,7 @@ fun BasecampScreen(model: AppModel, onOpen: (String) -> Unit, onNewThread: () ->
                             val open = { id: String -> hostId?.let { onOpen("$it:$id") }; Unit }
                             when {
                                 r == null || asks -> Asking(host, now.failed) { hostId?.let { model.basecamps.load(it, shown) } }
-                                host?.features?.contains(Feature.BASECAMP_V2) == true -> Sections(host.hostId, r, open, onNewThread)
+                                host?.features?.contains(Feature.BASECAMP_V2) == true -> Sections(host.hostId, r, r.waits.takeIf { Feature.BASECAMP_WAITS in host.features }, open, onNewThread)
                                 else -> OlderRecap(r, now.loading, open, onNewThread, usage)
                             }
                         } }
@@ -253,7 +259,7 @@ private fun Asking(host: HostUi?, failed: String?, retry: () -> Unit) {
 
 /** What the computer's Basecamp shows now, top to bottom under the ranges. */
 @Composable
-private fun Sections(hostId: String, r: BasecampReply, onOpen: (String) -> Unit, onNewThread: () -> Unit) {
+private fun Sections(hostId: String, r: BasecampReply, waits: BasecampWaits?, onOpen: (String) -> Unit, onNewThread: () -> Unit) {
     val c = Trek.colors
     val (needs, review) = r.review.partition { it.needs_you }
     var all by rememberSaveable { mutableStateOf(false) }
@@ -276,6 +282,7 @@ private fun Sections(hostId: String, r: BasecampReply, onOpen: (String) -> Unit,
     }
     r.totals?.let { TotalsGrid(it) }
     r.chart?.takeIf { it.bars.isNotEmpty() }?.let { TurnsCard(hostId, it) }
+    waits?.let { WaitedSection(it, onOpen) }
     if (r.projects.isNotEmpty()) UseTable("Projects", r.projects)
     if (r.models.isNotEmpty()) UseTable("Models", r.models)
 }
@@ -415,18 +422,24 @@ private fun TotalsGrid(t: Totals) {
         figures.chunked(3).forEachIndexed { r, row ->
             if (r > 0) HorizontalDivider(thickness = 0.75.dp, color = line)
             Row(Modifier.fillMaxWidth()) {
-                row.forEachIndexed { i, (label, value, alert) ->
-                    Column(
-                        Modifier.weight(1f).drawBehind { if (i > 0) drawRect(line, size = Size(0.75.dp.toPx(), size.height)) }
-                            .semantics(mergeDescendants = true) {}.padding(vertical = 12.dp).padding(start = if (i > 0) 14.dp else 0.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(label, style = TrekType.caption, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        ShrinkText(value, TrekType.inter(19f, FontWeight.Medium).copy(fontFeatureSettings = TrekType.tabular), if (alert) c.failed else c.label, 0.6f)
-                    }
-                }
+                row.forEachIndexed { i, (label, value, alert) -> Figure(label, value, first = i == 0, above = 12.dp, alert = alert) }
             }
         }
+    }
+}
+
+/** A figure under its name, one of a few beside each other with a line between. */
+@Composable
+private fun RowScope.Figure(label: String, value: String, first: Boolean, above: Dp, alert: Boolean = false) {
+    val c = Trek.colors
+    val line = c.text.copy(alpha = 0.07f)
+    Column(
+        Modifier.weight(1f).drawBehind { if (!first) drawRect(line, size = Size(0.75.dp.toPx(), size.height)) }
+            .semantics(mergeDescendants = true) {}.padding(vertical = above).padding(start = if (first) 0.dp else 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, style = TrekType.caption, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ShrinkText(value, TrekType.inter(19f, FontWeight.Medium).copy(fontFeatureSettings = TrekType.tabular), if (alert) c.failed else c.label, 0.6f)
     }
 }
 
@@ -541,6 +554,79 @@ private fun TurnsChart(chart: Chart, progress: Float, picked: Int?, onPick: (Int
             taken = x + w / 2
             drawText(label, c.muted, Offset(x - w / 2, base + 5.dp.toPx()))
         }
+    }
+}
+
+// MARK: Waited on you
+
+/** How long agents waited for the user's answers, and in which threads, longest first. */
+@Composable
+private fun WaitedSection(w: BasecampWaits, onOpen: (String) -> Unit) {
+    val c = Trek.colors
+    var all by rememberSaveable { mutableStateOf(false) }
+    val rows = if (all) w.threads else w.threads.take(WAITED_SHOWN)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Title("Waited on you")
+        Panel(14.dp, Modifier.testTag("waited").animateContentSize()) {
+            Row(Modifier.fillMaxWidth()) {
+                Figure("Median", w.median, first = true, above = 0.dp)
+                Figure("Average", w.average, first = false, above = 0.dp)
+                Figure("Longest", w.longest, first = false, above = 0.dp)
+            }
+            Text(
+                WaitedWords.asks(w.asks), style = TrekType.footnote, color = c.muted,
+                modifier = Modifier.padding(top = 10.dp, bottom = if (rows.isEmpty()) 0.dp else 6.dp),
+            )
+            for (t in rows) {
+                CardLine()
+                WaitedRow(t) { onOpen(t.thread_id) }
+            }
+        }
+        if (w.threads.size > WAITED_SHOWN) Box(
+            Modifier.clickable(role = Role.Button) { all = !all }.defaultMinSize(48.dp, 48.dp).padding(horizontal = 4.dp).testTag("waited-more"),
+            contentAlignment = Alignment.CenterStart,
+        ) { Text(if (all) "Show less" else "Show ${w.threads.size - WAITED_SHOWN} more", style = TrekType.footnote, color = c.muted) }
+        if (w.more > 0 && (all || w.threads.size <= WAITED_SHOWN)) Text(
+            "and ${w.more} more on the computer", style = TrekType.footnote, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+/** What "Waited on you" says, apart from how it's drawn. */
+internal object WaitedWords {
+    fun asks(n: Int) = "From an agent asking to your answer · $n ${if (n == 1) "ask" else "asks"}"
+
+    /** Under a thread's title: its project, and that it's a sub-agent's. */
+    fun under(t: WaitedThread): String =
+        listOfNotNull(t.project?.takeIf { !it.isNone }?.name ?: "No project", "sub-agent".takeIf { t.sub_agent }).joinToString(" · ")
+}
+
+/** A thread that waited: its agent, title and project, and how long in all and at most. */
+@Composable
+private fun WaitedRow(t: WaitedThread, onClick: () -> Unit) {
+    val c = Trek.colors
+    val large = TrekType.scale >= LARGE_TEXT
+    val under = WaitedWords.under(t)
+    val times = @Composable {
+        Column(horizontalAlignment = if (large) Alignment.Start else Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(t.waited, style = TrekType.inter(15f, FontWeight.Medium).copy(fontFeatureSettings = TrekType.tabular), color = c.label, maxLines = 1)
+            Text("longest ${t.longest}", style = TrekType.footnote.copy(fontFeatureSettings = TrekType.tabular), color = c.muted, maxLines = 1)
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "${t.title}, $under. Waited ${t.waited}, longest ${t.longest}" }
+            .defaultMinSize(minHeight = 48.dp).padding(vertical = 9.dp).testTag("waited-${t.thread_id}"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.defaultMinSize(22.dp, 20.dp), contentAlignment = Alignment.Center) { t.agent?.let { AgentLogo(it.logo ?: it.key, 18.dp) } }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(t.title, style = TrekType.body, color = c.label, maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis)
+            Text(under, style = TrekType.footnote, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Large text leaves them no room beside the title.
+            if (large) times()
+        }
+        if (!large) times()
     }
 }
 
