@@ -1,6 +1,23 @@
 import SwiftUI
 import UIKit
 
+/// Where the words to quote are picked: a column beside the thread wherever the thread stays wide
+/// enough to read, so nothing covers it.
+enum QuotePlace: Equatable {
+    case beside
+    /// Beside it once the sidebar is out of the way: an iPad held upright.
+    case besideWithoutSidebar
+    case sheet
+
+    /// `width`: the thread's, with the column. `whole`: the window's, where a sidebar takes from it.
+    static func of(regular: Bool, width: CGFloat, whole: CGFloat?) -> QuotePlace {
+        let enough: CGFloat = 780
+        guard regular else { return .sheet }
+        if width >= enough { return .beside }
+        return (whole ?? 0) >= enough ? .besideWithoutSidebar : .sheet
+    }
+}
+
 /// Picking words of an answer to ask about: the answer as one text, and Quote. Beside the thread
 /// on an iPad with room for both, else a sheet over it.
 struct QuotePicker: View {

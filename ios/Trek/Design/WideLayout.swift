@@ -19,6 +19,8 @@ extension EnvironmentValues {
     /// Set on the view a split view's detail column starts with (an iPad's thread or note beside
     /// its list): `dismiss` can't take that one away, so going (deleted, gone) clears the pick.
     @Entry var leaveDetail: (() -> Void)? = nil
+    /// The sidebar beside this, for what needs its room for a moment; nil where there's none.
+    @Entry var sidebar: SidebarRoom? = nil
     /// Beside an iPad's sidebar: the columns' grounds (`RidgeBackdrop(yields:)`, `ColumnGround`)
     /// are the window's one ground (`SharedGround`), laid out across the window, not the column.
     @Entry var sharedBackdrop = false
@@ -86,6 +88,14 @@ struct SharedGround: View {
 /// the Mac's sidebar has at its edge: the sidebar told apart by a hairline, not a new ground.
 struct SplitBackdrop: View {
     var body: some View { SharedGround() }
+}
+
+/// An iPad's sidebar, as the page beside it may ask of it.
+struct SidebarRoom {
+    /// The window's width: what the page would have with the sidebar out of the way.
+    var whole: CGFloat
+    /// True puts the sidebar away; false brings it back, if that's what put it away.
+    var yield: (Bool) -> Void
 }
 
 struct SidebarHairline: View {
