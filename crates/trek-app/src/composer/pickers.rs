@@ -9,8 +9,8 @@ use crate::fluent;
 use crate::mentions::{self, PickIcon, PickItem, PickKind, Trigger};
 use crate::palette;
 use crate::scale::{height, radius, space, text, to_rems};
-use crate::ui::Tip as _;
 use crate::ui::{self, Pill};
+use crate::ui::{FieldList as _, Tip as _};
 use crate::workspace::{
     Prefs, Route, Scope, SettingsPage, SettingsPlace, SettingsSection, Workspace, WorkspaceEvent,
 };
@@ -28,6 +28,14 @@ use std::sync::Arc;
 use trek_core::catalog::ModelInfo;
 use trek_core::{AgentId, Effort, HandHolding};
 use trek_i18n::t;
+
+impl Pickers {
+    /// ↑ or ↓ in the list of `n` the text before the caret opened; round from either end.
+    fn step(&mut self, back: bool, n: usize) {
+        self.picked = (self.picked + if back { n - 1 } else { 1 }) % n;
+        self.stepped = true;
+    }
+}
 
 /// The model menu's side panel.
 #[derive(Clone, Copy, PartialEq)]
@@ -57,6 +65,8 @@ pub struct Pickers {
     /// The `/`, `@` or `$` token being completed, and the highlighted row.
     pub trigger: Option<Trigger>,
     pub picked: usize,
+    /// The arrow keys put it there, since the last letter.
+    stepped: bool,
     /// The model the keyboard is on in the model list (↑ ↓, ↩ picks it).
     model_cursor: usize,
     /// Whether ↑ ↓ put it there since the list came up: then a row whose name is cut shows the
@@ -195,6 +205,7 @@ impl Pickers {
             rail: None,
             trigger: None,
             picked: 0,
+            stepped: false,
             model_cursor: 0,
             model_keyed: false,
             model_scroll: ScrollHandle::new(),
@@ -452,7 +463,7 @@ pub fn model_pill<H: PickerHost>(
         )
         .content(move |_, window, cx| {
             let fit = model_menu_fit(&pill_at, window);
-            me.update(cx, |h, cx| model_menu(h, fit, cx))
+            me.update(cx, |h, cx| model_menu(h, fit, window, cx))
         })
         .into_any_element()
 }
@@ -485,7 +496,12 @@ fn close_model_menu<H: PickerHost>(this: &mut H, cx: &mut Context<H>) {
     cx.notify();
 }
 
-fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) -> AnyElement {
+fn model_menu<H: PickerHost>(
+    host: &mut H,
+    fit: MenuFit,
+    window: &Window,
+    cx: &mut Context<H>,
+) -> AnyElement {
     let prefs = shown_prefs(host, cx);
     let ws = host.workspace().read(cx);
     let models = ws.models_for_in(host.scope(), &prefs.agent);
@@ -625,7 +641,14 @@ fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) ->
 
     let panel = match sub {
         Some(Sub::Effort) => Some(effort_panel(&prefs, current_info.as_ref(), cx)),
-        Some(Sub::Model) => Some(model_panel(host, &prefs, current.as_deref(), fit.room, cx)),
+        Some(Sub::Model) => Some(model_panel(
+            host,
+            &prefs,
+            current.as_deref(),
+            fit.room,
+            window,
+            cx,
+        )),
         Some(Sub::Account) if !choices.is_empty() => {
             Some(account_panel(&prefs, choices, on_thread, cx))
         }
@@ -902,6 +925,7 @@ fn model_panel<H: PickerHost>(
     prefs: &Prefs,
     current: Option<&str>,
     room: f32,
+    window: &Window,
     cx: &mut Context<H>,
 ) -> AnyElement {
     let Choices { rail, list, custom } = model_choices(host, prefs, cx);
@@ -982,6 +1006,9 @@ fn model_panel<H: PickerHost>(
         _ => None,
     };
 
+    let keyed = host.pickers_ref().model_keyed;
+    let on_row = keyed && has_keyboard(host, window, cx);
+    let rows_in_all = list.len() + usize::from(custom.is_some());
     let custom_row = custom.map(|(agent, custom_id)| {
         let agent2 = agent.clone();
         let id2 = custom_id.clone();
@@ -992,6 +1019,12 @@ fn model_panel<H: PickerHost>(
         )
         .test_support()
         .group("model-row")
+        .row_beside_field(
+            format!("Use \"{custom_id}\""),
+            list.len(),
+            rows_in_all,
+            on_row && cursor == list.len(),
+        )
         .when(cursor == list.len(), |el| el.bg(look::chip_fill(cx)))
         .child(
             h_flex()
@@ -1120,7 +1153,6 @@ fn model_panel<H: PickerHost>(
     let cuts = model_names::middle_cuts(&shown, &measure);
     let shown_w: Vec<f32> = shown.iter().map(|(_, w)| *w).collect();
     let shown: Vec<String> = shown.into_iter().map(|(n, _)| n.to_string()).collect();
-    let keyed = host.pickers_ref().model_keyed;
     let model_scroll = host.pickers_ref().model_scroll.clone();
     let mut rows: Vec<AnyElement> = Vec::with_capacity(list.len() + 8);
     for (i, (agent, m)) in list.into_iter().enumerate() {
@@ -1202,7 +1234,13 @@ fn model_panel<H: PickerHost>(
             .test_support()
             .group("model-row")
             // The whole name, provider and all, as a screen reader says it.
-            .aria_label(model_names::spoken_name(&m.name))
+            .row_beside_field(
+                model_names::spoken_name(&m.name),
+                i,
+                rows_in_all,
+                on_row && i == cursor,
+            )
+            .aria_selected(selected)
             .when(i == cursor, |el| el.bg(look::chip_fill(cx)))
             .when(cut.is_some(), |el| el.tip(whole.clone()))
             .child(
@@ -1340,6 +1378,8 @@ fn model_panel<H: PickerHost>(
                     .child(
                         v_flex()
                             .id("model-list")
+                            .role(Role::ListBox)
+                            .aria_label("Models")
                             .track_scroll(&model_scroll)
                             .p(px(4.))
                             .max_h(px((room - PANEL_CHROME).min(360.)))
@@ -1589,6 +1629,7 @@ pub fn update_trigger<H: PickerHost>(host: &mut H, cx: &mut Context<H>) {
     if next.as_ref().map(|t| (&t.kind, &t.query)) != p.trigger.as_ref().map(|t| (&t.kind, &t.query))
     {
         p.picked = 0;
+        p.stepped = false;
     }
     let mention = next.as_ref().is_some_and(|t| t.kind == PickKind::Mention);
     p.trigger = next;
@@ -1901,6 +1942,7 @@ pub fn accept_pick<H: PickerHost>(
         }
     });
     host.pickers().picked = 0;
+    host.pickers().stepped = false;
     update_trigger(host, cx);
     cx.notify();
 }
@@ -1929,8 +1971,8 @@ pub fn picker_action<H: PickerHost>(
             p.trigger = None;
             host.overlay_changed(cx);
         }
-        "up" => p.picked = (p.picked + n - 1) % n,
-        "down" => p.picked = (p.picked + 1) % n,
+        "up" => p.step(true, n),
+        "down" => p.step(false, n),
         _ => {
             let at = p.picked.min(n - 1);
             let at = if key == "tab" && slash_ghost(host, cx).is_some() {
@@ -1996,8 +2038,8 @@ pub fn picker_key<H: PickerHost>(
             p.trigger = None;
             host.overlay_changed(cx);
         }
-        "up" if n > 0 => p.picked = (p.picked + n - 1) % n,
-        "down" if n > 0 => p.picked = (p.picked + 1) % n,
+        "up" if n > 0 => p.step(true, n),
+        "down" if n > 0 => p.step(false, n),
         "enter" | "tab" if n > 0 && !ks.modifiers.shift => {
             if ks.key == "enter" {
                 p.swallow_enter = Some(std::time::Instant::now());
@@ -2016,8 +2058,16 @@ pub fn picker_key<H: PickerHost>(
     cx.notify();
 }
 
+/// Whether a field these lists are beside has the keyboard. Where another one has it, that one
+/// is what a screen reader is at, not the row of a list still open here.
+fn has_keyboard<H: PickerHost>(host: &H, window: &Window, cx: &App) -> bool {
+    let search = &host.pickers_ref().model_search;
+    host.input().read(cx).focus_handle(cx).is_focused(window)
+        || search.read(cx).focus_handle(cx).is_focused(window)
+}
+
 /// The open picker: its rows over the composer.
-pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement> {
+pub fn picker<H: PickerHost>(host: &H, window: &Window, cx: &mut Context<H>) -> Option<AnyElement> {
     let p = host.pickers_ref();
     let t = p.trigger.as_ref()?;
     let items = picker_items(host, cx);
@@ -2037,7 +2087,14 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
         PickKind::Skill => t!("composer-skills-no-match"),
         PickKind::Slash => t!("composer-commands-no-match"),
     };
-    let picked = p.picked.min(items.len().saturating_sub(1));
+    let of = items.len();
+    let picked = p.picked.min(of.saturating_sub(1));
+    let on_row = p.stepped && has_keyboard(host, window, cx);
+    let list = match t.kind {
+        PickKind::Mention => "Files",
+        PickKind::Skill => "Skills",
+        PickKind::Slash => "Commands",
+    };
     // Commands and skills are two-line rows (name over description) with no icon, as the
     // design's skill popover; files and agents keep the icon that tells them apart.
     let files = t.kind == PickKind::Mention;
@@ -2067,6 +2124,8 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
                 v_flex()
                     .id("picker-list")
                     .test_support()
+                    .role(Role::ListBox)
+                    .aria_label(list)
                     .gap(px(if files { 2. } else { 8. }))
                     .max_h(px(if files { 300. } else { 290. }))
                     .overflow_y_scroll()
@@ -2083,6 +2142,15 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
                         h_flex()
                             .id(("pick", i))
                             .test_support()
+                            .row_beside_field(
+                                match detail.is_empty() {
+                                    true => item.label.to_string(),
+                                    false => format!("{}, {detail}", item.label),
+                                },
+                                i,
+                                of,
+                                on_row && i == picked,
+                            )
                             .px(px(12.))
                             .py(px(6.))
                             .min_h(px(if files { 30. } else { 47. }))

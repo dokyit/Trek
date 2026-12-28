@@ -2,10 +2,11 @@
 //! and the buttons that do just that. Never one that can't help yet.
 
 use super::moment::Do;
+use crate::artifact::down::Down;
 use trek_agents::opencode_free;
 use trek_core::designs::chat::{Fault, Why};
 use trek_core::recover::{self, Failure};
-use trek_i18n::said;
+use trek_i18n::{Said, said};
 
 /// How much of an agent's own reason is said on the board.
 const SAYS: usize = 160;
@@ -37,6 +38,22 @@ pub(super) fn of_error(error: &str, limit: bool) -> Fault {
     }
 }
 
+/// The same for a part of one, which is put in by Trek and not by its agent.
+pub(super) fn of_part(why: String) -> Why {
+    match Down::of(&why) {
+        Some(_) => Why::said(Fault::NoWebView, why),
+        None => why.into(),
+    }
+}
+
+/// What a page that couldn't be shown comes to: `why` is as `live::still` has it.
+pub(super) fn of_page(why: String) -> Why {
+    match Down::of(&why) {
+        Some(_) => Why::said(Fault::NoWebView, why),
+        None => Why::said(Fault::Unshown, why),
+    }
+}
+
 /// The first line of `text`, or as much of it as fits, without a stop at its end.
 pub(super) fn first_words(text: &str) -> String {
     let line = text.trim().lines().next().unwrap_or_default().trim();
@@ -65,8 +82,20 @@ pub(super) struct Now {
     pub signed_in: bool,
 }
 
+/// What didn't start, where that's what a page couldn't be shown for.
+fn down(why: &Why) -> Down {
+    Down::of(&why.said).unwrap_or(Down::WebView)
+}
+
 /// What happened, in a sentence.
-pub(crate) fn what(why: Option<&Why>, agent: &str) -> String {
+pub(crate) fn what(why: Option<&Why>, agent: &str) -> Said {
+    match why {
+        Some(why) if why.fault == Fault::NoWebView => down(why).what(),
+        _ => in_english(why, agent).into(),
+    }
+}
+
+fn in_english(why: Option<&Why>, agent: &str) -> String {
     let who = if agent.is_empty() { "The agent" } else { agent };
     let Some(Why { fault, said }) = why else {
         return super::work::CLOSED.into();
@@ -97,13 +126,14 @@ pub(crate) fn what(why: Option<&Why>, agent: &str) -> String {
         Fault::NoFit => "The new part didn’t fit where the old one was.".into(),
         Fault::PartGone => "That part isn’t on the page any more.".into(),
         Fault::PartTooLarge => "That part is too large to be changed alone.".into(),
-        Fault::Other => because("That didn’t work", ""),
+        Fault::NoWebView | Fault::Other => because("That didn’t work", ""),
     }
 }
 
 /// What happened and what to do now, and what does it: the first is the main button, and Return.
 pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
     let what = what(why, &now.agent);
+    let what = what.shown();
     let fault = why.map(|w| w.fault);
     let (go, on, over) = match now.goes_on {
         true => (
@@ -130,7 +160,7 @@ pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
     if let Some(other) = now.other.as_ref().filter(|_| depends) {
         let what = match fault {
             Some(Fault::NoModel) => "No model was picked for this agent.",
-            _ => &what,
+            _ => what.as_ref(),
         };
         let words = format!("{what} {other} is picked now, so try again.");
         return (words, vec![Do::Again]);
@@ -188,6 +218,15 @@ pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
             };
             (say(or), vec![go, Do::Thread])
         }
+        // Nothing its agent can do anything about.
+        Some(Fault::NoWebView) => {
+            let mend = why.map_or(Down::WebView, down).mend();
+            let to_do = match now.goes_on {
+                true => said!("artifact-mend-go-on", mend = mend),
+                false => said!("artifact-mend-again", mend = mend),
+            };
+            (say(&to_do.shown()), vec![go])
+        }
         Some(Fault::Unshown) if now.goes_on => (say("Its agent can put that right."), vec![go]),
         Some(Fault::NoFit) => (
             say("Try again, or point at a larger part with this one in it."),
@@ -210,7 +249,7 @@ pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
 mod tests {
     use super::*;
 
-    const ALL: [Fault; 20] = [
+    const ALL: [Fault; 21] = [
         Fault::NoModel,
         Fault::SignedOut,
         Fault::Refused,
@@ -227,6 +266,7 @@ mod tests {
         Fault::ThreadGone,
         Fault::NoPage,
         Fault::Unshown,
+        Fault::NoWebView,
         Fault::NoFit,
         Fault::PartGone,
         Fault::PartTooLarge,
@@ -293,7 +333,9 @@ mod tests {
                     let why = Why::said(fault, said);
                     let (words, ways) = says(Some(&why), &now);
                     let what = what(Some(&why), &now.agent);
-                    let to_do = words.strip_prefix(&what).expect("what happened is first");
+                    let to_do = words
+                        .strip_prefix(what.as_str())
+                        .expect("what happened is first");
                     assert!(
                         to_do.trim().len() > 12,
                         "{fault:?} says what to do: {words}"
@@ -318,6 +360,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_web_view_that_doesnt_start_isnt_its_agents_to_put_right() {
+        let raw = "WebView2 error: WindowsError(Error { code: HRESULT(0x80070002) })";
+        let kept = crate::artifact::down::said(raw).to_string();
+        let why = of_page(kept.clone());
+        assert_eq!(why.fault, Fault::NoWebView);
+        assert_eq!(of_part(kept), why, "nor where only a part was changed");
+        for (goes_on, end, way) in [
+            (true, ", then its agent can go on.", Do::GoOn),
+            (false, ", then try again.", Do::Again),
+        ] {
+            let now = Now { goes_on, ..now() };
+            let (words, ways) = says(Some(&why), &now);
+            let (what, mend) = (Down::WebView.what(), Down::WebView.mend());
+            assert_eq!(words, format!("{what} {mend}{end}"));
+            assert_eq!(ways, [way]);
+        }
+        trek_i18n::set(trek_i18n::by_code("it").unwrap());
+        let (words, _) = says(Some(&why), &now());
+        let read_elsewhere = what(Some(&why), "").to_string();
+        trek_i18n::set(trek_i18n::english());
+        assert!(words.contains("in Trek, non si è"), "{words}");
+        assert!(words.ends_with(", poi riprova."), "{words}");
+        assert!(
+            read_elsewhere.ends_with("didn’t start."),
+            "a phone reads the English"
+        );
+
+        // What's the matter with the page itself is.
+        let why = of_page("the page didn’t finish loading.".into());
+        let now = Now {
+            goes_on: true,
+            ..now()
+        };
+        let (words, _) = says(Some(&why), &now);
+        assert!(words.ends_with("Its agent can put that right."), "{words}");
     }
 
     #[test]

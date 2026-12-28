@@ -247,7 +247,7 @@ impl Composer {
                 )
                 .child(foot)
         };
-        self.board_card(card, cx)
+        self.board_card(card, window, cx)
     }
 
     /// The box whole, in the panel beside the board: a thread's own, without what a board has no
@@ -315,12 +315,12 @@ impl Composer {
                     .child(input),
             )
             .child(foot);
-        self.board_card(card, cx)
+        self.board_card(card, window, cx)
     }
 
     /// The card with what floats over it, and what can be dropped on it.
-    fn board_card(&mut self, card: Div, cx: &mut Context<Self>) -> AnyElement {
-        let picker = super::pickers::picker(self, cx);
+    fn board_card(&mut self, card: Div, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let picker = super::pickers::picker(self, window, cx);
         let drop_tint = crate::palette::accent(cx);
         div()
             .id("composer-card")

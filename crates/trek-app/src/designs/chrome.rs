@@ -28,6 +28,9 @@ const MENU_WIDE: f32 = 260.;
 const ROW: f32 = 28.;
 const RULE: f32 = 9.;
 
+/// At the end of the row for full access, while it's locked.
+const UNLOCK: &str = "Unlock in Settings";
+
 /// A row of a menu: what it says, its key as a hint, and what it does.
 struct Item {
     words: SharedString,
@@ -36,6 +39,21 @@ struct Item {
     icon: Option<crate::assets::Lucide>,
     /// A line stands over it: it begins a group.
     apart: bool,
+}
+
+impl Item {
+    /// The row for a screen reader: its words and how it stands, and its key if that's what's
+    /// at its end.
+    fn spoken(&self) -> (SharedString, Option<&'static str>) {
+        let stands = match self.key {
+            "" => return (self.words.clone(), None),
+            "Open" => "open",
+            "✓" => "picked",
+            UNLOCK => "unlock in Settings",
+            key => return (self.words.clone(), Some(key)),
+        };
+        (format!("{}, {stands}", self.words).into(), None)
+    }
 }
 
 #[derive(Clone)]
@@ -138,7 +156,7 @@ impl DesignsView {
                 let row = |level: HandHolding| {
                     let key = match level {
                         level if level == at => "✓",
-                        HandHolding::FullAccess if !full => "Unlock in Settings",
+                        HandHolding::FullAccess if !full => UNLOCK,
                         _ => "",
                     };
                     item(level.label(), key, Act::BuildAt(level))
@@ -540,6 +558,36 @@ impl DesignsView {
             .into_any_element()
     }
 
+    /// The screen the keyboard is on, for a screen reader: with the board's focus it has the
+    /// reader's, so arriving on one is read, once, and so is what becomes of it while one is there.
+    /// An open menu's row has it instead, or a field that's written in.
+    fn here(&mut self, window: &Window, cx: &App) -> Option<AnyElement> {
+        let reads = self.menu.is_none() && self.focus.is_focused(window);
+        let (all, now, (n, of)) = self.spoken_here(cx).filter(|_| reads)?;
+        let now = if super::PLACE_IS_SAID { now } else { all };
+        let id = self.at()?.id.clone();
+        // One that was ready isn't any more once it's looked at: what was so on the way in is what
+        // there is to say, until something else about it changes.
+        let came = self.came.as_ref();
+        let came = came.filter(|came| came.id == id && came.since == now);
+        let words = came.map_or(now, |came| came.words.clone());
+        let f = self.at()?;
+        let at = |board: f32, corner: f32| px((board - corner) * self.cam.z);
+        let place = div()
+            .absolute()
+            .left(at(f.x, self.cam.x))
+            .top(at(f.y, self.cam.y))
+            .w(px(f.w * self.cam.z))
+            .h(px(f.h * self.cam.z))
+            .id(SharedString::from(format!("designs-at-{}", f.id)))
+            .role(Role::ListBoxOption)
+            .aria_label(words)
+            .aria_position_in_set(n)
+            .aria_size_of_set(of)
+            .aria_active_descendant();
+        Some(place.into_any_element())
+    }
+
     fn menu(&mut self, of: MenuOf, at: usize, cx: &mut Context<Self>) -> AnyElement {
         let items = self.items(of, cx);
         // More boards than fit: the row the arrows are at is in sight, lines counted as rows are.
@@ -554,6 +602,7 @@ impl DesignsView {
             .enumerate()
             .flat_map(|(n, item)| {
                 let act = item.act.clone();
+                let (called, key) = item.spoken();
                 let rule = (item.apart).then(|| {
                     div()
                         .my(px(space::XS))
@@ -565,7 +614,12 @@ impl DesignsView {
                 let row = crate::ui::menu_row(("designs-menu", n), n == at, cx)
                     .test_support()
                     .role(Role::MenuItem)
-                    .aria_label(item.words.clone())
+                    .aria_label(called)
+                    .when_some(key, |el, key| {
+                        el.aria_keyshortcuts(crate::keys::shared(key))
+                    })
+                    // The board keeps the keyboard, so a screen reader is told of the row.
+                    .when(n == at, |el| el.aria_active_descendant())
                     // Where Return goes is plain to see: the menu's own shade for it is nearly
                     // that of its ground. The pointer moves the same mark.
                     .children((n == at).then(|| {
@@ -608,6 +662,16 @@ impl DesignsView {
             .id("designs-menu")
             .test_support()
             .role(Role::Menu)
+            .aria_label(match of {
+                MenuOf::Frame => "This screen",
+                MenuOf::Project => "Project",
+                MenuOf::Where => "Where",
+                MenuOf::Access => "What it may do",
+                MenuOf::New => "New screen",
+                MenuOf::Zoom => "Zoom",
+                MenuOf::Boards => "Boards",
+                MenuOf::Archived => "Archived screens",
+            })
             .w(px(match of {
                 MenuOf::Frame => super::label::MENU,
                 _ => MENU_WIDE,
@@ -811,10 +875,10 @@ impl Render for DesignsView {
         .absolute()
         .size_full();
         crate::root::place_toasts(self.toasts_over(cx), window, cx);
-        let label = match self.at() {
-            Some(f) => format!("{}. {}", self.board_name(), self.spoken(f)),
-            None => self.board_name().to_string(),
-        };
+        let here = self.here(window, cx);
+        if self.arrived && here.is_some() {
+            (self.arrived, self.said) = (false, SharedString::default());
+        }
         let foot = self.foot(window, cx);
         let at_label = self.at_label(window, cx);
         let hangs = self.hangs(cx);
@@ -837,7 +901,7 @@ impl Render for DesignsView {
             .test_support()
             .key_context("Designs")
             .role(Role::Application)
-            .aria_label(label)
+            .aria_label(self.board_name())
             .track_focus(&self.focus)
             .relative()
             .size_full()
@@ -888,6 +952,7 @@ impl Render for DesignsView {
                 }
             }))
             .child(board)
+            .children(here)
             .when_some(middle, |el, middle| {
                 el.child(
                     div()

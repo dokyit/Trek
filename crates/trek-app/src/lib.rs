@@ -539,7 +539,9 @@ pub fn run() {
         // another app.
         let background = std::env::var("TREK_BACKGROUND").is_ok_and(|v| v == "1");
         root::init(ws.clone(), cx);
-        root::open_main(ws.clone(), !background, cx).expect("open window");
+        if let Err(why) = root::open_main(ws.clone(), !background, cx) {
+            single_instance::no_window(&why);
+        }
         perf::phase("window");
         // After the main window: the card asking about usage data goes up in it.
         privacy::start(&ws, cx);

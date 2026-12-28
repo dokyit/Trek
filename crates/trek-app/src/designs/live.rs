@@ -5,6 +5,7 @@
 //! is someone else's code; what holds it is in `artifact::native` (`NativeSurface::page`) and
 //! `trek_core::designs::page`.
 
+use crate::artifact::down::{self, Down};
 use crate::artifact::native::{Event, NativeSurface, PageSpec};
 use crate::artifact::weight;
 use gpui_kit::*;
@@ -122,7 +123,7 @@ pub fn run(
         loose,
         events: tx,
     };
-    let mut page = NativeSurface::page(spec, window)?;
+    let mut page = NativeSurface::page(spec, window).map_err(|why| down::said(&why).to_string())?;
     page.aside(width, TALL);
     let scales = page.scales();
     cx.spawn(async move |cx| weight::watch(scales, weighed, cx).await)
@@ -370,7 +371,10 @@ impl super::DesignsView {
                 Ok(made) => made,
                 Err(why) => {
                     let _ = this.update(cx, |this, cx| {
-                        let why = format!("This page couldn’t be run: {why}");
+                        let why = match Down::of(&why) {
+                            Some(_) => down::shown(&why),
+                            None => format!("This page couldn’t be run: {why}"),
+                        };
                         this.page_ended(id, why, cx)
                     });
                     return;

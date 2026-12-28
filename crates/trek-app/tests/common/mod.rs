@@ -392,6 +392,18 @@ impl Trek {
         self.window(cx, |window, cx| window.render_frame(cx));
     }
 
+    /// The window's accessibility tree on the next frame, assistive technology attached.
+    pub fn a11y_tree(&self, cx: &mut TestAppContext) -> accesskit_consumer::Tree {
+        self.window(cx, |window, _| window.activate_a11y());
+        self.render(cx);
+        // Twice: the first frame after activation can't be told apart from one with nothing new.
+        self.render(cx);
+        let update = self
+            .window(cx, |window, _| window.last_a11y_tree())
+            .expect("a tree once assistive technology asks for one");
+        accesskit_consumer::Tree::new(update, true)
+    }
+
     /// Type into whatever has focus (the composer, after `open`).
     pub fn type_text(&self, cx: &mut TestAppContext, text: &str) {
         self.window(cx, |window, cx| window.input(text, cx));

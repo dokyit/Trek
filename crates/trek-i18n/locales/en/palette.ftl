@@ -12,6 +12,7 @@ palette-beside = Pick a thread to open beside this one
 palette-file-search = Go to file, or > for commands
 palette-off = Off in Settings
 palette-searching = Searching…
+palette-results = Results
 palette-empty = No matches
 palette-new-thread = New thread
 palette-switch-agents = Switch to Agents

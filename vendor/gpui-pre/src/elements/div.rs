@@ -1382,6 +1382,10 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// only when a focused ancestor is present in the tree, so it is safe to
     /// set unconditionally on the selected child — if the container isn't
     /// focused, the claim is ignored.
+    ///
+    /// Trek: or when a text field has the focus: the row of a list that's walked with the arrow
+    /// keys while one types. There, set it only once an arrow key has moved to the row: while it's
+    /// set a screen reader doesn't read what is typed or deleted in the field.
     fn aria_active_descendant(mut self) -> Self {
         self.interactivity().report_active_descendant_focus = true;
         self
@@ -1479,7 +1483,7 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
-    /// Set the position in set of this element.
+    /// Set the position in set of this element, the first being 1.
     fn aria_position_in_set(mut self, position: usize) -> Self {
         self.interactivity().aria.position_in_set = Some(position);
         self
@@ -3683,7 +3687,9 @@ impl Interactivity {
             node.set_level(level);
         }
         if let Some(position) = self.aria.position_in_set {
-            node.set_position_in_set(position);
+            // Trek: AccessKit counts from 0, and what's given here from 1, as ARIA does: every
+            // place in a list was said one too high.
+            node.set_position_in_set(position.saturating_sub(1));
         }
         if let Some(size) = self.aria.size_of_set {
             node.set_size_of_set(size);

@@ -19,6 +19,7 @@
 
 // Tests use stand-in views (`fake_web`): the native one is never made there.
 #[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
+pub mod down;
 pub mod native;
 pub mod surface;
 pub mod weight;
@@ -2062,12 +2063,7 @@ impl ArtifactState {
                 }));
             }
             Err(why) => {
-                tracing::warn!("artifact: no web view: {why}");
-                self.unavailable = Some(if cfg!(windows) {
-                    t!("artifact-needs-webview")
-                } else {
-                    t!("artifact-no-webview", why = why.shown())
-                });
+                self.unavailable = Some(why.shown().into_owned());
                 cx.notify();
             }
         }
@@ -3188,9 +3184,13 @@ fn make_surface(spec: native::Spec, window: &mut Window) -> Making {
                 Making::Later(Box::new(move || {
                     native::NativeSurface::new(spec, parent)
                         .map(|s| Box::new(s) as Box<dyn Surface>)
+                        .map_err(|why| down::said(&why))
                 }))
             }
-            Err(e) => Making::Now(Err(e.to_string().into())),
+            Err(e) => {
+                tracing::warn!("web view: no window to put it in: {e}");
+                Making::Now(Err(down::Down::Place.words()))
+            }
         }
     }
 }

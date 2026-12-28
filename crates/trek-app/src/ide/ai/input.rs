@@ -1156,7 +1156,7 @@ impl Render for AiInput {
             pickers::model_pill(self, narrow, true, !narrow, true, agent.into(), window, cx);
         let access_pill = pickers::access_pill(self, true, true, cx);
         let mode_pill = self.mode_pill(cx);
-        let picker = pickers::picker(self, cx);
+        let picker = pickers::picker(self, window, cx);
         let square = |id: &'static str| {
             div()
                 .id(id)

@@ -107,6 +107,8 @@ pub enum Fault {
     NoPage,
     /// There's a page, and it can't be shown.
     Unshown,
+    /// There's a page, and the system's web view, which would show it, doesn't start.
+    NoWebView,
     /// The new part doesn't fit where the old one was.
     NoFit,
     /// The part it was for isn't on the page any more.

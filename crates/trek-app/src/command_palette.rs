@@ -9,7 +9,7 @@ use crate::icons::Mark;
 use crate::keys::{self, Id};
 use crate::panels::RightPanel;
 use crate::scale::{radius, text};
-use crate::ui;
+use crate::ui::{self, FieldList as _};
 use crate::workspace::{ItemRef, PanelTool, Route, SettingsPage, Workspace, WorkspaceEvent};
 use gpui_kit::component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, v_flex};
@@ -186,6 +186,15 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// All the row shows, as a screen reader says it.
+    fn called(&self) -> String {
+        let project = self.project.as_ref().map(|(name, ..)| name.as_str());
+        let snippet = self.snippet.as_ref().map(|(words, _)| words.as_ref());
+        let rest = [snippet, self.hint.as_deref(), project, self.age.as_deref()];
+        let all = std::iter::once(self.label.as_ref()).chain(rest.into_iter().flatten());
+        all.collect::<Vec<_>>().join(", ")
+    }
+
     fn new(group: Group, glyph: Glyph, label: impl Into<SharedString>, action: Action) -> Self {
         Entry {
             group,
@@ -425,6 +434,8 @@ pub struct CommandPalette {
     presence: crate::motion::Presence<()>,
     query: String,
     selected: usize,
+    /// The arrow keys put it there, since the last letter.
+    stepped: bool,
     /// Full-text results and the query they answer (kept on screen until the next ones arrive).
     hits: Vec<SearchHit>,
     hits_for: String,
@@ -486,6 +497,7 @@ impl CommandPalette {
             presence: crate::motion::Presence::new(crate::motion::QUICK),
             query: String::new(),
             selected: 0,
+            stepped: false,
             hits: vec![],
             hits_for: String::new(),
             epoch: 0,
@@ -594,6 +606,7 @@ impl CommandPalette {
             self.restore = window.focused(cx);
         }
         self.selected = 0;
+        self.stepped = false;
         self.input.update(cx, |s, cx| {
             s.set_value("", window, cx);
             s.focus(window, cx);
@@ -641,6 +654,7 @@ impl CommandPalette {
     fn set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
         self.query = query;
         self.selected = 0;
+        self.stepped = false;
         self.scroll.scroll_to_item(0);
         self.search(window, cx);
     }
@@ -1618,6 +1632,7 @@ impl CommandPalette {
             return;
         }
         self.selected = (self.selected as isize + delta).rem_euclid(groups.len() as isize) as usize;
+        self.stepped = true;
         if let Some(child) = scroll_target(&groups, self.selected, delta < 0) {
             self.scroll.scroll_to_item(child);
         }
@@ -1794,9 +1809,11 @@ impl CommandPalette {
         }
     }
 
-    fn row(&self, ix: usize, e: Entry, cx: &mut Context<Self>) -> AnyElement {
+    /// Row `ix` of `of`.
+    fn row(&self, ix: usize, of: usize, e: Entry, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let selected = ix == self.selected;
+        let called = e.called();
         let glyph = match e.glyph {
             Glyph::Agent(a) => ui::agent_logo(&a, px(14.), cx),
             Glyph::Project(name, look) => ui::project_badge(&name, &look, cx),
@@ -1870,6 +1887,7 @@ impl CommandPalette {
         h_flex()
             .id(("palette-row", ix))
             .test_support()
+            .row_beside_field(called, ix, of, selected && self.stepped)
             .relative()
             .flex_shrink_0()
             .mx(px(4.))
@@ -1925,6 +1943,7 @@ impl CommandPalette {
             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                 if this.selected != ix {
                     this.selected = ix;
+                    this.stepped = false;
                     cx.notify();
                 }
             }))
@@ -1952,12 +1971,15 @@ impl Render for CommandPalette {
         let pending = self.pending();
         let mut list = v_flex()
             .id("palette-list")
+            .role(Role::ListBox)
+            .aria_label(t!("palette-results"))
             .max_h(px(400.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .pb(px(4.));
         let mut group = None;
         let empty = entries.is_empty();
+        let of = entries.len();
         let jump = entries.iter().any(|e| e.jump.is_some());
         for (ix, e) in entries.into_iter().enumerate() {
             if group != Some(e.group) {
@@ -1974,7 +1996,7 @@ impl Render for CommandPalette {
                         .child(e.group.label(searching)),
                 );
             }
-            list = list.child(self.row(ix, e, cx));
+            list = list.child(self.row(ix, of, e, cx));
         }
         if empty {
             list = list.child(

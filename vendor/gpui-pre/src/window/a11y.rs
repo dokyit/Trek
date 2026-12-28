@@ -272,8 +272,13 @@ impl A11y {
             }
             return;
         }
-        if self.nodes.has_node(node_id) && self.nodes.focus_is_ancestor_of_current() {
+        if !self.nodes.has_node(node_id) {
+            return;
+        }
+        if self.nodes.focus_is_ancestor_of_current() {
             self.nodes.set_active_descendant(node_id);
+        } else {
+            self.nodes.beside_field = Some(node_id);
         }
     }
 
@@ -420,6 +425,12 @@ pub(crate) struct A11yNodeBuilder {
     /// pattern, which allows a focused container to act as if a descendant is
     /// focused.
     active_descendant: Option<NodeId>,
+    /// Trek: the row that asked for the same with no focused ancestor: of a list walked with the
+    /// arrow keys while a text field keeps the keyboard (a palette, what's offered as one types).
+    /// It counts if a text field turns out to have the focus (`finalize`), which may only be known
+    /// once the whole frame is built. Without this the arrows are silent there, as the field that
+    /// has the focus doesn't change.
+    beside_field: Option<NodeId>,
     #[cfg(debug_assertions)]
     node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
 }
@@ -436,6 +447,7 @@ impl A11yNodeBuilder {
             seen_ids: FxHashSet::default(),
             focus: None,
             active_descendant: None,
+            beside_field: None,
             #[cfg(debug_assertions)]
             node_info: FxHashMap::default(),
         }
@@ -659,6 +671,7 @@ impl A11yNodeBuilder {
         self.named_stack.push(false);
         self.focus = None;
         self.active_descendant = None;
+        self.beside_field = None;
     }
 
     /// Returns whether a node with the given ID has been pushed in this frame.
@@ -730,7 +743,11 @@ impl A11yNodeBuilder {
             }
         }
 
-        let focus = match self.active_descendant {
+        let in_field = self.focus.is_some_and(|focus| {
+            (self.all_nodes.iter()).any(|(id, node)| *id == focus && is_text_field(node.role()))
+        });
+        let beside_field = self.beside_field.filter(|_| in_field);
+        let focus = match self.active_descendant.or(beside_field) {
             Some(id) if self.has_node(id) => id,
             Some(id) => {
                 if cfg!(debug_assertions) {
@@ -971,6 +988,33 @@ mod tests {
 
         let update = builder.finalize();
         assert_eq!(update.focus, focused_leaf);
+    }
+
+    /// Trek: a list beside the text field that has the keyboard, drawn before it or after.
+    #[test]
+    fn active_descendant_honored_beside_a_focused_text_field() {
+        for field_first in [true, false] {
+            let mut a11y = new_a11y();
+            let (field, list, row) = (NodeId(1), NodeId(2), NodeId(3));
+            let type_in = |a11y: &mut A11y| {
+                a11y.set_focusable(field, FocusId::default());
+                assert!(a11y.nodes.push(field, accesskit::Node::new(Role::SearchInput)));
+                a11y.set_focus(field);
+                a11y.nodes.pop();
+            };
+            if field_first {
+                type_in(&mut a11y);
+            }
+            assert!(a11y.nodes.push(list, test_node()));
+            assert!(a11y.nodes.push(row, test_node()));
+            a11y.set_active_descendant(row);
+            a11y.nodes.pop();
+            a11y.nodes.pop();
+            if !field_first {
+                type_in(&mut a11y);
+            }
+            assert_eq!(a11y.nodes.finalize().focus, row);
+        }
     }
 
     #[test]

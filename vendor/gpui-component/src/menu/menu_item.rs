@@ -116,6 +116,11 @@ impl RenderOnce for MenuItemElement {
             .role(Role::MenuItem)
             .when_some(self.aria_label, |this, label| this.aria_label(label))
             .aria_selected(self.selected)
+            // Trek: the menu keeps the keyboard as the arrow keys go through it, so a screen
+            // reader is told of the row they're on; without this it says nothing.
+            .when(self.selected && !self.disabled, |this| {
+                this.aria_active_descendant()
+            })
             .group(&self.group_name)
             .gap_x_1p5()
             .py_1()
