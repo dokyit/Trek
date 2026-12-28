@@ -64,6 +64,7 @@ object Places {
     /** The computer's bots (`IntegrationPlace(kind: .bots)`). */
     const val BOTS = "bots"
     const val BOT_CHAT = "bot-chat"
+    /** New bot: a computer's kinds, or (its key after the computer) one kind's form. */
     const val BOT_NEW = "bot-new"
     /** One bot's page, about a computer and the bot. */
     const val BOT = "bot"
@@ -118,7 +119,7 @@ fun PlaceBody(model: AppModel, place: Screen.Place, nav: Nav) {
         // Not about a computer yet: the one that has bots, or a list to pick from.
         Places.BOTS -> if (host == null) IntegrationPlace(model, nav, IntegrationKind.Bots) else BotsPage(model, nav, host)
         Places.BOT_CHAT -> dev.trek.mobile.ui.integrations.BotConversationPage(model, nav, host.orEmpty(), place.arg(1).orEmpty(), place.arg(2))
-        Places.BOT_NEW -> dev.trek.mobile.ui.integrations.NewBot(model, nav, host.orEmpty())
+        Places.BOT_NEW -> dev.trek.mobile.ui.integrations.NewBot(model, nav, host.orEmpty(), place.arg(1))
         Places.BOT -> BotPage(model, nav, host.orEmpty(), place.arg(1).orEmpty())
         Places.MUSE -> MusePage(model, nav, host.orEmpty())
         Places.ADD_BOT -> AddBotPage(model, nav, host.orEmpty())

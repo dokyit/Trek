@@ -39,6 +39,7 @@ class DemoIntegrations(private val now: Long) {
     private fun nextId() = ++counter
     private var allowAsks = 0
     val connections = DemoConnections()
+    private val setup = DemoBotSetup()
 
     private val minute = 60_000L
     private val bots = mutableListOf(
@@ -112,6 +113,8 @@ class DemoIntegrations(private val now: Long) {
         return ServerMessage.Ack(null, null, null, kotlinx.serialization.json.JsonObject(emptyMap()))
     }
 
+    private fun page(id: String) = setup.page(bots.first { it.id == id }, details(id))
+
     private fun details(id: String): BotDetails {
         val b = bots.first { it.id == id }
         val fern = id == "bot-fern"
@@ -129,7 +132,7 @@ class DemoIntegrations(private val now: Long) {
             },
             schedule = if (fern) "Mondays at 09:00" else b.schedule, next_run = if (fern) now + 7200 * minute else null,
             may = BotMay("before every edit and command", listOf("Browser", "Drive")),
-            memory = listOf(BotMemory("Keep the list short.", now, true), BotMemory("Include links.", now), BotMemory("Check the date.", now)))
+            memory = listOf(BotMemory("Keep the list short.", now, true, "n1"), BotMemory("Include links.", now, id = "n2"), BotMemory("Check the date.", now, id = "n3")))
     }
 
     private var muse = MuseRow(
@@ -183,7 +186,15 @@ class DemoIntegrations(private val now: Long) {
     /** The answer to a message about bots, or null for any other. */
     fun answer(m: ClientMessage): ServerMessage? = when (m) {
         is GetBots -> reply("bots", botsList())
-        is ReadBotPage -> reply("bot_page", details(m.bot))
+        is ReadBotPage -> reply("bot_page", page(m.bot))
+        is GetBotKinds -> reply("bot_kinds", BotKinds(DemoBotSetup.kinds))
+        is EditBot -> {
+            val row = bots.firstOrNull { it.id == m.edit.botId } ?: throw RequestFailed("That bot isn't here any more", "not_found")
+            if (row.platform != "trek") throw RequestFailed("Only Trek's own bots can be changed from a phone. Change ${row.name} on this Mac.", "bad_request")
+            val (changed, after) = setup.take(m.edit, row, page(row.id))
+            set(row.id) { after }
+            reply("bot_page", changed)
+        }
         is ReadBotChat -> {
             val b = bots.first { it.id == m.bot }
             val conversations = if (b.id == "bot-tg") listOf(BotConversation("ana", "Ana", now)) else emptyList()
@@ -209,6 +220,7 @@ class DemoIntegrations(private val now: Long) {
         }
         is HireBot -> {
             val h = m.hire
+            DemoBotSetup.refuses(h)?.let { throw RequestFailed(it, "bad_request") }
             bots.add(0, BotRow("bot-${nextId()}", h.name, "trek", h.role.ifEmpty { null }, BotState.connected,
                 if (h.schedule.isEmpty()) "Ready" else "Next run: ${h.schedule}", on = true, can_pause = true,
                 look = h.pal?.let { BotLook.forRole(it) }, schedule = h.schedule.ifBlank { null }))

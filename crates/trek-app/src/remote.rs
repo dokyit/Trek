@@ -42,6 +42,7 @@ mod bars;
 mod basecamp;
 pub mod bonjour;
 mod bot_chats;
+mod bot_setup;
 mod cards;
 mod catch_up;
 mod commands;
@@ -1695,6 +1696,13 @@ impl Workspace {
             }
             tr::HostRequest::BotHire { req, reply } => {
                 let _ = reply.send(self.remote_bot_hire(req, cx));
+            }
+            // A bot set up from a phone (`bot_setup.rs`).
+            tr::HostRequest::BotKinds { reply } => {
+                let _ = reply.send(Ok(self.remote_bot_kinds(cx)));
+            }
+            tr::HostRequest::BotEdit { req, reply } => {
+                let _ = reply.send(self.remote_bot_edit(req, cx));
             }
             // Bots as chats (`bot_chats.rs`).
             tr::HostRequest::BotChat { req, reply } => {

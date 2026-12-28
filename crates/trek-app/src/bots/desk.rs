@@ -35,7 +35,7 @@ pub(super) struct DeskPage {
 }
 
 /// What each one does, under its name.
-pub(super) fn what(server: &str) -> &'static str {
+pub(crate) fn what(server: &str) -> &'static str {
     match server {
         desk::CV => {
             "Reads the CV you keep here and drafts from it: LinkedIn, cover letters, replies. You send and post them."

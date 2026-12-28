@@ -90,6 +90,7 @@ WALKER_FILES = {
     'crates/trek-core/src/artifact/net.rs': 'named',
     'crates/trek-core/src/artifact/watch.rs': 'named',
     'crates/trek-core/src/study.rs': 'named',
+    'crates/trek-remote/src/protocol/bot_setup.rs': 'named',
     'crates/trek-remote/src/protocol/catch_up.rs': 'named',
     'crates/trek-remote/src/protocol/designs.rs': 'named',
     'crates/trek-remote/src/protocol/integrations.rs': 'named',

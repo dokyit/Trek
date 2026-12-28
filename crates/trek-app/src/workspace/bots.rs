@@ -317,7 +317,7 @@ impl Workspace {
     /// An error, in words for the owner, where another Trek has the bots
     /// ([`Self::second_here`]): their keys aren't to be changed here either. Or where their file
     /// can't be read, so that no change would be saved.
-    pub(super) fn bots_are_here(&self) -> anyhow::Result<()> {
+    pub(crate) fn bots_are_here(&self) -> anyhow::Result<()> {
         anyhow::ensure!(!self.second_here(), super::bot_staff::ELSEWHERE);
         anyhow::ensure!(
             bots::store::may_save().is_ok(),
@@ -1627,6 +1627,48 @@ impl Workspace {
         .detach();
     }
 
+    /// Change one of Trek's own bots: nothing to wait for.
+    pub(crate) fn bot_configure_own(
+        &mut self,
+        id: &str,
+        name: Option<String>,
+        trek: Option<TrekBot>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if let Some(why) = self.schedule_fixed(id) {
+            return Err(why);
+        }
+        if let Some(why) = trek.as_ref().and_then(|t| {
+            let agent = t.agent.as_deref().map(AgentId::from_key)?;
+            Self::bot_refusal(&agent, t.project.as_deref())
+        }) {
+            return Err(why);
+        }
+        if let Some(b) = self.bot_mut(id) {
+            if let Some(n) = name.filter(|n| !n.trim().is_empty()) {
+                b.name = n.trim().to_string();
+            }
+            if let Some(t) = trek {
+                let threads = b
+                    .trek
+                    .as_ref()
+                    .map(|o| o.threads.clone())
+                    .unwrap_or_default();
+                let last_run = b.trek.as_ref().and_then(|o| o.last_run);
+                b.detail = t.role.clone();
+                b.trek = Some(TrekBot {
+                    threads,
+                    last_run,
+                    ..t
+                });
+            }
+        }
+        self.bots_save();
+        self.bot_note(id, "Changed its setup", false);
+        cx.notify();
+        Ok(())
+    }
+
     /// Change bot `id`: on its platform first where it lives there, then in Trek's record.
     /// `done` hears how it went.
     pub fn bot_configure(
@@ -1641,38 +1683,7 @@ impl Workspace {
             return Task::ready(Err("That bot is gone.".into()));
         };
         if bot.platform == Platform::Trek {
-            if let Some(why) = self.schedule_fixed(id) {
-                return Task::ready(Err(why));
-            }
-            if let Some(why) = trek.as_ref().and_then(|t| {
-                let agent = t.agent.as_deref().map(AgentId::from_key)?;
-                Self::bot_refusal(&agent, t.project.as_deref())
-            }) {
-                return Task::ready(Err(why));
-            }
-            if let Some(b) = self.bot_mut(id) {
-                if let Some(n) = name.filter(|n| !n.trim().is_empty()) {
-                    b.name = n.trim().to_string();
-                }
-                if let Some(t) = trek {
-                    let threads = b
-                        .trek
-                        .as_ref()
-                        .map(|o| o.threads.clone())
-                        .unwrap_or_default();
-                    let last_run = b.trek.as_ref().and_then(|o| o.last_run);
-                    b.detail = t.role.clone();
-                    b.trek = Some(TrekBot {
-                        threads,
-                        last_run,
-                        ..t
-                    });
-                }
-            }
-            self.bots_save();
-            self.bot_note(id, "Changed its setup", false);
-            cx.notify();
-            return Task::ready(Ok(()));
+            return Task::ready(self.bot_configure_own(id, name, trek, cx));
         }
         let Some(p) = self.provider(bot.platform) else {
             return Task::ready(Err("No adapter for this platform.".into()));

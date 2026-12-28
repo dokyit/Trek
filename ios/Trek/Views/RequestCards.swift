@@ -148,6 +148,15 @@ struct ApprovalCard: View {
         CardChrome(tint: Trek.ember, wash: true, symbol: TrekSymbol.permissions, title: Self.heading(agentName, request)) {
             detail
 
+            // Its agent's word for it, which nobody has checked: small, and over the warning.
+            if model.serves(.approvalAbout, on: threadID), let about = request.about, !about.isEmpty {
+                Text(about)
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Trek.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("approval-about")
+            }
+
             if let warning {
                 Label {
                     Text("Looks destructive: \(warning). Read it all before allowing.")

@@ -71,7 +71,7 @@ extension MockHost {
             deliver(.ack(re: id, threadId: nil))
         case .botPage(let botId):
             guard let row = bot(botId) else { return }
-            deliver(.botPage(re: id, C.page(of: row)), after: 0.25)
+            deliver(.botPage(re: id, DemoBotSetup.page(of: row)), after: 0.25)
         default:
             break
         }
@@ -221,8 +221,8 @@ enum DemoBotChats {
                 : "List what needs me today, most urgent first.",
             may: BotMay(level: "Supervised", words: "Asks before every edit and command.", uses: bot.id == "bot-fern" ? ["Browser", "Drive"] : ["GitHub"],
                         starts: bot.id == "bot-hazel" ? ["A new report"] : nil),
-            memory: [BotNote(text: "Prefers short lists", at: now - 3 * 24 * h, pinned: true),
-                     BotNote(text: "Mondays start with the planning thread", at: now - 24 * h),
-                     BotNote(text: "The printer is closed on Wednesdays", at: now - 6 * 24 * h)])
+            memory: [BotNote(text: "Prefers short lists", at: now - 3 * 24 * h, pinned: true, id: "n1"),
+                     BotNote(text: "Mondays start with the planning thread", at: now - 24 * h, id: "n2"),
+                     BotNote(text: "The printer is closed on Wednesdays", at: now - 6 * 24 * h, id: "n3")])
     }
 }
