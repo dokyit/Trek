@@ -61,7 +61,12 @@ impl Workspace {
                 note: g.note,
             })
             .collect();
+        let free = match Avatar::available(&self.bots.bots, r.pal) {
+            Avatar::Pal(n) if n != r.pal => Some(n),
+            _ => None,
+        };
         tr::BotKind {
+            free,
             role: tr::BotRole {
                 key: r.key.into(),
                 title: r.title.into(),
