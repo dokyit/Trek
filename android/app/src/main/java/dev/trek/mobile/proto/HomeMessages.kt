@@ -36,6 +36,7 @@ object Feature {
     const val FAST = "fast"
     const val BASECAMP_WAITS = "basecamp_waits"
     const val LAST_SELECTED = "last_selected"
+    const val BOT_SETUP = "bot_setup"
 }
 
 /** The computer's snooze menu. */

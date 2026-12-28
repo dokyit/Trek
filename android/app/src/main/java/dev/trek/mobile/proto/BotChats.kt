@@ -1,5 +1,6 @@
 package dev.trek.mobile.proto
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import java.time.Instant
@@ -30,12 +31,20 @@ import java.util.Locale
 @Serializable data class BotThread(val thread_id: String, val title: String, val at: Long,
     val words: String? = null, val failed: Boolean = false)
 @Serializable data class BotDid(val at: Long, val text: String, val failed: Boolean = false)
-@Serializable data class BotMay(val words: String, val uses: List<String> = emptyList(), val starts: List<String> = emptyList())
-@Serializable data class BotMemory(val text: String, val at: Long, val pinned: Boolean = false)
+@Serializable data class BotMay(val words: String = "", val uses: List<String> = emptyList(), val starts: List<String> = emptyList(),
+    /** What its hand-holding is called on the computer ("Supervised"). */
+    val level: String = "")
+@Serializable data class BotMemory(val text: String, val at: Long, val pinned: Boolean = false,
+    /** What a change names it by, on a computer that takes one. */
+    val id: String? = null)
 @Serializable data class BotDetails(val bot_id: String, val instructions: String = "",
     val threads: List<BotThread> = emptyList(), val did: List<BotDid> = emptyList(),
     val schedule: String? = null, val next_run: Long? = null, val routine: String = "",
-    val may: BotMay? = null, val memory: List<BotMemory> = emptyList())
+    val may: BotMay? = null, val memory: List<BotMemory> = emptyList(),
+    @SerialName("edit") val editJson: JsonElement? = null) {
+    /** What a form starts with, where the computer takes changes. In a shape this app doesn't know, there's none. */
+    val edit: BotEditable? by lazy { editJson?.let { runCatching { wireJson.decodeFromJsonElement<BotEditable>(it) }.getOrNull() } }
+}
 
 data class ReadBotChat(val bot: String, val conversation: String? = null, val before: String? = null) : ClientMessage {
     override fun encode(id: String?) = obj("bot_chat", id) {

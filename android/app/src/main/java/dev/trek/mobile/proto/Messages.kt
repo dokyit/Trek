@@ -497,7 +497,7 @@ sealed interface ServerMessage {
                     "upload_progress" -> UploadProgress(re, o.str("upload_id").orEmpty(), o.long("received") ?: 0, o.long("total") ?: 0, o.bool("done") ?: false)
                     "attachment" -> AttachmentImage(re, o.str("thread_id").orEmpty(), o.str("item_id").orEmpty(), o.long("index")?.toInt() ?: 0, o.str("data").orEmpty(), o.bool("cut") ?: false)
                     "usage", "search_results", "basecamp", "notes", "note", "machine_info", "sub_agent",
-                    "bots", "bot_check", "bot_chat", "bot_page", "connections", "connection_catalog",
+                    "bots", "bot_check", "bot_chat", "bot_page", "bot_kinds", "connections", "connection_catalog",
                     "phone_sign_in", "icon",
                     "rules", "rule_test", "git_status", "git_diff", "git_branches", "tool_output",
                     "commands", "side_chat", "switch_preview", "turn_preview", "background_output", "media",

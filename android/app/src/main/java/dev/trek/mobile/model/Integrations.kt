@@ -6,6 +6,9 @@ import dev.trek.mobile.net.SignInBrowser
 import dev.trek.mobile.proto.AddBots
 import dev.trek.mobile.proto.BotAction
 import dev.trek.mobile.proto.BotChat
+import dev.trek.mobile.proto.BotDetails
+import dev.trek.mobile.proto.BotEdit
+import dev.trek.mobile.proto.BotKinds
 import dev.trek.mobile.proto.BotSend
 import dev.trek.mobile.proto.BotUnsent
 import dev.trek.mobile.proto.BotCheckReply
@@ -18,6 +21,8 @@ import dev.trek.mobile.proto.ConnectionCatalog
 import dev.trek.mobile.proto.ConnectionsList
 import dev.trek.mobile.proto.DoBotAction
 import dev.trek.mobile.proto.DoConnectionAction
+import dev.trek.mobile.proto.EditBot
+import dev.trek.mobile.proto.GetBotKinds
 import dev.trek.mobile.proto.GetBots
 import dev.trek.mobile.proto.GetConnectionCatalog
 import dev.trek.mobile.proto.GetConnections
@@ -117,6 +122,9 @@ class Integrations(
 
     private val _bots = MutableStateFlow(Asked<BotsList>())
     val bots: StateFlow<Asked<BotsList>> = _bots.asStateFlow()
+    private val _kinds = MutableStateFlow(Asked<BotKinds>())
+    /** Every kind New bot offers there, with what each can be given now. */
+    val kinds: StateFlow<Asked<BotKinds>> = _kinds.asStateFlow()
     private val _connections = MutableStateFlow(Asked<ConnectionsList>())
     val connections: StateFlow<Asked<ConnectionsList>> = _connections.asStateFlow()
     private val _catalog = MutableStateFlow(Asked<ConnectionCatalog>())
@@ -164,11 +172,35 @@ class Integrations(
         }
     }
 
+    /** Nothing done here changes the kinds, so an answer always counts; one that doesn't come leaves those read before. */
+    suspend fun loadKinds() {
+        _kinds.update { it.copy(failure = null) }
+        try {
+            _kinds.value = Asked(read<BotKinds>(ask(GetBotKinds, READ_MS)))
+        } catch (e: RequestFailed) {
+            _kinds.update { it.copy(failure = e.message) }
+        }
+    }
+
     /** The list after, or the computer's words as [RequestFailed]. */
     suspend fun act(action: BotAction): BotsList = botsAfter(DoBotAction(action))
     suspend fun hire(hire: BotHire): BotsList = botsAfter(HireBot(hire))
     suspend fun add(checkId: String, remoteIds: List<String>, name: String, model: String?, remoteId: String?): BotsList =
         botsAfter(AddBots(checkId, remoteIds, name, model, remoteId))
+
+    /** Changes one of Trek's own bots: its page after, or the computer's words as [RequestFailed], with nothing changed. */
+    suspend fun edit(edit: BotEdit): BotDetails {
+        did.incrementAndGet()
+        val page = try {
+            read<BotDetails>(ask(EditBot(edit)))
+        } finally {
+            did.incrementAndGet()
+        }
+        // Its row says its name, what it's for and when it runs.
+        scope.launch(main()) { loadBots() }
+        if (page.bot_id != edit.botId) throw RequestFailed("${name()} answered for another bot.")
+        return page
+    }
 
     private suspend fun botsAfter(message: ClientMessage): BotsList {
         did.incrementAndGet()
