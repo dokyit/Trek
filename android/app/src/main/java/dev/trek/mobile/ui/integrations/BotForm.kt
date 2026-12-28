@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.trek.mobile.R
+import dev.trek.mobile.model.Clock
 import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.model.connected
 import dev.trek.mobile.model.waitingWords
@@ -132,13 +133,13 @@ internal fun BotWhoField(label: String, value: String, name: Boolean, set: (Stri
         })
 }
 
-/** What's picked from a menu, on a card of its own: with its `label` at the start, or by itself. */
+/** What's picked from a menu, on a card of its own (`bare`: a line of the card it's in): with its `label` at the start, or by itself. */
 @Composable
-internal fun BotChoice(title: String, options: List<String>, label: String? = null, high: Dp = 48.dp, shape: Shape = formShape(), pick: (Int) -> Unit) {
+internal fun BotChoice(title: String, options: List<String>, label: String? = null, high: Dp = 48.dp, shape: Shape = formShape(), bare: Boolean = false, pick: (Int) -> Unit) {
     val c = Trek.colors
     var open by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(.5.dp, c.border, shape)
+        Row((if (bare) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clip(shape).background(c.surface).border(.5.dp, c.border, shape))
             .clickable { open = true }.heightIn(min = high).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (label != null) Text(label, Modifier.weight(1f), style = TrekType.subheadline, color = c.text)
@@ -178,19 +179,30 @@ internal fun BotRunsFields(runs: BotRuns?, other: String, set: (BotRuns) -> Unit
     val c = Trek.colors
     val context = LocalContext.current
     val kinds = BotRuns.Kind.entries
-    BotChoice(runs?.kind?.title ?: other, kinds.map { it.title }) { set((runs ?: BotRuns()).copy(kind = kinds[it])) }
-    if (runs != null && runs.kind == BotRuns.Kind.WEEKLY) BotChoice(BotRuns.days[runs.day], BotRuns.days, label = "On") { set(runs.copy(day = it)) }
-    if (runs != null && runs.kind.timed) {
-        val shape = formShape()
-        Row(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(.5.dp, c.border, shape).clickable(role = Role.Button) {
-            android.app.TimePickerDialog(context, { _, hour, minute -> set(runs.copy(hour = hour, minute = minute)) }, runs.hour, runs.minute, true).show()
-        }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("At", Modifier.weight(1f), style = TrekType.subheadline, color = c.text)
-            Text(runs.time, style = TrekType.subheadline, color = c.text)
+    BotFormCard {
+        BotChoice(runs?.kind?.title ?: other, kinds.map { it.title }, bare = true) { set((runs ?: BotRuns()).copy(kind = kinds[it])) }
+        if (runs != null && runs.kind == BotRuns.Kind.WEEKLY) {
+            BotDivider()
+            BotChoice(BotRuns.days[runs.day], BotRuns.days, label = "On", bare = true) { set(runs.copy(day = it)) }
+        }
+        if (runs != null && runs.kind.timed) {
+            BotDivider()
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                android.app.TimePickerDialog(context, { _, hour, minute -> set(runs.copy(hour = hour, minute = minute)) }, runs.hour, runs.minute, Clock.hours24).show()
+            }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("At", Modifier.weight(1f), style = TrekType.subheadline, color = c.text)
+                Text(Clock.time(runs.hour, runs.minute), style = TrekType.subheadline, color = c.text)
+            }
+        }
+        if (runs != null && runs.kind == BotRuns.Kind.HOURS) {
+            BotDivider()
+            BotChoice(BotRuns.hours(runs.every), (1..24).map { BotRuns.hours(it) }, bare = true) { set(runs.copy(every = it + 1)) }
+        }
+        if (routine != null && runs?.kind != BotRuns.Kind.ASKED) {
+            BotDivider()
+            BotCardField("What to do when it runs", routine, 2..6, set = setRoutine)
         }
     }
-    if (runs != null && runs.kind == BotRuns.Kind.HOURS) BotChoice(BotRuns.hours(runs.every), (1..24).map { BotRuns.hours(it) }) { set(runs.copy(every = it + 1)) }
-    if (routine != null && runs?.kind != BotRuns.Kind.ASKED) BotFormCard { BotCardField("What to do when it runs", routine, 2..6, set = setRoutine) }
 }
 
 /** What's picked in [BotRunsFields], kept as the form's other fields are. */

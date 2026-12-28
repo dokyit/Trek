@@ -162,7 +162,7 @@ struct NewBotView: View {
         if runs.kind == .asked {
             return kind == nil ? "It works when you message it. A schedule can be added on \(link.name) later." : "It works when you message it. A schedule can be added later."
         }
-        return "\(runs.said), by \(link.name)’s clock."
+        return "\(runs.saidHere), by \(link.name)’s clock."
     }
 
     private var agent: some View {
