@@ -164,7 +164,17 @@ impl NativeSurface {
         #[cfg(windows)]
         let builder = wry::WebViewBuilder::new_with_web_context(&mut context)
             .with_focused(false)
-            .with_background_color((background.0, background.1, background.2, 255));
+            .with_background_color((background.0, background.1, background.2, 255))
+            // A link that leads out is asked for as a new window, which is refused and opens in
+            // the user's browser by the same rule. Begun in the page and refused, WebView2 would
+            // put an error page of its own in the page's place.
+            .with_initialization_script(
+                "addEventListener('click', e => { \
+                   const a = e.target.closest?.('a[href], area[href]'); \
+                   if (/^(https?|mailto):$/.test(a?.protocol) && a.origin !== location.origin) \
+                     a.target = '_blank'; \
+                 }, true);",
+            );
         #[cfg(target_os = "macos")]
         let builder = {
             let _ = background;

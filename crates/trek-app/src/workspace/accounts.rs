@@ -19,6 +19,9 @@ use trek_core::store::Thread;
 /// What the picker and the limit bar call the user's normal login once there are others.
 pub const DEFAULT_LABEL: &str = "Default";
 
+/// What an account's row says until it's signed in.
+pub const NOT_SIGNED_IN: &str = "Not signed in";
+
 /// How long an account that met a limit with no reset known isn't offered to go on with.
 const LIMITED_FOR_MS: i64 = 60 * 60_000;
 
@@ -197,7 +200,7 @@ impl Workspace {
             detail: if self.account_signed_in(&a.id) {
                 who(self.accounts.status.get(&a.id))
             } else {
-                Some("Not signed in".to_string())
+                Some(NOT_SIGNED_IN.to_string())
             },
             label: a.label,
             id: Some(a.id),
@@ -259,6 +262,14 @@ impl Workspace {
             Some(id) => self.accounts.status.insert(id.to_string(), status),
             None => self.agent_status.insert(agent.key(), status),
         };
+    }
+
+    /// An account of an agent on the Usage card is being read.
+    pub fn usage_accounts_loading(&self) -> bool {
+        !self.accounts.inflight.is_empty()
+            && (self.usage_shown().iter())
+                .flat_map(|agent| self.accounts_of(agent))
+                .any(|a| self.accounts.inflight.contains(&a.id))
     }
 
     /// Whether the account's sign-in is being checked.
@@ -524,7 +535,7 @@ impl Workspace {
         let now = self.now();
         let not_signed_in = |mut row: UsageRow| {
             row.no_limits = false;
-            row.error = Some("Not signed in".to_string());
+            row.error = Some(NOT_SIGNED_IN.to_string());
             row
         };
         self.accounts_of(agent)

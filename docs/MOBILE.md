@@ -164,7 +164,7 @@ header let a sandboxed agent upgrade itself):
 - **Capabilities, not a remote shell.** A phone can't reach Full access unless the Mac has unlocked
   it (`settings.permissions.full_access_unlocked`), whichever way it asks (`set_prefs`, `new_thread`,
   `/permissions full`, `/access`, the default for new threads). It changes only an allowlist of
-  settings (never the unlock, API keys or the phone server), reads only changed files' diffs (not
+  settings (never the unlock, API keys, or who may connect and how), reads only changed files' diffs (not
   arbitrary files), runs no shell commands, and git work that would lose something (uncommitted
   changes, unmerged commits) is refused until the phone says `force`. "Allow for
   session" sits behind the approval card's ••• menu and the app requires the device owner first
@@ -289,6 +289,13 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `carry` | `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`, `carry_stay`, `carry_apart`: a thread's work moved from another Trek to this one, and back (see "Carrying a thread"). Not for phones |
 | `schedules` | `schedule`: a bot's schedule run by another Trek (see "A bot's schedule on another computer"). Not for phones |
 | `agent_sign_in` | `agent_sign_in`: an agent's own sign-in opened on this computer, asked for from a phone (see "Signing in to an agent from the phone") |
+| `approval_about` | an approval's `about`: what its agent says the command is for (0.4.84, as the six below; see "Caught up in 0.4.84") |
+| `usage_accounts` | `accounts` on a provider of `usage`: each account's plan and limits |
+| `stay_reachable` | `stay_reachable` in `settings` and `set_settings`: the computer's sleep held off for its devices while it's plugged in |
+| `turn_sign_in` | a row's `sign_in`: its last turn failed because its agent's login is gone |
+| `fast` | fast mode: a model's `fast`, a row's `fast`, and `fast` in `set_prefs` and `new_thread` |
+| `basecamp_waits` | `basecamp` carries `waits`: how long agents waited on the user, and in which threads |
+| `last_selected` | `last_selected` in `settings` and `set_settings`: new threads start with what was last selected |
 | `bot_chats` | `bot_chat`, `bot_send`, `bot_seen`, `bot_page`, and what each bot of `bots` says beside its state: Bots as chats (0.4.84; see "Bots as chats") |
 | `designs` | `designs`, `design`, `design_picture`: the boards of Designs, looked at (0.4.84; see "Designs") |
 | `study` | `new_thread.study` (`learn`, `practice`, `quiz`, `solve`…): a study session started as the Mac's Study screen starts one, in the learner's study folder (`project_id`, `worktree`, `access` and `plan` don't apply). Its question cards arrive in answers as `trek-html` pages (`<meta name="trek-bare">`) whose `trek.send` posts the answer as the user's next message; the phone hands each the replies sent after it (`trek.replies`) so an answered card shows its answer again |
@@ -1497,8 +1504,10 @@ what was `left_out`; `not_found` when no move waits. `thread_action` `stay_on_ag
 move (`conflict` with none). The next `send` makes the move, as the Mac's composer does (not for a
 command Trek answers itself, nor `/compact`, which compacts the session there is; nor an answer to
 the old agent's question). A thread nothing has been said in has nothing to carry, and moves at
-once. Without `hold`, `set_prefs` moves the thread now, as it always has: older phones, and other
-Treks driving this one, rely on that.
+once. While a move waits, `set_prefs` with `hold` that names no agent, or the one waited for,
+changes the waiting move and keeps the rest of it (its model, effort and account); going back is
+`stay_on_agent`. Without `hold`, `set_prefs` moves the thread now, as it always has: older
+phones, and other Treks driving this one, rely on that.
 
 ```json
 {"type":"set_prefs","id":"10","thread_id":"t","agent":"codex","hold":true}   → ack
@@ -1818,6 +1827,67 @@ from its own types and the phone's tests decode that file, so the two can't drif
 question) says `"aside":true`: the Mac refuses to rewind to it or fork from it, so the phone
 doesn't offer to. A thread's `cost` says how much of its prompts the prompt cache served, as the
 Mac's status line does (`"cached":"92% cached"`, and `cached_detail` in words).
+
+#### Caught up in 0.4.84
+
+Fields beside what was there, each absent until there's something in it. A phone from before them
+skips what it doesn't know, and one that knows them hides what its computer doesn't list.
+`crates/trek-remote/src/protocol/catch_up.rs` writes an example of all of it to
+`ios/TrekTests/Fixtures/catch-up-wire.jsonl`, there for the tests of both phone apps.
+
+**`approval_about`**: the line under a card's command, as the computer's card has it (in English,
+whatever language the computer's own is in). They're the agent's words, not Trek's and not the
+command: draw them quieter than the command, below it.
+
+```json
+item: {"id":"r1","seq":7,"at":null,"kind":"approval","request_id":"r1","title":"Run command","detail":"cargo test -p auth","state":"pending","about":"Claude Code says: Run the auth tests"}
+```
+
+**`fast`**: the switch in the computer's model menu, only for a model with `"fast":true`. The
+computer says nothing of what it costs or uses beyond its name, so a phone says "Fast" too. On a
+model without it, turning it on is a `bad_request` and nothing of the change is made. A `new_thread`
+that doesn't say `fast` starts without it, whatever the computer's own composer is on. A row says
+`fast` while it's on for a model that has it. While `pending_switch` is there, a change of `fast` is
+about its model, not the row's. Another agent or model keeps it on only when the one before had it,
+the thread's own or the one it waits to switch to.
+
+```json
+{"type":"set_prefs","id":"1","thread_id":"t","fast":true}   → ack
+```
+
+**`turn_sign_in`**: the button the computer has under a failed turn's error (Claude Code's and
+Codex's, on their normal login). It's on the row, not the error's item: it goes once the agent is
+signed in, or the thread goes on. The phone shows `label` under the thread's last error, leaves out
+the `hint` that error's text ends with, and asks for `agent_sign_in` with `agent`. No account is named.
+
+```json
+row: "sign_in":{"agent":"claude-code","label":"Sign in to Claude Code","hint":"Sign in to Claude Code again in Settings › Agents & Subscriptions."}
+```
+
+**`usage_accounts`**: an agent keeps its one row, its normal login's (`account` says what that's
+called once there are others), and its other accounts are inside it, by the names the user gave them.
+Who an account is signed in as isn't sent, nor an agent's own words for what went wrong: `error` is
+"Not signed in" or "Couldn't read its usage". An account with nothing beside its `label` hasn't been
+read yet (`loading` is true until it has): only `no_limits` says a plan has no limits.
+
+```json
+{"agent":{"key":"claude-code",…},"plan":"Claude Max","limits":[…],"account":"Default",
+ "accounts":[{"label":"Work","plan":"Claude Team","limits":[{"label":"5-hour limit","percent":91.0,"window":"5h"}]},{"label":"Side projects","limits":[],"error":"Not signed in"}]}
+```
+
+**`basecamp_waits`**: "Waited on you", from an agent asking to the answer, and the threads behind it,
+longest in all first (50 at most, `more` for the rest). Missing when nothing was asked.
+
+```json
+"waits":{"asks":14,"median":"40s","average":"4m","longest":"1h 5m",
+ "threads":[{"thread_id":"t","title":"Fix the flaky auth test","agent":{…},"project":{…},"waited":"1h 12m","longest":"1h 5m"}],"more":2}
+```
+
+**`stay_reachable`** and **`last_selected`**, in `settings` and `set_settings`. The first holds the
+computer's own sleep off on the terms its own switch has: only while it's plugged in and devices can
+connect; choosing Sleep or closing the lid still works. `stay_refused` says its system wouldn't when
+last asked. `last_selected: false` keeps the agent, model and effort as they are now; `true` with a
+`default_agent`, `default_model` or `default_effort` beside it is a `bad_request`.
 
 ### Errors
 

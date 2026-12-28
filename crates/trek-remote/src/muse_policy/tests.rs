@@ -63,6 +63,7 @@ fn new_thread() -> NewThreadRequest {
         effort: None,
         access: Some(Access::Supervised),
         plan: false,
+        fast: false,
         images: vec![],
         files: vec![],
         study: None,
@@ -314,6 +315,7 @@ fn a_start_above_ask_first_or_with_more_than_words_isnt_everyday() {
     assert_eq!(of(|r| r.images = vec![image()], HELD), Class::Never);
     assert_eq!(of(|r| r.files = vec!["u1".into()], HELD), Class::Never);
     assert_eq!(of(|r| r.study = Some("s".into()), HELD), Class::Tap);
+    assert_eq!(of(|r| r.fast = true, HELD), Class::Tap);
     let req = start(|_| {});
     assert_eq!(ruling(&req, HELD).about, About::Project("p1"));
 }
@@ -383,6 +385,14 @@ fn a_threads_prefs_are_everyday_but_for_its_access() {
             ..prefs()
         };
         assert_eq!(of(req, HELD), Class::Tap, "up or down");
+    }
+    // Fast mode costs more; back out of it doesn't.
+    for (on, class) in [(true, Class::Tap), (false, Class::Everyday)] {
+        let req = PrefsRequest {
+            fast: Some(on),
+            ..prefs()
+        };
+        assert_eq!(of(req, HELD), class);
     }
     // It cuts off what's running, or sets off what was only planned.
     let now = PrefsRequest { hold: false, ..all };
@@ -707,7 +717,7 @@ fn a_setting_needs_what_the_most_of_it_does() {
         ..Default::default()
     };
     assert_eq!(of(everyday.clone()), Class::Everyday);
-    let taps: [fn(&mut SettingsChange); 12] = [
+    let taps: [fn(&mut SettingsChange); 14] = [
         |c| c.default_agent = Some("codex".into()),
         |c| c.default_access = Some(Access::FullAccess),
         |c| c.follow_up = Some(SendMode::Steer),
@@ -725,6 +735,8 @@ fn a_setting_needs_what_the_most_of_it_does() {
                 on: true,
             })
         },
+        |c| c.stay_reachable = Some(true),
+        |c| c.last_selected = Some(true),
     ];
     for (n, tap) in taps.into_iter().enumerate() {
         // Alone, and tucked in among the everyday ones.
