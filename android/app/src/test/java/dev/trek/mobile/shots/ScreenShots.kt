@@ -5,10 +5,12 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -158,6 +160,7 @@ class ScreenShots(private val name: String, private val mode: String) {
             Triple("paused", Tab.Threads, thread("t-limit")),
             Triple("interrupted", Tab.Threads, thread("t-worktree")),
             Triple("failed-resume", Tab.Threads, thread("t-worktree")),
+            Triple("signed-out", Tab.Threads, thread("t-worktree")),
             Triple("linked", Tab.Threads, thread("t-split")),
             Triple("started-by", Tab.Threads, thread("t-split-docs")),
             Triple("failed", Tab.Threads, thread("t-vite")),
@@ -188,6 +191,8 @@ class ScreenShots(private val name: String, private val mode: String) {
             bots("bots-hazel", place(Places.BOT_CHAT, DemoHost.ID, "bot-hazel")),
             bots("bots-first", place(Places.BOT_CHAT, DemoHost.ID, "bot-lead")),
             bots("bots-new", place(Places.BOT_NEW, DemoHost.ID)),
+            bots("bots-form", place(Places.BOT_NEW, DemoHost.ID, "flaky")), bots("bots-form-end", place(Places.BOT_NEW, DemoHost.ID, "flaky")),
+            bots("bots-edit", place(Places.BOT_CHAT, DemoHost.ID, "bot-fern", "page")), bots("bots-edit-end", place(Places.BOT_CHAT, DemoHost.ID, "bot-fern", "page")),
             bots("bots-list-end"),
             bots("bots-detail", bot("bot-lead")),
             bots("bots-detail-paused", bot("bot-moss")),
@@ -319,6 +324,9 @@ class ScreenShots(private val name: String, private val mode: String) {
                 waitUntil(5_000) { onAllNodesWithTag("sign-in-code").fetchSemanticsNodes().isNotEmpty() }
             },
             "bots-remove" to { onNodeWithTag("remove-bot").performClick() },
+            "bots-form-end" to { onAllNodes(isRoot()).onLast().performTouchInput { swipeUp() } },
+            "bots-edit" to { onNodeWithTag("edit-bot").performClick() },
+            "bots-edit-end" to { onNodeWithTag("edit-bot").performClick(); waitForIdle(); onAllNodes(isRoot()).onLast().performTouchInput { swipeUp() } },
             "bots-muse-end" to { end() },
             "bots-hire" to { onNodeWithTag("role-lead").performClick() },
             "bots-hire-end" to { onNodeWithTag("role-lead").performClick(); end() },
@@ -377,7 +385,7 @@ class ScreenShots(private val name: String, private val mode: String) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    @After fun stop() { scope.cancel(); dev.trek.mobile.demo.DemoSwitches.bots = null; dev.trek.mobile.demo.DemoSwitches.cut = null }
+    @After fun stop() { scope.cancel(); dev.trek.mobile.demo.DemoSwitches.bots = null; dev.trek.mobile.demo.DemoSwitches.cut = null; dev.trek.mobile.demo.DemoSwitches.signedOut = false }
 
     /** The services themselves are never asked: this answers for them, the second account at its limit. */
     private val services = OkHttpClient.Builder().addInterceptor { chain ->
@@ -419,7 +427,10 @@ class ScreenShots(private val name: String, private val mode: String) {
             "failed-resume" -> "failed"
             else -> null
         }
+        dev.trek.mobile.demo.DemoSwitches.signedOut = name == "signed-out"
         val model = demo()
+        // `TREK_SHOTS_LOOK=alpenglow`: every screen in that look, with its art.
+        System.getenv("TREK_SHOTS_LOOK")?.let { look -> settings["appearance-look-$look-thread"]?.forEach { (key, value) -> model.looks.set(key, value) } }
         settings[name]?.forEach { (key, value) -> model.looks.set(key, value) }
         // Dark as the phone is set dark: the logos and backdrops have night versions too.
         if (mode == "dark") RuntimeEnvironment.setQualifiers("+night")
