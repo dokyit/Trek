@@ -642,6 +642,15 @@ impl DesignsView {
         let from = self.goes_on_in(&note, &left, cx);
         let fault = left.wrong.as_ref().map(|w| w.fault);
         let first = fault == Some(Fault::First);
+        // Whoever drew it can't go on, and what's said is of the page that's there: it's changed by
+        // somebody else, and the others still wait for a yes.
+        if first
+            && from.is_none()
+            && let Some((words, files)) = more
+        {
+            self.change(words, files, cx);
+            return;
+        }
         if fault == Some(Fault::More) || (first && from.is_none()) {
             return self.the_rest(&note, &left, more, cx);
         }

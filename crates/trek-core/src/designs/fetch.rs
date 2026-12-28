@@ -14,6 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const EACH: Duration = Duration::from_secs(12);
+/// How long a stylesheet has: the fonts it names are fetched after it.
+const SHEET: Duration = Duration::from_secs(4);
 /// How many are asked for at once.
 const TOGETHER: usize = 8;
 
@@ -240,11 +242,21 @@ pub async fn fetch(real: &mut Real, within: Duration) -> BTreeMap<String, Vec<u8
         return came;
     };
     let until = tokio::time::Instant::now() + within;
-    for sheet in real.sheets.clone() {
-        if let Ok(Some(css)) = tokio::time::timeout_at(until, from.get(&sheet)).await {
+    // In their order, as they're read, and none waits for one that never comes.
+    let sheets = futures::stream::iter(real.sheets.clone().into_iter().map(|sheet| {
+        let from = &from;
+        async move {
+            let css = tokio::time::timeout(SHEET, from.get(&sheet)).await;
+            (sheet, css.ok().flatten())
+        }
+    }));
+    let mut sheets = sheets.buffered(TOGETHER);
+    while let Ok(Some((sheet, css))) = tokio::time::timeout_at(until, sheets.next()).await {
+        if let Some(css) = css {
             real.read_sheet(&String::from_utf8_lossy(&css), &sheet);
         }
     }
+    drop(sheets);
     let wanted = real.wanted();
     let mut coming = futures::stream::iter(wanted.into_iter().map(|address| {
         let from = &from;
@@ -253,7 +265,7 @@ pub async fn fetch(real: &mut Real, within: Duration) -> BTreeMap<String, Vec<u8
             (address, bytes)
         }
     }))
-    .buffered(TOGETHER);
+    .buffer_unordered(TOGETHER);
     let mut weight = 0;
     while let Ok(Some((address, bytes))) = tokio::time::timeout_at(until, coming.next()).await {
         let Some(bytes) = bytes else { continue };
@@ -269,6 +281,46 @@ pub async fn fetch(real: &mut Real, within: Duration) -> BTreeMap<String, Vec<u8
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::designs::real::Picture;
+
+    /// The first stylesheet and the first picture are never answered: the others come all the same.
+    #[test]
+    fn what_never_answers_keeps_nothing_else_from_coming() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        crate::runtime().block_on(async {
+            let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let at = format!("http://{}", server.local_addr().unwrap());
+            tokio::spawn(async move {
+                while let Ok((mut to, _)) = server.accept().await {
+                    tokio::spawn(async move {
+                        let mut asked = [0; 1024];
+                        let n = to.read(&mut asked).await.unwrap_or(0);
+                        if String::from_utf8_lossy(&asked[..n]).contains("/never") {
+                            tokio::time::sleep(Duration::from_secs(60)).await;
+                        }
+                        let answer =
+                            "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok";
+                        let _ = to.write_all(answer.as_bytes()).await;
+                    });
+                }
+            });
+            let picture = |name: &str| Picture {
+                from: format!("{at}/{name}"),
+                w: 40.,
+                h: 40.,
+                ..Picture::default()
+            };
+            let mut real = Real {
+                address: format!("{at}/"),
+                sheets: vec![format!("{at}/never.css"), format!("{at}/a.css")],
+                pictures: vec![picture("never.png"), picture("a.png"), picture("b.png")],
+                ..Real::default()
+            };
+            let came = fetch(&mut real, SHEET + Duration::from_secs(2)).await;
+            let came: Vec<_> = came.into_keys().collect();
+            assert_eq!(came, [format!("{at}/a.png"), format!("{at}/b.png")]);
+        });
+    }
 
     #[test]
     fn a_page_on_the_web_gets_nothing_from_the_persons_network() {

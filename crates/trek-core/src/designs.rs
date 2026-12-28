@@ -121,6 +121,9 @@ pub struct Frame {
     /// Trek opened it itself, for this address: where that led may be another one (`from`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen_for: Option<String>,
+    /// It was looked at as an example to learn from: it isn't what a later request is about.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub example: bool,
     #[serde(flatten)]
     pub rest: Rest,
 }
@@ -145,7 +148,9 @@ pub struct Asked {
 impl Frame {
     /// Whether it shows something as it is, and nothing an agent drew.
     pub fn is_real(&self) -> bool {
-        self.drawn.is_none() && !self.redrawn
+        // A board from before `drawn` and `redrawn` knows only what was asked for.
+        let drawn_before = self.from.is_none() && !self.asked.is_empty();
+        self.drawn.is_none() && !self.redrawn && !drawn_before
     }
 
     pub fn new(id: String, name: &str, kind: Kind, (w, h): (f32, f32)) -> Frame {
@@ -167,6 +172,7 @@ impl Frame {
             drawn: None,
             redrawn: false,
             seen_for: None,
+            example: false,
             rest: Rest::default(),
         }
     }
@@ -582,6 +588,22 @@ pub(crate) mod tests {
         assert_eq!(open(&kept.dir).unwrap(), kept);
         assert!(!kept.dir.join("board.json.new").exists());
         assert_eq!(list_in(tmp.path()), vec![kept]);
+    }
+
+    #[test]
+    fn what_an_agent_drew_before_boards_said_so_isnt_real() {
+        let asked = Asked {
+            part: None,
+            words: "A home page".into(),
+        };
+        let mut f = frame("home", 0., 0., 390., 844.);
+        assert!(f.is_real(), "a picture that was dropped on the board");
+        f.asked.push(asked);
+        assert!(!f.is_real(), "drawn by an agent, on a board from before");
+        f.from = Some("https://example.com/".into());
+        assert!(f.is_real(), "a page from the Browser");
+        f.redrawn = true;
+        assert!(!f.is_real());
     }
 
     #[test]

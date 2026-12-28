@@ -1737,7 +1737,7 @@ fn the_first_of_several_pages_waits_for_a_yes() {
     let first = |kept: &mut designs::Kept| {
         left_for(Fault::First, "Pricing, Docs")(kept);
         let mut page = Frame::new("home".into(), "Home", Kind::Web, (1440., 900.));
-        page.fresh = true;
+        (page.page, page.fresh) = (true, true);
         let png = a_png(1440, 900);
         designs::keep_pictures(&kept.dir, "home", &png, &png).unwrap();
         // It stands after the page as it is now, and is what one comes back for.
@@ -1777,6 +1777,27 @@ fn the_first_of_several_pages_waits_for_a_yes() {
         trek.render(cx);
         assert_eq!(left_words(), None);
         assert_eq!(names(&on_disk()), ["As it is", "Home"], "what's made stays");
+    });
+    // Whoever drew it can't go on (its thread is gone): what's said still changes the first, and
+    // isn't a yes to the others.
+    run(async |cx| {
+        a_board_with(first);
+        let trek = show(cx);
+        trek.press(cx, "/");
+        trek.type_text(cx, "a smaller header");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert_eq!(on_disk().frames.len(), 2, "no place for another page");
+        let dir = designs::list_in(&designs::designs_dir()).remove(0).dir;
+        let notes = Chat::open(&dir).notes;
+        let still = |n: &trek_core::designs::chat::Note| {
+            let wrong = n.left.as_ref().and_then(|l| l.wrong.as_ref());
+            wrong.is_some_and(|w| w.fault == Fault::First)
+        };
+        assert!(still(&notes[0]), "the others still wait");
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[1].what, trek_core::designs::chat::What::Change);
+        assert_eq!(notes[1].frames, ["home"]);
     });
 }
 
@@ -2052,5 +2073,18 @@ fn a_screen_is_copied_as_a_picture_or_as_html() {
         assert!(said.contains("Tickets"), "{said}");
         let still = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
         assert_eq!(still, html, "what was copied before stays");
+    });
+    // So does a version, while they're looked at.
+    run(async |cx| {
+        a_board_with(with_takes);
+        let trek = show(cx);
+        trek.press(cx, "right");
+        trek.press(cx, "down");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        let of = at(&trek, cx);
+        assert_eq!(of, "The print, whole");
+        let said = copied(&trek, cx, "secondary-c");
+        assert!(said.contains(&of), "{said}");
     });
 }

@@ -65,6 +65,7 @@ struct There {
     seen_for: Option<String>,
     page: bool,
     added: i64,
+    example: bool,
 }
 
 impl There {
@@ -76,6 +77,7 @@ impl There {
             seen_for: f.seen_for.clone(),
             page: f.page,
             added: f.added,
+            example: f.example,
         }
     }
 
@@ -454,18 +456,18 @@ pub(super) async fn see(
     if addresses.is_empty() {
         // What the board has of it already.
         let existing = seek::existing(&words);
+        // What another request only learned from isn't what this one is about.
+        let known = || there.iter().filter(|t| !t.example);
         let mut on_board: Vec<&There> = there.iter().filter(|t| t.brought(then)).collect();
         if on_board.is_empty() {
             on_board = match &project {
                 // Another site's page says nothing of it.
-                Some(Named::Project { name, .. }) => {
-                    there.iter().filter(|t| t.is_of(name)).collect()
-                }
-                _ => there.iter().filter(|t| t.from.is_some()).collect(),
+                Some(Named::Project { name, .. }) => known().filter(|t| t.is_of(name)).collect(),
+                _ => known().filter(|t| t.from.is_some()).collect(),
             };
         }
         if on_board.is_empty() && existing && project.is_none() {
-            on_board = there.iter().filter(|t| !t.page).collect();
+            on_board = known().filter(|t| !t.page).collect();
         }
         if on_board.is_empty() {
             let pictured = with.iter().any(|p| is_picture(p));
@@ -493,6 +495,17 @@ pub(super) async fn see(
         if let Some(t) = there.iter().find(|t| t.is_at(address)) {
             look_again(&board, t, &mine, &ws, cx).await;
             seen.frames.push((t.id.clone(), t.name.clone()));
+            if t.example && !theirs {
+                let (dir, of) = (board.clone(), t.id.clone());
+                this.update(cx, |this, cx| {
+                    this.on_board(&dir, id, cx, |b| {
+                        for f in b.frames.iter_mut().filter(|f| f.id == of) {
+                            f.example = false;
+                        }
+                    })
+                })
+                .map_err(gone)?;
+            }
             if n == 0 {
                 let (dir, id) = (board.clone(), t.id.clone());
                 let kept = cx.background_spawn(async move { Real::kept(&dir, &id) });
@@ -507,7 +520,7 @@ pub(super) async fn see(
             this.seeing(id, Some(seek::shown(address)), cx)
         })
         .map_err(gone)?;
-        let (frame, real, name) = match visit(address, None, &board, &ws, cx).await {
+        let (mut frame, real, name) = match visit(address, None, &board, &ws, cx).await {
             Ok(seen) => seen,
             Err(stop) => {
                 // Brought in since it was asked for, a page or a picture stands for it. The page
@@ -530,6 +543,7 @@ pub(super) async fn see(
             leads.retain(|l| seek::same_server(&real.address, &l.to));
         }
         mine.push(real.address.clone());
+        frame.example = theirs;
         seen.frames.push((frame.id.clone(), name));
         let style = real.style.filter(|_| !theirs);
         this.update(cx, |this, cx| this.real_came(id, frame, &place, style, cx))
@@ -762,6 +776,7 @@ mod tests {
             seen_for: Some("https://lamps.example".into()),
             page: false,
             added: 10,
+            example: false,
         };
         // Where it was asked for led elsewhere: it's the page of both.
         assert!(t.is_at("https://lamps.example") && t.is_at("https://lamps.example/en/"));

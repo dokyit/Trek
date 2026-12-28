@@ -1917,6 +1917,10 @@ impl DesignsView {
             return true;
         }
         if self.choosing.is_some() {
+            if command && k.key == "c" && !m.shift {
+                self.copy(export::Copied::Picture, cx);
+                return true;
+            }
             return self.choosing_key(ev, window, cx);
         }
         if self.building.is_some() && dir.is_none() {

@@ -48,8 +48,9 @@ const SETTLE_JS: &str = "(() => { for (const [e, tall] of globalThis.__trekTall 
     return '1'; })()";
 
 /// How long a real site's page has, all in all, and until it has loaded. One that loads for ever,
-/// as many do, is taken as it is then.
-const SITE: Duration = Duration::from_secs(28);
+/// as many do, is taken as it is then: what's waited for below comes to 30 s, and its picture takes
+/// a few more.
+const SITE: Duration = Duration::from_secs(40);
 const SITE_LOADS: Duration = Duration::from_secs(12);
 /// How long its pictures and fonts are waited for, and how much of it is pictured: a few are
 /// looked at at a time.
