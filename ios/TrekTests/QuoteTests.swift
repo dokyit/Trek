@@ -184,35 +184,33 @@ struct QuoteTests {
         c.draft = "Look at this picker"
         c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
         #expect(c.draft == "")
-        // Corrected, and a queued message taken back after: only what was taken back stays.
-        c.draft = "Look at this pickr"
-        c.uploading = true
-        c.draft = "Look at this picker"
-        c.add("run the tests")
-        c.restore(text: "/side why?", photos: [])
-        c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
-        #expect(c.draft == "/side why?\n\nrun the tests")
+    }
+
+    /// The keyboard corrected a message on its way, then something was put beside it: the corrected
+    /// words went, and nothing else goes with them.
+    @Test func aCorrectedMessageGoesFromBesideWhatWasPutThere() {
+        /// The draft once `sent` went, corrected to `now` on its way, with `put` done meanwhile.
+        func left(_ sent: String, now: String, _ put: (ComposerState) -> Void) -> String {
+            let c = ComposerState()
+            c.later = { $0() }
+            c.draft = sent
+            c.uploading = true
+            c.draft = now
+            put(c)
+            c.cleared(after: sent, quoted: [], carried: [], took: [])
+            return c.draft
+        }
+        #expect(left("Look at this pickr", now: "Look at this picker") {
+            $0.add("run the tests")
+            $0.restore(text: "/side why?", photos: [])
+        } == "/side why?\n\nrun the tests")
         // Heard longer than it went: the words more may be new.
-        c.draft = "fix the login"
-        c.uploading = true
-        c.draft = "fix the login page and also the signup flow"
-        c.add("run the tests")
-        c.cleared(after: "fix the login", quoted: [], carried: [], took: [])
-        #expect(c.draft == "fix the login page and also the signup flow\n\nrun the tests")
+        #expect(left("fix the login", now: "fix the login page and also the signup flow") { $0.add("run the tests") }
+            == "fix the login page and also the signup flow\n\nrun the tests")
         // Another put in its place, that reads as this one corrected.
-        c.draft = "Look at this pickr"
-        c.uploading = true
-        c.draft = "Look at this picker"
-        c.put("Look at this picker")
-        c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
-        #expect(c.draft == "Look at this picker")
-        // What was typed since, though its start is what went, isn't thrown away.
-        c.draft = "Look at this pickr"
-        c.uploading = true
-        c.draft = ""
-        c.add("Look at this picker, then the menu")
-        c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
-        #expect(c.draft == "Look at this picker, then the menu")
+        #expect(left("Look at this pickr", now: "Look at this picker") { $0.put("Look at this picker") } == "Look at this picker")
+        // Taken back into an empty box, though it starts as what went.
+        #expect(left("Look at this pickr", now: "") { $0.add("Look at this picker, then the menu") } == "Look at this picker, then the menu")
     }
 
     @Test func aFileThatLoadsWhileOthersGoUpStays() throws {
