@@ -1112,9 +1112,9 @@ impl AiTranscript {
                     )
                     .test_support(),
                 )
-                .child(note(why.clone()))
+                .child(note(why.shown().into_owned()))
                 .into_any_element(),
-            Files::Failed(e) => note(t!("composer-restore-unchecked", why = e)),
+            Files::Failed(e) => note(t!("composer-restore-unchecked", why = e.shown())),
         };
         Some(
             v_flex()

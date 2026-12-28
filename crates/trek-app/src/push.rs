@@ -23,7 +23,7 @@ use gpui_kit::Context;
 use std::sync::OnceLock;
 use std::time::Duration;
 use trek_core::settings::PushWhen;
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 use trek_remote::webpush;
 
 /// No keyboard or mouse for this long counts as away from the computer.
@@ -484,8 +484,8 @@ impl Workspace {
     /// first failure after `failed`.
     fn toast_when_sent(
         jobs: Vec<tokio::task::JoinHandle<Result<(), String>>>,
-        sent: String,
-        failed: String,
+        sent: Said,
+        failed: Said,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {
@@ -500,9 +500,9 @@ impl Workspace {
                 }
             }
             let message = match (any, error) {
-                (true, _) => sent,
-                (false, Some(e)) => t!("push-failed-why", failed = failed, error = e),
-                (false, None) => t!("push-failed-no-phone", failed = failed),
+                (true, _) => sent.shown().into_owned(),
+                (false, Some(e)) => t!("push-failed-why", failed = failed.shown(), error = e),
+                (false, None) => t!("push-failed-no-phone", failed = failed.shown()),
             };
             let _ = this.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
@@ -611,7 +611,12 @@ impl Workspace {
             &crate::remote::host_info(),
         );
         let jobs = self.note_jobs(note, Some(id), m.push_names, 1);
-        Self::toast_when_sent(jobs, t!("push-thread-sent"), t!("push-thread-not-sent"), cx);
+        Self::toast_when_sent(
+            jobs,
+            said!("push-thread-sent"),
+            said!("push-thread-not-sent"),
+            cx,
+        );
     }
 
     /// Turn phone notifications on or off. They go to each phone whose web remote asked for them,
@@ -657,7 +662,12 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| {
                 // Once: the user is waiting to hear how it went.
                 let jobs = ws.note_jobs(note, None, true, 1);
-                Self::toast_when_sent(jobs, t!("push-test-sent"), t!("push-test-not-sent"), cx);
+                Self::toast_when_sent(
+                    jobs,
+                    said!("push-test-sent"),
+                    said!("push-test-not-sent"),
+                    cx,
+                );
                 cx.notify();
             });
         })

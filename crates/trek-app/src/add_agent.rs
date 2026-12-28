@@ -87,7 +87,7 @@ pub struct AddAgentSheet {
     args: Vec<Entity<InputState>>,
     env: Vec<EnvRow>,
     /// Why the command form wasn't added.
-    error: Option<String>,
+    error: Option<Said>,
     /// The command form's agent is being added: its secrets are on their way to the Keychain.
     saving: bool,
     /// Where it's drawn, for leaving from there.
@@ -808,7 +808,7 @@ impl AddAgentSheet {
         let agent = match registry::custom(&name, &id, &command, args, env, &taken) {
             Ok(agent) => agent,
             Err(e) => {
-                self.error = Some(Said::of(e.as_ref()).shown().into_owned());
+                self.error = Some(Said::of(e.as_ref()));
                 return cx.notify();
             }
         };
@@ -826,7 +826,7 @@ impl AddAgentSheet {
                     match &added {
                         Ok(()) if up => this.close(window, cx),
                         Ok(()) => {}
-                        Err(e) => this.error = Some(Said::of(e.as_ref()).shown().into_owned()),
+                        Err(e) => this.error = Some(Said::of(e.as_ref())),
                     }
                     cx.notify();
                     up
@@ -897,7 +897,7 @@ impl AddAgentSheet {
                             .line_height(relative(1.35))
                             .text_color(palette::red(cx))
                             .child(Icon::new(IconName::TriangleAlert).xsmall().flex_none())
-                            .child(div().line_clamp(2).child(e))
+                            .child(div().line_clamp(2).child(e.shown().into_owned()))
                             .into_any_element(),
                         None => api.into_any_element(),
                     },

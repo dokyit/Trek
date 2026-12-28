@@ -556,6 +556,10 @@ fn a_saved_text_shows_in_the_language_of_the_day() {
         "boom · Your rule stopped `rm x` (Deny command `rm`)."
     );
     assert_eq!(whole.shown(), whole.as_str());
+    let page = said!("designs-new-page");
+    let everywhere: Vec<_> = page.everywhere().collect();
+    assert_eq!(everywhere, ["New page", "Nuova pagina"]);
+    assert_eq!(Said::from("boom").everywhere().count(), 1);
 
     let json = serde_json::to_string(&whole).unwrap();
     let read: Said = serde_json::from_str(&json).unwrap();

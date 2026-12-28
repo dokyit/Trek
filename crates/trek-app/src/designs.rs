@@ -36,7 +36,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 use trek_core::designs::walk::{self, Dir, Walk};
 use trek_core::designs::{self, Board, Frame, Kept};
-use trek_i18n::{Said, t};
+use trek_i18n::{Said, said, t};
 
 actions!(designs, [NextScreen, PreviousScreen]);
 
@@ -54,9 +54,9 @@ fn said_by(e: &anyhow::Error) -> Said {
     (e.downcast_ref::<Said>().cloned()).unwrap_or_else(|| e.to_string().into())
 }
 
-/// Whether `name` is still the one Trek gave, `said`: as it reads now, or in English.
+/// Whether `name` is still the one Trek gave, `said`, in whichever language it was in then.
 fn is_called(name: &str, said: &Said) -> bool {
-    *said == *name || said.shown() == name
+    said.everywhere().any(|given| given == name)
 }
 
 /// How long the view takes to get where it's going.
@@ -302,7 +302,7 @@ pub struct DesignsView {
     /// The board on screen; none before the page is first shown, or when it can't be read.
     kept: Option<Kept>,
     /// Why there's no board, in words.
-    trouble: Option<SharedString>,
+    trouble: Option<Said>,
     /// The picked frames, the one with the keyboard last.
     picked: Vec<String>,
     walk: Option<Walk>,
@@ -394,7 +394,7 @@ pub struct DesignsView {
     /// What's picked is about to be handed over to be built.
     building: Option<hand_over::Building>,
     /// Something of a board couldn't be saved, and nobody has been told.
-    unsaid: Option<String>,
+    unsaid: Option<Said>,
     /// When words were last sent from the message box, or typed on after that (`typed_on`).
     went: Option<Instant>,
     built_in: Option<std::path::PathBuf>,
@@ -619,7 +619,7 @@ impl DesignsView {
         match designs::create_in(&designs::designs_dir(), name) {
             Ok(kept) => self.show(kept, cx),
             Err(why) => {
-                self.trouble = Some(t!("designs-not-made", why = said_by(&why).shown()).into());
+                self.trouble = Some(said!("designs-not-made", why = said_by(&why)));
                 cx.notify();
             }
         }
@@ -719,7 +719,7 @@ impl DesignsView {
         self.run_open(cx);
         self.drop_jobs(cx);
         if let Some(words) = self.unsaid.take() {
-            self.tell(words, cx);
+            self.tell(words.shown().into_owned(), cx);
         }
         cx.notify();
     }

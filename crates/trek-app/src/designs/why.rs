@@ -68,11 +68,11 @@ pub(super) fn first_words(text: &str) -> String {
     line.trim_end_matches('.').to_string()
 }
 
-/// `said` as far as that goes: itself, in whatever language Trek is in, when that's all of it.
+/// `said` as far as that goes: itself when that's all of it, else the start of its English.
 pub(super) fn fitted(said: &Said) -> Said {
     match said.strip_suffix('.').unwrap_or(said) == first_words(said) {
         true => said.clone(),
-        false => first_words(&said.shown()).into(),
+        false => first_words(said).into(),
     }
 }
 
@@ -424,5 +424,9 @@ mod tests {
         let cut = first_words(&long);
         assert!(cut.ends_with("word…") && cut.chars().count() <= SAYS + 1);
         assert_eq!(first_words("no login.\nmore"), "no login");
+        trek_i18n::set(trek_i18n::by_code("it").unwrap());
+        let kept = fitted(&said!("designs-improved", screen = long));
+        trek_i18n::set(trek_i18n::english());
+        assert_eq!(kept, cut, "what's cut of Trek's own words is their English");
     }
 }

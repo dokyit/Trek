@@ -1022,7 +1022,7 @@ impl AiInput {
                     Files::Changes(changes) => restore::summary(changes),
                     Files::Failed(why) => (
                         t!("composer-restore-files"),
-                        t!("composer-restore-unchecked", why = why),
+                        t!("composer-restore-unchecked", why = why.shown()),
                     ),
                     _ => (
                         t!("composer-restore-files"),
@@ -1047,7 +1047,7 @@ impl AiInput {
                 cx,
             )
             .test_support()
-            .tooltip(tooltip(why.clone())),
+            .tooltip(tooltip(why.shown().into_owned())),
             (None, _) => ui::check_row(
                 "ai-edit-restore",
                 t!("composer-restore-files"),

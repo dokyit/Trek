@@ -19,7 +19,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::rc::Rc;
-use trek_i18n::{said, t};
+use trek_i18n::{Said, said, t};
 use trek_telemetry::{Diagnostics, Feedback, Kind, NotSent};
 
 const WIDTH: f32 = 470.;
@@ -84,7 +84,7 @@ pub struct FeedbackSheet {
     pub destination: Result<String, NotSent>,
     send: Send,
     /// What's wrong with what was typed.
-    pub problem: Option<String>,
+    pub problem: Option<Said>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -191,13 +191,13 @@ impl FeedbackSheet {
     fn check(&mut self, cx: &App) -> bool {
         let f = self.feedback(cx);
         self.problem = if f.message.is_empty() {
-            Some(t!("feedback-empty"))
+            Some(said!("feedback-empty"))
         } else if f
             .email
             .as_deref()
             .is_some_and(|e| !trek_telemetry::feedback::plausible_email(e))
         {
-            Some(t!("feedback-email-wrong"))
+            Some(said!("feedback-email-wrong"))
         } else {
             None
         };
@@ -462,7 +462,7 @@ impl Render for FeedbackSheet {
                         .test_support()
                         .text_size(px(text::BODY))
                         .text_color(crate::palette::red(cx))
-                        .child(problem),
+                        .child(problem.shown().into_owned()),
                 )
             })
             .child(

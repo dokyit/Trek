@@ -35,8 +35,8 @@ pub(super) fn unnamed() -> Said {
 /// What the page called `name` is a copy of, or `name` when it's none.
 pub(super) fn copied_from(name: &str) -> &str {
     let end = said!("designs-improved", screen = "");
-    let of = name.strip_suffix(&*end);
-    of.or(name.strip_suffix(&*end.shown())).unwrap_or(name)
+    let of = end.everywhere().find_map(|end| name.strip_suffix(&*end));
+    of.unwrap_or(name)
 }
 
 /// A file nothing was written to for this long is whole, though the agent goes on.
@@ -1002,7 +1002,7 @@ impl DesignsView {
             unsaid = false;
         }
         if unsaid {
-            self.unsaid = Some(why::what(Some(&why), "").shown().into_owned());
+            self.unsaid = Some(why::what(Some(&why), ""));
         }
     }
 
@@ -1898,6 +1898,22 @@ impl DesignsView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_name_trek_gave_is_known_in_any_language() {
+        for said in [super::unnamed(), super::super::first::unnamed()] {
+            trek_i18n::set(trek_i18n::by_code("it").unwrap());
+            let given = said.shown().into_owned();
+            trek_i18n::set(trek_i18n::english());
+            assert_ne!(given, said.as_str());
+            assert!(super::is_called(&given, &said), "{given}");
+            assert!(super::is_called(&said, &said), "{said}");
+            assert!(!super::is_called("Home", &said));
+        }
+        for copy in ["Home, improved", "Home, migliorata", "Home"] {
+            assert_eq!(super::copied_from(copy), "Home");
+        }
+    }
+
     #[test]
     fn how_long_is_read_at_a_glance() {
         let of = |secs| super::lasted(secs);

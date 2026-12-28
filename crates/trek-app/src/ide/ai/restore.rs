@@ -14,9 +14,9 @@ pub const LISTED: usize = 8;
 pub enum Files {
     Checking,
     Changes(Vec<FileChange>),
-    Failed(String),
+    Failed(Said),
     /// No checkpoint to put them back from (why).
-    Unavailable(String),
+    Unavailable(Said),
 }
 
 impl Files {
@@ -71,15 +71,13 @@ pub fn checkpoint(
     ws: &crate::workspace::Workspace,
     thread: &str,
     item: &str,
-) -> Result<(PathBuf, String), String> {
+) -> Result<(PathBuf, String), Said> {
     match ws.restorable_checkpoint(thread, item) {
         Some(c) => Ok((c.repo, c.sha)),
         None => Err(ws
             .no_checkpoint(thread, item)
             .unwrap_or(crate::workspace::NoCheckpoint::Missing)
-            .explain()
-            .shown()
-            .into_owned()),
+            .explain()),
     }
 }
 
@@ -90,6 +88,6 @@ pub fn read(repo: PathBuf, sha: String) -> Files {
         .and_then(|r| r.changes_since(&sha));
     match result {
         Ok(changes) => Files::Changes(changes),
-        Err(e) => Files::Failed(Said::of(e.as_ref()).shown().into_owned()),
+        Err(e) => Files::Failed(Said::of(e.as_ref())),
     }
 }

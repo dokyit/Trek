@@ -909,8 +909,11 @@ impl Render for DesignsView {
             (of, at_frame, self.menu(of, at, cx))
         });
         let sheet = self.sheet.then(|| self.sheet(cx));
-        let middle = (self.trouble.as_ref())
-            .map(|why| div().text_size(to_rems(text::BODY)).child(why.clone()));
+        let middle = (self.trouble.as_ref()).map(|why| {
+            div()
+                .text_size(to_rems(text::BODY))
+                .child(why.shown().into_owned())
+        });
         div()
             .id("designs")
             .test_support()

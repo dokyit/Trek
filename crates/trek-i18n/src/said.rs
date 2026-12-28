@@ -194,6 +194,15 @@ impl Said {
         }
     }
 
+    /// The text in every language that has it whole, English first: a name Trek gave from it reads
+    /// as one of these, whichever language Trek was in then.
+    pub fn everywhere(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        let others = self.value.iter().flat_map(|value| {
+            (1..crate::LANGUAGES.len()).filter_map(|i| value.text_in(i).map(Cow::Owned))
+        });
+        std::iter::once(Cow::Borrowed(self.as_str())).chain(others)
+    }
+
     /// The same words with each text of them put through `with`, those in the arguments too:
     /// what takes secrets out.
     pub fn rewritten(mut self, mut with: impl FnMut(&str) -> String) -> Said {
