@@ -49,6 +49,7 @@ enum Action {
     Basecamp,
     BasecampRange(trek_core::basecamp::Range),
     Notes,
+    Designs,
     Study,
     Bots,
     NewChat,
@@ -773,6 +774,7 @@ impl CommandPalette {
                 .filter(|t| {
                     t.side_of.is_none()
                         && !t.editor_chat
+                        && (!t.for_board || t.needs_you())
                         && t.parent_id.is_none()
                         && t.archived_at.is_none()
                 })
@@ -843,6 +845,7 @@ impl CommandPalette {
             .filter(|t| {
                 t.side_of.is_none()
                     && !t.editor_chat
+                    && (!t.for_board || t.needs_you())
                     && t.archived_at.is_none()
                     && Some(t.id.as_str()) != front
             })
@@ -1141,6 +1144,14 @@ impl CommandPalette {
             )
             .hint(keys::hint(Id::OpenNotes)),
             "jot write todo checklist scratch pad memo",
+        );
+        add(
+            PaletteCommand::new(
+                icon(Icon::new(crate::assets::Lucide::AppWindow)),
+                name("palette-designs"),
+                Action::Designs,
+            ),
+            "design canvas board screens pages mockup prototype draw ui website app",
         );
         add(
             PaletteCommand::new(
@@ -1650,6 +1661,7 @@ impl CommandPalette {
                 self.basecamp.update(cx, |b, cx| b.set_range(range, cx))
             }
             Action::Notes => ws.update(cx, |ws, cx| ws.navigate(Route::Notes, cx)),
+            Action::Designs => ws.update(cx, |ws, cx| ws.navigate(Route::Designs, cx)),
             Action::Study => ws.update(cx, |ws, cx| ws.navigate(Route::Study, cx)),
             Action::Bots => ws.update(cx, |ws, cx| ws.open_bots(cx)),
             Action::Setup => ws.update(cx, |ws, cx| ws.open_settings(SettingsPage::GetSetUp, cx)),

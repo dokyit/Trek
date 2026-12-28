@@ -44,6 +44,7 @@ pub fn tool_icon(tool: PanelTool) -> Icon {
         PanelTool::Android => Icon::new(crate::assets::Lucide::Tablet),
         PanelTool::Phone => Icon::new(crate::icons::Mark::Phone),
         PanelTool::Plugin => Icon::new(crate::icons::Mark::Plugins),
+        PanelTool::Design => Icon::new(crate::assets::Lucide::MessageSquare),
     }
 }
 
@@ -58,7 +59,8 @@ pub fn tool_name(tool: PanelTool) -> String {
         | PanelTool::Android
         | PanelTool::Phone
         | PanelTool::Git
-        | PanelTool::Plugin => tool.label().to_string(),
+        | PanelTool::Plugin
+        | PanelTool::Design => tool.label().to_string(),
     }
 }
 
@@ -74,6 +76,7 @@ pub fn tool_blurb(tool: PanelTool) -> String {
         PanelTool::SideChat => t!("tool-side-chat-note"),
         PanelTool::Git => t!("tool-git-note"),
         PanelTool::Plugin => t!("tool-plugin-note"),
+        PanelTool::Design => "What was asked on this board, and what came of it".into(),
     }
 }
 
@@ -103,6 +106,8 @@ enum View {
     Phone(Entity<phone::PhonePanel>),
     /// A plugin's panel: its page in a fenced web view (`plugins::page`).
     Plugin(Entity<crate::plugins::page::PageHost>),
+    /// The thread of the board of designs.
+    Design(Entity<crate::designs::pane::DesignPane>),
 }
 
 struct Tab {
@@ -119,6 +124,14 @@ const TAB_CHAR: f32 = 7.4;
 
 pub struct RightPanel {
     workspace: Entity<Workspace>,
+    /// The board of designs, whose thread is a tool here while it's on screen.
+    pub designs: Option<Entity<crate::designs::DesignsView>>,
+    /// A board is on screen.
+    boards: bool,
+    /// How the panel is where it isn't now: beside a board, or everywhere else.
+    elsewhere: Place,
+    /// The board's tab, while there's no board on screen.
+    design_tab: Option<Tab>,
     pub open: bool,
     /// Width in points (persisted in settings.layout); the root clamps it to the window.
     pub width: f32,
@@ -150,6 +163,14 @@ pub struct RightPanel {
     phone_followed: Option<std::time::Instant>,
 }
 
+/// Beside a board the panel is as it was left there, and elsewhere as it was left elsewhere.
+#[derive(Default)]
+struct Place {
+    open: bool,
+    full: bool,
+    active: Option<u64>,
+}
+
 /// After the Simulator tool opened itself for an agent, how long it leaves the panel be: closed
 /// or covered by the user meanwhile, it doesn't keep coming back.
 const SIM_FOLLOW_QUIET: std::time::Duration = std::time::Duration::from_secs(300);
@@ -158,6 +179,10 @@ impl RightPanel {
     pub fn new(workspace: Entity<Workspace>) -> Self {
         Self {
             workspace,
+            designs: None,
+            boards: false,
+            elsewhere: Place::default(),
+            design_tab: None,
             open: false,
             full: false,
             glide: false,
@@ -188,6 +213,69 @@ impl RightPanel {
         cx.notify();
     }
 
+    /// A board of designs came on screen, or went. Its thread is the first tool there, and the
+    /// one the panel opens with; the others are there as ever.
+    pub fn beside_board(&mut self, there: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.boards == there {
+            return;
+        }
+        let Some(designs) = self.designs.clone() else {
+            return;
+        };
+        self.boards = there;
+        let now = Place {
+            open: self.open,
+            full: self.full,
+            active: self.active,
+        };
+        let to = std::mem::replace(&mut self.elsewhere, now);
+        (self.open, self.full, self.active) = (to.open, to.full, to.active);
+        (self.launcher_open, self.tabs_menu_open) = (false, false);
+        if there {
+            self.open = (self.workspace.read(cx).settings.layout).design_panel_open;
+            let tab = self.design_tab.take();
+            let tab = tab.unwrap_or_else(|| self.board_tab(designs, window, cx));
+            let id = tab.id;
+            self.tabs.insert(0, tab);
+            self.active = self.active.or(Some(id));
+        } else if let Some(at) = self.tabs.iter().position(|t| t.tool == PanelTool::Design) {
+            self.design_tab = Some(self.tabs.remove(at));
+        }
+        // The tab that was in front may have been closed meanwhile.
+        if !self.tabs.iter().any(|t| Some(t.id) == self.active) {
+            self.active = self.tabs.first().map(|t| t.id);
+        }
+        self.sync_native(cx);
+        cx.notify();
+    }
+
+    fn board_tab(
+        &mut self,
+        designs: Entity<crate::designs::DesignsView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Tab {
+        let ws = self.workspace.clone();
+        let id = self.next_id;
+        self.next_id += 1;
+        Tab {
+            id,
+            tool: PanelTool::Design,
+            view: View::Design(
+                cx.new(|cx| crate::designs::pane::DesignPane::new(designs, ws, window, cx)),
+            ),
+        }
+    }
+
+    /// The tools that can be opened here.
+    fn offered(&self) -> Vec<PanelTool> {
+        let mut tools = PanelTool::offered();
+        if self.boards {
+            tools.insert(0, PanelTool::Design);
+        }
+        tools
+    }
+
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         self.open = !self.open;
         self.sync_native(cx);
@@ -206,6 +294,16 @@ impl RightPanel {
                 self.after_activate(window, cx);
                 return;
             }
+        }
+        if tool == PanelTool::Design {
+            // Only a board on screen has one.
+            if let Some(designs) = self.designs.clone().filter(|_| self.boards) {
+                let tab = self.board_tab(designs, window, cx);
+                self.active = Some(tab.id);
+                self.tabs.insert(0, tab);
+                self.after_activate(window, cx);
+            }
+            return;
         }
         crate::privacy::count_tool(tool);
         let ws = self.workspace.clone();
@@ -240,7 +338,7 @@ impl RightPanel {
             #[cfg(not(any(target_os = "macos", windows)))]
             PanelTool::Phone => return,
             // A plugin's panel names its plugin: `open_plugin_panel`.
-            PanelTool::Plugin => return,
+            PanelTool::Plugin | PanelTool::Design => return,
         };
         let id = self.next_id;
         self.next_id += 1;
@@ -673,6 +771,21 @@ impl RightPanel {
                     crate::workspace::Route::Settings(_) | crate::workspace::Route::Onboarding
                 )
         };
+        if self.boards {
+            let chat =
+                open && (self.active_tab()).is_some_and(|t| matches!(t.view, View::Design(_)));
+            // The message box is the panel's now, or the board's: never both.
+            if let Some(designs) = &self.designs {
+                designs.update(cx, |d, cx| d.set_chat_open(chat, cx));
+            }
+            let now = self.open;
+            if self.workspace.read(cx).settings.layout.design_panel_open != now {
+                self.workspace.update(cx, |ws, cx| {
+                    ws.settings.layout.design_panel_open = now;
+                    ws.save_settings(cx);
+                });
+            }
+        }
         let menu_open =
             self.launcher_open || self.tabs_menu_open || self.workspace.read(cx).overlay_open;
         for t in &self.tabs {
@@ -682,7 +795,11 @@ impl RightPanel {
                     let show = open && active == Some(t.id) && !menu_open;
                     // Whether it's the tool in front of the open panel, Settings or a menu over
                     // it or not: kept, so the next launch opens it.
-                    let shown = self.open && active == Some(t.id);
+                    let shown = match self.boards {
+                        // A board has its own say in that.
+                        true => self.elsewhere.open && self.elsewhere.active == Some(t.id),
+                        false => self.open && active == Some(t.id),
+                    };
                     b.update(cx, |b, cx| {
                         b.set_visible(show, cx);
                         b.set_shown(shown, cx);
@@ -701,6 +818,10 @@ impl RightPanel {
                     let show = open && active == Some(t.id) && !menu_open;
                     host.update(cx, |h, cx| h.set_active(show, cx));
                 }
+                View::Design(pane) => {
+                    let show = open && active == Some(t.id);
+                    pane.update(cx, |p, cx| p.set_shown(show, cx));
+                }
                 #[cfg(any(target_os = "macos", windows))]
                 View::Phone(p) => {
                     let show = open && active == Some(t.id);
@@ -714,7 +835,7 @@ impl RightPanel {
     /// The + menu's rows: a tool per row.
     fn launcher_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
-        PanelTool::offered()
+        self.offered()
             .into_iter()
             .map(|tool| {
                 h_flex()
@@ -741,7 +862,7 @@ impl RightPanel {
     fn tool_grid(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let cols = if self.width >= 420. { 2 } else { 1 };
-        let tiles = PanelTool::offered().into_iter().map(|tool| {
+        let tiles = self.offered().into_iter().map(|tool| {
             h_flex()
                 .id(SharedString::from(format!("tool-tile-{}", tool.label())))
                 .test_support()
@@ -1055,6 +1176,7 @@ impl Render for RightPanel {
                 #[cfg(any(target_os = "macos", windows))]
                 View::Phone(v) => v.clone().into_any_element(),
                 View::Plugin(v) => v.clone().into_any_element(),
+                View::Design(v) => v.clone().into_any_element(),
             },
             None => self.tool_grid(cx),
         };

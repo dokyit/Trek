@@ -9,7 +9,8 @@ use tokio::sync::oneshot;
 
 use crate::protocol::Power;
 use crate::protocol::{
-    AddNoteImageRequest, NoteAsset, NoteAssetRequest, NoteFileChunk, NoteFileRequest, NoteImage,
+    AddNoteImageRequest, DesignBoard, DesignBoards, DesignPicture, DesignPictureRequest,
+    DesignRequest, NoteAsset, NoteAssetRequest, NoteFileChunk, NoteFileRequest, NoteImage,
 };
 use crate::protocol::{AgentSendRequest, AgentSent, AgentThreadRequest};
 use crate::protocol::{
@@ -652,6 +653,26 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("sign in to an agent")
     }
 
+    /// The boards of designs (feature `designs`).
+    fn designs(&self) -> impl Future<Output = HostResult<DesignBoards>> + Send {
+        unsupported("show your designs")
+    }
+
+    /// One board (feature `designs`).
+    fn design(&self, req: DesignRequest) -> impl Future<Output = HostResult<DesignBoard>> + Send {
+        let _ = req;
+        unsupported("show a board of designs")
+    }
+
+    /// A picture on a board (feature `designs`).
+    fn design_picture(
+        &self,
+        req: DesignPictureRequest,
+    ) -> impl Future<Output = HostResult<DesignPicture>> + Send {
+        let _ = req;
+        unsupported("show a design")
+    }
+
     // A thread carried here from another of the user's computers, and back (feature `carry`).
 
     /// Which of the commits the project has.
@@ -1077,6 +1098,17 @@ pub enum HostRequest {
     AgentSignIn {
         agent: String,
         reply: Reply<()>,
+    },
+    Designs {
+        reply: Reply<DesignBoards>,
+    },
+    Design {
+        req: DesignRequest,
+        reply: Reply<DesignBoard>,
+    },
+    DesignPicture {
+        req: DesignPictureRequest,
+        reply: Reply<DesignPicture>,
     },
     /// See [`RemoteHost::carry_ask`].
     CarryAsk {
@@ -1634,6 +1666,19 @@ impl RemoteHost for ChannelHost {
 
     async fn agent_sign_in(&self, agent: String) -> HostResult<()> {
         self.call(|reply| HostRequest::AgentSignIn { agent, reply })
+            .await
+    }
+
+    async fn designs(&self) -> HostResult<DesignBoards> {
+        self.call(|reply| HostRequest::Designs { reply }).await
+    }
+
+    async fn design(&self, req: DesignRequest) -> HostResult<DesignBoard> {
+        self.call(|reply| HostRequest::Design { req, reply }).await
+    }
+
+    async fn design_picture(&self, req: DesignPictureRequest) -> HostResult<DesignPicture> {
+        self.call(|reply| HostRequest::DesignPicture { req, reply })
             .await
     }
 }

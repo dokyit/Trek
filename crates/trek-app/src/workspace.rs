@@ -17,6 +17,7 @@ mod browser_use;
 pub mod carry;
 pub mod compact_offer;
 pub mod custom_endpoints;
+pub mod design;
 pub mod desk;
 mod diff_notes;
 mod follow_ups;
@@ -140,6 +141,8 @@ pub enum Route {
     Basecamp,
     /// Notes: things jotted down, in markdown.
     Notes,
+    /// Designs: boards of screens (`crate::designs`).
+    Designs,
     /// Study: learning anything with an agent as a tutor (`crate::study`).
     Study,
     /// A page of Study past its starter: reviewing, a concept map, a book (`crate::study`).
@@ -188,6 +191,17 @@ pub enum Scope {
     Side,
     /// The right pane of a split in the main window (`split`); `Main` is the left.
     Beside,
+    /// The thread of the board of designs on screen (`design`): one message box, slim on the
+    /// board or whole in the panel beside it.
+    Design,
+}
+
+/// The thread of the board of designs on screen, and what what's asked there runs with.
+#[derive(Debug, Clone, Default)]
+pub struct DesignChat {
+    pub thread: Option<String>,
+    /// None until one is picked there: a new thread's.
+    pub prefs: Option<Prefs>,
 }
 
 impl Scope {
@@ -2030,6 +2044,8 @@ pub enum PanelTool {
     /// A plugin's panel (`[[panel]]`): opened by the plugin's own actions and the palette, not
     /// from the tools' list.
     Plugin,
+    /// The thread of the board of designs on screen, only there: its first tool.
+    Design,
 }
 
 impl PanelTool {
@@ -2079,6 +2095,7 @@ impl PanelTool {
             PanelTool::Android => "Android",
             PanelTool::Phone => "iPhone",
             PanelTool::Plugin => "Plugin",
+            PanelTool::Design => "Design thread",
         }
     }
 }
@@ -2120,6 +2137,14 @@ pub enum WorkspaceEvent {
     },
     /// Open (or focus) a right-panel tool.
     OpenTool(PanelTool),
+    /// Sent from the message box of the board of designs (`Scope::Design`).
+    DesignAsked {
+        text: String,
+        images: Vec<PathBuf>,
+    },
+    /// Bring the Browser's page onto the board of screens, this much of it (`crate::designs`).
+    /// None: the part that was to be clicked isn't wanted any more.
+    BringPage(Option<crate::panels::browser::bring::Take>),
     /// The agent of `thread` drove a simulator; `follow`: the Simulator tool may come forward to
     /// show it (the setting is on and the thread is the one in the main window).
     Simulator {
@@ -2803,6 +2828,10 @@ pub struct Workspace {
     /// A Trek menu is open over the window; native views (the browser) hide so they don't cover it.
     pub overlay_open: bool,
     pub main_window: Option<AnyWindowHandle>,
+    /// The threads that boards of designs had started: the board says what came of them.
+    board_work: Vec<design::BoardWork>,
+    /// Whether an agent had worked in a board's thread that isn't loaded, and as of when.
+    board_worked: std::cell::RefCell<HashMap<String, (i64, bool)>>,
     /// Which layout the main window shows: the harness, or the editor (Trek IDE).
     pub mode: Mode,
     /// The folder the IDE's file tree is rooted at (`None` → the welcome screen).
@@ -2811,6 +2840,8 @@ pub struct Workspace {
     pub ide_chat: IdeChat,
     /// The side chat's tabs (`Scope::Side`), for this run.
     pub side_chat: IdeChat,
+    /// The board of designs on screen: its thread (`Scope::Design`).
+    pub design: DesignChat,
     /// Two threads side by side in the main window (`split`).
     pub split: Option<split::Split>,
     /// The main area's width as last drawn: whether two panes fit.
@@ -3312,6 +3343,7 @@ impl Workspace {
             onboarding_restart: None,
             ide_chat: IdeChat::new(draft_prefs.clone()),
             side_chat: IdeChat::new(draft_prefs.clone()),
+            design: DesignChat::default(),
             split: None,
             split_room: std::cell::Cell::new(f32::INFINITY),
             hub_room: std::cell::Cell::new(true),
@@ -3416,6 +3448,8 @@ impl Workspace {
             cut_short,
             overlay_open: false,
             main_window: None,
+            board_work: Default::default(),
+            board_worked: Default::default(),
             mode: Mode::Agents,
             ide_root: None,
             diagnostics: HashMap::new(),
@@ -3783,6 +3817,7 @@ impl Workspace {
             Scope::Side => self.side_chat.active_thread(),
             // A split holds its threads, whichever has the route (the focus).
             Scope::Beside => self.split.as_ref().map(|s| s.right.as_str()),
+            Scope::Design => self.design.thread.as_deref(),
             Scope::Main if self.split_live().is_some() => {
                 self.split.as_ref().map(|s| s.left.as_str())
             }
@@ -3826,6 +3861,8 @@ impl Workspace {
                 .or_else(|| self.is_study_in(scope).then(trek_core::study::dir)),
             Scope::Thread(id) => self.thread(id).and_then(|t| t.cwd.clone()),
             Scope::Beside => self.thread_in(scope).and_then(|t| t.cwd.clone()),
+            // What's asked on a board is done in folders of its own, one for each.
+            Scope::Design => None,
             Scope::Ide => match self.ide_chat.active_thread() {
                 Some(id) => self.thread(id).and_then(|t| t.cwd.clone()),
                 None => self.ide_root.clone(),
@@ -4309,7 +4346,9 @@ impl Workspace {
                     && t.archived_at.is_none()
                     && t.side_of.is_none()
                     && !t.editor_chat
-                    && (t.needs_you() || sub_agents.contains(&t.id) || self.cut_off_waiting(t))
+                    && (t.needs_you()
+                        || (!t.for_board
+                            && (sub_agents.contains(&t.id) || self.cut_off_waiting(t))))
             })
             .count()
             + self.machines_needing_you().len()
@@ -4636,6 +4675,7 @@ impl Workspace {
                 Route::Settings(_)
                     | Route::Basecamp
                     | Route::Notes
+                    | Route::Designs
                     | Route::Study
                     | Route::StudyPage(_)
                     | Route::Bots
@@ -5547,6 +5587,12 @@ impl Workspace {
     }
 
     pub fn prefs_in(&self, scope: &Scope) -> Prefs {
+        if *scope == Scope::Design {
+            let mut prefs = (self.design.prefs.clone()).unwrap_or_else(|| self.draft_prefs.clone());
+            // It draws: there's no plan to agree on first, nor a control that would turn it off.
+            prefs.plan = false;
+            return prefs;
+        }
         match self.thread_in(scope) {
             Some(t) => Prefs {
                 agent: t.agent.clone(),
@@ -5571,6 +5617,12 @@ impl Workspace {
 
     pub fn set_prefs_in(&mut self, scope: &Scope, prefs: Prefs, cx: &mut Context<Self>) {
         let mut prefs = prefs;
+        // For what's asked next: what runs already goes on as it began.
+        if *scope == Scope::Design {
+            prefs.account = self.account_on(&prefs.agent, prefs.account.clone());
+            self.design.prefs = Some(prefs);
+            return cx.notify();
+        }
         let held = self.thread_id_in(scope).map(str::to_string);
         // One Muse started asks first until the person says otherwise, as here.
         if let Some(id) = &held
@@ -6904,6 +6956,8 @@ impl Workspace {
                 Some(id) => self.send_to(&id, text, images, cx),
                 None => self.send_side_draft(text, images, cx),
             },
+            // The board knows what it's about, and who does it.
+            Scope::Design => cx.emit(WorkspaceEvent::DesignAsked { text, images }),
         }
     }
 
@@ -7597,6 +7651,7 @@ impl Workspace {
             read_dirs: [
                 Some(trek_core::skills::shipped_root()),
                 self.carry_read_dir(id),
+                trek_core::designs::hand::folder(id).filter(|d| d.is_dir()),
             ]
             .into_iter()
             .flatten()
@@ -7624,6 +7679,7 @@ impl Workspace {
                         ..Default::default()
                     }),
             },
+            ignore_project_config: thread.for_board,
         });
         self.attach(id, handle, cx);
         self.adopt_ipc_session(id, ipc);
@@ -7782,6 +7838,7 @@ impl Workspace {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         // Replacing the old one drops its command channel, which ends that process.
         self.warm = Some((key, handle, cx.background_executor().now()));
@@ -7825,6 +7882,8 @@ impl Workspace {
                     self.warm_thread(&id, cx);
                 }
             }
+            // Each request has a folder of its own, made when it's sent.
+            Scope::Design => {}
         }
     }
 
@@ -9191,8 +9250,9 @@ impl Workspace {
                 let failed = self
                     .thread(id)
                     .is_some_and(|t| t.run_state == RunState::Failed);
+                let told = self.told_by_a_board(id);
                 if let Some(t) = self.thread(id).filter(|_| {
-                    !interrupted && !paused && !waiting && !echo && (failed || !woke_again)
+                    !interrupted && !paused && !waiting && !echo && !told && (failed || !woke_again)
                 }) {
                     // A thread an agent started (or handed off to) the user may not have seen
                     // start: it says so, with a way to it.
@@ -11261,7 +11321,9 @@ impl Workspace {
             _ => Scope::Main,
         };
         match scope {
-            Scope::Main | Scope::Beside => self.navigate(Route::Thread(fork_id.clone()), cx),
+            Scope::Main | Scope::Beside | Scope::Design => {
+                self.navigate(Route::Thread(fork_id.clone()), cx)
+            }
             Scope::Thread(_) => self.show_in_main(Route::Thread(fork_id.clone()), cx),
             Scope::Ide | Scope::Side => self.open_chat_in(scope, &fork_id, cx),
         }
@@ -11797,6 +11859,9 @@ impl Workspace {
             return;
         }
         self.carry_deleted(id, cx);
+        for t in &threads {
+            trek_core::designs::hand::forget(&t.id);
+        }
         // A thread in no project takes its folder to the Trash (it's the thread's own), unless a
         // thread that stays (a fork) still works in it, or may.
         let chat_dirs: HashSet<&PathBuf> = (threads.iter().filter_map(|t| t.cwd.as_ref()))

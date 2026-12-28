@@ -930,6 +930,7 @@ pub fn thread_of(host: &str, s: &tr::ThreadSummary) -> Thread {
         continued_from: None,
         notify_starter: false,
         editor_chat: false,
+        for_board: false,
         account: None,
         from_muse: false,
         kept_from_muse: false,

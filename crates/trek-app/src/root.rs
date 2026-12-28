@@ -52,6 +52,7 @@ pub struct TrekWindow {
     settings_nav: Entity<SettingsNav>,
     pub basecamp: Entity<Basecamp>,
     pub notes: Entity<crate::notes::NotesView>,
+    pub designs: Entity<crate::designs::DesignsView>,
     pub bots: Entity<crate::bots::BotsView>,
     pub study: Entity<crate::study::StudyView>,
     /// The plugin page the main pane shows: its web view exists only while one is open.
@@ -252,6 +253,7 @@ impl TrekWindow {
         let settings_nav = cx.new(|cx| SettingsNav::new(workspace.clone(), cx));
         let basecamp = cx.new(|cx| Basecamp::new(workspace.clone(), cx));
         let notes = cx.new(|cx| crate::notes::NotesView::new(workspace.clone(), window, cx));
+        let designs = cx.new(|cx| crate::designs::DesignsView::new(workspace.clone(), window, cx));
         let bots = cx.new(|cx| crate::bots::BotsView::new(workspace.clone(), window, cx));
         // Bots are read from the start: their messages, schedules and the sidebar's count don't
         // wait for the page to be opened.
@@ -266,6 +268,7 @@ impl TrekWindow {
         let right_panel = cx.new(|_| {
             let mut p = RightPanel::new(workspace.clone());
             p.width = saved_width.max(crate::panels::MIN_PANEL);
+            p.designs = Some(designs.clone());
             p
         });
         // The Browser was the tool on show when Trek last ran, with its tabs kept: it opens again,
@@ -324,6 +327,7 @@ impl TrekWindow {
             WindowTitle::new(
                 workspace.clone(),
                 right_panel.clone(),
+                designs.clone(),
                 sidebar_motion.clone(),
                 cx,
             )
@@ -333,8 +337,12 @@ impl TrekWindow {
             // The dock's showing and hiding changes the chat column's layout.
             cx.observe(&terminal_dock, |_, _, cx| cx.notify()),
             // Open files follow checkouts and rewinds in the workbench, which keeps them.
-            cx.observe(&workspace, |this, _, cx| {
-                this.right_panel.update(cx, |p, cx| p.sync_native(cx));
+            cx.observe_in(&workspace, window, |this, _, window, cx| {
+                let board = this.workspace.read(cx).route == Route::Designs;
+                this.right_panel.update(cx, |p, cx| {
+                    p.beside_board(board, window, cx);
+                    p.sync_native(cx)
+                });
                 cx.notify();
             }),
             // Toasts, alerts, the palette from elsewhere and bringing this window forward are
@@ -352,6 +360,8 @@ impl TrekWindow {
                     WorkspaceEvent::FocusAiInput
                     | WorkspaceEvent::ReviewChanged { .. }
                     | WorkspaceEvent::AddToChat(_) => {}
+                    // The board of designs takes it (`designs::DesignsView`).
+                    WorkspaceEvent::DesignAsked { .. } => {}
                     WorkspaceEvent::OpenReview { thread }
                         if this.workspace.read(cx).main_window == Some(window.window_handle()) =>
                     {
@@ -360,6 +370,16 @@ impl TrekWindow {
                             .update(cx, |ide, cx| ide.open_review(thread, window, cx));
                     }
                     WorkspaceEvent::OpenReview { .. } => {}
+                    WorkspaceEvent::BringPage(None) => {
+                        if let Some(browser) = this.right_panel.read(cx).browser() {
+                            browser.update(cx, |b, cx| b.leave_part(cx));
+                        }
+                    }
+                    WorkspaceEvent::BringPage(Some(take)) => {
+                        let browser = this.right_panel.read(cx).browser();
+                        let page = browser.map(|b| b.update(cx, |b, cx| b.bring(*take, cx)));
+                        this.designs.update(cx, |d, cx| d.page_coming(page, cx));
+                    }
                     WorkspaceEvent::FocusComposer
                     | WorkspaceEvent::InsertIntoComposer(_)
                     | WorkspaceEvent::AttachImage(_)
@@ -375,6 +395,11 @@ impl TrekWindow {
                         if this.workspace.read(cx).route == Route::Notes =>
                     {
                         this.notes.read(cx).focus_handle(cx).focus(window, cx)
+                    }
+                    WorkspaceEvent::FocusComposer
+                        if this.workspace.read(cx).route == Route::Designs =>
+                    {
+                        this.designs.update(cx, |d, cx| d.take_keys(window, cx))
                     }
                     // Bots has a composer of its own.
                     WorkspaceEvent::FocusComposer
@@ -745,6 +770,7 @@ impl TrekWindow {
             settings_nav,
             basecamp,
             notes,
+            designs,
             bots,
             study,
             page_host,
@@ -796,6 +822,7 @@ impl TrekWindow {
                 .update(cx, |c, cx| c.focus(window, cx)),
             Route::Basecamp => self.basecamp.read(cx).focus_handle().focus(window, cx),
             Route::Notes => self.notes.read(cx).focus_handle(cx).focus(window, cx),
+            Route::Designs => self.designs.update(cx, |d, cx| d.take_keys(window, cx)),
             Route::Bots => self.bots.update(cx, |b, cx| b.take_keys(window, cx)),
             Route::StudyPage(_) => self.study.read(cx).page_focus(cx).focus(window, cx),
             Route::Page { .. } => self.page_host.read(cx).focus_handle(cx).focus(window, cx),
@@ -868,8 +895,11 @@ impl TrekWindow {
 pub struct WindowTitle {
     workspace: Entity<Workspace>,
     right_panel: Entity<RightPanel>,
+    designs: Entity<crate::designs::DesignsView>,
     /// The window's sidebar spring: the title's left part widens and narrows with the sidebar.
     sidebar_motion: SharedSpring,
+    /// What the title bar last said of the board on screen.
+    designs_words: (SharedString, SharedString, bool, bool, Vec<SharedString>),
     _subscription: Vec<Subscription>,
 }
 
@@ -877,6 +907,7 @@ impl WindowTitle {
     fn new(
         workspace: Entity<Workspace>,
         right_panel: Entity<RightPanel>,
+        designs: Entity<crate::designs::DesignsView>,
         sidebar_motion: SharedSpring,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -884,10 +915,20 @@ impl WindowTitle {
         let _subscription = vec![
             cx.observe(&workspace, |_, _, cx| cx.notify()),
             cx.observe(&right_panel, |_, _, cx| cx.notify()),
+            // The board draws every frame of a pan; its words up here seldom change.
+            cx.observe(&designs, |this, designs, cx| {
+                let words = designs.read(cx).title_words();
+                if this.designs_words != words {
+                    this.designs_words = words;
+                    cx.notify();
+                }
+            }),
         ];
         Self {
             workspace,
             right_panel,
+            designs,
+            designs_words: Default::default(),
             sidebar_motion,
             _subscription,
         }
@@ -1211,6 +1252,7 @@ impl Render for WindowTitle {
                 Route::Settings(_) => (None, trek_i18n::t!("settings-title").into(), None),
                 Route::Basecamp => (None, "Basecamp".into(), None),
                 Route::Notes => (None, trek_i18n::t!("palette-notes").into(), None),
+                Route::Designs => (None, self.designs.read(cx).board_name().to_string(), None),
                 Route::Study => (None, trek_i18n::t!("palette-study").into(), None),
                 Route::StudyPage(page) => (None, crate::study::page_title(page).into(), None),
                 Route::Bots => (None, "Bots".into(), None),
@@ -1295,6 +1337,10 @@ impl Render for WindowTitle {
         let hub_scope = ws.harness_scope();
         let hub_room = ws.hub_room.get();
         let transparent = self.workspace.read(cx).see_through();
+        let board = self.workspace.read(cx).route == Route::Designs;
+        let board_part = (board)
+            .then(|| self.designs.read(cx).title_part())
+            .unwrap_or_default();
         // A narrow window keeps what the bar does and drops what repeats: the wordmark and the
         // project's name beside its badge.
         let narrow = window.viewport_size().width < px(TITLE_NARROW);
@@ -1388,20 +1434,69 @@ impl Render for WindowTitle {
                                     )
                                 })
                             })
+                            .when(board, |el| {
+                                el.child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(theme.muted_foreground)
+                                        .child("Designs"),
+                                )
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(theme.muted_foreground.opacity(0.6))
+                                        .child("/"),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("title-text")
                                     .test_support()
                                     .min_w_0()
-                                    .font_medium()
+                                    .when(board_part.is_empty(), |el| el.font_medium())
                                     .child(crate::ui::title_text(
                                         "window-title",
                                         &title,
                                         reveal.as_ref().map(|(p, old)| (*p, old.as_str())),
-                                        theme.foreground,
+                                        match board_part.is_empty() {
+                                            false => theme.muted_foreground,
+                                            true => theme.foreground,
+                                        },
                                         cx,
                                     )),
                             )
+                            .children(board_part.iter().enumerate().flat_map(|(n, part)| {
+                                let last = n + 1 == board_part.len();
+                                let slash = div()
+                                    .flex_none()
+                                    .text_color(theme.muted_foreground.opacity(0.6))
+                                    .child("/");
+                                let part = div()
+                                    .flex_none()
+                                    .max_w(px(240.))
+                                    .truncate()
+                                    .when(last, |el| el.font_medium())
+                                    .when(!last, |el| el.text_color(theme.muted_foreground))
+                                    .child(part.clone());
+                                [slash, part]
+                            }))
+                            .when(board && board_part.is_empty(), |el| {
+                                el.child(crate::chrome::no_drag(
+                                    "designs-boards",
+                                    crate::ui::icon_button(
+                                        "designs-boards",
+                                        Icon::new(IconName::ChevronDown)
+                                            .text_color(theme.muted_foreground),
+                                        "Boards (G)",
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| {
+                                            this.designs
+                                                .update(cx, |d, cx| d.boards_menu(window, cx))
+                                        },
+                                    )),
+                                ))
+                            })
                             .when_some(worktree, |el, wt| {
                                 el.child(crate::worktree_ui::branch_chip("title-branch", &wt, cx))
                             })
@@ -1417,6 +1512,10 @@ impl Render for WindowTitle {
                             "plugin-status",
                             h_flex().gap_2().children(plugin_status),
                         ))
+                    })
+                    .when(board, |el| {
+                        let controls = self.designs.update(cx, |d, cx| d.title_controls(cx));
+                        el.child(crate::chrome::no_drag("designs-controls", controls))
                     })
                     .children(settle_first)
                     .when_some(thread.as_ref().map(|t| t.id.clone()), |el, id| {
@@ -1457,6 +1556,7 @@ impl Render for WindowTitle {
                             IconName::PanelRight,
                             "Tools panel (⌘J)", // icon_button( localizes
                         )
+                        .selected(board && self.right_panel.read(cx).open)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.right_panel.update(cx, |p, cx| {
                                 p.glide = true;
@@ -1506,7 +1606,7 @@ pub fn open_main(workspace: Entity<Workspace>, focus: bool, cx: &mut App) -> any
         None if same_every_time => crate::test_display::centered(size(px(1280.), px(820.)), cx),
         None => crate::window_place::initial(size(px(1280.), px(820.)), min, focus, cx),
     };
-    let options = WindowOptions {
+    let mut options = WindowOptions {
         window_bounds: Some(window_bounds),
         display_id,
         window_min_size: Some(min),
@@ -1515,6 +1615,10 @@ pub fn open_main(workspace: Entity<Workspace>, focus: bool, cx: &mut App) -> any
         show: focus || crate::system::SHOW_BEHIND,
         ..TitleBar::window_options()
     };
+    if crate::mascot::force_active() {
+        // Measured as it is in front: at the display's rate.
+        options.inactive_frame_interval = None;
+    }
     gpui_kit::open_window(options, cx, |window, cx| {
         if !focus {
             crate::system::order_back(window);
@@ -2765,6 +2869,8 @@ impl Render for TrekWindow {
                 Some(top) => (window.viewport_size().height - top + px(6.)).max(px(24.)),
                 None => px(24.),
             },
+            // Over the board's strip, or the box in its place.
+            Route::Designs => self.designs.read(cx).toasts_over(cx),
             _ => px(24.),
         };
         place_toasts(toast_bottom, window, cx);
@@ -3455,6 +3561,7 @@ impl TrekWindow {
                 Route::Settings(_) => self.settings.clone().into_any_element(),
                 Route::Basecamp => self.basecamp.clone().cached(fill()).into_any_element(),
                 Route::Notes => self.notes.clone().into_any_element(),
+                Route::Designs => self.designs.clone().into_any_element(),
                 Route::Study | Route::StudyPage(_) => self.study.clone().into_any_element(),
                 Route::Bots => self.bots.clone().into_any_element(),
                 Route::Page { .. } => self.page_host.clone().into_any_element(),

@@ -249,8 +249,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.typed_reply = true;
-        let running = self
-            .thread_id_in(scope)
+        // A board hears what's written beside it itself, whichever thread is shown there.
+        let running = (self.thread_id_in(scope))
+            .filter(|_| *scope != crate::workspace::Scope::Design)
             .map(str::to_string)
             .filter(|id| self.turn_running(id));
         match (follow, running) {

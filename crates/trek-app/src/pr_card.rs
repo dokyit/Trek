@@ -424,6 +424,24 @@ fn chip_hue(card: &Card, cx: &App) -> Option<Hue> {
 /// It turns by itself (`Window::paint_live`): the composer whose chip it's in isn't drawn again.
 pub fn ring_spinner(size: f32, color: Hsla, cx: &App) -> AnyElement {
     let motion = crate::motion::enabled(cx);
+    canvas(
+        move |_, _, _| {},
+        move |b, _, window, cx| paint_ring(b, size, color, motion, window, cx),
+    )
+    .size(px(size))
+    .flex_none()
+    .into_any_element()
+}
+
+/// The ring of `ring_spinner` in the middle of `b`, for what paints itself.
+pub fn paint_ring(
+    b: Bounds<Pixels>,
+    size: f32,
+    color: Hsla,
+    motion: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     // Three quarters of the ring from `turn` of the way round, in a faint whole one.
     let ring = move |b: Bounds<Pixels>, turn: f32, window: &mut Window| {
         let c = b.center();
@@ -447,21 +465,13 @@ pub fn ring_spinner(size: f32, color: Hsla, cx: &App) -> AnyElement {
         let from = turn * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
         arc(from, 0.75, 24, color);
     };
-    canvas(
-        move |_, _, _| {},
-        move |b, _, window, cx| {
-            if !motion {
-                return ring(b, 0., window);
-            }
-            // Once round every 0.9 s.
-            window.paint_live(b, SPINS, cx, move |b, window, _| {
-                ring(b, (now_ms() % 900) as f32 / 900., window)
-            });
-        },
-    )
-    .size(px(size))
-    .flex_none()
-    .into_any_element()
+    if !motion {
+        return ring(b, 0., window);
+    }
+    // Once round every 0.9 s.
+    window.paint_live(b, SPINS, cx, move |b, window, _| {
+        ring(b, (now_ms() % 900) as f32 / 900., window)
+    });
 }
 
 /// How often a small spinner is painted again: smooth at the size it is.

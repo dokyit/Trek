@@ -571,6 +571,19 @@ impl Sidebar {
             this.workspace
                 .update(cx, |ws, cx| ws.navigate(Route::Notes, cx))
         }));
+        let designs = ui::nav_row(
+            "open-designs",
+            Icon::new(crate::assets::Lucide::AppWindow),
+            "Designs",
+            None,
+            self.workspace.read(cx).route == Route::Designs,
+            cx,
+        )
+        .test_support()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.workspace
+                .update(cx, |ws, cx| ws.navigate(Route::Designs, cx))
+        }));
         let at_study = matches!(
             self.workspace.read(cx).route,
             Route::Study | Route::StudyPage(_)
@@ -668,6 +681,7 @@ impl Sidebar {
                     .pb_1()
                     .child(basecamp)
                     .child(notes)
+                    .child(designs)
                     .child(study)
                     .child(bots)
                     .children(crate::plugins::render::slot(
