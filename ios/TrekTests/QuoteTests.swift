@@ -119,7 +119,7 @@ struct QuoteTests {
 
     @Test func aQueuedMessageIsShownWithoutItsMarks() {
         let quoted = Quote.prepend([Quote(text: "the cache\nis cold", from: "assistant")], "")
-        #expect(QueuedStrip.preview(quoted, images: nil) == "“the cache”")
+        #expect(QueuedStrip.preview(quoted, images: nil) == "“the cache is cold”")
         #expect(QueuedStrip.preview(quoted + "\n\nWhy?", images: nil) == "Why?")
         #expect(QueuedStrip.preview("", images: 2) == "2 images" && QueuedStrip.preview("One\nTwo", images: nil) == "One")
     }

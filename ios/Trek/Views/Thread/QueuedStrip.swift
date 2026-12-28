@@ -101,9 +101,9 @@ struct QueuedStrip: View {
 
     static func preview(_ text: String, images: Int?) -> String {
         let (quotes, words) = Quote.split(text)
-        func first(_ s: String) -> String? { s.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) }
-        if let line = first(words) { return line }
-        if let line = quotes.first.flatMap({ first($0.text) }) { return "“\(line)”" }
+        let first = words.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
+        if !first.isEmpty { return first }
+        if let quote = quotes.first { return "“\(quote.line)”" }
         let n = images ?? 0
         return "\(n) image\(n == 1 ? "" : "s")"
     }

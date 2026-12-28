@@ -13,6 +13,9 @@ nonisolated struct Quote: Equatable, Identifiable, Sendable {
     var before = ""
     var after = ""
 
+    /// The quoted words on one line.
+    var line: String { text.prefix(300).split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+
     static func == (a: Quote, b: Quote) -> Bool {
         a.text == b.text && a.from == b.from && a.before == b.before && a.after == b.after
     }

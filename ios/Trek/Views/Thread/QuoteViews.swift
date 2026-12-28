@@ -150,7 +150,7 @@ struct QuoteStrip: View {
             ForEach(quotes) { quote in
                 HStack(spacing: 8) {
                     Image(symbol: TrekSymbol.quote).font(.system(size: 13)).foregroundStyle(Trek.muted)
-                    Text(verbatim: Self.line(quote))
+                    Text(verbatim: quote.line)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -164,7 +164,7 @@ struct QuoteStrip: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Remove quote: \(Self.line(quote))")
+                    .accessibilityLabel("Remove quote: \(quote.line)")
                 }
                 .padding(.leading, 14)
             }
@@ -174,10 +174,5 @@ struct QuoteStrip: View {
         .glassPanel()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(quotes.count == 1 ? "Quoted words" : "\(quotes.count) quotes")
-    }
-
-    /// The quoted words on one line.
-    static func line(_ quote: Quote) -> String {
-        quote.text.prefix(300).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }
