@@ -284,6 +284,9 @@ fn a_new_bot_is_the_character_that_was_picked_and_else_one_no_bot_has() {
         assert_eq!(first, Avatar::Pal(own));
         let told = told.expect("another has it now");
         assert_eq!(make("Fern", Some(own), false).0, Avatar::Pal(told));
+        // A form that still shows what it was told before that one was made.
+        let (late, _) = make("Wren", Some(told), false);
+        assert!(late != Avatar::Pal(told) && late != Avatar::Pal(own));
         // Picked, it's that one, though another bot has it; and any other, dressed or plain.
         assert_eq!(make("Moss", Some(own), true).0, Avatar::Pal(own));
         assert_eq!(make("Sedge", Some(13), true).0, Avatar::Pal(13));

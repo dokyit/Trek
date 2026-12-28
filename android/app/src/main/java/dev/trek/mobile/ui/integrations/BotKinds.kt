@@ -157,7 +157,7 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
         // words without a time say that it was cleared (a Study partner's daily review).
         if (asks && kind.schedule.isEmpty()) "" else routine,
         // Your own is given one no other bot has, unless one is picked.
-        picked ?: first.pal,
+        picked ?: kind.stands,
         projectId = works?.id?.takeIf { kind.needs == BotNeeds.PROJECT },
         gives = gives.filter { given -> kind.gives.any { it.key == given } },
         people = people.trim(), about = about.trim(),
@@ -175,7 +175,7 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
 
     when (kind.needs) {
         BotNeeds.PROJECT -> if (works != null) BotFormPart("Works in") {
-            BotChoice(works.name, repositories.map { it.name }) { project = repositories[it].id }
+            BotChoice(works.name, repositories.map { it.name }, on = repositories.indexOf(works)) { project = repositories[it].id }
         }
         BotNeeds.MAIL -> if (kind.gives.isNotEmpty()) {
             val inbox = kind.gives.firstOrNull { it.key in gives }
