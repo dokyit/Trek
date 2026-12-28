@@ -95,9 +95,11 @@ impl Project {
         }
     }
 
-    /// What a list of projects calls it: its name, then its `owner/repo` when it has one.
+    /// What a list of projects calls it: its name, then its `owner/repo` when it has one. A name
+    /// that is the repo's own isn't said twice: `owner/repo` alone.
     pub fn label(&self) -> String {
         match &self.remote {
+            Some(remote) if remote.rsplit('/').next() == Some(self.name.as_str()) => remote.clone(),
             Some(remote) => format!("{}  ·  {remote}", self.name),
             None => self.name.clone(),
         }
@@ -2503,6 +2505,8 @@ mod tests {
         assert_eq!(p.label(), "My API");
         p.remote = Some("acme/trek-api".into());
         assert_eq!(p.label(), "My API  ·  acme/trek-api");
+        p.name = "trek-api".into();
+        assert_eq!(p.label(), "acme/trek-api", "not the same name twice");
     }
 
     /// The archived list is what the user archived, newest first: not what an import set aside,

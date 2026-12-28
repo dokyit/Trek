@@ -785,7 +785,9 @@ impl Sidebar {
                     .overflow_y_scroll()
                     .children(projects.into_iter().map(|(id, name, label, path)| {
                         // The repo after the name is quieter than it.
-                        let repo = (name.len() < label.len())
+                        let repo = label
+                            .strip_prefix(name.as_str())
+                            .is_some_and(|rest| rest.starts_with("  ·  "))
                             .then(|| (name.len()..label.len(), theme.muted_foreground.into()));
                         let label = StyledText::new(label).with_highlights(repo);
                         let (ws, sidebar, gear_id) =
