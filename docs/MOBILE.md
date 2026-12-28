@@ -1692,6 +1692,9 @@ nothing, so an app that doesn't know `bot_kinds` offers none it can't make. A ki
 
 - `when`, the group it's listed in ("On a schedule"; missing for Your own, which comes last with
   nothing over it), and `runs`, the same about this one ("Mondays at 09:00").
+- `pal`, its character, and `free`, the one a bot made now gets where another bot has that one
+  already. A form shows it until another is picked; `bot_hire` then says `picked` with its `pal`, and
+  the bot is that one whoever else has it.
 - `schedule` and `routine`, what its form starts with. `bot_hire` takes the schedule as it's sent:
   left empty, the bot works when it's messaged. (A Study partner sent with neither gets its daily
   review, as apps from before this sent it: send its `routine` where the schedule was cleared.)

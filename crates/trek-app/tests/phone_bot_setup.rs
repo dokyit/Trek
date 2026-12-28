@@ -255,6 +255,41 @@ fn a_bot_is_given_only_what_was_picked_of_what_its_kind_offers() {
     });
 }
 
+#[test]
+fn a_new_bot_is_the_character_that_was_picked_and_else_one_no_bot_has() {
+    run(async |cx| {
+        let trek = open(cx);
+        let kind = |trek: &Trek, cx: &mut TestAppContext| {
+            let kinds = kinds(trek, cx);
+            let k = kinds.iter().find(|k| k.role.key == "docs").unwrap();
+            (k.role.pal, k.free)
+        };
+        let (own, free) = kind(&trek, cx);
+        assert_eq!(free, None, "nobody has it");
+        let mut make = |name: &str, pal: Option<u8>, picked: bool| {
+            let req = tr::BotHireRequest {
+                role_key: "docs".into(),
+                name: name.into(),
+                pal,
+                picked,
+                ..Default::default()
+            };
+            hire(&trek, cx, req).unwrap();
+            let (id, _) = bot(&trek, cx, name);
+            (look(&trek, cx, &id), kind(&trek, cx).1)
+        };
+        // The kind's own, sent without a word as every app did before: the next one gets another,
+        // which its form was told of.
+        let (first, told) = make("Quill", Some(own), false);
+        assert_eq!(first, Avatar::Pal(own));
+        let told = told.expect("another has it now");
+        assert_eq!(make("Fern", Some(own), false).0, Avatar::Pal(told));
+        // Picked, it's that one, though another bot has it; and any other, dressed or plain.
+        assert_eq!(make("Moss", Some(own), true).0, Avatar::Pal(own));
+        assert_eq!(make("Sedge", Some(13), true).0, Avatar::Pal(13));
+    });
+}
+
 /// One of Trek's own bots, with a level, a connection and a model of its own.
 fn quill(trek: &Trek, cx: &mut TestAppContext) -> String {
     trek.update(cx, |ws, cx| {

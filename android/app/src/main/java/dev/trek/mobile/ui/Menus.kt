@@ -314,19 +314,24 @@ internal fun MenuHeading(text: String, icon: Int, onClick: () -> Unit) {
     MenuDivider()
 }
 
-/** A row of the list's menu: a tick's place, a symbol if it has one, its words. [on] null: it isn't a choice. */
+/**
+ * A row to pick, or one beside those: a tick's place, a symbol if it has one, its words, and under
+ * them what it means ([about]). [on] null: it isn't a choice.
+ */
 @Composable
-internal fun CheckRow(text: String, on: Boolean?, icon: Int? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun CheckRow(text: String, on: Boolean?, icon: Int? = null, modifier: Modifier = Modifier, about: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Trek.colors
-    Line(modifier.then(if (on != null) Modifier.semantics { selected = on } else Modifier), onClick) {
+    Line(modifier.alpha(if (enabled) 1f else 0.35f).then(if (on != null) Modifier.semantics { selected = on } else Modifier), onClick, enabled) {
         Box(Modifier.padding(start = 18.dp).width(20.dp), contentAlignment = Alignment.Center) {
             if (on == true) Symbol(R.drawable.ic_checkmark, 15f, c.label)
         }
         if (icon != null) Glyph(icon, 5.dp)
-        Text(
-            text, style = TrekType.body, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = if (icon != null) 12.dp else 6.dp, end = 24.dp).weight(1f),
-        )
+        val words = Modifier.padding(start = if (icon != null) 12.dp else 6.dp, end = 24.dp).weight(1f)
+        if (about == null) Text(text, style = TrekType.body, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = words)
+        else Column(words.padding(vertical = 6.dp)) {
+            Text(text, style = TrekType.body, color = c.label)
+            Text(about, style = TrekType.footnote, color = c.sectionName)
+        }
     }
 }
 

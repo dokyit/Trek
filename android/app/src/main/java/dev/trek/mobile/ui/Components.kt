@@ -169,32 +169,29 @@ internal fun Color.lit(amount: Float): Color = Color(
     red + (1f - red) * amount, green + (1f - green) * amount, blue + (1f - blue) * amount, alpha + (1f - alpha) * amount,
 )
 
-/** A capsule button about 50dp tall, as Trek on iPhone draws its large buttons. */
+/**
+ * The large button of a page or a card, 50dp tall, as the iPhone's: filled with [fill], or a thin
+ * line with no fill until it's pressed. Its corner is the theme's own and stops short of a pill.
+ */
 @Composable
-private fun Capsule(
+private fun LargeButton(
     text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean,
     fill: Color?, ink: Color, weight: FontWeight, icon: Int? = null, short: String? = null,
 ) {
+    val c = Trek.colors
     val source = remember { MutableInteractionSource() }
-    val shape = CircleShape
-    // A filled one is iOS's prominent glass: flat in its colour, top to bottom, with a brighter rim
-    // just inside its edge. Unavailable, its tint goes grey (iOS's), its words muted.
-    val ember = fill == Trek.colors.ember
-    val tint = fill?.let { if (enabled) it else Trek.colors.muted.copy(alpha = if (Trek.colors.dark) 0.30f else 0.32f) }
-    val base = if (tint == null) modifier.glass(shape, onCard = true)
-    // Ember's shadow takes its colour; the ink's (and a greyed one's) stays a plain one.
-    else modifier.shadow(5.dp, shape, ambientColor = Color.Black.copy(alpha = 0.10f),
-        spotColor = if (enabled && ember) tint.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.14f))
-        .clip(shape).background(tint)
-        // Ember's rim stays warm, a brighter orange as the iPhone draws it; the others lighten.
-        .border(1.dp, if (enabled && ember) lerp(tint, Color(0xFFFFAA5A), 0.45f) else tint.lit(0.2f), shape)
+    val pressed by source.collectIsPressedAsState()
+    val shape = controlShape(50.dp)
+    // What can't be pressed now is grey where it would be filled, and fainter where it's a line.
+    val base = if (fill == null) modifier.alpha(if (enabled) 1f else 0.5f).clip(shape).controlLine(shape, pressed)
+    else modifier.alpha(if (pressed) 0.75f else 1f).clip(shape).background(if (enabled) fill else c.text.copy(alpha = 0.08f))
     Row(
         base.heightIn(min = 50.dp).pressable(source)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        val color = if (enabled) ink else Trek.colors.muted
+        val color = if (enabled || fill == null) ink else c.muted
         icon?.let {
             Symbol(it, 17f, color)
             Spacer(Modifier.width(8.dp))
@@ -216,17 +213,28 @@ private fun Capsule(
 /** Ember: the action on what needs you, and Send. Dark text on it in both modes. */
 @Composable
 fun EmberButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: Int? = null, short: String? = null) =
-    Capsule(text, onClick, modifier, enabled, Trek.colors.ember, Trek.colors.onEmber, FontWeight.SemiBold, icon, short)
+    LargeButton(text, onClick, modifier, enabled, Trek.colors.ember, Trek.colors.onEmber, FontWeight.SemiBold, icon, short)
 
 /** The screen's main button when nothing needs the user: the ink, filled. */
 @Composable
 fun InkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: Int? = null) =
-    Capsule(text, onClick, modifier, enabled, Trek.colors.text, Trek.colors.window, FontWeight.SemiBold, icon)
+    LargeButton(text, onClick, modifier, enabled, Trek.colors.text, Trek.colors.window, FontWeight.SemiBold, icon)
 
-/** A glass button in the ink: never competes with what needs the user. */
+/** A button in the ink with a line round it: never competes with what needs the user. */
 @Composable
 fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null, icon: Int? = null, enabled: Boolean = true) =
-    Capsule(text, onClick, modifier, enabled, null, color ?: Trek.colors.text, FontWeight.Normal, icon)
+    LargeButton(text, onClick, modifier, enabled, null, color ?: Trek.colors.text, FontWeight.Normal, icon)
+
+/** A control's corner [height] high: the theme's, and never a pill's. */
+@Composable
+internal fun controlShape(height: Dp): Shape = RoundedCornerShape(minOf(Trek.corner(10f), height * 0.4f))
+
+/** A button's thin line, and its fill under the finger. */
+@Composable
+internal fun Modifier.controlLine(shape: Shape, pressed: Boolean): Modifier {
+    val c = Trek.colors
+    return background(c.text.copy(alpha = if (pressed) (if (c.dark) 0.08f else 0.06f) else 0f)).border(1.dp, c.text.copy(alpha = 0.18f), shape)
+}
 
 /**
  * A button in the content, as the iPhone's: a thin line, no fill until it's pressed, and the
@@ -237,14 +245,11 @@ fun CalmButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, height: Dp = 48.dp, onClickLabel: String? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val c = Trek.colors
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val shape = RoundedCornerShape(minOf(Trek.corner(10f), height * 0.4f))
+    val shape = controlShape(height)
     Row(
-        modifier.heightIn(min = height).alpha(if (enabled) 1f else 0.5f).pressable(source).clip(shape)
-            .background(c.text.copy(alpha = if (pressed) (if (c.dark) 0.08f else 0.06f) else 0f))
-            .border(1.dp, c.text.copy(alpha = 0.18f), shape)
+        modifier.heightIn(min = height).alpha(if (enabled) 1f else 0.5f).pressable(source).clip(shape).controlLine(shape, pressed)
             .clickable(source, indication = null, enabled = enabled, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,

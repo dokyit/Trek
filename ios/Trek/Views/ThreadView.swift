@@ -86,11 +86,12 @@ final class ComposerState {
     var files: [PickedFile] = []
     /// Its files are going up: the message waits, as it is, until they're in.
     var uploading = false {
-        didSet { if uploading { placed = false } }
+        didSet { if uploading { found = nil } }
     }
-    /// Something was put in the draft on purpose since its files started going up: what it holds
-    /// then isn't told by how alike it looks.
-    @ObservationIgnored private var placed = false
+    /// What the draft was as something was first put in it on purpose, since its files started going
+    /// up: the message on its way, as the keyboard left it. None: nothing was put there. What the
+    /// draft holds then isn't told by how alike it looks.
+    @ObservationIgnored private var found: String?
     var mode: SendMode = .steer
     /// Bumped to bring the keyboard up (after "Edit" put a message back in the composer).
     var focusRequest = 0
@@ -120,8 +121,10 @@ final class ComposerState {
     /// send can finish loading after it).
     func cleared(after text: String, quoted: [Quote]? = nil, carried: [PickedPhoto]? = nil, took: [PickedFile]? = nil, at time: Date? = nil) {
         KeyboardEcho.after(sending: text)
-        let left = quoted == nil ? "" : Self.left(of: draft, after: text, corrected: !placed)
-        placed = false
+        // Put beside words the keyboard had corrected: it's those that went.
+        let went = found.flatMap { Self.isEcho($0, of: text) ? $0 : nil } ?? text
+        let left = quoted == nil ? "" : Self.left(of: draft, after: went, corrected: found == nil)
+        found = nil
         // What stays may be words of what went: it's no write-back.
         sent = left.isEmpty ? (text, time ?? now()) : nil
         draft = left
@@ -153,7 +156,7 @@ final class ComposerState {
 
     /// A message that didn't go comes back, ahead of anything typed since.
     func restore(text: String, photos kept: [PickedPhoto], between: String = "\n") {
-        (sent, placed) = (nil, true)
+        (sent, found) = (nil, found ?? draft)
         let (quoted, text) = Quote.split(text)
         quotes = quoted + quotes
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -163,7 +166,7 @@ final class ComposerState {
 
     /// A message put back on purpose (undo, rewind, Edit): not an echo, however soon.
     func put(_ text: String) {
-        (sent, placed) = (nil, true)
+        (sent, found) = (nil, found ?? draft)
         let (quoted, words) = Quote.split(text)
         quotes = quoted
         draft = words
@@ -171,7 +174,7 @@ final class ComposerState {
 
     /// A message taken back to change (one that was queued), after what's here.
     func add(_ text: String) {
-        (sent, placed) = (nil, true)
+        (sent, found) = (nil, found ?? draft)
         let (quoted, words) = Quote.split(text)
         quotes += quoted
         if !words.isEmpty { draft = draft.isEmpty ? words : draft + "\n\n" + words }

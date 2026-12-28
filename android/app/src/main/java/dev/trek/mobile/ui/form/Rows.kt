@@ -43,8 +43,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -91,7 +89,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.trek.mobile.R
+import dev.trek.mobile.ui.CheckRow
 import dev.trek.mobile.ui.Haptics
+import dev.trek.mobile.ui.TrekMenu
 import dev.trek.mobile.ui.reduceMotion
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
@@ -342,17 +342,8 @@ fun <T> RowsScope.picker(
                 )
                 Icon(painterResource(R.drawable.ic_chevron_up_chevron_down), null, tint = c.text, modifier = Modifier.size(15.dp))
             }
-            DropdownMenu(open, { open = false }, containerColor = c.raised, shape = RoundedCornerShape(20.dp)) {
-                options.forEach { (value, words) ->
-                    DropdownMenuItem(
-                        text = { Text(words, style = TrekType.body, color = c.text) },
-                        leadingIcon = {
-                            if (value == selected) Icon(painterResource(R.drawable.ic_checkmark), "Chosen", tint = c.text, modifier = Modifier.size(18.dp))
-                            else Spacer(Modifier.size(18.dp))
-                        },
-                        onClick = { open = false; onPick(value) },
-                    )
-                }
+            TrekMenu(open, { open = false }) {
+                options.forEach { (value, words) -> CheckRow(words, value == selected) { open = false; onPick(value) } }
             }
         }
     }

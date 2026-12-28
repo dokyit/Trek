@@ -26,8 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -170,23 +168,12 @@ private fun QueuedMenu(q: Queued, canSendNow: Boolean, sendNow: () -> Unit, edit
                 .semantics { contentDescription = "Actions for “${QueueRows.preview(q.text, q.images)}”" }.testTag("queued-menu"),
             contentAlignment = Alignment.Center,
         ) { Icon(painterResource(R.drawable.ic_ellipsis), null, tint = c.muted, modifier = Modifier.size(sym(14f))) }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
-            QueuedLine("Don't send", R.drawable.ic_xmark, "queued-dont-send") { open = false; dontSend() }
-            if (q.from == null) QueuedLine("Edit", TrekSymbol.rename, "queued-edit") { open = false; edit() }
-            if (!q.reset && canSendNow) QueuedLine("Send now", TrekSymbol.send, "queued-send-now") { open = false; sendNow() }
+        TrekMenu(open, { open = false }) {
+            MenuRow("Don't send", R.drawable.ic_xmark, modifier = Modifier.testTag("queued-dont-send")) { open = false; dontSend() }
+            if (q.from == null) MenuRow("Edit", TrekSymbol.rename, modifier = Modifier.testTag("queued-edit")) { open = false; edit() }
+            if (!q.reset && canSendNow) MenuRow("Send now", TrekSymbol.send, modifier = Modifier.testTag("queued-send-now")) { open = false; sendNow() }
         }
     }
-}
-
-@Composable
-private fun QueuedLine(label: String, icon: Int, tag: String, onClick: () -> Unit) {
-    val c = Trek.colors
-    DropdownMenuItem(
-        text = { Text(label, style = TrekType.body, color = c.text) },
-        leadingIcon = { Icon(painterResource(icon), null, tint = c.text, modifier = Modifier.size(sym(17f))) },
-        onClick = onClick,
-        modifier = Modifier.testTag(tag),
-    )
 }
 
 /** A queued message's words, changed before it goes. What it quotes stays ahead of them. */

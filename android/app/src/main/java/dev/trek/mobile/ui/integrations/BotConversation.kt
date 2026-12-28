@@ -193,12 +193,12 @@ private fun BotTalk(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, mode: 
         if (person != null || !chat?.conversations.isNullOrEmpty()) Box(Modifier.align(Alignment.CenterHorizontally)) {
             Text(person?.let { "with $it" } ?: "Choose a conversation", Modifier.clickable { menu = true }.padding(6.dp),
                 style = TrekType.caption, color = c.muted)
-            DropdownMenu(menu, { menu = false }) {
+            TrekMenu(menu, { menu = false }) {
                 chat?.conversations?.forEach { conv ->
-                    DropdownMenuItem({ Text(conv.title ?: "Conversation") }, {
+                    CheckRow(conv.title ?: "Conversation", conversation == conv.id) {
                         menu = false
                         if (conversation != conv.id) { chat = null; chosen = conv.id; refresh++ }
-                    })
+                    }
                 }
             }
         }

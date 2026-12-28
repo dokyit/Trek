@@ -21,15 +21,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -277,20 +274,10 @@ fun AttachPicker(attached: ComposerAttachments, uploads: Boolean, onNotice: (Str
     )
     Box {
         button { if (uploads) menu = true else pickMedia() }
-        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
+        TrekMenu(menu, { menu = false }) {
             // Files over Photos & Videos, as the iPhone's menu reads opening upwards from the +.
-            DropdownMenuItem(
-                text = { Text("Files", style = TrekType.body, color = c.text) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_folder), null, tint = c.text, modifier = Modifier.requiredSize(sym(17f))) },
-                onClick = { menu = false; documents.launch(arrayOf("*/*")) },
-                modifier = Modifier.testTag("attach-files"),
-            )
-            DropdownMenuItem(
-                text = { Text("Photos & Videos", style = TrekType.body, color = c.text) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_photo_on_rectangle), null, tint = c.text, modifier = Modifier.requiredSize(sym(17f, 1.24f))) },
-                onClick = { menu = false; pickMedia() },
-                modifier = Modifier.testTag("attach-media"),
-            )
+            MenuRow("Files", R.drawable.ic_folder, modifier = Modifier.testTag("attach-files")) { menu = false; documents.launch(arrayOf("*/*")) }
+            MenuRow("Photos & Videos", R.drawable.ic_photo_on_rectangle, modifier = Modifier.testTag("attach-media")) { menu = false; pickMedia() }
         }
     }
 }
