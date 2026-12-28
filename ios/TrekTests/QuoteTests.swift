@@ -164,6 +164,47 @@ struct QuoteTests {
         #expect(ComposerState.left(of: "Look at this", after: "Look at this") == "")
     }
 
+    /// What's taken back may be words of what went, or start as it did: neither is the keyboard's.
+    @Test func whatIsTakenBackMayReadLikeWhatWent() {
+        let c = ComposerState()
+        c.later = { $0() }
+        c.draft = "Fix the login bug and run the tests"
+        c.uploading = true
+        c.add("run the tests")
+        c.cleared(after: "Fix the login bug and run the tests", quoted: [], carried: [], took: [])
+        #expect(c.draft == "run the tests")
+        c.draft = "Fix the login bug on the phone"
+        c.uploading = true
+        c.put("Fix the login bug on the phones, then the tablets")
+        c.cleared(after: "Fix the login bug on the phone", quoted: [], carried: [], took: [])
+        #expect(c.draft == "Fix the login bug on the phones, then the tablets")
+        // Nothing was put there: the keyboard's correction still goes with the message.
+        c.draft = "Look at this pickr"
+        c.uploading = true
+        c.draft = "Look at this picker"
+        c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
+        #expect(c.draft == "")
+    }
+
+    @Test func aFileThatLoadsWhileOthersGoUpStays() throws {
+        let c = ComposerState()
+        // Each copy has a folder of its own, which goes with it.
+        func file(_ name: String) throws -> PickedFile {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "quote-tests-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appending(path: name)
+            try Data("1".utf8).write(to: url)
+            return PickedFile(url: url, name: name, size: 1, kind: .file)
+        }
+        let went = try file("one.txt"), late = try file("two.txt")
+        c.files = [went, late]
+        c.cleared(after: "", quoted: [], carried: [], took: [went])
+        #expect(c.files.map(\.id) == [late.id])
+        #expect(!FileManager.default.fileExists(atPath: went.url.path) && FileManager.default.fileExists(atPath: late.url.path))
+        c.cleared(after: "")
+        #expect(c.files.isEmpty && !FileManager.default.fileExists(atPath: late.url.path))
+    }
+
     @Test func aSideQuestionGoesBackAsItWasTyped() {
         let quotes = [Quote(text: "the cache", from: "assistant")]
         #expect(SideCommand.typed(Quote.prepend(quotes, "why?")) == Quote.prepend(quotes, "/side why?"))
@@ -193,6 +234,35 @@ struct QuoteTests {
         #expect(QuotePlace.of(regular: true, width: 744, whole: 744) == .sheet)
         #expect(QuotePlace.of(regular: true, width: 600, whole: nil) == .sheet)
         #expect(QuotePlace.of(regular: false, width: 1032, whole: 1032) == .sheet)
+    }
+
+    @Test func quotingTakesTheSidebarsRoomOnlyWhileItNeedsIt() {
+        var room = QuoteRoom()
+        #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .putAway)
+        #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == nil)
+        #expect(room.changed(quoting: false, place: .beside) == .bringBack)
+        #expect(room.left() == nil)
+        // Turned on its side while picking: there's room for both again.
+        #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .putAway)
+        #expect(room.window(1032) == nil)
+        #expect(room.window(1376) == .bringBack)
+        #expect(room.sidebar(shown: true, quoting: true) == nil)
+        #expect(room.changed(quoting: false, place: .beside) == nil)
+    }
+
+    /// A sidebar the reader opens while picking stays open, and the picker closes.
+    @Test func aSidebarOpenedWhilePickingStays() {
+        var room = QuoteRoom()
+        // It was put away for the column.
+        #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .putAway)
+        #expect(room.sidebar(shown: true, quoting: true) == .close)
+        #expect(room.changed(quoting: false, place: .besideWithoutSidebar) == nil)
+        // It was hidden already.
+        #expect(room.changed(quoting: true, place: .beside) == nil)
+        #expect(room.sidebar(shown: true, quoting: true) == nil)
+        #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .close)
+        #expect(room.changed(quoting: false, place: .besideWithoutSidebar) == nil)
+        #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .putAway)
     }
 
     /// The sidebar comes back only when it was put away for the picker.

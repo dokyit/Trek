@@ -149,12 +149,20 @@ data class ComposerDraft(val words: String = "", val quotes: List<Quote> = empty
         val left = when {
             words.trim() == sent -> ""
             sent.isEmpty() -> words
-            words.trimEnd().endsWith("\n" + sent) -> words.trimEnd().removeSuffix("\n" + sent)
-            words.trimStart().startsWith(sent + "\n\n") -> words.trimStart().removePrefix(sent + "\n\n")
-            ("\n" + sent + "\n\n") in words -> words.replaceFirst("\n" + sent + "\n\n", "\n\n")
-            else -> words
+            // As it was typed, else without the space a keyboard leaves at its end.
+            else -> rest(said) ?: rest(sent) ?: words
         }
         return ComposerDraft(left, quotes.filter { it !in quoted })
+    }
+
+    /** [words] without [sent], where it stands on lines of its own. */
+    private fun rest(sent: String): String? = when {
+        words.trimEnd().endsWith("\n" + sent) -> words.trimEnd().removeSuffix("\n" + sent)
+        words.endsWith("\n" + sent) -> words.removeSuffix("\n" + sent)
+        words.startsWith(sent + "\n\n") -> words.removePrefix(sent + "\n\n")
+        words.trimStart().startsWith(sent + "\n\n") -> words.trimStart().removePrefix(sent + "\n\n")
+        ("\n" + sent + "\n\n") in words -> words.replaceFirst("\n" + sent + "\n\n", "\n\n")
+        else -> null
     }
 
     /** A message taken back to change (one that was queued), after what's here. */

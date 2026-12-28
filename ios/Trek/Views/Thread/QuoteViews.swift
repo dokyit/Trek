@@ -18,42 +18,83 @@ enum QuotePlace: Equatable {
     }
 }
 
+/// When the picker's column takes an iPad's sidebar's room, and when it gives it back.
+struct QuoteRoom {
+    enum Step { case putAway, bringBack, close }
+    /// The sidebar went away for the column.
+    private(set) var made = false
+    /// The reader opened the sidebar while picking.
+    private var opened = false
+    /// A window this wide holds the thread, the column and the sidebar at its widest.
+    static let both: CGFloat = 780 + 400
+
+    /// The picker opened or closed, or its place changed.
+    mutating func changed(quoting: Bool, place: QuotePlace) -> Step? {
+        guard quoting else { return left() }
+        // (Once: the width still passes through what it was while the sidebar slides away.)
+        guard place == .besideWithoutSidebar, !made else { return nil }
+        // It's the sidebar they just opened that leaves too little: it stays, and they're done picking.
+        if opened { return .close }
+        made = true
+        return .putAway
+    }
+
+    /// The sidebar came or went.
+    mutating func sidebar(shown: Bool, quoting: Bool) -> Step? {
+        guard shown, quoting else { return nil }
+        guard made else { opened = true; return nil }
+        // Brought back over the column: they're done picking.
+        made = false
+        return .close
+    }
+
+    /// The window is `whole` wide now: turned on its side, it may have room for both.
+    mutating func window(_ whole: CGFloat) -> Step? {
+        opened = false
+        return whole >= Self.both ? giveBack() : nil
+    }
+
+    /// The picker closed, or the thread was left.
+    mutating func left() -> Step? {
+        opened = false
+        return giveBack()
+    }
+
+    private mutating func giveBack() -> Step? {
+        guard made else { return nil }
+        made = false
+        return .bringBack
+    }
+}
+
 /// Puts an iPad's sidebar away while the picker's column needs its room, and gives it back.
 struct RoomForQuotes: ViewModifier {
     var composer: ComposerState
     var place: QuotePlace
     @Environment(\.sidebar) private var sidebar
-    /// The sidebar went away for the column.
-    @State private var madeRoom = false
+    @State private var room = QuoteRoom()
 
     private var quoting: Bool { composer.quoting != nil }
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: quoting) { update() }
-            .onChange(of: place) { update() }
+            .onChange(of: sidebar?.whole) { take(room.window(sidebar?.whole ?? 0)) }
+            .onChange(of: quoting) { take(room.changed(quoting: quoting, place: place)) }
             .onChange(of: sidebar?.columns) {
-                // The reader brought it back over the column: they're done picking.
-                guard madeRoom, let sidebar, sidebar.columns != .detailOnly else { return }
-                madeRoom = false
-                composer.quoting = nil
+                take(room.sidebar(shown: sidebar.map { $0.columns != .detailOnly } ?? false, quoting: quoting))
             }
+            .onChange(of: place) { take(room.changed(quoting: quoting, place: place)) }
             // The thread was left while picking: nothing here is told of a change any more.
-            .onDisappear { giveBack() }
+            .onDisappear { take(room.left()) }
     }
 
-    private func update() {
-        guard quoting else { return giveBack() }
-        // (Once: the width still passes through what it was while the sidebar slides away.)
-        guard place == .besideWithoutSidebar, !madeRoom else { return }
-        madeRoom = true
-        withAnimation(.smooth(duration: 0.25)) { sidebar?.putAway() }
-    }
-
-    private func giveBack() {
-        guard madeRoom else { return }
-        madeRoom = false
-        withAnimation(.smooth(duration: 0.25)) { sidebar?.bringBack() }
+    private func take(_ step: QuoteRoom.Step?) {
+        switch step {
+        case .putAway: withAnimation(.smooth(duration: 0.25)) { sidebar?.putAway() }
+        case .bringBack: withAnimation(.smooth(duration: 0.25)) { sidebar?.bringBack() }
+        case .close: composer.quoting = nil
+        case nil: break
+        }
     }
 }
 
