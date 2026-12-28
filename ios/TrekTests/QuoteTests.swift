@@ -44,7 +44,9 @@ struct QuoteTests {
         }
         let first = try #require(try pick("cache")), second = try #require(try pick("cache", last: true))
         #expect(first == Quote(text: "cache", from: "assistant", before: "The ", after: " is filled first…"))
-        #expect(try pick("cache ") == first && try pick(" cache ") == first, "spaces picked with it are beside it")
+        // Spaces picked with it are beside it.
+        #expect(try pick("cache ") == first)
+        #expect(try pick(" cache ") == first)
         #expect(second == Quote(text: "cache", from: "assistant", before: "…first. Then the ", after: " is read by…"))
         // Long enough to be found by itself.
         let long = try #require(try pick("Then the cache is read by the worker"))

@@ -155,12 +155,13 @@ class DemoHost(
         delay((if (message is ClientMessage.UploadPart) 370 else 120) + git.extraDelay(message))
         if (DemoSwitches.asksWait && message is ClientMessage.Basecamp) delay(20_000)
         if (message is HomeMessage.CloneProject) return clone(message)
+        if (message is OpenSideChat) DemoSwitches.sideChatAfter?.await()
         return synchronized(lock) {
             if (!started) throw RequestFailed("$name isn't connected.")
             if (DemoSwitches.asksFail && (message is GetBots || message is GetRules || message is ClientMessage.Basecamp || message is ClientMessage.Settings)) {
                 throw RequestFailed("$name didn't answer.", "timed_out")
             }
-            if (DemoSwitches.refuses && (message is HomeMessage.Act || message is SetSettings || message is StayOnAgent)) throw RequestFailed("$name is busy.", "conflict")
+            if (DemoSwitches.refuses && (message is HomeMessage.Act || message is SetSettings || message is StayOnAgent || message is OpenSideChat)) throw RequestFailed("$name is busy.", "conflict")
             if (message is GetBots && integrations.showsBotChats) {
                 data.seedBotChats().forEach { deliver(ServerMessage.Thread(it)) }
                 integrations.followThreads(::thread)
