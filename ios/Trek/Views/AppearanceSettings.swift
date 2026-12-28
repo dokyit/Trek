@@ -320,7 +320,7 @@ private struct BackgroundSection: View {
         } header: {
             Text("Background")
         } footer: {
-            Text("Art lies under a veil of the theme's ground, just enough that text keeps 4.5:1 against it and grey text 3:1.")
+            Text("Art lies under a veil of the theme's ground, just enough that text and grey text stay readable against it.")
                 .font(.ui(.footnote))
         }
 
