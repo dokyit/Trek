@@ -351,7 +351,7 @@ class SmallPartsTest {
         val pieces = AnswerText.pieces(said, SpanStyle(), SpanStyle())
         assertEquals(1, pieces.size)
         assertEquals(
-            "Title\n\nRun git push now.\n\n• one\n• two\n\n1. first\n2. second\n\na\tb\n1\t2\n\nls -l", pieces[0].text.trimEnd(),
+            "Title\n\nRun git push now.\n\n• one\n• two\n\n1. first\n2. second\n\na  \tb\n1  \t2\n\nls -l", pieces[0].text.trimEnd(),
         )
     }
 

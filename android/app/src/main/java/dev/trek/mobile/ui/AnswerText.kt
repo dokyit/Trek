@@ -10,6 +10,8 @@ import androidx.compose.ui.text.withStyle
 internal object AnswerText {
     /** One text is cut into another past this many characters, between two blocks. */
     private const val PIECE = 20_000
+    /** Between a table's cells: a tab, with room before it, as Compose draws one a few pixels wide. */
+    private const val CELLS = "  \t"
 
     /** [text]'s blocks a blank line apart: one text, or a few where it's very long. */
     fun pieces(text: String, code: SpanStyle, link: SpanStyle): List<AnnotatedString> {
@@ -38,7 +40,7 @@ internal object AnswerText {
         is MdBlock.Quote -> joined(b.blocks.map { words(it, code, link) }, "\n\n")
         // A drawing has no words to select.
         is MdBlock.Code -> if (MarkdownParser.firstWord(b.lang) == "trek-viz") AnnotatedString("") else buildAnnotatedString { withStyle(code) { append(b.text) } }
-        is MdBlock.Table -> joined((listOf(b.header) + b.rows).map { row -> joined(row.map { marked(it, code, link) }, "\t") }, "\n")
+        is MdBlock.Table -> joined((listOf(b.header) + b.rows).map { row -> joined(row.map { marked(it, code, link) }, CELLS) }, "\n")
         is MdBlock.Images -> joined(b.pictures.map { AnnotatedString(it.name) }, "\n")
         is MdBlock.Video -> AnnotatedString(b.link.name)
         MdBlock.Rule -> AnnotatedString("")
@@ -92,7 +94,7 @@ internal object AnswerText {
     }
 
     private fun joined(parts: List<AnnotatedString>, between: String): AnnotatedString = buildAnnotatedString {
-        parts.filter { between == "\t" || it.isNotEmpty() }.forEachIndexed { i, p ->
+        parts.filter { between == CELLS || it.isNotEmpty() }.forEachIndexed { i, p ->
             if (i > 0) append(between)
             append(p)
         }

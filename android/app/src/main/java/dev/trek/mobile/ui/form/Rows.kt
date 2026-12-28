@@ -284,20 +284,22 @@ fun Spinner(size: Dp = 20.dp, color: Color? = null) {
 
 /**
  * A field on a row, as a form's: the words themselves, no box. A secret one shows dots, asks for a
- * keyboard that learns nothing, and keeps its screen out of screenshots and Recents.
+ * keyboard that learns nothing, and keeps its screen out of screenshots and Recents. [said]: what a
+ * screen reader calls it, where [label] is only an example of what goes in it.
  */
 @Composable
 fun FormField(
     label: String, value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier,
     secret: Boolean = false, plain: Boolean = secret, url: Boolean = false, minLines: Int = 1, maxLines: Int = 1,
     style: TextStyle = TrekType.body, tag: String? = null, email: Boolean = false, onDone: (() -> Unit)? = null,
+    enabled: Boolean = true, said: String? = null,
 ) {
     val c = Trek.colors
     if (secret) SecureScreen()
     BasicTextField(
         value, onValue,
-        modifier.fillMaxWidth().semantics { contentDescription = label }.then(if (tag != null) Modifier.testTag(tag) else Modifier),
-        textStyle = style.copy(color = c.label), cursorBrush = SolidColor(c.text),
+        modifier.fillMaxWidth().semantics { contentDescription = said ?: label }.then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        enabled = enabled, textStyle = style.copy(color = c.label), cursorBrush = SolidColor(c.text),
         singleLine = maxLines == 1, minLines = minLines, maxLines = maxLines,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = when {

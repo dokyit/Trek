@@ -41,6 +41,12 @@ object SideCommand {
         return rest.trim()
     }
 
+    /** The message [question] came from, quotes first: how it goes back in the thread's composer. */
+    fun typed(question: String): String {
+        val (quotes, words) = Quote.split(question)
+        return Quote.prepend(quotes, if (words.isEmpty()) "/$NAME" else "/$NAME $words")
+    }
+
     /** Its row in the `/` picker, one of Trek's own. */
     val info = CommandInfo(NAME, "Ask a quick question beside this thread", "command", trek = true)
 
@@ -53,6 +59,24 @@ object SideCommand {
         if (commands.isEmpty() || commands.any { it.name == NAME }) return commands
         val at = commands.indexOfLast { it.trek } + 1
         return commands.toMutableList().apply { add(at, info) }
+    }
+}
+
+/**
+ * A message that is a slash command: it's read as one only where it comes first, so words quoted
+ * ahead of it would make it an ordinary message.
+ */
+object SlashCommand {
+    /** Trek's own, for a thread whose list isn't in yet. */
+    private val TREK = setOf("new", "clear", "compact", "consult", "restate", "permissions", "access", "mode",
+        "model", "usage", "context", "cost")
+    const val NOT_QUOTED = "A command goes without quotes. Take the quote off, then send it again."
+
+    /** Whether [text] starts with one of [commands] (or Trek's own); a path (`/usr/bin`) doesn't. */
+    fun starts(text: String, commands: List<CommandInfo>): Boolean {
+        if (!text.startsWith("/")) return false
+        val name = text.drop(1).takeWhile { !it.isWhitespace() }.lowercase()
+        return name.isNotEmpty() && (name in TREK || commands.any { it.name.substringBefore(' ').lowercase() == name })
     }
 }
 

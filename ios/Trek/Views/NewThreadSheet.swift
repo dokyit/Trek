@@ -52,6 +52,7 @@ struct NewThreadSheet: View {
     /// Its files are going up: it starts once they're in.
     @State private var uploading = false
     @State private var choosingModel = false
+    @State private var cloning = false
     /// The agent or model was picked here: the machine's defaults no longer replace it.
     @State private var pickedModel = false
     @FocusState private var focused: Bool
@@ -176,6 +177,8 @@ struct NewThreadSheet: View {
             }
         }
         .asksBeforeSharing()
+        // How a clone ended, once its own sheet is closed.
+        .showsToasts()
         .onAppear {
             // The machine it opened on stays its machine: a connection changing under it (a Mac
             // dropping off, so the selection falls to this phone) mustn't move it.
@@ -408,6 +411,9 @@ struct NewThreadSheet: View {
                 }
                 Label("No project", symbol: TrekSymbol.threads).tag(noProjectID)
             }
+            if link?.serves(.machines) == true {
+                Button("Clone a project…", symbol: TrekSymbol.branch) { cloning = true }
+            }
         } label: {
             chip {
                 if let p = project {
@@ -420,6 +426,9 @@ struct NewThreadSheet: View {
                     Text("Project")
                 }
             }
+        }
+        .sheet(isPresented: $cloning) {
+            if let link { CloneSheet(link: link) { projectID = $0 } }
         }
     }
 

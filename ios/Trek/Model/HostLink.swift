@@ -75,6 +75,10 @@ final class HostLink: Identifiable, Equatable {
     /// Notes deleted here: nothing saves them again, and an editor open on one closes.
     var notesDeleted: Set<String> = []
     var macSettings: MacSettings?
+    /// The clone running there, or how the last one asked for here ended (`CloneProject.swift`).
+    var cloning: CloneRun?
+    /// Its sheet is up, and says how it goes.
+    @ObservationIgnored var cloneShown = false
 
     // MARK: Requests and replies (request ids are per connection)
 
@@ -216,7 +220,7 @@ final class HostLink: Identifiable, Equatable {
     static func waits(_ message: ClientMessage) -> Bool {
         switch message {
         case .subscribe, .unsubscribe, .pair, .hello: false
-        case .send, .sendConsult, .newThread, .sideChat, .botSend: false
+        case .send, .sendConsult, .newThread, .sideChat, .botSend, .cloneProject: false
         // What the user typed for a key isn't kept waiting: it goes now or not at all.
         case let m where m.carriesSecret: false
         // Nor is saying no to one: by then the request may be another.

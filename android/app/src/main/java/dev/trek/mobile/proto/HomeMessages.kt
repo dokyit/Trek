@@ -115,6 +115,15 @@ sealed interface HomeMessage : ClientMessage {
         override fun encode(id: String?) = obj("machine_info", id) {}
     }
 
+    /** Clone a repository into a folder there and add it as a project (`machines`): `clone_progress` as it goes, then the project's id. */
+    data class CloneProject(val url: String, val folder: String, val name: String) : HomeMessage {
+        override fun encode(id: String?) = obj("clone_project", id) {
+            put("url", url)
+            put("folder", folder)
+            put("name", name)
+        }
+    }
+
     data class AgentSignIn(val agent: String) : HomeMessage {
         override fun encode(id: String?) = obj("agent_sign_in", id) { put("agent", agent) }
     }

@@ -226,6 +226,7 @@ private fun NewThreadBody(
     // Started from a sheet closed since: its words are a thread's now, not a draft.
     LaunchedEffect(Unit) { model.draftResets.collect { if (it == NEW_THREAD_DRAFT && asked == null) text = model.draft(it) } }
     var choosingModel by rememberSaveable { mutableStateOf(false) }
+    var cloning by rememberSaveable { mutableStateOf(false) }
     // A study session of this kind instead of a thread in a project.
     var studyKey by rememberSaveable { mutableStateOf(startStudy?.key) }
     val study = StudyKind.of(studyKey)
@@ -362,6 +363,7 @@ private fun NewThreadBody(
                     ) { close ->
                         for (p in projects) CheckRow(p.name, p.id == project?.id) { projectId = p.id; close() }
                         CheckRow("No project", project == null, TrekSymbol.threads) { projectId = ""; close() }
+                        if (host.serves(Feature.MACHINES)) CheckRow("Clone a project…", null, TrekSymbol.branch, Modifier.testTag("clone-project")) { cloning = true; close() }
                     }
                     Chip("Model: $modelLabel${agent?.account?.let { ", account $it" } ?: ""}", "pick-agent", onClick = { if (agents.isNotEmpty()) choosingModel = true }) {
                         if (agent != null) AgentLogo(agent.logo ?: agent.key, 17.dp)
@@ -422,8 +424,11 @@ private fun NewThreadBody(
             GlassCircle(R.drawable.ic_xmark, "Close", onClose, Modifier.testTag("back"))
         })
         Toasts(snack)
+        // The app's own, too: they're drawn behind this sheet (a clone that ended after its sheet closed).
+        ShownToasts(model)
     }
 
+    if (cloning && host != null) CloneSheet(model, host, onCloned = { projectId = it }, onDismiss = { cloning = false })
     if (choosingModel && agents.isNotEmpty()) ModelPickerSheet(
         agents, agent?.key.orEmpty(), now.model, now.effort,
         onModel = { a, m ->

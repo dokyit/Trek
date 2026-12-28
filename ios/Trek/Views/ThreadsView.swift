@@ -71,7 +71,7 @@ struct ThreadsView: View {
     private var current: MainTab { place?.wrappedValue ?? .threads }
     /// Whether the sidebar shows: hidden only with something open beside it, so the list is never
     /// gone behind an empty pane.
-    @State private var columns: NavigationSplitViewVisibility = Launch.sidebarHidden ? .detailOnly : .all
+    @State private var sidebar = SidebarRoom(columns: Launch.sidebarHidden ? .detailOnly : .all)
     /// The sidebar's trailing edge in the window, for the hairline the backdrop draws there.
     @State private var sidebarEdge: CGFloat = 0
 
@@ -128,7 +128,7 @@ struct ThreadsView: View {
     /// The sidebar picks the thread (`path`'s first); what the thread opens from there (a
     /// sub-agent, a fork) is pushed over it in the detail column, as on an iPhone.
     private var split: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView(columnVisibility: $sidebar.columns) {
             list
                 // Inside the column's width, which the split view reads off the column's root.
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { sidebarEdge = $0 }
@@ -159,9 +159,11 @@ struct ThreadsView: View {
         // the art starting again, marks the sidebar's edge.
         .environment(\.sharedBackdrop, true)
         .background { SplitBackdrop() }
-        .overlay { SidebarHairline(edge: columns == .detailOnly ? nil : sidebarEdge) }
+        .overlay { SidebarHairline(edge: sidebar.columns == .detailOnly ? nil : sidebarEdge) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebar.measured($0) }
+        .environment(\.sidebar, sidebar)
         .onChange(of: nothingOpen) { _, empty in
-            if empty, columns == .detailOnly { columns = .all }
+            if empty, sidebar.columns == .detailOnly { sidebar.columns = .all }
         }
         // Settings is a sheet over what's open, not a place: the thread being read stays.
         .onChange(of: current, initial: true) { old, new in

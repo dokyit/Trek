@@ -19,6 +19,8 @@ extension EnvironmentValues {
     /// Set on the view a split view's detail column starts with (an iPad's thread or note beside
     /// its list): `dismiss` can't take that one away, so going (deleted, gone) clears the pick.
     @Entry var leaveDetail: (() -> Void)? = nil
+    /// The sidebar beside this, for what needs its room for a moment; nil where there's none.
+    @Entry var sidebar: SidebarRoom? = nil
     /// Beside an iPad's sidebar: the columns' grounds (`RidgeBackdrop(yields:)`, `ColumnGround`)
     /// are the window's one ground (`SharedGround`), laid out across the window, not the column.
     @Entry var sharedBackdrop = false
@@ -86,6 +88,36 @@ struct SharedGround: View {
 /// the Mac's sidebar has at its edge: the sidebar told apart by a hairline, not a new ground.
 struct SplitBackdrop: View {
     var body: some View { SharedGround() }
+}
+
+/// An iPad's sidebar, as the page beside it may ask of it. One object for as long as the split view
+/// stands, so a list that changes redraws nothing beside it.
+@Observable
+final class SidebarRoom {
+    /// The window's width: what the page would have with the sidebar out of the way.
+    fileprivate(set) var whole: CGFloat = 0
+    /// What the split view shows.
+    var columns: NavigationSplitViewVisibility {
+        // Brought back by hand: it's the reader's again.
+        didSet { if columns != .detailOnly { yielded = false } }
+    }
+    @ObservationIgnored private var yielded = false
+
+    init(columns: NavigationSplitViewVisibility) { self.columns = columns }
+
+    func measured(_ width: CGFloat) { if width != whole { whole = width } }
+
+    /// Puts the sidebar away, for a page that needs its room.
+    func putAway() {
+        guard columns != .detailOnly else { return }
+        columns = .detailOnly
+        yielded = true
+    }
+
+    /// Brings it back, if it was put away for a page and not by the reader.
+    func bringBack() {
+        if yielded { columns = .all }
+    }
 }
 
 extension GeometryProxy {
