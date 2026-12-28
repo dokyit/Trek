@@ -184,6 +184,21 @@ struct QuoteTests {
         c.draft = "Look at this picker"
         c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
         #expect(c.draft == "")
+        // Corrected, and a queued message taken back after: only what was taken back stays.
+        c.draft = "Look at this pickr"
+        c.uploading = true
+        c.draft = "Look at this picker"
+        c.add("run the tests")
+        c.restore(text: "/side why?", photos: [])
+        c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
+        #expect(c.draft == "/side why?\n\nrun the tests")
+        // What was typed since, though its start is what went, isn't thrown away.
+        c.draft = "Look at this pickr"
+        c.uploading = true
+        c.draft = ""
+        c.add("Look at this picker, then the menu")
+        c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
+        #expect(c.draft == "Look at this picker, then the menu")
     }
 
     @Test func aFileThatLoadsWhileOthersGoUpStays() throws {
@@ -246,7 +261,7 @@ struct QuoteTests {
         #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .putAway)
         #expect(room.window(1032) == nil)
         #expect(room.window(1376) == .bringBack)
-        #expect(room.sidebar(shown: true, quoting: true) == nil)
+        #expect(room.sidebar(shown: true, quoting: true, whole: 1376) == nil)
         #expect(room.changed(quoting: false, place: .beside) == nil)
     }
 
@@ -255,14 +270,28 @@ struct QuoteTests {
         var room = QuoteRoom()
         // It was put away for the column.
         #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .putAway)
-        #expect(room.sidebar(shown: true, quoting: true) == .close)
+        #expect(room.sidebar(shown: true, quoting: true, whole: 1032) == .close)
         #expect(room.changed(quoting: false, place: .besideWithoutSidebar) == nil)
         // It was hidden already.
         #expect(room.changed(quoting: true, place: .beside) == nil)
-        #expect(room.sidebar(shown: true, quoting: true) == nil)
+        #expect(room.sidebar(shown: true, quoting: true, whole: 1032) == nil)
         #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .close)
         #expect(room.changed(quoting: false, place: .besideWithoutSidebar) == nil)
         #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .putAway)
+    }
+
+    /// Opened on its side, where both fit, then turned upright: the sidebar makes room and picking
+    /// goes on, whichever of the two is heard of first.
+    @Test func turningUprightWhilePickingKeepsThePicker() {
+        for turnedFirst in [true, false] {
+            var room = QuoteRoom()
+            #expect(room.changed(quoting: true, place: .beside) == nil)
+            #expect(room.sidebar(shown: true, quoting: true, whole: 1376) == nil)
+            if turnedFirst { #expect(room.window(1032) == nil) }
+            #expect(room.changed(quoting: true, place: .besideWithoutSidebar) == .putAway)
+            if !turnedFirst { #expect(room.window(1032) == nil) }
+            #expect(room.changed(quoting: false, place: .beside) == .bringBack)
+        }
     }
 
     /// The sidebar comes back only when it was put away for the picker.

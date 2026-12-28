@@ -23,7 +23,7 @@ struct QuoteRoom {
     enum Step { case putAway, bringBack, close }
     /// The sidebar went away for the column.
     private(set) var made = false
-    /// The reader opened the sidebar while picking.
+    /// The reader opened the sidebar while picking, in a window that may not hold both.
     private var opened = false
     /// A window this wide holds the thread, the column and the sidebar at its widest.
     static let both: CGFloat = 780 + 400
@@ -39,10 +39,11 @@ struct QuoteRoom {
         return .putAway
     }
 
-    /// The sidebar came or went.
-    mutating func sidebar(shown: Bool, quoting: Bool) -> Step? {
+    /// The sidebar came or went, in a window `whole` wide.
+    mutating func sidebar(shown: Bool, quoting: Bool, whole: CGFloat) -> Step? {
         guard shown, quoting else { return nil }
-        guard made else { opened = true; return nil }
+        // (With room for both it's no reason to be done, nor is turning the iPad upright after.)
+        guard made else { opened = whole < Self.both; return nil }
         // Brought back over the column: they're done picking.
         made = false
         return .close
@@ -81,7 +82,7 @@ struct RoomForQuotes: ViewModifier {
             .onChange(of: sidebar?.whole) { take(room.window(sidebar?.whole ?? 0)) }
             .onChange(of: quoting) { take(room.changed(quoting: quoting, place: place)) }
             .onChange(of: sidebar?.columns) {
-                take(room.sidebar(shown: sidebar.map { $0.columns != .detailOnly } ?? false, quoting: quoting))
+                take(room.sidebar(shown: sidebar.map { $0.columns != .detailOnly } ?? false, quoting: quoting, whole: sidebar?.whole ?? 0))
             }
             .onChange(of: place) { take(room.changed(quoting: quoting, place: place)) }
             // The thread was left while picking: nothing here is told of a change any more.
