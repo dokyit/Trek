@@ -101,6 +101,8 @@ internal fun BotKindForm(model: AppModel, nav: Nav, host: HostUi, key: String) {
     val state = model.integrations(id)
     val asked by state.kinds.collectAsStateWithLifecycle()
     val bots by state.bots.collectAsStateWithLifecycle()
+    val doing by state.doing.collectAsStateWithLifecycle()
+    val task = pageId()
     val scope = rememberCoroutineScope()
     LaunchedEffect(id, host.connected) {
         if (!host.connected) return@LaunchedEffect
@@ -108,8 +110,8 @@ internal fun BotKindForm(model: AppModel, nav: Nav, host: HostUi, key: String) {
         if (asked.value == null) state.loadKinds()
     }
     val kind = asked.value?.kinds?.firstOrNull { it.key == key }
-    BotFormPage(if (kind == null || kind.isOwn) "New bot" else kind.title, nav::pop, Modifier.wholePage()) {
-        if (kind != null) KindFields(model, nav, host, kind)
+    BotFormPage(if (kind == null || kind.isOwn) "New bot" else kind.title, nav::pop, Modifier.wholePage(), busy = doing[task]?.busy == true) {
+        if (kind != null) KindFields(model, nav, host, kind, task)
         else if (asked.value == null) BotAsking(host, asked.failure) { scope.launch { state.loadKinds() } }
         else Text("${host.name} doesn’t offer this one any more.", Modifier.fillMaxWidth().padding(vertical = 60.dp),
             style = TrekType.subheadline, color = Trek.colors.muted, textAlign = TextAlign.Center)
@@ -117,14 +119,13 @@ internal fun BotKindForm(model: AppModel, nav: Nav, host: HostUi, key: String) {
 }
 
 @Composable
-private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind: BotKind) {
+private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind: BotKind, task: String) {
     val id = host.hostId
     val state = model.integrations(id)
     val c = Trek.colors
     val ui by model.ui.collectAsStateWithLifecycle()
     val bots by state.bots.collectAsStateWithLifecycle()
     val doing by state.doing.collectAsStateWithLifecycle()
-    val task = pageId()
     val projects = ui.projects[id].orEmpty()
     val repositories = projects.repositories()
     val agents = bots.value?.agents.orEmpty()

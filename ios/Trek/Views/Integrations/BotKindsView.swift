@@ -72,11 +72,12 @@ struct BotKindsView: View {
                         .foregroundStyle(Trek.muted)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Try again") { ask() }
-                        .font(.ui(.subheadline).weight(.semibold))
-                        .foregroundStyle(Trek.foreground)
-                        .frame(minHeight: 44)
-                        .buttonStyle(.plain)
+                    Button { ask() } label: {
+                        Text("Try again").frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .font(.ui(.subheadline).weight(.semibold))
+                    .foregroundStyle(Trek.foreground)
+                    .buttonStyle(.plain)
                 }
             } else {
                 MachineWaiting(link: link, asking: "Asking \(link.name)…")
@@ -102,7 +103,7 @@ struct BotKindsView: View {
     }
 }
 
-/// A kind: its character, what it's called, what it does and when it runs.
+/// A kind: its character, what it's called and what it does.
 private struct BotKindRow: View {
     var kind: BotKind
     @Environment(\.dynamicTypeSize) private var typeSize

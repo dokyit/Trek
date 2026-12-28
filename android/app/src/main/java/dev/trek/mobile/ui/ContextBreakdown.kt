@@ -74,7 +74,7 @@ fun ContextBreakdown(model: AppModel, row: HostThread) {
             busy = known.compact == "busy", running = compacting || known.compact == "running",
         ) {
             compacting = true
-            model.actions.compact(row)
+            model.actions.compact(row) { compacting = false }
         }
     }
 }

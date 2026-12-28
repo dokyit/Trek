@@ -1,5 +1,6 @@
 package dev.trek.mobile.ui.integrations
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -48,16 +49,20 @@ private val ReadableWidth = 760.dp
 @Composable
 internal fun formShape(): Shape = RoundedCornerShape(Trek.corner(14f))
 
-/** A page of a bot's: Back, its title, what the bar does (`action`), and what's under it. */
+/**
+ * A page of a bot's: Back, its title, what the bar does (`action`), and what's under it. While the
+ * computer is asked (`busy`) there's no way back: a refusal would find the words gone.
+ */
 @Composable
 internal fun BotFormPage(
-    title: String, back: () -> Unit, modifier: Modifier = Modifier, gap: Dp = 24.dp,
+    title: String, back: () -> Unit, modifier: Modifier = Modifier, gap: Dp = 24.dp, busy: Boolean = false,
     action: @Composable () -> Unit = { Spacer(Modifier.size(44.dp)) }, content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Trek.colors
+    BackHandler(enabled = busy) {}
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassCircle(R.drawable.ic_chevron_left, "Back", back)
+            GlassCircle(R.drawable.ic_chevron_left, "Back", back, enabled = !busy)
             Text(title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() }, style = TrekType.headline, color = c.text,
                 textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
             action()

@@ -386,6 +386,7 @@ struct NewThreadSheet: View {
                 projectID = linkProjects.first?.id ?? noProjectID
                 // Another machine: its own agents, and its own defaults among them.
                 pickedModel = false
+                fast = false
                 startFromDefaults()
             })) {
                 ForEach(model.links) { l in

@@ -52,7 +52,9 @@ struct BotEditView: View {
         if !cut.contains("instructions") { edit.instructions = changed(instructions, from: page.instructions) }
         if !cut.contains("routine") { edit.routine = changed(routine, from: page.routine) }
         edit.agent = changed(agent, from: form.agent ?? "")
-        if written == nil { edit.schedule = changed(runs.text, from: form.schedule ?? "") }
+        // One this app can't read stays until another is picked, "Change" pressed or not.
+        let unread = BotRuns(form.schedule ?? "") == nil && runs == BotRuns()
+        if written == nil, !unread { edit.schedule = changed(runs.text, from: form.schedule ?? "") }
         return edit
     }
 
@@ -78,10 +80,11 @@ struct BotEditView: View {
                 if let written {
                     BotFormPart(title: "Runs") {
                         BotFormLine(verbatim: written) {
-                            Button("Change") { self.written = nil }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(Trek.accent)
-                                .frame(minHeight: 44)
+                            Button { self.written = nil } label: {
+                                Text("Change").frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Trek.accent)
                         }
                         .font(.ui(.subheadline))
                     }
@@ -117,6 +120,9 @@ struct BotEditView: View {
         .background(Trek.background)
         .navigationTitle("Edit \(form.name)")
         .navigationBarTitleDisplayMode(.inline)
+        // What was written isn't lost to a swipe, nor an answer to its save.
+        .interactiveDismissDisabled(busy || !edit.isEmpty)
+        .navigationBarBackButtonHidden(busy)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if busy {
@@ -170,7 +176,7 @@ struct BotMemory: View {
     @State private var error: String?
 
     /// The note being written: one of its own, or a new one.
-    struct Writing: Identifiable {
+    struct Writing: Identifiable, Hashable {
         var note: BotNote?
         var id: String { note?.id ?? "new" }
     }
@@ -283,15 +289,16 @@ private struct BotNoteView: View {
                 if let error { BotFormError(text: error) }
                 if let note, let id = note.id {
                     HStack(spacing: 24) {
-                        Button(note.pinned == true ? "Unpin" : "Pin") { leave(.pin(id, note.pinned != true)) }
+                        Button { leave(.pin(id, note.pinned != true)) } label: { target(note.pinned == true ? "Unpin" : "Pin") }
                             .foregroundStyle(Trek.foreground)
-                        Button("Forget", role: .destructive) { leave(.forget(id)) }
+                            // Pinning closes the note: not over words that aren't saved.
+                            .disabled(words != note.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                        Button(role: .destructive) { leave(.forget(id)) } label: { target("Forget") }
                             .foregroundStyle(Trek.failed)
                     }
                     .font(.ui(.subheadline).weight(.medium))
                     .buttonStyle(.plain)
                     .disabled(busy)
-                    .frame(minHeight: 44)
                     .padding(.horizontal, 4)
                 }
             }
@@ -303,6 +310,8 @@ private struct BotNoteView: View {
         .background(Trek.background)
         .navigationTitle(note == nil ? "New note" : "Note")
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveDismissDisabled(busy || words != (note?.text ?? ""))
+        .navigationBarBackButtonHidden(busy)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if busy {
@@ -318,6 +327,11 @@ private struct BotNoteView: View {
             text = note?.text ?? ""
             if note == nil { focused = true }
         }
+    }
+
+    /// A word that takes a tap as tall as a finger.
+    private func target(_ words: String) -> some View {
+        Text(words).frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(Rectangle())
     }
 
     private func leave(_ memory: BotEdit.Memory) {

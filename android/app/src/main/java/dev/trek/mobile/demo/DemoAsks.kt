@@ -37,6 +37,8 @@ internal object DemoSwitches {
     @Volatile var updateFails: Boolean = false
     /** The demo computer doesn't answer what a page asks it for (its bots, rules, settings, Basecamp). */
     @Volatile var asksFail: Boolean = false
+    /** It refuses what a thread is told to do, and every changed setting. */
+    @Volatile var refuses: Boolean = false
     /** It takes its time over Basecamp: the page stays on "Reading the trail…". */
     @Volatile var asksWait: Boolean = false
 
@@ -52,6 +54,7 @@ internal object DemoSwitches {
         release = null
         updateFails = false
         asksFail = false
+        refuses = false
         asksWait = false
         serverAsk = null
         subAsk = null

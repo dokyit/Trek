@@ -48,6 +48,8 @@ struct NewBotView: View {
         .background(Trek.background)
         .navigationTitle(kind.map { $0.role.key == "own" ? "New bot" : $0.role.title } ?? "New bot")
         .navigationBarTitleDisplayMode(.inline)
+        // While the computer is asked: a refusal would find the words gone.
+        .navigationBarBackButtonHidden(busy)
         // The form has the screen, as a thread has: nothing of the tabs lies over its button.
         .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
         .onAppear {
@@ -145,7 +147,15 @@ struct NewBotView: View {
         BotFormPart(title: "Runs", note: scheduleNote) { BotRunsFields(runs: $runs, routine: $hire.routine) }
     }
 
+    /// The kind's own schedule, where it's written some way this app can't: it goes as it is
+    /// unless another is picked.
+    private var unread: String? {
+        guard let written = kind?.schedule, !written.isEmpty, BotRuns(written) == nil, runs == BotRuns() else { return nil }
+        return written
+    }
+
     private var scheduleNote: String {
+        if let unread { return "It runs \(unread) unless you pick another, by \(link.name)’s clock." }
         if role?.isStudyPartner == true, runs.kind == .asked, kind?.schedule.isEmpty != false {
             return "Its guide and the study folder are set up on \(link.name), with its daily review on a schedule unless you pick one."
         }
@@ -229,7 +239,7 @@ struct NewBotView: View {
         // The Mac uses the role title for its suggested first questions. Keep it for
         // unchanged starters, and send the description as written if the user edited it.
         if let role, role.key != "own", hire.role == role.blurb { hire.role = role.title }
-        hire.schedule = runs.text
+        hire.schedule = unread ?? runs.text
         // What to do on a run goes only with a schedule, but where the kind came with one: its
         // words without a time say that it was cleared (a Study partner's daily review).
         if runs.kind == .asked, kind?.schedule.isEmpty != false { hire.routine = "" }

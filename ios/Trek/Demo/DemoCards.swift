@@ -5,7 +5,8 @@ import Foundation
 /// by side. `-TrekDemoCard <state>` holds the `t-card` thread's card in one state; without it the
 /// card moves through them by itself, as a real one does.
 extension DemoMac {
-    /// Every state, in the order the live demo plays them (each family from its start).
+    /// Every state, in the order the live demo plays them (each family from its start). It never
+    /// comes to cancelled checks by itself: those are for a screenshot.
     static let cardStates = [
         "pr-creating", "pr-checking", "pr-cancelled", "pr-conflicted", "pr-resolving", "pr-ready", "pr-merging", "pr-merged",
         "run-running", "run-passed", "run-failed",

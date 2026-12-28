@@ -38,6 +38,7 @@ import dev.trek.mobile.proto.SideChatReply
 import dev.trek.mobile.proto.StayOnAgent
 import dev.trek.mobile.proto.Queued
 import dev.trek.mobile.proto.ServerMessage
+import dev.trek.mobile.proto.SetSettings
 import dev.trek.mobile.proto.SnoozePreset
 import dev.trek.mobile.proto.ThreadAction
 import dev.trek.mobile.proto.ThreadSummary
@@ -159,6 +160,7 @@ class DemoHost(
             if (DemoSwitches.asksFail && (message is GetBots || message is GetRules || message is ClientMessage.Basecamp || message is ClientMessage.Settings)) {
                 throw RequestFailed("$name didn't answer.", "timed_out")
             }
+            if (DemoSwitches.refuses && (message is HomeMessage.Act || message is SetSettings)) throw RequestFailed("$name is busy.", "conflict")
             if (message is GetBots && integrations.showsBotChats) {
                 data.seedBotChats().forEach { deliver(ServerMessage.Thread(it)) }
                 integrations.followThreads(::thread)

@@ -149,7 +149,7 @@ struct ApprovalCard: View {
             detail
 
             // Its agent's word for it, which nobody has checked: small, and over the warning.
-            if let about = request.about, !about.isEmpty {
+            if model.serves(.approvalAbout, on: threadID), let about = request.about, !about.isEmpty {
                 Text(about)
                     .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)

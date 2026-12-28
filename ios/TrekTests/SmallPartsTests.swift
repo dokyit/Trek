@@ -57,11 +57,66 @@ struct SmallPartsTests {
         #expect(changes == 1 && store.kept.isEmpty)
     }
 
+    // MARK: Refused
+
+    @Test func whatTheComputerRefusesIsPutBack() throws {
+        let computer = RecordingBackend()
+        let link = HostLink(paired: .demo, backend: computer)
+        link.connection = .connected
+        let model = AppModel(drafts: DraftStore(url: nil))
+        model.allowSharing()
+        model.links = [link]
+        let (tid, project) = (link.qualified("t"), link.qualified("p"))
+        var row = ThreadSummary(id: tid, title: "Retry the sync", project: ProjectRef(id: project, name: "Trail", hue: 210, monogram: "T"),
+                                agent: AgentRef(key: "claude-code", name: "Claude Code"),
+                                model: nil, modelLabel: nil, runState: .idle, needs: Needs(kind: .failed, text: "CI failed"),
+                                section: .inbox, unseen: false, pinned: false, branch: nil, worktree: false, activity: nil,
+                                workingSince: nil, updatedAt: 1, additions: 0, deletions: 0)
+        row.checks = FailingChecks(url: "https://example.com/checks", failing: ["build"], bar: true)
+        row.museUntil = 5_000
+        model.threads = [row]
+        func refuse() throws {
+            model.handle(.error(re: try #require(computer.sent.last?.id), code: .conflict, message: "Trek is busy"), from: link)
+        }
+        model.dismissFailedChecks(tid)
+        #expect(model.thread(tid)?.checks == nil && model.thread(tid)?.needs == nil, "gone at once")
+        try refuse()
+        #expect(model.thread(tid) == row)
+        model.endMuseHour(tid)
+        #expect(model.thread(tid)?.museUntil == nil)
+        try refuse()
+        #expect(model.thread(tid) == row)
+        model.setSendsFailedChecks(project, true)
+        #expect(model.thread(tid)?.checks?.auto == true)
+        try refuse()
+        #expect(model.thread(tid) == row)
+        // A newer row stands.
+        model.dismissFailedChecks(tid)
+        model.threads[0].title = "Renamed meanwhile"
+        try refuse()
+        #expect(model.thread(tid)?.checks == nil && model.thread(tid)?.title == "Renamed meanwhile")
+        // Compact can be pressed again.
+        var again = false
+        model.threadAction(tid, .compact) { again = true }
+        try refuse()
+        #expect(again)
+    }
+
     // MARK: Run again
 
     @Test func cancelledChecksOfferToRunAgain() {
-        let card = DemoMac.card("pr-cancelled")
+        var card = DemoMac.card("pr-cancelled")
         #expect(card.checksCancelled && card.actions == [.rerun])
+        #expect(card.chipParts.state == "Checks cancelled")
+        // Red checks, a refused merge and a finished pull request have their own words.
+        for step in ["2 checks are failing", "Merge failed: 5 checks were cancelled"] {
+            card.step = step
+            #expect(!card.checksCancelled, "\(step)")
+        }
+        card.step = "1 check was cancelled"
+        #expect(card.checksCancelled)
+        card.phase = .merged
+        #expect(!card.checksCancelled)
         #expect(DemoMac.cardAfter(.rerun, on: "pr-cancelled") == "pr-checking")
     }
 }
