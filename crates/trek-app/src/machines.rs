@@ -1244,8 +1244,8 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                 if *state == tr::ApprovalState::Pending {
                     out.requests.push(PendingPermission {
                         request_id: request_id.clone(),
-                        title: title.clone(),
-                        detail: detail.clone(),
+                        title: title.into(),
+                        detail: detail.into(),
                         prompt: None,
                         after_turn: false,
                         call: None,
@@ -1277,7 +1277,7 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                     out.requests.push(PendingPermission {
                         request_id: request_id.clone(),
                         title: "Questions".into(),
-                        detail: String::new(),
+                        detail: Said::default(),
                         prompt: Some(trek_agents::Prompt::Questions(questions)),
                         after_turn: false,
                         call: None,
@@ -1294,7 +1294,7 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                     out.requests.push(PendingPermission {
                         request_id: request_id.clone(),
                         title: "Plan".into(),
-                        detail: String::new(),
+                        detail: Said::default(),
                         prompt: Some(trek_agents::Prompt::Plan(markdown.clone())),
                         after_turn: false,
                         call: None,
@@ -1424,8 +1424,8 @@ fn secret_card(mapped: &mut Mapped, row: Option<&tr::ThreadSummary>, serves: boo
     mapped.rows.retain(|(id, _)| *id != notice);
     mapped.requests.push(PendingPermission {
         request_id: ask.request_id.clone(),
-        title: format!("Secret: {}", ask.name),
-        detail: String::new(),
+        title: said!("secret-card-name", name = &ask.name),
+        detail: Said::default(),
         prompt: Some(trek_agents::Prompt::Secret {
             name: ask.name.clone(),
             why: ask.why.clone(),
@@ -1466,7 +1466,7 @@ fn server_card(mapped: &mut Mapped, row: Option<&tr::ThreadSummary>, serves: boo
     mapped.requests.push(PendingPermission {
         request_id: ask.request_id.clone(),
         title: form.title(),
-        detail: String::new(),
+        detail: Said::default(),
         prompt: Some(trek_agents::Prompt::Server(form)),
         after_turn: false,
         call: None,
@@ -1959,7 +1959,7 @@ impl Workspace {
         };
         let mut touched: Vec<String> = vec![];
         // What to tell the user of: (thread, the alert's words).
-        let mut alerts: Vec<(String, String)> = vec![];
+        let mut alerts: Vec<(String, Said)> = vec![];
         let listed = matches!(msg, tr::ServerMessage::Thread { .. });
         // Transcripts sent again whose items aren't the ones their ids named (`rewritten`).
         let mut replaced: Vec<String> = vec![];

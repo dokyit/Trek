@@ -3097,7 +3097,7 @@ impl Run<'_> {
         }
         let (title, detail) = ask_text(method, p);
         let (request, rx) = workspace.update(self.cx, |ws, cx| {
-            ws.browser_ask(&thread, title.clone().into(), detail.into(), cx)
+            ws.browser_ask(&thread, title.clone(), detail, cx)
         });
         let started = Instant::now();
         let decision = loop {

@@ -703,7 +703,7 @@ fn a_failed_setup_offers_it_again_or_the_free_start() {
                     agent: AgentId::ClaudeCode,
                     stage: Stage::Failed("It stopped.".into()),
                     installed,
-                    line: String::new(),
+                    line: Default::default(),
                     url: None,
                 });
                 cx.notify();
@@ -839,7 +839,7 @@ fn the_setup_panel_stands_exactly_while_no_agent_is_ready() {
                 agent: AgentId::ClaudeCode,
                 stage: Stage::ToSignIn,
                 installed: true,
-                line: String::new(),
+                line: Default::default(),
                 url: None,
             });
             cx.notify();

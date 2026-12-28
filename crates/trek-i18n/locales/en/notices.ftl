@@ -251,6 +251,15 @@ limit-other = Usage limit
 notice-wrap-up = { $limit } { $percent }% used: asked the agent to wrap up
 # $at is `time-clock`, `time-tomorrow` or `time-date`.
 notice-wrap-up-resets = { $limit } { $percent }% used (resets { $at }): asked the agent to wrap up
+limit-daily = Daily limit
+limit-monthly = Monthly limit
+# A window for one model or surface alone, its $name.
+limit-window-of = { $window ->
+    [session] 5-hour
+    [daily] Daily
+    [monthly] Monthly
+   *[weekly] Weekly
+} · { $name }
 
 ## What an MCP server asked the user
 

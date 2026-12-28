@@ -48,7 +48,7 @@ pub const ALERT_PREFIX: &str = "bot:";
 /// What a request asks for, on a line of its own: "Run ./scripts/migrate.sh?".
 fn asked_for(request: &super::PendingPermission) -> String {
     if request.detail.is_empty() && request.prompt.is_none() {
-        return request.title.clone();
+        return request.title.to_string();
     }
     let words = super::attention::Why::of_request(request).words();
     let words = words.strip_prefix("Waiting: ").unwrap_or(words.as_str());
@@ -834,6 +834,7 @@ impl Workspace {
     ) -> Option<String> {
         trek_core::google::check(agent, project, trek_core::google::Driver::Bot)
             .err()
+            .map(String::from)
             .or_else(|| {
                 (!Self::keeps_to_given_servers(agent)).then(|| {
                     format!(
@@ -2339,9 +2340,9 @@ impl Workspace {
         };
         if !on_screen {
             cx.emit(WorkspaceEvent::Attention {
-                message: format!("{name} answered"),
+                message: format!("{name} answered").into(),
                 thread: format!("{ALERT_PREFIX}{id}"),
-                button: Some("Open bot"),
+                button: Some("Open bot".into()),
             });
         }
     }
@@ -2385,9 +2386,9 @@ impl Workspace {
             // The words are the platform's: only who wrote, never what (it's untrusted, and may
             // be private).
             cx.emit(WorkspaceEvent::Attention {
-                message: format!("{who} wrote to {}", bot.name),
+                message: format!("{who} wrote to {}", bot.name).into(),
                 thread: format!("{ALERT_PREFIX}{id}"),
-                button: Some("Open bot"),
+                button: Some("Open bot".into()),
             });
         }
     }
@@ -2793,7 +2794,7 @@ impl Workspace {
             live.permissions.push(super::PendingPermission {
                 request_id: "demo".into(),
                 title: what.into(),
-                detail: String::new(),
+                detail: Default::default(),
                 prompt: None,
                 after_turn: false,
                 call: None,

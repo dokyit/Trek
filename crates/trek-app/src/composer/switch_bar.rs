@@ -15,6 +15,7 @@ use gpui_kit::*;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use trek_core::handover::Handover;
+use trek_i18n::t;
 
 /// How often a handover is worked out again while the turn it would stop keeps changing the
 /// transcript. A still thread keeps its text until something moves.
@@ -31,22 +32,19 @@ pub(super) struct Preview {
 }
 
 /// What the bar says, by how much room it has and whether a turn would be stopped.
-fn sentence(to: &str, running: bool, compact: bool) -> (String, Option<&'static str>) {
+fn sentence(to: &str, running: bool, compact: bool) -> (String, Option<String>) {
     match (compact, running) {
-        (true, false) => (format!("Next message switches to {to}"), None),
-        (true, true) => (
-            format!("Next message stops this and switches to {to}"),
-            None,
-        ),
+        (true, false) => (t!("composer-switch-next", agent = to), None),
+        (true, true) => (t!("composer-switch-next-stops", agent = to), None),
         // Where it goes on the first line, while it's short: cut off at a narrower width, the bar
         // would still say that. The stop comes second, where the line can give way.
         (false, false) => (
-            format!("Your next message switches to {to}."),
-            Some("The conversation so far goes with it."),
+            t!("composer-switch-your-next", agent = to),
+            Some(t!("composer-switch-goes-along")),
         ),
         (false, true) => (
-            format!("Your next message switches to {to}."),
-            Some("It stops this turn, and the conversation so far goes with it."),
+            t!("composer-switch-your-next", agent = to),
+            Some(t!("composer-switch-stops-turn")),
         ),
     }
 }
@@ -89,6 +87,7 @@ impl Composer {
         // Another account of the same agent is named by its account; another agent by its name,
         // with the account picked there, if one was (the phone's bar says the same).
         let (to, from) = ws.pending_switch_names(id)?;
+        let to = to.shown();
         let running = ws.turn_running(id);
         let (lead, rest) = sentence(&to, running, compact);
         let whole = {
@@ -97,9 +96,9 @@ impl Composer {
         };
         let theme = cx.theme().clone();
         let stay = if compact {
-            "Stay".to_string()
+            t!("composer-switch-stay")
         } else {
-            format!("Stay on {from}")
+            t!("composer-switch-stay-on", from = from.shown())
         };
         let id_for_stay = id.to_string();
         let preview = handover.map(|h| self.preview_button(h, cx));
@@ -181,9 +180,9 @@ impl Composer {
 
     /// "3.1k tokens", and the card it opens with the text.
     fn preview_button(&mut self, handover: Rc<Handover>, cx: &mut Context<Self>) -> AnyElement {
-        let label = format!(
-            "{} tokens",
-            crate::context_popover::fmt_tokens(handover.tokens)
+        let label = t!(
+            "composer-switch-tokens",
+            tokens = crate::context_popover::fmt_tokens(handover.tokens)
         );
         Popover::new("switch-preview-card")
             .anchor(Anchor::BottomRight)
@@ -197,7 +196,7 @@ impl Composer {
             .trigger(
                 Pill::new("switch-preview")
                     .small(true)
-                    .tooltip("See what goes with your next message")
+                    .tooltip(t!("composer-switch-preview-tip"))
                     // The way to stay is the bar's one strong word.
                     .child(div().text_color(cx.theme().muted_foreground).child(label)),
             )
@@ -210,7 +209,8 @@ impl Composer {
 fn preview_card(handover: &Handover, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let tokens = crate::context_popover::fmt_tokens;
-    let left_out = crate::workspace::switching::left_out_words(handover);
+    let left_out = crate::workspace::switching::left_out_words(handover)
+        .map(|left_out| left_out.shown().into_owned());
     look::surface(cx)
         .id("switch-preview-body")
         .test_support()
@@ -230,7 +230,7 @@ fn preview_card(handover: &Handover, cx: &App) -> AnyElement {
                         .truncate()
                         .font_medium()
                         .text_color(theme.foreground)
-                        .child("Goes with your next message"),
+                        .child(t!("composer-switch-preview")),
                 )
                 .child(
                     div()
@@ -238,10 +238,10 @@ fn preview_card(handover: &Handover, cx: &App) -> AnyElement {
                         .test_support()
                         .flex_none()
                         .text_color(theme.muted_foreground)
-                        .child(format!(
-                            "{} of {} tokens",
-                            tokens(handover.tokens),
-                            tokens(handover.budget)
+                        .child(t!(
+                            "composer-switch-size",
+                            tokens = tokens(handover.tokens),
+                            budget = tokens(handover.budget)
                         )),
                 ),
         )
@@ -288,14 +288,14 @@ mod tests {
             sentence("Codex", false, false),
             (
                 "Your next message switches to Codex.".to_string(),
-                Some("The conversation so far goes with it.")
+                Some("The conversation so far goes with it.".to_string())
             )
         );
         assert_eq!(
             sentence("Codex", true, false),
             (
                 "Your next message switches to Codex.".to_string(),
-                Some("It stops this turn, and the conversation so far goes with it.")
+                Some("It stops this turn, and the conversation so far goes with it.".to_string())
             ),
             "where it goes first, the stop after it"
         );

@@ -2059,7 +2059,11 @@ impl Basecamp {
                             h_flex()
                                 .gap(px(8.))
                                 .text_size(px(text::LABEL))
-                                .child(div().flex_1().truncate().child(l.label.clone()))
+                                .child(
+                                    div().flex_1().truncate().child(
+                                        trek_agents::limits::limit_name(l).shown().into_owned(),
+                                    ),
+                                )
                                 .child(div().text_color(theme.muted_foreground).child(used_note)),
                         )
                         .child(
@@ -4230,8 +4234,8 @@ mod tests {
         use super::Waiting;
         let asked = |prompt| crate::workspace::PendingPermission {
             request_id: "r".into(),
-            title: String::new(),
-            detail: String::new(),
+            title: Default::default(),
+            detail: Default::default(),
             prompt,
             after_turn: false,
             call: None,

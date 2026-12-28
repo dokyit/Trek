@@ -2589,10 +2589,10 @@ impl Workspace {
             let billing = self.billing_of(t);
             let cache = crate::cost::CacheHits::of(spend);
             Some(tr::Cost {
-                label: crate::cost::label(billing.as_ref(), spend)?,
-                cached: cache.map(|c| c.label()),
-                cached_detail: cache.map(|c| c.detail()),
-                detail: crate::cost::billing_note(billing.as_ref()),
+                label: crate::cost::label(billing.as_ref(), spend)?.into(),
+                cached: cache.map(|c| c.label().into()),
+                cached_detail: cache.map(|c| c.detail().into()),
+                detail: crate::cost::billing_note(billing.as_ref()).map(String::from),
                 plan: match &billing {
                     Some(trek_agents::Billing::Plan(plan)) => plan.clone(),
                     _ => None,
@@ -2770,7 +2770,7 @@ impl Workspace {
         };
         Some(tr::CutShort {
             state,
-            how: how_it_resumes(t),
+            how: how_it_resumes(t).into(),
             waiting: offer.turn.waiting,
             asked: offer
                 .turn
@@ -4064,7 +4064,7 @@ pub fn detail_for_phone(p: &crate::workspace::PendingPermission) -> String {
     let longer = crate::workspace::secret_use::card_info(&p.request_id).and_then(|i| i.longer);
     match longer {
         Some(words) => format!("{}\n\n{words}", p.detail),
-        None => p.detail.clone(),
+        None => p.detail.to_string(),
     }
 }
 
@@ -4460,7 +4460,7 @@ pub fn is_trek_command(text: &str) -> bool {
     let cmd = cmd.to_lowercase();
     crate::workspace::BUILTIN_COMMANDS
         .iter()
-        .any(|(name, _)| name.split_whitespace().next() == Some(cmd.as_str()))
+        .any(|name| name.split_whitespace().next() == Some(cmd.as_str()))
         || matches!(cmd.as_str(), "clear" | "access" | "mode" | "permissions")
 }
 

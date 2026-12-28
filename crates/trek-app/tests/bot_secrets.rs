@@ -134,7 +134,7 @@ async fn asks(
     .await;
     let card = trek.read(cx, |ws, _| {
         let p = ws.live.get(thread)?.permissions.first()?;
-        Some((p.request_id.clone(), p.detail.clone()))
+        Some((p.request_id.clone(), p.detail.to_string()))
     });
     let came = match card {
         Some((request, detail)) => {
@@ -167,7 +167,7 @@ async fn allow(
         panic!("it was used without a card");
     };
     assert!(info.grants && info.each_time.is_none(), "{info:?}");
-    let longer = info.longer.unwrap_or_default();
+    let longer = String::from(info.longer.unwrap_or_default());
     trek.update(cx, |ws, cx| {
         assert!(ws.session_approval_offered(thread, &request));
         let card = &ws.live[thread].permissions[0];

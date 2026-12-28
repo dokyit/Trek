@@ -77,8 +77,8 @@ impl Workspace {
                             window: l.window.clone(),
                         })
                         .collect(),
-                    note: u.note,
-                    error: u.error,
+                    note: u.note.map(String::from),
+                    error: u.error.map(String::from),
                     no_limits: u.no_limits,
                     as_of: u.as_of,
                     today: today.flatten(),

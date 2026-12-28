@@ -2239,7 +2239,7 @@ impl Sidebar {
                         t!(
                             "usage-tip",
                             agent = agent.display_name(),
-                            limit = l.label.to_lowercase(),
+                            limit = trek_agents::limits::limit_name(l).shown().to_lowercase(),
                             left = format!("{:.0}", (100. - l.percent).clamp(0., 100.))
                         )
                     },
@@ -2647,12 +2647,15 @@ impl Sidebar {
                                 div()
                                     .text_size(to_rems(text::META))
                                     .text_color(palette::caution(cx))
-                                    .child(e),
+                                    .child(e.shown().into_owned()),
                             )
                         })
-                        .when_some(u.note.clone(), |el, n| el.child(muted(n)))
+                        .when_some(u.note.clone(), |el, n| {
+                            el.child(muted(n.shown().into_owned()))
+                        })
                         .children(u.limits.iter().map(|l| {
                             let pace = trek_agents::limits::pace(l, now);
+                            let name = trek_agents::limits::limit_name(l).shown().into_owned();
                             let left = (100. - l.percent).clamp(0., 100.);
                             // With every account's windows to show, one line each.
                             if many {
@@ -2672,13 +2675,7 @@ impl Sidebar {
                                 return h_flex()
                                     .gap(px(8.))
                                     .text_size(to_rems(text::META))
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .w(px(78.))
-                                            .truncate()
-                                            .child(l.label.clone()),
-                                    )
+                                    .child(div().flex_none().w(px(104.)).truncate().child(name))
                                     .child(div().flex_1().min_w_0().child(bar(
                                         format!("pace-{row_id}-{}", l.label),
                                         l.percent,
@@ -2705,7 +2702,7 @@ impl Sidebar {
                                 .child(
                                     h_flex()
                                         .text_size(to_rems(text::META))
-                                        .child(div().flex_1().child(l.label.clone()))
+                                        .child(div().flex_1().child(name))
                                         .child(div().text_color(theme.muted_foreground).child(t!(
                                             "usage-left",
                                             left = format!(
@@ -3145,8 +3142,8 @@ impl Sidebar {
     /// resumed: each says so on its own row and composer.
     fn interrupted_notice(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let notice = self.workspace.read(cx).interrupted_notice();
-        let headline = notice.headline()?;
-        let waiting_too = notice.waiting_too();
+        let headline = notice.headline()?.shown().into_owned();
+        let waiting_too = notice.waiting_too().map(|w| w.shown().into_owned());
         let theme = cx.theme().clone();
         // Every chat it counts was cut off, which needs the user: ember either way.
         let tint = palette::needs_you(cx);

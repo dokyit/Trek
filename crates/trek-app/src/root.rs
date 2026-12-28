@@ -1751,7 +1751,13 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
             button,
         } => {
             ws.update(cx, |ws, _| ws.push_alert(message, thread));
-            attention(&ws, message.clone(), thread, *button, cx)
+            attention(
+                &ws,
+                message.shown().into_owned(),
+                thread,
+                button.clone(),
+                cx,
+            )
         }
         WorkspaceEvent::ActivateMain => show_main(ws, cx),
         WorkspaceEvent::OpenPalette => show_palette(ws, cx),
@@ -2266,7 +2272,7 @@ fn attention(
     workspace: &Entity<Workspace>,
     message: String,
     thread: &str,
-    button: Option<&'static str>,
+    button: Option<String>,
     cx: &mut App,
 ) {
     let front = key_window(cx);
@@ -2334,7 +2340,7 @@ fn attention(
                         )
                         .child(
                             Button::new("toast-open-thread")
-                                .label(label)
+                                .label(label.clone())
                                 .small()
                                 .flex_none()
                                 .on_click(move |_, _, cx| reveal_thread(&ws, &thread, cx)),
@@ -2496,12 +2502,12 @@ fn thread_in_front(workspace: &Entity<Workspace>, cx: &mut App) -> Option<String
         .or_else(|| ws.focused_thread().map(str::to_string))
 }
 
-fn go_or_say(workspace: &Entity<Workspace>, target: Result<String, &'static str>, cx: &mut App) {
+fn go_or_say(workspace: &Entity<Workspace>, target: Result<String, String>, cx: &mut App) {
     match target {
         Ok(id) => reveal_thread(workspace, &id, cx),
         Err(message) => workspace.update(cx, |_, cx| {
             cx.emit(WorkspaceEvent::Toast {
-                message: message.into(),
+                message,
                 undo: None,
             })
         }),

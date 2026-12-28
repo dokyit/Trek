@@ -17,7 +17,7 @@ use std::sync::{LazyLock, Mutex};
 use trek_agents::{AgentEvent, Command, Decision, Prompt};
 use trek_core::permission_rules::{self, PermissionRule, RuleAction};
 use trek_core::{RunState, session_secrets};
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 
 /// Requests for a secret: their ids start so, which keeps them apart from an agent's own.
 const ASK_PREFIX: &str = "trek-secret-ask-";
@@ -32,7 +32,11 @@ const MAX_ABOUT: usize = 160;
 pub fn card_heading(agent: &str, request_id: &str, title: &str) -> String {
     match super::browser_use::is_bot_ask(request_id) {
         true => title.to_string(),
-        false => format!("{agent} wants to: {title}"),
+        false => t!(
+            "approval-wants",
+            agent = agent,
+            title = crate::activity::title_label(title).shown()
+        ),
     }
 }
 
@@ -42,10 +46,6 @@ pub fn card_heading(agent: &str, request_id: &str, title: &str) -> String {
 pub(super) fn new_id(prefix: &str) -> String {
     format!("{prefix}{}", uuid::Uuid::new_v4().simple())
 }
-
-/// What the composer says when it keeps a message back from a secret's card.
-pub const SECRET_IN_CARD: &str =
-    "The secret goes in the card, not the chat. Decline the card to say something else.";
 
 /// Why a message from elsewhere (the phone) can't go while a secret's card is up.
 pub fn secret_waits_here() -> String {
@@ -115,20 +115,12 @@ pub(super) fn thread_rules(ws: &Workspace, thread: &str) -> Vec<permission_rules
     .rules_before(&ws.settings.permissions.rules)
 }
 
-/// What Trek asks about on every call, as [`EveryTime::Trek`] names it.
-const EVERY_CALL_REASON: &str = "App Store Connect changes that publish or can't be undone";
-/// The same for what's paid for: Link's purchases, Shop's checkouts.
-const PAID_FOR_REASON: &str = "anything you'd pay for";
-
-/// A command the agent only described: a yes for longer could cover any other.
-const DESCRIBED_REASON: &str = "a command its agent only describes";
-
 /// What the agent says, in its name: "Gemini says: …".
-pub(super) fn agent_says(agent: &str, words: &str) -> String {
+pub(super) fn agent_says(agent: &str, words: &str) -> Said {
     if words.trim().is_empty() {
-        return trek_i18n::t!("card-agent-says-nothing", agent = agent);
+        return said!("card-agent-says-nothing", agent = agent);
     }
-    trek_i18n::t!("card-agent-says", agent = agent, words = words)
+    said!("card-agent-says", agent = agent, words = words)
 }
 
 /// The line under a card's command: what its agent says it's for.
@@ -139,24 +131,24 @@ pub fn about_line(agent: &str, request: &PendingPermission) -> Option<String> {
     if words.len() < one_line.len() {
         words.push('…');
     }
-    (!words.is_empty()).then(|| trek_core::approval_text::shown(&agent_says(agent, &words)))
+    (!words.is_empty()).then(|| trek_core::approval_text::shown(&agent_says(agent, &words).shown()))
 }
 
 /// Why a card is asked every time, with no "Allow for session".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EveryTime {
     /// The user's rule (or the bot's own), as Settings shows it.
-    Rule(String),
+    Rule(Said),
     /// What Trek always asks about, whatever the user's settings.
-    Trek(&'static str),
+    Trek(Said),
 }
 
 impl EveryTime {
     /// The card's line about it.
     pub fn line(&self) -> String {
         match self {
-            Self::Rule(rule) => format!("Your rule asks about this every time: {rule}."),
-            Self::Trek(what) => format!("Trek always asks about {what}."),
+            Self::Rule(rule) => t!("asks-always-rule", rule = rule.shown()),
+            Self::Trek(what) => t!("asks-always", what = what.shown()),
         }
     }
 
@@ -325,25 +317,27 @@ impl Workspace {
             return None;
         }
         if super::muse_control::is_card(request_id) {
-            return Some(EveryTime::Trek(super::muse_control::EVERY_TIME_REASON));
+            return Some(EveryTime::Trek(
+                super::muse_control::EVERY_TIME_REASON.into(),
+            ));
         }
         if super::browser_use::is_bot_ask(request_id) {
-            return Some(EveryTime::Trek(super::bot_access::EVERY_CALL_REASON));
+            return Some(EveryTime::Trek(super::bot_access::EVERY_CALL_REASON.into()));
         }
         if super::purchase::is_card(request_id) || super::shop::is_card(request_id) {
-            return Some(EveryTime::Trek(PAID_FOR_REASON));
+            return Some(EveryTime::Trek(said!("asks-always-paid")));
         }
         if super::browser_use::never_for_session(request_id) {
-            return Some(EveryTime::Trek(EVERY_CALL_REASON));
+            return Some(EveryTime::Trek(said!("asks-always-app-store")));
         }
         if let Some(why) = super::secret_use::each_time(request_id) {
             return Some(EveryTime::Trek(why));
         }
         if request.prompt.is_none() && self.asks_always_for_muse(id) {
-            return Some(EveryTime::Trek(super::muse_control::THREAD_REASON));
+            return Some(EveryTime::Trek(super::muse_control::THREAD_REASON.into()));
         }
         if only_described(request) {
-            return Some(EveryTime::Trek(DESCRIBED_REASON));
+            return Some(EveryTime::Trek(said!("asks-always-described")));
         }
         let cwd = self.thread(id).and_then(|t| t.cwd.clone());
         let rules = &thread_rules(self, id);
@@ -387,7 +381,7 @@ impl Workspace {
             return false;
         }
         cx.emit(WorkspaceEvent::Toast {
-            message: SECRET_IN_CARD.into(),
+            message: t!("secret-in-card"),
             undo: None,
         });
         cx.emit(WorkspaceEvent::RestoreQueued {
@@ -461,12 +455,12 @@ impl Workspace {
             name: name.to_string(),
             why,
         };
-        let title = format!("Secret: {name}");
-        let reason = super::attention::Why::asking(&title, "", Some(&prompt));
+        let title = said!("secret-card-name", name = name);
+        let reason = super::attention::Why::asking(title.clone(), "", Some(&prompt));
         live.ask(PendingPermission {
             request_id,
             title,
-            detail: String::new(),
+            detail: Said::default(),
             prompt: Some(prompt),
             after_turn: false,
             call: None,
@@ -536,7 +530,7 @@ impl Workspace {
                     ))));
                 }
                 cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Trek couldn't save {name}."),
+                    message: t!("secret-not-saved", name = name),
                 });
             }
         }
@@ -701,7 +695,7 @@ mod tests {
         PendingPermission {
             request_id: "r".into(),
             title: "t".into(),
-            detail: String::new(),
+            detail: Said::default(),
             prompt,
             after_turn,
             call: None,

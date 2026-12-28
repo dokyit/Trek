@@ -482,12 +482,12 @@ impl Workspace {
             })
             .card = Some((request_id.clone(), told));
         let prompt = Prompt::Server(form);
-        let why = super::attention::Why::asking(&title, "", Some(&prompt));
+        let why = super::attention::Why::asking(title.clone(), "", Some(&prompt));
         if let Some(live) = self.live.get_mut(&thread) {
             live.ask(PendingPermission {
                 request_id,
                 title,
-                detail: String::new(),
+                detail: Said::default(),
                 prompt: Some(prompt),
                 after_turn: late,
                 call: None,
@@ -624,10 +624,10 @@ impl Workspace {
         request_id: &str,
         given: &Map<String, Value>,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let form = self.server_form(id, request_id);
         let Some(form) = form else {
-            return Err("It isn't asking any more.".into());
+            return Err(said!("server-over"));
         };
         let answer = form.check(given)?;
         if crate::machines::is_remote(id) {
@@ -642,7 +642,7 @@ impl Workspace {
             .find(|c| c.card.as_ref().is_some_and(|(rid, _)| rid == request_id))
             .and_then(|c| c.card.take());
         let Some((_, told)) = told else {
-            return Err("It isn't asking any more.".into());
+            return Err(said!("server-over"));
         };
         // What was picked, when that's all there was to it: what's typed stays out of the chat.
         let picked = form.buttons().and_then(|(field, choices)| {

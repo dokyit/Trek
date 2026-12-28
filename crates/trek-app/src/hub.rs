@@ -738,7 +738,7 @@ fn lineage(ws: &Workspace, t: &Thread, items: &[Item]) -> Vec<Lineage> {
     use trek_core::lineage::Link;
     if let Some(from) = &t.continued_from {
         out.push(Lineage {
-            label: Link::ContinuedFrom.label().to_string(),
+            label: Link::ContinuedFrom.label().shown().into_owned(),
             title: title_of(from),
             open: open(from),
             state: None,
@@ -748,7 +748,7 @@ fn lineage(ws: &Workspace, t: &Thread, items: &[Item]) -> Vec<Lineage> {
         && t.continued_from.as_ref() != Some(by)
     {
         out.push(Lineage {
-            label: Link::StartedBy.label().to_string(),
+            label: Link::StartedBy.label().shown().into_owned(),
             title: title_of(by),
             open: open(by),
             state: None,
@@ -783,10 +783,10 @@ fn lineage(ws: &Workspace, t: &Thread, items: &[Item]) -> Vec<Lineage> {
             Link::Started
         };
         out.push(Lineage {
-            label: link.label().to_string(),
+            label: link.label().shown().into_owned(),
             title: c.title.clone(),
             open: Some(c.id.clone()),
-            state: Some(ws.thread_state(&c.id).label().to_string()),
+            state: Some(ws.thread_state(&c.id).label().shown().into_owned()),
         });
     }
     out
@@ -951,7 +951,7 @@ fn openers(dir: &Path) -> Vec<Opener> {
         for opener in crate::linux_open_in::openers() {
             let dir = dir.to_path_buf();
             out.push((
-                opener.label.into(),
+                opener.shown().into(),
                 Rc::new(move |_: &mut App| opener.open(&dir)),
             ));
         }
@@ -1659,7 +1659,11 @@ fn card(
                             .child(left),
                     )
                     .tooltip({
-                        let tip = format!("{} · {}", agent.display_name(), limit.label);
+                        let tip = format!(
+                            "{} · {}",
+                            agent.display_name(),
+                            trek_agents::limits::limit_name(&limit).shown()
+                        );
                         move |window, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(tip.clone())
                                 .build(window, cx)
@@ -1701,7 +1705,7 @@ fn card(
                         sub_row(("hub-subagent", i), false, cx)
                             .test_support()
                             .child(label(a.title.clone()))
-                            .child(trailing(a.state.label(), cx))
+                            .child(trailing(a.state.label().shown().into_owned(), cx))
                             .on_click(move |_, window, cx| {
                                 close(&pop, window, cx);
                                 // Trek's opens its thread; the agent's own, its row here.
