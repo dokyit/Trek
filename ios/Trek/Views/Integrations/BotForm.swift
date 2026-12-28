@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The parts New bot and a bot's Edit page share: a labelled card of the form, when it runs, and
+// The parts New bot, a bot’s Edit page and Clone a project share: a labelled card of the form, when it runs, and
 // the text fields.
 
 /// A heading over a card of a bot's form.
