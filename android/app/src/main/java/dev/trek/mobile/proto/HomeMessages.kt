@@ -38,6 +38,7 @@ object Feature {
     const val LAST_SELECTED = "last_selected"
     const val FAILED_CHECKS = "failed_checks"
     const val CONTEXT_CARD = "context_card"
+    const val BOT_SETUP = "bot_setup"
 }
 
 /** The computer's snooze menu. */

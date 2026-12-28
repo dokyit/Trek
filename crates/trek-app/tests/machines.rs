@@ -870,6 +870,7 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
                 asked_by_trek: false,
                 session_label: None,
                 always_allow: None,
+                about: None,
             },
         ),
         item(
@@ -883,6 +884,7 @@ fn a_machines_items_become_the_thread_views_and_requests_its_cards() {
                 asked_by_trek: false,
                 session_label: None,
                 always_allow: None,
+                about: None,
             },
         ),
         item(

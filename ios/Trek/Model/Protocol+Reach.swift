@@ -82,6 +82,8 @@ nonisolated enum MacFeature: String, CaseIterable {
     case basecampWaits = "basecamp_waits"
     /// "Stay reachable while plugged in", in the computer's settings.
     case stayReachable = "stay_reachable"
+    /// Every kind of bot made from here, and one of Trek's own changed (`BotSetup.swift`).
+    case botSetup = "bot_setup"
     /// New threads start with what was last selected, in the computer's settings.
     case lastSelected = "last_selected"
     /// The permission rules: the list, the tester, adding and removing one, and an approval's

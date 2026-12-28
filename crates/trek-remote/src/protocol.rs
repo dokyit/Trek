@@ -9,6 +9,7 @@ use trek_i18n::Said;
 
 mod agent_threads;
 mod bot_chats;
+mod bot_setup;
 mod cards;
 mod carry;
 mod catch_up;
@@ -31,6 +32,7 @@ mod uploads;
 mod viewed;
 pub use agent_threads::*;
 pub use bot_chats::*;
+pub use bot_setup::*;
 pub use cards::*;
 pub use carry::*;
 pub use catch_up::*;
@@ -326,6 +328,10 @@ pub enum ClientMessage {
     BotAdd(BotAddRequest),
     /// Make one of Trek's own bots (answered with `bots`).
     BotHire(BotHireRequest),
+    /// Every kind New bot offers, with what each needs (answered with `bot_kinds`).
+    BotKinds,
+    /// Change one of Trek's own bots (answered with `bot_page`).
+    BotEdit(BotEditRequest),
     // Bots as chats (`bot_chats.rs`; feature `bot_chats`).
     /// A page of a conversation with another platform's bot (answered with `bot_chat`).
     BotChat(BotChatRequest),
@@ -479,6 +485,8 @@ impl ClientMessage {
             Self::BotCheck(_) => "bot_check",
             Self::BotAdd(_) => "bot_add",
             Self::BotHire(_) => "bot_hire",
+            Self::BotKinds => "bot_kinds",
+            Self::BotEdit(_) => "bot_edit",
             Self::BotChat(_) => "bot_chat",
             Self::BotSend(_) => "bot_send",
             Self::BotSeen(_) => "bot_seen",
@@ -536,6 +544,7 @@ impl ClientMessage {
                 | Self::Bots
                 | Self::BotChat(_)
                 | Self::BotPage { .. }
+                | Self::BotKinds
                 | Self::Connections
                 | Self::ConnectionCatalog
                 | Self::CarryAsk(_)
@@ -929,6 +938,9 @@ pub mod feature {
     /// `bot_chat`, `bot_send`, `bot_seen` and `bot_page`, and what a row of `bots` says beside its
     /// state: Bots as chats (`bot_chats.rs`).
     pub const BOT_CHATS: &str = "bot_chats";
+    /// `bot_kinds`, `bot_edit`, what a bot's page says for a form to change it, and `bot_hire`'s
+    /// `project_id`, `gives`, `people` and `about` (`bot_setup.rs`).
+    pub const BOT_SETUP: &str = "bot_setup";
     /// `turn_diff`: what a turn did to one of its changed files (`thread_truth.rs`).
     pub const TURN_DIFF: &str = "turn_diff";
     /// `tool_output`, and a tool item's `output_len`: a call's output beyond the end its item
@@ -1004,6 +1016,7 @@ pub mod feature {
         AGENT_THREADS,
         AGENT_SIGN_IN,
         BOT_CHATS,
+        BOT_SETUP,
         TURN_DIFF,
         TOOL_OUTPUT,
         CARRY,
@@ -1458,8 +1471,10 @@ pub enum ServerMessage {
     BotCheck(BotCheck),
     /// The reply to `bot_chat`.
     BotChat(BotChat),
-    /// The reply to `bot_page`.
+    /// The reply to `bot_page` and `bot_edit`.
     BotPage(BotPage),
+    /// The reply to `bot_kinds`.
+    BotKinds(BotKinds),
     /// The reply to `connections` and `connection_action`.
     Connections(ConnectionsList),
     /// The reply to `connection_catalog`.

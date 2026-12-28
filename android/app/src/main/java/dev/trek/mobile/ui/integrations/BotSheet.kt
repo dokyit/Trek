@@ -1,5 +1,6 @@
 package dev.trek.mobile.ui.integrations
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -29,6 +30,7 @@ import dev.trek.mobile.ui.form.Confirm
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
 import dev.trek.mobile.ui.TrekSymbol
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,7 +42,15 @@ internal fun BotSheet(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, clos
     var failure by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var more by rememberSaveable { mutableStateOf(false) }
-    var memory by rememberSaveable { mutableStateOf(false) }
+    // What's open over its page, the last one in front: "edit", "memory", "note" (a new one) or
+    // "note:<id>". Each has a number of its own, so one opened again starts afresh.
+    var steps by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var opened by rememberSaveable { mutableIntStateOf(0) }
+    fun go(step: String) { opened += 1; steps = steps + "$opened $step" }
+    fun back(from: String) { if (steps.lastOrNull() == from) steps = steps.dropLast(1) }
+    // Counts the changes made here, so a page asked for before one doesn't undo it.
+    var changes by remember { mutableIntStateOf(0) }
+    fun changed(page: BotDetails) { changes += 1; details = page }
     var told by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     val list by state.bots.collectAsStateWithLifecycle()
@@ -48,10 +58,11 @@ internal fun BotSheet(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, clos
     val now = System.currentTimeMillis()
     LaunchedEffect(id, bot.id, host.connected, bot.state, retry) {
         failure = null
+        val before = changes
         try {
             val reply = model.ask(id, ReadBotPage(bot.id)).read<BotDetails>()
             if (reply.bot_id != bot.id) throw RequestFailed("The computer answered for another bot.")
-            details = reply
+            if (before == changes) details = reply
         } catch (e: RequestFailed) { failure = e.message }
     }
     val large = TrekType.scale >= 1.35f
@@ -60,15 +71,30 @@ internal fun BotSheet(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, clos
         bot.platform == "trek" -> 100
         else -> 116
     }
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    // A form isn't swiped away with what was typed in it: Back leaves it first.
+    val mayHide = remember { { value: SheetValue -> value != SheetValue.Hidden || steps.isEmpty() || steps.last().endsWith(" memory") } }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = mayHide)
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(onDismissRequest = close, sheetState = sheet,
         containerColor = c.window, contentColor = c.text, dragHandle = null,
+        // Back is taken below: a step back in the sheet, before it closes.
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.93f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp),
+        BackHandler {
+            if (steps.isNotEmpty()) steps = steps.dropLast(1)
+            else scope.launch { sheet.hide() }.invokeOnCompletion { if (!sheet.isVisible) close() }
+        }
+        Box(Modifier.fillMaxWidth().fillMaxHeight(.93f).imePadding()) { SheetPages(steps.lastOrNull()) { step ->
+        if (step != null) {
+            BotSheetStep(model, host, bot, step.substringAfter(' '), details, failure, { retry++ }, { go(it) }, { back(step) }, { changed(it) })
+        } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth()) {
                 Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(36.dp, 4.dp)
                     .background(c.text.copy(alpha = .26f), CircleShape))
                 GlassCircle(R.drawable.ic_xmark, "Close", close, Modifier.padding(top = 15.dp))
+                if (details?.edit?.let { it.fixed == null } == true)
+                    BotWord("Edit", { go("edit") }, Modifier.align(Alignment.TopEnd).padding(top = 13.dp).testTag("edit-bot"))
                 Box(Modifier.align(Alignment.TopCenter).padding(top = if (large || bot.platform != "trek") 64.dp else 26.dp)
                     .botGround(portrait * 1.1f).alpha(if (bot.on) 1f else .5f)) {
                     Character(model, id, bot, portrait, true)
@@ -157,8 +183,8 @@ internal fun BotSheet(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, clos
                     }
                 }
                 if (bot.platform == "trek") Column(Modifier.fillMaxWidth().padding(top = 22.dp).background(c.surface, RoundedCornerShape(16.dp)).border(.5.dp, c.border, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    @Composable fun info(label: String, value: String, expands: Boolean = false) {
-                        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    @Composable fun info(label: String, value: String, opens: Boolean = false) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = if (opens) 48.dp else 0.dp).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (large) Column(Modifier.weight(1f)) {
                                 Text(label, style = TrekType.subheadline, color = c.muted)
                                 Text(value, style = TrekType.subheadline)
@@ -166,8 +192,7 @@ internal fun BotSheet(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, clos
                                 Text(label, Modifier.width(104.dp), style = TrekType.subheadline, color = c.muted)
                                 Text(value, Modifier.weight(1f), style = TrekType.subheadline)
                             }
-                            if (expands) Icon(painterResource(if (memory) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right),
-                                null, Modifier.size(14.dp), tint = c.muted.copy(alpha = .7f))
+                            if (opens) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(14.dp), tint = c.muted.copy(alpha = .7f))
                         }
                     }
                     val schedule = page.schedule?.ifBlank { null } ?: bot.schedule
@@ -179,16 +204,16 @@ internal fun BotSheet(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, clos
                         }.orEmpty()) ?: "When you ask")
                     page.may?.let { may ->
                         if (may.starts.isNotEmpty()) info("Starts on", may.starts.joinToString(", "))
-                        info("Asks", may.words)
+                        info("Asks", may.words.ifBlank { may.level })
                         info("Uses", may.uses.joinToString(" and ").ifBlank { "Nothing but the computer" })
                     }
-                    if (page.memory.isNotEmpty()) Column(Modifier.clickable { memory = !memory }) {
-                        info("Remembers", "${page.memory.size} ${if (page.memory.size == 1) "thing" else "things"}", expands = true)
-                        if (memory) for (note in page.memory.sortedByDescending { it.pinned })
-                            Text(note.text, Modifier.padding(vertical = 6.dp), style = TrekType.body)
+                    val remembers = page.memory.isNotEmpty() || page.edit != null
+                    Box(if (remembers) Modifier.testTag("remembers").clickable { go("memory") } else Modifier) {
+                        info("Remembers", when (page.memory.size) { 0 -> "Nothing yet"; 1 -> "1 thing"; else -> "${page.memory.size} things" }, opens = remembers)
                     }
                 }
-                if (bot.platform == "trek") Text("Changed on ${host.name}.", Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 10.dp), style = TrekType.footnote, color = c.muted)
+                page.edit?.fixed?.let { Text(it, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 10.dp), style = TrekType.footnote, color = c.muted) }
+                if (bot.platform == "trek") Text(if (page.edit == null) "Changed on ${host.name}." else "What it asks and uses is changed on ${host.name}.", Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 10.dp), style = TrekType.footnote, color = c.muted)
                 if (page.routine.isNotBlank() || page.instructions.isNotBlank()) {
                     Row(Modifier.fillMaxWidth().clickable { told = !told }.padding(horizontal = 16.dp).padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -228,6 +253,6 @@ internal fun BotSheet(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, clos
                 removing = false
                 state.startOrSay(model, "remove-${bot.id}") { state.act(BotAction.Remove(bot.id)); close(); removed() }
             }
-        }
+        } } }
     }
 }

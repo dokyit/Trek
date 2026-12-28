@@ -883,7 +883,7 @@ nonisolated enum ReplyTimeout {
         case .subscribe, .transcriptBefore, .ping, .machineInfo, .usage, .basecamp, .notes, .note, .gitStatus, .gitDiff,
              .gitBranches, .commands, .settings, .backgroundOutput, .icon, .contextCard, .turnPreview, .subAgent,
              .switchPreview, .rules, .ruleTest, .bots, .connections, .connectionCatalog, .integrationIcon,
-             .botChat, .botPage, .toolOutput, .turnDiff:
+             .botChat, .botPage, .botKinds, .toolOutput, .turnDiff:
             return read
         case .botCheck(let platform, _, _, _):
             // Asking how a check stands only reads; checking a credential asks its platform.
@@ -980,6 +980,7 @@ nonisolated enum ServerMessage {
     case botChat(re: String?, BotChat)
     /// A bot's page, to read (`bot_page`).
     case botPage(re: String?, BotPage)
+    case botKinds(re: String?, BotKinds)
     /// The Mac's MCP servers (`connections`, `connection_action`).
     case connections(re: String?, ConnectionsList)
     /// Every listed server (`connection_catalog`).
@@ -1093,6 +1094,7 @@ nonisolated enum ServerMessage {
         case "bots": return .bots(re: r.re, try decoder.decode(BotsList.self, from: data))
         case "bot_check": return .botCheck(re: r.re, try decoder.decode(BotCheckReply.self, from: data))
         case "bot_chat": return .botChat(re: r.re, try decoder.decode(BotChat.self, from: data))
+        case "bot_kinds": return .botKinds(re: r.re, try decoder.decode(BotKinds.self, from: data))
         case "bot_page": return .botPage(re: r.re, try decoder.decode(BotPage.self, from: data))
         case "connections": return .connections(re: r.re, try decoder.decode(ConnectionsList.self, from: data))
         case "phone_sign_in": return .phoneSignIn(re: r.re, try decoder.decode(PhoneSignInReply.self, from: data))
@@ -1281,6 +1283,8 @@ nonisolated enum ClientMessage {
     /// Its chat is open and in front. `taken`: the unsent entries this phone has dealt with.
     case botSeen(botId: String, conversation: String?, taken: [String] = [])
     case botPage(botId: String)
+    case botKinds
+    case botEdit(BotEdit)
     /// The Mac's MCP servers.
     case connections
     /// Every listed server to add.
@@ -1428,7 +1432,7 @@ nonisolated enum ClientMessage {
         case .bots, .botAction, .botCheck, .botAdd, .botHire, .connections, .connectionCatalog, .connectionAction,
              .phoneSignIn, .integrationIcon:
             o = integrationsJSON
-        case .botChat, .botSend, .botSeen, .botPage:
+        case .botChat, .botSend, .botSeen, .botPage, .botKinds, .botEdit:
             o = botChatsJSON
         }
         if let id { o["id"] = id }

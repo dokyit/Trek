@@ -114,7 +114,7 @@ impl Workspace {
                 rows(&summary.projects)
             },
             models: if empty { vec![] } else { rows(&summary.models) },
-            waits: self.waits_for_phone(&summary.insights.waits, waited, by_name),
+            waits: self.waits_for_phone(&summary.insights.waits, waited, project_ref, by_name),
             range: match range {
                 Range::Today => tr::BasecampRange::Today,
                 Range::Week => tr::BasecampRange::Week,

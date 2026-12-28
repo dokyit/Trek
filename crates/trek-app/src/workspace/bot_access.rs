@@ -25,8 +25,8 @@ use gpui_kit::Context;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use trek_agents::Decision;
-use trek_core::bots::Platform;
 use trek_core::bots::access::{self, Access, Conn};
+use trek_core::bots::{Platform, Role, Uses};
 use trek_core::desk;
 use trek_core::ground::elsewhere::{self, Look, Now};
 use trek_core::permission_rules::{PermissionRule, own_apps};
@@ -260,6 +260,39 @@ pub struct Offered {
     pub mail: bool,
 }
 
+/// Something a kind of bot can be given as it's made ([`Workspace::role_gives`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Give {
+    /// Its server name.
+    pub name: String,
+    /// What the owner sees, and a line about it.
+    pub title: String,
+    pub note: String,
+}
+
+/// What a new bot in role `role` starts with, before the owner changes it.
+pub fn role_access(role: &Role) -> Access {
+    let mut start = match role.uses {
+        Uses::Project => trek_core::bots::upkeep::access(),
+        _ => Access::safe(),
+    };
+    if role.uses == Uses::Career {
+        for s in [desk::CV, desk::JOBS] {
+            start.set(s, true);
+        }
+    }
+    start
+}
+
+/// The folder an upkeep job works in, for the project picked: its repository's top. Else why not.
+pub fn upkeep_in(project: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let root = trek_core::bots::upkeep::works_in(project)?;
+    match crate::study_partner::is_study_folder(&root) {
+        true => Err("That's your study folder. Choose a code project.".into()),
+        false => Ok(root),
+    }
+}
+
 /// One of a bot's calls waiting on the owner.
 pub(super) struct Asked {
     pub thread: String,
@@ -478,6 +511,47 @@ impl Workspace {
                 }),
         );
         out
+    }
+
+    /// What a new bot in role `role` can be given, by the names its access keeps them by.
+    pub fn role_gives(&self, role: &Role) -> Vec<Give> {
+        match role.uses {
+            Uses::Nothing | Uses::Project => vec![],
+            Uses::Career => (desk::SERVERS.into_iter())
+                .filter(|s| *s != desk::PROFILE || self.github_ready())
+                .map(|s| Give {
+                    name: s.to_string(),
+                    title: access::shown_name(s),
+                    note: crate::bots::what(s).to_string(),
+                })
+                .collect(),
+            Uses::Mail => (self.bot_connections_offered().into_iter())
+                .filter(|o| (o.kind).is_some_and(|(id, _)| id == desk::mail::KIND))
+                .map(|o| Give {
+                    title: o.account.clone().unwrap_or_else(|| o.shown.clone()),
+                    name: o.name,
+                    note: "Reads mail and writes drafts, never sends".to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Why a bot with `access` can't start on emails, once it's told whose or what about: named,
+    /// but nowhere to look, it would never start.
+    pub fn mail_unready(&self, access: &Access) -> Option<&'static str> {
+        if !self.mailboxes_in(access).is_empty() {
+            return None;
+        }
+        let picked = (self.bot_connections_offered().iter())
+            .filter(|o| (o.kind).is_some_and(|(id, _)| id == desk::mail::KIND))
+            .any(|o| access.has(self.conn(&o.name)));
+        Some(match picked {
+            // Not signed in yet, or its search is switched off.
+            true => {
+                "Trek can't look in that inbox yet: open it in Settings › Connections first, or leave out whose emails start it."
+            }
+            false => "Pick the inbox it looks in, or leave out whose emails start it.",
+        })
     }
 
     /// Bots made before access was their own: each gets the safe set, with what its sessions had

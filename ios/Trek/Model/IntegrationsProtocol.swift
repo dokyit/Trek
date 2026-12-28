@@ -281,12 +281,22 @@ nonisolated struct BotHire: Hashable {
     var schedule = ""
     var routine = ""
     var pal: Int? = nil
+    /// What its kind has to be given (`bot_setup`): the project it works in, the keys of the
+    /// switches left on, and whose emails or what about start it.
+    var projectId: String? = nil
+    var gives: [String] = []
+    var people = ""
+    var about = ""
 
     var json: [String: Any] {
         var o: [String: Any] = ["role_key": roleKey, "name": name, "role": role, "instructions": instructions,
                                 "schedule": schedule, "routine": routine]
         if let agent { o["agent"] = agent }
         if let pal { o["pal"] = pal }
+        if let projectId { o["project_id"] = projectId }
+        if !gives.isEmpty { o["gives"] = gives }
+        if !people.isEmpty { o["people"] = people }
+        if !about.isEmpty { o["about"] = about }
         return o
     }
 }

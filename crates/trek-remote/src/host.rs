@@ -26,8 +26,8 @@ use crate::protocol::{
 };
 use crate::protocol::{
     BotActionRequest, BotAddRequest, BotChat, BotChatRequest, BotCheck, BotCheckRequest,
-    BotHireRequest, BotPage, BotSeenRequest, BotSendRequest, BotsList, ConnectionActionRequest,
-    ConnectionCatalog, ConnectionsList, PhoneSignIn, PhoneSignInRequest,
+    BotEditRequest, BotHireRequest, BotKinds, BotPage, BotSeenRequest, BotSendRequest, BotsList,
+    ConnectionActionRequest, ConnectionCatalog, ConnectionsList, PhoneSignIn, PhoneSignInRequest,
 };
 use crate::protocol::{
     CardActionRequest, CloneProjectRequest, FileUpload, MachineInfo, PhoneUpdate, ServerMessage,
@@ -568,6 +568,17 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("make a bot")
     }
 
+    /// Every kind New bot offers (feature `bot_setup`).
+    fn bot_kinds(&self) -> impl Future<Output = HostResult<BotKinds>> + Send {
+        unsupported("list the kinds of bot")
+    }
+
+    /// Change one of Trek's own bots (feature `bot_setup`).
+    fn bot_edit(&self, req: BotEditRequest) -> impl Future<Output = HostResult<BotPage>> + Send {
+        let _ = req;
+        unsupported("change a bot")
+    }
+
     /// A page of a conversation with another platform's bot (feature `bot_chats`).
     fn bot_chat(&self, req: BotChatRequest) -> impl Future<Output = HostResult<BotChat>> + Send {
         let _ = req;
@@ -1033,6 +1044,13 @@ pub enum HostRequest {
     BotHire {
         req: BotHireRequest,
         reply: Reply<BotsList>,
+    },
+    BotKinds {
+        reply: Reply<BotKinds>,
+    },
+    BotEdit {
+        req: BotEditRequest,
+        reply: Reply<BotPage>,
     },
     BotChat {
         req: BotChatRequest,
@@ -1539,6 +1557,14 @@ impl RemoteHost for ChannelHost {
 
     async fn bot_hire(&self, req: BotHireRequest) -> HostResult<BotsList> {
         self.call(|reply| HostRequest::BotHire { req, reply }).await
+    }
+
+    async fn bot_kinds(&self) -> HostResult<BotKinds> {
+        self.call(|reply| HostRequest::BotKinds { reply }).await
+    }
+
+    async fn bot_edit(&self, req: BotEditRequest) -> HostResult<BotPage> {
+        self.call(|reply| HostRequest::BotEdit { req, reply }).await
     }
 
     async fn bot_chat(&self, req: BotChatRequest) -> HostResult<BotChat> {

@@ -351,6 +351,17 @@ pub struct BotHireRequest {
     pub routine: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pal: Option<u8>,
+    /// The project it works in, for a kind that needs one (feature `bot_setup`, as the rest).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    /// What it's given of its kind's `gives`, by their keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gives: Vec<String>,
+    /// Whose emails start it, and what they're about, as the user typed them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub people: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -959,7 +970,9 @@ mod tests {
                 text: "Prefers short lists".into(),
                 at: 1766300000000,
                 pinned: true,
+                id: None,
             }],
+            edit: None,
         };
         (ServerMessage::BotChat(chat), ServerMessage::BotPage(page))
     }

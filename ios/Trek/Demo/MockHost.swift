@@ -504,6 +504,8 @@ final class MockHost: Backend {
             }
         case .bots, .botAction, .botCheck, .botAdd, .botHire, .connections, .connectionCatalog, .connectionAction, .phoneSignIn, .integrationIcon:
             takeIntegrations(message, id: id)
+        case .botKinds, .botEdit:
+            takeBotSetup(message, id: id)
         case .botChat, .botSend, .botSeen, .botPage:
             takeBotChats(message, id: id)
         }

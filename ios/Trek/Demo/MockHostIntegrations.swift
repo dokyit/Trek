@@ -57,6 +57,9 @@ extension MockHost {
             }
             deliver(.bots(re: id, D.botsList), after: 0.4)
         case .botHire(let hire):
+            if let no = DemoBotSetup.refuses(hire) {
+                return deliver(.error(re: id, code: .badRequest, message: no), after: 0.3)
+            }
             // Newest last, as a Mac lists them, with the character its picture number means.
             let cast = ["kitten", "bunny", "axolotl", "yeti", "frog", "bear", "dragon", "fox"]
             let pal = max(hire.pal ?? 1, 1)

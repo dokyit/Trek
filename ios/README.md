@@ -259,7 +259,8 @@ Trek/Design     Trek palette (the Mac's trek.json and palette.rs), Inter, JetBra
                 (Resources/Fonts, OFL), status colours, project hues, file-type chips, agent logos; the
                 Mac's Trek themes drawn natively, or the paired Mac's own (Looks.swift: Console, Journal,
                 Alpenglow, "Match your Mac"), and its background art with the contrast scrim
-                (Backgrounds.swift; Backgrounds.xcassets, cut to phone shape by scripts/backgrounds.py)
+                (Backgrounds.swift; Backgrounds.xcassets, cut to phone shape by scripts/backgrounds.py,
+                with the whole piece for an iPad)
 Trek/Assets     App icons: Night (with iOS 18 dark and tinted variants), Paper and Glass, rendered from
                 assets/brand/trek-icon-*-ios.svg by scripts/app-icons.sh
                 Assets.xcassets/Lucide: the Mac's icons as symbols (places, statuses, tools, Git, …), made

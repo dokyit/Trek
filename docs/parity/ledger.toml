@@ -2246,6 +2246,19 @@ code = ["crates/trek-remote/src/protocol/catch_up.rs", "crates/trek-app/src/remo
 tests = ["crates/trek-app/tests/phone_catch_up.rs", "crates/trek-remote/src/protocol/catch_up.rs", "crates/trek-remote/src/muse_policy/tests.rs"]
 
 [[feature]]
+id = "bot-setup-from-phone"
+area = "Bots"
+what = "Setting up a bot from a phone: every kind New bot offers here, given the project, the inbox or the career tools it needs, and a change to one of Trek's own bots: name, role, instructions, schedule, agent and memory"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route bots", "wait 300", "bots demo", "wait 600", "click bot-header", "wait 400", "count bot-settings 1", "click bot-settings-close", "wait 300"]
+how = { macos = "The checks and words New bot has here, asked for from a phone. The live check only opens a bot's settings: asking needs a phone (docs/MOBILE.md, \"Setting up a bot\").", windows = "The same code; not tried with a phone and a PC.", linux = "The same code; not tried with a phone and a Linux computer." }
+note = "New feature `bot_setup`. What a bot may do (its level, connections and rules) is read on a phone and changed here."
+code = ["crates/trek-remote/src/protocol/bot_setup.rs", "crates/trek-app/src/remote/bot_setup.rs", "crates/trek-app/src/workspace/bot_access.rs"]
+tests = ["crates/trek-app/tests/phone_bot_setup.rs", "crates/trek-remote/src/protocol/bot_setup.rs", "crates/trek-remote/src/muse_policy/tests.rs"]
+
+[[feature]]
 id = "agent-sign-in-from-phone"
 area = "Agents"
 what = "Starting an agent's own sign-in (Claude Code, Antigravity, Grok, GitHub Copilot, Cursor) from the iPhone or iPad: the page or terminal opens on this computer, the person finishes it here, and the phone sees the agent once it's signed in"

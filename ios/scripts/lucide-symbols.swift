@@ -276,6 +276,12 @@ try #"{"info":{"author":"xcode","version":1},"properties":{"provides-namespace":
 let drawn = root.appendingPathComponent("crates/trek-assets/assets/icons")
 let named = try String(contentsOf: root.appendingPathComponent("ios/Trek/Design/Theme.swift"), encoding: .utf8)
     .components(separatedBy: "enum TrekSymbol {")[1].components(separatedBy: "\n}")[0]
+// A line written another way would be left out without a word, and its drawing never made.
+for line in named.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) where line.hasPrefix("static let ") {
+    guard line.range(of: #"^static let \w+ = ("(lucide|trek)-[a-z0-9-]+"|\w+|\[)$"#, options: .regularExpression) != nil else {
+        fatalError("TrekSymbol has a line this can't read: \(line)")
+    }
+}
 let quoted = try NSRegularExpression(pattern: #"static let \w+ = "((?:lucide|trek)-[a-z0-9-]+)""#)
 let names = Set(quoted.matches(in: named, range: NSRange(named.startIndex..., in: named)).map { String(named[Range($0.range(at: 1), in: named)!]) })
 for name in names.sorted() {

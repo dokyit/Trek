@@ -38,12 +38,19 @@ pub mod runs_on;
 mod scene;
 pub(crate) mod staff;
 mod upkeep;
+
+pub(crate) use desk::what;
+pub(crate) use upkeep::ENDS;
+
+/// Said where the Inbox helper has no inbox to be given.
+pub(crate) const NO_MAIL: &str = "It needs a Gmail account you've added to Trek.";
 pub(crate) use cast::Character;
 pub(crate) use phone::{look, preview, starts, step, wants};
 use portrait::{Mood, portrait};
 
 use crate::scale::{radius, space, text, to_rems};
 use crate::ui::{self, KeyboardReachable as _};
+use crate::workspace::bot_access::{Give, role_access};
 use crate::workspace::bots::{MausBotSignIn, NewTrekBot};
 use crate::workspace::schedules::RunsOn;
 use crate::workspace::{Route, SettingsPage, ThreadState, Workspace};
@@ -61,7 +68,6 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use trek_core::bots::access::Access;
-use trek_core::bots::events::On;
 use trek_core::bots::{
     Account, Author, Avatar, Bot, Config, Control, PALS, Platform, Role as Job, Schedule, Status,
     TrekBot, Uses,
@@ -129,6 +135,19 @@ struct Grouping {
 enum Field {
     Line(Entity<InputState>),
     Text(Entity<TextareaState>),
+}
+
+/// What the settings of one of Trek's own show of its record and a phone can change too: its
+/// name, role, instructions, schedule and routine. None for a bot on another platform.
+fn own_texts(bot: &Bot) -> Option<[String; 5]> {
+    let t = bot.trek.as_ref()?;
+    Some([
+        bot.name.clone(),
+        t.role.clone(),
+        t.instructions.clone(),
+        t.schedule.map(|s| s.text()).unwrap_or_default(),
+        t.routine.clone(),
+    ])
 }
 
 impl Field {
@@ -272,6 +291,8 @@ pub struct BotsView {
     filled_for: Option<String>,
     /// They were read while another computer had its schedule.
     filled_away: bool,
+    /// What one of Trek's own had in its record when they were ([`own_texts`]).
+    filled_own: Option<[String; 5]>,
     /// The bot the composer's placeholder names.
     named_for: Option<String>,
     saving: bool,
@@ -465,6 +486,7 @@ impl BotsView {
             columns: HashMap::new(),
             filled_for: None,
             filled_away: false,
+            filled_own: None,
             named_for: None,
             saving: false,
             note: None,
@@ -670,15 +692,7 @@ impl BotsView {
             // One the owner typed stays, and stays in sight.
             h.schedule = h.folder.is_some() || !role.schedule.is_empty() || (h.schedule && !anew);
             if !same {
-                h.access = match upkeep {
-                    true => trek_core::bots::upkeep::access(),
-                    false => Access::safe(),
-                };
-            }
-            if role.uses == Uses::Career {
-                for s in [trek_core::desk::CV, trek_core::desk::JOBS] {
-                    h.access.set(s, true);
-                }
+                h.access = role_access(role);
             }
         }
         cx.notify();
@@ -690,9 +704,25 @@ impl BotsView {
         let ws = self.workspace.read(cx);
         let away = ws.schedule_fixed(&bot.id).is_some()
             || matches!(ws.runs_on(&bot.id), RunsOn::Unknown { .. });
+        let own = own_texts(bot);
         if self.filled_for.as_deref() == Some(&bot.id) && self.filled_away == away {
+            // Changed from a phone meanwhile: a field nobody has typed in follows it, or Save
+            // would put back what it had.
+            let was = std::mem::replace(&mut self.filled_own, own.clone());
+            if let (Some(was), Some(now)) = (was, own)
+                && was != now
+            {
+                let f = &self.fields;
+                let fields = [&f.name, &f.role, &f.instructions, &f.schedule, &f.routine];
+                for ((field, was), now) in fields.into_iter().zip(was).zip(now) {
+                    if was != now && field.value(cx) == was {
+                        field.set(&now, window, cx);
+                    }
+                }
+            }
             return;
         }
+        self.filled_own = own;
         self.filled_for = Some(bot.id.clone());
         self.filled_away = away;
         self.feed = Default::default();
@@ -1166,21 +1196,13 @@ impl BotsView {
         }
         let mail = hiring.role.is_some_and(|r| r.uses == Uses::Mail);
         let (people, about) = (self.fields.people.value(cx), self.fields.about.value(cx));
-        // Named, but nowhere to look: it would never start.
         let empty = |typed: &str| trek_core::bots::events::names(typed).is_empty();
         let named = !(empty(&people) && empty(&about));
         let ws = self.workspace.read(cx);
-        let picked = (ws.bot_connections_offered().iter())
-            .filter(|o| (o.kind).is_some_and(|(id, _)| id == trek_core::desk::mail::KIND))
-            .any(|o| hiring.access.has(ws.conn(&o.name)));
-        if mail && named && ws.mailboxes_in(&hiring.access).is_empty() {
-            let why = match picked {
-                // Not signed in yet, or its search is switched off.
-                true => {
-                    "Trek can't look in that inbox yet: open it in Settings › Connections first, or leave out whose emails start it."
-                }
-                false => "Pick the inbox it looks in, or leave out whose emails start it.",
-            };
+        if mail
+            && named
+            && let Some(why) = ws.mail_unready(&hiring.access)
+        {
             if let Some(h) = self.hiring.as_mut() {
                 h.error = Some(why.into());
             }
@@ -1216,12 +1238,8 @@ impl BotsView {
                 }
                 // It looks from now on, where it was given an inbox and told what for.
                 if mail {
-                    self.workspace.update(cx, |ws, cx| {
-                        ws.bot_event_names(&id, &people, &about, cx);
-                        if !ws.bot_events(&id).watch(On::Email).unnamed() {
-                            ws.bot_event_switch(&id, On::Email, true, cx);
-                        }
-                    });
+                    self.workspace
+                        .update(cx, |ws, cx| ws.bot_starts_on_mail(&id, &people, &about, cx));
                 }
                 self.hiring = None;
                 self.clear_fields(window, cx);
@@ -3669,31 +3687,10 @@ impl BotsView {
             return vec![];
         };
         let ws = self.workspace.read(cx);
-        // Each one's name in its session, what the owner sees, and a line about it.
-        let offered: Vec<(String, String, String)> = match role.uses {
-            Uses::Nothing | Uses::Project => return vec![],
-            Uses::Career => (trek_core::desk::SERVERS.into_iter())
-                .filter(|s| *s != trek_core::desk::PROFILE || ws.github_ready())
-                .map(|s| {
-                    (
-                        s.to_string(),
-                        trek_core::bots::access::shown_name(s),
-                        desk::what(s).to_string(),
-                    )
-                })
-                .collect(),
-            Uses::Mail => (ws.bot_connections_offered().into_iter())
-                .filter(|o| (o.kind).is_some_and(|(id, _)| id == trek_core::desk::mail::KIND))
-                .map(|o| {
-                    let account = o.account.clone().unwrap_or_else(|| o.shown.clone());
-                    (
-                        o.name,
-                        account,
-                        "Reads mail and writes drafts, never sends".to_string(),
-                    )
-                })
-                .collect(),
-        };
+        if matches!(role.uses, Uses::Nothing | Uses::Project) {
+            return vec![];
+        }
+        let offered = ws.role_gives(role);
         let mail = role.uses == Uses::Mail;
         let mut out: Vec<AnyElement> = vec![];
         if offered.is_empty() {
@@ -3703,10 +3700,7 @@ impl BotsView {
                     .test_support()
                     .flex_wrap()
                     .gap(px(8.))
-                    .child(caption(
-                        "It needs a Gmail account you've added to Trek.",
-                        cx,
-                    ))
+                    .child(caption(NO_MAIL, cx))
                     .child(
                         Button::new("hire-add-mail")
                             .xsmall()
@@ -3721,9 +3715,9 @@ impl BotsView {
                     .into_any_element(),
             );
         } else {
-            let all: Vec<String> = offered.iter().map(|(name, ..)| name.clone()).collect();
+            let all: Vec<String> = offered.iter().map(|g| g.name.clone()).collect();
             let rows: Vec<AnyElement> = (offered.into_iter().enumerate())
-                .map(|(i, (name, title, note))| {
+                .map(|(i, Give { name, title, note })| {
                     let on = access.has(ws.conn(&name));
                     let others = all.clone();
                     div()
