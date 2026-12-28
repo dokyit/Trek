@@ -8,6 +8,7 @@
 //! part (making threads, following them) is the app's.
 
 use crate::store::{Item, ToolStatus};
+use trek_i18n::{Said, said};
 
 /// How many levels of agent-started threads may stack under one the user started: theirs may
 /// start threads, and those theirs, three levels down and no further.
@@ -75,12 +76,12 @@ impl Link {
     }
 
     /// What the row says before the other thread's title.
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Said {
         match self {
-            Link::Started => "Started thread",
-            Link::ContinuedIn => "Continued in",
-            Link::StartedBy => "Started by",
-            Link::ContinuedFrom => "Continued from",
+            Link::Started => said!("lineage-started"),
+            Link::ContinuedIn => said!("lineage-continued-in"),
+            Link::StartedBy => said!("lineage-started-by"),
+            Link::ContinuedFrom => said!("lineage-continued-from"),
         }
     }
 
@@ -181,7 +182,7 @@ mod tests {
             };
             assert_eq!(
                 (of_row(&id), title.as_str(), status),
-                (Some((link, "abc")), link.label(), ToolStatus::Done)
+                (Some((link, "abc")), link.label().as_str(), ToolStatus::Done)
             );
         }
         assert_eq!(of_row("trek-lineage:started:"), None);

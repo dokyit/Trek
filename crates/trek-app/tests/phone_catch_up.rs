@@ -498,7 +498,7 @@ fn usage_lists_an_agents_other_accounts_under_it() {
         trek.update(cx, |ws, _| {
             let status = ws.accounts.status.get_mut(&ids[0]).unwrap();
             status.limits.clear();
-            status.error = Some(format!("no such file: /Users/me/accounts/{}", ids[0]));
+            status.error = Some(format!("no such file: /Users/me/accounts/{}", ids[0]).into());
         });
         let row = usage(cx).await;
         let sent = serde_json::to_string(&row).unwrap();

@@ -15,6 +15,7 @@
 //! `phone_wait` never reach Trek as such: trek-mcp asks for `phone_elements`, then taps at x/y.
 
 use serde_json::{Value, json};
+use trek_i18n::{Said, said};
 
 /// The name sessions know the phone tools' server by.
 pub const SERVER: &str = "trek-phone";
@@ -382,29 +383,29 @@ pub fn is_tool(title: &str) -> bool {
 }
 
 /// What a phone tool row reads as in a transcript ("Tapped on the iPhone").
-pub fn label(title: &str) -> Option<&'static str> {
+pub fn label(title: &str) -> Option<Said> {
     if !is_tool(title) {
         return None;
     }
     let tool = TOOL_NAMES.iter().find(|t| title.ends_with(**t))?;
     Some(match *tool {
-        "phone_status" => "Checked the iPhone",
-        "phone_screenshot" => "Looked at the iPhone",
-        "phone_elements" => "Read the iPhone's screen",
-        "phone_wait" => "Waited on the iPhone",
-        "phone_tap" => "Tapped on the iPhone",
-        "phone_swipe" => "Swiped on the iPhone",
-        "phone_type" => "Typed on the iPhone",
-        "phone_key" => "Pressed a key on the iPhone",
-        "phone_home" => "Went to the iPhone's Home Screen",
-        "phone_open_app" => "Opened an app on the iPhone",
-        "phone_apps" => "Listed the iPhone's apps",
-        "phone_install" => "Installed an app on the iPhone",
-        "phone_files" => "Listed files on the iPhone",
-        "phone_push_file" => "Copied a file to the iPhone",
-        "phone_pull_file" => "Copied a file from the iPhone",
-        "phone_remove_file" => "Removed a file from the iPhone",
-        _ => "Let go of the iPhone",
+        "phone_status" => said!("phone-status"),
+        "phone_screenshot" => said!("phone-screenshot"),
+        "phone_elements" => said!("phone-elements"),
+        "phone_wait" => said!("phone-wait"),
+        "phone_tap" => said!("phone-tap"),
+        "phone_swipe" => said!("phone-swipe"),
+        "phone_type" => said!("phone-type"),
+        "phone_key" => said!("phone-key"),
+        "phone_home" => said!("phone-home"),
+        "phone_open_app" => said!("phone-open-app"),
+        "phone_apps" => said!("phone-apps"),
+        "phone_install" => said!("phone-install"),
+        "phone_files" => said!("phone-files"),
+        "phone_push_file" => said!("phone-push-file"),
+        "phone_pull_file" => said!("phone-pull-file"),
+        "phone_remove_file" => said!("phone-remove-file"),
+        _ => said!("phone-release"),
     })
 }
 
@@ -473,7 +474,7 @@ mod tests {
         assert!(is_tool("phone_home"));
         assert!(!is_tool("mcp__other__phone_tap"));
         assert_eq!(
-            label("mcp__trek-phone__phone_install"),
+            label("mcp__trek-phone__phone_install").as_deref(),
             Some("Installed an app on the iPhone")
         );
         assert_eq!(label("Bash"), None);

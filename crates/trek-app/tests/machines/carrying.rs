@@ -131,7 +131,7 @@ fn a_thread_goes_to_another_computer_with_its_files_and_comes_back_with_what_was
         });
         let row = row.expect("a row that opens it there");
         assert_eq!(
-            (row.label, row.title.as_str()),
+            (row.label.as_str(), row.title.as_str()),
             ("Continued on", "Machine B")
         );
 

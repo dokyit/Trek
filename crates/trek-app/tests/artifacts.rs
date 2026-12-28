@@ -762,7 +762,7 @@ fn a_page_that_fails_says_so_in_one_line_and_runs_again() {
         );
         assert_eq!(
             said(&trek, cx, "artifact-health-").as_deref(),
-            Some(watch::PART_NOT_RUN)
+            Some(watch::Line::PartNotRun.said().as_str())
         );
         assert_eq!(
             said(&trek, cx, "artifact-said-"),
@@ -795,7 +795,7 @@ fn a_page_that_fails_says_so_in_one_line_and_runs_again() {
         );
         assert_eq!(
             said(&trek, cx, "artifact-health-").as_deref(),
-            Some(watch::NOT_LOADED)
+            Some(watch::Line::NotLoaded.said().as_str())
         );
     });
 }
@@ -809,8 +809,8 @@ fn a_slow_page_isnt_called_broken_and_an_empty_one_has_a_word() {
         let trek = open(cx);
         answered(&trek, cx, &answer(PAGE), true);
         for (state, line) in [
-            ("slow", Some(watch::STILL_LOADING)),
-            ("blank", Some(watch::NOTHING_YET)),
+            ("slow", Some(watch::Line::StillLoading)),
+            ("blank", Some(watch::Line::NothingYet)),
             ("shown", None),
         ] {
             post(
@@ -819,8 +819,8 @@ fn a_slow_page_isnt_called_broken_and_an_empty_one_has_a_word() {
                 &format!(r#"{{"n":"{{nonce}}","t":"state","v":"{state}"}}"#),
             );
             assert_eq!(
-                said(&trek, cx, "artifact-health-").as_deref(),
-                line,
+                said(&trek, cx, "artifact-health-"),
+                line.map(|l| l.said().into()),
                 "{state}"
             );
             assert!(
@@ -846,7 +846,7 @@ fn a_page_that_stops_answering_or_ends_gets_a_word() {
         settle(&trek, cx);
         assert_eq!(
             said(&trek, cx, "artifact-health-").as_deref(),
-            Some(watch::NOT_ANSWERING)
+            Some(watch::Line::NotAnswering.said().as_str())
         );
         // Its first word takes that back.
         post(&trek, cx, r#"{"n":"{nonce}","t":"h","v":300}"#);
@@ -869,7 +869,7 @@ fn a_page_that_stops_answering_or_ends_gets_a_word() {
         crash(cx);
         assert_eq!(
             said(&trek, cx, "artifact-health-").as_deref(),
-            Some(watch::STOPPED)
+            Some(watch::Line::Stopped.said().as_str())
         );
         assert_eq!(log.borrow().runs_again, runs);
         let again = on_screen(&trek, cx, "artifact-again-").expect("a Run again button");
@@ -911,7 +911,7 @@ fn the_question_about_a_site_comes_before_the_line() {
         settle(&trek, cx);
         assert_eq!(
             said(&trek, cx, "artifact-health-").as_deref(),
-            Some(watch::NOT_LOADED)
+            Some(watch::Line::NotLoaded.said().as_str())
         );
     });
 }

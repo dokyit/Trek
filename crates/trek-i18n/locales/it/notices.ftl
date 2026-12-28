@@ -38,6 +38,14 @@ limit-model = Limite di { $model }
 limit-other = Limite di utilizzo
 notice-wrap-up = { $limit } ({ $percent }% utilizzato): Trek ha chiesto all’agente di concludere
 notice-wrap-up-resets = { $limit } ({ $percent }% utilizzato, azzeramento: { $at }): Trek ha chiesto all’agente di concludere
+limit-daily = Limite giornaliero
+limit-monthly = Limite mensile
+limit-window-of = { $window ->
+    [session] 5 ore
+    [daily] Giornaliero
+    [monthly] Mensile
+   *[weekly] Settimanale
+} · { $name }
 
 ## What an MCP server asked the user
 

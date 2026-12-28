@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use trek_agents::{Decision, McpServer};
 use trek_core::RunState;
+use trek_i18n::Said;
 
 /// How long a browser tool call may take: an approval waits for the user.
 const TOOL_TIMEOUT_SECS: u64 = 1200;
@@ -159,8 +160,8 @@ impl Workspace {
     pub fn browser_ask(
         &mut self,
         thread: &str,
-        title: String,
-        detail: String,
+        title: impl Into<Said>,
+        detail: impl Into<Said>,
         cx: &mut Context<Self>,
     ) -> (String, async_channel::Receiver<Decision>) {
         self.browser_ask_as(ASK_PREFIX, thread, title, detail, cx)
@@ -171,8 +172,8 @@ impl Workspace {
     pub fn browser_ask_each_time(
         &mut self,
         thread: &str,
-        title: String,
-        detail: String,
+        title: impl Into<Said>,
+        detail: impl Into<Said>,
         cx: &mut Context<Self>,
     ) -> (String, async_channel::Receiver<Decision>) {
         self.browser_ask_as(EACH_TIME_PREFIX, thread, title, detail, cx)
@@ -183,8 +184,8 @@ impl Workspace {
     pub fn browser_ask_every_call(
         &mut self,
         thread: &str,
-        title: String,
-        detail: String,
+        title: impl Into<Said>,
+        detail: impl Into<Said>,
         cx: &mut Context<Self>,
     ) -> (String, async_channel::Receiver<Decision>) {
         self.browser_ask_as(NO_SESSION_PREFIX, thread, title, detail, cx)
@@ -195,8 +196,8 @@ impl Workspace {
     pub fn browser_ask_for_bot(
         &mut self,
         thread: &str,
-        title: String,
-        detail: String,
+        title: impl Into<Said>,
+        detail: impl Into<Said>,
         cx: &mut Context<Self>,
     ) -> (String, async_channel::Receiver<Decision>) {
         self.browser_ask_as(BOT_SEND_PREFIX, thread, title, detail, cx)
@@ -213,8 +214,8 @@ impl Workspace {
         &mut self,
         prefix: &str,
         thread: &str,
-        title: String,
-        detail: String,
+        title: impl Into<Said>,
+        detail: impl Into<Said>,
         cx: &mut Context<Self>,
     ) -> (String, async_channel::Receiver<Decision>) {
         self.browser_ask_card(prefix, thread, title, detail, false, cx)
@@ -226,8 +227,8 @@ impl Workspace {
         &mut self,
         prefix: &str,
         thread: &str,
-        title: String,
-        detail: String,
+        title: impl Into<Said>,
+        detail: impl Into<Said>,
         after_turn: bool,
         cx: &mut Context<Self>,
     ) -> (String, async_channel::Receiver<Decision>) {
@@ -238,7 +239,8 @@ impl Workspace {
             return (id, rx);
         };
         ASKS.lock().unwrap().insert(id.clone(), tx);
-        let why = super::attention::Why::asking(&title, &detail, None);
+        let (title, detail) = (title.into(), detail.into());
+        let why = super::attention::Why::asking(title.clone(), detail.clone(), None);
         live.ask(PendingPermission {
             request_id: id.clone(),
             title,

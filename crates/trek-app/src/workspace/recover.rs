@@ -764,7 +764,7 @@ impl Workspace {
         self.task_turn_ended(id, false, cx);
         if let Some(t) = self.thread(id).filter(|t| t.parent_id.is_none()).cloned() {
             cx.emit(WorkspaceEvent::Attention {
-                message: format!("Failed: {}", t.title),
+                message: said!("alert-failed", title = &t.title),
                 thread: id.to_string(),
                 button: None,
             });

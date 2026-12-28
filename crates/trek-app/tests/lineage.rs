@@ -60,7 +60,7 @@ fn notices(trek: &Trek, cx: &mut TestAppContext) -> Notices {
                 message, button, ..
             } => sink
                 .borrow_mut()
-                .push((message.clone(), button.map(str::to_string))),
+                .push((message.to_string(), button.clone())),
             WorkspaceEvent::Toast { message, undo } => sink
                 .borrow_mut()
                 .push((message.clone(), undo.as_ref().map(|u| format!("{u:?}")))),

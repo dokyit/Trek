@@ -206,7 +206,11 @@ async fn card(trek: &Trek, cx: &mut TestAppContext, thread: &str) -> (String, St
     .await;
     trek.read(cx, |ws, _| {
         let p = &ws.live[thread].permissions[0];
-        (p.request_id.clone(), p.title.clone(), p.detail.clone())
+        (
+            p.request_id.clone(),
+            p.title.to_string(),
+            p.detail.to_string(),
+        )
     })
 }
 
@@ -714,7 +718,7 @@ fn a_school_calendar_is_read_quoted_and_reminds_once() {
         let sub = cx.update(|cx| {
             cx.subscribe(&trek.ws, move |_, e: &WorkspaceEvent, _| {
                 if let WorkspaceEvent::Attention { message, .. } = e {
-                    to.borrow_mut().push(message.clone());
+                    to.borrow_mut().push(message.to_string());
                 }
             })
         });

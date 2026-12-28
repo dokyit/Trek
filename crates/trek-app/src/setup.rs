@@ -34,7 +34,7 @@ use trek_agents::opencode_free::FreeModel;
 use trek_core::AgentId;
 use trek_core::catalog::DIRECT_PROVIDERS;
 use trek_core::detect::{Availability, DetectedAgent};
-use trek_i18n::t;
+use trek_i18n::{Said, t};
 
 /// A feature that needs macOS permissions, asked for when it's first used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,26 +81,20 @@ impl Feature {
     /// The card's title.
     pub fn title(&self) -> String {
         match self {
-            Feature::ComputerUse => "Computer use needs Accessibility and Screen Recording".into(),
-            Feature::Dictation => "Dictation needs the Microphone and Speech Recognition".into(),
-            Feature::Banners => "Banners need Notifications".into(),
-            Feature::ProtectedFolder(folder) => format!("macOS kept the agent out of {folder}"),
+            Feature::ComputerUse => t!("feature-computer-use"),
+            Feature::Dictation => t!("feature-dictation"),
+            Feature::Banners => t!("feature-banners"),
+            Feature::ProtectedFolder(folder) => t!("feature-protected-folder", folder = folder),
         }
     }
 
     /// Why the feature needs them, in one line.
-    pub fn why(&self) -> &'static str {
+    pub fn why(&self) -> String {
         match self {
-            Feature::ComputerUse => {
-                "So the agent can click and type in other apps, and see the windows it works in."
-            }
-            Feature::Dictation => "So Trek can hear you and turn what you say into text.",
-            Feature::Banners => {
-                "So Trek can tell you when a thread finishes while you're in another app."
-            }
-            Feature::ProtectedFolder(_) => {
-                "Full Disk Access lets agents work in Documents, Desktop and iCloud Drive without a prompt for each folder."
-            }
+            Feature::ComputerUse => t!("feature-computer-use-why"),
+            Feature::Dictation => t!("feature-dictation-why"),
+            Feature::Banners => t!("feature-banners-why"),
+            Feature::ProtectedFolder(_) => t!("feature-protected-folder-why"),
         }
     }
 
@@ -216,7 +210,7 @@ pub struct Connect {
     /// It's on this computer: found before, or installed here just now.
     pub installed: bool,
     /// The last line the install or sign-in printed.
-    pub line: String,
+    pub line: Said,
     /// The sign-in page, once the sign-in printed it.
     pub url: Option<String>,
 }
@@ -232,7 +226,7 @@ pub enum Stage {
     Choosing,
     /// Start free: none of the free models is one Trek picks for people, so they choose.
     Choose(Vec<FreeModel>),
-    Failed(String),
+    Failed(Said),
 }
 
 /// One item of the setup checklist.
@@ -394,9 +388,9 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
     let buttons = missing.iter().map(|(p, status)| {
         let p = *p;
         let label = match (status, p.grant(*status, prompted.contains(&p))) {
-            (Status::Replaced, _) => "Restart Trek".to_string(),
-            (_, Grant::Prompt) => format!("Allow {}", short_name(p)),
-            (_, Grant::Pane) => format!("Open {} settings", short_name(p)),
+            (Status::Replaced, _) => t!("settings-restart-trek"),
+            (_, Grant::Prompt) => t!("permission-allow", permission = short_name(p)),
+            (_, Grant::Pane) => t!("permission-open-settings", permission = short_name(p)),
         };
         let ws = ws.clone();
         Button::new(SharedString::from(format!("ask-grant-{}", p.key())))
@@ -456,10 +450,14 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                                     ),
                             )
                             .child(
-                                crate::ui::icon_button("ask-dismiss", IconName::Close, "Not now")
-                                    .on_click(move |_, _, cx| {
-                                        dismiss.update(cx, |ws, cx| ws.dismiss_permission_ask(cx))
-                                    }),
+                                crate::ui::icon_button(
+                                    "ask-dismiss",
+                                    IconName::Close,
+                                    t!("toast-not-now"),
+                                )
+                                .on_click(move |_, _, cx| {
+                                    dismiss.update(cx, |ws, cx| ws.dismiss_permission_ask(cx))
+                                }),
                             ),
                     ),
             )
@@ -470,8 +468,8 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
 /// What a button calls a permission.
 fn short_name(p: Permission) -> String {
     match p {
-        Permission::ScreenRecording => "Screen Recording".into(),
-        Permission::FullDiskAccess => "Full Disk Access".into(),
+        Permission::ScreenRecording => t!("platform-screen-recording"),
+        Permission::FullDiskAccess => t!("permission-full-disk"),
         other => other.title(),
     }
 }
@@ -481,9 +479,15 @@ pub struct FreeStart {
     /// What people know it as.
     pub name: &'static str,
     /// What it takes to start.
-    pub needs: &'static str,
+    pub needs: fn() -> String,
     /// What to expect of it, and what becomes of what's sent: said before anything is pressed.
-    pub limits: &'static str,
+    pub limits: fn() -> String,
+}
+
+impl FreeStart {
+    fn about(&self) -> String {
+        format!("{} {}", (self.needs)(), (self.limits)())
+    }
 }
 
 /// "Start free": OpenCode, whose free models answer without an account. The models Trek picks are
@@ -492,15 +496,15 @@ pub struct FreeStart {
 /// (<https://opencode.ai/legal/terms-of-service>).
 pub const FREE: FreeStart = FreeStart {
     name: "OpenCode",
-    needs: "No account needed.",
-    limits: "Free models can change or reach a limit, and OpenCode may use what you send to improve its service.",
+    needs: || t!("setup-free-needs"),
+    limits: || t!("setup-free-limits"),
 };
 
 /// OpenRouter's free models, under "Other ways": a free account, signed in to in the browser.
 pub const FREE_OPENROUTER: FreeStart = FreeStart {
     name: "OpenRouter",
-    needs: "Needs a free OpenRouter account, no card.",
-    limits: "Free models are slower and have a daily limit.",
+    needs: || t!("setup-openrouter-needs"),
+    limits: || t!("setup-openrouter-limits"),
 };
 
 /// OpenRouter's key among Trek's providers.
@@ -551,7 +555,7 @@ pub struct Choice {
     /// What it needs, a sentence or two.
     pub needs: String,
     /// What's here already, if its words don't say so.
-    pub mark: Option<&'static str>,
+    pub mark: Option<String>,
     /// Its button, when there's something to do.
     pub action: Option<String>,
 }
@@ -568,28 +572,30 @@ pub fn choices(agents: &[DetectedAgent], free_ready: bool, off: &[String]) -> Ve
     };
     let plan = |id, go, agent: AgentId| {
         let (plan, app) = plan_and_app(&agent);
-        let uses = format!("Uses your {plan} plan through {app}.");
+        let uses = t!("setup-plan-used", plan = &plan, app = &app);
         let (mark, action, needs) = match found(&agent) {
-            Availability::Ready if off.contains(&agent.key()) => {
-                (Some("Turned off"), Some(format!("Turn on {plan}")), uses)
-            }
-            Availability::Ready => (Some("Signed in"), None, uses),
+            Availability::Ready if off.contains(&agent.key()) => (
+                Some(t!("setup-turned-off")),
+                Some(t!("setup-turn-on", plan = &plan)),
+                uses,
+            ),
+            Availability::Ready => (Some(t!("settings-signed-in")), None, uses),
             Availability::NeedsLogin => (
                 None,
-                Some(format!("Sign in to {plan}")),
-                format!("{app} is installed, not signed in."),
+                Some(t!("setup-sign-in-to", name = &plan)),
+                t!("setup-not-signed-in", app = &app),
             ),
             _ => (
                 None,
-                Some(format!("Set up {plan}")),
-                format!("Trek installs {app}, then you sign in."),
+                Some(t!("setup-plan-set-up", plan = &plan)),
+                t!("setup-plan-install", app = &app),
             ),
         };
         Choice {
             id,
             go,
             agent,
-            title: format!("I pay for {plan}"),
+            title: t!("setup-have-plan", plan = plan),
             needs,
             mark,
             action,
@@ -600,10 +606,10 @@ pub fn choices(agents: &[DetectedAgent], free_ready: bool, off: &[String]) -> Ve
             id: "connect-free",
             go: "connect-free-go",
             agent: free_agent(),
-            title: "I don't have a paid plan".into(),
-            needs: format!("{} {}", FREE.needs, FREE.limits),
-            mark: free_ready.then_some("Ready"),
-            action: (!free_ready).then(|| "Start free".into()),
+            title: t!("setup-no-plan"),
+            needs: FREE.about(),
+            mark: free_ready.then(|| t!("settings-ready")),
+            action: (!free_ready).then(|| t!("setup-start-free")),
         },
         plan("connect-claude", "connect-claude-go", AgentId::ClaudeCode),
         plan("connect-chatgpt", "connect-chatgpt-go", AgentId::Codex),
@@ -812,8 +818,8 @@ fn choices_card(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
         )
         .into_any_element();
     panel_card(
-        "How do you want to start?".into(),
-        "Trek needs one AI agent to work with. You can start without paying.".into(),
+        t!("setup-how"),
+        t!("setup-how-note"),
         free.into_iter()
             .chain([plans, footer(ws, true, None, None, cx)]),
         &w.connect_scroll,
@@ -843,7 +849,7 @@ fn footer(
     cx: &App,
 ) -> AnyElement {
     let open = others && ws.read(cx).connect_others;
-    let link = |id: &'static str, label: &'static str, place: SettingsPlace| {
+    let link = |id: &'static str, label: String, place: SettingsPlace| {
         let ws = ws.clone();
         Button::new(id)
             .ghost()
@@ -871,7 +877,7 @@ fn footer(
                 h_flex()
                     .gap(px(4.))
                     .text_color(cx.theme().muted_foreground)
-                    .child("Other ways")
+                    .child(t!("setup-other-ways"))
                     .child(
                         Icon::new(if open {
                             IconName::ChevronDown
@@ -901,7 +907,7 @@ fn footer(
         .when(open, |el| {
             el.child(link(
                 "connect-keys",
-                "An API key",
+                t!("setup-way-key"),
                 SettingsSection::ApiKeys.into(),
             ))
             .child({
@@ -909,7 +915,7 @@ fn footer(
                 Button::new("connect-openrouter")
                     .ghost()
                     .small()
-                    .label("OpenRouter's free models")
+                    .label(t!("setup-way-openrouter"))
                     .on_click(move |_, _, cx| {
                         ws.update(cx, |ws, cx| {
                             ws.cancel_connect(cx);
@@ -919,12 +925,12 @@ fn footer(
             })
             .child(link(
                 "connect-local",
-                "A model on this computer",
+                t!("setup-way-local"),
                 SettingsSection::LocalModels.into(),
             ))
             .child(link(
                 "connect-other",
-                "Another agent",
+                t!("setup-way-agent"),
                 SettingsPage::Agents.into(),
             ))
         })
@@ -972,20 +978,20 @@ pub fn start_steps(c: &Connect) -> Vec<(StepState, String)> {
     let mut steps = vec![];
     if c.agent != openrouter_agent() {
         steps.push(match &c.stage {
-            _ if c.installed => (StepState::Done, format!("{app} is installed")),
-            Stage::Failed(_) => (StepState::Failed, format!("Install {app}")),
-            _ => (StepState::Busy, format!("Installing {app}…")),
+            _ if c.installed => (StepState::Done, t!("setup-installed", app = app)),
+            Stage::Failed(_) => (StepState::Failed, t!("setup-install", app = app)),
+            _ => (StepState::Busy, t!("setup-installing", name = app)),
         });
     }
     let site = free_way(&c.agent).map_or(plan, |way| way.name.to_string());
     let title = match (c.agent == free_agent(), second) {
-        (true, StepState::Busy) => "Choosing a free model…".to_string(),
-        (true, _) => "Choose a free model".to_string(),
-        (_, StepState::Busy) => format!("Finish signing in to {site} in your browser"),
-        _ => format!("Sign in to {site}"),
+        (true, StepState::Busy) => t!("setup-choosing-model"),
+        (true, _) => t!("setup-choose-model"),
+        (_, StepState::Busy) => t!("setup-signing-in", name = site),
+        _ => t!("setup-sign-in-to", name = site),
     };
     steps.push((second, title));
-    steps.push((StepState::Later, "Send your first message".into()));
+    steps.push((StepState::Later, t!("setup-first-message")));
     steps
 }
 
@@ -996,20 +1002,16 @@ fn steps_card(ws: &Entity<Workspace>, c: &Connect, cx: &App) -> AnyElement {
     let (plan, app) = plan_and_app(&c.agent);
     let (title, about) = if let Some(way) = free {
         let title = match c.agent == free_agent() {
-            true => "Start free".to_string(),
-            false => format!("Start with {}", way.name),
+            true => t!("setup-start-free"),
+            false => t!("setup-start-with", name = way.name),
         };
-        (title, format!("{} {}", way.needs, way.limits))
-    } else if c.installed {
-        (
-            format!("Set up {plan}"),
-            format!("Sign in and {plan} is ready to work with you."),
-        )
+        (title, way.about())
     } else {
-        (
-            format!("Set up {plan}"),
-            format!("Trek installs {app}, then you sign in."),
-        )
+        let about = match c.installed {
+            true => t!("setup-plan-sign-in", plan = &plan),
+            false => t!("setup-plan-install", app = app),
+        };
+        (t!("setup-plan-set-up", plan = &plan), about)
     };
     let steps = start_steps(c);
     let last = steps.len();
@@ -1030,14 +1032,17 @@ fn steps_card(ws: &Entity<Workspace>, c: &Connect, cx: &App) -> AnyElement {
             .ghost()
             .small()
             .text_color(cx.theme().muted_foreground)
-            .label("Do it in a terminal")
+            .label(t!("setup-use-terminal"))
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.connect_in_terminal(&agent, cx)))
             .into_any_element()
     });
     let out = Button::new("connect-cancel")
         .ghost()
         .small()
-        .label(if waits { "Back" } else { "Cancel" })
+        .label(match waits {
+            true => t!("browser-nav-back"),
+            false => t!("connections-cancel"),
+        })
         .on_click({
             let ws = ws.clone();
             move |_, _, cx| ws.update(cx, |ws, cx| ws.cancel_connect(cx))
@@ -1071,32 +1076,28 @@ fn step_body(
     let free = free_way(&c.agent).is_some();
     match (&c.stage, state) {
         (Stage::Choosing, _) => (
-            (!c.line.is_empty()).then(|| said(c.line.clone(), cx).into_any_element()),
+            (!c.line.is_empty()).then(|| said(c.line.shown().into_owned(), cx).into_any_element()),
             None,
         ),
         (Stage::Choose(models), _) => (Some(choose_body(ws, models, cx)), None),
         (Stage::Installing, _) => (
-            (!c.line.is_empty())
-                .then(|| said(c.line.clone(), cx).truncate().into_any_element()),
+            (!c.line.is_empty()).then(|| {
+                said(c.line.shown().into_owned(), cx)
+                    .truncate()
+                    .into_any_element()
+            }),
             None,
         ),
         (Stage::ToSignIn, _) => {
             let ws = ws.clone();
             (
+                Some(said(t!("setup-opens-browser", plan = plan), cx).into_any_element()),
                 Some(
-                    said(
-                        format!("This opens your browser. Use the account you pay for {plan} with, then come back here."),
-                        cx,
-                    )
-                    .into_any_element(),
-                ),
-                Some(
-                    Button::new("connect-sign-in").small()
+                    Button::new("connect-sign-in")
+                        .small()
                         .primary()
-                        .label(format!("Sign in to {plan}"))
-                        .on_click(move |_, _, cx| {
-                            ws.update(cx, |ws, cx| ws.connect_sign_in(cx))
-                        })
+                        .label(t!("setup-sign-in-to", name = plan))
+                        .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.connect_sign_in(cx)))
                         .into_any_element(),
                 ),
             )
@@ -1107,18 +1108,19 @@ fn step_body(
                     // The free start says how it's going in Trek's words; a CLI's own lines (its
                     // prompt for a pasted code) mean nothing here.
                     match (free, c.line.is_empty()) {
-                        (true, false) => c.line.clone(),
-                        (true, true) => "Make a free account or use yours. Trek picks it up as soon as you're signed in.".into(),
-                        _ => format!("Use the account you pay for {plan} with. Trek picks it up as soon as you're signed in."),
+                        (true, false) => c.line.shown().into_owned(),
+                        (true, true) => t!("setup-signing-in-free"),
+                        _ => t!("setup-signing-in-plan", plan = plan),
                     },
                     cx,
                 )
                 .into_any_element(),
             ),
             c.url.clone().map(|url| {
-                Button::new("connect-open-page").small()
+                Button::new("connect-open-page")
+                    .small()
                     .outline()
-                    .label("Open the sign-in page")
+                    .label(t!("setup-open-sign-in"))
                     .on_click(move |_, _, cx| cx.open_url(&url))
                     .into_any_element()
             }),
@@ -1132,10 +1134,7 @@ fn step_body(
 fn choose_body(ws: &Entity<Workspace>, models: &[FreeModel], cx: &App) -> AnyElement {
     v_flex()
         .gap(px(6.))
-        .child(said(
-            "The free models Trek picks for you aren't there right now. Choose one yourself, or start another way.",
-            cx,
-        ))
+        .child(said(t!("setup-choose-note"), cx))
         .children(models.iter().enumerate().map(|(i, m)| {
             let (ws, id) = (ws.clone(), m.id.clone());
             h_flex()
@@ -1152,7 +1151,7 @@ fn choose_body(ws: &Entity<Workspace>, models: &[FreeModel], cx: &App) -> AnyEle
                             ws.update(cx, |ws, cx| ws.choose_free_model(&id, cx))
                         }),
                 )
-                .child(said(capitalized(m.data.words()), cx))
+                .child(said(capitalized(&m.data.words().shown()), cx))
         }))
         .into_any_element()
 }
@@ -1167,38 +1166,44 @@ fn capitalized(words: &str) -> String {
 }
 
 /// A step that failed: what that means, why, and the ways on.
-fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &App) -> AnyElement {
+fn failed_body(
+    ws: &Entity<Workspace>,
+    c: &Connect,
+    why: &Said,
+    plan: &str,
+    cx: &App,
+) -> AnyElement {
     let free = free_way(&c.agent).is_some();
     let means = if free {
-        "That didn't work, so no agent is ready yet.".to_string()
+        t!("setup-free-failed")
     } else if c.installed {
-        format!("The sign-in didn't go through, so Trek can't use {plan} yet.")
+        t!("setup-sign-in-failed", plan = plan)
     } else {
-        format!("Trek can't use {plan} yet.")
+        t!("setup-install-failed", plan = plan)
     };
     let again = {
         let (ws, agent) = (ws.clone(), c.agent.clone());
         Button::new("connect-retry")
             .small()
             .primary()
-            .label("Try again")
+            .label(t!("connections-try-again"))
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.connect_agent(agent.clone(), cx)))
     };
-    let (instead, needs) = if c.agent == free_agent() {
+    let (instead, way) = if c.agent == free_agent() {
         let ws = ws.clone();
         let button = Button::new("connect-openrouter-instead")
             .small()
             .outline()
-            .label("Use OpenRouter instead")
+            .label(t!("setup-use-openrouter"))
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.start_openrouter(cx)));
-        (button, Some(FREE_OPENROUTER.needs))
+        (button, Some(&FREE_OPENROUTER))
     } else if free {
         // A key pasted in Settings is the other way to the provider.
         let ws = ws.clone();
         let button = Button::new("connect-key-instead")
             .small()
             .outline()
-            .label("Use a key instead")
+            .label(t!("setup-use-key"))
             .on_click(move |_, _, cx| {
                 crate::privacy::count_setup_step("link:keys");
                 ws.update(cx, |ws, cx| {
@@ -1212,14 +1217,14 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
         let button = Button::new("connect-free-instead")
             .small()
             .outline()
-            .label("Start free instead")
+            .label(t!("setup-free-instead"))
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.start_free(cx)));
-        (button, Some(FREE.needs))
+        (button, Some(&FREE))
     };
     v_flex()
         .gap(px(2.))
         .child(said(means, cx).text_color(cx.theme().foreground))
-        .child(said(why.to_string(), cx))
+        .child(said(why.shown().into_owned(), cx))
         .child(
             h_flex()
                 .flex_wrap()
@@ -1228,7 +1233,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
                 .gap(px(8.))
                 .child(again)
                 .child(instead)
-                .children(needs.map(|needs| said(needs, cx))),
+                .children(way.map(|way| said((way.needs)(), cx))),
         )
         .into_any_element()
 }
@@ -1345,8 +1350,8 @@ pub fn free_help(
         .small()
         .map(|b| if limited { b.outline() } else { b.primary() })
         .label(match why {
-            FreeHelp::NoModel => "Choose a free model",
-            _ => "Try another free model",
+            FreeHelp::NoModel => t!("setup-choose-model"),
+            _ => t!("free-try-another"),
         })
         .dropdown_menu(move |mut menu, _, cx| {
             // Read as it opens: the list may have come since the row was drawn.
@@ -1357,19 +1362,19 @@ pub fn free_help(
                     .collect(),
                 FreeList::Unknown | FreeList::Asking => {
                     asks.update(cx, |ws, cx| ws.list_free_models(cx));
-                    return menu.label("Asking OpenCode what's free. Open this again in a moment.");
+                    return menu.label(t!("free-asking"));
                 }
             };
             if others.is_empty() {
                 return menu.label(match why {
-                    FreeHelp::NoModel => "OpenCode lists no free model right now",
-                    _ => "OpenCode lists no other free model right now",
+                    FreeHelp::NoModel => t!("free-none"),
+                    _ => t!("free-no-other"),
                 });
             }
             menu = menu.max_h(px(320.)).scrollable(true);
             for m in others {
                 let (retry, id) = (retry.clone(), m.id.clone());
-                let label = format!("{} · {}", m.name, m.data.words());
+                let label = format!("{} · {}", m.name, m.data.words().shown());
                 menu = menu.item(
                     PopupMenuItem::new(label).on_click(move |_, _, cx| retry(id.clone(), cx)),
                 );
@@ -1381,7 +1386,7 @@ pub fn free_help(
         Button::new(("free-other-ways", ix))
             .small()
             .map(|b| if limited { b.primary() } else { b.outline() })
-            .label("Other ways to start")
+            .label(t!("free-other-ways"))
             .on_click(move |_, _, cx| {
                 ws.update(cx, |ws, cx| ws.open_settings(SettingsPage::Agents, cx))
             })
@@ -1398,15 +1403,9 @@ pub fn free_help(
         .py(px(4.))
         .child(said(
             match why {
-                FreeHelp::Limited => {
-                    "OpenCode's free models may share this limit, so another one may not answer either."
-                }
-                FreeHelp::Stopped => {
-                    "This model is free, so it can change, reach a limit or go away."
-                }
-                FreeHelp::NoModel => {
-                    "Choose a free one here, or any of OpenCode's models in the model menu below."
-                }
+                FreeHelp::Limited => t!("free-limited"),
+                FreeHelp::Stopped => t!("free-stopped"),
+                FreeHelp::NoModel => t!("free-no-model"),
             },
             cx,
         ))
@@ -1629,8 +1628,9 @@ mod tests {
             }
         }
         let action = |c: &Choice| c.action.clone();
+        let mark = |c: &Choice| c.mark.clone();
         assert_eq!(action(&fresh[0]).as_deref(), Some("Start free"));
-        assert!(fresh[0].needs.starts_with(FREE.needs));
+        assert!(fresh[0].needs.starts_with(&(FREE.needs)()));
         assert_eq!(action(&fresh[1]).as_deref(), Some("Set up Claude"));
         assert_eq!(
             fresh[1].needs,
@@ -1646,17 +1646,19 @@ mod tests {
             true,
             &[],
         );
-        assert_eq!((here[0].mark, action(&here[0])), (Some("Ready"), None));
+        assert_eq!(mark(&here[0]).as_deref(), Some("Ready"));
+        assert_eq!(action(&here[0]), None);
         assert_eq!(here[1].needs, "Claude Code is installed, not signed in.");
         assert_eq!(action(&here[1]).as_deref(), Some("Sign in to Claude"));
-        assert_eq!((here[2].mark, action(&here[2])), (Some("Signed in"), None));
+        assert_eq!(mark(&here[2]).as_deref(), Some("Signed in"));
+        assert_eq!(action(&here[2]), None);
         // Signed in but turned off in Settings: there's something to press.
         let off = choices(
             &[found(AgentId::Codex, Availability::Ready)],
             false,
             &[AgentId::Codex.key()],
         );
-        assert_eq!(off[2].mark, Some("Turned off"));
+        assert_eq!(mark(&off[2]).as_deref(), Some("Turned off"));
         assert_eq!(action(&off[2]).as_deref(), Some("Turn on ChatGPT"));
         assert_eq!(
             first_url("Opening browser… If it didn't open, visit: https://claude.ai/oauth/authorize?code=true&x=1 ").as_deref(),
@@ -1675,7 +1677,7 @@ mod tests {
                 agent,
                 stage,
                 installed,
-                line: String::new(),
+                line: Default::default(),
                 url: None,
             })
         };
