@@ -1,5 +1,6 @@
 package dev.trek.mobile.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +64,7 @@ internal fun TurnSignInRow(offer: TurnSignIn, computer: String, ask: TurnSignInA
     val shape = RoundedCornerShape(10.dp)
     Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
-            Modifier.alpha(if (ask.asking) 0.5f else 1f).clip(shape).border(1.dp, c.text.copy(alpha = 0.18f), shape)
+            Modifier.alpha(if (ask.asking) 0.5f else 1f).clip(shape).background(c.surface).border(1.dp, c.text.copy(alpha = 0.18f), shape)
                 .clickable(enabled = !ask.asking, role = Role.Button, onClick = onAsk).testTag("turn-sign-in")
                 .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
