@@ -80,7 +80,7 @@ fun CloneSheet(model: AppModel, host: HostUi, onCloned: (String) -> Unit, onDism
     var started by rememberSaveable { mutableStateOf(model.clones.runs.value[host.hostId]?.running == true) }
 
     val source = CloneSource.of(typed)
-    val into = CloneSource.folder(folder ?: source?.folder.orEmpty())
+    val into = CloneSource.folder(folder?.takeIf { it.isNotBlank() } ?: source?.folder.orEmpty())
     val run = runs[host.hostId]?.takeIf { it.running || started }
     val running = run?.running == true
     // Cloned, and in the list: the sheet has done what it's for.

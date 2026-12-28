@@ -495,7 +495,8 @@ class AppModel(
                     if (result == null) {
                         keepDraft(key, ComposerDraft.of(draft(key)).without(typed).unsent)
                         _draftResets.tryEmit(key)
-                        composer.clear()
+                        // Photos that came back meanwhile stay.
+                        composer.sent(photos, files)
                     } else {
                         // The computer didn't take the message: a file it names may be gone from it, so
                         // they go again next time.

@@ -146,6 +146,24 @@ struct QuoteTests {
         #expect(c.draft == "/side why?" && c.photos == [kept])
     }
 
+    /// A queued message taken back while files go up is after the one going, not part of it.
+    @Test func whatIsTakenBackWhileFilesGoUpStays() {
+        let c = ComposerState()
+        c.draft = "Look at this"
+        c.add("And run the tests")
+        c.cleared(after: "Look at this", quoted: [], carried: [])
+        #expect(c.draft == "And run the tests")
+        #expect(ComposerState.left(of: "/side why?\nLook at this\n\nAnd run", after: "Look at this") == "/side why?\n\nAnd run")
+        // Undone meanwhile: that turn's words took its place.
+        c.draft = "Look at this"
+        c.put("Draw a map of the harbour")
+        c.cleared(after: "Look at this", quoted: [], carried: [])
+        #expect(c.draft == "Draw a map of the harbour")
+        // The keyboard corrected its last word as its field locked.
+        #expect(ComposerState.left(of: "Look at this picker", after: "Look at this pickr") == "")
+        #expect(ComposerState.left(of: "Look at this", after: "Look at this") == "")
+    }
+
     @Test func aSideQuestionGoesBackAsItWasTyped() {
         let quotes = [Quote(text: "the cache", from: "assistant")]
         #expect(SideCommand.typed(Quote.prepend(quotes, "why?")) == Quote.prepend(quotes, "/side why?"))
@@ -175,5 +193,26 @@ struct QuoteTests {
         #expect(QuotePlace.of(regular: true, width: 744, whole: 744) == .sheet)
         #expect(QuotePlace.of(regular: true, width: 600, whole: nil) == .sheet)
         #expect(QuotePlace.of(regular: false, width: 1032, whole: 1032) == .sheet)
+    }
+
+    /// The sidebar comes back only when it was put away for the picker.
+    @Test func theSidebarComesBackIfItWasPutAwayForAPage() {
+        let room = SidebarRoom(columns: .all)
+        room.putAway()
+        #expect(room.columns == .detailOnly)
+        room.bringBack()
+        #expect(room.columns == .all)
+        // Hidden by the reader: it stays hidden.
+        room.columns = .detailOnly
+        room.putAway()
+        room.bringBack()
+        #expect(room.columns == .detailOnly)
+        // Put away, brought back by the reader, then hidden by them.
+        room.columns = .all
+        room.putAway()
+        room.columns = .all
+        room.columns = .detailOnly
+        room.bringBack()
+        #expect(room.columns == .detailOnly)
     }
 }

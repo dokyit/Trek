@@ -71,13 +71,9 @@ struct ThreadsView: View {
     private var current: MainTab { place?.wrappedValue ?? .threads }
     /// Whether the sidebar shows: hidden only with something open beside it, so the list is never
     /// gone behind an empty pane.
-    @State private var columns: NavigationSplitViewVisibility = Launch.sidebarHidden ? .detailOnly : .all
+    @State private var sidebar = SidebarRoom(columns: Launch.sidebarHidden ? .detailOnly : .all)
     /// The sidebar's trailing edge in the window, for the hairline the backdrop draws there.
     @State private var sidebarEdge: CGFloat = 0
-    /// The split view's, both columns together.
-    @State private var splitWidth: CGFloat = 0
-    /// The page beside it put the sidebar away for its room, and gives it back.
-    @State private var sidebarYielded = false
 
     var body: some View {
         Group {
@@ -118,17 +114,6 @@ struct ThreadsView: View {
         .onChange(of: pendingOpen?.wrappedValue) { if stackShown { openPending() } }
     }
 
-    private func yieldSidebar(_ away: Bool) {
-        withAnimation(.smooth(duration: 0.25)) {
-            if away, columns != .detailOnly {
-                columns = .detailOnly
-                sidebarYielded = true
-            } else if !away, sidebarYielded {
-                columns = .all
-            }
-        }
-    }
-
     /// Opens the thread waiting for this tab, a turn of the run loop after UIKit's appearance
     /// callbacks: the stack matches its path to what its controller shows in the same pass.
     private func openPending() {
@@ -143,7 +128,7 @@ struct ThreadsView: View {
     /// The sidebar picks the thread (`path`'s first); what the thread opens from there (a
     /// sub-agent, a fork) is pushed over it in the detail column, as on an iPhone.
     private var split: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView(columnVisibility: $sidebar.columns) {
             list
                 // Inside the column's width, which the split view reads off the column's root.
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { sidebarEdge = $0 }
@@ -174,13 +159,11 @@ struct ThreadsView: View {
         // the art starting again, marks the sidebar's edge.
         .environment(\.sharedBackdrop, true)
         .background { SplitBackdrop() }
-        .overlay { SidebarHairline(edge: columns == .detailOnly ? nil : sidebarEdge) }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { splitWidth = $0 }
-        .environment(\.sidebar, SidebarRoom(whole: splitWidth, yield: yieldSidebar))
-        // Brought back by hand: it's the reader's again.
-        .onChange(of: columns) { if columns != .detailOnly { sidebarYielded = false } }
+        .overlay { SidebarHairline(edge: sidebar.columns == .detailOnly ? nil : sidebarEdge) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebar.measured($0) }
+        .environment(\.sidebar, sidebar)
         .onChange(of: nothingOpen) { _, empty in
-            if empty, columns == .detailOnly { columns = .all }
+            if empty, sidebar.columns == .detailOnly { sidebar.columns = .all }
         }
         // Settings is a sheet over what's open, not a place: the thread being read stays.
         .onChange(of: current, initial: true) { old, new in
