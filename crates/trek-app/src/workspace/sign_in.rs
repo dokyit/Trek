@@ -555,6 +555,17 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    /// Whether the error `text`, the last word of `thread` on `agent`, offers **Sign in**: not
+    /// once the agent is signed in again (from Settings, say), nor on an account added beside the
+    /// normal login, which this sign-in wouldn't reach: Settings has that one's.
+    pub fn sign_in_offered(&self, thread: &str, agent: &AgentId, text: &str) -> bool {
+        offers_sign_in(agent, text)
+            && self.thread(thread).is_none_or(|t| t.account.is_none())
+            && self.agent_signed_in(&agent.key()) != Some(true)
+    }
+}
+
 /// Whether an agent's error says its login is gone (signed out, a key or token revoked or
 /// expired), in Claude Code's and Codex's words. They tell the user to run their own command
 /// (`/login`, `codex login`), which in Trek means its Sign in.

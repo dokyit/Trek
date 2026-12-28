@@ -458,6 +458,7 @@ fn every_item_state_round_trips() {
             asked_by_trek: false,
             session_label: None,
             always_allow: None,
+            about: None,
         });
     }
     bodies.push(ItemBody::Approval {
@@ -469,6 +470,7 @@ fn every_item_state_round_trips() {
         asked_by_trek: false,
         session_label: None,
         always_allow: None,
+        about: None,
     });
     for state in [
         QuestionState::Pending,
@@ -570,6 +572,7 @@ fn every_item_state_round_trips() {
         asked_by_trek: false,
         session_label: None,
         always_allow: None,
+        about: None,
     }))
     .unwrap();
     assert_eq!(v["state"], "allowed_for_session");
@@ -605,6 +608,7 @@ fn a_rule_that_always_asks_reaches_phones_old_and_new() {
             asked_by_trek: false,
             session_label: None,
             always_allow: None,
+            about: None,
         },
     })
     .unwrap();
@@ -694,6 +698,7 @@ fn settings_actions_and_photos() {
             effort: Some("high".into()),
             access: Some(Access::AutoAcceptEdits),
             plan: Some(true),
+            fast: None,
             hold: false,
         })
     );

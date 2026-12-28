@@ -43,6 +43,7 @@ mod basecamp;
 pub mod bonjour;
 mod bot_chats;
 mod cards;
+mod catch_up;
 mod commands;
 pub mod firewall;
 pub(crate) mod git;
@@ -1871,6 +1872,12 @@ impl Workspace {
         if let Some(plan) = req.plan {
             prefs.plan = plan;
         }
+        if let Some(fast) = req.fast {
+            if fast {
+                self.has_fast(&prefs.agent, prefs.model.as_deref())?;
+            }
+            prefs.fast = fast;
+        }
         // Held, as the Mac's composer holds a pick of another agent: it moves with the next
         // message (with nothing said yet, it moves now). Unheld, as phones always moved it: now.
         // Either way it's the user's pick, for one of this computer's threads.
@@ -1956,6 +1963,9 @@ impl Workspace {
                     .ok_or_else(|| tr::HostError::bad_request(format!("No effort called {e}")))
             })
             .transpose()?;
+        if req.fast {
+            self.has_fast(&agent, req.model.as_deref())?;
+        }
         // Started the way the Mac's composer starts one, without taking over the Mac's screen.
         // `draft_became` too: the Mac's own draft didn't become this thread, and the terminal dock
         // would give the draft's shells to it.
@@ -1976,6 +1986,8 @@ impl Workspace {
         self.draft_prefs.model = req.model.clone();
         self.draft_prefs.worktree = req.worktree;
         self.draft_prefs.plan = req.plan;
+        // Only what the phone said: it doesn't show what this computer's composer is on.
+        self.draft_prefs.fast = req.fast;
         if let Some(h) = hand_holding {
             self.draft_prefs.hand_holding = h;
         }
@@ -2043,6 +2055,10 @@ impl Workspace {
             prefs.effort = trek_core::Effort::parse(e)
                 .ok_or_else(|| tr::HostError::bad_request(format!("No effort called {e}")))?;
         }
+        if req.fast {
+            self.has_fast(&prefs.agent, prefs.model.as_deref())?;
+        }
+        prefs.fast = req.fast;
         let started = self
             .begin_study(kind, &text, None, images, vec![], prefs, false, cx)
             .map_err(tr::HostError::other);
@@ -2704,6 +2720,8 @@ impl Workspace {
                         matches!(l.known().next_back(), Some(Item::Notice { text }) if text == "Interrupted")
                     })),
             cut_left: t.run_state != RunState::Working && self.left_cut_off(&t.id),
+            fast: self.remote_fast(t),
+            sign_in: self.remote_turn_sign_in(t),
             // The bars over the Mac's composer (`bars.rs`).
             checks: self.remote_checks(t),
             compact_offer: self.remote_compact_offer(t),
@@ -2936,6 +2954,7 @@ impl Workspace {
                         id: m.id,
                         label: m.name,
                         efforts: m.efforts.iter().map(|e| e.as_str().to_string()).collect(),
+                        fast: m.fast.is_some(),
                     })
                     .collect();
                 tr::AgentOption {
@@ -4083,6 +4102,7 @@ fn request_cards(ws: &Workspace, id: &str) -> Vec<(String, tr::ItemBody)> {
                     ),
                     // "Always allow…": the rule it would add (`rules.rs`).
                     always_allow: rules::always_allow_draft(ws, id, p),
+                    about: catch_up::about(ws, id, p),
                 },
                 Some(trek_agents::Prompt::Questions(qs)) => tr::ItemBody::Question {
                     request_id: p.request_id.clone(),

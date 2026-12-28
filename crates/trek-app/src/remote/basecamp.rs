@@ -8,6 +8,7 @@ use crate::basecamp::{self as screen, Summary, TileKind, Waiting};
 use crate::workspace::{Workspace, fmt_tokens};
 use gpui_kit::Context;
 use trek_core::RunState;
+use trek_core::basecamp::insights::{self, Pick, Picked};
 use trek_core::basecamp::{self, Range, Recap, Span};
 use trek_core::store::now_ms;
 use trek_remote as tr;
@@ -34,23 +35,35 @@ impl Workspace {
         let work = cx.background_executor().spawn(async move {
             let now = chrono::Local::now();
             cache
-                .with(&store, |g| screen::summary(g, range, &now))
+                .with(&store, |g| {
+                    let window = g.window(range, &now);
+                    let threads = g.threads_in(&window);
+                    let waited = insights::pick(&window, &now.timezone(), threads, &Pick::Waited);
+                    (screen::summary(g, range, &now), waited)
+                })
                 .unwrap_or_else(|e| {
                     tracing::warn!("basecamp: {e:#}");
-                    Summary::compute(range, &now, range.window(&now), &[], Default::default())
+                    let window = range.window(&now);
+                    let none = Summary::compute(range, &now, window, &[], Default::default());
+                    (none, vec![])
                 })
         });
         cx.spawn(async move |this, cx| {
-            let summary = work.await;
+            let (summary, waited) = work.await;
             let out = this
-                .read_with(cx, |ws, _| ws.basecamp_for_phone(range, &summary))
+                .read_with(cx, |ws, _| ws.basecamp_for_phone(range, &summary, &waited))
                 .map_err(|_| tr::HostError::other("Trek is closing"));
             let _ = reply.send(out);
         })
         .detach();
     }
 
-    fn basecamp_for_phone(&self, range: Range, summary: &Summary) -> tr::Basecamp {
+    fn basecamp_for_phone(
+        &self,
+        range: Range,
+        summary: &Summary,
+        waited: &[Picked],
+    ) -> tr::Basecamp {
         let recap = &summary.recap;
         let project_ref = |id: &str| {
             self.project(id).map(|p| tr::ProjectRef {
@@ -101,6 +114,7 @@ impl Workspace {
                 rows(&summary.projects)
             },
             models: if empty { vec![] } else { rows(&summary.models) },
+            waits: self.waits_for_phone(&summary.insights.waits, waited, by_name),
             range: match range {
                 Range::Today => tr::BasecampRange::Today,
                 Range::Week => tr::BasecampRange::Week,

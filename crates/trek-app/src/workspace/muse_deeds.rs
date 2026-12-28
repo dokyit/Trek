@@ -843,6 +843,7 @@ impl Workspace {
                 effort: None,
                 access: Some(access_of(on.1)),
                 plan: prefs.plan,
+                fast: false,
                 images: vec![],
                 files: vec![],
                 study: None,

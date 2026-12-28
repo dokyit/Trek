@@ -2233,6 +2233,19 @@ code = ["crates/trek-remote/src/protocol/phone_sign_in.rs", "crates/trek-app/src
 tests = ["crates/trek-app/tests/google_accounts.rs", "crates/trek-agents/src/mcp_oauth.rs", "crates/trek-remote/tests/tls.rs", "crates/trek-remote/src/muse_policy/tests.rs", "ios/TrekTests/ConnectionSignInTests.swift"]
 
 [[feature]]
+id = "phones-catch-up-0-4-84"
+area = "App"
+what = "What this computer tells its phones as it says it itself: what an agent says a command is for, fast mode, the sign-in a failed turn needs, the usage of each account, how long agents waited on the user, and the settings Stay reachable while plugged in and Last selected"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["pair-web", "wait 800", "route settings:phone", "wait 400", "reveal mobile-stay-reachable", "count mobile-stay-reachable 1"]
+how = { macos = "Fields beside what a phone was already sent (docs/MOBILE.md, \"Caught up in 0.4.84\"). The live check only opens the page one of them is on: the rest needs a phone.", windows = "The same code; not tried with a phone and a PC.", linux = "The same code; not tried with a phone and a Linux computer." }
+note = "Seven new names in `features`; a phone from before them is sent nothing it can't read. Staying reachable keeps this computer's own terms (plugged in, devices can connect), and Muse needs a yes for it, for fast mode and for Last selected."
+code = ["crates/trek-remote/src/protocol/catch_up.rs", "crates/trek-app/src/remote/catch_up.rs", "crates/trek-app/src/remote/settings.rs"]
+tests = ["crates/trek-app/tests/phone_catch_up.rs", "crates/trek-remote/src/protocol/catch_up.rs", "crates/trek-remote/src/muse_policy/tests.rs"]
+
+[[feature]]
 id = "agent-sign-in-from-phone"
 area = "Agents"
 what = "Starting an agent's own sign-in (Claude Code, Antigravity, Grok, GitHub Copilot, Cursor) from the iPhone or iPad: the page or terminal opens on this computer, the person finishes it here, and the phone sees the agent once it's signed in"

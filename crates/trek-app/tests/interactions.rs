@@ -1005,6 +1005,7 @@ fn a_thread_started_on_the_phone_runs_on_the_agents_own_login() {
                 effort: None,
                 access: None,
                 plan: false,
+                fast: false,
                 images: vec![],
                 files: vec![],
                 study: None,

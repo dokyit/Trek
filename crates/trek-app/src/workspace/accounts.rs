@@ -261,6 +261,14 @@ impl Workspace {
         };
     }
 
+    /// An account of an agent on the Usage card is being read.
+    pub fn usage_accounts_loading(&self) -> bool {
+        !self.accounts.inflight.is_empty()
+            && (self.usage_shown().iter())
+                .flat_map(|agent| self.accounts_of(agent))
+                .any(|a| self.accounts.inflight.contains(&a.id))
+    }
+
     /// Whether the account's sign-in is being checked.
     pub fn account_checking(&self, id: &str) -> bool {
         self.accounts.inflight.contains(id)

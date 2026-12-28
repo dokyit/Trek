@@ -2388,14 +2388,9 @@ fn day_span(from: NaiveDate, n: usize) -> (i64, i64) {
 /// wait ("4m · longest 2m").
 pub fn picked_figures(pick: &Pick, t: &Picked) -> Vec<String> {
     if *pick == Pick::Waited {
-        // A thread whose waits were all under a second is still on the list.
-        let wait = |ms: i64| match ms {
-            ..1000 => "<1s".to_string(),
-            _ => waited(ms),
-        };
         return vec![
-            wait(t.waited_ms),
-            format!("longest {}", wait(t.longest_wait_ms)),
+            thread_waited(t.waited_ms),
+            format!("longest {}", thread_waited(t.longest_wait_ms)),
         ];
     }
     let mut figures = vec![];
@@ -2406,6 +2401,15 @@ pub fn picked_figures(pick: &Pick, t: &Picked) -> Vec<String> {
         figures.push(crate::cost::usd(t.usd));
     }
     figures
+}
+
+/// `waited` on the list behind "Waited on you": a thread whose waits were all under a second is
+/// still on it.
+pub fn thread_waited(ms: i64) -> String {
+    match ms {
+        ..1000 => "<1s".to_string(),
+        _ => waited(ms),
+    }
 }
 
 /// How long an agent waited: "12s", "4m", "1h 5m".

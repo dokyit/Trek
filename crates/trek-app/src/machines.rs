@@ -2758,6 +2758,8 @@ impl Workspace {
                 access: (prefs.hand_holding != before.hand_holding)
                     .then(|| access_of(prefs.hand_holding)),
                 plan: (prefs.plan != plan_before).then_some(prefs.plan),
+                // Not offered on another machine's threads.
+                fast: None,
                 // Another machine's thread moves when asked, as it always has.
                 hold: false,
             })
@@ -3008,6 +3010,7 @@ impl Workspace {
             effort: Some(prefs.effort.as_str().to_string()),
             access: Some(access_of(prefs.hand_holding)),
             plan: prefs.plan,
+            fast: false,
             images: uploaded,
             files,
             study: None,

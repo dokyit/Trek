@@ -4089,14 +4089,9 @@ impl ThreadView {
                     _ => FreeHelp::Stopped,
                 };
                 // The agent's login is gone: the thread's last word offers its sign-in, in place
-                // of the line that sends the user to Settings for it. Not once it's signed in
-                // again (from Settings, say), nor on an account added beside the normal login,
-                // which this sign-in wouldn't reach: Settings has that one's.
+                // of the line that sends the user to Settings for it.
                 let sign_in = (live.is_some_and(|l| l.items.len() == ix + 1)
-                    && (at.workspace.read(cx).thread(&at.thread))
-                        .is_none_or(|t| t.account.is_none())
-                    && crate::workspace::offers_sign_in(&at.agent, &text)
-                    && at.workspace.read(cx).agent_signed_in(&at.agent.key()) != Some(true))
+                    && (at.workspace.read(cx)).sign_in_offered(&at.thread, &at.agent, &text))
                 .then(|| at.agent.clone());
                 let text = match &sign_in {
                     Some(agent) => crate::workspace::without_hint(&text, &agent.display_name()),
