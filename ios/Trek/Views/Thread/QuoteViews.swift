@@ -18,6 +18,45 @@ enum QuotePlace: Equatable {
     }
 }
 
+/// Puts an iPad's sidebar away while the picker's column needs its room, and gives it back.
+struct RoomForQuotes: ViewModifier {
+    var composer: ComposerState
+    var place: QuotePlace
+    @Environment(\.sidebar) private var sidebar
+    /// The sidebar went away for the column.
+    @State private var madeRoom = false
+
+    private var quoting: Bool { composer.quoting != nil }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: quoting) { update() }
+            .onChange(of: place) { update() }
+            .onChange(of: sidebar?.columns) {
+                // The reader brought it back over the column: they're done picking.
+                guard madeRoom, let sidebar, sidebar.columns != .detailOnly else { return }
+                madeRoom = false
+                composer.quoting = nil
+            }
+            // The thread was left while picking: nothing here is told of a change any more.
+            .onDisappear { giveBack() }
+    }
+
+    private func update() {
+        guard quoting else { return giveBack() }
+        // (Once: the width still passes through what it was while the sidebar slides away.)
+        guard place == .besideWithoutSidebar, !madeRoom else { return }
+        madeRoom = true
+        withAnimation(.smooth(duration: 0.25)) { sidebar?.putAway() }
+    }
+
+    private func giveBack() {
+        guard madeRoom else { return }
+        madeRoom = false
+        withAnimation(.smooth(duration: 0.25)) { sidebar?.bringBack() }
+    }
+}
+
 /// Picking words of an answer to ask about: the answer as one text, and Quote. Beside the thread
 /// on an iPad with room for both, else a sheet over it.
 struct QuotePicker: View {
