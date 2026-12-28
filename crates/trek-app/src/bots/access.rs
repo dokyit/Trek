@@ -376,7 +376,6 @@ impl BotsView {
                         Button::new(("bot-rule-remove", i))
                             .xsmall()
                             .ghost()
-                            .destructive()
                             .label("Remove")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_access(&bid, cx, move |a| {
@@ -497,7 +496,6 @@ impl BotsView {
                         Button::new(("bot-secret-revoke", i))
                             .xsmall()
                             .ghost()
-                            .destructive()
                             .label("Revoke")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.workspace

@@ -1765,8 +1765,8 @@ mod tests {
         }
     }
 
-    /// The red words of what deletes or removes read on a page and in a menu or a dialog, at rest,
-    /// under the pointer and held down.
+    /// The red words of what deletes for good read on a page, in a menu or a dialog and on a diff's
+    /// comment, at rest, under the pointer and held down.
     #[test]
     fn the_red_words_of_what_deletes_read_in_every_look() {
         use gpui_kit::component::face::{HELD, HOVERED};
@@ -1794,6 +1794,11 @@ mod tests {
                         mix(menu, ink, hovered),
                     ),
                     ("a button held down", mix(page, ink, held)),
+                    // `diff_review`: the card's fill, and its small control's over it.
+                    (
+                        "a comment's button under the pointer",
+                        mix(mix(page, ink, 0.045), ink, 0.08),
+                    ),
                     ("a dialog's button held down", mix(menu, ink, held)),
                     (
                         "a menu's item under the pointer",

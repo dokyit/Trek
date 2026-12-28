@@ -66,7 +66,6 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("artifact-site-remove-{i}")))
                             .small()
                             .outline()
-                            .destructive()
                             .label(t!("settings-remove"))
                             .on_click(move |_, window, cx| forget(gone.clone(), window, cx)),
                     )
@@ -419,7 +418,6 @@ impl SettingsView {
             Button::new("dictation-model-remove")
                 .small()
                 .outline()
-                .destructive()
                 .label(t!("settings-remove"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Err(message) = crate::dictate::remove_model() {
@@ -2967,7 +2965,6 @@ impl SettingsView {
                     let trash = t!("platform-trash");
                     menu = menu.separator().item(
                         PopupMenuItem::new(t!("settings-skills-move", trash = &trash))
-                            .danger()
                             .icon(IconName::Delete)
                             .on_click(move |_, window, cx| {
                                 let s3 = s2.clone();
@@ -3653,7 +3650,6 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("action-del-{i}")))
                             .small()
                             .ghost()
-                            .destructive()
                             .label(t!("settings-remove"))
                             .on_click(move |_, _, cx| {
                                 w.update(cx, |ws, cx| {
@@ -3725,7 +3721,6 @@ impl SettingsView {
             .small()
             .outline()
             .icon(crate::assets::Lucide::Trash)
-            .destructive()
             .label(t!("sidebar-remove-project"))
             .on_click(move |_, window, cx| {
                 let (view, pid, name) = (view.clone(), pid.clone(), name.clone());

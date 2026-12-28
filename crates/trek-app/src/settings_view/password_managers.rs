@@ -2241,7 +2241,6 @@ impl Render for ActivitySheet {
                         Button::new(SharedString::from(format!("secrets-grant-revoke-{i}")))
                             .small()
                             .ghost()
-                            .destructive()
                             .label(t!("managers-activity-revoke"))
                             .on_click(move |_, _, cx| {
                                 workspace.update(cx, |ws, cx| ws.secret_revoke(&grant, cx))

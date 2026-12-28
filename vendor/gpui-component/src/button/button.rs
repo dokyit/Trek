@@ -333,7 +333,7 @@ impl Button {
     }
 
     /// Trek: words and icon in the Danger button's red, in every state but disabled, over the
-    /// variant's own surface: a control that deletes or removes, short of its confirmation's
+    /// variant's own surface: a control that deletes something for good, short of its confirmation's
     /// filled button.
     pub fn destructive(mut self) -> Self {
         self.destructive = true;

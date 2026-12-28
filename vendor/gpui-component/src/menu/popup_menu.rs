@@ -196,8 +196,8 @@ impl PopupMenuItem {
         self
     }
 
-    /// Trek: words and icon in the Danger button's red, hovered or not: an item that deletes or
-    /// removes.
+    /// Trek: words and icon in the Danger button's red, hovered or not: an item that deletes
+    /// something for good.
     ///
     /// Only works for [`PopupMenuItem::Item`] and [`PopupMenuItem::ElementItem`].
     pub fn danger(mut self) -> Self {

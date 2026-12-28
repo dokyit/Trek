@@ -982,13 +982,11 @@ fn row_menu(
             t!("explorer-rename"),
             Box::new(move |this, window, cx| this.begin_rename(rename.clone(), window, cx)),
         ))
-        .item(
-            act(
-                t!("connections-delete"),
-                Box::new(move |this, window, cx| this.delete(delete.clone(), window, cx)),
-            )
-            .danger(),
-        )
+        // Plain: it goes to the Trash.
+        .item(act(
+            t!("connections-delete"),
+            Box::new(move |this, window, cx| this.delete(delete.clone(), window, cx)),
+        ))
         .separator()
     };
     menu.item(
