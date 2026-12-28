@@ -1834,8 +1834,9 @@ item: {"id":"r1","seq":7,"at":null,"kind":"approval","request_id":"r1","title":"
 computer says nothing of what it costs or uses beyond its name, so a phone says "Fast" too. On a
 model without it, turning it on is a `bad_request` and nothing of the change is made. A `new_thread`
 that doesn't say `fast` starts without it, whatever the computer's own composer is on. A row says
-`fast` while it's on for a model that has it. Another agent or model keeps it only while the one
-before had it.
+`fast` while it's on for a model that has it. While `pending_switch` is there, a change of `fast` is
+about its model, not the row's. Another agent or model keeps it on only when the one before had it,
+the thread's own or the one it waits to switch to.
 
 ```json
 {"type":"set_prefs","id":"1","thread_id":"t","fast":true}   → ack

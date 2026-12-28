@@ -1837,12 +1837,11 @@ impl Workspace {
             true => chosen.clone(),
             false => self.prefs_in(&scope),
         };
-        // Turned on for a model since left, it doesn't come back with another by itself.
-        if moves
-            && self
-                .has_fast(&chosen.agent, chosen.model.as_deref())
-                .is_err()
-        {
+        // Turned on for a model since left, it doesn't come back with another by itself. The thread
+        // goes on with its own model while a switch waits, so its own is asked as well.
+        let has =
+            |on: &crate::workspace::Prefs| self.has_fast(&on.agent, on.model.as_deref()).is_ok();
+        if moves && !has(&prefs) && !has(&chosen) {
             prefs.fast = false;
         }
         if let Some(key) = &req.agent {
@@ -2082,11 +2081,17 @@ impl Workspace {
             self.has_fast(&prefs.agent, prefs.model.as_deref())?;
         }
         prefs.fast = req.fast;
-        let mut images = save_uploads(&req.images)?;
-        images.extend(sent_images);
+        let saved = save_uploads(&req.images)?;
+        let images = saved.iter().cloned().chain(sent_images).collect();
         let started = self
             .begin_study(kind, &text, None, images, vec![], prefs, false, cx)
             .map_err(tr::HostError::other);
+        // Refused, it has no use for the pictures that came with it.
+        if started.is_err() {
+            for picture in &saved {
+                let _ = std::fs::remove_file(picture);
+            }
+        }
         cx.notify();
         started
     }
@@ -4455,14 +4460,10 @@ fn save_uploads(images: &[tr::ImageUpload]) -> tr::HostResult<Vec<PathBuf>> {
     if images.is_empty() {
         return Ok(vec![]);
     }
-    let dir = trek_core::paths::data_dir().join("snapshots");
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| tr::HostError::other(format!("Couldn't keep the photo: {e}")))?;
-    let stamp = chrono::Local::now().format("%Y-%m-%d at %H.%M.%S");
-    images
+    // All of them are read before any is kept: one that can't be leaves none behind.
+    let read = images
         .iter()
-        .enumerate()
-        .map(|(i, img)| {
+        .map(|img| {
             let (bytes, ext) = img.decode().map_err(|e| {
                 tr::HostError::bad_request(format!("That photo couldn't be read: {e}"))
             })?;
@@ -4471,6 +4472,16 @@ fn save_uploads(images: &[tr::ImageUpload]) -> tr::HostResult<Vec<PathBuf>> {
                     "That photo is too big (10 MB at most)",
                 ));
             }
+            Ok((bytes, ext))
+        })
+        .collect::<tr::HostResult<Vec<_>>>()?;
+    let dir = trek_core::paths::data_dir().join("snapshots");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| tr::HostError::other(format!("Couldn't keep the photo: {e}")))?;
+    let stamp = chrono::Local::now().format("%Y-%m-%d at %H.%M.%S");
+    read.into_iter()
+        .enumerate()
+        .map(|(i, (bytes, ext))| {
             // The stamp is to the second, and two sends can land in one.
             let n = UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let path = dir.join(format!("iPhone {stamp} {}-{n}.{ext}", i + 1));

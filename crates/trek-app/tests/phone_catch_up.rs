@@ -232,8 +232,27 @@ fn a_phone_turns_fast_mode_on_only_where_the_model_has_it() {
         };
         set_prefs(&trek, cx, plan).await.unwrap();
         trek.read(cx, |ws, _| {
-            assert!(ws.pending_switch(&id).is_some() && ws.live[&id].plan);
+            let waits = ws.pending_switch(&id).expect("the switch still waits");
+            assert_eq!(waits.agent, AgentId::ClaudeCode);
+            assert_eq!(waits.model.as_deref(), Some("no-fast-here"));
+            assert!(ws.live[&id].plan);
         });
+
+        // Fast on its own model, it stays so while a switch to one without it waits, and when
+        // that switch is called off again.
+        trek.update(cx, |ws, _| {
+            let live = ws.live.get_mut(&id).unwrap();
+            live.model = Some("quick".into());
+            live.fast = true;
+        });
+        let back = tr::PrefsRequest {
+            agent: Some(mock().key()),
+            hold: true,
+            ..to("quick", None)
+        };
+        set_prefs(&trek, cx, back).await.unwrap();
+        assert!(is_fast(&trek, cx, &id), "it never left its model");
+        assert!(trek.read(cx, |ws, _| ws.pending_switch(&id).is_none()));
     });
 }
 
