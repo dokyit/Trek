@@ -1957,7 +1957,9 @@ impl Workspace {
                     return Err(why);
                 }
                 google::check(&to, t.cwd.as_deref(), Driver::SendToThread)?;
-                (req.agent, req.model) = (Some(to.key()), None);
+                // Nothing of a switch that waits goes with it: its model and effort were picked for
+                // the agent it was to.
+                (req.agent, req.model, req.effort) = (Some(to.key()), None, None);
                 to.display_name().to_string()
             }
             Change::Model(to) => {
