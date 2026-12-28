@@ -162,6 +162,7 @@ class ThreadShots(private val name: String, private val mode: String) {
             shot("approval-destructive", "t-flaky")
             // At the largest text (font scale 1.5): the card's title wraps, its code block runs wide.
             shot("approval-destructive-large", "t-flaky")
+            shot("approval-menu", "t-flaky") { tap("approval-more") }
             shot("always-allow-rule", "t-flaky") { tap("approval-more"); settle(); tap("always-allow") }
             shot("question", "t-ratelimit")
             shot("question-several", "t-quiz")
