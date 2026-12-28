@@ -149,20 +149,20 @@ data class ComposerDraft(val words: String = "", val quotes: List<Quote> = empty
         val left = when {
             words.trim() == sent -> ""
             sent.isEmpty() -> words
-            // As it was typed, else without the space a keyboard leaves at its end.
-            else -> rest(said) ?: rest(sent) ?: words
+            else -> rest(sent) ?: words
         }
         return ComposerDraft(left, quotes.filter { it !in quoted })
     }
 
-    /** [words] without [sent], where it stands on lines of its own. */
-    private fun rest(sent: String): String? = when {
-        words.trimEnd().endsWith("\n" + sent) -> words.trimEnd().removeSuffix("\n" + sent)
-        words.endsWith("\n" + sent) -> words.removeSuffix("\n" + sent)
-        words.startsWith(sent + "\n\n") -> words.removePrefix(sent + "\n\n")
-        words.trimStart().startsWith(sent + "\n\n") -> words.trimStart().removePrefix(sent + "\n\n")
-        ("\n" + sent + "\n\n") in words -> words.replaceFirst("\n" + sent + "\n\n", "\n\n")
-        else -> null
+    /**
+     * [words] without [sent], where it stands on lines of its own. It's sent without the space a
+     * keyboard leaves at its end, which is still here.
+     */
+    private fun rest(sent: String): String? {
+        val at = Regex("(?:^\\s*|\\n)${Regex.escape(sent)}(?:\\s*\\n\\n|\\s*$)").find(words)?.range ?: return null
+        val ahead = words.substring(0, at.first)
+        val after = words.substring(at.last + 1)
+        return if (ahead.isEmpty() || after.isEmpty()) ahead + after else ahead + "\n\n" + after
     }
 
     /** A message taken back to change (one that was queued), after what's here. */
