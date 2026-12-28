@@ -553,20 +553,20 @@ struct MainView: View {
     /// An iPhone, or an iPad window narrowed to compact width: the tabs.
     private var tabs: some View {
         TabView(selection: $tab.timed("tab switch")) {
-            Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: MainTab.threads) {
+            Tab("Threads", image: TrekSymbol.threads, value: MainTab.threads) {
                 ThreadsView(path: $path, showNew: $showNew, pendingOpen: $pendingOpen)
             }
             .badge(model.needsYouCount)
             // A computer's dashboard: there with one paired (or the demo's).
             if model.links.contains(where: { !$0.isPhone }) {
-                Tab("Basecamp", systemImage: "mountain.2", value: MainTab.basecamp) {
+                Tab("Basecamp", image: TrekSymbol.basecamp, value: MainTab.basecamp) {
                     BasecampView(path: $basecampPath, showNew: $showNew)
                 }
             }
-            Tab("Notes", systemImage: "note.text", value: MainTab.notes) {
+            Tab("Notes", image: TrekSymbol.notes, value: MainTab.notes) {
                 NotesView(path: $notesPath)
             }
-            Tab("Settings", systemImage: "gearshape", value: MainTab.settings) {
+            Tab("Settings", image: TrekSymbol.settings, value: MainTab.settings) {
                 SettingsView()
             }
             Tab(value: MainTab.search, role: .search) {
@@ -671,7 +671,7 @@ struct NewThreadAccessory: View {
         HStack(spacing: 10) {
             Button(action: action) {
                 HStack(spacing: 10) {
-                    Image(systemName: "plus")
+                    Image(symbol: TrekSymbol.newThread)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Trek.foreground)
                     Text("New thread")
@@ -689,7 +689,7 @@ struct NewThreadAccessory: View {
             if placement != .inline {
                 if needsYou > 0 {
                     Button(action: openWaiting) {
-                        Label("\(needsYou)", systemImage: "hand.raised.fill")
+                        Label("\(needsYou)", symbol: TrekSymbol.needsYou)
                             .font(.ui(.footnote).weight(.semibold))
                             .contentTransition(.numericText(value: Double(needsYou)))
                             .foregroundStyle(Trek.needsYou)
@@ -706,7 +706,7 @@ struct NewThreadAccessory: View {
                     // Every tab has this pill, so it's where a machine that can't be reached is said:
                     // beacons for work the phone can no longer see would claim more than it knows.
                     HStack(spacing: 6) {
-                        Image(systemName: away.allSatisfy(\.notLetIn) ? "exclamationmark.bubble" : "wifi.exclamationmark").foregroundStyle(Trek.caution)
+                        Image(symbol: away.allSatisfy(\.notLetIn) ? TrekSymbol.alert : "wifi.exclamationmark").foregroundStyle(Trek.caution)
                         Text(Self.away(away)).font(.ui(.footnote).weight(.medium)).foregroundStyle(Trek.muted).lineLimit(1)
                     }
                     .accessibilityElement(children: .combine)

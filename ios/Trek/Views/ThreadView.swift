@@ -392,7 +392,7 @@ private struct ThreadScreen: View {
                 Button("Done", systemImage: "xmark") { side.close() }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New side chat", systemImage: "square.and.pencil") { side.startNew() }
+                Button("New side chat", symbol: TrekSymbol.newThread) { side.startNew() }
                     .accessibilityHint("This one stays on your Mac, in the Side Chat panel's history")
             }
         } else if let bot {
@@ -691,7 +691,7 @@ struct MissingThread: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("This thread is gone", systemImage: "tray")
+            Label("This thread is gone", symbol: TrekSymbol.inbox)
         } description: {
             Text("\(machine ?? "Your Mac") doesn't list it any more. It was deleted or archived there.")
         } actions: {
@@ -721,7 +721,7 @@ struct TranscriptWaiting: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: wait.failure == nil && !wait.notLetIn ? "wifi.exclamationmark" : "exclamationmark.bubble")
+            Image(symbol: wait.failure == nil && !wait.notLetIn ? "wifi.exclamationmark" : TrekSymbol.alert)
                 .font(.system(size: 28, weight: .regular))
                 .foregroundStyle(Trek.muted)
                 .accessibilityHidden(true)
@@ -758,7 +758,7 @@ struct TranscriptWaiting: View {
 struct TranscriptEmpty: View {
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "bubble.left.and.text.bubble.right")
+            Image(symbol: TrekSymbol.threads)
                 .font(.system(size: 28, weight: .regular))
                 .foregroundStyle(Trek.muted)
                 .accessibilityHidden(true)
@@ -1118,7 +1118,7 @@ struct BlockRow: View, nonisolated Equatable {
                     if botChat, let day { BotDayLine(words: day) }
                     ForEach(parts.quotes.indices, id: \.self) { i in
                         HStack(spacing: 6) {
-                            Image(systemName: "quote.opening").foregroundStyle(Trek.muted)
+                            Image(symbol: TrekSymbol.quote).foregroundStyle(Trek.muted)
                             Text(verbatim: parts.quotes[i]).lineLimit(2)
                         }
                         .font(.ui(.footnote))
@@ -1133,10 +1133,10 @@ struct BlockRow: View, nonisolated Equatable {
                                 }
                                 if botOnline && !aside {
                                     if !busy {
-                                        Button("Edit", systemImage: "pencil") { act(.rewind(user: block.itemID, edit: true)) }
-                                        Button("Rewind to here", systemImage: "arrow.uturn.backward") { act(.rewind(user: block.itemID, edit: false)) }
+                                        Button("Edit", symbol: TrekSymbol.rename) { act(.rewind(user: block.itemID, edit: true)) }
+                                        Button("Rewind to here", symbol: TrekSymbol.rewind) { act(.rewind(user: block.itemID, edit: false)) }
                                     }
-                                    Button("Fork from here", systemImage: "arrow.triangle.branch") { act(.fork(item: block.itemID)) }
+                                    Button("Fork from here", symbol: TrekSymbol.fork) { act(.fork(item: block.itemID)) }
                                 }
                             })
                     }
@@ -1155,10 +1155,10 @@ struct BlockRow: View, nonisolated Equatable {
                     Button("Copy", systemImage: "doc.on.doc") { act(.copy(text)) }
                     if botOnline, let answer = botAnswer {
                         if !busy && answer.hasPrompt {
-                            Button("Try again", systemImage: "arrow.clockwise") { act(.retry(end: answer.end, model: nil)) }
-                            Button("Undo this turn", systemImage: "arrow.uturn.backward") { act(.undo(end: answer.end)) }
+                            Button("Try again", symbol: TrekSymbol.retry) { act(.retry(end: answer.end, model: nil)) }
+                            Button("Undo this turn", symbol: TrekSymbol.undo) { act(.undo(end: answer.end)) }
                         }
-                        Button("Fork from here", systemImage: "arrow.triangle.branch") { act(.fork(item: answer.end)) }
+                        Button("Fork from here", symbol: TrekSymbol.fork) { act(.fork(item: answer.end)) }
                     }
                 })
             } else {
@@ -1179,18 +1179,18 @@ struct BlockRow: View, nonisolated Equatable {
             }
         case .notice(let text):
             // Its marks read as on the Mac: "**Compacted**" came with its asterisks.
-            Label { RichText(markdown: text, size: 15, style: .subheadline) } icon: { Image(systemName: "info.circle") }
+            Label { RichText(markdown: text, size: 15, style: .subheadline) } icon: { Image(symbol: TrekSymbol.about) }
                 .font(.ui(.subheadline)).foregroundStyle(Trek.muted)
         case .unsupported:
             // Something a newer Mac sends that this app can't draw: said, not left out.
-            Label(Block.unsupportedText, systemImage: "arrow.down.circle")
+            Label(Block.unsupportedText, symbol: TrekSymbol.update)
                 .font(.ui(.subheadline))
                 .foregroundStyle(Trek.muted.opacity(0.8))
         case .error(let text):
             Label {
                 Text(text)
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(symbol: TrekSymbol.warning)
             }
             .font(.ui(.subheadline))
             .foregroundStyle(Trek.failed)
@@ -1206,7 +1206,7 @@ struct BlockRow: View, nonisolated Equatable {
                     }
                 }
             } icon: {
-                Image(systemName: "clock.fill")
+                Image(symbol: TrekSymbol.usage)
             }
             .font(.ui(.subheadline))
             .foregroundStyle(Trek.caution)

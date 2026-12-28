@@ -76,16 +76,16 @@ struct ChatGPTView: View {
                            week: PhoneTally.week(agent).words, page: a.ready ? ChatGPTEndpoints.usage : nil, pageWords: "Manage usage",
                            fix: !a.signedIn ? "Sign in again" : !a.usesPlan ? "Turn on plan use" : nil, fixing: accounts.signingIn,
                            runFix: { signIn(a, consent: a.signedIn) }) {
-            Button("Rename…", systemImage: "pencil") {
+            Button("Rename…", symbol: TrekSymbol.rename) {
                 renaming = .init(id: a.id, now: AccountLabels.label(ChatGPTAccounts.list(a.id)) ?? "")
             }
-            if a.ready, !active { Button("Use for New Threads", systemImage: "square.and.pencil") { accounts.use(a) } }
+            if a.ready, !active { Button("Use for New Threads", symbol: TrekSymbol.newThread) { accounts.use(a) } }
             if a.ready {
-                Button("Check Its Models", systemImage: "arrow.clockwise") {
+                Button("Check Its Models", symbol: TrekSymbol.retry) {
                     accounts.note = nil
                     Task { await accounts.readModels(a) }
                 }
-                Button("Sign In Again", systemImage: "person.crop.circle") { signIn(a) }
+                Button("Sign In Again", symbol: TrekSymbol.agents) { signIn(a) }
             }
             Divider()
             Button(a.signedIn ? "Sign Out…" : "Remove…", systemImage: a.signedIn ? "rectangle.portrait.and.arrow.right" : "trash", role: .destructive) { removing = a }
@@ -144,7 +144,7 @@ struct ChatGPTSection: View {
                     }
                 }
                 if let note = accounts.note {
-                    Label(note, systemImage: "exclamationmark.triangle.fill")
+                    Label(note, symbol: TrekSymbol.warning)
                         .font(.ui(.footnote)).foregroundStyle(Trek.failed)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("chatgpt-note")

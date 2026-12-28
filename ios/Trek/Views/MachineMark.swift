@@ -51,7 +51,7 @@ struct MachineMark: View {
             case .windows: WindowsPanes().frame(width: size * 0.92, height: size * 0.92)
             case .linux: Image(systemName: "terminal").font(.system(size: size * 0.9, weight: .semibold))
             case .phone: Image(systemName: ThisDevice.isPad ? "ipad" : "iphone").font(.system(size: size * 0.9, weight: .semibold))
-            case .unknown: Image(systemName: "laptopcomputer").font(.system(size: size * 0.9, weight: .medium))
+            case .unknown: Image(symbol: TrekSymbol.computer, label: "Machine").font(.system(size: size * 0.9, weight: .medium))
             }
         }
         .foregroundStyle(kind.tint)

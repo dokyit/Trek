@@ -244,21 +244,21 @@ struct StatusLook {
     static func of(_ t: ThreadSummary) -> StatusLook? {
         if let needs = t.needs {
             switch needs.kind {
-            case .approval: return StatusLook(label: "Approval", color: Trek.needsYou, symbol: "hand.raised.fill", pulses: false, mark: Trek.ember)
-            case .question: return StatusLook(label: "Question", color: Trek.needsYou, symbol: "questionmark.bubble.fill", pulses: false, mark: Trek.ember)
-            case .plan: return StatusLook(label: "Plan", color: Trek.needsYou, symbol: "list.bullet.clipboard.fill", pulses: false, mark: Trek.ember)
+            case .approval: return StatusLook(label: "Approval", color: Trek.needsYou, symbol: TrekSymbol.needsYou, pulses: false, mark: Trek.ember)
+            case .question: return StatusLook(label: "Question", color: Trek.needsYou, symbol: TrekSymbol.question, pulses: false, mark: Trek.ember)
+            case .plan: return StatusLook(label: "Plan", color: Trek.needsYou, symbol: TrekSymbol.plan, pulses: false, mark: Trek.ember)
             // A pull request it opened is failing (its turn didn't): the Mac's "CI failed".
             case .failed where t.checks != nil && t.runState != .failed:
-                return StatusLook(label: "CI failed", color: Trek.failed, symbol: "xmark.circle.fill", pulses: false, ring: true)
-            case .failed: return StatusLook(label: "Failed", color: Trek.failed, symbol: "exclamationmark.triangle.fill", pulses: false, ring: true)
-            case .limit: return StatusLook(label: "Paused", color: Trek.caution, symbol: "clock.fill", pulses: false)
+                return StatusLook(label: "CI failed", color: Trek.failed, symbol: TrekSymbol.failed, pulses: false, ring: true)
+            case .failed: return StatusLook(label: "Failed", color: Trek.failed, symbol: TrekSymbol.failed, pulses: false, ring: true)
+            case .limit: return StatusLook(label: "Paused", color: Trek.caution, symbol: TrekSymbol.paused, pulses: false)
             }
         }
         switch t.runState {
         case .working: return StatusLook(label: "Working", color: Trek.working, symbol: nil, pulses: true)
-        case .needsYou: return StatusLook(label: "Needs you", color: Trek.needsYou, symbol: "hand.raised.fill", pulses: false, mark: Trek.ember)
-        case .failed: return StatusLook(label: "Failed", color: Trek.failed, symbol: "exclamationmark.triangle.fill", pulses: false, ring: true)
-        case .idle: return t.cutShort == nil ? nil : StatusLook(label: "Interrupted", color: Trek.needsYou, symbol: "bolt.horizontal.circle", pulses: false, mark: Trek.ember)
+        case .needsYou: return StatusLook(label: "Needs you", color: Trek.needsYou, symbol: TrekSymbol.needsYou, pulses: false, mark: Trek.ember)
+        case .failed: return StatusLook(label: "Failed", color: Trek.failed, symbol: TrekSymbol.failed, pulses: false, ring: true)
+        case .idle: return t.cutShort == nil ? nil : StatusLook(label: "Interrupted", color: Trek.needsYou, symbol: TrekSymbol.interrupted, pulses: false, mark: Trek.ember)
         }
     }
 }
@@ -423,13 +423,28 @@ nonisolated enum HSL {
 // MARK: Symbols
 
 /// Trek's own symbols: the Mac's Lucide icons as custom symbols (`Assets.xcassets/Lucide`, made
-/// by `ios/scripts/lucide-symbols.swift`), one for each idea the Mac draws with its `Mark`, so
-/// Bots, Skills or Models look the same on both. They size, align, weigh and tint as SF Symbols
-/// do; a name of one goes wherever an SF Symbol's does, drawn with `Image(symbol:)`.
+/// by `ios/scripts/lucide-symbols.swift`), one for each idea the Mac draws, so a place, a status, a
+/// tool or a Git step looks the same on both. They size, align, weigh and tint as SF Symbols do; a
+/// name of one goes wherever an SF Symbol's does, drawn with `Image(symbol:)`. An idea that shares
+/// its drawing with another on the Mac shares it here (`threads = sideChat`).
+///
+/// What iOS itself draws stays iOS's: share, close, back, delete, copy, a chosen row's tick, plus,
+/// the "more" dots, chevrons, the search tab, photos and files, the camera and the microphone, text
+/// formatting, a lost network, and what a Live Activity or Siri shows.
+///
+/// `crates/trek-assets/tests/phone_symbols.rs` holds these to the Mac's (`Mark`, `hand_icon`,
+/// `kind_icon`) and to Android's `TrekSymbol`: a new drawing there fails until it's made here.
 nonisolated enum TrekSymbol {
+    // Places and pages.
+    static let threads = sideChat
+    static let basecamp = "lucide-tent"
+    static let notes = "lucide-notebook-pen"
     static let study = "lucide-graduation-cap"
     /// One of Trek's own soft creatures, drawn for Trek.
     static let bots = "trek-bots"
+    static let search = "lucide-search"
+    static let settings = "lucide-settings"
+    static let newThread = "lucide-square-pen"
     /// Agents, and the accounts they run on.
     static let agents = "lucide-circle-user-round"
     static let skills = "lucide-scroll-text"
@@ -437,26 +452,138 @@ nonisolated enum TrekSymbol {
     static let models = "lucide-box"
     /// An interactive page an agent made.
     static let artifact = "lucide-shapes"
+    static let connections = "lucide-plug"
+    static let permissions = "lucide-shield-check"
+    static let key = "lucide-key-round"
+    /// Trek's own settings on a computer.
+    static let general = "lucide-settings-2"
+    static let appearance = "lucide-palette"
+    static let notifications = "lucide-bell"
+    static let privacy = "lucide-shield"
+    static let about = "lucide-info"
+    static let feedback = "lucide-megaphone"
+    /// A plan's limits, and a turn that ran into one.
+    static let usage = "lucide-gauge"
+
+    // Where work runs.
+    /// A new thread in the project's own folder, or in a worktree of its own.
+    static let local = "lucide-folder-git-2"
+    static let worktree = "lucide-git-branch-plus"
+    static let computer = "lucide-laptop"
+    static let server = "lucide-server"
+    static let folder = "lucide-folder"
+
     /// The access levels, as the Mac's `hand_icon` has them. Auto finds its own way.
     static let supervised = "lucide-lock"
     static let edits = "lucide-file-pen"
     static let auto = "lucide-route"
     static let fullAccess = "lucide-lock-open"
+
+    // How a thread is doing, and what it waits for.
+    static let needsYou = "lucide-hand"
+    static let question = "lucide-message-circle-question-mark"
+    static let plan = "lucide-list-checks"
+    static let failed = "lucide-circle-x"
+    static let done = "lucide-circle-check"
+    /// Waiting its turn, or for a limit to reset.
+    static let paused = "lucide-clock"
+    static let interrupted = rewind
+    static let warning = "lucide-triangle-alert"
+    static let alert = "lucide-circle-alert"
+    /// A turn's checks passed.
+    static let verified = "lucide-badge-check"
+    static let update = "lucide-circle-arrow-up"
+
+    // What you do to a thread or a message.
+    static let pin = "lucide-pin"
+    static let unpin = "lucide-pin-off"
+    static let snooze = paused
+    static let archive = "lucide-archive"
+    static let inbox = "lucide-inbox"
+    static let settle = "lucide-check"
+    static let unread = "lucide-circle-dashed"
+    static let rename = "lucide-pencil"
+    static let fork = "lucide-git-fork"
+    static let undo = "lucide-undo-2"
+    static let retry = "lucide-refresh-cw"
+    static let rewind = "lucide-rotate-ccw-clock"
+    static let stop = "lucide-square"
+    static let play = "lucide-play"
+    static let pause = "lucide-pause"
+    static let send = "lucide-send"
+    /// It goes on with another agent, or on another computer.
+    static let handoff = "lucide-arrow-left-right"
+    /// It came from another thread.
+    static let from = "lucide-corner-down-right"
+
+    // The composer's.
     /// Consult: other models asked before the agent acts.
     static let consult = "lucide-messages-square"
     /// A side chat: one bubble, where Consult is two.
     static let sideChat = "lucide-message-square"
     /// The agent says back what was asked before it starts.
     static let restate = "lucide-message-square-quote"
-    static let plan = "lucide-list-checks"
-    /// A slash command.
+    /// A slash command, and a command an agent runs.
     static let command = "lucide-square-terminal"
     static let compact = "lucide-chevrons-down-up"
-    /// Where a new thread works: the project's own folder, or a worktree of its own.
-    static let local = "lucide-laptop"
-    static let worktree = "lucide-git-branch-plus"
-    static let all = [study, bots, agents, skills, models, artifact, supervised, edits, auto, fullAccess, consult, sideChat, restate,
-                      plan, command, compact, local, worktree]
+    static let expand = "lucide-chevrons-up-down"
+    static let attachment = "lucide-paperclip"
+    static let quote = "lucide-quote"
+
+    // What an agent does (the Mac's `kind_icon`s).
+    static let read = "lucide-file-text"
+    static let edit = rename
+    static let web = "lucide-globe"
+    static let subAgents = "lucide-users"
+    static let tool = "lucide-wrench"
+    static let thought = "lucide-brain"
+    static let shell = "lucide-terminal"
+    static let monitor = "lucide-radar"
+    static let background = "lucide-activity"
+
+    // Git.
+    static let branch = "lucide-git-branch"
+    static let merge = "lucide-git-merge"
+    static let pullRequest = "lucide-git-pull-request"
+    static let diff = "lucide-file-diff"
+    static let push = "lucide-arrow-up"
+    static let pull = "lucide-arrow-down"
+
+    // What a study session does.
+    static let practice = "lucide-repeat"
+    static let quiz = plan
+    static let solve = "lucide-square-function"
+    static let research = search
+    static let studyRead = read
+    static let book = "lucide-book-open"
+    static let lesson = "lucide-video"
+
+    // Charts and diagrams, by what they draw.
+    static let bars = "lucide-chart-bar-big"
+    static let lines = "lucide-chart-spline"
+    static let donut = "lucide-chart-pie"
+    static let stats = usage
+    static let table = "lucide-table-2"
+    static let heatmap = "lucide-grid-3x3"
+    static let treemap = "lucide-layout-dashboard"
+    static let timeline = "lucide-chart-gantt"
+    static let flow = "lucide-workflow"
+    static let layers = "lucide-layers"
+    static let mockup = "lucide-app-window"
+    static let text = "lucide-text-align-start"
+    static let chart = "lucide-chart-no-axes-column"
+
+    /// Each drawing once.
+    static let all = [
+        basecamp, notes, study, bots, search, settings, newThread, agents, skills, models, artifact, connections,
+        permissions, key, general, appearance, notifications, privacy, about, feedback, usage, local, worktree,
+        computer, server, folder, supervised, edits, auto, fullAccess, needsYou, question, plan, failed, done,
+        paused, warning, alert, verified, update, pin, unpin, archive, inbox, settle, unread, rename, fork, undo,
+        retry, rewind, stop, play, pause, send, handoff, from, consult, sideChat, restate, command, compact, expand,
+        attachment, quote, read, web, subAgents, tool, thought, shell, monitor, background, branch, merge,
+        pullRequest, diff, push, pull, practice, solve, book, lesson, bars, lines, donut, table, heatmap, treemap,
+        timeline, flow, layers, mockup, text, chart,
+    ]
 
     /// What stands for an agent with no logo of its own: a model reached by key is a model, the
     /// rest are agents (the Mac's `agent_icon`).
@@ -471,12 +598,29 @@ extension Image {
     init(symbol name: String) {
         if TrekSymbol.isOwn(name) { self.init(decorative: name) } else { self.init(systemName: name) }
     }
+
+    /// One of Trek's own symbols where no words beside it say what it is: VoiceOver reads `label`.
+    init(symbol name: String, label: String) { self.init(name, label: Text(label)) }
 }
 
 extension Label where Title == Text, Icon == Image {
     /// `Label(_:systemImage:)` that takes one of Trek's own symbols too.
     init(_ title: String, symbol: String) {
         self.init { Text(title) } icon: { Image(symbol: symbol) }
+    }
+}
+
+extension Button where Label == SwiftUI.Label<Text, Image> {
+    /// `Button(_:systemImage:role:action:)` that takes one of Trek's own symbols too.
+    init(_ title: String, symbol: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.init(role: role, action: action) { SwiftUI.Label(title, symbol: symbol) }
+    }
+}
+
+extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
+    /// `ContentUnavailableView(_:systemImage:description:)` that takes one of Trek's own symbols too.
+    init(_ title: String, symbol: String, description: Text? = nil) {
+        self.init { SwiftUI.Label(title, symbol: symbol) } description: { description }
     }
 }
 

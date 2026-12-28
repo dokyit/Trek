@@ -599,7 +599,7 @@ pub fn offers_sign_in(agent: &AgentId, error: &str) -> bool {
 
 /// The error as shown above its **Sign in** button: without the line that says where Trek signs
 /// the agent in, which the button does. The line stays in what's kept, for where there's no
-/// button (the phone, a bot).
+/// button (a bot, a phone app that doesn't know of it).
 pub fn without_hint(error: &Said, name: &str) -> String {
     let (shown, hint) = (error.shown(), sign_in_hint(name));
     // An error an earlier Trek kept is in English whatever language Trek is in.

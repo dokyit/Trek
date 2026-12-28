@@ -248,12 +248,12 @@ private fun TextStyle.fixedAt(points: Float): TextStyle = with(LocalDensity.curr
 /** A tab's symbol, in the iPhone's points. */
 private const val TabSymbol = 22.5f
 
-/** Each tab with the iPhone's symbol, filled as iOS fills it in the tab bar, and its drawing's factor. */
-enum class Tab(val label: String, val icon: Int, val factor: Float = 1.2f) {
-    Threads("Threads", R.drawable.ic_bubble_left_and_text_bubble_right_fill, 1.45f),
-    Basecamp("Basecamp", R.drawable.ic_mountain_2_fill, 1.77f),
-    Notes("Notes", R.drawable.ic_note_text),
-    Settings("Settings", R.drawable.ic_gearshape_fill),
+/** Each tab with the iPhone's symbol. */
+enum class Tab(val label: String, val icon: Int) {
+    Threads("Threads", TrekSymbol.threads),
+    Basecamp("Basecamp", TrekSymbol.basecamp),
+    Notes("Notes", TrekSymbol.notes),
+    Settings("Settings", TrekSymbol.settings),
     Search("Search", R.drawable.ic_magnifyingglass),
 }
 
@@ -361,7 +361,7 @@ fun BoxScope.TabBar(bars: BottomBars, tabs: List<Tab>, tab: Tab, kept: Tab, need
                             },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(painterResource(t.icon), null, tint = c.label, modifier = Modifier.requiredSize(sym(TabSymbol, t.factor)))
+                            Icon(painterResource(t.icon), null, tint = c.label, modifier = Modifier.requiredSize(sym(TabSymbol)))
                             if (t == Tab.Threads && needsYou > 0) {
                                 // The badge does grow, from its top left corner, and never shrinks.
                                 val more = (TrekType.grown(12f) - 12f).coerceAtLeast(0f)
@@ -371,7 +371,7 @@ fun BoxScope.TabBar(bars: BottomBars, tabs: List<Tab>, tab: Tab, kept: Tab, need
                                     style = TrekType.inter(12f, FontWeight.Medium).fixedAt(12f + more * 0.9f), color = Color.White,
                                     textAlign = TextAlign.Center,
                                     // The tab's own description says the count: the badge isn't read twice.
-                                    modifier = Modifier.clearAndSetSemantics {}.align(Alignment.TopStart).offset(x = sym(TabSymbol, t.factor) - 7.dp, y = (-4).dp)
+                                    modifier = Modifier.clearAndSetSemantics {}.align(Alignment.TopStart).offset(x = sym(TabSymbol) - 7.dp, y = (-4).dp)
                                         // Closer over the symbol in its circle.
                                         .graphicsLayer {
                                             translationX = (if (rtl) 6.5.dp else (-6.5).dp).toPx() * bars.fold.value
@@ -441,7 +441,7 @@ fun BoxScope.NewThreadPill(bars: BottomBars, working: Int, waiting: List<HostThr
                     .testTag("new-thread"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(painterResource(R.drawable.ic_plus), null, tint = c.text, modifier = Modifier.size(sym(15f)))
+                Icon(painterResource(TrekSymbol.newThread), null, tint = c.text, modifier = Modifier.size(sym(15f)))
                 Text("New thread", style = TrekType.inter(17f, FontWeight.Medium), color = c.text, maxLines = 1, softWrap = false)
             }
             AnimatedVisibility(!bars.folded, enter = fadeIn(tween(200, delayMillis = 100)), exit = fadeOut(tween(80))) {
@@ -486,7 +486,7 @@ private fun PillWords(working: Int, waiting: List<HostThread>, away: Away?, onOp
                     .testTag("waiting"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(painterResource(R.drawable.ic_hand_raised_fill), null, tint = c.emberInk, modifier = Modifier.size(sym(TrekType.grown(13f))))
+                Icon(painterResource(TrekSymbol.needsYou), null, tint = c.emberInk, modifier = Modifier.size(sym(TrekType.grown(13f))))
                 Text("${waiting.size}", style = TrekType.inter(13f, FontWeight.SemiBold), color = c.emberInk, modifier = Modifier.clearAndSetSemantics {})
             }
         }
@@ -495,7 +495,7 @@ private fun PillWords(working: Int, waiting: List<HostThread>, away: Away?, onOp
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.widthIn(max = 170.dp).padding(start = 6.dp, end = 16.dp).semantics(mergeDescendants = true) {}.testTag("away"),
             ) {
-                Symbol(if (away.notLetIn) R.drawable.ic_exclamationmark_bubble else R.drawable.ic_wifi_exclamationmark, 13f, c.caution)
+                Symbol(if (away.notLetIn) TrekSymbol.alert else R.drawable.ic_wifi_exclamationmark, 13f, c.caution)
                 Text(away.words, style = TrekType.inter(13f, FontWeight.Medium), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (working > 0) {

@@ -5,7 +5,7 @@
 //! what its computer doesn't list.
 //!
 //! `ios/TrekTests/Fixtures/catch-up-wire.jsonl` has an example of all of it, written by the test
-//! below and read by the tests of both phone apps.
+//! below for the tests of both phone apps.
 
 use super::{AgentRef, ProjectRef, UsageLimit};
 use serde::{Deserialize, Serialize};

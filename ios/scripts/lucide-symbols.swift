@@ -8,19 +8,13 @@
 //
 //   swift ios/scripts/lucide-symbols.swift [icons folder]
 //
+// Makes each `lucide-…` and `trek-…` that `TrekSymbol` (Theme.swift) names, which says what each is
+// for, as the Mac's `Mark` (trek-app's icons.rs) does.
 // The folder defaults to the `gpui-kit-assets` crate the Mac app is built with (Cargo.toml), in
 // Cargo's registry; Trek's own drawings come from crates/trek-assets. Writes
 // ios/Trek/Assets.xcassets/Lucide/lucide-<name>.symbolset (trek-<name> for Trek's own).
 import CoreGraphics
 import Foundation
-
-/// What each is for is in `TrekSymbol` (Theme.swift), as the Mac's `Mark` (trek-app's icons.rs) has it.
-let icons = ["graduation-cap", "circle-user-round", "scroll-text", "box", "shapes", "route",
-             // The composer's.
-             "messages-square", "message-square", "message-square-quote", "list-checks", "lock", "lock-open", "file-pen",
-             "laptop", "git-branch-plus", "square-terminal", "chevrons-down-up"]
-/// Drawn for Trek in Lucide's manner, from the Mac app's own assets.
-let own = ["bots"]
 
 let weights = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
 /// SF Symbols' stroke at 100 pt for each weight, per scale (the thickness of `minus`).
@@ -56,7 +50,12 @@ func parse(_ d: String) -> CGMutablePath {
     var i = 0, cmd = "M"
     var cur = CGPoint.zero, start = CGPoint.zero, lastCtrl: CGPoint? = nil, lastQuad: CGPoint? = nil
     func num() -> CGFloat { defer { i += 1 }; return CGFloat(Double(tokens[i])!) }
-    // Arc flags may run together ("a1 1 0 0 0-.019-1.838" splits fine; "011" wouldn't): Lucide's don't.
+    /// An arc's flag: one digit, which may run into the number after it ("a2 2 0 012-2").
+    func flag() -> Bool {
+        let on = tokens[i].first == "1"
+        if tokens[i].count > 1 { tokens[i].removeFirst() } else { i += 1 }
+        return on
+    }
     while i < tokens.count {
         if tokens[i].first!.isLetter { cmd = tokens[i]; i += 1 }
         let rel = cmd == cmd.lowercased() && cmd.lowercased() != "z"
@@ -83,7 +82,7 @@ func parse(_ d: String) -> CGMutablePath {
             let c = lastQuad.map { CGPoint(x: 2 * cur.x - $0.x, y: 2 * cur.y - $0.y) } ?? cur
             cur = CGPoint(x: o.x + num(), y: o.y + num()); path.addQuadCurve(to: cur, control: c); quad = c
         case "a":
-            let rx = num(), ry = num(), rot = num(), large = num() != 0, sweep = num() != 0
+            let rx = num(), ry = num(), rot = num(), large = flag(), sweep = flag()
             let end = CGPoint(x: o.x + num(), y: o.y + num())
             arc(path, from: cur, to: end, rx: rx, ry: ry, rotation: rot, large: large, sweep: sweep); cur = end
         case "z": path.closeSubpath(); cur = start
@@ -132,6 +131,16 @@ func arc(_ path: CGMutablePath, from p0: CGPoint, to p1: CGPoint, rx: CGFloat, r
 }
 
 func num(_ a: [String: String], _ k: String, _ d: CGFloat = 0) -> CGFloat { a[k].flatMap { Double($0) }.map { CGFloat($0) } ?? d }
+
+/// The icon's own shapes, one after another: kept in the file made from it, so the check that the
+/// phones draw what the Mac draws (crates/trek-assets/tests/phone_symbols.rs) can tell when the
+/// Mac's drawing has changed since.
+func source(_ svg: String) -> String {
+    let re = try! NSRegularExpression(pattern: #"<(path|rect|circle|ellipse|line|polyline|polygon)\b[^>]*>"#)
+    return re.matches(in: svg, range: NSRange(svg.startIndex..., in: svg))
+        .map { svg[Range($0.range, in: svg)!].split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        .joined()
+}
 
 /// The icon's strokes, in Lucide's 24-unit grid.
 func shapes(_ svg: String) -> [CGPath] {
@@ -184,7 +193,7 @@ func svgData(_ p: CGPath) -> String {
     return d
 }
 
-func template(_ name: String, _ credit: String, _ lucide: [CGPath]) -> String {
+func template(_ name: String, _ credit: String, _ source: String, _ lucide: [CGPath]) -> String {
     var guides = "", symbols = ""
     for scale in ["S", "M", "L"] {
         let k = unit[scale]!, base = baseline[scale]!
@@ -221,6 +230,7 @@ func template(_ name: String, _ credit: String, _ lucide: [CGPath]) -> String {
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
     <!-- \(credit), as the Mac app draws it; made by ios/scripts/lucide-symbols.swift. -->
+    <!-- From: \(source) -->
     <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="3300" height="2200">
      <style>.monochrome-0 {fill:#000000}
     .multicolor-0:tintColor {fill:#000000}
@@ -264,13 +274,23 @@ try FileManager.default.createDirectory(at: out, withIntermediateDirectories: tr
 try #"{"info":{"author":"xcode","version":1},"properties":{"provides-namespace":false}}"#
     .write(to: out.appendingPathComponent("Contents.json"), atomically: true, encoding: .utf8)
 let drawn = root.appendingPathComponent("crates/trek-assets/assets/icons")
-let all = icons.map { (from, $0, "lucide-\($0)", "Lucide \"\($0)\" (ISC License, lucide.dev)") }
-    + own.map { (drawn, $0, "trek-\($0)", "Trek's own \"\($0)\"") }
-for (folder, file, name, credit) in all {
+let named = try String(contentsOf: root.appendingPathComponent("ios/Trek/Design/Theme.swift"), encoding: .utf8)
+    .components(separatedBy: "enum TrekSymbol {")[1].components(separatedBy: "\n}")[0]
+// A line written another way would be left out without a word, and its drawing never made.
+for line in named.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) where line.hasPrefix("static let ") {
+    guard line.range(of: #"^static let \w+ = ("(lucide|trek)-[a-z0-9-]+"|\w+|\[)$"#, options: .regularExpression) != nil else {
+        fatalError("TrekSymbol has a line this can't read: \(line)")
+    }
+}
+let quoted = try NSRegularExpression(pattern: #"static let \w+ = "((?:lucide|trek)-[a-z0-9-]+)""#)
+let names = Set(quoted.matches(in: named, range: NSRange(named.startIndex..., in: named)).map { String(named[Range($0.range(at: 1), in: named)!]) })
+for name in names.sorted() {
+    let own = name.hasPrefix("trek-"), file = String(name.drop { $0 != "-" }.dropFirst())
+    let folder = own ? drawn : from, credit = own ? "Trek's own \"\(file)\"" : "Lucide \"\(file)\" (ISC License, lucide.dev)"
     let svg = try String(contentsOf: folder.appendingPathComponent("\(file).svg"), encoding: .utf8)
     let set = out.appendingPathComponent("\(name).symbolset")
     try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
-    try template(name, credit, shapes(svg)).write(to: set.appendingPathComponent("\(name).svg"), atomically: true, encoding: .utf8)
+    try template(name, credit, source(svg), shapes(svg)).write(to: set.appendingPathComponent("\(name).svg"), atomically: true, encoding: .utf8)
     try """
     {
       "info" : { "author" : "xcode", "version" : 1 },

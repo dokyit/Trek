@@ -159,16 +159,16 @@ fun TurnActions(
 /** A turn's undo, retry (or retry with another model) and fork; an earlier turn's in a menu. */
 @Composable
 private fun TurnButtons(end: String, latest: Boolean, busy: Boolean, models: List<ModelOption>, act: (RowAction) -> Unit) {
-    val undo = MenuLine("Undo this turn", R.drawable.ic_arrow_uturn_backward, !busy) { act(RowAction.Undo(end)) }
-    val retry = MenuLine("Retry", R.drawable.ic_arrow_clockwise, !busy) { act(RowAction.Retry(end, null)) }
-    val fork = MenuLine("Fork from here", R.drawable.ic_arrow_triangle_branch) { act(RowAction.Fork(end)) }
+    val undo = MenuLine("Undo this turn", TrekSymbol.undo, !busy) { act(RowAction.Undo(end)) }
+    val retry = MenuLine("Retry", TrekSymbol.retry, !busy) { act(RowAction.Retry(end, null)) }
+    val fork = MenuLine("Fork from here", TrekSymbol.fork) { act(RowAction.Fork(end)) }
     val retryWith = if (models.isEmpty()) emptyList() else
         listOf(MenuLine("Retry with", null, header = true)) + models.map { m -> MenuLine(m.label.ifEmpty { m.id }, null, !busy) { act(RowAction.Retry(end, m)) } }
     if (latest) {
-        RowIconButton(R.drawable.ic_arrow_uturn_backward, "Undo this turn", busy, tag = "undo") { act(RowAction.Undo(end)) }
-        RowIconButton(R.drawable.ic_arrow_clockwise, "Retry", busy, tag = "retry") { act(RowAction.Retry(end, null)) }
+        RowIconButton(TrekSymbol.undo, "Undo this turn", busy, tag = "undo") { act(RowAction.Undo(end)) }
+        RowIconButton(TrekSymbol.retry, "Retry", busy, tag = "retry") { act(RowAction.Retry(end, null)) }
         if (models.isNotEmpty()) RowMenu(R.drawable.ic_chevron_down, "Retry with another model", retryWith, width = 24.dp, disabled = busy, tag = "retry-with")
-        RowIconButton(R.drawable.ic_arrow_triangle_branch, "Fork from here", tag = "fork") { act(RowAction.Fork(end)) }
+        RowIconButton(TrekSymbol.fork, "Fork from here", tag = "fork") { act(RowAction.Fork(end)) }
     } else {
         RowMenu(R.drawable.ic_ellipsis, "Turn actions", listOf(undo, retry) + retryWith + fork, tag = "turn-menu")
     }
@@ -217,15 +217,15 @@ fun MessageActions(item: String, text: String, at: Long?, latest: Boolean, busy:
                 modifier = Modifier.padding(end = 4.dp).semantics { contentDescription = "Sent at $clock" },
             )
         }
-        val edit = MenuLine("Edit", R.drawable.ic_pencil, !busy) { act(RowAction.Rewind(item, edit = true)) }
-        val rewind = MenuLine("Rewind to here", R.drawable.ic_arrow_uturn_backward, !busy) { act(RowAction.Rewind(item, edit = false)) }
-        val fork = MenuLine("Fork from here", R.drawable.ic_arrow_triangle_branch) { act(RowAction.Fork(item)) }
+        val edit = MenuLine("Edit", TrekSymbol.rename, !busy) { act(RowAction.Rewind(item, edit = true)) }
+        val rewind = MenuLine("Rewind to here", TrekSymbol.rewind, !busy) { act(RowAction.Rewind(item, edit = false)) }
+        val fork = MenuLine("Fork from here", TrekSymbol.fork) { act(RowAction.Fork(item)) }
         when {
             aside -> Unit
             latest -> {
-                RowIconButton(R.drawable.ic_pencil, "Edit", busy, tag = "edit") { edit.action() }
-                RowIconButton(R.drawable.ic_arrow_uturn_backward, "Rewind to here", busy, tag = "rewind") { rewind.action() }
-                RowIconButton(R.drawable.ic_arrow_triangle_branch, "Fork from here", tag = "fork-message") { fork.action() }
+                RowIconButton(TrekSymbol.rename, "Edit", busy, tag = "edit") { edit.action() }
+                RowIconButton(TrekSymbol.rewind, "Rewind to here", busy, tag = "rewind") { rewind.action() }
+                RowIconButton(TrekSymbol.fork, "Fork from here", tag = "fork-message") { fork.action() }
             }
             else -> RowMenu(R.drawable.ic_ellipsis, "Message actions", listOf(edit, rewind, fork), tag = "message-menu")
         }

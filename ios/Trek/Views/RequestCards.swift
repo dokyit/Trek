@@ -145,14 +145,14 @@ struct ApprovalCard: View {
     private var isLong: Bool { estimatedLines > 7 }
 
     var body: some View {
-        CardChrome(tint: Trek.ember, wash: true, symbol: "checkmark.shield", title: Self.heading(agentName, request)) {
+        CardChrome(tint: Trek.ember, wash: true, symbol: TrekSymbol.permissions, title: Self.heading(agentName, request)) {
             detail
 
             if let warning {
                 Label {
                     Text("Looks destructive: \(warning). Read it all before allowing.")
                 } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(symbol: TrekSymbol.warning)
                 }
                 .font(.ui(.footnote).weight(.medium))
                 .foregroundStyle(Trek.failed)
@@ -206,7 +206,7 @@ struct ApprovalCard: View {
                             Button("Allow for this session…", systemImage: "checkmark.seal") { allowForSession() }
                         }
                         if offersRule {
-                            Button("Always allow…", systemImage: "checkmark.shield") { writingRule = true }
+                            Button("Always allow…", symbol: TrekSymbol.permissions) { writingRule = true }
                         }
                     } label: {
                         Image(systemName: "ellipsis").frame(width: 22, height: 22)
@@ -326,7 +326,7 @@ struct QuestionCard: View {
     private func fieldID(_ qi: Int) -> String { "\(request.requestId)-answer-\(qi)" }
 
     var body: some View {
-        CardChrome(tint: Trek.ember, symbol: "bubble.left", title: "\(agentName) has a question") {
+        CardChrome(tint: Trek.ember, symbol: TrekSymbol.question, title: "\(agentName) has a question") {
             ForEach(Array(request.questions.enumerated()), id: \.offset) { qi, q in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(q.question).font(.ui(.body).weight(.medium))

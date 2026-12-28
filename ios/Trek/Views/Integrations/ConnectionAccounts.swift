@@ -306,7 +306,7 @@ struct SignInStepSection: View {
             Section {
                 if step != nil {
                     HStack(spacing: 10) {
-                        Image(systemName: "macbook").foregroundStyle(Trek.foreground)
+                        Image(symbol: TrekSymbol.computer).foregroundStyle(Trek.foreground)
                         Text("Finish signing in on \(link.name): its browser has the page open.")
                             .foregroundStyle(Trek.foreground)
                     }

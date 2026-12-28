@@ -19,7 +19,7 @@ struct SnoozeMenu: View {
                 Button("Wake now", systemImage: "sun.max") { model.wake(thread.id) }
             }
         } label: {
-            Label(thread.section == .snoozed ? "Snoozed" : "Snooze", systemImage: "moon.zzz")
+            Label(thread.section == .snoozed ? "Snoozed" : "Snooze", symbol: TrekSymbol.snooze)
         }
     }
 }
@@ -176,14 +176,14 @@ struct ThreadMenu: View, nonisolated Equatable {
                     // without scrolling to Archive.
                     ControlGroup {
                         if s.pinned {
-                            Button("Unpin", systemImage: "pin.slash") { model.threadAction(t.id, .unpin) }
+                            Button("Unpin", symbol: TrekSymbol.unpin) { model.threadAction(t.id, .unpin) }
                         } else {
-                            Button("Pin", systemImage: "pin") { model.threadAction(t.id, .pin, done: "Pinned") }
+                            Button("Pin", symbol: TrekSymbol.pin) { model.threadAction(t.id, .pin, done: "Pinned") }
                         }
                         if s.section == .settled {
-                            Button("Back to the inbox", systemImage: "tray.and.arrow.down") { model.threadAction(t.id, .unsettle) }
+                            Button("Back to the inbox", symbol: TrekSymbol.inbox) { model.threadAction(t.id, .unsettle) }
                         } else {
-                            Button("Settle", systemImage: "checkmark.circle") { model.threadAction(t.id, .settle, done: "Settled") }
+                            Button("Settle", symbol: TrekSymbol.settle) { model.threadAction(t.id, .settle, done: "Settled") }
                         }
                         Button("Copy title", systemImage: "doc.on.doc") { UIPasteboard.general.string = s.title }
                     }
@@ -191,12 +191,12 @@ struct ThreadMenu: View, nonisolated Equatable {
                         if s.snooze {
                             SnoozeMenu(thread: t, pickTime: pickSnooze)
                         }
-                        Button("Rename…", systemImage: "pencil", action: rename)
+                        Button("Rename…", symbol: TrekSymbol.rename, action: rename)
                         if s.regenerateTitle {
-                            Button("Regenerate title", systemImage: "text.badge.star") { model.regenerateTitle(t.id) }
+                            Button("Regenerate title", symbol: TrekSymbol.retry) { model.regenerateTitle(t.id) }
                         }
                         if s.markUnread {
-                            Button("Mark unread", systemImage: "circlebadge") { model.markUnread(t.id) }
+                            Button("Mark unread", symbol: TrekSymbol.unread) { model.markUnread(t.id) }
                         }
                     }
                 }
@@ -206,10 +206,10 @@ struct ThreadMenu: View, nonisolated Equatable {
             }
             if let s = shown, let t = thread {
                 if s.working {
-                    Button(s.subAgent ? "Stop sub-agent" : "Stop", systemImage: "stop.fill", role: .destructive) { model.interrupt(t.id) }
+                    Button(s.subAgent ? "Stop sub-agent" : "Stop", symbol: TrekSymbol.stop, role: .destructive) { model.interrupt(t.id) }
                 }
                 if !s.subAgent {
-                    Button("Archive", systemImage: "archivebox", role: .destructive, action: archive)
+                    Button("Archive", symbol: TrekSymbol.archive, role: .destructive, action: archive)
                     if s.delete {
                         Button("Delete…", systemImage: "trash", role: .destructive, action: delete)
                     }

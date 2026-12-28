@@ -266,7 +266,7 @@ struct NoteFileCard: View {
             if let progress {
                 ProgressRing(fraction: progress, size: 22)
             } else if url == nil, phase != .onMac {
-                Image(systemName: isFailed ? "arrow.clockwise" : "arrow.down.circle")
+                Image(symbol: isFailed ? TrekSymbol.retry : "arrow.down.circle")
                     .font(.system(size: 17))
                     .foregroundStyle(Trek.muted)
             }

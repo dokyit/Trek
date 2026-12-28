@@ -145,7 +145,7 @@ struct PairingFailure: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(error, systemImage: "exclamationmark.circle.fill")
+            Label(error, symbol: TrekSymbol.alert)
                 .font(.ui(.footnote))
                 .foregroundStyle(Trek.failed)
                 .multilineTextAlignment(.leading)
@@ -203,7 +203,7 @@ struct ManualPairForm: View {
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.code(.body))
-                Image(systemName: "lock.fill").font(.ui(.footnote)).foregroundStyle(Trek.muted)
+                Image(symbol: TrekSymbol.supervised).font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
             Text(fingerprintHint)
                 .font(.ui(.caption))
@@ -286,7 +286,7 @@ struct PairingConfirmSheet: View {
             if let fp = link.fingerprint {
                 VStack(spacing: 6) {
                     HStack(spacing: 8) {
-                        Image(systemName: "lock.fill").font(.ui(.subheadline)).foregroundStyle(Trek.done)
+                        Image(symbol: TrekSymbol.supervised).font(.ui(.subheadline)).foregroundStyle(Trek.done)
                         Text(Fingerprint.short(fp))
                             .font(.code(.title2).weight(.semibold))
                             .tracking(1)
@@ -301,7 +301,7 @@ struct PairingConfirmSheet: View {
                 .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Unencrypted connection", systemImage: "lock.open.fill")
+                    Label("Unencrypted connection", symbol: TrekSymbol.fullAccess)
                         .font(.ui(.subheadline).weight(.semibold))
                         .foregroundStyle(Trek.caution)
                     Text(PairingView.plainWarning)

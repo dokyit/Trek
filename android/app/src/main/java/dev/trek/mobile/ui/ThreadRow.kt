@@ -94,8 +94,8 @@ internal fun StateColumn(state: RowState, modifier: Modifier = Modifier) {
             RowState.Mark.BEACON -> Breathing(mark, Modifier.size(8.dp))
             RowState.Mark.DOT -> Box(Modifier.size(8.dp).clip(CircleShape).background(mark))
             RowState.Mark.RING -> Box(Modifier.size(8.dp).border(2.dp, mark, CircleShape))
-            RowState.Mark.PIN -> Symbol(R.drawable.ic_pin_fill, 10f, c.muted.copy(alpha = 0.8f))
-            RowState.Mark.SNOOZED -> Symbol(R.drawable.ic_moon_zzz, 11f, c.muted)
+            RowState.Mark.PIN -> Symbol(TrekSymbol.pin, 10f, c.muted.copy(alpha = 0.8f))
+            RowState.Mark.SNOOZED -> Symbol(TrekSymbol.snooze, 11f, c.muted)
             RowState.Mark.NONE -> Spacer(Modifier.size(8.dp))
         }
     }
@@ -357,7 +357,7 @@ internal fun MachineMark(kind: MachineKind, size: Dp = 12.dp, label: String? = k
                 },
             )
             MachineKind.LINUX -> Symbol(R.drawable.ic_terminal, size.value * 0.9f, tint)
-            MachineKind.MAC, MachineKind.UNKNOWN -> Symbol(R.drawable.ic_laptopcomputer, size.value * 0.9f, tint, Modifier.wrapContentSize(unbounded = true))
+            MachineKind.MAC, MachineKind.UNKNOWN -> Symbol(TrekSymbol.computer, size.value * 0.9f, tint, Modifier.wrapContentSize(unbounded = true))
         }
     }
 }

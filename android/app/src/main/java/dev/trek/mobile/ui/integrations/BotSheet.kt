@@ -28,6 +28,7 @@ import dev.trek.mobile.ui.*
 import dev.trek.mobile.ui.form.Confirm
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -214,7 +215,7 @@ internal fun BotSheet(model: AppModel, nav: Nav, host: HostUi, bot: BotRow, clos
             }.padding(14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 if (bot.on) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     repeat(2) { Box(Modifier.size(5.dp, 15.dp).background(c.text, RoundedCornerShape(1.dp))) }
-                } else Icon(painterResource(R.drawable.ic_play_fill), null, Modifier.size(15.dp), tint = c.text)
+                } else Icon(painterResource(TrekSymbol.play), null, Modifier.size(15.dp), tint = c.text)
                 Text(if (bot.on) "  Pause" else "  Resume", style = TrekType.body, color = c.text)
             }
             TextButton({ removing = true }, Modifier.testTag("remove-bot")) {

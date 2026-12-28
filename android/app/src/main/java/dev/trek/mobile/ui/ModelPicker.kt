@@ -283,7 +283,7 @@ private fun AccountMenu(phone: PhoneModels?, shown: AgentOption, accounts: List<
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Symbol(R.drawable.ic_person_crop_circle, 15f, c.muted)
+            Symbol(TrekSymbol.agents, 15f, c.muted)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(name, style = TrekType.inter(15f, FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 if (limited) Text("Limit reached", style = TrekType.caption, color = c.caution)

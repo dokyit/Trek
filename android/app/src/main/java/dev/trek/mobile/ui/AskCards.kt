@@ -142,7 +142,7 @@ fun ServerAskCard(
         }
     }
 
-    CardChrome(R.drawable.ic_checkmark_shield, form.title, "server-ask-card", strong = true) {
+    CardChrome(TrekSymbol.permissions, form.title, "server-ask-card", strong = true) {
         form.account?.let { CardLine(it, Modifier.offset(y = (-8).dp)) }
         if (form.again) CardLine("${form.from} asks again: what it asked before ran out, or it has more to ask.")
         if (form.message.isNotEmpty()) ServerWords(form.message)
@@ -182,7 +182,7 @@ private fun CardLine(text: String, modifier: Modifier = Modifier) =
 private fun Warning(text: String) {
     val c = Trek.colors
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(painterResource(R.drawable.ic_exclamationmark_triangle_fill), null, tint = c.caution, modifier = Modifier.padding(top = 1.dp).size(sym(13f)))
+        Icon(painterResource(TrekSymbol.warning), null, tint = c.caution, modifier = Modifier.padding(top = 1.dp).size(sym(13f)))
         Text(text, style = TrekType.footnote, color = c.caution)
     }
 }
@@ -395,7 +395,7 @@ fun SecretCard(
         return
     }
 
-    CardChrome(R.drawable.ic_key, "$agentName needs a secret", "secret-card") {
+    CardChrome(TrekSymbol.key, "$agentName needs a secret", "secret-card") {
         // Its name as the agent gave it, and why.
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(ask.name, style = TrekType.mono(15f, FontWeight.SemiBold), color = c.text)
@@ -607,7 +607,7 @@ fun CouldNotLoad(why: String, retry: () -> Unit) {
             .padding(horizontal = 32.dp).testTag("could-not-load"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_exclamationmark_bubble), null, tint = c.muted, modifier = Modifier.size(sym(28f)))
+        Icon(painterResource(TrekSymbol.alert), null, tint = c.muted, modifier = Modifier.size(sym(28f)))
         Text("Couldn't load this thread", style = TrekType.headline, color = c.text, textAlign = TextAlign.Center)
         Text(why, style = TrekType.subheadline, color = c.muted, textAlign = TextAlign.Center)
         Box(Modifier.padding(top = 4.dp)) { BarCapsule("Try again", retry, enabled = true, tag = "try-again") }

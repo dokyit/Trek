@@ -283,10 +283,10 @@ private fun NewThreadBody(
             )
             val phone = model.phone
             if (phone != null && onPhone && study == null && agent != null && PhoneAgents.isChatGPT(agent.key)) ChatGPTPlanRow(phone, agent.key)
-            if (needsModel) EmberButton("Set up a model on this ${ThisDevice.NOUN}", onSetUp, Modifier.testTag("set-up-model"), icon = R.drawable.ic_key)
+            if (needsModel) EmberButton("Set up a model on this ${ThisDevice.NOUN}", onSetUp, Modifier.testTag("set-up-model"), icon = TrekSymbol.key)
             else blocker?.let {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Symbol(if (noStudyHere) R.drawable.ic_arrow_down_circle else if (agent == null && agents.isNotEmpty()) R.drawable.lucide_box else R.drawable.ic_wifi_exclamationmark, 13f, c.caution)
+                    Symbol(if (noStudyHere) TrekSymbol.update else if (agent == null && agents.isNotEmpty()) TrekSymbol.models else R.drawable.ic_wifi_exclamationmark, 13f, c.caution)
                     Text(it, style = TrekType.footnote, color = c.caution, textAlign = TextAlign.Center, modifier = Modifier.testTag("cant-start"))
                 }
             }
@@ -317,7 +317,7 @@ private fun NewThreadBody(
                 ) {
                     AttachPicker(attached, uploads, model::notice) { pick ->
                         Chip(attachWords(uploads), "attach", enabled = !attached.uploading, onClick = pick) {
-                            Symbol(if (uploads) R.drawable.ic_paperclip else R.drawable.ic_photo_on_rectangle, 14f, c.text)
+                            Symbol(if (uploads) TrekSymbol.attachment else R.drawable.ic_photo_on_rectangle, 14f, c.text)
                         }
                     }
                     if (hosts.size > 1 && host != null) MenuChip(
@@ -332,12 +332,12 @@ private fun NewThreadBody(
                     if (!onPhone) MenuChip(
                         "Study: ${study?.label ?: "off"}", "pick-study", selected = study != null,
                         label = {
-                            ChipIcon(R.drawable.lucide_graduation_cap, if (study != null) c.accent else c.muted)
+                            ChipIcon(study?.let { studySymbol(it.label) } ?: TrekSymbol.study, if (study != null) c.accent else c.muted)
                             ChipText(study?.label ?: "Study")
                         },
                     ) { close ->
                         CheckRow("Off", study == null, R.drawable.ic_hammer) { studyKey = null; close() }
-                        for (k in StudyKind.entries) CheckRow(k.label, study == k, R.drawable.lucide_graduation_cap) { studyKey = k.key; close() }
+                        for (k in StudyKind.entries) CheckRow(k.label, study == k, studySymbol(k.label)) { studyKey = k.key; close() }
                     }
                     // A session works in the learner's study folder: no project, access, plan or
                     // worktree to pick, as on the computer's Study screen.
@@ -348,13 +348,13 @@ private fun NewThreadBody(
                                 ProjectBadge(project.ref, 18.dp, hostId = host.hostId)
                                 ChipText(project.name)
                             } else {
-                                ChipIcon(R.drawable.ic_tray, c.text)
+                                ChipIcon(TrekSymbol.threads, c.text)
                                 ChipText("No project")
                             }
                         },
                     ) { close ->
                         for (p in projects) CheckRow(p.name, p.id == project?.id) { projectId = p.id; close() }
-                        CheckRow("No project", project == null, R.drawable.ic_tray) { projectId = ""; close() }
+                        CheckRow("No project", project == null, TrekSymbol.threads) { projectId = ""; close() }
                     }
                     Chip("Model: $modelLabel${agent?.account?.let { ", account $it" } ?: ""}", "pick-agent", onClick = { if (agents.isNotEmpty()) choosingModel = true }) {
                         if (agent != null) AgentLogo(agent.logo ?: agent.key, 17.dp)
@@ -386,11 +386,11 @@ private fun NewThreadBody(
                             }
                         }
                         Chip(if (plan) "Plan first: on" else "Plan first: off", "plan", selected = plan, onClick = { plan = !plan }) {
-                            ChipIcon(R.drawable.lucide_list_checks, if (plan) c.plan else c.muted)
+                            ChipIcon(TrekSymbol.plan, if (plan) c.plan else c.muted)
                             ChipText("Plan")
                         }
                         if (project?.is_repo == true) Chip(if (worktree) "New worktree" else "Local", "worktree", onClick = { worktree = !worktree }) {
-                            ChipIcon(if (worktree) R.drawable.lucide_git_branch_plus else R.drawable.lucide_laptop, c.text)
+                            ChipIcon(if (worktree) TrekSymbol.worktree else TrekSymbol.local, c.text)
                             ChipText(if (worktree) "New worktree" else "Local")
                         }
                     }

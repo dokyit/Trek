@@ -48,6 +48,7 @@ import dev.trek.mobile.ui.place
 import dev.trek.mobile.ui.pressable
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import dev.trek.mobile.ui.TrekSymbol
 
 /** Which test is under way: another address, or another test, ends the one before. */
 private class Turn { var now = 0 }
@@ -171,9 +172,9 @@ fun ServerPage(model: AppModel, nav: Nav, opened: String?) {
             }
             action("Test the connection", enabled = !empty, busy = checking, key = "test", tag = "server-test") { test() }
             val wrong = problem
-            if (wrong != null) said(wrong, R.drawable.ic_exclamationmark_triangle_fill, 15f, TrekType.subheadline, "server-problem") { Trek.colors.failed }
+            if (wrong != null) said(wrong, TrekSymbol.warning, 15f, TrekType.subheadline, "server-problem") { Trek.colors.failed }
             else if (found != null) result(found)
-            if (saved) said("Saved. Its models appear once it answers.", R.drawable.ic_checkmark_circle_fill, 15f, TrekType.subheadline, "server-saved") { Trek.colors.done }
+            if (saved) said("Saved. Its models appear once it answers.", TrekSymbol.done, 15f, TrekType.subheadline, "server-saved") { Trek.colors.done }
         }
         if (listed.isNotEmpty() || typed.isNotEmpty() || found == CustomServerCheck.NoList || server != null) section(
             "Models", "The id is the name the server knows the model by, like qwen3:8b.", key = "models",
@@ -210,11 +211,11 @@ fun ServerPage(model: AppModel, nav: Nav, opened: String?) {
 }
 
 private fun RowsScope.result(check: CustomServerCheck) = when (check) {
-    is CustomServerCheck.Works -> said("It works: ${models(check.models.size)}", R.drawable.ic_checkmark_circle_fill, 15f, TrekType.subheadline, "server-result") { Trek.colors.done }
+    is CustomServerCheck.Works -> said("It works: ${models(check.models.size)}", TrekSymbol.done, 15f, TrekType.subheadline, "server-result") { Trek.colors.done }
     CustomServerCheck.NoList -> said(
-        "It answers, but doesn't list its models. Add one by its id below.", R.drawable.ic_checkmark_circle, 15f, TrekType.subheadline, "server-result",
+        "It answers, but doesn't list its models. Add one by its id below.", TrekSymbol.done, 15f, TrekType.subheadline, "server-result",
     ) { Trek.colors.text }
-    is CustomServerCheck.Failed -> said(check.why, R.drawable.ic_exclamationmark_triangle_fill, 15f, TrekType.subheadline, "server-result") { Trek.colors.failed }
+    is CustomServerCheck.Failed -> said(check.why, TrekSymbol.warning, 15f, TrekType.subheadline, "server-result") { Trek.colors.failed }
 }
 
 /** Save, in the bar. */

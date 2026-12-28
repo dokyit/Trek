@@ -708,7 +708,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
             }.ifEmpty { null },
             trailing = {
                 // In its sheet: another side chat started. Beside a thread: Git, and its menu.
-                if (side != null) GlassCircle(R.drawable.ic_square_and_pencil, "New side chat", side.startNew, Modifier.testTag("side-new"))
+                if (side != null) GlassCircle(TrekSymbol.newThread, "New side chat", side.startNew, Modifier.testTag("side-new"))
                 else {
                     if (gitThread != null) GitButton(gitThread.git?.changed ?: 0, onClick = { gitOpen = true })
                     // Apart, as the iPhone's fixed spacer keeps them: 12 between.
@@ -796,7 +796,7 @@ fun TranscriptItem(item: Item) {
         "user" -> UserMessage(item)
         "assistant" -> Markdown(item.text.orEmpty(), live = item.streaming == true)
         "tool" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Icon(painterResource(R.drawable.ic_apple_terminal), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
+            Icon(painterResource(TrekSymbol.command), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
             Text(
                 listOfNotNull(item.title, item.detail?.ifEmpty { null }).joinToString(" "),
                 style = TrekType.mono(13f), color = c.text.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -804,7 +804,7 @@ fun TranscriptItem(item: Item) {
         }
         "approval", "question", "plan" -> Line(requestIcon(item), requestLine(item), c.muted)
         // A notice's marks read as on the Mac: "**Compacted**" comes with its asterisks.
-        "notice" -> Line(R.drawable.ic_info_circle, item.text.orEmpty(), c.muted, marked = true)
+        "notice" -> Line(TrekSymbol.about, item.text.orEmpty(), c.muted, marked = true)
         "handoff" -> Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             val agents = mapOf("Claude Code" to "claude-code", "Codex" to "codex")
             val from = agents[item.from]
@@ -817,7 +817,7 @@ fun TranscriptItem(item: Item) {
             Text(item.text ?: "Handed over from ${item.from} to ${item.to}", style = TrekType.subheadline, color = c.muted)
         }
         "limit" -> Column {
-            Line(R.drawable.ic_clock_fill, item.text.orEmpty(), c.caution)
+            Line(TrekSymbol.usage, item.text.orEmpty(), c.caution)
             item.resets_at?.let { at ->
                 val left = (at - rememberNow()) / 1000
                 if (left > 0) Text("Resets " + dev.trek.mobile.model.Clock.duration(left), Modifier.padding(start = 24.dp),
@@ -828,11 +828,11 @@ fun TranscriptItem(item: Item) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.failed.copy(alpha = 0.08f)).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_exclamationmark_triangle_fill), null, tint = c.failed, modifier = Modifier.padding(top = 1.dp).size(sym(15f)))
+            Icon(painterResource(TrekSymbol.warning), null, tint = c.failed, modifier = Modifier.padding(top = 1.dp).size(sym(15f)))
             Text(item.text.orEmpty(), style = TrekType.subheadline, color = c.failed)
         }
         "turn_end", "reasoning", "changes", "card", "thread_link" -> Unit
-        else -> Line(R.drawable.ic_arrow_down_circle, "Update Trek on this phone to see this", c.muted.copy(alpha = 0.8f))
+        else -> Line(TrekSymbol.update, "Update Trek on this phone to see this", c.muted.copy(alpha = 0.8f))
     }
 }
 
@@ -847,9 +847,9 @@ private fun Line(icon: Int, text: String, color: androidx.compose.ui.graphics.Co
 
 /** An answered request's mark, as the iPhone's `ResolvedRequestRow` picks it. */
 internal fun requestIcon(item: Item): Int = when (item.kind) {
-    "approval" -> if (item.state == "denied") R.drawable.ic_xmark_circle else R.drawable.ic_checkmark_circle
-    "question" -> R.drawable.ic_questionmark_bubble
-    "plan" -> if (item.state == "rejected") R.drawable.ic_arrow_uturn_left_circle else R.drawable.lucide_list_checks
+    "approval" -> if (item.state == "denied") TrekSymbol.failed else TrekSymbol.done
+    "question" -> TrekSymbol.question
+    "plan" -> if (item.state == "rejected") TrekSymbol.undo else TrekSymbol.plan
     else -> R.drawable.ic_circle
 }
 

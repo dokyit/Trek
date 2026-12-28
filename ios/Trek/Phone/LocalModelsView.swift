@@ -244,7 +244,7 @@ struct LocalModelsView: View {
                 Label(store.allowCellular ? "Waiting for a connection" : "Waiting for Wi-Fi", systemImage: "wifi")
                     .font(.ui(.caption)).foregroundStyle(Trek.muted)
             case .failed(let why):
-                Label(why, systemImage: "exclamationmark.triangle.fill")
+                Label(why, symbol: TrekSymbol.warning)
                     .font(.ui(.caption)).foregroundStyle(Trek.failed)
             default:
                 EmptyView()
@@ -268,7 +268,7 @@ struct LocalModelsView: View {
                 Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = m }
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Trek.done)
+                    Image(symbol: TrekSymbol.done).foregroundStyle(Trek.done)
                     Text(LocalModels.size(store.sizes[m.id] ?? m.bytes)).font(.ui(.caption)).foregroundStyle(Trek.muted)
                 }
             }
@@ -312,15 +312,15 @@ struct LocalModelsView: View {
     @ViewBuilder private func facts(_ m: LocalModel, _ state: LocalModelStore.State) -> some View {
         // Once it's here, what it takes is said beside the tick.
         if state != .ready { Text(size(m)) }
-        if m.tools { badge("Tools", "wrench.and.screwdriver") }
+        if m.tools { badge("Tools", TrekSymbol.tool) }
         if m.vision { badge("Pictures", "photo") }
-        if m.thinking { badge("Thinks", "brain") }
+        if m.thinking { badge("Thinks", TrekSymbol.thought) }
     }
 
     private func badge(_ text: String, _ symbol: String) -> some View {
         // Not a Label: a list gives a label's icon a column of its own.
         HStack(spacing: 4) {
-            Image(systemName: symbol).accessibilityHidden(true)
+            Image(symbol: symbol).accessibilityHidden(true)
             Text(text)
         }
             .padding(.horizontal, 6)

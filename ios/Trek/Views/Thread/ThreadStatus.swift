@@ -194,7 +194,7 @@ struct ContextCostDetail: View {
                             if let billing = cost.billing, billing != .unknown {
                                 row(Self.billingLabel(billing), symbol: Self.billingSymbol(billing))
                             }
-                            if let plan = cost.plan { row(plan, symbol: "person.crop.circle") }
+                            if let plan = cost.plan { row(plan, symbol: TrekSymbol.agents) }
                             if let detail = cost.detail {
                                 Text(detail).font(.ui(.footnote)).foregroundStyle(Trek.muted).fixedSize(horizontal: false, vertical: true)
                             }
@@ -220,7 +220,7 @@ struct ContextCostDetail: View {
     }
 
     private func row(_ text: String, symbol: String) -> some View {
-        Label(text, systemImage: symbol).font(.ui(.subheadline)).foregroundStyle(Trek.foreground.opacity(0.9))
+        Label(text, symbol: symbol).font(.ui(.subheadline)).foregroundStyle(Trek.foreground.opacity(0.9))
     }
 
     static func billingLabel(_ b: Billing) -> String {
@@ -236,7 +236,7 @@ struct ContextCostDetail: View {
         switch b {
         case .plan: "checkmark.seal"
         case .metered: "creditcard"
-        case .local: "desktopcomputer"
+        case .local: TrekSymbol.computer
         case .unknown: "questionmark.circle"
         }
     }
@@ -281,13 +281,13 @@ struct AtWorkLabel: View {
             }
             if background > 0 {
                 HStack(spacing: 3) {
-                    Image(systemName: "apple.terminal").font(.system(size: 12, weight: .medium)).foregroundStyle(Trek.muted)
+                    Image(symbol: TrekSymbol.background).font(.system(size: 12, weight: .medium)).foregroundStyle(Trek.muted)
                     Text("\(background)").monospacedDigit()
                 }
             }
             if agents.isEmpty, background == 0, earlier > 0 {
                 HStack(spacing: 4) {
-                    Image(systemName: "person.2").font(.system(size: 12, weight: .medium)).foregroundStyle(Trek.muted)
+                    Image(symbol: TrekSymbol.subAgents).font(.system(size: 12, weight: .medium)).foregroundStyle(Trek.muted)
                     Text("\(earlier)").monospacedDigit()
                 }
             }
@@ -365,7 +365,7 @@ struct AtWorkSheet: View {
                             Label {
                                 Text(title).font(.code(.subheadline)).lineLimit(2)
                             } icon: {
-                                Image(systemName: "apple.terminal").foregroundStyle(Trek.muted)
+                                Image(symbol: TrekSymbol.background).foregroundStyle(Trek.muted)
                             }
                         }
                     } header: {
@@ -412,13 +412,13 @@ struct AtWorkSheet: View {
             .accessibilityHint("Opens its thread")
             .swipeActions {
                 if s.state == .running || s.state == .needsYou {
-                    Button("Stop", systemImage: "stop.fill", role: .destructive) { model.interrupt(kid) }
+                    Button("Stop", symbol: TrekSymbol.stop, role: .destructive) { model.interrupt(kid) }
                 }
             }
             .contextMenu {
                 Button("Open", systemImage: "arrow.up.right") { open(kid) }
                 if s.state == .running || s.state == .needsYou {
-                    Button("Stop sub-agent", systemImage: "stop.fill", role: .destructive) { model.interrupt(kid) }
+                    Button("Stop sub-agent", symbol: TrekSymbol.stop, role: .destructive) { model.interrupt(kid) }
                 }
             }
         } else {
@@ -470,10 +470,10 @@ struct SubAgentRow: View {
     private var look: StatusLook {
         switch sub.state {
         case .running: StatusLook(label: "Working", color: Trek.working, symbol: nil, pulses: true)
-        case .needsYou: StatusLook(label: "Needs you", color: Trek.needsYou, symbol: "hand.raised.fill", pulses: false, mark: Trek.ember)
+        case .needsYou: StatusLook(label: "Needs you", color: Trek.needsYou, symbol: TrekSymbol.needsYou, pulses: false, mark: Trek.ember)
         case .done: StatusLook(label: "Done", color: Trek.done, symbol: "checkmark", pulses: false)
-        case .failed: StatusLook(label: "Failed", color: Trek.failed, symbol: "exclamationmark.triangle.fill", pulses: false)
-        case .stopped: StatusLook(label: "Stopped", color: Trek.muted, symbol: "stop.fill", pulses: false)
+        case .failed: StatusLook(label: "Failed", color: Trek.failed, symbol: TrekSymbol.failed, pulses: false)
+        case .stopped: StatusLook(label: "Stopped", color: Trek.muted, symbol: TrekSymbol.stop, pulses: false)
         }
     }
 }

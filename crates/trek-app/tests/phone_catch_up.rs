@@ -122,15 +122,26 @@ fn an_approval_says_what_its_agent_says_the_command_is_for() {
         )
         .await;
         let said = said.expect("the agent's line");
-        // In the card's words, which say whose they are.
-        assert!(
-            said.starts_with(&mock().display_name())
-                && said.contains("Check what the deploy would do"),
-            "{said}"
+        // It says whose words they are.
+        let english = format!(
+            "{} says: Check what the deploy would do",
+            mock().display_name()
         );
+        assert_eq!(said, english);
         assert_eq!(detail, "./deploy.sh --dry-run", "the command is as it was");
         let (said, _) = about(cx, "permission mock:run ./deploy.sh").await;
         assert_eq!(said, None, "it said nothing");
+        // A phone reads English, whatever language this computer is in.
+        trek_i18n::test::preview(true);
+        trek_i18n::apply(Some("it"));
+        let (said, _) = about(
+            cx,
+            "permission mock:run ./deploy.sh --dry-run mock:about Check what the deploy would do",
+        )
+        .await;
+        trek_i18n::set(trek_i18n::english());
+        trek_i18n::test::preview(false);
+        assert_eq!(said.as_deref(), Some(english.as_str()));
     });
 }
 
@@ -240,6 +251,34 @@ fn a_phone_turns_fast_mode_on_only_where_the_model_has_it() {
             assert!(ws.live[&id].plan);
         });
 
+        // Another model of the agent it waits for is picked with the effort and the account waiting
+        // with it, not the thread's own.
+        trek.update(cx, |ws, cx| {
+            let work = ws.add_account(&mock(), cx).expect("an account");
+            let mut prefs = ws.prefs_in(&scope);
+            assert_eq!(prefs.effort, Effort::Low);
+            (prefs.model, prefs.effort) = (Some("quick".into()), Effort::High);
+            prefs.account = Some(work.clone());
+            ws.choose_prefs_in(&scope, prefs, cx);
+            assert_eq!(ws.pending_switch(&id).unwrap().account, Some(work));
+        });
+        let model = tr::PrefsRequest {
+            agent: Some(mock().key()),
+            hold: true,
+            ..to("plain", None)
+        };
+        set_prefs(&trek, cx, model).await.unwrap();
+        trek.update(cx, |ws, cx| {
+            let waits = ws.pending_switch(&id).expect("the switch still waits");
+            assert_eq!(waits.model.as_deref(), Some("plain"));
+            assert_eq!(waits.effort, Effort::High);
+            assert!(waits.account.is_some());
+            let mut prefs = ws.prefs_in(&scope);
+            prefs.agent = AgentId::ClaudeCode;
+            prefs.model = Some("no-fast-here".into());
+            ws.choose_prefs_in(&scope, prefs, cx);
+        });
+
         // Fast on its own model, it stays so while a switch to one without it waits, and when
         // that switch is called off again.
         trek.update(cx, |ws, cx| {
@@ -290,11 +329,18 @@ fn a_thread_started_from_a_phone_is_fast_only_when_the_phone_says_so() {
             trek.wait_done(cx, &id, RunState::Idle).await;
         }
         let threads = trek.read(cx, |ws, _| ws.threads.len());
-        let req = start("plain", true);
+        // Refused, it leaves no picture of the message's behind either.
+        let mut req = start("plain", true);
+        req.images = vec![tr::ImageUpload {
+            mime: "image/png".into(),
+            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==".into(),
+        }];
         let refused = ask(&trek, cx, |reply| tr::HostRequest::NewThread { req, reply }).await;
         assert_eq!(refused.unwrap_err().code, tr::ErrorCode::BadRequest);
         trek.read(cx, |ws, _| {
             assert_eq!(ws.threads.len(), threads, "nothing started");
+            let pictures = std::fs::read_dir(trek_core::paths::data_dir().join("snapshots"));
+            assert_eq!(pictures.map_or(0, |d| d.count()), 0, "no picture kept");
             assert!(ws.draft_prefs.fast, "its own composer is as it was");
         });
     });

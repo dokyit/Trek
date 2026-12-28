@@ -76,6 +76,7 @@ import dev.trek.mobile.ui.sym
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
 import dev.trek.mobile.ui.words
+import dev.trek.mobile.ui.TrekSymbol
 import kotlin.math.roundToInt
 
 /**
@@ -110,7 +111,7 @@ fun MachinePage(model: AppModel, nav: Nav, hostId: String) {
             agents.forEach { a ->
                 row(a.key, AfterTile, tag = "agent-${a.key}", oneStop = true) { Agent(a, plans.firstOrNull { it.agent.key == a.key }, isDefault = h.settings?.default_agent == a.key) }
             }
-            link("Plan usage", "Each plan's limits, and when they reset", R.drawable.ic_gauge_with_dots_needle_33percent, key = "usage", tag = "plan-usage") { nav.push(place(Places.USAGE, hostId)) }
+            link("Plan usage", "Each plan's limits, and when they reset", TrekSymbol.usage, key = "usage", tag = "plan-usage") { nav.push(place(Places.USAGE, hostId)) }
         }
         if (!h.isDemo) connection(h, model.routes(hostId), word, retry = { model.retry(hostId) }) { nav.push(Screen.ScanAgain(h.name)) }
         section(
@@ -120,7 +121,7 @@ fun MachinePage(model: AppModel, nav: Nav, hostId: String) {
             val line = if (s == null) h.waitingWords else listOfNotNull(
                 agents.firstOrNull { it.key == s.default_agent }?.name ?: s.default_agent, defaultModel(h, agents), s.access.label,
             ).joinToString(" · ")
-            link("Trek settings", line, R.drawable.ic_slider_horizontal_3, tag = "computer-settings") { nav.push(place(Places.COMPUTER, hostId)) }
+            link("Trek settings", line, TrekSymbol.general, tag = "computer-settings") { nav.push(place(Places.COMPUTER, hostId)) }
         }
         if (IntegrationKind.entries.any { h.serves(it.feature) }) section("Bots and connections", key = "integrations") { integrationRows(h, open = nav::push) }
         section(key = "leave") {
@@ -157,8 +158,8 @@ private fun FormScope.connection(h: HostUi, routes: List<String>, word: String, 
         }
         row("security", oneStop = true) {
             WithValue({
-                if (h.encrypted) SmallLine(R.drawable.ic_lock_fill, "Encrypted · pinned", Trek.colors.done, body = true)
-                else SmallLine(R.drawable.ic_lock_open_fill, "Unencrypted", Trek.colors.caution, body = true)
+                if (h.encrypted) SmallLine(TrekSymbol.supervised, "Encrypted · pinned", Trek.colors.done, body = true)
+                else SmallLine(TrekSymbol.fullAccess, "Unencrypted", Trek.colors.caution, body = true)
             }) { Text("Connection", style = TrekType.body, color = Trek.colors.label, modifier = Modifier.weight(1f)) }
         }
         h.fingerprintShort?.let { fact("Fingerprint", it, { TrekType.mono(17f) }) }
