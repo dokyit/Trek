@@ -2,11 +2,13 @@ import SwiftUI
 
 /// Making a bot of Trek's own, on a computer that serves bots as chats: who it is, what it's
 /// for, what it should do, and when it runs by itself. The schedule is picked, never typed: the
-/// computer gets it in the words its own schedule field takes. Everything here can be changed on
-/// the computer later.
+/// computer gets it in the words its own schedule field takes. Everything here can be changed later.
 struct NewBotView: View {
     var link: HostLink
     var list: BotsList
+    /// The kind it is, on a computer that lists them (`BotKindsView`): what it needs is asked
+    /// here too. None: the starters `bots` lists, picked on this page.
+    var kind: BotKind? = nil
     /// The list with the new bot in it, and the new bot's id where it can be told.
     var made: (BotsList, String?) -> Void
     @Environment(AppModel.self) private var model
@@ -19,15 +21,22 @@ struct NewBotView: View {
     @State private var error: String?
 
     private var name: String { hire.name.trimmingCharacters(in: .whitespaces) }
+    /// Why it can't be made yet.
+    private var lacks: String? { kind.flatMap { BotNeedsView.lacks($0, hire, projects: link.projects, on: link.name) } }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 who
-                if !list.roles.isEmpty { roles }
+                if let kind {
+                    BotNeedsView(link: link, kind: kind, hire: $hire)
+                } else if !list.roles.isEmpty {
+                    roles
+                }
                 if role?.isStudyPartner != true { told }
                 schedule
                 if list.agents.count > 1 { agent }
+                if let kind, let may = kind.may { BotMayCard(may: may, ends: kind.ends, computer: link.name) }
                 make
             }
             .padding(.horizontal, 16)
@@ -37,13 +46,13 @@ struct NewBotView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Trek.background)
-        .navigationTitle("New bot")
+        .navigationTitle(kind.map { $0.role.key == "own" ? "New bot" : $0.role.title } ?? "New bot")
         .navigationBarTitleDisplayMode(.inline)
         // The form has the screen, as a thread has: nothing of the tabs lies over its button.
         .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
         .onAppear {
             model.botFoots.insert("new")
-            if role == nil, let first = list.roles.first { pick(first) }
+            if role == nil, let first = kind?.role ?? list.roles.first { pick(first) }
         }
         .onDisappear { model.botFoots.remove("new") }
     }
@@ -124,89 +133,31 @@ struct NewBotView: View {
     // MARK: What it does, and when
 
     private var told: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            BotPageHeading("What it should do")
-            BotCard {
-                TextField("What it should do, and how", text: $hire.instructions, axis: .vertical)
-                    .lineLimit(3...10)
-                    .font(.ui(.subheadline))
-                    .padding(14)
-            }
+        BotFormPart(title: "What it should do") {
+            TextField("What it should do, and how", text: $hire.instructions, axis: .vertical)
+                .lineLimit(3...10)
+                .font(.ui(.subheadline))
+                .padding(14)
         }
     }
 
     private var schedule: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            BotPageHeading("Runs")
-            BotCard {
-                VStack(spacing: 0) {
-                    Picker("Runs", selection: $runs.kind) {
-                        ForEach(BotRuns.Kind.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.menu)
-                    .tint(Trek.foreground)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .padding(.horizontal, 4)
-                    if runs.kind == .weekly {
-                        Divider().overlay(Trek.border)
-                        line("On") {
-                            Picker("Day", selection: $runs.day) {
-                                ForEach(BotRuns.days.indices, id: \.self) { Text(BotRuns.days[$0].capitalized).tag($0) }
-                            }
-                            .pickerStyle(.menu)
-                            .tint(Trek.foreground)
-                        }
-                    }
-                    if runs.kind.timed {
-                        Divider().overlay(Trek.border)
-                        DatePicker("At", selection: time, displayedComponents: .hourAndMinute)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 48)
-                    }
-                    if runs.kind == .hours {
-                        Divider().overlay(Trek.border)
-                        Stepper(runs.every == 1 ? "Every hour" : "Every \(runs.every) hours", value: $runs.every, in: 1...24)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 48)
-                    }
-                    if runs.kind != .asked {
-                        Divider().overlay(Trek.border)
-                        TextField("What to do when it runs", text: $hire.routine, axis: .vertical)
-                            .lineLimit(2...6)
-                            .padding(14)
-                    }
-                }
-                .font(.ui(.subheadline))
-            }
-            Text(scheduleNote)
-                .font(.ui(.footnote))
-                .foregroundStyle(Trek.muted)
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-        }
+        BotFormPart(title: "Runs", note: scheduleNote) { BotRunsFields(runs: $runs, routine: $hire.routine) }
     }
 
     private var scheduleNote: String {
         if role?.isStudyPartner == true, runs.kind == .asked {
             return "Its guide and the study folder are set up on \(link.name), with its daily review on a schedule unless you pick one."
         }
-        if runs.kind == .asked { return "It works when you message it. A schedule can be added on \(link.name) later." }
-        return "\(runs.said), by \(link.name)’s clock."
-    }
-
-    /// The time of day as a date, for the system's time picker.
-    private var time: Binding<Date> {
-        Binding {
-            Calendar.current.date(bySettingHour: runs.hour, minute: runs.minute, second: 0, of: .now) ?? .now
-        } set: { picked in
-            let parts = Calendar.current.dateComponents([.hour, .minute], from: picked)
-            (runs.hour, runs.minute) = (parts.hour ?? 9, parts.minute ?? 0)
+        if runs.kind == .asked {
+            return kind == nil ? "It works when you message it. A schedule can be added on \(link.name) later." : "It works when you message it. A schedule can be added later."
         }
+        return "\(runs.said), by \(link.name)’s clock."
     }
 
     private var agent: some View {
         BotCard {
-            line("Runs on") {
+            BotFormLine("Runs on") {
                 Picker("Runs on", selection: Binding(get: { hire.agent ?? list.agents[0].key }, set: { hire.agent = $0 })) {
                     ForEach(list.agents) { Text($0.name).tag($0.key) }
                 }
@@ -215,17 +166,6 @@ struct NewBotView: View {
             }
             .font(.ui(.subheadline))
         }
-    }
-
-    private func line(_ name: String, @ViewBuilder value: () -> some View) -> some View {
-        HStack {
-            Text(name).foregroundStyle(Trek.foreground)
-            Spacer(minLength: 8)
-            value()
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 4)
-        .frame(minHeight: 48)
     }
 
     // MARK: Making it
@@ -241,22 +181,27 @@ struct NewBotView: View {
             }
             .buttonStyle(.contentProminent)
             .controlSize(.large)
-            .disabled(name.isEmpty || busy)
-            if let error {
-                Label(error, symbol: TrekSymbol.alert)
+            .disabled(name.isEmpty || busy || lacks != nil)
+            if let lacks {
+                Text(lacks)
                     .font(.ui(.footnote))
-                    .foregroundStyle(Trek.failed)
+                    .foregroundStyle(Trek.muted)
+                    .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            NavigationLink {
-                AddBotView(link: link, list: list, own: false) { made($0, nil) }
-            } label: {
-                Text("Add one you already have")
-                    .font(.ui(.subheadline).weight(.medium))
-                    .foregroundStyle(Trek.foreground)
-                    .frame(minHeight: 44)
+            if let error { BotFormError(text: error) }
+            // Under the list of kinds, where there is one.
+            if kind == nil {
+                NavigationLink {
+                    AddBotView(link: link, list: list, own: false) { made($0, nil) }
+                } label: {
+                    Text("Add one you already have")
+                        .font(.ui(.subheadline).weight(.medium))
+                        .foregroundStyle(Trek.foreground)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 4)
@@ -270,6 +215,11 @@ struct NewBotView: View {
         hire.instructions = r.instructions ?? ""
         hire.pal = r.pal
         if hire.agent == nil { hire.agent = list.agents.first?.key }
+        if let kind {
+            runs = BotRuns(kind.schedule) ?? BotRuns()
+            hire.routine = kind.routine
+            BotNeedsView.start(kind, projects: link.projects, &hire)
+        }
         error = nil
     }
 

@@ -824,7 +824,7 @@ final class AppModel {
              .turnPreview(let re, _), .toolOutput(let re, _), .uploadProgress(let re, _), .sideChat(let re, _), .subAgent(let re, _),
              .switchPreview(let re, _), .rules(let re, _), .ruleTest(let re, _), .bots(let re, _), .botCheck(let re, _),
              .connections(let re, _), .connectionCatalog(let re, _), .phoneSignIn(let re, _), .botChat(let re, _),
-             .botPage(let re, _):
+             .botPage(let re, _), .botKinds(let re, _):
             link.reply(re, message)
         case .unlisted(let t):
             setUnlisted(qualify(t, on: link))

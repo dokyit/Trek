@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// A bot's page, over its chat: the bot itself, how it stands, what it did, and when it runs,
-/// what it asks before, what it uses and what it remembers. Those four are read here and changed
-/// on the computer. Pausing, resuming and removing are done here, and so is what a bot needs to
+/// what it asks before, what it uses and what it remembers. What it asks and uses is changed on the
+/// computer; the rest here too, where the computer takes it (`bot_setup`). Pausing, resuming and removing are done here, and so is what a bot needs to
 /// go on: its key again, or its sign-in.
 struct BotPageSheet: View {
     var link: HostLink
@@ -25,7 +25,7 @@ struct BotPageSheet: View {
     @State private var path: [Step] = []
 
     enum Step: Hashable {
-        case history, memory, told, connect
+        case history, memory, told, connect, edit
         case thread(String)
     }
 
@@ -68,11 +68,23 @@ struct BotPageSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
+                if let form = page?.edit, form.fixed == nil {
+                    ToolbarItem(placement: .primaryAction) { Button("Edit") { path.append(.edit) } }
+                }
             }
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .history: BotHistory(threads: page?.threads ?? []) { path.append(.thread($0)) }
-                case .memory: BotMemory(notes: page?.memory ?? [], name: bot?.name ?? "It")
+                case .memory:
+                    BotMemory(link: link, botId: botId, notes: page?.memory ?? [], name: bot?.name ?? "It", edits: page?.edit != nil) { page = $0 }
+                case .edit:
+                    if let page, let form = page.edit {
+                        BotEditView(link: link, page: page, form: form, agents: feed.list?.agents ?? []) {
+                            self.page = $0
+                            // Its row may have another name now.
+                            feed.ask(model)
+                        }
+                    }
                 case .told: BotTold(page: page, name: bot?.name ?? "It", computer: link.name)
                 // The thread as it is: on this page it has no page of its own to open.
                 case .thread(let id): ThreadView(threadID: link.qualified(id), plain: true)
@@ -268,12 +280,20 @@ struct BotPageSheet: View {
                         BotFact(name: "Uses", value: uses.isEmpty ? "Nothing but the computer" : ListFormatter.localizedString(byJoining: uses))
                     }
                     BotFact(name: "Remembers", value: page.memory.isEmpty ? "Nothing yet" : page.memory.count == 1 ? "1 thing" : "\(page.memory.count) things",
-                            open: page.memory.isEmpty ? nil : { path.append(.memory) })
+                            open: page.memory.isEmpty && page.edit == nil ? nil : { path.append(.memory) })
                 }
                 .padding(.vertical, 8)
             }
             // Said once, for all of the card; and what it was told, in full, a tap away.
-            let changed = Text("Changed on \(link.name).").font(.ui(.footnote)).foregroundStyle(Trek.muted)
+            let changed = Text(page.edit == nil ? "Changed on \(link.name)." : "What it asks and uses is changed on \(link.name).")
+                .font(.ui(.footnote)).foregroundStyle(Trek.muted)
+            if let fixed = page.edit?.fixed {
+                Text(verbatim: fixed)
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Trek.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     changed.lineLimit(1)
@@ -557,45 +577,6 @@ private struct BotHistory: View {
         }
         .background(Trek.background)
         .navigationTitle("What it did")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// What a bot remembers: pinned first, as the computer orders them.
-private struct BotMemory: View {
-    var notes: [BotNote]
-    var name: String
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: note.text)
-                                .font(.ui(.subheadline))
-                                .foregroundStyle(Trek.foreground)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                            Text(BotLine.when(note.at, now: .now, calendar: .current)).font(.ui(.footnote)).foregroundStyle(Trek.muted)
-                        }
-                        Spacer(minLength: 6)
-                        if note.pinned == true {
-                            Image(symbol: TrekSymbol.pin, label: "Pinned")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Trek.muted)
-                        }
-                    }
-                    .padding(.vertical, 11)
-                    .accessibilityElement(children: .combine)
-                    Divider().overlay(Trek.border)
-                }
-            }
-            .padding(.horizontal, 20)
-            .readableWidth()
-        }
-        .background(Trek.background)
-        .navigationTitle("\(name) remembers")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
