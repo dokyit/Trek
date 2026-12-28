@@ -28,6 +28,14 @@ pub struct Opener {
 }
 
 impl Opener {
+    /// Its label in the menus: a program's name, or "Terminal" in Trek's language.
+    pub fn shown(&self) -> String {
+        match self.label {
+            "Terminal" => trek_i18n::t!("palette-terminal"),
+            name => name.to_string(),
+        }
+    }
+
     /// Start it on `dir`, detached from Trek's own input and output, in a process group of its
     /// own: the editor or terminal stays open when Trek quits.
     pub fn open(&self, dir: &Path) {

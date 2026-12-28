@@ -235,8 +235,7 @@ impl Workspace {
         let title = risk.title();
         let detail = asc::card_detail(&tool, &arguments, risk);
         let thread = call.thread.clone();
-        let (request, rx) =
-            self.browser_ask_every_call(&thread, title.clone().into(), detail.into(), cx);
+        let (request, rx) = self.browser_ask_every_call(&thread, title.clone(), detail, cx);
         cx.spawn(async move |this, cx| {
             let started = Instant::now();
             let decision = loop {

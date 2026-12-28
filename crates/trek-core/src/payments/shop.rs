@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 
 /// The name sessions get it by (`mcp__trek-shop__…`): one of Trek's own.
 pub const SERVER: &str = "trek-shop";
@@ -1147,52 +1148,54 @@ impl Checkout {
     }
 
     /// The card: its title and what it says, all of it Shop's but the agent's reason.
-    pub fn card(&self, why: &str) -> (String, String) {
+    pub fn card(&self, why: &str) -> (Said, Said) {
         let money = |n: i64| super::money(n, &self.currency);
+        let merchant = &self.merchant;
         let title = match self.total() {
-            Some(n) => format!("Open a checkout: {} at {}", money(n), self.merchant),
-            None => format!("Open a checkout at {}", self.merchant),
+            Some(n) => said!(
+                "checkout-title-amount",
+                amount = money(n),
+                merchant = merchant
+            ),
+            None => said!("checkout-title", merchant = merchant),
         };
-        let mut lines = vec![format!("Merchant: {}", self.merchant)];
+        let mut lines = vec![said!("purchase-merchant", merchant = merchant)];
         if self.shop != self.merchant {
-            lines.push(format!("Shop: {}", self.shop));
+            lines.push(said!("checkout-shop", site = &self.shop));
         }
         if self.site() != self.shop {
-            lines.push(format!("Opens on: {}", self.site()));
+            lines.push(said!("checkout-opens-on", site = self.site()));
         }
-        lines.push("Items:".into());
+        lines.push(said!("purchase-items"));
         for (quantity, what, total) in &self.items {
             lines.push(match total {
-                Some(n) => format!("  {quantity} × {what} · {}", money(*n)),
-                None => format!("  {quantity} × {what}"),
+                Some(n) => format!("  {quantity} × {what} · {}", money(*n)).into(),
+                None => format!("  {quantity} × {what}").into(),
             });
         }
         for (_, name, n) in &self.totals {
-            lines.push(format!("{name}: {}", money(*n)));
+            lines.push(format!("{name}: {}", money(*n)).into());
         }
         let has = |what: &str| self.totals.iter().any(|(kind, ..)| kind == what);
         if !has("fulfillment") && !has("shipping") {
-            lines.push("Shipping and tax: worked out on the shop's page".into());
+            lines.push(said!("checkout-shipping"));
         }
         if !self.messages.is_empty() {
-            lines.push("The shop says:".into());
-            lines.extend(self.messages.iter().map(|m| format!("  {m}")));
+            lines.push(said!("checkout-shop-says"));
+            lines.extend(self.messages.iter().map(|m| format!("  {m}").into()));
         }
         if !self.summary.is_empty() {
-            lines.push(format!(
-                "The shop's summary: {}",
-                line(&self.summary, 4_000)
+            lines.push(said!(
+                "checkout-summary",
+                summary = line(&self.summary, 4_000)
             ));
         }
         for (name, url) in &self.links {
-            lines.push(format!("{name}: {url}"));
+            lines.push(format!("{name}: {url}").into());
         }
-        lines.push(format!("The agent says: {}", line(why, 300)));
-        lines.push(
-            "Opening it buys nothing. You give your details and pay on the shop's own page, where agents can't act."
-                .into(),
-        );
-        (title, lines.join("\n"))
+        lines.push(said!("purchase-agent-says", why = line(why, 300)));
+        lines.push(said!("checkout-buys-nothing"));
+        (title, crate::approval_text::lines(lines))
     }
 }
 

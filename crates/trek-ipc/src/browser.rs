@@ -13,6 +13,7 @@
 //! hands it to the agent and removes it.
 
 use serde_json::{Value, json};
+use trek_i18n::{Said, said};
 
 /// The name sessions know the browser tools' server by.
 pub const SERVER: &str = "trek-browser";
@@ -304,31 +305,31 @@ pub fn is_tool(title: &str) -> bool {
 }
 
 /// What a browser tool row reads as in a transcript ("Clicked in the browser").
-pub fn label(title: &str) -> Option<&'static str> {
+pub fn label(title: &str) -> Option<Said> {
     if !is_tool(title) {
         return None;
     }
     let tool = TOOL_NAMES.iter().find(|t| title.ends_with(**t))?;
     Some(match *tool {
-        "browser_open" => "Opened a page",
-        "browser_tabs" => "Listed the browser's tabs",
-        "browser_switch" => "Switched tabs",
-        "browser_close" => "Closed a tab",
-        "browser_back" => "Went back",
-        "browser_forward" => "Went forward",
-        "browser_reload" => "Reloaded the page",
-        "browser_snapshot" => "Read the page",
-        "browser_click" => "Clicked in the page",
-        "browser_type" => "Typed in the page",
-        FILL_SECRET => "Had Trek fill a sign-in",
-        "browser_press" => "Pressed a key in the page",
-        "browser_select" => "Chose an option",
-        "browser_hover" => "Hovered in the page",
-        "browser_scroll" => "Scrolled the page",
-        "browser_wait" => "Waited on the page",
-        "browser_screenshot" => "Took a screenshot of the page",
-        "browser_text" => "Read the page's text",
-        _ => "Ran a script in the page",
+        "browser_open" => said!("browser-open"),
+        "browser_tabs" => said!("browser-tabs"),
+        "browser_switch" => said!("browser-switch"),
+        "browser_close" => said!("browser-close"),
+        "browser_back" => said!("browser-back"),
+        "browser_forward" => said!("browser-forward"),
+        "browser_reload" => said!("browser-reload"),
+        "browser_snapshot" => said!("browser-snapshot"),
+        "browser_click" => said!("browser-click"),
+        "browser_type" => said!("browser-type"),
+        FILL_SECRET => said!("browser-fill-secret"),
+        "browser_press" => said!("browser-press"),
+        "browser_select" => said!("browser-select"),
+        "browser_hover" => said!("browser-hover"),
+        "browser_scroll" => said!("browser-scroll"),
+        "browser_wait" => said!("browser-wait"),
+        "browser_screenshot" => said!("browser-screenshot"),
+        "browser_text" => said!("browser-text"),
+        _ => said!("browser-script"),
     })
 }
 
@@ -373,7 +374,7 @@ mod tests {
         assert!(!is_tool("mcp__other__browser_click"));
         assert!(!is_tool("mcp__trek-orchestrate__delegate_task"));
         assert_eq!(
-            label("mcp__trek-browser__browser_type"),
+            label("mcp__trek-browser__browser_type").as_deref(),
             Some("Typed in the page")
         );
         assert_eq!(label("Bash"), None);

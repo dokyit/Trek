@@ -29,6 +29,7 @@ use gpui_kit::*;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
+use trek_i18n::{Said, said};
 
 /// What a view reports, bridged to the card's task.
 pub enum Event {
@@ -134,8 +135,8 @@ pub struct NativeSurface {
 impl NativeSurface {
     /// A view for `spec` over the window whose handle is `handle`, hidden until placed. Never
     /// from inside an update (see `ArtifactState::make`).
-    pub fn new(spec: Spec, handle: raw_window_handle::RawWindowHandle) -> Result<Self, String> {
-        let clip = platform::Clip::new(handle).ok_or("Couldn't make the web view's container.")?;
+    pub fn new(spec: Spec, handle: raw_window_handle::RawWindowHandle) -> Result<Self, Said> {
+        let clip = platform::Clip::new(handle).ok_or_else(|| said!("artifact-no-container"))?;
         let parent = clip.handle();
         let Spec {
             origin,

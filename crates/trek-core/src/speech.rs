@@ -13,6 +13,7 @@ use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 
 /// Which voice, and how fast. None: the system's own choice.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -56,7 +57,7 @@ pub enum Reading {
     /// Read to its end, or stopped, or never started.
     Over,
     /// The voice gave up, and why, as a sentence for the user.
-    Failed(String),
+    Failed(Said),
 }
 
 /// The environment variable the PowerShell script reads the voice's name from.
@@ -178,20 +179,20 @@ impl Engine {
     }
 
     /// Why this voice gave up, from what it wrote to standard error.
-    fn failure(self, said: &str) -> String {
+    fn failure(self, said: &str) -> Said {
         let mut lines = said.lines().map(str::trim).filter(|l| !l.is_empty());
-        let (who, line) = match self {
-            Engine::Say => ("The Mac's voice", lines.next()),
-            Engine::Sapi => ("Windows' voice", lines.next()),
+        let (voice, line) = match self {
+            Engine::Say => (said!("speech-voice-mac"), lines.next()),
+            Engine::Sapi => (said!("speech-voice-windows"), lines.next()),
             // Linux's sound libraries grumble first; the program itself speaks last.
-            _ => (self.program(), lines.next_back()),
+            _ => (self.program().into(), lines.next_back()),
         };
         match line {
             Some(line) => {
                 let line: String = line.chars().take(200).collect();
-                format!("{who} couldn't read this aloud: {line}")
+                said!("speech-failed-why", voice = voice, why = line)
             }
-            None => format!("{who} couldn't read this aloud."),
+            None => said!("speech-failed", voice = voice),
         }
     }
 }
@@ -283,15 +284,13 @@ impl Speaker {
     /// a stop since `turn`. Nothing to say, or no voice: an error saying so.
     ///
     /// Not for the main thread: it waits for the last reading to have gone quiet.
-    pub fn speak(&self, turn: u64, markdown: &str, voice: &Voice) -> std::io::Result<()> {
+    pub fn speak(&self, turn: u64, markdown: &str, voice: &Voice) -> Result<(), Said> {
         let text = speakable(markdown);
         if text.trim().is_empty() {
-            return Err(std::io::Error::other("There's nothing to read aloud."));
+            return Err(said!("speech-nothing"));
         }
         let Some((engine, program)) = engine() else {
-            return Err(std::io::Error::other(
-                "This computer has no voice to read with.",
-            ));
+            return Err(said!("speech-no-voice"));
         };
         self.start(turn, engine, &program, &text, voice)
     }
@@ -304,7 +303,7 @@ impl Speaker {
         program: &Path,
         text: &str,
         voice: &Voice,
-    ) -> std::io::Result<()> {
+    ) -> Result<(), Said> {
         // The stop before this one mustn't reach what's said now.
         let told = lock(&self.quieting).clone();
         if let Some(told) = told {
@@ -319,7 +318,7 @@ impl Speaker {
             return Ok(());
         }
         let (child, said) = spawn(&engine.plan(program, text, voice))
-            .map_err(|e| std::io::Error::new(e.kind(), engine.failure(&e.to_string())))?;
+            .map_err(|e| engine.failure(&e.to_string()))?;
         *current = Some(Current {
             child,
             engine,
@@ -1223,10 +1222,8 @@ mod tests {
             let until = Instant::now() + Duration::from_secs(10);
             loop {
                 match s.start(s.turn(), engine, program, text, &Voice::default()) {
-                    Err(e)
-                        if e.kind() == std::io::ErrorKind::ExecutableFileBusy
-                            && Instant::now() < until =>
-                    {
+                    // `ExecutableFileBusy`, as Rust says it.
+                    Err(e) if e.contains("(os error 26)") && Instant::now() < until => {
                         std::thread::sleep(Duration::from_millis(20))
                     }
                     started => return started.unwrap(),

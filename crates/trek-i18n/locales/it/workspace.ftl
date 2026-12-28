@@ -346,7 +346,6 @@ sub-agent-no-thread = Il thread non esiste.
 sub-agent-finished = Ha già finito.
 sub-agent-write-in-thread = Scrivi invece nel suo thread.
 sub-agent-old-trek = Per guidare i suoi subagenti da qui, { $machine } richiede un Trek più recente.
-
 ## The checks of a thread's pull request
 
 ci-stopped-sending = { $checks }. Trek ha smesso di inviarli dopo { $tries } tentativi.
@@ -408,3 +407,289 @@ clone-started = Clonazione di { $repository } in { $folder } in corso. Alla fine
 clone-done = { $name } clonato
 clone-failed = Impossibile clonare { $repository }: { $why }
 clone-not-seen = controlla il nome e di avervi accesso (per uno privato, accedi con gh auth login)
+
+## Agents, as the model menu and Settings find them
+
+unready-signed-out = Devi accedere a { $name }.
+unready-not-running = { $name } non è in esecuzione.
+plan-mode-missing = { $agent } non ha una modalità piano.
+plan-agent-updating = Aggiornamento di { $agent } in corso. Approva il piano quando è finito.
+agent-installed-sign-in = { $name } è installato. Accedi per iniziare a usarlo.
+answer-session-ended = La sessione dell’agente era finita prima di ricevere la risposta. Invia un messaggio per continuare.
+## Plan limits: using a reset
+
+reset-in-use = Quell’azzeramento è già in uso
+reset-used = Limiti di utilizzo azzerati
+reset-failed = Impossibile usare l’azzeramento: { $error }
+## Files as they were: checkpoints and what putting them back does
+
+checkpoint-not-git = Questa cartella non è un repository git, quindi Trek non ne conserva checkpoint dei file.
+checkpoint-steered = Questo messaggio è stato inviato durante un turno, quindi non ha un suo checkpoint dei file. Per riportarli com’erano, annulla quel turno.
+checkpoint-failed = Trek non ha potuto creare un checkpoint dei file all’invio di questo messaggio ({ $why }), quindi i file restano come sono.
+checkpoint-missing = Non c’è un checkpoint dei file precedente a questo messaggio (inviato prima che Trek li conservasse, fuori da Trek o in un worktree poi rimosso), quindi i file restano come sono.
+checkpoint-worktree-missing = Manca il worktree di questo thread, quindi ora i suoi file non si possono ripristinare. Per riportare indietro anche quelli, prima ricrealo dal suo branch.
+checkpoint-not-taken = Impossibile creare il checkpoint dei file: { $error }
+restore-failed = Impossibile ripristinare i file: { $error }
+restore-some-failed = Impossibile ripristinare { $what }{ $more ->
+    [0] {""}
+    [one] {" "}e un altro
+   *[other] {" "}e altri { $more }
+}
+restore-done = { $count ->
+    [one] Ripristinato 1 file
+   *[other] Ripristinati { $count } file
+}
+restore-folder-busy = «{ $thread }» sta lavorando in questa cartella: ripristinare ora i file li cambierebbe mentre li usa. Aspetta che finisca, oppure torna indietro senza ripristinarli.
+note-not-restored = Impossibile recuperare la nota: { $error }
+## Threads
+
+thread-folder-not-made = Impossibile creare una cartella per il thread: { $error }
+thread-worktree-not-started = Impossibile avviare un worktree: { $error }
+thread-not-created = Impossibile creare il thread: { $error }
+thread-not-deleted = Impossibile eliminare: { $error }
+fork-failed = Impossibile creare la diramazione: { $error }
+thread-settled = «{ $title }» segnato come concluso
+thread-settled-unnamed = Segnato come concluso
+thread-snoozed-hours = Rimandato di { $hours } h
+thread-snoozed-until-time = Rimandato alle { $time }
+thread-snoozed-until-day = Rimandato a { $weekday } alle { $time }
+thread-snoozed-unsettled = { $snoozed }. Non è più tra i conclusi.
+thread-archived = Archiviato
+title-no-claude = I titoli li scrive Claude Code, che non è disponibile. Al suo posto c’è il primo messaggio.
+title-failed = Impossibile scrivere un titolo: { $error }
+## Alerts about a thread: a toast, a banner and a phone's notification
+
+alert-finished = Completato: { $title }
+alert-failed = Non riuscito: { $title }
+alert-thread-finished = Thread completato · { $title }
+alert-thread-failed = Thread non riuscito · { $title }
+## Trek's own commands, in the / menu
+
+command-new = Avvia un nuovo thread in questo progetto
+command-usage = Mostra l’utilizzo del piano e quando si azzera
+command-context = Mostra quanto della finestra di contesto è occupato
+command-cost = Mostra il costo stimato di questa sessione
+command-model = Mostra il modello che usa questo thread
+command-permissions = Mostra o cambia quanto l’agente chiede prima di agire
+command-supervised = Chiede prima di ogni modifica e comando
+command-edits = Applica le modifiche ai file e chiede prima dei comandi
+command-auto = Lavora da solo e chiede conferma prima delle azioni rischiose
+command-full = Nessuna richiesta e nessuna sandbox
+command-consult = Chiedi prima ad altri modelli: /consult sol high, opus max: il tuo messaggio
+command-arena = Ogni altro modello prepara una proposta, giudicata alla cieca: /consult arena: il tuo messaggio
+command-restate = L’agente ripete ciò che hai chiesto prima di iniziare: /restate il tuo messaggio, o solo /restate per il thread fin qui
+## Why compact now: the chip on an idle thread
+
+compact-why-key =
+    La cache del prompt è scaduta: con una chiave API dura circa 5 minuti.
+    Il tuo prossimo messaggio rilegge tutti i { $tokens } token a prezzo pieno.
+    Compatta prima per inviarne meno.
+compact-why-plan =
+    La cache del prompt è scaduta: con un abbonamento dura circa un’ora.
+    Il tuo prossimo messaggio rilegge tutti i { $tokens } token, che contano per i tuoi limiti.
+    Compatta prima per inviarne meno.
+## The keys that jump to a thread, when there's nowhere to go
+
+jump-nothing = Niente richiede il tuo intervento.
+jump-only-this = Solo questo thread richiede il tuo intervento.
+jump-no-prompt = Nessun prompt inviato da quando Trek è aperto.
+jump-prompt-gone = Il thread a cui hai inviato l’ultimo prompt non c’è più.
+jump-already-there = Hai inviato l’ultimo prompt proprio qui.
+## Why a card is asked every time: { $what } is one of the asks-always- messages below it, or a secret-reason-
+
+asks-always = Trek chiede sempre conferma per { $what }.
+asks-always-rule = Una tua regola lo chiede ogni volta: { $rule }.
+asks-always-app-store = modifiche su App Store Connect che pubblicano qualcosa o non si possono annullare
+asks-always-paid = tutto ciò che pagheresti tu
+asks-always-described = un comando che il suo agente descrive soltanto
+secret-reason-muse = un segreto in un lavoro chiesto da Muse
+secret-reason-bot = un segreto usato da un bot
+secret-reason-group = un segreto che un bot usa in un gruppo
+secret-reason-staff = un segreto che un bot usa nel lavoro dello staff
+secret-reason-others = un segreto nella chat di un bot in cui scrive anche qualcun altro
+secret-reason-event = un segreto in un lavoro iniziato da un bot da solo
+secret-reason-unread = il comando di un bot quando non si capisce dove va un segreto
+secret-reason-fill = un accesso che un agente fa compilare a Trek
+## The card for a secret the agent asks the user for
+
+secret-card-name = Segreto: { $name }
+secret-in-card = Il segreto va nella scheda, non nella chat. Per dire altro, rifiuta la scheda.
+secret-not-saved = Trek non è riuscito a salvare { $name }.
+## A connection's question: what's wrong with an answer to it
+
+server-over = Non sta più chiedendo nulla.
+server-field-unknown = Questo non è uno dei campi richiesti.
+server-field-needed = Manca { $field }.
+server-field-secret = { $field } sembra una password o una chiave, che non passano mai da un modulo come questo.
+server-field-short = { $field }: { $min ->
+    [one] serve almeno 1 carattere
+   *[other] servono almeno { $min } caratteri
+}.
+server-field-long = { $field }: al massimo { $max ->
+    [one] 1 carattere
+   *[other] { $max } caratteri
+}.
+server-field-email = { $field } non è un indirizzo email.
+server-field-address = { $field } non è un indirizzo web.
+server-field-date = { $field } è una data, come 2026-12-24.
+server-field-date-time = { $field } è una data con l’ora, come 2026-12-24T09:30:00Z.
+server-field-number = { $field } non è un numero.
+server-field-whole = { $field } è un numero intero.
+server-field-least = { $field } è almeno { $min }.
+server-field-most = { $field } è al massimo { $max }.
+server-field-choice = { $field }: non è una delle scelte.
+server-field-pick-least = { $field }: scegline almeno { $min }.
+server-field-pick-most = { $field }: scegline al massimo { $max }.
+## Plan limits: threads that wait for a reset
+
+limit-paused-until = In pausa fino all’azzeramento ({ $time }): { $title }
+limit-reached-resets = Limite di utilizzo raggiunto (azzeramento: { $time }): { $title }
+limit-reached = Limite di utilizzo raggiunto: { $title }
+limit-continued = Continuato su { $account }: { $title }
+limit-resumed = Ripreso: { $title }
+limit-overdue = { $count ->
+    [one] Un limite di utilizzo si è azzerato mentre Trek era chiuso: il suo thread riprende tra un attimo.
+   *[other] Alcuni limiti di utilizzo si sono azzerati mentre Trek era chiuso: { $count } thread riprendono tra un attimo.
+}
+## Toasts of a thread: its queue, a hand-off, the split view
+
+queue-removed = Tolto dalla coda
+handed-off = Continua in un nuovo thread · { $title }
+## Setting up an agent
+
+setup-hidden = Se ti serve ancora, la configurazione è in Impostazioni › { settings-page-general }.
+setup-free-ready = È tutto pronto, con un modello gratuito. Chiedigli quello che vuoi.
+setup-agent-ready = { $agent } è pronto. Chiedigli quello che vuoi.
+## A message sent into a running turn: what it waits on. { $step } is a command, or one of the steer-its- names
+
+steer-its-sub-agent = il suo subagente
+steer-its-command = il suo comando
+steer-its-step = questo passaggio
+steer-steps = { $step } e { $more ->
+    [one] un altro
+   *[other] altri { $more }
+}
+steer-after-answer = Verrà letto dopo la tua risposta
+steer-stopping = Interruzione in corso: { $step }
+steer-sending = Invio in corso
+steer-waiting = In attesa: { $step }
+steer-next-step = Verrà letto al prossimo passaggio
+## Turns cut off by a quit or a crash
+
+resume-recap = Riparte da un riepilogo di questo thread
+resume-session = Riapre la sua sessione di { $agent }
+resume-session-or-recap = Riapre la sua sessione di { $agent } se può, altrimenti parte da un riepilogo
+resume-at-launch = { $count ->
+    [one] Ripresa di 1 thread interrotto in corso.
+   *[other] Ripresa di { $count } thread interrotti in corso.
+}
+resume-worktree-missing = Il suo worktree non c’è. Ripristinalo, poi riprova.
+interrupted-waiting = { $count ->
+    [one] 1 thread ti aspetta
+   *[other] { $count } thread ti aspettano
+}
+interrupted-working = { $count ->
+    [one] 1 thread è stato interrotto
+   *[other] { $count } thread sono stati interrotti
+}
+interrupted-waiting-too = { $count ->
+    [one] 1 ti aspetta
+   *[other] { $count } ti aspettano
+}
+## A switch of agent or account: where it goes, what the new agent isn't given
+
+switch-to-account = l’account { $account }
+account-default = Predefinito
+account-folder-failed = Impossibile creare la cartella di questo account
+handover-outputs = output di { $count ->
+    [one] 1 chiamata a tool
+   *[other] { $count } chiamate a tool
+}
+handover-thinking = ragionamento
+handover-images = { $count ->
+    [one] 1 immagine
+   *[other] { $count } immagini
+}
+handover-messages = { $count ->
+    [one] 1 messaggio precedente
+   *[other] { $count } messaggi precedenti
+}
+handover-secrets = { $count ->
+    [one] 1 segreto
+   *[other] { $count } segreti
+}
+handover-left-out = Resta fuori: { $list }.
+handover-left-out-searchable = Resta fuori: { $list }. Se gli servono, il nuovo agente può cercarli nella trascrizione su { -this-computer }, senza i segreti.
+## What a thread waits on
+
+waiting-on-one = In attesa di { $model }
+waiting-on-two = In attesa di { $model } e { $other }
+waiting-on-mixed = In attesa di { $model } e di un subagente
+waiting-on-count = { $count ->
+    [one] In attesa di un subagente
+   *[other] In attesa di { $count } subagenti
+}
+## Why another model can't be consulted: it follows a colon and a full stop follows it
+
+consult-tools-off = i tool per i subagenti sono disattivati in Impostazioni → { settings-page-tools }
+consult-no-channel = Trek non è riuscito ad aprire il canale per i subagenti in questa sessione
+consult-agent-cannot = { $agent } non può usare i tool di Trek: per consultare scegli Claude Code, Codex o un agente ACP
+consult-no-server = in questa build manca il server dei tool di Trek (trek-mcp)
+google-refused = { $agent } usa un piano Google personale e Google non permette { $who ->
+    [sub-agent] a un altro agente di affidargli lavoro come subagente
+    [consult] a un altro agente di consultarlo
+    [start-thread] a un altro agente di avviarci un thread
+    [send] a un altro agente di inviargli messaggi
+    [handoff] a un agente di passargli il lavoro
+    [orchestrator] a Trek di riattivarlo con i resoconti di subagenti e thread avviati
+    [schedule] a una pianificazione di eseguirlo
+    [bot] a un bot di eseguirlo
+    [plugin] a un plugin di inviargli messaggi
+   *[auto-resume] a Trek di riprenderlo da solo
+}: puoi farlo solo tu, in un tuo thread. Usa invece Gemini con una chiave API (l’agente Gemini API di Trek, o Gemini CLI impostato su una chiave API) o un altro agente. Perché: { $url }
+## What happens to a thread's sub-agents when it goes
+
+sub-agents-archived = { $count ->
+    [one] Il suo subagente viene archiviato
+   *[other] I suoi { $count } subagenti vengono archiviati
+} con il thread{ $stop ->
+    [none] .
+    [it] {" "}e interrotto.
+   *[some] . Quelli ancora al lavoro ({ $running }) vengono interrotti.
+}
+sub-agents-deleted = { $count ->
+    [one] Il suo subagente viene eliminato
+   *[other] I suoi { $count } subagenti vengono eliminati
+} con il thread{ $stop ->
+    [none] .
+    [it] {" "}e interrotto.
+   *[some] . Quelli ancora al lavoro ({ $running }) vengono interrotti.
+}
+## Stopping a sub-agent or writing to it
+
+sub-agent-not-its = Quel subagente non è di questo thread.
+sub-agent-session-ended = La sua sessione è terminata.
+sub-agent-no-stop = { $agent } non permette a Trek di interrompere i suoi subagenti.
+sub-agent-no-message = { $agent } non accetta messaggi per i suoi subagenti mentre lavorano. Scrivi nel thread e il suo agente può passarglielo.
+sub-agent-write-something = Scrivi qualcosa da inviare.
+## Why an agent's account, usage or models couldn't be read
+
+usage-signed-out = Accesso non effettuato, quindi l’utilizzo del piano non si può leggere. Accedi all’agente e Trek lo leggerà.
+usage-read-failed = Impossibile leggere ora l’utilizzo del piano. Trek riproverà a breve.
+usage-late = I dati di utilizzo non sono arrivati in tempo. Trek li chiederà di nuovo tra poco.
+usage-old-reading = Impossibile aggiornare ora questi dati. Sono dell’ultima lettura.
+usage-no-answer = { $agent } non ha risposto in tempo
+usage-exited = { $agent } è terminato
+usage-quota-failed = { $agent } non è riuscito a leggere la sua quota
+usage-quota-none = { $agent } non ha comunicato la sua quota
+usage-part-account = account: { $error }
+usage-part-limits = limiti di utilizzo: { $error }
+usage-part-skills = skill: { $error }
+usage-part-models = modelli: { $error }
+usage-timed-out = tempo scaduto
+usage-codex-late = codex app-server non ha risposto in tempo
+usage-managed-by-team = I limiti di utilizzo sono gestiti dal tuo team.
+usage-devin-trust = Devin ha chiesto di considerare attendibile una cartella prima di mostrare la sua quota
+usage-devin-not-started = L’interfaccia di Devin nel terminale non si è avviata
+usage-devin-status = devin auth status non riuscito
+usage-grok-not-opened = La dashboard di Grok non si è aperta
