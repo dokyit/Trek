@@ -80,6 +80,7 @@ class BotSetupTest {
                             else -> NoteEdit.Forget(id)
                         }
                     },
+                    theirs["pal"]?.jsonPrimitive?.int,
                 ))
                 else -> continue
             }
@@ -151,6 +152,12 @@ class BotSetupTest {
         assertEquals("", kind("own").start(emptyList()).role)
     }
 
+    /** The demo's New bot offers what a computer's does (`trek_core::bots::ROLES`), in its order. */
+    @Test fun theDemoHasEveryKind() = assertEquals(
+        listOf("brief", "weekly", "release", "flaky", "dead-code", "stale-docs", "inbox", "researcher", "docs", "reviewer", "issues", "study", "career", "own"),
+        DemoBotSetup.kinds.map { it.key },
+    )
+
     @Test fun kindsStandUnderTheirHeadingsWithYourOwnLast() {
         val groups = BotKinds(DemoBotSetup.kinds).groups
         assertEquals(listOf("On a schedule", "When an email comes in", "When you ask", null), groups.map { it.first })
@@ -167,6 +174,8 @@ class BotSetupTest {
         assertTrue("spaces around it change nothing", edit(name = " Fern ").isEmpty)
         assertEquals(BotEdit("b1", name = "Ivy"), edit(name = "Ivy"))
         assertEquals("the default agent", BotEdit("b1", agent = ""), edit(agent = ""))
+        assertEquals("another character", BotEdit("b1", pal = 14), BotEdit.of(page, form, form.name, form.role, page.instructions, page.routine, form.agent.orEmpty(), BotRuns.of(form.schedule), pal = 14))
+        for (pal in 1..16) assertEquals(pal, BotLook.forRole(pal).number)
         assertEquals("no schedule", BotEdit("b1", schedule = ""), edit(runs = BotRuns()))
         assertFalse(BotEdit("b1", schedule = "").isEmpty)
         val cut = form.copy(cut = listOf("instructions", "routine"))

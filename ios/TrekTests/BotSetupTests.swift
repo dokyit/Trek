@@ -60,7 +60,7 @@ struct BotSetupTests {
                                                   gives: o["gives"] as? [String] ?? [], people: text("people") ?? "", about: text("about") ?? "")), line))
             case "bot_edit":
                 var edit = BotEdit(botId: text("bot_id") ?? "", name: text("name"), role: text("role"), instructions: text("instructions"),
-                                   agent: text("agent"), schedule: text("schedule"), routine: text("routine"))
+                                   agent: text("agent"), schedule: text("schedule"), routine: text("routine"), pal: o["pal"] as? Int)
                 if let m = o["memory"] as? [String: Any] {
                     let (note, words) = (m["note_id"] as? String ?? "", m["text"] as? String ?? "")
                     edit.memory = switch m["kind"] as? String {
@@ -115,6 +115,21 @@ struct BotSetupTests {
         #expect(BotNeedsView.lacks(inbox, hire, projects: [], on: "Studio") == inbox.missing)
         BotNeedsView.start(kinds.first { $0.id == "career" }!, projects: [], &hire)
         #expect(hire.gives == ["cv", "jobs"])
+    }
+
+    @Test func aCharacterIsNamedByItsNumber() {
+        for pal in 1...16 {
+            let look = BotCast.of(pal: pal)!
+            #expect(BotCast.pal(look.character, dressed: look.dressed) == pal)
+        }
+        #expect(BotCast.pal("owl", dressed: true) == nil)
+        #expect(BotEdit(botId: "b1", pal: 14).json["pal"] as? Int == 14)
+    }
+
+    /// The demo's New bot offers what a computer's does (`trek_core::bots::ROLES`), in its order.
+    @Test func theDemoHasEveryKind() {
+        #expect(DemoBotSetup.kinds.map(\.id) == ["brief", "weekly", "release", "flaky", "dead-code", "stale-docs", "inbox",
+                                                 "researcher", "docs", "reviewer", "issues", "study", "career", "own"])
     }
 
     @Test func anEmptyEditSaysNothing() {

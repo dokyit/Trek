@@ -47,7 +47,7 @@ internal fun BotSheetStep(
     val note = remember { page.memory.firstOrNull { it.id != null && step == "note:${it.id}" } }
     when {
         step == "memory" -> BotMemoryPage(model, host, bot, page, back, { go(if (it == null) "note" else "note:${it.id}") }, changed)
-        step == "edit" && form != null -> BotEditPage(model, host, page, form, back, done)
+        step == "edit" && form != null -> BotEditPage(model, host, bot, page, form, back, done)
         step == "note" || note != null -> BotNotePage(model, host, bot, note, back, done)
         // Gone on the computer meanwhile: there's nothing to change.
         else -> LaunchedEffect(Unit) { back() }
@@ -68,12 +68,12 @@ private val StartSaver = Saver<BotDetails, String>(
 )
 
 /**
- * Changing one of Trek's own bots: its name, what it's for, what it should do, when it runs and on
+ * Changing one of Trek's own bots: its character, its name, what it's for, what it should do, when it runs and on
  * which agent. Only what was changed is sent. What it may do isn't here: that's changed on the
  * computer.
  */
 @Composable
-internal fun BotEditPage(model: AppModel, host: HostUi, page: BotDetails, form: BotEditable, back: () -> Unit, saved: (BotDetails) -> Unit) {
+internal fun BotEditPage(model: AppModel, host: HostUi, bot: BotRow, page: BotDetails, form: BotEditable, back: () -> Unit, saved: (BotDetails) -> Unit) {
     val state = model.integrations(host.hostId)
     val bots by state.bots.collectAsStateWithLifecycle()
     val doing by state.doing.collectAsStateWithLifecycle()
@@ -88,8 +88,9 @@ internal fun BotEditPage(model: AppModel, host: HostUi, page: BotDetails, form: 
     var instructions by rememberSaveable { mutableStateOf(was.instructions) }
     var routine by rememberSaveable { mutableStateOf(was.routine) }
     var agent by rememberSaveable { mutableStateOf(began.agent.orEmpty()) }
+    var pal by rememberSaveable { mutableStateOf(began.pal) }
     var runs by rememberSaveable(stateSaver = RunsSaver) { mutableStateOf(BotRuns.of(began.schedule)) }
-    val edit = BotEdit.of(was, began, name, role, instructions, routine, agent, runs)
+    val edit = BotEdit.of(was, began, name, role, instructions, routine, agent, runs, pal)
     val busy = doing[task]?.busy == true
     // One written some way this app doesn't know, in the computer's words.
     val other = was.schedule?.ifBlank { null } ?: began.schedule
@@ -104,6 +105,7 @@ internal fun BotEditPage(model: AppModel, host: HostUi, page: BotDetails, form: 
             }
         }
     }) {
+        BotLookPicker(model, host.hostId, bot, pal) { pal = it }
         BotFormPart("Name") { BotFormCard { BotCardField("Name", name) { name = it } } }
         BotFormPart("What it’s for") { BotFormCard { BotCardField("In a few words", role, 1..4) { role = it } } }
         if ("instructions" in began.cut) TooLong("What it should do", host)

@@ -99,6 +99,8 @@ data class BotEditable(
     val cut: List<String> = emptyList(),
     /** Why only its memory can be changed now. */
     val fixed: String? = null,
+    /** Its character's number ([BotLook.forRole]); none: it has a picture of the user's own. */
+    val pal: Int? = null,
 )
 
 /** A change to what a bot remembers. */
@@ -130,6 +132,8 @@ data class BotEdit(
     val schedule: String? = null,
     val routine: String? = null,
     val memory: NoteEdit? = null,
+    /** Another character, by its number ([BotLook.forRole]). */
+    val pal: Int? = null,
 ) {
     /** It says nothing: there's nothing to save. */
     val isEmpty: Boolean get() = this == BotEdit(botId)
@@ -139,7 +143,7 @@ data class BotEdit(
          * What was changed on `page`'s form, and nothing else: an edit made on the computer
          * meanwhile stays. `runs` is null while a schedule this app can't read is left as it is.
          */
-        fun of(page: BotDetails, form: BotEditable, name: String, role: String, instructions: String, routine: String, agent: String, runs: BotRuns?): BotEdit {
+        fun of(page: BotDetails, form: BotEditable, name: String, role: String, instructions: String, routine: String, agent: String, runs: BotRuns?, pal: Int? = form.pal): BotEdit {
             fun changed(now: String, was: String) = now.trim().takeIf { it != was.trim() }
             return BotEdit(
                 page.bot_id,
@@ -149,6 +153,7 @@ data class BotEdit(
                 agent = changed(agent, form.agent.orEmpty()),
                 schedule = runs?.let { changed(it.text, form.schedule) },
                 routine = if ("routine" in form.cut) null else changed(routine, page.routine),
+                pal = pal.takeIf { it != form.pal },
             )
         }
     }
@@ -245,6 +250,7 @@ data class EditBot(val edit: BotEdit) : ClientMessage {
         edit.instructions?.let { put("instructions", it) }
         edit.agent?.let { put("agent", it) }
         edit.schedule?.let { put("schedule", it) }
+        edit.pal?.let { put("pal", it) }
         edit.routine?.let { put("routine", it) }
         edit.memory?.let { put("memory", it.json()) }
     }

@@ -1703,10 +1703,12 @@ nothing, so an app that doesn't know `bot_kinds` offers none it can't make. A ki
 - `may`, what it may do from the start, and `ends`, what an upkeep job does with its work, in the
   computer's words. Show them before the bot is made.
 
-`bot_edit` changes a bot's `name`, `role`, `instructions`, `agent`, `schedule`, `routine`, or one
+`bot_edit` changes a bot's `name`, `role`, `instructions`, `agent`, `schedule`, `routine`, `pal`, or one
 thing in its `memory` (`add` · `change` · `pin` · `forget`, by a note's `id`), and answers with its
 `bot_page`. What isn't said stays. When one part is refused, nothing is changed. An empty `agent` is
-the default agent, an empty `schedule` none. The page's `edit` is what a form starts with; `cut`
+the default agent, an empty `schedule` none. `pal` is a character: 1 to 8 as a kind's, 9 to 16 the
+same ones plain. A picture of the user's own is picked on the computer, and a bot that has one has no
+`pal` in its form. The page's `edit` is what a form starts with; `cut`
 names the texts the page has only the start of, which are changed on the computer, and `fixed` says
 why only its memory can be changed for now.
 

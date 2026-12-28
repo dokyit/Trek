@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use trek_core::AgentId;
 use trek_core::bots::access::Access;
 use trek_core::bots::{
-    Bot, Role, Schedule, TrekBot, Uses, When, events, memory, partner, roles_when,
+    Avatar, Bot, PALS, Role, Schedule, TrekBot, Uses, When, events, memory, partner, roles_when,
 };
 use trek_remote as tr;
 
@@ -145,6 +145,10 @@ impl Workspace {
             name: b.name.clone(),
             role: t.role.clone(),
             agent: t.agent.clone(),
+            pal: match b.avatar() {
+                Avatar::Pal(n) => Some(n),
+                Avatar::Image(_) => None,
+            },
             schedule: t.schedule.map(Schedule::text).unwrap_or_default(),
             cut: [("instructions", &t.instructions), ("routine", &t.routine)]
                 .into_iter()
@@ -220,12 +224,30 @@ impl Workspace {
                 (now.model, now.effort) = (None, None);
             }
         }
+        let look = match req.pal {
+            Some(n) if !(1..=2 * PALS).contains(&n) => {
+                return Err(bad(format!(
+                    "{} doesn't have that character.",
+                    words.this_computer
+                )));
+            }
+            Some(n) => Some(Avatar::pal(n)).filter(|a| *a != b.avatar()),
+            None => None,
+        };
+        if look.is_some()
+            && let Some(why) = self.schedule_fixed(&b.id)
+        {
+            return Err(bad(why));
+        }
         if let Some(edit) = &req.memory {
             self.phone_note(&b.id, edit)?;
         }
         if name.as_ref().is_some_and(|n| *n != b.name) || now != was {
             self.bot_configure_own(&b.id, name, Some(now), cx)
                 .map_err(bad)?;
+        }
+        if let Some(look) = look {
+            self.bot_set_avatar(&b.id, look, cx).map_err(bad)?;
         }
         match req.memory {
             Some(tr::BotMemoryEdit::Add { text }) => {

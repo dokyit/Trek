@@ -11,7 +11,7 @@ use trek_app::workspace::bots::NewTrekBot;
 use trek_app::workspace::desk::stand_in_mail;
 use trek_core::bots::access::Access;
 use trek_core::bots::events::On;
-use trek_core::bots::{Schedule, TrekBot, upkeep};
+use trek_core::bots::{Avatar, Schedule, TrekBot, upkeep};
 use trek_core::settings::McpServerConfig;
 use trek_core::{HandHolding, desk};
 use trek_remote as tr;
@@ -61,6 +61,13 @@ fn bot(trek: &Trek, cx: &TestAppContext, name: &str) -> (String, TrekBot) {
     trek.read(cx, |ws, _| {
         let b = (ws.bots.bots.iter().find(|b| b.name == name)).expect("made");
         (b.id.clone(), b.trek.clone().expect("one of Trek's own"))
+    })
+}
+
+fn look(trek: &Trek, cx: &TestAppContext, id: &str) -> Avatar {
+    trek.read(cx, |ws, _| {
+        let b = (ws.bots.bots.iter().find(|b| b.id == id)).expect("a bot");
+        b.avatar()
     })
 }
 
@@ -285,6 +292,7 @@ fn a_bot_is_changed_from_a_phone_and_what_it_may_do_is_not() {
                 schedule: Some("daily 09:00".into()),
                 routine: Some("Say what changed.".into()),
                 agent: Some(mock().key()),
+                pal: Some(13),
                 memory: Some(tr::BotMemoryEdit::Add {
                     text: "Short lists".into(),
                 }),
@@ -295,6 +303,7 @@ fn a_bot_is_changed_from_a_phone_and_what_it_may_do_is_not() {
         assert_eq!((form.name.as_str(), form.role.as_str()), ("Fern", "Notes"));
         assert_eq!(form.agent, Some(mock().key()));
         assert_eq!(form.schedule, "daily 09:00");
+        assert_eq!(form.pal, Some(13), "the frog, plain");
         assert!(form.cut.is_empty() && form.fixed.is_none());
         assert_eq!(page.instructions, "Keep it short.");
         assert_eq!(page.schedule.as_deref(), Some("every day at 09:00"));
@@ -321,6 +330,7 @@ fn a_bot_is_changed_from_a_phone_and_what_it_may_do_is_not() {
             (now.role.as_str(), now.instructions.as_str()),
             ("Notes", "Keep it short.")
         );
+        assert_eq!(look(&trek, cx, &id), Avatar::Pal(13), "its character stays");
 
         // Another agent starts on its own default model.
         let req = tr::BotEditRequest {
@@ -340,6 +350,7 @@ fn a_change_that_cant_be_made_whole_changes_nothing() {
         let trek = open(cx);
         let id = quill(&trek, cx);
         let before = bot(&trek, cx, "Quill");
+        let stood = look(&trek, cx, &id);
         let change = || tr::BotEditRequest {
             bot_id: id.clone(),
             role: Some("Something else".into()),
@@ -352,6 +363,15 @@ fn a_change_that_cant_be_made_whole_changes_nothing() {
             },
             tr::BotEditRequest {
                 schedule: Some("whenever".into()),
+                ..change()
+            },
+            tr::BotEditRequest {
+                pal: Some(17),
+                ..change()
+            },
+            tr::BotEditRequest {
+                pal: Some(2),
+                memory: Some(tr::BotMemoryEdit::Add { text: " ".into() }),
                 ..change()
             },
             tr::BotEditRequest {
@@ -386,6 +406,7 @@ fn a_change_that_cant_be_made_whole_changes_nothing() {
         for req in wrong {
             edit(&trek, cx, req.clone()).expect_err(&format!("{req:?}"));
             assert_eq!(bot(&trek, cx, "Quill"), before, "{req:?}");
+            assert_eq!(look(&trek, cx, &id), stood, "{req:?}");
         }
 
         // Instructions a phone has only the start of would lose their end.
