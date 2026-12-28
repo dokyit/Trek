@@ -249,7 +249,7 @@ paths:
 ## Layout
 
 ```
-Trek/App        TrekApp, RootView, tabs, the "New thread" accessory, the pairing-link sheet, launch arguments
+Trek/App        TrekApp, RootView, tabs, an iPhone's round "New thread" button, the pairing-link sheet, launch arguments
 Trek/Model      Protocol.swift (wire types, mirrors trek-remote/src/protocol.rs), AppModel (state + actions,
                 paired Mac in the Keychain), CommandRisk (destructive-command warnings), DeviceOwner (Face ID)
 Trek/Net        TrekClient: URLSessionWebSocketTask over pinned TLS (PinningDelegate), pair/hello,

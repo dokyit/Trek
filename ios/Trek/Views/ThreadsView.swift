@@ -108,7 +108,7 @@ struct ThreadsView: View {
         // A thread opened from another tab waits for this tab to be on screen. Pushed while the tab
         // switch was still under way, the stack's controller reported the list as shown when the
         // switch ended, and SwiftUI emptied `path` to match while UIKit kept the page: a frozen page
-        // (no transcript, no composer, the tab bar and pill still up) that nothing updated again.
+        // (no transcript, no composer, the tab bar still up) that nothing updated again.
         .background(AppearanceProbe { shown in
             stackShown = shown
             if shown { openPending() }
@@ -305,7 +305,7 @@ struct ThreadsView: View {
             .scrollContentBackground(.hidden)
             .background(RidgeBackdrop(height: 300, yields: true))
             .clearsColumn()
-            // Rows fade out above the "New thread" pill and the tab bar, and the last row clears them.
+            // Rows fade out above the tab bar, and the last row clears it.
             .fadesUnderBottomBars()
             // The bar turns solid as soon as the head goes under it, and says "Threads" once
             // the list's own title has gone (drawn from where the head is: see `TopBarFade`).
@@ -334,7 +334,7 @@ struct ThreadsView: View {
             }
             .deleteConfirmation($deleteAsk, model: model)
             .onChange(of: model.revealRequest) {
-                // The hand on the "New thread" pill: bring the thread that waits into view.
+                // Bring a thread into view without opening it.
                 guard let id = model.revealRequest else { return }
                 model.revealRequest = nil
                 reveal(id, proxy: proxy)
@@ -372,8 +372,8 @@ struct ThreadsView: View {
             .plainInBar()
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
-        // Beside the list in a sidebar: the "New thread" pill under the tab bar would sit over the
-        // open thread's composer there, so the sidebar has the compose button Mail has instead.
+        // Beside the list in a sidebar: a phone's round "New thread" button would sit over the open
+        // thread's composer there, so the sidebar has the compose button Mail has instead.
         if splitting {
             SidebarButton(room: sidebar, hidden: sidebar.columns == .detailOnly)
             ToolbarItem(placement: .topBarTrailing) {
@@ -434,8 +434,8 @@ struct ThreadsView: View {
     // MARK: Needs you
 
     /// What waits on you, first: the first few, then "Show more". No ground of its own: ember is
-    /// each row's dot and word, and its count. The tab's badge and the hand on the "New thread"
-    /// pill count these. A pinned thread that asks stays under Pinned, as on the Mac.
+    /// each row's dot and word, and its count. The tab's badge counts these. A pinned thread that
+    /// asks stays under Pinned, as on the Mac.
     @ViewBuilder
     private var needsBlock: some View {
         let needs = filtered(model.needsYou)

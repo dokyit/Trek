@@ -42,13 +42,11 @@ struct BotChatScreen: View {
                 if thread != nil { started = nil }
             }
             .onAppear {
-                model.botFoots.insert("chat")
                 if Launch.botShows == "page", !Self.shown {
                     Self.shown = true
                     showsPage = true
                 }
             }
-            .onDisappear { model.botFoots.remove("chat") }
             .sheet(isPresented: $showsPage) {
                 // Removed there: its chat goes too (where this chat is the whole screen, the
                 // screen turns to what's left by itself).

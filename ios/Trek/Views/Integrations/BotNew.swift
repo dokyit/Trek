@@ -53,10 +53,8 @@ struct NewBotView: View {
         // The form has the screen, as a thread has: nothing of the tabs lies over its button.
         .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
         .onAppear {
-            model.botFoots.insert("new")
             if role == nil, let first = kind?.role ?? list.roles.first { pick(first) }
         }
-        .onDisappear { model.botFoots.remove("new") }
     }
 
     // MARK: Who it is

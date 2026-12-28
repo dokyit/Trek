@@ -193,9 +193,6 @@ final class AppModel {
     @ObservationIgnored var botChatFeeds: [String: BotChatFeed] = [:]
     /// Each computer's list of bots, by the computer's id (`botsFeed(on:)`).
     @ObservationIgnored var botsFeeds: [String: BotsFeed] = [:]
-    /// The Bots screens on show that have a foot of their own (a chat's composer, New bot's
-    /// button), wherever Bots was opened: the tabs' New thread pill stays out from under them.
-    var botFoots: Set<String> = []
     /// Messages on their way from each thread's composer: until the Mac has answered, an empty
     /// composer doesn't drop the kept draft (the app may be ended before the answer comes). Watched:
     /// a row's pencil waits for them too (`leftUnsent`).
@@ -1051,13 +1048,6 @@ final class AppModel {
     static func notConnected(_ link: HostLink?) -> String {
         guard let link else { return notConnected }
         return "\(link.name) isn't connected."
-    }
-
-    /// The machines this iPhone is paired with and can't reach right now (live pairings only:
-    /// the demo's sample machine is always there).
-    var unreachable: [HostLink] {
-        mode == .live || Launch.demoOffline != nil || Launch.demoConnection != nil
-            ? links.filter { $0.connection != .connected && $0.connection != .idle } : []
     }
 
     /// Failures of an action become a toast; `ok` runs on success.

@@ -84,12 +84,6 @@ extension ProjectRef {
 }
 
 extension AppModel {
-    /// Every thread waiting on the user, newest first: what the hand on the "New thread" pill and
-    /// the tab's badge count.
-    var waitingOnYou: [ThreadSummary] {
-        threads.filter { $0.waitsOnYou && $0.section != .snoozed }.sorted { $0.updatedAt > $1.updatedAt }
-    }
-
     /// The inbox and what's working in `list`, by project: projects with something waiting or at
     /// work first, then those with unread threads, then the most recently active (the Mac's order).
     func liveGroups(of list: [ThreadSummary]) -> [ProjectGroup] {

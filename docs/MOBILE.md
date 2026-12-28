@@ -2188,8 +2188,8 @@ SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, no third-party 
   ember for anything waiting on you (approval, question, plan, interrupted), working in the
   secondary ink with a breathing dot, done-unseen emerald, failed red) or
   relative time; second line: project monogram in its hue, project name, branch, diff stat. Swipe
-  to mark seen. Pull to refresh. Glass "New thread" pill (the tab view's bottom accessory) with
-  "N working" count above the glass tab bar: Threads · Settings · Search. The list uses the hard
+  to mark seen. Pull to refresh. One round "New thread" button over the foot of the Threads and
+  Basecamp lists, above the glass tab bar: Threads · Settings · Search. The list uses the hard
   scroll edge effect at the bottom, so rows pass cleanly under both bars instead of showing through.
 - **Thread**: transcript with Markdown assistant text, collapsed tool groups ("Thought 2 times · ran
   4 commands · edited 1 file"), expandable rows with file chips coloured by file type, approval /

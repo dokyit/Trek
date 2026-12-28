@@ -56,11 +56,9 @@ struct BotKindsView: View {
         .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
         .navigationDestination(item: $picked) { NewBotView(link: link, list: list, kind: $0, made: made) }
         .onAppear {
-            model.botFoots.insert("kinds")
             // Asked again on the way back: an inbox may have been added there since.
             ask()
         }
-        .onDisappear { model.botFoots.remove("kinds") }
         .asksAgainOnConnect(link) { ask() }
     }
 
