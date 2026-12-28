@@ -1633,8 +1633,10 @@ impl Sidebar {
     /// live list has "New thread here", a plain +, where its count would be, faint till the
     /// pointer comes; folded (and in settled history), on hover it lies over the count rather than
     /// keeping room for itself, so the count ends where every other row's right-hand column does.
-    /// Wrapped in the project menu. Settled history's are muted. "No project" has a plain glyph
-    /// for a badge.
+    /// In the live list, a new thread left there with a message not sent has "Keep writing" in
+    /// that place, open or folded, which goes back to it (the pencil is a thread's alone). Wrapped
+    /// in the project menu. Settled history's are muted. "No project" has a plain glyph for a
+    /// badge.
     #[allow(clippy::too_many_arguments)]
     fn group_header(
         &self,
@@ -1669,6 +1671,10 @@ impl Sidebar {
         // An open project of the live list shows its + all the time, faint, where its count
         // would be; folded, its count, with the + over it on hover. Settled history's, as folded.
         let always = !settled && fold == Some(false) && here.is_some();
+        let left = (here.as_ref())
+            .filter(|_| !settled)
+            .and_then(|p| self.workspace.read(cx).draft_left_unsent(p.as_deref()));
+        let keep = left.is_some();
         let header = h_flex()
             .id(SharedString::from(format!("{prefix}-proj-head-{pid}")))
             .test_support()
@@ -1690,8 +1696,8 @@ impl Sidebar {
                     .h_full()
                     .gap(px(look::MARK_GAP))
                     .cursor_pointer()
-                    .when(always, |el| el.pr(px(hover_room)))
-                    .when(!always, |el| {
+                    .when(always && !keep, |el| el.pr(px(hover_room)))
+                    .when(!always && !keep, |el| {
                         el.group_hover(group.clone(), |s| s.pr(px(hover_room)))
                     })
                     .child(
@@ -1741,7 +1747,7 @@ impl Sidebar {
                     )
                     // How many it holds, in the right-hand column; "New thread here" lies over it
                     // on hover.
-                    .when_some(count.filter(|n| *n > 0 && !always), |el, n| {
+                    .when_some(count.filter(|n| *n > 0 && !always && !keep), |el, n| {
                         el.child(
                             div()
                                 .id(SharedString::from(format!("{prefix}-proj-count-{pid}")))
@@ -1771,6 +1777,31 @@ impl Sidebar {
                     }),
             )
             .when_some(here, |el, project| {
+                if let Some(left) = left {
+                    return el.child(
+                        div()
+                            .id(SharedString::from(format!("{prefix}-proj-keep-{pid}")))
+                            .keyboard_reachable(cx)
+                            .test_support()
+                            .flex_none()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .pl(px(look::MARK_GAP))
+                            .text_size(px(look::LABEL_SIZE))
+                            .text_color(theme.foreground)
+                            .cursor_pointer()
+                            .role(Role::Button)
+                            .aria_label(t!("sidebar-keep-writing"))
+                            .tip(t!("mark-unsent"))
+                            .child(t!("sidebar-keep-writing"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                let left = left.clone();
+                                this.workspace.update(cx, |ws, cx| ws.navigate(left, cx))
+                            })),
+                    );
+                }
                 let tip = if project.is_none() {
                     t!("sidebar-new-without-project")
                 } else {
@@ -3477,18 +3508,30 @@ impl Render for Sidebar {
             // A folder the user added has its header from the start, with or without threads: one
             // just added, or whose threads are all settled, is still in the list, with its menu
             // and "New thread here". (Folders only found in the agents' histories wait for a
-            // live thread.)
+            // live thread, or a new one holding a message.)
             if !searching {
+                let kept = |pid: &str| ws.project_filter.as_deref().is_none_or(|f| f == pid);
+                let mut add = |pid: &str, name: String| {
+                    if kept(pid) && !groups.iter().any(|g| g.0 == pid) {
+                        groups.push((pid.to_string(), name, vec![]));
+                    }
+                };
+                let (holding, none) = ws.projects_with_unsent_draft();
+                if none {
+                    add("", t!("sidebar-no-project").into());
+                }
                 for p in ws.workspace_projects() {
                     let added = ws
                         .settings
                         .user_projects
                         .iter()
                         .any(|u| std::path::Path::new(u) == p.path);
-                    let kept = ws.project_filter.as_deref().is_none_or(|f| f == p.id);
-                    if added && kept && !groups.iter().any(|g| g.0 == p.id) {
-                        groups.push((p.id.clone(), p.name.clone(), vec![]));
+                    if added {
+                        add(&p.id, p.name.clone());
                     }
+                }
+                for p in holding {
+                    add(&p.id, p.name.clone());
                 }
             }
             // Groups with something to say first, then unread, then their newest activity.
