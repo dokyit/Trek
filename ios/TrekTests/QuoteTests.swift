@@ -57,9 +57,11 @@ struct QuoteTests {
 
     @Test func partOfAWordAndALongLinkBesideIt() throws {
         let answer = "See https://example.com/a/very/long/link/indeed reread it"
-        let part = try #require(Quote.picked(try #require(answer.range(of: "read")), in: answer))
+        let read = try #require(answer.range(of: "read"))
+        let part = try #require(Quote.picked(read, in: answer))
         #expect(part.before == "…re" && part.after == " it")
-        let word = try #require(Quote.picked(try #require(answer.range(of: "reread")), in: answer))
+        let reread = try #require(answer.range(of: "reread"))
+        let word = try #require(Quote.picked(reread, in: answer))
         #expect(word.before.isEmpty, "a link too long to say is left out")
     }
 
