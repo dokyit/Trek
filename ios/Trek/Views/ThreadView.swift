@@ -85,7 +85,12 @@ final class ComposerState {
     /// Videos and files to send with it (`uploads`).
     var files: [PickedFile] = []
     /// Its files are going up: the message waits, as it is, until they're in.
-    var uploading = false
+    var uploading = false {
+        didSet { if uploading { placed = false } }
+    }
+    /// Something was put in the draft on purpose since its files started going up: what it holds
+    /// then isn't told by how alike it looks.
+    @ObservationIgnored private var placed = false
     var mode: SendMode = .steer
     /// Bumped to bring the keyboard up (after "Edit" put a message back in the composer).
     var focusRequest = 0
@@ -111,20 +116,26 @@ final class ComposerState {
 
     /// A message went: the composer starts empty. `quoted`: what it quoted, where another quote
     /// could be picked while its files went up; that one stays for the next, and so does what was
-    /// put back ahead of `text` meanwhile (`restore`), with its photos: `carried` are those that went.
-    func cleared(after text: String, quoted: [Quote]? = nil, carried: [PickedPhoto]? = nil, at time: Date? = nil) {
+    /// put back ahead of `text` meanwhile (`restore`), with its photos: `carried` are those that went, and `took` the files (one picked before the
+    /// send can finish loading after it).
+    func cleared(after text: String, quoted: [Quote]? = nil, carried: [PickedPhoto]? = nil, took: [PickedFile]? = nil, at time: Date? = nil) {
         KeyboardEcho.after(sending: text)
-        sent = (text, time ?? now())
-        draft = quoted == nil ? "" : Self.left(of: draft, after: text)
+        let left = quoted == nil ? "" : Self.left(of: draft, after: text, corrected: !placed)
+        placed = false
+        // What stays may be words of what went: it's no write-back.
+        sent = left.isEmpty ? (text, time ?? now()) : nil
+        draft = left
         quotes = quoted.map { went in quotes.filter { q in !went.contains { $0.id == q.id } } } ?? []
         photos = carried.map { went in photos.filter { !went.contains($0) } } ?? []
-        for f in files { f.discard() }
-        files = []
+        let went = took.map { Set($0.map(\.id)) }
+        for f in files where went?.contains(f.id) ?? true { f.discard() }
+        files = went.map { went in files.filter { !went.contains($0.id) } } ?? []
     }
 
     /// What's left of `draft` once `text` went: words put back ahead of it (`restore`), a queued
     /// message taken back after it (`add`), or all of it where another took its place (`put`).
-    nonisolated static func left(of draft: String, after text: String) -> String {
+    /// `corrected`: nothing was put there, so what looks like `text` is `text`, corrected.
+    nonisolated static func left(of draft: String, after text: String, corrected: Bool = true) -> String {
         // Only files went: whatever is here now came since.
         guard !text.allSatisfy(\.isWhitespace) else { return draft }
         if draft == text { return "" }
@@ -132,7 +143,7 @@ final class ComposerState {
         if draft.hasPrefix(text + "\n\n") { return String(draft.dropFirst(text.count + 2)) }
         if let went = draft.range(of: "\n" + text + "\n\n") { return draft[..<went.lowerBound] + "\n\n" + draft[went.upperBound...] }
         // As the keyboard corrected it when its field was locked.
-        return isEcho(draft, of: text) ? "" : draft
+        return corrected && isEcho(draft, of: text) ? "" : draft
     }
 
     /// `f` done to the file `id`, if it's still with the message.
@@ -142,7 +153,7 @@ final class ComposerState {
 
     /// A message that didn't go comes back, ahead of anything typed since.
     func restore(text: String, photos kept: [PickedPhoto], between: String = "\n") {
-        sent = nil
+        (sent, placed) = (nil, true)
         let (quoted, text) = Quote.split(text)
         quotes = quoted + quotes
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -152,7 +163,7 @@ final class ComposerState {
 
     /// A message put back on purpose (undo, rewind, Edit): not an echo, however soon.
     func put(_ text: String) {
-        sent = nil
+        (sent, placed) = (nil, true)
         let (quoted, words) = Quote.split(text)
         quotes = quoted
         draft = words
@@ -160,7 +171,7 @@ final class ComposerState {
 
     /// A message taken back to change (one that was queued), after what's here.
     func add(_ text: String) {
-        sent = nil
+        (sent, placed) = (nil, true)
         let (quoted, words) = Quote.split(text)
         quotes += quoted
         if !words.isEmpty { draft = draft.isEmpty ? words : draft + "\n\n" + words }
@@ -1807,7 +1818,7 @@ private struct ComposerArea: View {
                 }, sent: {
                     composer.uploading = false
                     composer.consult = nil
-                    composer.cleared(after: typed, quoted: quoted, carried: carried)
+                    composer.cleared(after: typed, quoted: quoted, carried: carried, took: files)
                 })
             } catch {
                 composer.uploading = false
