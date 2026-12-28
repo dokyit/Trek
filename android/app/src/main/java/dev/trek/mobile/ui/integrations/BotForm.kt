@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +42,7 @@ import dev.trek.mobile.ui.form.TrekSwitch
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
 
-// The parts New bot and a bot's Edit and memory pages share: the page with its bar, a labelled
+// The parts New bot, a bot's Edit and memory pages and Clone a project share: the page with its bar, a labelled
 // part of the form, what's picked from a menu, when it runs, and the text fields.
 
 /** As wide as a form or a list gets on a tablet, as the iPad's. */
@@ -53,17 +54,19 @@ internal fun formShape(): Shape = RoundedCornerShape(Trek.corner(14f))
 /**
  * A page of a bot's: Back, its title, what the bar does (`action`), and what's under it. While the
  * computer is asked (`busy`) there's no way back: a refusal would find the words gone.
+ * `closes`: it's a sheet's only page, which Back closes.
  */
 @Composable
 internal fun BotFormPage(
-    title: String, back: () -> Unit, modifier: Modifier = Modifier, gap: Dp = 24.dp, busy: Boolean = false,
+    title: String, back: () -> Unit, modifier: Modifier = Modifier, gap: Dp = 24.dp, busy: Boolean = false, closes: Boolean = false,
     action: @Composable () -> Unit = { Spacer(Modifier.size(44.dp)) }, content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Trek.colors
     BackHandler(enabled = busy) {}
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassCircle(R.drawable.ic_chevron_left, "Back", back, enabled = !busy)
+            if (closes) GlassCircle(R.drawable.ic_xmark, "Close", back, Modifier.testTag("close"), enabled = !busy)
+            else GlassCircle(R.drawable.ic_chevron_left, "Back", back, enabled = !busy)
             Text(title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() }, style = TrekType.headline, color = c.text,
                 textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
             action()

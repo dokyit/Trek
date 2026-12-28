@@ -338,10 +338,9 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
         ui.agents[row.hostId].orEmpty().firstOrNull { it.key == t.agent.key }
             .let { a -> TurnRows.retryModels(a?.models.orEmpty(), t.model, a?.default_model, t.agent.key) }
     }.orEmpty()
-    // The answer opened to select from, and what its sheet is called: "Quote" where that's what it
-    // was opened for. A bot's chat opens it from a held answer's menu, as on the iPhone.
-    var selecting by remember(key) { mutableStateOf<Pair<String, String>?>(null) }
-    val select: ((String) -> Unit)? = if (chatBot == null) ({ selecting = it to "Select text" }) else null
+    // The answer opened to select from, and whether that's to quote it. A bot's chat opens it from a held answer's menu, as on the iPhone.
+    var selecting by remember(key) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val select: ((String) -> Unit)? = if (chatBot == null) ({ selecting = it to false }) else null
     fun perform(action: RowAction) {
         when (action) {
             is RowAction.Copy -> {
@@ -349,11 +348,11 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 // Android 13 on shows its own notice for what was copied.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) model.notice("Copied")
             }
-            is RowAction.SelectResponse -> selecting = TurnRows.responseText(state.store.items, action.end).ifEmpty { null }?.let { it to "Select text" }
-            is RowAction.Quote -> selecting = action.text to "Quote"
+            is RowAction.SelectResponse -> selecting = TurnRows.responseText(state.store.items, action.end).ifEmpty { null }?.let { it to false }
+            is RowAction.Quote -> selecting = action.text to true
             is RowAction.QuoteResponse -> {
                 val words = TurnRows.responseText(state.store.items, action.end)
-                if (words.isEmpty()) model.notice("Nothing to quote in this turn") else selecting = words to "Quote"
+                if (words.isEmpty()) model.notice("Nothing to quote in this turn") else selecting = words to true
             }
             is RowAction.CopyResponse -> {
                 val words = TurnRows.responseText(state.store.items, action.end)
@@ -791,10 +790,10 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
         if (gitOpen) GitSheet(model, key, onDismiss = { gitOpen = false })
         diff?.let { (files, path, turn) -> DiffSheet(model, key, files, path, turn = turn, onDismiss = { diff = null }) }
         sideAsk?.let { q -> SideChatSheet(model, key, q, onDismiss = { sideAsk = null }) }
-        selecting?.let { (answer, title) ->
+        selecting?.let { (answer, quotes) ->
             val quoted = remember { booleanArrayOf(false) }
             SelectAnswerSheet(
-                answer, title,
+                answer, quotes,
                 onQuote = { q ->
                     val more = composed.quoting(q)
                     if (more != null) {
