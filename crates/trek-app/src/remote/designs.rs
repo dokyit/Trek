@@ -218,7 +218,8 @@ struct Around<'a> {
 
 fn asked(ask: &Ask) -> (DesignAsked, &str, Option<&str>) {
     match ask {
-        Ask::Improve => (DesignAsked::Improve, "", None),
+        Ask::Redraw { words } if !words.trim().is_empty() => (DesignAsked::Change, words, None),
+        Ask::Improve | Ask::Redraw { .. } => (DesignAsked::Improve, "", None),
         Ask::Change(words) => (DesignAsked::Change, words, None),
         Ask::Part { name, words, .. } => (DesignAsked::Part, words, Some(name)),
         Ask::Takes { .. } => (DesignAsked::Versions, "", None),
@@ -261,7 +262,9 @@ impl Around<'_> {
     /// What was asked for on the screen `f` last and isn't done, with nobody at it.
     fn left(&self, chat: &Chat, f: &Frame) -> Option<tr::DesignLeft> {
         let (note, left) = chat.left_on(&f.id)?;
-        if self.on(note).is_some() {
+        // What came is there, and the rest waits for a yes on this computer.
+        let waits = left.wrong.as_ref().is_some_and(|w| w.fault.waits());
+        if self.on(note).is_some() || waits {
             return None;
         }
         let (what, words, part) = asked(&left.ask);
@@ -529,6 +532,7 @@ mod tests {
             set: 1,
             here: [Some("v1".into()), None, None, None, None],
             came: false,
+            unseen: false,
             plan: "One\u{202e} calm\n page.".into(),
             wrong,
         };
@@ -570,6 +574,8 @@ mod tests {
             h: 900.,
             set: 1,
             fresh: true,
+            picture: false,
+            real: false,
         };
         board.frames[0].takes = vec![take];
         board.frames[0].kept = Some("Calendar first".into());
@@ -675,6 +681,8 @@ mod tests {
             h: 900.,
             set: 1,
             fresh: true,
+            picture: false,
+            real: false,
         }];
         board.frames.push(f);
         let mut asked = note("1", "a", What::Improve, Ask::Improve, None);

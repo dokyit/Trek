@@ -527,6 +527,117 @@ impl NativeSurface {
     }
 }
 
+/// A real page of somebody's site, looked at once for a design that starts from it
+/// (`crate::designs::real`). It's opened as a stranger would: nobody is signed in, and nothing of
+/// it stays.
+pub struct SiteSpec {
+    pub address: String,
+    pub size: (f32, f32),
+    pub events: async_channel::Sender<Event>,
+}
+
+impl NativeSurface {
+    /// A view for a real page, out of sight. It may load what it loads anywhere; what it could
+    /// ask of the person or the machine is refused as a frame's page is (`harden_page`), it opens
+    /// no windows and leaves no files, and from the web it's sent on only to the web.
+    pub fn site(
+        spec: SiteSpec,
+        handle: raw_window_handle::RawWindowHandle,
+    ) -> Result<Self, String> {
+        #[cfg(target_os = "linux")]
+        platform::sandbox_starts()?;
+        let clip = platform::Clip::new(handle).ok_or("Couldn't make the web view's container.")?;
+        let parent = clip.handle();
+        let SiteSpec {
+            address,
+            size: (width, height),
+            events,
+        } = spec;
+        let ended = events.clone();
+        #[cfg(any(windows, target_os = "linux"))]
+        let escaped = events.clone();
+        #[cfg(windows)]
+        let mut context = wry::WebContext::new(Some(
+            crate::panels::browser::webview_data_dir().with_file_name("WebView2-pages-open"),
+        ));
+        #[cfg(windows)]
+        let builder = {
+            use wry::WebViewBuilderExtWindows as _;
+            wry::WebViewBuilder::new_with_web_context(&mut context)
+                .with_url("about:blank")
+                .with_scroll_bar_style(wry::ScrollBarStyle::FluentOverlay)
+                .with_initialization_script("window.print = () => {};")
+        };
+        #[cfg(target_os = "linux")]
+        let builder = {
+            use wry::WebViewBuilderExtUnix as _;
+            wry::WebViewBuilder::new()
+                .with_url(&address)
+                .with_sandbox(true)
+        };
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let builder = wry::WebViewBuilder::new().with_url(&address);
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_user_agent(crate::panels::browser::user_agent());
+        let from = address.clone();
+        let web = builder
+            .with_bounds(rect(width, height))
+            .with_visible(true)
+            .with_focused(false)
+            .with_background_color((255, 255, 255, 255))
+            .with_devtools(false)
+            .with_incognito(true)
+            .with_back_forward_navigation_gestures(false)
+            .with_autoplay(false)
+            .with_hotkeys_zoom(false)
+            .with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled)
+            .with_navigation_handler(move |url| {
+                // Its own frames are asked about here too.
+                url.starts_with("about:")
+                    || url.starts_with("blob:")
+                    || trek_core::designs::seek::may_go(&from, &url)
+            })
+            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+            .with_download_started_handler(|_, _| false)
+            .with_on_page_load_handler(move |event, url| {
+                if matches!(event, wry::PageLoadEvent::Finished) && url != "about:blank" {
+                    let _ = events.try_send(Event::Loaded);
+                }
+            })
+            .build_as_child(&parent)
+            .map_err(|e| e.to_string())?;
+        platform::harden_page(&web)?;
+        #[cfg(windows)]
+        web.load_url(&address).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        let _ending = platform::watch_end(&web, ended);
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            platform::watch_end(&web, ended);
+            platform::watch_escape(&web, escaped);
+        }
+        #[cfg(target_os = "macos")]
+        clip.give_escape_back();
+        Ok(Self {
+            web,
+            clip,
+            shown: None,
+            home: address,
+            #[cfg(target_os = "macos")]
+            _ending,
+            #[cfg(target_os = "linux")]
+            zoomed: std::cell::Cell::new((1., 1.)),
+            #[cfg(target_os = "linux")]
+            clicked: Rc::new(std::cell::Cell::new(None)),
+        })
+    }
+
+    /// The address the view is at now, as the engine says and not the page.
+    pub fn at(&self) -> Option<String> {
+        self.web.url().ok().filter(|u| !u.is_empty())
+    }
+}
+
 impl Surface for NativeSurface {
     fn place(&mut self, at: Option<Placement>, window: &Window) {
         if self.shown == at {

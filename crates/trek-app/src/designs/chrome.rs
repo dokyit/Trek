@@ -2,7 +2,9 @@
 //! board's words, and the title bar's zoom and `Shortcuts ?`.
 
 use super::moment::Do;
-use super::{Asking, DesignsView, MenuOf, NextScreen, PreviousScreen, bring, draw};
+use super::{
+    Asking, CopyPage, DesignsView, ExportScreens, MenuOf, NextScreen, PreviousScreen, bring, draw,
+};
 use crate::composer::look;
 use crate::fluent;
 use crate::scale::{height, radius, space, text, to_rems};
@@ -17,6 +19,7 @@ use gpui_kit::*;
 use trek_core::HandHolding;
 use trek_core::designs;
 use trek_core::designs::work::TAKES;
+use trek_i18n::t;
 
 /// The strip's own height, and how far it floats over the pane's edge.
 const STRIP: f32 = 40.;
@@ -78,6 +81,10 @@ pub(super) enum Act {
     Rename,
     Archived,
     BringBack(String),
+    /// The export's menu, for the whole board.
+    ExportAll,
+    ExportAs(super::export::As),
+    Copy(super::export::Copied),
 }
 
 impl DesignsView {
@@ -107,12 +114,16 @@ impl DesignsView {
         };
         match of {
             MenuOf::Frame => {
+                let picture = self.one().is_some_and(|f| !f.page);
                 let groups = self.offers(cx).menu.into_iter().filter(|g| !g.is_empty());
                 let rows = groups.enumerate().flat_map(|(n, group)| {
                     group.into_iter().enumerate().map(move |(m, what)| {
                         let (_, icon, words) = super::label::said(what);
                         Item {
-                            words: words.into(),
+                            words: match what {
+                                Do::Point if picture => t!("designs-point-page").into(),
+                                _ => words,
+                            },
                             key: match what {
                                 Do::AsItIs => "hold O",
                                 _ => what.key(),
@@ -165,8 +176,8 @@ impl DesignsView {
             }
             MenuOf::New => vec![
                 item("Say what to design", "", Act::Describe),
-                item("A page from the Browser", "", Act::FromBrowser),
-                item("Pictures…", "", Act::PickFiles),
+                item(&t!("designs-bring-browser"), "", Act::FromBrowser),
+                item(&t!("designs-bring-files"), "", Act::PickFiles),
             ],
             MenuOf::Zoom => vec![
                 item("Zoom in", "+", Act::Closer),
@@ -201,6 +212,9 @@ impl DesignsView {
                 });
                 if self.kept.is_some() {
                     rows.push(item("Rename this board…", "", Act::Rename));
+                    if !self.frames().is_empty() {
+                        rows.push(item(&t!("designs-export-board"), "", Act::ExportAll));
+                    }
                 }
                 if self
                     .kept
@@ -210,6 +224,20 @@ impl DesignsView {
                     rows.push(item("Archived screens…", "", Act::Archived));
                 }
                 rows
+            }
+            MenuOf::Export => {
+                let groups = self.export_rows().into_iter().enumerate();
+                let rows = groups.flat_map(|(n, group)| {
+                    let rows = group.into_iter().enumerate();
+                    rows.map(move |(m, (words, key, act))| Item {
+                        words: words.into(),
+                        key,
+                        act,
+                        icon: None,
+                        apart: n > 0 && m == 0,
+                    })
+                });
+                rows.collect()
             }
             MenuOf::Archived => (self.kept.iter())
                 .flat_map(|k| k.board.archived.iter().rev())
@@ -239,6 +267,15 @@ impl DesignsView {
         };
         self.menu_sees = true;
         cx.notify();
+    }
+
+    /// The menu hangs at the picked frame's label.
+    fn menu_at_frame(&self, of: MenuOf) -> bool {
+        match of {
+            MenuOf::Frame => true,
+            MenuOf::Export => !self.export_all && self.one().is_some(),
+            _ => false,
+        }
     }
 
     /// The next row of the open menu, or the one before; round from either end.
@@ -273,7 +310,7 @@ impl DesignsView {
             _ => {
                 let own = match of {
                     MenuOf::Frame => ".",
-                    MenuOf::Project | MenuOf::Where | MenuOf::Access => "",
+                    MenuOf::Project | MenuOf::Where | MenuOf::Access | MenuOf::Export => "",
                     MenuOf::New => "n",
                     MenuOf::Zoom => "z",
                     MenuOf::Boards | MenuOf::Archived => "g",
@@ -330,6 +367,9 @@ impl DesignsView {
             Act::Rename => self.ask(Asking::NameBoard, window, cx),
             Act::Archived => self.menu = Some((MenuOf::Archived, 0)),
             Act::BringBack(id) => self.bring_back(&id, cx),
+            Act::ExportAll => self.ask_export(true, cx),
+            Act::ExportAs(what) => self.export_as(what, cx),
+            Act::Copy(what) => self.copy(what, cx),
         }
         cx.notify();
     }
@@ -476,6 +516,14 @@ impl DesignsView {
                     "B",
                     false,
                     |this, window, cx| this.ask_build(window, cx),
+                    cx,
+                ))
+                .child(self.quiet(
+                    "designs-export",
+                    &t!("designs-export"),
+                    "⌘E", // keys::shared in `quiet`
+                    self.menu.is_some_and(|(of, _)| of == MenuOf::Export),
+                    |this, _, cx| this.ask_export(false, cx),
                     cx,
                 ))
                 .child(self.quiet(
@@ -663,17 +711,21 @@ impl DesignsView {
             .test_support()
             .role(Role::Menu)
             .aria_label(match of {
-                MenuOf::Frame => "This screen",
-                MenuOf::Project => "Project",
-                MenuOf::Where => "Where",
-                MenuOf::Access => "What it may do",
-                MenuOf::New => "New screen",
-                MenuOf::Zoom => "Zoom",
-                MenuOf::Boards => "Boards",
-                MenuOf::Archived => "Archived screens",
+                MenuOf::Frame => SharedString::from("This screen"),
+                MenuOf::Project => SharedString::from("Project"),
+                MenuOf::Where => SharedString::from("Where"),
+                MenuOf::Access => SharedString::from("What it may do"),
+                MenuOf::New => SharedString::from("New screen"),
+                MenuOf::Zoom => SharedString::from("Zoom"),
+                MenuOf::Boards => SharedString::from("Boards"),
+                MenuOf::Archived => SharedString::from("Archived screens"),
+                MenuOf::Export => t!("designs-export")
+                    .trim_end_matches('…')
+                    .to_string()
+                    .into(),
             })
             .w(px(match of {
-                MenuOf::Frame => super::label::MENU,
+                _ if self.menu_at_frame(of) => super::label::MENU,
                 _ => MENU_WIDE,
             }))
             .max_h(px(420.))
@@ -686,7 +738,7 @@ impl DesignsView {
 
     fn sheet(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // keys: localized where used
-        const LEFT: &[(&str, &str)] = &[
+        const LEFT: &[(&str, &'static str)] = &[
             ("Walk the board", "← → ↑ ↓"),
             ("Next, and the one before", "⇥  ⇧⇥"),
             ("Pick more than one", "⇧ and an arrow"),
@@ -700,7 +752,7 @@ impl DesignsView {
             ("Whole board", "1"),
             ("Selection", "2"),
         ];
-        const RIGHT: &[(&str, &str)] = &[
+        const RIGHT: &[(&str, &'static str)] = &[
             ("Say what to change", "/"),
             ("Five versions", "T"),
             ("In a version’s place, the page as it is", "hold O"),
@@ -715,18 +767,30 @@ impl DesignsView {
             ("Archive", "⌫"),
             ("Undo, and redo", "⌘Z  ⇧⌘Z"),
         ];
+        let new = [
+            (t!("designs-keys-export"), "⌘E"),
+            (t!("designs-keys-copy"), "⌘C  ⇧⌘C"),
+        ];
         // keys: end
+        let own = |rows: &[(&str, &'static str)]| -> Vec<(String, &'static str)> {
+            rows.iter()
+                .map(|(words, key)| (words.to_string(), *key))
+                .collect()
+        };
+        let (left, mut right) = (own(LEFT), own(RIGHT));
+        let at = right.iter().position(|(_, key)| *key == "⌘V"); // keys::shared below
+        right.splice(at.unwrap_or(0)..at.unwrap_or(0), new);
         let muted = cx.theme().muted_foreground;
-        let column = |rows: &'static [(&str, &str)]| {
+        let column = |rows: Vec<(String, &'static str)>| {
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .children(rows.iter().map(|(words, key)| {
+                .children(rows.into_iter().map(|(words, key)| {
                     h_flex()
                         .h(px(height::REGULAR))
                         .gap(px(space::L))
                         .text_size(to_rems(text::LABEL))
-                        .child(div().flex_1().min_w_0().truncate().child(*words))
+                        .child(div().flex_1().min_w_0().truncate().child(words))
                         .child(
                             div()
                                 .flex_none()
@@ -754,8 +818,8 @@ impl DesignsView {
                 h_flex()
                     .items_start()
                     .gap(px(space::SECTION))
-                    .child(column(LEFT))
-                    .child(column(RIGHT)),
+                    .child(column(left))
+                    .child(column(right)),
             )
             .into_any_element()
     }
@@ -844,6 +908,10 @@ impl Render for DesignsView {
         if std::mem::take(&mut self.greets) {
             self.write(window, cx);
         }
+        // Somebody who's typing elsewhere by now stays there.
+        if std::mem::take(&mut self.asks_which) && self.focus.is_focused(window) {
+            self.write(window, cx);
+        }
         if std::mem::take(&mut self.picks_model) {
             // Its arrows and its search need the keyboard to be there.
             self.write(window, cx);
@@ -885,7 +953,7 @@ impl Render for DesignsView {
         let sheets = self.sheets(cx);
         let floor = FLOATS + self.floor(cx) + space::M;
         let menu = (self.menu).map(|(of, at)| {
-            let at_frame = (of == MenuOf::Frame).then(|| {
+            let at_frame = self.menu_at_frame(of).then(|| {
                 let rows = self.items(of, cx);
                 let rules = rows.iter().filter(|i| i.apart).count() as f32;
                 let tall = rows.len() as f32 * ROW + rules * RULE + 2. * space::XS + 2.;
@@ -925,6 +993,10 @@ impl Render for DesignsView {
             )
             .on_action(
                 cx.listener(|this, _: &PreviousScreen, window, cx| this.tabbed(true, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ExportScreens, _, cx| this.ask_export(false, cx)))
+            .on_action(
+                cx.listener(|this, _: &CopyPage, _, cx| this.copy(super::export::Copied::Html, cx)),
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -980,7 +1052,18 @@ impl Render for DesignsView {
                 let at = at.unwrap_or_default();
                 el.child(match of {
                     MenuOf::Frame => place.top(at.y).left(at.x).child(menu),
-                    MenuOf::New | MenuOf::Project | MenuOf::Where | MenuOf::Access => place
+                    MenuOf::Export if self.menu_at_frame(of) => {
+                        place.top(at.y).left(at.x).child(menu)
+                    }
+                    // The board's own, from its name.
+                    MenuOf::Export if self.export_all => {
+                        place.top(px(space::M)).left(px(space::M)).child(menu)
+                    }
+                    MenuOf::Export
+                    | MenuOf::New
+                    | MenuOf::Project
+                    | MenuOf::Where
+                    | MenuOf::Access => place
                         .bottom(px(floor))
                         .w_full()
                         .flex()

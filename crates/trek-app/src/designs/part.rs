@@ -111,7 +111,7 @@ impl DesignsView {
         }
         let Some(at) = self.at().cloned() else { return };
         if !at.page {
-            let why = format!("{} is a picture. Only a page has parts.", at.name);
+            let why = trek_i18n::t!("designs-point-picture", name = at.name.clone());
             return self.tell(why, cx);
         }
         if (self.jobs.iter()).any(|j| j.frame == at.id && j.on.is_none()) {

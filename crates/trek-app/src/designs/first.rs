@@ -341,6 +341,8 @@ impl DesignsView {
         let Some(Ask::New { words, .. }) = ask else {
             return None;
         };
+        let files = trek_core::designs::given::names(words).join(", ");
+        let words = trek_core::designs::given::said(words);
         let plan = left.map(|l| l.plan.clone()).unwrap_or_default();
         let theme = cx.theme();
         let k = (wide / FULL).clamp(SIZES.0, SIZES.1);
@@ -350,7 +352,7 @@ impl DesignsView {
         };
         let column = self
             .on_sheet(wide, k)
-            .child(lead_line("You asked", k, cx))
+            .child(lead_line(&trek_i18n::t!("designs-asked"), k, cx))
             .child(
                 div()
                     .pt(px(space::L * k))
@@ -359,8 +361,19 @@ impl DesignsView {
                     .border_color(theme.border)
                     .text_size(to_rems(size))
                     .line_height(to_rems(line))
-                    .line_clamp(6)
-                    .child(words.trim().to_string()),
+                    .child(div().line_clamp(6).child(words.clone()))
+                    .when(!files.is_empty(), |el| {
+                        let k = k.max(SMALL);
+                        el.child(
+                            div()
+                                .pt(px(space::S * k))
+                                .text_size(to_rems(text::BODY * k))
+                                .line_height(to_rems(20. * k))
+                                .text_color(theme.muted_foreground)
+                                .truncate()
+                                .child(files.clone()),
+                        )
+                    }),
             )
             .when(!plan.is_empty(), |el| {
                 let k = k.max(0.87); // scale: ok, a share, not a size
@@ -377,7 +390,21 @@ impl DesignsView {
             div()
                 .id(ElementId::Name(format!("designs-asked-{}", f.id).into()))
                 .role(Role::Group)
-                .aria_label(format!("{}. You asked: {}. {plan}", f.name, words.trim()))
+                .aria_label(match files.is_empty() {
+                    true => trek_i18n::t!(
+                        "designs-asked-label",
+                        name = f.name.clone(),
+                        words = words,
+                        plan = plan
+                    ),
+                    false => trek_i18n::t!(
+                        "designs-asked-label-files",
+                        name = f.name.clone(),
+                        words = words,
+                        files = files,
+                        plan = plan
+                    ),
+                })
                 .absolute()
                 .left(at.left())
                 .top(at.top())
@@ -391,23 +418,26 @@ impl DesignsView {
 
     /// Whether what's to be done about what isn't done is `what`, for tests and pictures.
     #[cfg(any(test, feature = "test-support", feature = "shots"))]
-    pub fn left_offers(&self, cx: &App) -> Vec<&'static str> {
+    pub fn left_offers(&self, cx: &App) -> Vec<String> {
         use super::moment::Do;
         let under = self.under(cx);
         let ways: Vec<Do> = match under {
             Some(super::moment::Under::Left { ways, .. }) => ways,
             _ => vec![],
         };
-        (ways.into_iter().map(|way| super::label::said(way).2)).collect()
+        (ways
+            .into_iter()
+            .map(|way| super::label::said(way).2.to_string()))
+        .collect()
     }
 }
 
-fn lead_line(words: &'static str, k: f32, cx: &App) -> Div {
+fn lead_line(words: &str, k: f32, cx: &App) -> Div {
     let k = k.max(SMALL);
     div()
         .pb(px(6. * k))
         .text_size(to_rems(text::BODY * k))
         .line_height(to_rems(20. * k))
         .text_color(cx.theme().muted_foreground)
-        .child(words)
+        .child(words.to_string())
 }

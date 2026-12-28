@@ -25,14 +25,17 @@ fn a_board() {
     (phone.x, phone.y) = (1440. + designs::GAP + 500., 1200.);
     kept.board.frames.push(phone);
     for f in &kept.board.frames {
-        let picture =
-            image::RgbaImage::from_pixel(f.w as u32, f.h as u32, image::Rgba([90, 140, 220, 255]));
-        let mut png = std::io::Cursor::new(vec![]);
-        picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
-        let png = png.into_inner();
+        let png = a_png(f.w as u32, f.h as u32);
         designs::keep_pictures(&kept.dir, &f.id, &png, &png).unwrap();
     }
     designs::save(&kept).unwrap();
+}
+
+fn a_png(w: u32, h: u32) -> Vec<u8> {
+    let picture = image::RgbaImage::from_pixel(w, h, image::Rgba([90, 140, 220, 255]));
+    let mut png = std::io::Cursor::new(vec![]);
+    picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    png.into_inner()
 }
 
 fn view(trek: &Trek, cx: &TestAppContext) -> Entity<DesignsView> {
@@ -497,7 +500,7 @@ fn a_board_with_a_name_keeps_it() {
 }
 
 /// What can be done about what isn't done, the main one first.
-fn offers(trek: &Trek, cx: &TestAppContext) -> Vec<&'static str> {
+fn offers(trek: &Trek, cx: &TestAppContext) -> Vec<String> {
     let view = view(trek, cx);
     cx.read(|cx| view.read(cx).left_offers(cx))
 }
@@ -805,6 +808,8 @@ fn with_takes(kept: &mut designs::Kept) {
             h: 844.,
             set: 1,
             fresh: true,
+            picture: false,
+            real: false,
         });
     }
 }
@@ -1070,13 +1075,21 @@ fn whats_begun_stays_whatever_is_picked_and_letters_are_only_letters_there() {
         trek.render(cx);
         assert_eq!(at(&trek, cx), "Tickets");
         assert_eq!(written(&trek, cx), ("tip bigger".into(), false));
-        // A picture can't be changed: what's written isn't lost on it.
+        // A page is drawn from a picture, as it's told: what's written is what was asked.
         trek.press(cx, "down");
         trek.render(cx);
         assert_eq!(at(&trek, cx), "Tickets on a phone");
         trek.press(cx, "/");
         trek.press(cx, "enter");
-        assert_eq!(written(&trek, cx).0, "tip bigger");
+        trek.render(cx);
+        assert_eq!(written(&trek, cx).0, "");
+        let dir = designs::list_in(&designs::designs_dir()).remove(0).dir;
+        let notes = trek_core::designs::chat::Chat::open(&dir).notes;
+        let asked = notes.last().and_then(|n| n.left.as_ref()).map(|l| &l.ask);
+        assert!(
+            matches!(asked, Some(work::Ask::Redraw { words }) if words == "tip bigger"),
+            "{asked:?}"
+        );
     });
 }
 
@@ -1500,6 +1513,7 @@ fn cut_off(kept: &mut designs::Kept) {
             set: 1,
             here: Default::default(),
             came: false,
+            unseen: false,
             plan: String::new(),
             wrong: None,
         }),
@@ -1699,6 +1713,166 @@ fn a_request_that_isnt_done_can_be_let_go() {
     });
 }
 
+/// The request of `cut_off`, which isn't done for `fault`, with `said` about it.
+fn left_for(fault: trek_core::designs::chat::Fault, said: &str) -> impl Fn(&mut designs::Kept) {
+    use trek_core::designs::chat::{Chat, How, Why};
+    let said = said.to_string();
+    move |kept| {
+        cut_off(kept);
+        let mut chat = Chat::open(&kept.dir);
+        let how = match fault.waits() {
+            true => How::Made,
+            false => How::Failed,
+        };
+        chat.notes[0].ended = Some((how, "end".into()));
+        chat.notes[0].left.as_mut().unwrap().wrong = Some(Why::said(fault, said.clone()));
+        chat.save(&kept.dir).unwrap();
+    }
+}
+
+/// The first of several pages is there: the others wait for a yes, and Return only opens it.
+#[test]
+fn the_first_of_several_pages_waits_for_a_yes() {
+    use trek_core::designs::chat::{Chat, Fault};
+    let first = |kept: &mut designs::Kept| {
+        left_for(Fault::First, "Pricing, Docs")(kept);
+        let mut page = Frame::new("home".into(), "Home", Kind::Web, (1440., 900.));
+        page.fresh = true;
+        let png = a_png(1440, 900);
+        designs::keep_pictures(&kept.dir, "home", &png, &png).unwrap();
+        // It stands after the page as it is now, and is what one comes back for.
+        let was = Frame::new("was".into(), "As it is", Kind::Web, (1440., 900.));
+        page.x = 1600.;
+        designs::keep_pictures(&kept.dir, "was", &png, &png).unwrap();
+        kept.board.frames = vec![was, page];
+        let mut chat = Chat::open(&kept.dir);
+        chat.notes[0].frames.push("home".into());
+        let left = chat.notes[0].left.as_mut().unwrap();
+        (left.came, left.here[0]) = (true, Some("home".into()));
+        chat.save(&kept.dir).unwrap();
+    };
+    run(async |cx| {
+        a_board_with(first);
+        let trek = show(cx);
+        trek.render(cx);
+        assert_eq!(offers(&trek, cx), ["Go on with the rest", "That’s all"]);
+        let words = heard(&trek, cx);
+        assert!(words.1.contains("the first of 3 pages"), "{words:?}");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert!(is_open(&trek, cx), "it's looked at first");
+        assert_eq!(left_words().as_deref(), Some("A bakery’s home page"));
+        trek.press(cx, "escape");
+        // A yes: they're asked for, and it stays.
+        trek.press(cx, "y");
+        trek.render(cx);
+        assert_eq!(offers(&trek, cx), Vec::<&str>::new());
+        let board = saved(&trek, cx, |b| b.frames.len() == 3);
+        assert!(board.frame("home").is_some());
+    });
+    run(async |cx| {
+        a_board_with(first);
+        let trek = show(cx);
+        trek.press(cx, "x");
+        trek.render(cx);
+        assert_eq!(left_words(), None);
+        assert_eq!(names(&on_disk()), ["As it is", "Home"], "what's made stays");
+    });
+}
+
+/// Nothing real could be seen: it's said before anything is drawn, with a way to bring it in.
+#[test]
+fn whats_not_seen_is_said_and_a_page_can_be_added() {
+    use trek_core::designs::chat::Fault;
+    run(async |cx| {
+        a_board_with(left_for(Fault::WhichOne, ""));
+        let trek = show(cx);
+        trek.render(cx);
+        assert_eq!(
+            offers(&trek, cx),
+            ["Add a page or pictures", "Draw it without", "Remove page"]
+        );
+        trek.press(cx, "n");
+        trek.render(cx);
+        assert!(trek.visible(cx, "designs-menu"));
+    });
+}
+
+/// Nobody can know which site "my website" is: Trek asks, and what's typed next is the answer.
+#[test]
+fn asked_which_site_its_answer_is_typed_at_once() {
+    run(async |cx| {
+        let trek = show(cx);
+        trek.render(cx);
+        trek.type_text(cx, "redesign my website");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        a_moment(cx);
+        trek.render(cx);
+        trek.render(cx);
+        assert_eq!(
+            offers(&trek, cx),
+            ["Add a page or pictures", "Draw it without", "Remove page"]
+        );
+        trek.type_text(cx, "lamps.example");
+        assert_eq!(written(&trek, cx), ("lamps.example".into(), true));
+    });
+}
+
+/// A picture of a page has no parts, but it's improved: the copy is drawn from what it shows.
+#[test]
+fn a_picture_is_improved_beside_itself() {
+    use trek_core::designs::chat::Chat;
+    run(async |cx| {
+        a_board();
+        let trek = show(cx);
+        assert_eq!(at(&trek, cx), "Home");
+        trek.press(cx, "i");
+        trek.render(cx);
+        saved(&trek, cx, |b| {
+            b.frames.iter().any(|f| f.name == "Home, improved")
+        });
+        let dir = designs::list_in(&designs::designs_dir()).remove(0).dir;
+        let left = Chat::open(&dir).notes.pop().and_then(|n| n.left).unwrap();
+        assert!(
+            matches!(left.ask, work::Ask::Redraw { .. }),
+            "{:?}",
+            left.ask
+        );
+    });
+}
+
+/// The picture a page was before one was drawn from it is a version too: words about it draw a page
+/// from that picture, in its place, and don't look for one that isn't there.
+#[test]
+fn words_about_a_version_that_is_a_picture_draw_it() {
+    use trek_core::designs::chat::Chat;
+    run(async |cx| {
+        a_board_with(|kept| {
+            with_takes(kept);
+            kept.board.frames[3].takes[0].picture = true;
+        });
+        let trek = show(cx);
+        for key in ["right", "down", "enter"] {
+            trek.press(cx, key);
+        }
+        trek.render(cx);
+        assert_eq!(at(&trek, cx), "The print, whole");
+        trek.press(cx, "/");
+        trek.type_text(cx, "tip calmer");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        let dir = designs::list_in(&designs::designs_dir()).remove(0).dir;
+        let note = Chat::open(&dir).notes.pop().unwrap();
+        assert_eq!(note.frames, ["t0"], "in its own place");
+        let ask = note.left.unwrap().ask;
+        assert!(
+            matches!(&ask, work::Ask::Redraw { words } if words == "tip calmer"),
+            "{ask:?}"
+        );
+    });
+}
+
 /// What a phone is answered.
 fn phone<T>(
     trek: &Trek,
@@ -1831,5 +2005,52 @@ fn nothing_is_sent_to_a_boards_chat_from_a_phone() {
         };
         let err = phone(&trek, cx, |reply| tr::HostRequest::Send { req, reply }).unwrap_err();
         assert_eq!(err.code, tr::ErrorCode::Conflict);
+    });
+}
+
+/// What was copied, once the board has said something about it.
+fn copied(trek: &Trek, cx: &mut TestAppContext, key: &str) -> String {
+    let view = view(trek, cx);
+    let before = cx.read(|cx| view.read(cx).said().to_string());
+    trek.press(cx, key);
+    for _ in 0..400 {
+        cx.run_until_parked();
+        let said = cx.read(|cx| view.read(cx).said().to_string());
+        if said != before {
+            return said;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("{key} said nothing after {before:?}");
+}
+
+/// A screen goes on the clipboard as its picture or as its page, and a picture that has no page
+/// says so instead of copying nothing.
+#[test]
+fn a_screen_is_copied_as_a_picture_or_as_html() {
+    run(async |cx| {
+        a_board_with(with_style);
+        let trek = show(cx);
+        assert_eq!(at(&trek, cx), "Home");
+        let said = copied(&trek, cx, "secondary-c");
+        assert!(said.contains("Home"), "{said}");
+        let item = cx.read_from_clipboard().expect("something was copied");
+        let picture = item.entries().iter().any(|e| match e {
+            gpui_kit::ClipboardEntry::Image(i) => i.bytes.starts_with(b"\x89PNG"),
+            _ => false,
+        });
+        assert!(picture, "the picture itself");
+
+        copied(&trek, cx, "secondary-shift-c");
+        let html = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
+        assert!(html.contains("<h1>Home</h1>"), "{html}");
+
+        // Tickets was brought in as a picture.
+        trek.press(cx, "right");
+        assert_eq!(at(&trek, cx), "Tickets");
+        let said = copied(&trek, cx, "secondary-shift-c");
+        assert!(said.contains("Tickets"), "{said}");
+        let still = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
+        assert_eq!(still, html, "what was copied before stays");
     });
 }

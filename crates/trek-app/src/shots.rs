@@ -5521,7 +5521,14 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                         .ok()
                 })
                 .ok_or_else(|| anyhow::anyhow!("attach: no Trek window"))?;
-            let composer = trek.read(cx).composer.clone();
+            // The box on show: a board has one of its own.
+            let composer = match ws.read(cx).route {
+                Route::Designs => {
+                    let designs = trek.read(cx).designs.clone();
+                    designs.update(cx, |d, cx| d.composer(window, cx))
+                }
+                _ => trek.read(cx).composer.clone(),
+            };
             composer.update(cx, |c, cx| c.add_paths(&paths, window, cx));
             Ok(())
         })??;

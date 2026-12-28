@@ -13,6 +13,7 @@ use gpui_kit::*;
 use image::RgbaImage;
 use serde_json::Value;
 use std::time::Duration;
+use trek_core::designs::real::{REAL_JS, Real};
 use trek_core::designs::style::{LEARN_JS, Measured};
 
 /// How much of the page to bring in.
@@ -311,6 +312,13 @@ impl BrowserPanel {
                     }
                     _ => first,
                 };
+                // Once it was scrolled through, as pictures come when they're scrolled to.
+                let real = match take {
+                    Take::Part => None,
+                    _ => (taking.js(REAL_JS).await.ok())
+                        .and_then(|said| Real::read(&said.to_string()))
+                        .map(Box::new),
+                };
                 let title = state["title"].as_str().unwrap_or_default().to_string();
                 let address = this
                     .update(taking.cx, |p, cx| {
@@ -343,6 +351,7 @@ impl BrowserPanel {
                     width,
                     part: take == Take::Part,
                     style,
+                    real,
                 })
             }
             .await;

@@ -38,6 +38,9 @@ pub enum BoardEvent {
     LetGo,
     /// Esc: the board has the keyboard again. What's written stays.
     Leave,
+    /// From its +: a page from the Browser, or pictures and pages from files, onto the board.
+    FromBrowser,
+    PickFiles,
     /// An arrow, down or up, to what an empty board begins with.
     Walk(bool),
 }

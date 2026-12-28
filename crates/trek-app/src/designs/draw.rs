@@ -446,7 +446,7 @@ impl DesignsView {
         };
         let (words, color, clock) = match status {
             Status::Works(words, clock) => (words, inks.picked, clock),
-            Status::Waits(words, clock) => (words.into(), inks.ink, clock),
+            Status::Waits(words, clock) => (words, inks.ink, clock),
             Status::Left(words) => (words.into(), inks.ink, None),
             Status::Rests(words) => (words.into(), inks.name, None),
         };
