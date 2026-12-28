@@ -89,7 +89,7 @@ struct BotEditView: View {
                         .font(.ui(.subheadline))
                     }
                 } else {
-                    BotFormPart(title: "Runs", note: runs.kind == .asked ? "It works when you message it." : "\(runs.said), by \(link.name)’s clock.") {
+                    BotFormPart(title: "Runs", note: runs.kind == .asked ? "It works when you message it." : "\(runs.saidHere), by \(link.name)’s clock.") {
                         BotRunsFields(runs: $runs, routine: cut.contains("routine") ? nil : $routine)
                     }
                 }

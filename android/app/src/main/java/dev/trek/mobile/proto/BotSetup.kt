@@ -190,14 +190,16 @@ data class BotRuns(
         }
 
     /** In a sentence: "Every day at 09:00", "Mondays at 09:00", "Every 4 hours". */
-    val said: String
-        get() = when (kind) {
-            Kind.ASKED -> "When you ask"
-            Kind.DAILY -> "Every day at $time"
-            Kind.WEEKDAYS -> "On weekdays at $time"
-            Kind.WEEKLY -> "${weekday}s at $time"
-            Kind.HOURS -> hours(gap)
-        }
+    val said: String get() = said(time)
+
+    /** As [said], with the time as [at] has it. */
+    fun said(at: String): String = when (kind) {
+        Kind.ASKED -> "When you ask"
+        Kind.DAILY -> "Every day at $at"
+        Kind.WEEKDAYS -> "On weekdays at $at"
+        Kind.WEEKLY -> "${weekday}s at $at"
+        Kind.HOURS -> hours(gap)
+    }
 
     companion object {
         val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

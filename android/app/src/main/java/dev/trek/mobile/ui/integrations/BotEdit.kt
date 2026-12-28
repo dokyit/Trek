@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
+import dev.trek.mobile.model.Clock
 import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.proto.*
 import dev.trek.mobile.ui.Symbol
@@ -109,7 +110,7 @@ internal fun BotEditPage(model: AppModel, host: HostUi, page: BotDetails, form: 
         else BotFormPart("What it should do") {
             BotFormCard { BotCardField("What it should do, and how", instructions, 3..12) { instructions = it } }
         }
-        BotFormPart("Runs", if (asks) "It works when you message it." else "${runs?.said ?: other}, by ${host.name}’s clock.") {
+        BotFormPart("Runs", if (asks) "It works when you message it." else "${runs?.let { it.said(Clock.time(it.hour, it.minute)) } ?: other}, by ${host.name}’s clock.") {
             BotRunsFields(runs, other, { runs = it }, if ("routine" in began.cut) null else routine) { routine = it }
         }
         if ("routine" in began.cut && !asks) TooLong("What to do when it runs", host)
