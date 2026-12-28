@@ -4,6 +4,7 @@
 
 use chrono::{DateTime, Datelike, Duration, Local, NaiveTime, TimeZone, Weekday};
 use serde::{Deserialize, Serialize};
+use trek_i18n::{Said, said};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "every")]
@@ -31,15 +32,15 @@ const DAYS: [&str; 7] = [
 
 impl Schedule {
     /// "daily 09:00", "weekdays 8:30", "every 4h" (what the schedule field takes).
-    pub fn parse(text: &str) -> Result<Schedule, String> {
+    pub fn parse(text: &str) -> Result<Schedule, Said> {
         let t = text.trim().to_lowercase();
-        let time = |s: &str| -> Result<(u32, u32), String> {
+        let time = |s: &str| -> Result<(u32, u32), Said> {
             let s = s.trim();
             let (h, m) = s.split_once(':').unwrap_or((s, "0"));
             let (h, m) = (h.trim().parse::<u32>(), m.trim().parse::<u32>());
             match (h, m) {
                 (Ok(h), Ok(m)) if h < 24 && m < 60 => Ok((h, m)),
-                _ => Err(format!("“{s}” isn't a time: write it as 09:00.")),
+                _ => Err(said!("bot-schedule-not-a-time", text = s)),
             }
         };
         if let Some(rest) = t
@@ -83,13 +84,10 @@ impl Schedule {
             };
             return match hours {
                 Ok(h) if (1..=24).contains(&h) => Ok(Schedule::Hours { hours: h }),
-                _ => Err("Every 1 to 24 hours: write it as “every 4h”.".into()),
+                _ => Err(said!("bot-schedule-hours")),
             };
         }
-        Err(
-            "Write a schedule as “daily 09:00”, “weekdays 08:30”, “mondays 09:00” or “every 4h”."
-                .into(),
-        )
+        Err(said!("bot-schedule-shape"))
     }
 
     /// In words, as `parse` takes it.
@@ -105,17 +103,18 @@ impl Schedule {
     }
 
     /// In a sentence: "every day at 09:00", "every 4 hours".
-    pub fn said(self) -> String {
+    pub fn said(self) -> Said {
+        let at = |hour, minute| format!("{hour:02}:{minute:02}");
         match self {
-            Schedule::Day { hour, minute } => format!("every day at {hour:02}:{minute:02}"),
-            Schedule::Weekday { hour, minute } => format!("weekdays at {hour:02}:{minute:02}"),
-            Schedule::Week { day, hour, minute } => {
-                let day = DAYS[day.min(6) as usize];
-                let (first, rest) = day.split_at(1);
-                format!("{}{rest}s at {hour:02}:{minute:02}", first.to_uppercase())
+            Schedule::Day { hour, minute } => said!("bot-when-daily", time = at(hour, minute)),
+            Schedule::Weekday { hour, minute } => {
+                said!("bot-when-weekdays", time = at(hour, minute))
             }
-            Schedule::Hours { hours: 1 } => "every hour".into(),
-            Schedule::Hours { hours } => format!("every {hours} hours"),
+            Schedule::Week { day, hour, minute } => {
+                let (weekday, time) = (day.min(6) + 1, at(hour, minute));
+                said!("bot-when-weekly", weekday = weekday, time = time)
+            }
+            Schedule::Hours { hours } => said!("bot-when-hours", hours = hours),
         }
     }
 

@@ -13,6 +13,7 @@ use crate::bots::schedule::Schedule;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use trek_i18n::{Said, said};
 
 const HOUR: i64 = 60 * 60 * 1000;
 const DAY: i64 = 24 * HOUR;
@@ -70,22 +71,11 @@ impl Source {
     }
 
     /// What's read there, for its switch.
-    pub fn reads(self) -> &'static str {
+    pub fn reads(self) -> Said {
         match self {
-            Source::Sentry => "New errors, and ones that are rising",
-            Source::AppStore => "Reviews, TestFlight crashes and feedback, downloads and proceeds",
-            Source::GitHub => {
-                "New issues, pull requests from others, stars, failed runs on the main branch"
-            }
-        }
-    }
-
-    /// What it's asked about: one of the owner's.
-    pub fn what(self) -> &'static str {
-        match self {
-            Source::Sentry => "project",
-            Source::AppStore => "app",
-            Source::GitHub => "repository",
+            Source::Sentry => said!("bot-digest-reads-sentry"),
+            Source::AppStore => said!("bot-digest-reads-app-store"),
+            Source::GitHub => said!("bot-digest-reads-github"),
         }
     }
 
@@ -147,8 +137,12 @@ pub struct Reading {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stars: Option<u64>,
     /// Why it couldn't be read last time, for the owner.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failed: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "super::maybe_in_english"
+    )]
+    pub failed: Option<Said>,
 }
 
 impl Reading {
@@ -184,8 +178,18 @@ pub struct Digest {
     #[serde(default)]
     pub tried: Option<i64>,
     /// What came of the last run, for the owner.
-    #[serde(default)]
-    pub note: Option<(i64, String)>,
+    #[serde(default, serialize_with = "note_in_english")]
+    pub note: Option<(i64, Said)>,
+}
+
+/// As `staff::in_english`.
+fn note_in_english<S: serde::Serializer>(
+    note: &Option<(i64, Said)>,
+    to: S,
+) -> Result<S::Ok, S::Error> {
+    note.as_ref()
+        .map(|(at, said)| (at, said.as_str()))
+        .serialize(to)
 }
 
 fn mornings() -> Option<Schedule> {
@@ -273,7 +277,7 @@ pub struct Report {
     /// A list came back full: there may be more than was counted.
     pub full: Vec<What>,
     /// A part that couldn't be read, for the owner. The rest is told.
-    pub trouble: Option<String>,
+    pub trouble: Option<Said>,
 }
 
 impl Report {
@@ -311,7 +315,7 @@ pub struct Undo {
 // ---------- reading what came back ----------
 
 /// What a tool answered, as data: its structured result, or its text read as JSON.
-pub fn payload(answer: &Value) -> Result<Value, String> {
+pub fn payload(answer: &Value) -> Result<Value, Said> {
     let text = || -> String {
         answer["content"]
             .as_array()
@@ -323,15 +327,15 @@ pub fn payload(answer: &Value) -> Result<Value, String> {
     };
     if answer["isError"].as_bool() == Some(true) {
         return Err(match text().trim() {
-            "" => "It answered with an error.".into(),
-            t => t.to_string(),
+            "" => said!("bot-digest-error"),
+            t => t.into(),
         });
     }
     if let Some(s) = answer.get("structuredContent").filter(|s| s.is_object()) {
         return Ok(s.clone());
     }
     let text = text();
-    serde_json::from_str(text.trim()).map_err(|_| "Its answer couldn't be read.".to_string())
+    serde_json::from_str(text.trim()).map_err(|_| said!("bot-digest-answer-unread"))
 }
 
 fn time(v: &Value) -> Option<i64> {
@@ -349,10 +353,10 @@ fn text(v: &Value, key: &str) -> String {
     }
 }
 
-fn list<'a>(v: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
+fn list<'a>(v: &'a Value, key: &str) -> Result<&'a Vec<Value>, Said> {
     v.as_array()
         .or_else(|| v[key].as_array())
-        .ok_or_else(|| format!("Its answer had no list of {}.", key.replace('_', " ")))
+        .ok_or_else(|| said!("bot-digest-no-list", list = key.replace('_', " ")))
 }
 
 fn many(n: u64, one: &str, more: &str) -> String {
@@ -364,7 +368,7 @@ fn many(n: u64, one: &str, more: &str) -> String {
 
 /// Errors out of Sentry's `search_issues`. `rising`: only those whose count is, with what they're
 /// counted as.
-pub fn errors(answer: &Value, rising: bool) -> Result<Report, String> {
+pub fn errors(answer: &Value, rising: bool) -> Result<Report, Said> {
     let issues = list(answer, "issues")?;
     let mut out = Report::default();
     for i in issues {
@@ -412,7 +416,7 @@ pub fn errors(answer: &Value, rising: bool) -> Result<Report, String> {
 }
 
 /// Reviews out of App Store Connect's `reviews_list`.
-pub fn reviews(answer: &Value) -> Result<Report, String> {
+pub fn reviews(answer: &Value) -> Result<Report, Said> {
     let all = list(answer, "reviews")?;
     let mut out = Report::default();
     for r in all {
@@ -443,7 +447,7 @@ pub fn reviews(answer: &Value) -> Result<Report, String> {
 
 /// TestFlight's crash reports and feedback. The tester, their device's id and their email stay
 /// behind.
-pub fn feedback(answer: &Value, crashes: bool) -> Result<Report, String> {
+pub fn feedback(answer: &Value, crashes: bool) -> Result<Report, Said> {
     let all = list(answer, if crashes { "crashes" } else { "screenshots" })?;
     let what = if crashes { What::Crash } else { What::Feedback };
     let mut out = Report::default();
@@ -475,10 +479,10 @@ pub fn feedback(answer: &Value, crashes: bool) -> Result<Report, String> {
 }
 
 /// A day's sales out of `analytics_sales_report`'s summary.
-pub fn sales(answer: &Value, day: &str) -> Result<Report, String> {
+pub fn sales(answer: &Value, day: &str) -> Result<Report, Said> {
     let s = &answer["summary"];
     if !s.is_object() {
-        return Err("Its answer had no summary.".into());
+        return Err(said!("bot-digest-no-summary"));
     }
     let kinds = s["by_product_type"].as_object();
     let units = |start: &[&str]| -> i64 {
@@ -539,7 +543,7 @@ pub fn sales(answer: &Value, day: &str) -> Result<Report, String> {
 }
 
 /// Issues out of GitHub's `list_issues`: their number and title, never the text.
-pub fn issues(answer: &Value) -> Result<Report, String> {
+pub fn issues(answer: &Value) -> Result<Report, Said> {
     let all = list(answer, "issues")?;
     let mut out = Report::default();
     for i in all {
@@ -559,7 +563,7 @@ pub fn issues(answer: &Value) -> Result<Report, String> {
 
 /// Pull requests from others: from a copy of the repository that isn't `repo` (`owner/name`)
 /// itself, so from someone who can't push to it.
-pub fn pulls(answer: &Value, repo: &str) -> Result<Report, String> {
+pub fn pulls(answer: &Value, repo: &str) -> Result<Report, Said> {
     let all = list(answer, "pull_requests")?;
     let owner = repo.split('/').next().unwrap_or_default();
     let mut out = Report::default();
@@ -594,7 +598,7 @@ fn numbered(what: What, kind: &str, v: &Value) -> Finding {
 }
 
 /// A repository's stars and main branch out of `search_repositories`.
-pub fn repository(answer: &Value, repo: &str) -> Result<(u64, String), String> {
+pub fn repository(answer: &Value, repo: &str) -> Result<(u64, String), Said> {
     let found = list(answer, "items")?
         .iter()
         .find(|r| {
@@ -602,7 +606,7 @@ pub fn repository(answer: &Value, repo: &str) -> Result<(u64, String), String> {
                 .as_str()
                 .is_some_and(|n| n.eq_ignore_ascii_case(repo))
         })
-        .ok_or("The repository wasn't found. Choose it again.")?;
+        .ok_or_else(|| said!("bot-digest-no-repository"))?;
     Ok((
         found["stargazers_count"].as_u64().unwrap_or_default(),
         match text(found, "default_branch") {
@@ -613,7 +617,7 @@ pub fn repository(answer: &Value, repo: &str) -> Result<(u64, String), String> {
 }
 
 /// Failed runs on `branch` out of `actions_list`.
-pub fn runs(answer: &Value, branch: &str) -> Result<Report, String> {
+pub fn runs(answer: &Value, branch: &str) -> Result<Report, Said> {
     let inner = match answer["workflow_runs"].is_object() {
         true => &answer["workflow_runs"],
         false => answer,
@@ -746,10 +750,7 @@ impl Digest {
             r.told.retain(|id, _| !u.told.contains(id));
             (r.since, r.rising, r.stars) = (u.since, u.rising, u.stars);
         }
-        self.note = Some((
-            now,
-            "The last one couldn't be sent. The next has what was in it.".into(),
-        ));
+        self.note = Some((now, said!("bot-digest-put-back")));
     }
 
     /// Write a digest of what `reports` hold that hasn't been told, and note it as told. Each
@@ -757,7 +758,7 @@ impl Digest {
     /// `home` and `people`: this computer's own user and devices.
     pub fn write(
         &mut self,
-        reports: Vec<(Source, Result<Report, String>)>,
+        reports: Vec<(Source, Result<Report, Said>)>,
         home: Option<String>,
         people: Vec<String>,
         now: i64,
@@ -780,11 +781,12 @@ impl Digest {
             };
             let report = match report {
                 Ok(r) => {
-                    state.failed = r.trouble.as_ref().map(|t| redact.line(t, 200));
+                    state.failed =
+                        (r.trouble.clone()).map(|t| t.rewritten(|t| redact.line(t, 200)));
                     r
                 }
                 Err(why) => {
-                    state.failed = Some(redact.line(&why, 200));
+                    state.failed = Some(why.rewritten(|w| redact.line(w, 200)));
                     missing.push(source.name());
                     continue;
                 }
@@ -793,16 +795,17 @@ impl Digest {
         }
         if read == 0 {
             self.tried = Some(now);
-            let again = match self.schedule {
-                Some(_) => " Trek tries again in half an hour.",
-                None => "",
+            let unread = said!("bot-digest-unread");
+            let note = match self.schedule {
+                Some(_) => unread.and(" ", said!("bot-digest-retry")),
+                None => unread,
             };
-            self.note = Some((now, format!("Nothing could be read.{again}")));
+            self.note = Some((now, note));
             return None;
         }
         self.tried = None;
         if sections.is_empty() {
-            self.note = Some((now, "Nothing new, so nothing was sent.".into()));
+            self.note = Some((now, said!("bot-digest-nothing-new")));
             return None;
         }
         self.note = None;
@@ -1435,7 +1438,7 @@ mod tests {
     fn a_source_that_failed_is_said_and_read_again() {
         let mut d = github();
         d.sources.extend(set_up(Source::Sentry, "acme/web").sources);
-        let down = || Err("401 for jo@example.org".to_string());
+        let down = || Err("401 for jo@example.org".into());
         let ok = issues(&some_issues(1, NOW - HOUR)).unwrap();
         let w = d
             .write(

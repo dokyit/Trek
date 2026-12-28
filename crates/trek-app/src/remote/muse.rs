@@ -9,6 +9,7 @@ use crate::bots::muse_words;
 use crate::workspace::Workspace;
 use gpui_kit::Context;
 use trek_core::bots::muse_link::State;
+use trek_i18n::said;
 use trek_remote as tr;
 
 /// The most of its activity a phone is sent.
@@ -28,7 +29,7 @@ fn standing(state: Option<&State>) -> (tr::MuseState, String) {
             tr::MuseState::CantReach
         }
     };
-    (wire, muse_words(state).0)
+    (wire, muse_words(state).0.into())
 }
 
 impl Workspace {
@@ -55,7 +56,7 @@ impl Workspace {
             (log.recent_activity(NOTES).into_iter())
                 .map(|e| tr::MuseNote {
                     at: e.at,
-                    text: e.text,
+                    text: e.text.into(),
                     failed: e.failed,
                 })
                 .collect()
@@ -80,7 +81,7 @@ impl Workspace {
     ) -> tr::HostResult<()> {
         match req {
             tr::BotActionRequest::TurnOff { .. } => {
-                self.muse_off_noted("Turned off on the phone", cx);
+                self.muse_off_noted(said!("bot-log-muse-off-phone"), cx);
                 Ok(())
             }
             _ => Err(tr::HostError::bad_request(format!(

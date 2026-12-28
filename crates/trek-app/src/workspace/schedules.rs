@@ -14,10 +14,11 @@ use gpui_kit::Context;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use trek_core::bots::away::{
-    self, Answer, Ask, Home, Key, MAX_RUNS, Row, Said, Sent, Stay, Step, Taken, Then, Times, Was,
+    self, Answer, Ask, Home, Key, MAX_RUNS, Row, Sent, Stay, Step, Taken, Then, Times, Was,
 };
 use trek_core::bots::{Bot, TrekBot, memory};
 use trek_core::store::now_ms;
+use trek_i18n::{Said, said};
 use trek_remote as tr;
 use trek_remote::client::ClientError;
 
@@ -78,7 +79,7 @@ pub enum RunsOn {
         ending: bool,
         next: Option<i64>,
         /// When it runs, in a sentence.
-        when: String,
+        when: Said,
     },
     /// Trek can't read where it is, so it runs nowhere. `mine`: it's a bot of this computer's,
     /// and only its own record can't be read, so the person can say it runs here.
@@ -92,7 +93,7 @@ pub struct There {
     pub name: String,
     pub next: Option<i64>,
     /// When it runs, in a sentence.
-    pub when: String,
+    pub when: Said,
     pub reachable: bool,
     /// When that computer was last heard from, while it's out of reach.
     pub since: Option<i64>,
@@ -160,17 +161,17 @@ impl Workspace {
 
     /// Keep `row` under `key` (`None`: forget it). An error says it isn't saved, and nothing may
     /// be done on the strength of it.
-    fn keep_schedule(&mut self, key: Key, row: Option<Row>) -> Result<(), String> {
+    fn keep_schedule(&mut self, key: Key, row: Option<Row>) -> Result<(), Said> {
         let data = (row.as_ref())
             .map(serde_json::to_string)
             .transpose()
             .map_err(|e| e.to_string())?;
         if self.second_here() {
-            return Err(super::bot_staff::ELSEWHERE.into());
+            return Err(super::bot_staff::elsewhere());
         }
         (self.store.set_schedule(&key.text(), data.as_deref())).map_err(|e| {
             tracing::warn!("keep where a schedule is: {e:#}");
-            format!("Trek couldn't save it: {e:#}")
+            said!("bot-schedule-not-saved", error = format!("{e:#}"))
         })?;
         let was = match row {
             Some(r) => self.schedules.rows.insert(key.clone(), r),
@@ -194,7 +195,7 @@ impl Workspace {
         Ok(())
     }
 
-    fn keep_sent(&mut self, s: Sent) -> Result<(), String> {
+    fn keep_sent(&mut self, s: Sent) -> Result<(), Said> {
         self.keep_schedule(s.key(), Some(Row::Sent(s)))
     }
 
@@ -254,15 +255,15 @@ impl Workspace {
     }
 
     /// Why bot `bot`'s setup can't be changed here now.
-    pub fn schedule_fixed(&self, bot: &str) -> Option<String> {
+    pub fn schedule_fixed(&self, bot: &str) -> Option<Said> {
         if let Some(t) = self.taken_of(bot) {
-            return Some(format!("It's from {}. Change it there.", t.name));
+            return Some(said!("bot-schedule-from", computer = &t.name));
         }
         let s = self.sent_of(bot)?;
         Some(match s.step {
-            Step::Asking => format!("{} is being asked to run it.", s.name),
-            Step::Lost => "Say where it runs first.".into(),
-            _ => format!("It runs on {}. Bring it back to change it.", s.name),
+            Step::Asking => said!("bot-schedule-asking", computer = &s.name),
+            Step::Lost => said!("bot-schedule-say-where"),
+            _ => said!("bot-schedule-away", computer = &s.name),
         })
     }
 
@@ -274,12 +275,12 @@ impl Workspace {
             None => None,
         };
         let Some(message) = message else { return false };
-        cx.emit(super::WorkspaceEvent::Failure { message });
+        schedule_toast(&message, cx);
         true
     }
 
     /// When bot `b` runs, in a sentence, and next, wherever that is.
-    pub fn schedule_times(&self, b: &Bot) -> (Option<String>, Option<i64>) {
+    pub fn schedule_times(&self, b: &Bot) -> (Option<Said>, Option<i64>) {
         match self.runs_on(&b.id) {
             RunsOn::There(t) => (Some(t.when), t.next),
             RunsOn::From { when, next, .. } => (Some(when), next),
@@ -291,11 +292,11 @@ impl Workspace {
     }
 
     /// When bot `b` runs, for its row in the list, and where if that's another computer.
-    pub fn schedule_line(&self, b: &Bot) -> Option<String> {
+    pub fn schedule_line(&self, b: &Bot) -> Option<Said> {
         let when = self.schedule_times(b).0?;
         Some(match self.runs_on(&b.id) {
-            RunsOn::There(t) => format!("Runs {when} on {}", t.name),
-            _ => format!("Runs {when}"),
+            RunsOn::There(t) => said!("bot-runs-there", when = when, computer = t.name),
+            _ => said!("bot-runs", when = when),
         })
     }
 
@@ -371,63 +372,66 @@ impl Workspace {
     // ---- whether it can go ----
 
     /// Why bot `bot`'s schedule can only run on this computer, whichever other one is asked.
-    pub fn schedule_stays(&self, bot: &Bot) -> Option<String> {
+    pub fn schedule_stays(&self, bot: &Bot) -> Option<Said> {
         let t = bot.trek.as_ref()?;
         let linked = (self.bots.bots.iter())
             .any(|b| (b.link.as_ref()).is_some_and(|l| l.answers.as_deref() == Some(&bot.id)));
         let grouped = (self.bots.groups.iter()).any(|g| g.members.contains(&bot.id));
         // Said as what it uses that's only on this computer.
-        let what = if t.schedule.is_none() || t.routine.trim().is_empty() {
-            return Some("Give it a schedule and something to do first.".into());
+        Some(if t.schedule.is_none() || t.routine.trim().is_empty() {
+            said!("bot-stays-no-schedule")
         } else if t.project.is_none() {
-            return Some("Only a bot that works in a project can run on another computer.".into());
+            said!("bot-stays-no-project")
         } else if self.staff().has(&bot.id) {
-            "it's on the staff"
+            said!("bot-stays-staff")
         } else if grouped {
-            "it's in a group"
+            said!("bot-stays-group")
         } else if linked {
-            "it answers people in a chat app"
+            said!("bot-stays-chat")
         } else if (t.access.as_ref()).is_some_and(|a| !a.connections.is_empty()) {
-            "it uses connections"
+            said!("bot-stays-connections")
         } else if t
             .events
             .as_ref()
             .is_some_and(|e| e.watches.values().any(|w| w.on))
         {
-            "it starts when something happens"
+            said!("bot-stays-events")
         } else if t.weekly.is_some() || t.has_career() || t.school.is_some() {
-            "it looks after your own things"
+            said!("bot-stays-own")
         } else {
             return None;
-        };
-        Some(format!("It only runs here: {what}."))
+        })
     }
 
     /// Whether bot `id`'s schedule can go to machine `host` now: its project there, or why not.
-    pub fn schedule_ready(&self, id: &str, host: &str) -> Result<String, String> {
+    pub fn schedule_ready(&self, id: &str, host: &str) -> Result<String, Said> {
         let (Some(bot), Some(m)) = (self.bot(id), self.machines.get(host)) else {
-            return Err("That computer isn't paired any more.".into());
+            return Err(said!("carry-not-paired"));
         };
-        let t = bot.trek.as_ref().ok_or("It isn't one of Trek's bots.")?;
+        let t = (bot.trek.as_ref()).ok_or_else(|| said!("bot-staff-not-trek"))?;
         if let Some(why) = self.schedule_stays(bot) {
             return Err(why);
         }
         let name = &m.entry.name;
         // What it has comes with the snapshot, a moment after the connection.
         if !m.reachable() || !m.listed || m.client.is_none() {
-            return Err("Not reachable".into());
+            return Err(said!("bot-schedule-no-reach"));
         }
         if !m.entry.paired.serves(tr::feature::SCHEDULES) {
-            return Err("Needs a newer Trek".into());
+            return Err(said!("bot-schedule-needs-newer"));
         }
         let agent = self.bot_agent(t);
         if !m.agents.iter().any(|a| a.key == agent.key()) {
-            return Err(format!("{} isn't set up there", agent.display_name()));
+            return Err(said!("bot-schedule-no-agent", agent = agent.display_name()));
         }
         self.schedule_project(id, host)
             .ok_or_else(|| match t.project.as_deref() {
-                Some(p) => format!("{} isn't on {name}", self.project_name(p)),
-                None => "It has no project.".into(),
+                Some(p) => said!(
+                    "bot-schedule-not-on",
+                    project = self.project_name(p),
+                    computer = name
+                ),
+                None => said!("bot-schedule-no-project"),
             })
     }
 
@@ -438,7 +442,7 @@ impl Workspace {
     }
 
     /// The paired computers, by id and name, each with why it can't take bot `id`'s schedule.
-    pub fn schedule_hosts(&self, id: &str) -> Vec<(String, String, Option<String>)> {
+    pub fn schedule_hosts(&self, id: &str) -> Vec<(String, String, Option<Said>)> {
         (self.machines.list.iter())
             .map(|m| {
                 let why = self.schedule_ready(id, m.id()).err();
@@ -455,22 +459,21 @@ impl Workspace {
         id: &str,
         host: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        self.bots_are_here().map_err(|e| e.to_string())?;
+    ) -> Result<(), Said> {
+        self.bots_are_here().map_err(|e| Said::of(e.as_ref()))?;
         if !self.schedules_ready() {
-            return Err("Trek can't read its schedules yet.".into());
+            return Err(said!("bot-schedules-unread"));
         }
         if self.schedule_closed(id) || self.sent_of(id).is_some() {
-            return Err("Its schedule is on its way already.".into());
+            return Err(said!("bot-schedule-on-its-way"));
         }
         self.schedule_ready(id, host)?;
-        let zone = this_zone()
-            .ok_or("Trek can't tell this computer's time zone, so another one can't keep to it.")?;
+        let zone = this_zone().ok_or_else(|| said!("bot-schedule-no-zone"))?;
         let name = (self.machines.get(host))
             .map(|m| m.entry.name.clone())
             .unwrap_or_default();
-        let bot = self.bot(id).ok_or("That bot is gone.")?;
-        let t = bot.trek.as_ref().ok_or("It isn't one of Trek's bots.")?;
+        let bot = self.bot(id).ok_or_else(|| said!("bot-gone"))?;
+        let t = (bot.trek.as_ref()).ok_or_else(|| said!("bot-staff-not-trek"))?;
         let sent = Sent {
             id: uuid::Uuid::new_v4().to_string(),
             bot: id.to_string(),
@@ -478,7 +481,7 @@ impl Workspace {
             name,
             step: Step::Asking,
             times: Times {
-                schedule: t.schedule.ok_or("It has no schedule.")?,
+                schedule: t.schedule.ok_or_else(|| said!("bot-schedule-missing"))?,
                 zone,
                 last: last_of(bot, t),
             },
@@ -676,7 +679,7 @@ impl Workspace {
                 }
                 let (step, name) = (s.step, s.name.clone());
                 // Said as that computer's, wherever it's read: here, in the log, on a phone.
-                let theirs = |why: String| format!("{name}: {why}");
+                let theirs = |why: String| Said::from(format!("{name}: {why}"));
                 let problem = (s.problem.clone()).filter(|p| Some(p) != was.problem.as_ref());
                 let problem = problem.map(theirs);
                 let mended = s.problem.is_none().then_some(was.problem.clone()).flatten();
@@ -691,14 +694,15 @@ impl Workspace {
                     }
                     if step == Step::Lost && was.step != Step::Lost {
                         let why = match self.schedule_shut_out(&was.host) {
-                            true => format!("This computer can't connect to {name} any more, which ran its schedule. Say where it runs in its settings."),
-                            false => format!("{name} doesn't run its schedule any more. Say where it runs in its settings."),
+                            true => said!("bot-schedule-shut-out", computer = &name),
+                            false => said!("bot-schedule-dropped", computer = &name),
                         };
                         self.bot_failed(&bot, why, cx);
                         return;
                     }
                     if step == Step::There && was.step == Step::Going {
-                        self.bot_note(&bot, format!("Its schedule runs on {name} now"), false);
+                        let there = said!("bot-log-schedule-there", computer = &name);
+                        self.bot_note(&bot, there, false);
                     }
                     if let Some(why) = problem {
                         // The same as the last time isn't news.
@@ -714,7 +718,7 @@ impl Workspace {
             }
             Then::Stayed(why) => self.keep_sent(owed).map(|()| {
                 if let Some(why) = why {
-                    let why = format!("Its schedule still runs here. {}: {why}", was.name);
+                    let why = said!("bot-schedule-still-here", computer = &was.name, why = why);
                     self.bot_failed(&bot, why, cx);
                 }
             }),
@@ -732,12 +736,12 @@ impl Workspace {
                 .and_then(|()| self.keep_sent(Sent { runs, ..owed }))
                 .map(|()| match why {
                     Some(why) => {
-                        let why = format!("Its schedule stays here. {}: {why}", was.name);
+                        let why = said!("bot-schedule-stays-here", computer = &was.name, why = why);
                         self.bot_failed(&bot, why, cx);
                     }
                     None => {
                         self.bots.errors.remove(&bot);
-                        self.bot_note(&bot, "Its schedule runs here again", false);
+                        self.bot_note(&bot, said!("bot-log-schedule-here"), false);
                     }
                 }),
         };
@@ -784,25 +788,30 @@ impl Workspace {
     }
 
     /// Whether bot `bot` is here to be changed. Not: it was removed. An error: it can't be read.
-    fn schedule_bot_here(&self, bot: &str) -> Result<bool, String> {
+    fn schedule_bot_here(&self, bot: &str) -> Result<bool, Said> {
         match self.bot(bot).is_some() {
             true => Ok(true),
             false if self.schedule_bot_gone(bot) => Ok(false),
-            false => Err("Trek can't read its bot now.".into()),
+            false => Err(said!("bot-schedule-bot-unread")),
         }
     }
 
     /// Take in the notes `s`'s bot has on the computer that ran its schedule. Doing it twice does
     /// nothing more.
-    fn schedule_learned(&mut self, s: &mut Sent, notes: Option<Vec<String>>) -> Result<(), String> {
+    fn schedule_learned(&mut self, s: &mut Sent, notes: Option<Vec<String>>) -> Result<(), Said> {
         let Some(notes) = notes else { return Ok(()) };
         if self.schedule_bot_here(&s.bot)? {
             let now = memory::digest(&self.bot_memory(&s.bot).texts());
             let same = s.notes.as_ref() == Some(&now);
             // What that computer could mean, and no more.
             let most = notes.len().min(memory::MOST_NOTES);
-            (self.bot_memory_come_home(&s.bot, &notes[..most], same))
-                .map_err(|e| format!("Trek couldn't save what it learned on {}: {e}", s.name))?;
+            (self.bot_memory_come_home(&s.bot, &notes[..most], same)).map_err(|e| {
+                said!(
+                    "bot-schedule-learned-not-saved",
+                    computer = &s.name,
+                    error = e.to_string()
+                )
+            })?;
             // Both computers' together aren't what that one has.
             s.notes = same.then(|| memory::digest(&self.bot_memory(&s.bot).texts()));
         }
@@ -811,7 +820,7 @@ impl Workspace {
     }
 
     /// Keep `runs` of bot `bot`'s on machine `host` for its chat.
-    fn schedule_ran_there(&mut self, bot: &str, host: &str, runs: &[String]) -> Result<(), String> {
+    fn schedule_ran_there(&mut self, bot: &str, host: &str, runs: &[String]) -> Result<(), Said> {
         if !self.schedule_bot_here(bot)? {
             return Ok(());
         }
@@ -836,7 +845,7 @@ impl Workspace {
             if let Some(t) = self.bot_mut(bot).and_then(|b| b.trek.as_mut()) {
                 t.ran_there = before;
             }
-            e.to_string()
+            e.to_string().into()
         })
     }
 
@@ -848,8 +857,8 @@ impl Workspace {
         last: i64,
         paused: bool,
         runs: &[String],
-    ) -> Result<(), String> {
-        self.bots_are_here().map_err(|e| e.to_string())?;
+    ) -> Result<(), Said> {
+        self.bots_are_here().map_err(|e| Said::of(e.as_ref()))?;
         self.schedule_ran_there(&s.bot, &s.host, runs)?;
         if !self.schedule_bot_here(&s.bot)? {
             return Ok(());
@@ -864,7 +873,7 @@ impl Workspace {
             t.away = None;
             t.last_run = t.last_run.max(Some(last).filter(|l| *l > created));
         }
-        self.bots_saved_for_certain().map_err(|e| e.to_string())
+        (self.bots_saved_for_certain()).map_err(|e| e.to_string().into())
     }
 
     // ---- once the other computer answers, and while it runs there ----
@@ -1075,14 +1084,13 @@ impl Workspace {
             return true;
         };
         if s.held && !paused && s.step != Step::Lost {
-            let message = format!("It was paused on {}. Resume it there.", s.name);
-            cx.emit(super::WorkspaceEvent::Failure { message });
+            schedule_toast(&said!("bot-schedule-held", computer = &s.name), cx);
             return false;
         }
         let key = s.key();
         // Shown as paused here, with that computer never told, it would run on there.
         if let Err(message) = self.keep_sent(s.told(paused, now_ms())) {
-            cx.emit(super::WorkspaceEvent::Failure { message });
+            schedule_toast(&message, cx);
             return false;
         }
         self.schedule_step(&key, cx);
@@ -1095,7 +1103,7 @@ impl Workspace {
         &mut self,
         id: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         if let Some(s) = self.sent_of(id).cloned() {
             let key = s.key();
             self.keep_sent(Sent {
@@ -1110,10 +1118,10 @@ impl Workspace {
 
     /// What removing bot `id` means for the computer that has its schedule, when it isn't
     /// connected.
-    pub fn schedule_remove_note(&self, id: &str) -> Option<String> {
+    pub fn schedule_remove_note(&self, id: &str) -> Option<Said> {
         let s = self.sent_of(id).filter(|s| !s.step.runs_here())?;
         let away = (self.machines.get(&s.host)).is_none_or(|m| !m.reachable());
-        away.then(|| format!("{} stops running it once it's back.", s.name))
+        away.then(|| said!("bot-schedule-stops-there", computer = &s.name))
     }
 
     /// The bots whose schedules machine `host` runs, by name.
@@ -1160,7 +1168,7 @@ impl Workspace {
     /// - `due`: its run on the other computer was due a while ago, as if that one had been off.
     pub fn schedules_demo(&mut self, what: &str, cx: &mut Context<Self>) -> anyhow::Result<()> {
         const WEEK: i64 = 7 * 24 * 3_600_000;
-        let said = |e: String| anyhow::anyhow!("bots away {what}: {e}");
+        let said = |e: Said| anyhow::anyhow!("bots away {what}: {e}");
         let (what, when) = what.split_once(' ').unwrap_or((what, "mondays 09:00"));
         match what {
             "make" => {
@@ -1179,7 +1187,7 @@ impl Workspace {
                     ..Default::default()
                 };
                 self.bot_add_trek(new, cx)
-                    .map_err(|e| said(e.to_string()))?;
+                    .map_err(|e| said(Said::of(e.as_ref())))?;
                 self.open_bots(cx);
             }
             "due" => {
@@ -1202,10 +1210,16 @@ impl Workspace {
     }
 }
 
+/// `message` in a toast.
+fn schedule_toast(message: &Said, cx: &mut Context<Workspace>) {
+    let message = message.shown().into_owned();
+    cx.emit(super::WorkspaceEvent::Failure { message });
+}
+
 /// What a machine's reply says of move `id`. `None`: nobody can tell, so it's asked again.
 fn answer(said: Result<tr::ScheduleReply, ClientError>, id: &str) -> Option<Answer> {
     let held = |h: tr::ScheduleHeld| {
-        Answer::Said(Said {
+        Answer::Said(away::Said {
             here: h.here,
             last: h.last_run,
             paused: h.paused,

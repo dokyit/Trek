@@ -17,7 +17,9 @@
 //! has its own guard (a form sent elsewhere, an App Store release), and a bot only has the ones
 //! it was given.
 
+use serde::{Serialize as _, Serializer};
 use serde_json::Value;
+use trek_i18n::Said;
 
 pub mod bus;
 pub mod digest;
@@ -25,6 +27,20 @@ pub mod drafts;
 pub mod redact;
 pub mod trail;
 pub mod writer;
+
+/// What the bots' and the staff's files keep of a [`Said`]: its English, a plain string as an
+/// earlier Trek reads it there. Anything else would have it lose the bot, or the whole staff.
+pub(crate) fn in_english<S: Serializer>(said: &Said, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_str(said)
+}
+
+/// [`in_english`], of one that may not be there.
+pub(crate) fn maybe_in_english<S: Serializer>(
+    said: &Option<Said>,
+    to: S,
+) -> Result<S::Ok, S::Error> {
+    said.as_deref().serialize(to)
+}
 
 /// What a bot's call does to the world outside, where it has to ask every time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,18 +69,6 @@ impl Outward {
         Outward::Share,
         Outward::Calendar,
     ];
-
-    /// What it does, for the card's title ("Maple wants to send something").
-    pub fn doing(self) -> &'static str {
-        match self {
-            Outward::Send => "send something another person gets",
-            Outward::Submit => "submit or make something final",
-            Outward::Delete => "delete something",
-            Outward::Spend => "spend money",
-            Outward::Share => "change who can see or do things",
-            Outward::Calendar => "change your calendar",
-        }
-    }
 
     /// One word, for lists ("Sends, submits, deletes…").
     pub fn label(self) -> &'static str {

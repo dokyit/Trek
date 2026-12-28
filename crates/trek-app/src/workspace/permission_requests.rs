@@ -331,12 +331,10 @@ impl Workspace {
             return None;
         }
         if super::muse_control::is_card(request_id) {
-            return Some(EveryTime::Trek(
-                super::muse_control::EVERY_TIME_REASON.into(),
-            ));
+            return Some(EveryTime::Trek(super::muse_control::every_time_reason()));
         }
         if super::browser_use::is_bot_ask(request_id) {
-            return Some(EveryTime::Trek(super::bot_access::EVERY_CALL_REASON.into()));
+            return Some(EveryTime::Trek(super::bot_access::every_call_reason()));
         }
         if super::purchase::is_card(request_id) || super::shop::is_card(request_id) {
             return Some(EveryTime::Trek(said!("asks-always-paid")));
@@ -345,10 +343,10 @@ impl Workspace {
             return Some(EveryTime::Trek(said!("asks-always-app-store")));
         }
         if let Some(why) = super::secret_use::each_time(request_id) {
-            return Some(EveryTime::Trek(why));
+            return Some(EveryTime::Trek(why.into()));
         }
         if request.prompt.is_none() && self.asks_always_for_muse(id) {
-            return Some(EveryTime::Trek(super::muse_control::THREAD_REASON.into()));
+            return Some(EveryTime::Trek(super::muse_control::thread_reason()));
         }
         if only_described(request) {
             return Some(EveryTime::Trek(said!("asks-always-described")));
@@ -487,7 +485,7 @@ impl Workspace {
             .unwrap_or_default();
         let message = reason.alert(shown);
         cx.emit(WorkspaceEvent::Attention {
-            message,
+            message: message.into(),
             thread: thread.to_string(),
             button: None,
         });

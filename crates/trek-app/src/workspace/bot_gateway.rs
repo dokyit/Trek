@@ -28,6 +28,7 @@ use trek_core::bots::gateway::{self, Chat, Event, FileKind, Pressed, Said, Say, 
 use trek_core::bots::http::{Http, Transport};
 use trek_core::bots::{self, Author, Bot, Credential, Message, Platform};
 use trek_core::store::{Item, ToolStatus, now_ms};
+use trek_i18n::{said, t};
 
 /// How long a read waits at the chat app for something to arrive, in seconds.
 const WAIT: u64 = 25;
@@ -48,12 +49,12 @@ pub enum Reading {
     Connected,
     /// It couldn't be reached: trying again at `next` (ms).
     Retrying {
-        why: String,
+        why: trek_i18n::Said,
         tries: u32,
         next: i64,
     },
     /// The chat app refused the bot's token.
-    Refused(String),
+    Refused(trek_i18n::Said),
 }
 
 /// The line that says what a working bot is doing, in a chat.
@@ -348,51 +349,49 @@ impl Workspace {
     pub fn bot_reading(&self, bot: &Bot) -> (String, bool) {
         let app = bot.platform.label();
         if self.bot_halted(bot) {
-            return (
-                format!("Paused. Messages wait at {app} until you resume."),
-                false,
-            );
+            return (t!("bot-reading-paused", app = app), false);
         }
         if let Some(words) = self.bot_conflict_words(&bot.id) {
-            return (words, true);
+            return (words.shown().into_owned(), true);
         }
         match self.bots.gateway.reading.get(&bot.id) {
-            Some(Reading::Connected) => (format!("Connected to {app}."), false),
+            Some(Reading::Connected) => (t!("bot-reading-connected", app = app), false),
             Some(Reading::Retrying { why, next, .. }) => {
                 let secs = ((next - now_ms()) / 1000).max(1);
                 (
-                    format!(
-                        "Can't reach {app}: {why}. Trying again in {secs} s; messages wait there meanwhile."
+                    t!(
+                        "bot-reading-retrying",
+                        app = app,
+                        why = why.shown().trim_end_matches('.'),
+                        seconds = secs
                     ),
                     true,
                 )
             }
-            Some(Reading::Refused(why)) => (why.clone(), true),
-            None => (format!("Connecting to {app}…"), false),
+            Some(Reading::Refused(why)) => (why.shown().into_owned(), true),
+            None => (t!("bot-reading-connecting", app = app), false),
         }
     }
 
     /// What to tell the user while something else takes bot `id`'s messages (Telegram's 409):
     /// a webhook, another program, or another program that still reads it after Take over.
-    pub fn bot_conflict_words(&self, id: &str) -> Option<String> {
+    pub fn bot_conflict_words(&self, id: &str) -> Option<trek_i18n::Said> {
         let webhook = *self.bots.conflicts.get(id)?;
         Some(match !webhook && self.bots.took_over.contains(id) {
-            true => "Another program still reads this bot's messages, so Take over didn't hold. \
-                     Stop it where it runs (another computer or a server), then press Take over again."
-                .into(),
-            false => bots::Error::Conflict { webhook }.to_string(),
+            true => said!("bot-conflict-still"),
+            false => bots::Error::Conflict { webhook }.said(),
         })
     }
 
     /// The one line over a chat while `bot` can't be reached: short, as the reason is in its
     /// settings.
-    pub fn bot_unreached(&self, bot: &Bot) -> String {
+    pub fn bot_unreached(&self, bot: &Bot) -> trek_i18n::Said {
         let app = bot.platform.label();
         let secs = match self.bots.gateway.reading.get(&bot.id) {
             Some(Reading::Retrying { next, .. }) => ((next - now_ms()) / 1000).max(1),
             _ => 1,
         };
-        format!("Can't reach {app}. Trying again in {secs} s; messages wait there meanwhile.")
+        said!("bot-unreached", app = app, seconds = secs)
     }
 
     /// Whether `bot` can't be reached right now, after more than one try.
@@ -426,8 +425,8 @@ impl Workspace {
         self.bot_note(
             id,
             match name {
-                Some(n) => format!("{n} answers for it"),
-                None => "You answer for it, from Trek".into(),
+                Some(n) => said!("bot-log-answers", bot = n),
+                None => said!("bot-log-you-answer"),
             },
             false,
         );
@@ -456,7 +455,7 @@ impl Workspace {
         }
         self.bots_save();
         if let Some(name) = name {
-            self.bot_note(id, format!("Unpaired {name}"), false);
+            self.bot_note(id, said!("bot-log-unpaired", name = name), false);
         }
         cx.notify();
     }
@@ -533,7 +532,11 @@ impl Workspace {
                     .reading
                     .insert(id.to_string(), Reading::Connected);
                 if matches!(was, Some(Reading::Retrying { tries, .. }) if tries > 1) {
-                    self.bot_note(id, format!("Reached {} again", bot.platform.label()), false);
+                    self.bot_note(
+                        id,
+                        said!("bot-log-reached-again", platform = bot.platform.label()),
+                        false,
+                    );
                 }
                 self.bots.errors.remove(id);
                 self.bots.conflicts.remove(id);
@@ -610,8 +613,8 @@ impl Workspace {
                 self.bots
                     .gateway
                     .reading
-                    .insert(id.to_string(), Reading::Refused(e.to_string()));
-                self.bot_failed(id, e.to_string(), cx);
+                    .insert(id.to_string(), Reading::Refused(e.said()));
+                self.bot_failed(id, e.said(), cx);
                 None
             }
             Err(e) => {
@@ -621,16 +624,20 @@ impl Workspace {
                 };
                 let wait = (1u64 << tries.min(6)).min(BACKOFF_MOST);
                 let next = now_ms() + wait as i64 * 1000;
-                let why = e
-                    .to_string()
-                    .trim_start_matches("Couldn't reach it: ")
-                    .trim_end_matches('.')
-                    .to_string();
+                let why = match e {
+                    bots::Error::Unreachable(why) => why,
+                    e => e.said(),
+                }
+                .rewritten(|w| w.trim_end_matches('.').into());
                 // Said once in the activity, when it isn't a blip.
                 if tries == 2 {
                     self.bot_note(
                         id,
-                        format!("Can't reach {}: {why}", bot.platform.label()),
+                        said!(
+                            "bot-log-unreached",
+                            platform = bot.platform.label(),
+                            why = &why
+                        ),
                         true,
                     );
                 }
@@ -780,7 +787,7 @@ impl Workspace {
             .and_then(|l| l.answers.as_deref())
             .and_then(|a| self.bot(a))
             .map(|b| b.name.clone());
-        self.bot_note(id, format!("Paired with {}", person.label()), false);
+        self.bot_note(id, said!("bot-log-paired", person = person.label()), false);
         self.gateway_say(id, &chat, Say::plain(words::paired(answers.as_deref())), cx);
         // The commands Trek answers, in the chat app's own menu, unless the bot has its own.
         if bot
@@ -795,15 +802,14 @@ impl Workspace {
         }
         if by_code {
             cx.emit(WorkspaceEvent::Attention {
-                message: format!(
-                    "{} paired with {} on {}",
-                    person.label(),
-                    bot.name,
-                    bot.platform.label()
-                )
-                .into(),
+                message: said!(
+                    "bot-alert-paired",
+                    person = person.label(),
+                    bot = bot.name,
+                    platform = bot.platform.label()
+                ),
                 thread: format!("{ALERT_PREFIX}{id}"),
-                button: Some("Open bot".into()),
+                button: Some(t!("bot-open")),
             });
         }
         self.gateway_ensure_watch(cx);
@@ -922,7 +928,9 @@ impl Workspace {
                         }
                     }
                     // A file too large says so in its own words; anything else is "send again".
-                    Err(bots::Error::Other(why)) if why.contains("over 20 MB") => failed.push(why),
+                    Err(bots::Error::Other(why)) if why.contains("over 20 MB") => {
+                        failed.push(why.into())
+                    }
                     Err(_) => failed.push(words::fetch_failed(&file.name)),
                 }
             }
@@ -1005,7 +1013,7 @@ impl Workspace {
                 .errors
                 .get(&answers.id)
                 .cloned()
-                .unwrap_or_else(|| format!("{} couldn't start a thread.", answers.name));
+                .unwrap_or_else(|| format!("{} couldn't start a thread.", answers.name).into());
             return self.gateway_say(id, &said.chat, Say::plain(words::cant_start(&why)), cx);
         };
         self.bot_others_write(&thread);
@@ -1096,7 +1104,7 @@ impl Workspace {
                         then(ws, ids, cx);
                     }
                     Err(e) => {
-                        ws.bot_note(&id, format!("Couldn't answer in the chat: {e}"), true);
+                        ws.bot_note(&id, said!("bot-log-no-answer", error = e.said()), true);
                         then(ws, vec![], cx);
                     }
                 }
@@ -1234,7 +1242,7 @@ impl Workspace {
         for path in files_named {
             match gateway::attachable(&path, folder.as_deref(), &data) {
                 Ok(real) => files.push(real),
-                Err(why) => refused.push(why),
+                Err(why) => refused.push(why.into()),
             }
         }
         // An answer too long for a few messages goes as a file, with how it starts.
@@ -1249,7 +1257,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let mut sent: Vec<String> = vec![];
             let mut names: Vec<String> = vec![];
-            let mut failed: Vec<String> = refused;
+            let mut failed: Vec<trek_i18n::Said> = refused;
             match as_file {
                 Some((path, caption)) => {
                     let (to, body) = (path.clone(), text.clone());
@@ -1266,14 +1274,14 @@ impl Workspace {
                             app.send_file(credential.clone(), chat.clone(), path.clone(), caption)
                                 .await
                         }
-                        Err(e) => Err(bots::Error::Other(e.to_string())),
+                        Err(e) => Err(bots::Error::Other(e.to_string().into())),
                     };
                     match result {
                         Ok(m) => {
                             sent.push(m);
                             names.push("answer.md".into());
                         }
-                        Err(e) => failed.push(e.to_string()),
+                        Err(e) => failed.push(e.said()),
                     }
                     let _ = std::fs::remove_file(&path);
                 }
@@ -1288,7 +1296,7 @@ impl Workspace {
                     }
                     match result {
                         Ok(ids) => sent.extend(ids),
-                        Err(e) => failed.push(e.to_string()),
+                        Err(e) => failed.push(e.said()),
                     }
                 }
                 None => {}
@@ -1306,7 +1314,7 @@ impl Workspace {
                         sent.push(m);
                         names.push(name);
                     }
-                    Err(e) => failed.push(e.to_string()),
+                    Err(e) => failed.push(e.said()),
                 }
             }
             let _ = this.update(cx, |ws, cx| {
@@ -1316,14 +1324,14 @@ impl Workspace {
                     ws.mutate_thread(&thread, cx, |t| t.last_seen_at = now_ms().max(t.updated_at));
                 }
                 for why in failed {
-                    ws.bot_note(&id, format!("Couldn't answer in the chat: {why}"), true);
+                    ws.bot_note(&id, said!("bot-log-no-answer", error = &why), true);
                     // A file that isn't there, or isn't the bot's to send, is the person's to
                     // know; the rest is Trek's.
                     if why.contains("isn't there")
                         || why.contains("over 50 MB")
                         || why.contains("wasn't sent")
                     {
-                        ws.gateway_say(&id, &chat, Say::plain(why), cx);
+                        ws.gateway_say(&id, &chat, Say::plain(why.as_str()), cx);
                     }
                 }
                 cx.notify();
@@ -1687,11 +1695,10 @@ impl Workspace {
             }
             self.bot_note(
                 &ask.bot,
-                format!(
-                    "{} from the chat: {}",
-                    if allow { "Allowed" } else { "Denied" },
-                    ask.title
-                ),
+                match allow {
+                    true => said!("bot-log-chat-allowed", what = &ask.title),
+                    false => said!("bot-log-chat-denied", what = &ask.title),
+                },
                 false,
             );
         }

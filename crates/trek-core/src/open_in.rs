@@ -45,6 +45,11 @@ struct Spec {
     path_first: bool,
 }
 
+/// The editor that was Cursor until its 3.36. Renamed, it kept its exe (`Cursor.exe`), its folder
+/// and its `cursor` command, and added this one beside that: where it is, it's Grok Build.
+const GROK_BUILD: &str = "Grok Build";
+const GROK_BUILD_COMMAND: &str = "grok-build";
+
 /// In the order the Mac's menu has them (after the file manager): Terminal, then Zed, Cursor, VS
 /// Code and the JetBrains IDEs (JetBrains Toolbox puts a script for each on the PATH: `idea.cmd`),
 /// then Visual Studio. Ghostty and Xcode are Mac programs.
@@ -145,6 +150,8 @@ pub const MAC_APPS: &[(&str, &str)] = &[
     ("Terminal", "Terminal"),
     ("Ghostty", "Ghostty"),
     ("Zed", "Zed"),
+    ("Grok Build", "Grok Build"),
+    // Until it's renamed on this Mac too (`mac_apps_with`).
     ("Cursor", "Cursor"),
     ("VS Code", "Visual Studio Code"),
     ("IntelliJ IDEA", "IntelliJ IDEA"),
@@ -170,11 +177,32 @@ static MAC_KEPT: Kept<Vec<(&'static str, &'static str)>> = Kept::new();
 
 fn find_mac_apps() -> Vec<(&'static str, &'static str)> {
     looked();
-    MAC_APPS
-        .iter()
-        .copied()
-        .filter(|(_, app)| *app == "Terminal" || mac_app_installed(app))
-        .collect()
+    mac_apps_with(&crate::paths::home(), |p| p.exists())
+}
+
+/// `mac_apps` with the home folder and the lookup given. The editor that was Cursor updates in
+/// place, so a `Cursor.app` may hold Grok Build: it's called what it calls itself, unless a
+/// `Grok Build.app` is there too and the two have to be told apart.
+fn mac_apps_with(home: &Path, exists: impl Fn(&Path) -> bool) -> Vec<(&'static str, &'static str)> {
+    let mut out: Vec<(&'static str, &'static str)> = vec![];
+    for (label, app) in MAC_APPS.iter().copied() {
+        if app != "Terminal" && !mac_app_installed_in(app, home, &exists) {
+            continue;
+        }
+        let renamed = app == "Cursor"
+            && out.iter().all(|(l, _)| *l != GROK_BUILD)
+            && mac_bundles(app, home)
+                .iter()
+                .find(|p| exists(p))
+                .is_some_and(|p| {
+                    exists(
+                        &p.join("Contents/Resources/app/bin")
+                            .join(GROK_BUILD_COMMAND),
+                    )
+                });
+        out.push((if renamed { GROK_BUILD } else { label }, app));
+    }
+    out
 }
 
 /// Find this machine's Open in programs now, on the caller's thread, and keep them for the menus
@@ -269,13 +297,16 @@ pub fn mac_app_installed(name: &str) -> bool {
 
 /// `mac_app_installed` with the home folder and the lookup given, for tests on either platform.
 pub fn mac_app_installed_in(name: &str, home: &Path, exists: impl Fn(&Path) -> bool) -> bool {
+    mac_bundles(name, home).iter().any(|p| exists(p))
+}
+
+/// Where the Mac app `name` may be.
+fn mac_bundles(name: &str, home: &Path) -> [PathBuf; 2] {
     let bundle = format!("{name}.app");
     [
         Path::new("/Applications").join(&bundle),
         home.join("Applications").join(&bundle),
     ]
-    .iter()
-    .any(|p| exists(p))
 }
 
 /// The menu's rows for this machine (after the file manager's): each program found, as
@@ -320,8 +351,13 @@ pub fn windows_targets_with(
         } else {
             found
         };
+        let renamed = spec.label == "Cursor"
+            && program.parent().is_some_and(|root| {
+                let command = format!("{GROK_BUILD_COMMAND}.cmd");
+                exists(&root.join("resources").join("app").join("bin").join(command))
+            });
         out.push(Target {
-            label: spec.label,
+            label: if renamed { GROK_BUILD } else { spec.label },
             app: if spec.terminal {
                 App::Terminal(program)
             } else {
@@ -662,6 +698,46 @@ mod tests {
         let got = m.targets();
         assert_eq!(got[0], ("Cursor", App::Editor("C:/cur/Cursor.exe".into())));
         assert_eq!(got[1], ("VS Code", App::Editor("C:/vs/Code.exe".into())));
+    }
+
+    /// Cursor's editor is Grok Build now, in the same `Cursor.exe`: one row, with the name of the
+    /// one that's installed.
+    #[test]
+    fn the_editor_that_was_cursor_has_the_name_of_the_one_installed() {
+        let old = Machine {
+            registered: HashMap::from([("Cursor.exe", "C:/cur/Cursor.exe")]),
+            files: HashSet::from(["C:/cur/Cursor.exe"]),
+            ..Machine::default()
+        };
+        assert_eq!(labels(&old.targets()), ["Cursor"]);
+        let new = Machine {
+            files: HashSet::from([
+                "C:/cur/Cursor.exe",
+                "C:/cur/resources/app/bin/grok-build.cmd",
+            ]),
+            ..old
+        };
+        let app = App::Editor("C:/cur/Cursor.exe".into());
+        assert_eq!(new.targets(), [("Grok Build", app)]);
+    }
+
+    #[test]
+    fn a_mac_shows_the_editor_that_was_cursor_by_its_own_name() {
+        let home = Path::new("/Users/me");
+        let apps = |there: &[&str]| {
+            let mut found = mac_apps_with(home, |p| there.iter().any(|f| Path::new(f) == p));
+            assert_eq!(found.remove(0), ("Terminal", "Terminal"));
+            found
+        };
+        let (old, new) = ("/Applications/Cursor.app", "/Applications/Grok Build.app");
+        let updated = "/Applications/Cursor.app/Contents/Resources/app/bin/grok-build";
+        assert_eq!(apps(&[old]), [("Cursor", "Cursor")]);
+        assert_eq!(apps(&[new]), [("Grok Build", "Grok Build")]);
+        // Updated in place: opened by its file's name, shown by its own.
+        assert_eq!(apps(&[old, updated]), [("Grok Build", "Cursor")]);
+        let both = [("Grok Build", "Grok Build"), ("Cursor", "Cursor")];
+        assert_eq!(apps(&[old, new]), both);
+        assert_eq!(apps(&[old, updated, new]), both);
     }
 
     #[test]

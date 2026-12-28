@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn its_role_is_offered_with_the_nudge() {
         let r = super::super::role(KEY).expect("the study partner's role");
-        assert_eq!(r.title, "Study partner");
+        assert_eq!(r.title(), "Study partner");
         assert_eq!(NUDGE.text(), "daily 18:00");
         assert_eq!(Schedule::parse(&NUDGE.text()), Ok(NUDGE));
         assert!(ROUTINE.ends_with('.'));

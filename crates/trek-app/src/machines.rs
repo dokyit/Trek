@@ -2137,7 +2137,7 @@ impl Workspace {
         }
         for (tid, message) in alerts {
             cx.emit(WorkspaceEvent::Attention {
-                message,
+                message: message.into(),
                 thread: local_id(host, &tid),
                 button: None,
             });

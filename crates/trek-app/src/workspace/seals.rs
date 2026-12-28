@@ -587,7 +587,7 @@ impl Workspace {
                 }
                 if had.is_some_and(|h| facts::deciding(&h) != facts::deciding(b)) {
                     self.bot_access_moved(&b.id, cx);
-                    self.bot_note(&b.id, "Changes made outside Trek are in use now", false);
+                    self.bot_note(&b.id, trek_i18n::said!("bot-log-changed-outside"), false);
                 }
                 self.bots_save();
             }

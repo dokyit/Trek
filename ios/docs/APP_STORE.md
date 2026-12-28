@@ -114,7 +114,7 @@ or keywords (guideline 2.3.7); the description names the agents it works with, a
   > - Threads of its own on the device: with your ChatGPT plan, Apple's on-device model, open models that run offline, your own API key, or a server of your own
   > - On iPad, the list and the thread side by side
   >
-  > Trek works with the agents you already use, such as Claude Code, Codex, OpenCode, Cursor and GitHub Copilot, and with local models.
+  > Trek works with the agents you already use, such as Claude Code, Codex, OpenCode, Grok Build and GitHub Copilot, and with local models.
   >
   > Your phone connects straight to your Mac, on your Wi-Fi or your own Tailscale network. There are no Trek accounts and no Trek servers. What you send goes to your Mac and on to the agent you chose there.
   >

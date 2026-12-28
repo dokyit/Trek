@@ -26,7 +26,7 @@ pub const ASKED_LATELY_MS: i64 = 24 * HOUR;
 
 /// The most of a title, and of an agent's words in a list: enough for what it's at, as "Linux
 /// passed; macOS and Windows still running".
-const TITLE: usize = 120;
+pub const TITLE: usize = 120;
 const WORDS: usize = 280;
 
 const MINUTE: i64 = 60_000;
@@ -558,7 +558,7 @@ pub fn quoted(text: &str, most: usize) -> String {
 pub fn one_line(text: &str, most: usize) -> String {
     // Enough to know a secret by that begins where it'll be cut.
     let some: String = text.chars().take(most * 20).collect();
-    let plain = plain_preview(&scrubbed(&some), usize::MAX).replace(['“', '”'], "\"");
+    let plain = plain_preview(&scrubbed(&some), usize::MAX).replace(['“', '”', '«', '»'], "\"");
     match plain.char_indices().nth(most) {
         Some((at, _)) => format!("{}…", plain[..at].trim_end()),
         None => plain,
@@ -568,24 +568,16 @@ pub fn one_line(text: &str, most: usize) -> String {
 /// The same for a card, where nothing may be left out: what `plain_preview` drops (a line of
 /// backticks, a heading's marks) would be hidden from who's asked, and done all the same.
 pub mod whole {
-    use super::{TITLE, scrubbed};
+    use super::scrubbed;
 
     pub fn one_line(text: &str, most: usize) -> String {
         let some: String = text.chars().take(most * 20).collect();
-        let line = scrubbed(&some).replace(['“', '”'], "\"");
+        let line = scrubbed(&some).replace(['“', '”', '«', '»'], "\"");
         let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
         match line.char_indices().nth(most) {
             Some((at, _)) => format!("{}…", line[..at].trim_end()),
             None => line,
         }
-    }
-
-    pub fn quoted(text: &str, most: usize) -> String {
-        format!("“{}”", one_line(text, most))
-    }
-
-    pub fn named(title: &str, project: &str) -> String {
-        format!("{} in {}", quoted(title, TITLE), one_line(project, TITLE))
     }
 }
 
@@ -659,6 +651,15 @@ mod tests {
     }
 
     /// "What are my agents doing?", in one call.
+    #[test]
+    fn no_languages_quotes_end_a_quoted_text_early() {
+        for mark in ['“', '”', '«', '»'] {
+            let name = format!("a{mark}, b");
+            assert_eq!(super::one_line(&name, 40), "a\", b");
+            assert_eq!(super::whole::one_line(&name, 40), "a\", b");
+        }
+    }
+
     #[test]
     fn what_the_agents_are_doing_is_said_the_important_thing_first() {
         let all = [

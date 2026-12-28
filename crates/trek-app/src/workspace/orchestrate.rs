@@ -660,7 +660,7 @@ impl Workspace {
                 .filter(|s| !s.is_empty())
         };
         let (only, find) = (said("agent"), said("find"));
-        let ready = self.ready_agents();
+        let ready = self.offered_agents();
         let cwd = self.thread(caller).and_then(|t| t.cwd.clone());
         // Google's agents on a personal plan aren't on offer: only the user may drive them.
         let (ready, held): (Vec<AgentId>, Vec<AgentId>) = ready
@@ -984,7 +984,14 @@ impl Workspace {
         name: Option<&str>,
         default: &AgentId,
     ) -> Result<AgentId, String> {
-        let ready = self.ready_agents();
+        // The ones on offer first, then those only an existing thread is on.
+        let mut ready = self.offered_agents();
+        let offered = ready.len();
+        for a in self.ready_agents() {
+            if !ready.contains(&a) {
+                ready.push(a);
+            }
+        }
         let Some(name) = name else {
             return Ok(if ready.contains(default) {
                 default.clone()
@@ -1006,7 +1013,11 @@ impl Workspace {
             .ok_or_else(|| {
                 format!(
                     "Trek can't run “{name}” now. These it can: {}.",
-                    ready.iter().map(|a| a.key()).collect::<Vec<_>>().join(", ")
+                    ready[..offered]
+                        .iter()
+                        .map(|a| a.key())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             })
     }

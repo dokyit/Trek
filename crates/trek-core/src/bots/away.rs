@@ -15,6 +15,7 @@ use crate::HandHolding;
 use chrono::{DateTime, TimeZone as _};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
+use trek_i18n::said;
 
 /// How far two computers' clocks may be apart, in ms, for one to run the other's schedule.
 pub const CLOCKS_APART: i64 = 10 * 60 * 1000;
@@ -271,7 +272,7 @@ pub enum Then {
         notes: Option<Vec<String>>,
     },
     /// It never left, for this reason.
-    Stayed(Option<String>),
+    Stayed(Option<trek_i18n::Said>),
     /// Nothing is left to do.
     Forget,
 }
@@ -285,7 +286,7 @@ pub struct Home {
     pub runs: Vec<String>,
     pub notes: Option<Vec<String>>,
     /// It never went, for this reason.
-    pub why: Option<String>,
+    pub why: Option<trek_i18n::Said>,
 }
 
 impl Sent {
@@ -342,7 +343,7 @@ impl Sent {
                 ..self.clone()
             })
         };
-        let stays = |why: String| {
+        let stays = |why: trek_i18n::Said| {
             Then::Home(Home {
                 why: Some(why),
                 ..self.as_known(now)
@@ -351,13 +352,13 @@ impl Sent {
         match (self.step, answer) {
             (Step::Asking, Answer::Leave(Some(true))) => at(Step::Going),
             (Step::Asking, Answer::Leave(Some(false))) => {
-                Then::Stayed(Some(format!("{} said no.", self.name)))
+                Then::Stayed(Some(said!("bot-schedule-refused", computer = &self.name)))
             }
-            (Step::Asking, Answer::Refused(why)) => Then::Stayed(Some(why)),
+            (Step::Asking, Answer::Refused(why)) => Then::Stayed(Some(why.into())),
             (Step::Asking, _) => Then::Same,
             (Step::Going | Step::There | Step::Lost, Answer::Said(s)) if s.here => there(s),
-            (Step::Going, Answer::Refused(why)) => stays(why),
-            (Step::Going, Answer::Missing) => stays("It didn't go.".into()),
+            (Step::Going, Answer::Refused(why)) => stays(why.into()),
+            (Step::Going, Answer::Missing) => stays(said!("bot-schedule-not-gone")),
             (Step::Going | Step::There, Answer::Said(s)) => {
                 let last = last(&s);
                 let mut new = self.clone();

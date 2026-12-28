@@ -21,9 +21,8 @@ data class ComputerPlan(
         val all = listOf(
             ComputerPlan("claude-code", "Claude", "Pro, Max or Team", listOf("claude-code")),
             ComputerPlan("gemini", "Gemini", "Google AI plans, in Antigravity", listOf("acp:antigravity", "acp:antigravity-acp")),
-            ComputerPlan("grok", "Grok", "SuperGrok or X Premium", listOf("acp:grok")),
+            ComputerPlan("grok", "Grok Build", "An X or Cursor subscription", listOf("acp:grok", "acp:cursor")),
             ComputerPlan("github-copilot", "GitHub Copilot", "Any Copilot plan", listOf("acp:github-copilot")),
-            ComputerPlan("cursor", "Cursor", "Any Cursor plan", listOf("acp:cursor")),
         )
     }
 }

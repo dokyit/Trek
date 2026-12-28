@@ -76,6 +76,8 @@ composer-awaiting-question = Question for you
 composer-awaiting-secret = Secret asked for
 composer-consult-clear = Clear
 attachment-bytes = { $count } bytes
+composer-muse = Muse can message
+composer-muse-end = Have Muse ask again
 
 attachment-folder-not-made = { $folder } couldn't be created
 attachment-not-written = { $path } couldn't be written
