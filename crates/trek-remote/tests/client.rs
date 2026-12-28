@@ -1101,11 +1101,18 @@ async fn silent_route() -> (tokio::net::TcpListener, String) {
 async fn a_route_that_never_answers_doesnt_hold_up_the_next() {
     let m = machine().await;
     let (_held, silent) = silent_route().await;
+    // The silent route is given four times as long as `next` waits: were the machine's dialled only
+    // after it, no event would come in time. How long the machine's own takes (TLS, pairing) is
+    // up to how busy this computer is, so only `next`'s limit for a hang applies to it.
     let options = ClientOptions {
-        connect_timeout: Duration::from_secs(8),
+        connect_timeout: Duration::from_secs(60),
         ..quick()
     };
-    let started = std::time::Instant::now();
+    assert!(
+        options.stagger < Duration::from_secs(1),
+        "dialled close behind the silent one: {:?}",
+        options.stagger
+    );
     let client = Client::connect_with(
         vec![silent.clone(), m.handle.local_addr().to_string()],
         &m.identity.fingerprint,
@@ -1120,11 +1127,6 @@ async fn a_route_that_never_answers_doesnt_hold_up_the_next() {
     })
     .await;
     assert_eq!(route, m.handle.local_addr().to_string());
-    assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "dialled alongside the silent one, not after its timeout: {:?}",
-        started.elapsed()
-    );
 }
 
 #[tokio::test]
