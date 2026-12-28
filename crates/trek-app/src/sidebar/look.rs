@@ -190,9 +190,10 @@ impl Mark {
     }
 }
 
-/// A thread, or a project's new one, holds a message the user typed and didn't send: a pencil
-/// right after its title, in the muted ink, which says so on hover and to a screen reader. It sits
-/// apart from the state column, so it never takes the place of what the agent is doing (the loader, ember, red, emerald and the rest stay as they are).
+/// A thread holds a message the user typed and didn't send: a pencil right after its title, in
+/// the muted ink, which says so on hover and to a screen reader. It sits apart from the state
+/// column, so it never takes the place of what the agent is doing (the loader, ember, red, emerald
+/// and the rest stay as they are). A new thread has no row: its project's header says so in words.
 pub fn unsent(id: String, cx: &App) -> AnyElement {
     use crate::ui::Tip as _;
     div()

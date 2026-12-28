@@ -359,7 +359,7 @@ impl Workspace {
     }
 
     /// A composer's message changed (`draft_key`, the composer's key for what it shows). The
-    /// sidebar draws again when a thread or a draft starts or stops holding a message (its pencil).
+    /// sidebar draws again when a thread or a draft starts or stops holding a message.
     pub fn note_unsent(
         &mut self,
         scope: &Scope,
@@ -426,7 +426,7 @@ impl Workspace {
         (self.unsent).holds(&format!("draft:{}", path.unwrap_or_default()))
     }
 
-    /// The same, and it isn't on screen: the pencil on the project, whose + brings it back.
+    /// The same, and it isn't on screen: "Keep writing" on the project brings it back.
     pub fn draft_left_unsent(&self, project: Option<&Path>) -> bool {
         let shown = matches!(&self.route, Route::Draft { project: p } if p.as_deref() == project);
         !shown && self.draft_holds_unsent(project)

@@ -356,15 +356,16 @@ fn a_pencil_follows_the_title_of_a_thread_left_with_a_message() {
     });
 }
 
-/// A new thread left with a message has its pencil on its project's header, folded too: none while
-/// it's on screen, where the header's + brings it back, none once it's sent.
+/// A new thread left with a message has "Keep writing" on its project's header, folded too, where
+/// the + or the count was; it goes back to the message. None while it's on screen, none once it's
+/// sent, and never a pencil: that's a thread's.
 #[test]
-fn a_pencil_follows_the_name_of_a_project_left_with_a_draft() {
+fn a_project_left_with_a_draft_says_keep_writing() {
     run(async |cx| {
         let trek = open(cx);
         let id = quiet(&trek, cx, "Quiet", 0);
         let pid = project_of(&trek, cx, &id);
-        let pencil = format!("live-proj-unsent-{pid}");
+        let keep = format!("live-proj-keep-{pid}");
         let go = |cx: &mut TestAppContext, route: Route| {
             trek.update(cx, |ws, cx| ws.navigate(route, cx));
             trek.render(cx);
@@ -373,31 +374,40 @@ fn a_pencil_follows_the_name_of_a_project_left_with_a_draft() {
         go(cx, Route::Draft { project });
         trek.type_text(cx, "half a thought");
         trek.render(cx);
-        assert!(!trek.visible(cx, pencil.clone()), "not while on screen");
+        assert!(!trek.visible(cx, keep.clone()), "not while on screen");
 
         go(cx, Route::Thread(id.clone()));
-        assert!(trek.visible(cx, pencil.clone()), "left with a message");
-        assert_eq!(
-            spoken(&trek, cx, pencil.clone()).as_deref(),
-            Some("Not sent")
+        assert!(trek.visible(cx, keep.clone()), "left with a message");
+        assert!(
+            !trek.visible(cx, format!("live-proj-unsent-{pid}")),
+            "no pencil"
         );
-        let mark = trek.bounds(cx, pencil.clone()).unwrap();
-        let new = trek.bounds(cx, format!("live-proj-new-{pid}")).unwrap();
-        assert!(mark.right() < new.left(), "{mark:?} {new:?}");
+        assert!(
+            !trek.visible(cx, format!("live-proj-new-{pid}")),
+            "in the +'s place"
+        );
+        let row = trek.bounds(cx, format!("live-proj-head-{pid}")).unwrap();
+        let words = trek.bounds(cx, keep.clone()).unwrap();
+        assert!(words.right() < row.right(), "{words:?} {row:?}");
         for folded in [true, false] {
             trek.click(cx, format!("live-fold-{pid}"));
             trek.render(cx);
             assert_eq!(trek.visible(cx, format!("live-line-{id}")), !folded);
-            assert!(trek.visible(cx, pencil.clone()), "folded: {folded}");
+            assert!(trek.visible(cx, keep.clone()), "folded: {folded}");
+            assert!(!trek.visible(cx, format!("live-proj-count-{pid}")));
         }
 
-        trek.click(cx, format!("live-proj-new-{pid}"));
+        trek.click(cx, keep.clone());
         trek.render(cx);
         assert_eq!(trek.composer_text(cx), "half a thought");
-        assert!(!trek.visible(cx, pencil.clone()), "on screen again");
+        assert!(!trek.visible(cx, keep.clone()), "on screen again");
+        assert!(
+            trek.visible(cx, format!("live-proj-new-{pid}")),
+            "the + is back"
+        );
         trek.press(cx, "enter");
         go(cx, Route::Thread(id));
-        assert!(!trek.visible(cx, pencil), "gone once sent");
+        assert!(!trek.visible(cx, keep), "gone once sent");
     });
 }
 
@@ -406,7 +416,7 @@ fn a_pencil_follows_the_name_of_a_project_left_with_a_draft() {
 fn a_draft_in_no_project_keeps_its_header_on_show() {
     run(async |cx| {
         let trek = open(cx);
-        let (head, pencil) = ("live-proj-head-", "live-proj-unsent-");
+        let (head, keep) = ("live-proj-head-", "live-proj-keep-");
         let hold = |cx: &mut TestAppContext, text: &str| {
             trek.update(cx, |ws, cx| {
                 let now = std::time::Instant::now();
@@ -419,9 +429,9 @@ fn a_draft_in_no_project_keeps_its_header_on_show() {
         trek.render(cx);
         assert!(!trek.visible(cx, head));
         hold(cx, "half a thought");
-        assert!(trek.visible(cx, head) && trek.visible(cx, pencil));
+        assert!(trek.visible(cx, head) && trek.visible(cx, keep));
         hold(cx, "");
-        assert!(!trek.visible(cx, head) && !trek.visible(cx, pencil));
+        assert!(!trek.visible(cx, head) && !trek.visible(cx, keep));
     });
 }
 
