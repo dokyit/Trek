@@ -67,7 +67,7 @@ impl Facts {
             resume: resume_command(t),
             // One another app keeps never goes with the thread, so there's nothing to ask.
             in_worktree: t.worktree.is_some() && ws.worktree_owner(&t.id).is_none(),
-            archive_note: ws.sub_agents_note(&t.id, "archived"),
+            archive_note: (ws.sub_agents_note(&t.id, false)).map(|n| n.shown().into_owned()),
             remote: crate::machines::is_remote(&t.id),
             settled: t.settled_at.is_some(),
             snoozed: t
@@ -106,16 +106,16 @@ impl Copy {
         Copy::Title,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Copy::Link => "Copy link",
-            Copy::Markdown => "Copy as Markdown",
-            Copy::PlainText => "Copy as plain text",
-            Copy::LastAnswer => "Copy last answer",
-            Copy::Folder => "Copy working directory",
-            Copy::Resume => "Copy resume command",
-            Copy::Id => "Copy thread ID",
-            Copy::Title => "Copy title",
+            Copy::Link => t!("connections-copy-link"),
+            Copy::Markdown => t!("menu-copy-markdown"),
+            Copy::PlainText => t!("thread-copy-text"),
+            Copy::LastAnswer => t!("thread-copy-answer"),
+            Copy::Folder => t!("thread-copy-folder"),
+            Copy::Resume => t!("thread-copy-resume"),
+            Copy::Id => t!("thread-copy-id"),
+            Copy::Title => t!("thread-copy-title"),
         }
     }
 
@@ -143,16 +143,16 @@ impl Copy {
     }
 
     /// The toast once it's on the clipboard.
-    fn copied(self) -> &'static str {
+    fn copied(self) -> String {
         match self {
-            Copy::Link => "Copied the thread's link",
-            Copy::Markdown => "Copied the thread as Markdown",
-            Copy::PlainText => "Copied the thread as plain text",
-            Copy::LastAnswer => "Copied the last answer",
-            Copy::Folder => "Copied the working directory",
-            Copy::Resume => "Copied the resume command",
-            Copy::Id => "Copied the thread ID",
-            Copy::Title => "Copied the title",
+            Copy::Link => t!("thread-copied-link"),
+            Copy::Markdown => t!("thread-copied-markdown"),
+            Copy::PlainText => t!("thread-copied-text"),
+            Copy::LastAnswer => t!("thread-copied-answer"),
+            Copy::Folder => t!("thread-copied-folder"),
+            Copy::Resume => t!("thread-copied-resume"),
+            Copy::Id => t!("thread-copied-id"),
+            Copy::Title => t!("thread-copied-title"),
         }
     }
 }
@@ -187,13 +187,13 @@ pub fn copy(ws: &Entity<Workspace>, id: &str, what: Copy, cx: &mut App) {
     let message = match text {
         Some(text) => {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
-            what.copied().to_string()
+            what.copied()
         }
         None => match what {
-            Copy::LastAnswer => "There's no answer to copy yet".into(),
-            Copy::Folder => "This thread has no working directory".into(),
-            Copy::Resume => "This thread's agent has no command to resume it with".into(),
-            _ => "Nothing to copy".into(),
+            Copy::LastAnswer => t!("thread-copy-no-answer"),
+            Copy::Folder => t!("thread-copy-no-folder"),
+            Copy::Resume => t!("thread-copy-no-resume"),
+            _ => t!("thread-copy-nothing"),
         },
     };
     ws.update(cx, |_, cx| {
@@ -240,7 +240,7 @@ pub fn open_in_new_window(ws: &WeakEntity<Workspace>, id: &str) -> PopupMenuItem
     let (ws, id) = (ws.clone(), id.to_string());
     entry(
         "thread-open-window",
-        "Open in new window",
+        t!("thread-open-window"),
         Some(Id::OpenInNewWindow),
     )
     .icon(crate::assets::Lucide::SquareArrowOutUpRight)
@@ -254,7 +254,7 @@ pub fn open_in_new_window(ws: &WeakEntity<Workspace>, id: &str) -> PopupMenuItem
 /// Beside the thread on screen, in the main window (`workspace::split`).
 pub fn open_beside(ws: &WeakEntity<Workspace>, id: &str) -> PopupMenuItem {
     let (ws, id) = (ws.clone(), id.to_string());
-    entry("thread-open-beside", "Open beside", None)
+    entry("thread-open-beside", t!("thread-open-beside"), None)
         .icon(crate::assets::Lucide::Columns2)
         .on_click(move |_, _, cx| {
             let _ = ws.update(cx, |ws, cx| ws.open_beside(&id, cx));
@@ -263,7 +263,7 @@ pub fn open_beside(ws: &WeakEntity<Workspace>, id: &str) -> PopupMenuItem {
 
 pub fn fork(ws: &WeakEntity<Workspace>, id: &str) -> PopupMenuItem {
     let (ws, id) = (ws.clone(), id.to_string());
-    entry("thread-fork", "Fork thread", None)
+    entry("thread-fork", t!("palette-fork"), None)
         .icon(crate::assets::Lucide::GitFork)
         .on_click(move |_, _, cx| {
             let _ = ws.update(cx, |ws, cx| {
@@ -282,9 +282,9 @@ pub fn pin(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
     entry(
         "thread-pin",
         if f.pinned {
-            "Unpin thread"
+            t!("palette-unpin")
         } else {
-            "Pin thread"
+            t!("palette-pin")
         },
         None,
     )
@@ -300,7 +300,7 @@ pub fn pin(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
 
 pub fn rename(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
     let (ws, id, title) = (ws.clone(), f.id.clone(), f.title.clone());
-    entry("thread-rename", "Rename thread", None)
+    entry("thread-rename", t!("palette-rename"), None)
         .icon(crate::assets::Lucide::Pencil)
         .on_click(move |_, window, cx| {
             if let Some(ws) = ws.upgrade() {
@@ -314,7 +314,7 @@ pub fn rename(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
 pub fn archive(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
     let (ws, id, title) = (ws.clone(), f.id.clone(), f.title.clone());
     if f.in_worktree {
-        return entry("thread-archive", "Archive thread…", None)
+        return entry("thread-archive", t!("thread-archive-ask"), None)
             .icon(crate::assets::Lucide::Archive)
             .on_click(move |_, window, cx| {
                 if let Some(ws) = ws.upgrade() {
@@ -323,22 +323,22 @@ pub fn archive(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
             });
     }
     match f.archive_note.clone() {
-        None => entry("thread-archive", "Archive thread", None)
+        None => entry("thread-archive", t!("thread-archive"), None)
             .icon(crate::assets::Lucide::Archive)
             .on_click(move |_, _, cx| {
                 let _ = ws.update(cx, |ws, cx| ws.archive(&id, cx));
             }),
-        Some(note) => entry("thread-archive", "Archive thread…", None)
+        Some(note) => entry("thread-archive", t!("thread-archive-ask"), None)
             .icon(crate::assets::Lucide::Archive)
             .on_click(move |_, window, cx| {
                 let (ws, id, title, note) = (ws.clone(), id.clone(), title.clone(), note.clone());
                 window.open_alert_dialog(cx, move |alert, _, _| {
                     let (ws, id) = (ws.clone(), id.clone());
                     alert
-                        .title(format!("Archive “{title}”?"))
+                        .title(t!("thread-archive-title", title = &title))
                         .description(note.clone())
                         .confirm()
-                        .ok_text("Archive")
+                        .ok_text(t!("thread-archive-confirm"))
                         .on_ok(move |_, _, cx| {
                             let _ = ws.update(cx, |ws, cx| ws.archive(&id, cx));
                             true
@@ -352,17 +352,21 @@ pub fn archive(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
 pub fn settle(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
     let (ws, id) = (ws.clone(), f.id.clone());
     if f.settled {
-        entry("thread-unsettle", "Move to inbox", None)
+        entry("thread-unsettle", t!("thread-unsettle"), None)
             .icon(crate::assets::Lucide::Inbox)
             .on_click(move |_, _, cx| {
                 let _ = ws.update(cx, |ws, cx| ws.unsettle(&id, cx));
             })
     } else {
-        entry("thread-settle", "Settle thread", Some(Id::SettleThread))
-            .icon(IconName::Check)
-            .on_click(move |_, _, cx| {
-                let _ = ws.update(cx, |ws, cx| ws.settle(&id, cx));
-            })
+        entry(
+            "thread-settle",
+            t!("palette-settle"),
+            Some(Id::SettleThread),
+        )
+        .icon(IconName::Check)
+        .on_click(move |_, _, cx| {
+            let _ = ws.update(cx, |ws, cx| ws.settle(&id, cx));
+        })
     }
 }
 
@@ -377,29 +381,32 @@ pub fn snooze_submenu(
     let (ws, id, snoozed) = (ws.clone(), f.id.clone(), f.snoozed);
     menu.submenu_with_icon(
         Some(gpui_kit::component::Icon::new(crate::assets::Lucide::Clock)),
-        "Snooze",
+        t!("composer-snooze"),
         window,
         cx,
         move |menu, _, _| {
-            let item =
-                |label: &'static str, f: fn(&mut Workspace, &str, &mut Context<Workspace>)| {
-                    let (ws, id) = (ws.clone(), id.clone());
-                    PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                        let _ = ws.update(cx, |ws, cx| f(ws, &id, cx));
-                    })
-                };
+            let item = |label: String, f: fn(&mut Workspace, &str, &mut Context<Workspace>)| {
+                let (ws, id) = (ws.clone(), id.clone());
+                PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    let _ = ws.update(cx, |ws, cx| f(ws, &id, cx));
+                })
+            };
             let menu = menu
-                .item(item("For 1 hour", |ws, id, cx| ws.snooze(id, 1, cx)))
-                .item(item("For 3 hours", |ws, id, cx| ws.snooze(id, 3, cx)))
-                .item(item("Until tomorrow morning", |ws, id, cx| {
+                .item(item(t!("thread-snooze-hour"), |ws, id, cx| {
+                    ws.snooze(id, 1, cx)
+                }))
+                .item(item(t!("thread-snooze-hours"), |ws, id, cx| {
+                    ws.snooze(id, 3, cx)
+                }))
+                .item(item(t!("thread-snooze-tomorrow"), |ws, id, cx| {
                     ws.snooze_until_morning(id, 1, cx)
                 }))
-                .item(item("Until next week", |ws, id, cx| {
+                .item(item(t!("thread-snooze-week"), |ws, id, cx| {
                     ws.snooze_until_morning(id, 7, cx)
                 }));
             if snoozed {
                 menu.separator()
-                    .item(item("Wake now", |ws, id, cx| ws.unsnooze(id, cx)))
+                    .item(item(t!("thread-wake"), |ws, id, cx| ws.unsnooze(id, cx)))
             } else {
                 menu
             }
@@ -418,15 +425,19 @@ pub fn state_items(
 ) -> PopupMenu {
     let regenerate = {
         let (ws, id) = (ws.clone(), f.id.clone());
-        entry("thread-regenerate-title", "Regenerate title", None)
-            .icon(crate::assets::Lucide::RefreshCw)
-            .on_click(move |_, _, cx| {
-                let _ = ws.update(cx, |ws, cx| ws.regenerate_title(&id, true, cx));
-            })
+        entry(
+            "thread-regenerate-title",
+            t!("thread-regenerate-title"),
+            None,
+        )
+        .icon(crate::assets::Lucide::RefreshCw)
+        .on_click(move |_, _, cx| {
+            let _ = ws.update(cx, |ws, cx| ws.regenerate_title(&id, true, cx));
+        })
     };
     let unread = {
         let (ws, id) = (ws.clone(), f.id.clone());
-        entry("thread-mark-unread", "Mark unread", None)
+        entry("thread-mark-unread", t!("thread-mark-unread"), None)
             .icon(crate::assets::Lucide::CircleDashed)
             .on_click(move |_, _, cx| {
                 let _ = ws.update(cx, |ws, cx| ws.mark_unread(&id, cx));
@@ -446,7 +457,7 @@ pub fn delete(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
     // On another machine: it words the confirmation (it knows what goes with the thread), and
     // deletes once that's agreed to here.
     if f.remote {
-        return entry("thread-delete", "Delete…", None)
+        return entry("thread-delete", t!("thread-delete"), None)
             .danger()
             .icon(crate::assets::Lucide::Trash)
             .on_click(move |_, window, cx| {
@@ -462,7 +473,7 @@ pub fn delete(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
             });
     }
     if f.in_worktree {
-        return entry("thread-delete", "Delete…", None)
+        return entry("thread-delete", t!("thread-delete"), None)
             .danger()
             .icon(crate::assets::Lucide::Trash)
             .on_click(move |_, window, cx| {
@@ -472,7 +483,7 @@ pub fn delete(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
             });
     }
     let (imported, note) = (f.imported, f.delete_note.clone());
-    entry("thread-delete", "Delete…", None)
+    entry("thread-delete", t!("thread-delete"), None)
         .danger()
         .icon(crate::assets::Lucide::Trash)
         .on_click(move |_, window, cx| {
@@ -480,18 +491,18 @@ pub fn delete(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
             window.open_alert_dialog(cx, move |alert, _, _| {
                 let (ws, id) = (ws.clone(), id.clone());
                 let base = if imported {
-                    "It leaves Trek for good. The original stays in the agent's own history."
+                    t!("thread-delete-imported")
                 } else {
-                    "The thread and its transcript are deleted from Trek. This can't be undone."
+                    t!("thread-delete-note")
                 };
                 alert
-                    .title(format!("Delete “{title}”?"))
+                    .title(t!("thread-delete-title", title = &title))
                     .description(match &note {
                         Some(note) => format!("{base} {note}"),
-                        None => base.to_string(),
+                        None => base,
                     })
                     .confirm()
-                    .ok_text("Delete")
+                    .ok_text(t!("connections-delete"))
                     .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
                     .on_ok(move |_, _, cx| {
                         let _ = ws.update(cx, |ws, cx| ws.delete_thread(&id, cx));
@@ -512,7 +523,7 @@ pub fn copy_submenu(
     let (ws, f) = (ws.clone(), f.clone());
     menu.submenu_with_icon(
         Some(IconName::Copy.into()),
-        "Copy",
+        t!("connections-copy"),
         window,
         cx,
         move |mut menu, _, _| {
@@ -554,7 +565,7 @@ fn open_in_submenu(
 ) -> PopupMenu {
     menu.submenu_with_icon(
         Some(IconName::FolderOpen.into()),
-        "Open in",
+        t!("thread-open-in"),
         window,
         cx,
         move |menu, _, _| open_in_items(menu.min_w(px(180.)), dir.clone()),
@@ -597,8 +608,9 @@ pub fn open_in_items(mut menu: PopupMenu, dir: PathBuf) -> PopupMenu {
         );
         for opener in crate::linux_open_in::openers() {
             let dir = dir.clone();
-            menu = menu
-                .item(PopupMenuItem::new(opener.label).on_click(move |_, _, _| opener.open(&dir)));
+            menu = menu.item(
+                PopupMenuItem::new(opener.shown()).on_click(move |_, _, _| opener.open(&dir)),
+            );
         }
         return menu;
     }
@@ -626,7 +638,7 @@ pub fn open_rename_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Thread title"));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("thread-title")));
     input.update(cx, |s, cx| s.set_value(title, window, cx));
     // Enter saves, as the button does.
     {
@@ -653,22 +665,26 @@ pub fn open_rename_dialog(
     window.open_dialog(cx, move |dialog, _, _| {
         let (input2, ws, id) = (input.clone(), ws.clone(), id.clone());
         dialog
-            .title("Rename thread")
+            .title(t!("palette-rename"))
             .w(px(440.))
             .child(Input::new(&input))
             .footer(
                 gpui_kit::component::dialog::DialogFooter::new()
                     .gap_2()
                     .child(
-                        gpui_kit::component::dialog::DialogClose::new()
-                            .child(Button::new("cancel-rename").small().ghost().label("Cancel")),
+                        gpui_kit::component::dialog::DialogClose::new().child(
+                            Button::new("cancel-rename")
+                                .small()
+                                .ghost()
+                                .label(t!("connections-cancel")),
+                        ),
                     )
                     .child(
                         gpui_kit::component::dialog::DialogAction::new().child(
                             Button::new("do-rename")
                                 .small()
                                 .primary()
-                                .label("Rename")
+                                .label(t!("settings-accounts-rename"))
                                 .on_click(move |_, _, cx| {
                                     let title = input2.read(cx).value().to_string();
                                     ws.update(cx, |ws, cx| ws.rename(&id, title, cx));
@@ -692,7 +708,7 @@ pub enum Place {
 /// The title bar's "⋯": Share…, Copy, where else the thread can go, and what can be done to it.
 pub fn button(ws: Entity<Workspace>, id: String, place: Place) -> impl IntoElement {
     let weak = ws.downgrade();
-    crate::ui::icon_button("thread-menu", IconName::Ellipsis, "Thread")
+    crate::ui::icon_button("thread-menu", IconName::Ellipsis, t!("menu-thread"))
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
             build(menu, &weak, &id, place, window, cx)
         })
@@ -720,7 +736,7 @@ fn build(
         return menu;
     };
     let mut menu = menu.min_w(px(240.)).item(
-        entry("thread-share", "Share…", None)
+        entry("thread-share", t!("menu-share"), None)
             .icon(crate::assets::Lucide::Share)
             .on_click({
                 let (ws, id) = (ws.clone(), f.id.clone());
@@ -737,7 +753,7 @@ fn build(
     }
     // Where else it can go on: the phone, and each paired machine (not the one it's on).
     menu = menu.item(
-        entry("thread-to-phone", "Continue on your phone", None)
+        entry("thread-to-phone", t!("thread-to-phone"), None)
             .icon(crate::assets::Lucide::Smartphone)
             .on_click({
                 let (ws, id) = (ws.clone(), f.id.clone());

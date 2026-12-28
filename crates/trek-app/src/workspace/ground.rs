@@ -980,9 +980,9 @@ impl Workspace {
         };
         self.bot_note(id, format!("Reminded you: {words}"), false);
         cx.emit(WorkspaceEvent::Attention {
-            message: words,
+            message: words.into(),
             thread: format!("{ALERT_PREFIX}{id}"),
-            button: Some("Open bot"),
+            button: Some("Open bot".into()),
         });
         cx.notify();
     }

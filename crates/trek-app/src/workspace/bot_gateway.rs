@@ -800,9 +800,10 @@ impl Workspace {
                     person.label(),
                     bot.name,
                     bot.platform.label()
-                ),
+                )
+                .into(),
                 thread: format!("{ALERT_PREFIX}{id}"),
-                button: Some("Open bot"),
+                button: Some("Open bot".into()),
             });
         }
         self.gateway_ensure_watch(cx);

@@ -11,6 +11,7 @@ use std::path::Path;
 use trek_core::RunState;
 use trek_core::orchestrate as orch;
 use trek_core::store::{Item, ToolStatus};
+use trek_i18n::{Said, said, t};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ToolKind {
@@ -64,68 +65,52 @@ pub fn group_icon(kind: ToolKind) -> Icon {
 }
 
 /// "Ran 3 commands, read 2 files, and edited 1 file"
-pub fn summarize(kinds: &[ToolKind]) -> String {
-    let count = |k: ToolKind| kinds.iter().filter(|x| **x == k).count();
-    let plural = |n: usize, one: &str, many: &str| {
-        if n == 1 {
-            format!("1 {one}")
-        } else {
-            format!("{n} {many}")
+pub fn summarize(kinds: &[ToolKind]) -> Said {
+    let mut parts: Vec<Said> = vec![];
+    for kind in [
+        ToolKind::Command,
+        ToolKind::Edit,
+        ToolKind::Read,
+        ToolKind::Search,
+        ToolKind::WebSearch,
+        ToolKind::Fetch,
+        ToolKind::Other,
+        ToolKind::Agent,
+    ] {
+        let count = kinds.iter().filter(|k| **k == kind).count();
+        if count == 0 {
+            continue;
         }
-    };
-    let mut parts = vec![];
-    let c = count(ToolKind::Command);
-    if c > 0 {
-        parts.push(format!("ran {}", plural(c, "command", "commands")));
-    }
-    let e = count(ToolKind::Edit);
-    if e > 0 {
-        parts.push(format!("edited {}", plural(e, "file", "files")));
-    }
-    let r = count(ToolKind::Read);
-    if r > 0 {
-        parts.push(format!("read {}", plural(r, "file", "files")));
-    }
-    let s = count(ToolKind::Search);
-    if s > 0 {
-        parts.push(format!("ran {}", plural(s, "search", "searches")));
-    }
-    let w = count(ToolKind::WebSearch);
-    if w > 0 {
-        parts.push(if w == 1 {
-            "searched the web".to_string()
-        } else {
-            format!("searched the web {w} times")
+        // The first opens the sentence, with a capital.
+        let place = if parts.is_empty() { "first" } else { "later" };
+        parts.push(match kind {
+            ToolKind::Command => said!("activity-commands", place = place, count = count),
+            ToolKind::Edit => said!("activity-edits", place = place, count = count),
+            ToolKind::Read => said!("activity-reads", place = place, count = count),
+            ToolKind::Search => said!("activity-searches", place = place, count = count),
+            ToolKind::WebSearch => said!("activity-web-searches", place = place, count = count),
+            ToolKind::Fetch => said!("activity-fetches", place = place, count = count),
+            ToolKind::Agent => said!("activity-agents", place = place, count = count),
+            ToolKind::Other | ToolKind::Thought => {
+                said!("activity-tools", place = place, count = count)
+            }
         });
     }
-    let f = count(ToolKind::Fetch);
-    if f > 0 {
-        parts.push(format!("fetched {}", plural(f, "page", "pages")));
-    }
-    let o = count(ToolKind::Other);
-    if o > 0 {
-        parts.push(format!("used {}", plural(o, "tool", "tools")));
-    }
-    let a = count(ToolKind::Agent);
-    if a > 0 {
-        parts.push(format!("started {}", plural(a, "agent", "agents")));
-    }
-    let text = match parts.len() {
-        0 => "thought it through".to_string(),
-        1 => parts.remove(0),
-        2 => format!("{} and {}", parts[0], parts[1]),
-        _ => {
-            let last = parts.pop().unwrap_or_default();
-            format!("{}, and {last}", parts.join(", "))
-        }
+    let Some(last) = parts.pop() else {
+        return said!("activity-thought");
     };
-    capitalize(&text)
+    let several = parts.len() > 1;
+    match parts.into_iter().reduce(|some, one| some.and(", ", one)) {
+        None => last,
+        Some(some) if several => said!("activity-list", some = some, last = last),
+        Some(first) => said!("notice-and", first = first, last = last),
+    }
 }
 
 /// What went wrong in a group of calls, for its summary line: "1 failed", "2 denied", "1 failed,
 /// 1 denied". `None` when every call ran (or is still running).
 pub fn trouble(statuses: impl IntoIterator<Item = ToolStatus>) -> Option<String> {
-    let (mut failed, mut denied) = (0, 0);
+    let (mut failed, mut denied) = (0u32, 0u32);
     for status in statuses {
         match status {
             ToolStatus::Failed => failed += 1,
@@ -136,9 +121,9 @@ pub fn trouble(statuses: impl IntoIterator<Item = ToolStatus>) -> Option<String>
     }
     match (failed, denied) {
         (0, 0) => None,
-        (f, 0) => Some(format!("{f} failed")),
-        (0, d) => Some(format!("{d} denied")),
-        (f, d) => Some(format!("{f} failed, {d} denied")),
+        (f, 0) => Some(t!("workers-failed", failed = f)),
+        (0, d) => Some(t!("activity-denied", denied = d)),
+        (f, d) => Some(t!("activity-failed-and-denied", failed = f, denied = d)),
     }
 }
 
@@ -149,14 +134,6 @@ pub fn cross_color(status: ToolStatus, cx: &App) -> Hsla {
         ToolStatus::Interrupted => cx.theme().muted_foreground,
         _ => crate::palette::red(cx),
     }
-}
-
-fn capitalize(text: &str) -> String {
-    let mut chars = text.chars();
-    chars
-        .next()
-        .map(|f| f.to_uppercase().collect::<String>() + chars.as_str())
-        .unwrap_or_default()
 }
 
 /// Where a tool call goes in the transcript.
@@ -197,7 +174,7 @@ pub fn placement(item: &Item) -> Place {
 /// and in monospace. Commands are their own words, with no verb.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Op {
-    pub verb: String,
+    pub verb: Said,
     pub text: String,
     /// The file it read or changed, for the file-type badge.
     pub file: Option<String>,
@@ -207,32 +184,23 @@ pub struct Op {
 pub fn op(title: &str, detail: &str, cwd: Option<&Path>) -> Op {
     let detail = detail.trim();
     // Trek's own orchestration tools read as what they did; their arguments are noise.
-    if let Some(label) = orch::tool_label(title).or_else(|| orch::spawn_failed_label(title)) {
+    if let Some(verb) = orch::tool_label(title).or_else(|| orch::spawn_failed_label(title)) {
         return Op {
-            verb: label.to_string(),
+            verb,
             text: String::new(),
             file: None,
         };
     }
     // Trek's browser tools read as what they did to the page, then what they acted on; its
     // iPhone tools as what they did to the phone.
-    if let Some(label) = trek_ipc::browser::label(title).or_else(|| trek_ipc::phone::label(title)) {
+    if let Some(verb) = trek_ipc::browser::label(title).or_else(|| trek_ipc::phone::label(title)) {
         return Op {
-            verb: label.to_string(),
-            text: said(detail),
+            verb,
+            text: in_words(detail),
             file: None,
         };
     }
-    // Paper's tools read as what they did in Paper, then the name or text they were given
-    // (never ids or the HTML they drew with).
-    if let Some(label) = trek_core::paper::label(title) {
-        return Op {
-            verb: label,
-            text: trek_core::paper::about(title, detail),
-            file: None,
-        };
-    }
-    if let Some((verb, text)) = tool_search(title, detail) {
+    if let Some((verb, text)) = worded(title, detail) {
         return Op {
             verb,
             text,
@@ -241,7 +209,7 @@ pub fn op(title: &str, detail: &str, cwd: Option<&Path>) -> Op {
     }
     let path = |d: &str| relative(d, cwd);
     let (verb, text, file) = match tool_kind(title) {
-        ToolKind::Command => (String::new(), first_line(detail), None),
+        ToolKind::Command => (Said::default(), first_line(detail), None),
         ToolKind::Read | ToolKind::Edit => {
             // Codex lists every file a change touched: "a.rs, b.rs".
             let shown: Vec<String> = detail
@@ -250,29 +218,53 @@ pub fn op(title: &str, detail: &str, cwd: Option<&Path>) -> Op {
                 .map(path)
                 .collect();
             let verb = if title.starts_with("Wr") {
-                "Write"
+                said!("tool-write")
             } else if title.starts_with("Edit") {
-                "Edit"
+                said!("tool-edit")
             } else {
-                "Read"
+                said!("tool-read")
             };
-            (verb.to_string(), shown.join(", "), shown.first().cloned())
+            (verb, shown.join(", "), shown.first().cloned())
         }
-        ToolKind::Search => ("Find".to_string(), first_line(detail), None),
-        ToolKind::WebSearch => ("Search".to_string(), first_line(detail), None),
-        ToolKind::Fetch => ("Fetch".to_string(), first_line(detail), None),
-        ToolKind::Agent => ("Agent".to_string(), first_line(detail), None),
+        ToolKind::Search => (said!("tool-find"), first_line(detail), None),
+        ToolKind::WebSearch => (said!("tool-search"), first_line(detail), None),
+        ToolKind::Fetch => (said!("tool-fetch"), first_line(detail), None),
+        ToolKind::Agent => (said!("tool-agent"), first_line(detail), None),
         ToolKind::Other | ToolKind::Thought => match title {
-            "Update plan" | "Plan" => ("Plan".to_string(), first_line(detail), None),
+            "Update plan" | "Plan" => (said!("tool-plan"), first_line(detail), None),
             "Delete" | "Move" => (
-                title.to_string(),
+                title_label(title),
                 path(detail),
                 Some(path(detail)).filter(|p| !p.is_empty()),
             ),
-            _ => (tool_name(title), said(detail), None),
+            _ if title.starts_with("mcp__") => (tool_name(title).into(), in_words(detail), None),
+            _ => (title_label(title), in_words(detail), None),
         },
     };
     Op { verb, text, file }
+}
+
+/// The title a call's row was saved with ("Run command", "Read"), which an agent's own tool names
+/// itself.
+pub fn title_label(title: &str) -> Said {
+    match title {
+        "Run command" => said!("tool-run"),
+        "Read" => said!("tool-read"),
+        "Edit" => said!("tool-edit"),
+        "Write" => said!("tool-write"),
+        "Delete" => said!("tool-delete"),
+        "Move" => said!("tool-move"),
+        "List files" => said!("tool-list"),
+        "Search" => said!("tool-search"),
+        "Search the web" => said!("tool-search-web"),
+        "Fetch" => said!("tool-fetch"),
+        "Update plan" => said!("tool-update-plan"),
+        "Plan" => said!("tool-plan"),
+        "Think" => said!("tool-think"),
+        "Question" => said!("tool-question"),
+        "Tool" => said!("tool-other"),
+        other => other.into(),
+    }
 }
 
 /// An MCP tool's name as people say it: `mcp__github__get_issue` → "github get_issue".
@@ -299,18 +291,28 @@ pub fn labelled(title: &str) -> bool {
 /// that way until it asks for them).
 const TOOL_SEARCH: &str = "ToolSearch";
 
-/// What a `ToolSearch` call did, in words, then which tools: "Loaded Paper's tools" when the
-/// agent asked for one server's by name (`select:a,b`), "Loaded 6 tools" for a mix, "Looked
-/// for tools" for a keyword search. Never the call's JSON. `detail` is the query, or the
-/// call's arguments as older rows kept them: JSON, cut off mid-name when long, so what's
-/// counted there is only what's whole.
-pub fn tool_search(title: &str, detail: &str) -> Option<(String, String)> {
+/// A call that reads as what it did, then what it was about: Paper's tools, with the name or
+/// text they were given (never ids or the HTML they drew with), and the search for tools the
+/// agent held by name, with which it loaded.
+pub fn worded(title: &str, detail: &str) -> Option<(Said, String)> {
+    trek_core::paper::label(title)
+        .map(|label| (label, trek_core::paper::about(title, detail)))
+        .or_else(|| tool_search(title, detail, "done"))
+}
+
+/// What a `ToolSearch` call did (`when` is "done"), or is doing ("now"), in words, then which
+/// tools: "Loaded Paper's tools" when the agent asked for one server's by name (`select:a,b`),
+/// "Loaded 6 tools" for a mix, "Looked for tools" for a keyword search. Never the call's JSON.
+/// `detail` is the query, or the call's arguments as older rows kept them: JSON, cut off
+/// mid-name when long, so what's counted there is only what's whole.
+fn tool_search(title: &str, detail: &str, when: &str) -> Option<(Said, String)> {
     if title != TOOL_SEARCH {
         return None;
     }
     let (query, cut) = search_query(detail);
     let Some(names) = query.trim().strip_prefix("select:") else {
-        return Some(("Looked for tools".to_string(), query.trim().to_string()));
+        let label = said!("activity-tools-looked-for", when = when);
+        return Some((label, query.trim().to_string()));
     };
     let mut names: Vec<&str> = names
         .split(',')
@@ -328,11 +330,16 @@ pub fn tool_search(title: &str, detail: &str) -> Option<(String, String)> {
         .flatten()
         .filter(|s| servers.iter().all(|x| x.as_ref() == Some(s)));
     let label = match &one {
-        Some(server) if server.ends_with('s') => format!("Loaded {server}' tools"),
-        Some(server) => format!("Loaded {server}'s tools"),
-        None if cut || names.is_empty() => "Loaded tools".to_string(),
-        None if names.len() == 1 => "Loaded 1 tool".to_string(),
-        None => format!("Loaded {} tools", names.len()),
+        Some(server) if server.ends_with('s') => {
+            said!("activity-tools-loaded-of-s", when = when, server = server)
+        }
+        Some(server) => said!("activity-tools-loaded-of", when = when, server = server),
+        None if cut || names.is_empty() => said!("activity-tools-loaded", when = when),
+        None => said!(
+            "activity-tools-loaded-count",
+            when = when,
+            count = names.len()
+        ),
     };
     let mut text = names
         .iter()
@@ -394,7 +401,7 @@ fn tool_server(tool: &str) -> Option<String> {
 /// `184, 620 → 184, 300`, `{}` is nothing, and anything else is `key value, key value`. A row
 /// read "Tapped on the iPhone {"ref":"e71"}" before. Anything that isn't a JSON object stays as
 /// it is (its first line).
-fn said(detail: &str) -> String {
+fn in_words(detail: &str) -> String {
     use serde_json::Value;
     let Ok(Value::Object(args)) = serde_json::from_str::<Value>(detail.trim()) else {
         return first_line(detail);
@@ -487,67 +494,106 @@ fn file_name(path: &str) -> &str {
 /// What the group is about, in a few words: the agent's latest reasoning headline when it has
 /// one, unless the call under way says something more specific ("Editing auth.rs", "Running
 /// tests"); otherwise read from that call ("Exploring the project").
-pub fn phrase(title: &str, detail: &str, headline: Option<&str>) -> String {
+pub fn phrase(title: &str, detail: &str, headline: Option<&str>) -> Said {
     if trek_core::lineage::is_thread_tool(title) {
-        return "Working with threads".to_string();
+        return said!("doing-threads");
     }
     if orch::tool_label(title).is_some() || orch::is_delegate_call(title) {
-        return "Working with sub-agents".to_string();
+        return said!("doing-sub-agents");
     }
     if trek_ipc::browser::is_tool(title) {
-        return "Using the browser".to_string();
+        return said!("doing-browser");
     }
     if trek_ipc::phone::is_tool(title) {
-        return "Using your iPhone".to_string();
+        return said!("doing-phone");
     }
     if trek_core::paper::is_tool(title) {
-        return "Designing in Paper".to_string();
+        return said!("doing-paper");
     }
-    if let Some((label, _)) = tool_search(title, detail) {
-        return label
-            .replacen("Loaded", "Loading", 1)
-            .replacen("Looked", "Looking", 1);
+    if let Some((label, _)) = tool_search(title, detail, "now") {
+        return label;
     }
+    let file = file_name(detail.trim());
     let specific = match tool_kind(title) {
-        ToolKind::Edit => Some(format!(
-            "{} {}",
-            if title.starts_with("Wr") {
-                "Writing"
-            } else {
-                "Editing"
-            },
-            file_name(detail.trim())
-        )),
-        ToolKind::Command => Some(command_phrase(detail))
-            .filter(|p| !matches!(*p, EXPLORING | RUNNING))
-            .map(str::to_string),
-        ToolKind::WebSearch => Some("Searching the web".to_string()),
+        ToolKind::Edit if title.starts_with("Wr") => Some(said!("doing-writing", file = file)),
+        ToolKind::Edit => Some(said!("doing-editing", file = file)),
+        ToolKind::Command => match command_doing(detail) {
+            Doing::Exploring | Doing::Commands => None,
+            doing => Some(doing.said()),
+        },
+        ToolKind::WebSearch => Some(said!("doing-web-search")),
         ToolKind::Fetch => Some(match host(detail) {
-            Some(h) => format!("Reading {h}"),
-            None => "Reading the web".to_string(),
+            Some(site) => said!("doing-reading-site", site = site),
+            None => said!("doing-reading-web"),
         }),
-        ToolKind::Agent => Some("Sending agents out".to_string()),
+        ToolKind::Agent => Some(said!("doing-agents")),
         ToolKind::Read | ToolKind::Search | ToolKind::Other | ToolKind::Thought => None,
     };
-    if let Some(p) = specific.or_else(|| headline.map(str::to_string)) {
+    if let Some(p) = specific.or_else(|| headline.map(Said::from)) {
         return p;
     }
     match (tool_kind(title), title) {
-        (ToolKind::Command, _) => command_phrase(detail).to_string(),
-        (ToolKind::Other, "Update plan" | "Plan") => "Planning".to_string(),
-        (ToolKind::Other, "Think") => "Thinking".to_string(),
-        (ToolKind::Other, "Question") => "Asking you".to_string(),
-        (ToolKind::Other, t) if !t.is_empty() && t != "Tool" => format!("Using {}", tool_name(t)),
-        _ => EXPLORING.to_string(),
+        (ToolKind::Command, _) => command_doing(detail).said(),
+        (ToolKind::Other, "Update plan" | "Plan") => said!("doing-planning"),
+        (ToolKind::Other, "Think") => said!("doing-thinking"),
+        (ToolKind::Other, "Question") => said!("doing-asking"),
+        (ToolKind::Other, t) if !t.is_empty() && t != "Tool" => {
+            said!("doing-tool", tool = tool_name(t))
+        }
+        _ => Doing::Exploring.said(),
     }
 }
 
-const EXPLORING: &str = "Exploring the project";
-const RUNNING: &str = "Running commands";
+/// What a shell command is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doing {
+    Exploring,
+    Commands,
+    Tests,
+    Building,
+    Checking,
+    Formatting,
+    Installing,
+    App,
+    Committing,
+    Pushing,
+    Pulling,
+    Git,
+    Reviewing,
+    GitHub,
+    Network,
+    Containers,
+    Script,
+}
 
-/// What a shell command is doing, in a few words. The command that matters is the last one in a
-/// chain that isn't `cd` (`cd app && npm test` runs tests).
-pub fn command_phrase(command: &str) -> &'static str {
+impl Doing {
+    /// In a few words.
+    pub fn said(self) -> Said {
+        match self {
+            Doing::Exploring => said!("doing-exploring"),
+            Doing::Commands => said!("doing-commands"),
+            Doing::Tests => said!("doing-tests"),
+            Doing::Building => said!("doing-building"),
+            Doing::Checking => said!("doing-checking"),
+            Doing::Formatting => said!("doing-formatting"),
+            Doing::Installing => said!("doing-installing"),
+            Doing::App => said!("doing-app"),
+            Doing::Committing => said!("doing-committing"),
+            Doing::Pushing => said!("doing-pushing"),
+            Doing::Pulling => said!("doing-pulling"),
+            Doing::Git => said!("doing-git"),
+            Doing::Reviewing => said!("doing-reviewing"),
+            Doing::GitHub => said!("doing-github"),
+            Doing::Network => said!("doing-network"),
+            Doing::Containers => said!("doing-containers"),
+            Doing::Script => said!("doing-script"),
+        }
+    }
+}
+
+/// What a shell command is doing. The command that matters is the last one in a chain that isn't
+/// `cd` (`cd app && npm test` runs tests).
+pub fn command_doing(command: &str) -> Doing {
     let line = command
         .lines()
         .find(|l| !l.trim().is_empty())
@@ -583,7 +629,7 @@ pub fn command_phrase(command: &str) -> &'static str {
         .first()
         .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
     else {
-        return EXPLORING;
+        return Doing::Exploring;
     };
     let has = |w: &str| main.iter().skip(1).any(|x| x == w);
     let sub = main.get(1).map(String::as_str).unwrap_or_default();
@@ -610,8 +656,8 @@ pub fn command_phrase(command: &str) -> &'static str {
     };
     match program.as_str() {
         "pytest" | "jest" | "vitest" | "rspec" | "phpunit" | "ctest" | "mocha" | "ava"
-        | "nextest" => "Running tests",
-        _ if has("pytest") => "Running tests",
+        | "nextest" => Doing::Tests,
+        _ if has("pytest") => Doing::Tests,
         _ if script(&["test", "tests"])
             || has("test")
                 && !matches!(
@@ -619,52 +665,52 @@ pub fn command_phrase(command: &str) -> &'static str {
                     "git" | "ls" | "cat" | "rg" | "grep" | "find" | "fd"
                 ) =>
         {
-            "Running tests"
+            Doing::Tests
         }
-        _ if program == "xcodebuild" && has("test") => "Running tests",
-        "cargo" if matches!(sub, "build" | "b") => "Building",
-        "cargo" if matches!(sub, "check" | "clippy" | "c") => "Checking the code",
-        "cargo" if sub == "fmt" => "Formatting",
-        "cargo" if matches!(sub, "add" | "install" | "update") => "Installing dependencies",
-        "cargo" if matches!(sub, "run" | "r") => "Running the app",
+        _ if program == "xcodebuild" && has("test") => Doing::Tests,
+        "cargo" if matches!(sub, "build" | "b") => Doing::Building,
+        "cargo" if matches!(sub, "check" | "clippy" | "c") => Doing::Checking,
+        "cargo" if sub == "fmt" => Doing::Formatting,
+        "cargo" if matches!(sub, "add" | "install" | "update") => Doing::Installing,
+        "cargo" if matches!(sub, "run" | "r") => Doing::App,
         "tsc" | "eslint" | "mypy" | "ruff" | "pyright" | "golangci-lint" | "swiftlint"
-        | "biome" => "Checking the code",
-        "prettier" | "black" | "gofmt" | "rustfmt" | "swiftformat" => "Formatting",
+        | "biome" => Doing::Checking,
+        "prettier" | "black" | "gofmt" | "rustfmt" | "swiftformat" => Doing::Formatting,
         "make" | "xcodebuild" | "gradle" | "gradlew" | "ninja" | "cmake" | "vite" | "webpack"
-        | "next" => "Building",
-        "swift" | "go" if sub == "build" => "Building",
-        "swift" | "go" if sub == "run" => "Running the app",
-        _ if script(&["build"]) => "Building",
-        _ if script(&["typecheck", "lint", "check"]) => "Checking the code",
-        _ if script(&["dev", "start", "preview"]) => "Running the app",
+        | "next" => Doing::Building,
+        "swift" | "go" if sub == "build" => Doing::Building,
+        "swift" | "go" if sub == "run" => Doing::App,
+        _ if script(&["build"]) => Doing::Building,
+        _ if script(&["typecheck", "lint", "check"]) => Doing::Checking,
+        _ if script(&["dev", "start", "preview"]) => Doing::App,
         "npm" | "pnpm" | "yarn" | "bun"
             if matches!(sub, "install" | "i" | "add" | "ci")
                 || sub.is_empty() && program == "yarn" =>
         {
-            "Installing dependencies"
+            Doing::Installing
         }
         "pip" | "pip3" | "brew" | "gem" | "bundle" | "pod" if matches!(sub, "install" | "add") => {
-            "Installing dependencies"
+            Doing::Installing
         }
-        "uv" if matches!(sub, "add" | "sync" | "pip") => "Installing dependencies",
+        "uv" if matches!(sub, "add" | "sync" | "pip") => Doing::Installing,
         "git" => match sub {
-            "commit" => "Committing",
-            "push" => "Pushing",
-            "pull" | "fetch" => "Pulling",
-            "checkout" | "switch" | "branch" | "merge" | "rebase" | "stash" | "reset" => {
-                "Working with git"
-            }
-            _ => "Reviewing changes",
+            "commit" => Doing::Committing,
+            "push" => Doing::Pushing,
+            "pull" | "fetch" => Doing::Pulling,
+            "checkout" | "switch" | "branch" | "merge" | "rebase" | "stash" | "reset" => Doing::Git,
+            _ => Doing::Reviewing,
         },
-        "gh" => "Checking GitHub",
-        "curl" | "wget" | "http" => "Calling the network",
-        "docker" | "docker-compose" | "kubectl" => "Working with containers",
+        "gh" => Doing::GitHub,
+        "curl" | "wget" | "http" => Doing::Network,
+        "docker" | "docker-compose" | "kubectl" => Doing::Containers,
         "ls" | "cat" | "head" | "tail" | "sed" | "awk" | "rg" | "grep" | "find" | "fd" | "wc"
         | "tree" | "pwd" | "file" | "stat" | "du" | "which" | "echo" | "less" | "nl" | "sort"
-        | "uniq" | "diff" | "jq" | "bat" | "eza" | "realpath" | "readlink" | "cd" => EXPLORING,
+        | "uniq" | "diff" | "jq" | "bat" | "eza" | "realpath" | "readlink" | "cd" => {
+            Doing::Exploring
+        }
         "python" | "python3" | "node" | "deno" | "ruby" | "bash" | "sh" | "zsh" | "swift"
-        | "go" => "Running a script",
-        _ => RUNNING,
+        | "go" => Doing::Script,
+        _ => Doing::Commands,
     }
 }
 
@@ -810,8 +856,8 @@ pub fn lines_label(added: u32, removed: u32) -> (Option<String>, Option<String>)
 #[cfg(test)]
 mod tests {
     use super::{
-        Place, ToolKind, Trail, command_phrase, headline, labelled, lines_label, op, phrase,
-        placement, summarize, tool_kind, tool_search, trail,
+        Place, ToolKind, Trail, command_doing, headline, labelled, lines_label, op, phrase,
+        placement, summarize, tool_kind, trail, worded,
     };
     use std::path::Path;
     use trek_core::store::{Item, ToolStatus};
@@ -821,7 +867,10 @@ mod tests {
     /// an older row whose arguments were cut off counts only the names that are whole.
     #[test]
     fn loading_tools_reads_as_which_were_loaded() {
-        let said = |detail: &str| tool_search("ToolSearch", detail).expect("a ToolSearch row");
+        let said = |detail: &str| {
+            let (label, text) = worded("ToolSearch", detail).expect("a ToolSearch row");
+            (label.to_string(), text)
+        };
         let both = |label: &str, text: &str| (label.to_string(), text.to_string());
         assert_eq!(
             said("select:mcp__paper__get_guide,mcp__paper__get_basic_info"),
@@ -866,7 +915,7 @@ mod tests {
             said(r#"{"query":"select:mcp__paper__get_guide,Read,mcp__gith…"#).0,
             "Loaded tools"
         );
-        assert_eq!(tool_search("Search", "select:a"), None);
+        assert_eq!(worded("Search", "select:a"), None);
 
         // It's a tool call, not a search of the project, and its row is words alone.
         assert_eq!(tool_kind("ToolSearch"), ToolKind::Other);
@@ -993,7 +1042,7 @@ mod tests {
         let cwd = Path::new("/Users/me/code/app");
         let row = |t: &str, d: &str| {
             let o = op(t, d, Some(cwd));
-            (o.verb, o.text, o.file)
+            (String::from(o.verb), o.text, o.file)
         };
         assert_eq!(
             row("Run command", "cd /Users/me/code/app && ls"),
@@ -1144,7 +1193,7 @@ mod tests {
             ("./scripts/deploy.sh", "Running commands"),
             ("", "Exploring the project"),
         ] {
-            assert_eq!(command_phrase(cmd), want, "{cmd}");
+            assert_eq!(command_doing(cmd).said(), want, "{cmd}");
         }
     }
 

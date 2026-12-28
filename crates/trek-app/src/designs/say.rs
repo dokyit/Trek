@@ -363,8 +363,6 @@ impl DesignsView {
 
     // ───────────────────────────── building it ─────────────────────────────
 
-    /// The box that hands what's picked to an agent of the person's own, in place of the message
-    /// box: where it's built, and who does.
     /// What the agent that builds it may do unasked, as in any message box: its icon, and full
     /// access in the ink that says so.
     fn access(
@@ -393,6 +391,8 @@ impl DesignsView {
         .tip(level.description())
     }
 
+    /// The box that hands what's picked to an agent of the person's own, in place of the message
+    /// box: where it's built, and who does.
     pub(super) fn build_box(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use super::MenuOf;
         let composer = self.composer(window, cx);

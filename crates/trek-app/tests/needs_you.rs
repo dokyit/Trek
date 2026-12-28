@@ -276,7 +276,7 @@ fn the_row_says_what_the_banner_said() {
                 &trek.ws,
                 move |_, event: &trek_app::workspace::WorkspaceEvent, _| {
                     if let trek_app::workspace::WorkspaceEvent::Attention { message, .. } = event {
-                        sink.borrow_mut().push(message.clone());
+                        sink.borrow_mut().push(message.to_string());
                     }
                 },
             )

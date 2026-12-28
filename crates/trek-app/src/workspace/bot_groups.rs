@@ -223,6 +223,7 @@ impl Workspace {
                             trek_core::google::Driver::Bot,
                         )
                         .err()
+                        .map(String::from)
                     }) {
                         self.group_failed(id, &out.bot, &why, cx);
                         continue;

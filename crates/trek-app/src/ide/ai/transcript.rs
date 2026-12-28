@@ -41,6 +41,7 @@ use std::sync::Arc;
 use trek_core::changes::TurnChanges;
 use trek_core::orchestrate as orch;
 use trek_core::store::{Item, ToolStatus};
+use trek_i18n::t;
 
 /// Blocks drawn at first; "Show earlier" adds as many again.
 const SHOWN: usize = 80;
@@ -162,7 +163,7 @@ fn explore_parts(calls: &[(String, String)], cwd: Option<&Path>) -> Vec<Part> {
             ToolKind::WebSearch => web += 1,
             ToolKind::Fetch => fetched.push(o.text),
             _ => other.push(if o.text.is_empty() {
-                o.verb
+                o.verb.into()
             } else {
                 format!("{} {}", o.verb, o.text)
             }),
@@ -628,7 +629,7 @@ impl AiTranscript {
                         };
                         View::Wake {
                             key,
-                            summary: orch::wake_summary(text),
+                            summary: orch::wake_summary(text).shown().into_owned(),
                             text: text.clone(),
                             open: open(*ix),
                         }
@@ -812,8 +813,8 @@ impl AiTranscript {
                             ws, id, &agent, row, detail, output, *status,
                         );
                         View::SubAgent {
-                            label: sub.label,
-                            detail: sub.detail,
+                            label: sub.label.shown().into_owned(),
+                            detail: sub.detail.shown().into_owned(),
                             state: sub.state,
                             child: sub.child,
                             agent: sub.agent,
@@ -1499,8 +1500,8 @@ impl AiTranscript {
                     &id,
                     &p.request_id,
                     &agent,
-                    &p.title,
-                    &p.detail,
+                    &p.title.shown(),
+                    &p.detail.shown(),
                     crate::workspace::permission_requests::about_line(&agent, &p),
                     asked_by,
                     seen,
@@ -1611,7 +1612,7 @@ impl AiTranscript {
         let muted = theme.muted_foreground;
         let secs = started.elapsed().as_secs();
         let doing = if live.reasoning.is_some() {
-            "Thinking".to_string()
+            t!("doing-thinking")
         } else {
             live.items
                 .iter()
@@ -1619,7 +1620,7 @@ impl AiTranscript {
                 .take_while(|i| !matches!(i, Item::User { .. } | Item::Assistant { .. }))
                 .find_map(|i| {
                     if let Item::Tool { title, detail, .. } = i {
-                        Some(phrase(title, detail, None))
+                        Some(phrase(title, detail, None).shown().into_owned())
                     } else {
                         None
                     }

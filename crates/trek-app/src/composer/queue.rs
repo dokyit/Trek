@@ -13,6 +13,7 @@ use gpui_kit::*;
 use std::path::PathBuf;
 use trek_core::orchestrate::Consult;
 use trek_core::queue::Queued;
+use trek_i18n::t;
 
 /// A queued follow-up being changed in the prompt. It's off the queue meanwhile, so it can't go
 /// out half-edited as the turn ends; sending puts it back where it was.
@@ -39,19 +40,18 @@ pub(super) fn first_line(text: &str, images: usize) -> String {
     if let Some(line) = text.lines().find(|l| !l.trim().is_empty()) {
         return line.trim().to_string();
     }
-    let images = format!("{images} image{}", if images == 1 { "" } else { "s" });
     let files = match files.as_slice() {
-        [] => return images,
+        [] => return t!("composer-images", count = images),
         [one] => one.file_name().map_or_else(
             || one.display().to_string(),
             |n| n.to_string_lossy().to_string(),
         ),
-        many => format!("{} files", many.len()),
+        many => t!("composer-files", count = many.len()),
     };
-    if images.starts_with("0 ") {
+    if images == 0 {
         files
     } else {
-        format!("{images}, {files}")
+        format!("{}, {files}", t!("composer-images", count = images))
     }
 }
 
@@ -72,7 +72,7 @@ pub(super) fn sender_label(id: impl Into<ElementId>, name: &str, muted: Hsla) ->
         .max_w(px(180.))
         .truncate()
         .text_color(muted)
-        .child(format!("From {name}"))
+        .child(t!("composer-queued-from", name = name))
         .into_any_element()
 }
 
@@ -241,7 +241,7 @@ impl Composer {
                 from: q.from.as_ref().map(|f| f.name.clone()),
             })
             .collect();
-        let steers = ws.steers(id);
+        let steers = ws.steers_shown(id);
         let sends = ws.cant_send_now(id).is_none();
         let editing = self
             .queue_edit
@@ -337,10 +337,12 @@ impl Composer {
             .children(from.map(|name| sender_label(("queue-from", ix), &name, muted)))
             .child(div().flex_1())
             .when(images > 0 && !compact, |el| {
-                el.child(div().flex_none().text_color(muted).child(format!(
-                    "{images} image{}",
-                    if images == 1 { "" } else { "s" }
-                )))
+                el.child(
+                    div()
+                        .flex_none()
+                        .text_color(muted)
+                        .child(t!("composer-images", count = images)),
+                )
             })
             // Shown with the pointer on the row; laid out always, so nothing moves as it comes.
             .child(
@@ -355,7 +357,7 @@ impl Composer {
                                 .ghost()
                                 .xsmall()
                                 .icon(Icon::new(IconName::ArrowUp).text_color(muted))
-                                .tooltip("Move up")
+                                .tooltip(t!("composer-move-up"))
                                 .on_click(moved(ix - 1)),
                         )
                     })
@@ -365,7 +367,7 @@ impl Composer {
                                 .ghost()
                                 .xsmall()
                                 .icon(Icon::new(IconName::ArrowDown).text_color(muted))
-                                .tooltip("Move down")
+                                .tooltip(t!("composer-move-down"))
                                 .on_click(moved(ix + 1)),
                         )
                     })
@@ -375,7 +377,7 @@ impl Composer {
                                 .ghost()
                                 .xsmall()
                                 .icon(Icon::new(crate::assets::Lucide::Send).text_color(muted))
-                                .tooltip("Send now")
+                                .tooltip(t!("composer-send-now"))
                                 .on_click(move |_, _, cx| {
                                     // Gone, or held, since the row was drawn: the rows say so.
                                     send_ws.update(cx, |ws, cx| {
@@ -390,7 +392,7 @@ impl Composer {
                                 .ghost()
                                 .xsmall()
                                 .icon(Icon::new(crate::assets::Lucide::Pencil).text_color(muted))
-                                .tooltip("Edit")
+                                .tooltip(t!("connections-edit"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.edit_queued(&edit_id, ix, window, cx)
                                 })),
@@ -401,7 +403,7 @@ impl Composer {
                             .ghost()
                             .xsmall()
                             .icon(Icon::new(IconName::Close).text_color(muted))
-                            .tooltip("Remove")
+                            .tooltip(t!("settings-remove"))
                             .on_click(move |_, _, cx| {
                                 drop_ws.update(cx, |ws, cx| ws.queue_remove(&drop_id, ix, cx))
                             }),
@@ -454,8 +456,8 @@ impl Composer {
                     Button::new(("steer-now", ix))
                         .ghost()
                         .xsmall()
-                        .label("Send now")
-                        .tooltip("Stop what it's waiting for and read this")
+                        .label(t!("composer-send-now"))
+                        .tooltip(t!("composer-steer-now-tip"))
                         .on_click(move |_, _, cx| {
                             // Read since the row was drawn: the row says so.
                             ws.update(cx, |ws, cx| {
@@ -480,7 +482,7 @@ impl Composer {
             .text_color(theme.muted_foreground)
             .child(Icon::new(crate::assets::Lucide::Pencil).xsmall())
             .child(div().flex_1().min_w_0().truncate().child(text))
-            .child(div().flex_none().child("Editing · Esc to cancel"))
+            .child(div().flex_none().child(t!("composer-queued-editing")))
             .into_any_element()
     }
 }

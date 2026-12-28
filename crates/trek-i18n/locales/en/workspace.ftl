@@ -346,7 +346,6 @@ sub-agent-no-thread = No such thread.
 sub-agent-finished = It has already finished.
 sub-agent-write-in-thread = Write to its thread instead.
 sub-agent-old-trek = { $machine } needs a newer Trek to steer its sub-agents from here.
-
 ## The checks of a thread's pull request
 
 ci-stopped-sending = { $checks }. Trek stopped sending it after { $tries } tries.
@@ -413,3 +412,280 @@ clone-started = Cloning { $repository } into { $folder }. It opens when it's don
 clone-done = Cloned { $name }
 clone-failed = Couldn't clone { $repository }: { $why }
 clone-not-seen = check the name, and that you can see it (for a private one, sign in with gh auth login)
+
+## Agents, as the model menu and Settings find them
+
+unready-signed-out = { $name } needs you to sign in.
+unready-not-running = { $name } isn't running.
+plan-mode-missing = { $agent } has no plan mode.
+plan-agent-updating = { $agent } is updating. Approve the plan once it's done.
+agent-installed-sign-in = { $name } is installed. Sign in to start using it.
+answer-session-ended = The agent's session had ended before it took the answer. Send a message to carry on.
+## Plan limits: using a reset
+
+reset-in-use = That reset is being used already
+reset-used = Usage limits reset
+reset-failed = Couldn't use the reset: { $error }
+## Files as they were: checkpoints and what putting them back does
+
+checkpoint-not-git = This folder isn't a git repository, so Trek keeps no file checkpoints for it.
+checkpoint-steered = This message was sent while a turn was running, so it has no file checkpoint of its own; undo that turn to put the files back.
+checkpoint-failed = Trek couldn't take a file checkpoint when this was sent ({ $why }), so the files stay as they are.
+checkpoint-missing = There's no file checkpoint from before this message (it was sent before Trek kept them, outside Trek, or in a worktree since removed), so the files stay as they are.
+checkpoint-worktree-missing = This thread's worktree is missing, so its files can't be restored now. To put them back too, recreate it from its branch first.
+checkpoint-not-taken = Couldn't checkpoint the files: { $error }
+restore-failed = Couldn't restore the files: { $error }
+restore-some-failed = Couldn't restore { $what }{ $more ->
+    [0] {""}
+   *[other] {" "}and { $more } more
+}
+restore-done = { $count ->
+    [one] Restored 1 file
+   *[other] Restored { $count } files
+}
+restore-folder-busy = “{ $thread }” is working in this folder: restoring files now would change them under it. Wait for it, or rewind without restoring files.
+note-not-restored = Couldn't bring the note back: { $error }
+## Threads
+
+thread-folder-not-made = Couldn't make a folder for the thread: { $error }
+thread-worktree-not-started = Couldn't start a worktree: { $error }
+thread-not-created = Couldn't create thread: { $error }
+thread-not-deleted = Couldn't delete: { $error }
+fork-failed = Couldn't fork: { $error }
+thread-settled = Settled “{ $title }”
+thread-settled-unnamed = Settled
+thread-snoozed-hours = Snoozed for { $hours } h
+thread-snoozed-until-time = Snoozed until { $time }
+thread-snoozed-until-day = Snoozed until { $weekday } { $time }
+thread-snoozed-unsettled = { $snoozed }. It's out of Settled.
+thread-archived = Archived
+title-no-claude = Titles are written with Claude Code, which isn't available. Used the first message instead.
+title-failed = Couldn't write a title: { $error }
+## Alerts about a thread: a toast, a banner and a phone's notification
+
+alert-finished = Finished: { $title }
+alert-failed = Failed: { $title }
+alert-thread-finished = Thread completed · { $title }
+alert-thread-failed = Thread failed · { $title }
+## Trek's own commands, in the / menu
+
+command-new = Start a new thread in this project
+command-usage = Show plan usage and reset times
+command-context = Show how much of the context window is used
+command-cost = Show this session's estimated cost
+command-model = Show the model this thread uses
+command-permissions = Show or change how much the agent asks first
+command-supervised = Ask before every edit and command
+command-edits = Apply file edits; ask before commands
+command-auto = Work on its own; check before risky actions
+command-full = No prompts and no sandbox
+command-consult = Ask other models first: /consult sol high, opus max: your message
+command-arena = Have other models each design it, judged blind: /consult arena: your message
+command-restate = Have the agent say back what you asked before it starts: /restate your message, or /restate alone for the thread so far
+## Why compact now: the chip on an idle thread
+
+compact-why-key =
+    The prompt cache has expired: it lasts about 5 minutes on an API key.
+    Your next message re-reads all { $tokens } tokens at full price.
+    Compact first to send less.
+compact-why-plan =
+    The prompt cache has expired: it lasts about an hour on a subscription.
+    Your next message re-reads all { $tokens } tokens, and they count against your limits.
+    Compact first to send less.
+## The keys that jump to a thread, when there's nowhere to go
+
+jump-nothing = Nothing needs you.
+jump-only-this = Only this thread needs you.
+jump-no-prompt = No prompt sent since Trek opened.
+jump-prompt-gone = The thread you last sent a prompt to is gone.
+jump-already-there = You last sent a prompt here.
+## Why a card is asked every time: { $what } is one of the asks-always- messages below it, or a secret-reason-
+
+asks-always = Trek always asks about { $what }.
+asks-always-rule = Your rule asks about this every time: { $rule }.
+asks-always-app-store = App Store Connect changes that publish or can't be undone
+asks-always-paid = anything you'd pay for
+asks-always-described = a command its agent only describes
+secret-reason-muse = a secret in work Muse asked for
+secret-reason-bot = a secret a bot uses
+secret-reason-group = a secret a bot uses in a group
+secret-reason-staff = a secret a bot uses in the staff's work
+secret-reason-others = a secret in a bot's chat that someone else writes in
+secret-reason-event = a secret in work a bot started by itself
+secret-reason-unread = a bot's command when it can't tell where a secret goes
+# On Linux, where the user says yes to each one.
+secret-reason-fill = a sign-in an agent has Trek fill
+## The card for a secret the agent asks the user for
+
+secret-card-name = Secret: { $name }
+secret-in-card = The secret goes in the card, not the chat. Decline the card to say something else.
+secret-not-saved = Trek couldn't save { $name }.
+## A connection's question: what's wrong with an answer to it
+
+server-over = It isn't asking any more.
+server-field-unknown = That isn't one of the fields it asked for.
+server-field-needed = { $field } is needed.
+server-field-secret = { $field } looks like a password or a key. Those never go through a form like this.
+server-field-short = { $field } needs at least { $min } characters.
+server-field-long = { $field } takes at most { $max } characters.
+server-field-email = { $field } isn't an email address.
+server-field-address = { $field } isn't a web address.
+server-field-date = { $field } is a date, like 2026-12-24.
+server-field-date-time = { $field } is a date and time, like 2026-12-24T09:30:00Z.
+server-field-number = { $field } isn't a number.
+server-field-whole = { $field } is a whole number.
+server-field-least = { $field } is at least { $min }.
+server-field-most = { $field } is at most { $max }.
+server-field-choice = { $field }: that isn't one of the choices.
+server-field-pick-least = { $field }: pick at least { $min }.
+server-field-pick-most = { $field }: pick at most { $max }.
+## Plan limits: threads that wait for a reset
+
+limit-paused-until = Paused until { $time }: { $title }
+limit-reached-resets = Usage limit reached, resets { $time }: { $title }
+limit-reached = Usage limit reached: { $title }
+limit-continued = Continued on { $account }: { $title }
+limit-resumed = Resumed: { $title }
+limit-overdue = { $count ->
+    [one] A usage limit reset while Trek was closed: its thread resumes in a moment.
+   *[other] Usage limits reset while Trek was closed: { $count } threads resume in a moment.
+}
+## Toasts of a thread: its queue, a hand-off, the split view
+
+queue-removed = Removed from the queue
+handed-off = Handed off to a new thread · { $title }
+## Setting up an agent
+
+setup-hidden = Setup is in Settings › General if you want it again.
+setup-free-ready = You're set up with a free model. Ask it anything.
+setup-agent-ready = { $agent } is ready. Ask it anything.
+## A message sent into a running turn: what it waits on. { $step } is a command, or one of the steer-its- names
+
+steer-its-sub-agent = its sub-agent
+steer-its-command = its command
+steer-its-step = this step
+steer-steps = { $step } and { $more } more
+steer-after-answer = Read once you've answered
+steer-stopping = Stopping { $step }
+steer-sending = Sending it now
+steer-waiting = Waiting for { $step } to finish
+steer-next-step = Read at its next step
+## Turns cut off by a quit or a crash
+
+resume-recap = Starts again from a recap of this thread
+resume-session = Reopens its { $agent } session
+resume-session-or-recap = Reopens its { $agent } session if it can, or starts from a recap
+resume-at-launch = { $count ->
+    [one] Resuming 1 interrupted thread.
+   *[other] Resuming { $count } interrupted threads.
+}
+resume-worktree-missing = Its worktree is missing. Restore it, then try again.
+interrupted-waiting = { $count ->
+    [one] 1 thread is waiting for you
+   *[other] { $count } threads are waiting for you
+}
+interrupted-working = { $count ->
+    [one] 1 thread was interrupted
+   *[other] { $count } threads were interrupted
+}
+interrupted-waiting-too = { $count ->
+    [one] 1 is waiting for you
+   *[other] { $count } are waiting for you
+}
+## A switch of agent or account: where it goes, what the new agent isn't given
+
+switch-to-account = the { $account } account
+account-default = Default
+account-folder-failed = Couldn't make this account's folder
+handover-outputs = output of { $count ->
+    [one] 1 tool call
+   *[other] { $count } tool calls
+}
+handover-thinking = thinking
+handover-images = { $count ->
+    [one] 1 image
+   *[other] { $count } images
+}
+handover-messages = { $count ->
+    [one] 1 earlier message
+   *[other] { $count } earlier messages
+}
+handover-secrets = { $count ->
+    [one] 1 secret
+   *[other] { $count } secrets
+}
+handover-left-out = Left out: { $list }.
+handover-left-out-searchable = Left out: { $list }. The new agent can search the transcript on { -this-computer } if it needs them, with secrets removed.
+## What a thread waits on
+
+waiting-on-one = Waiting on { $model }
+waiting-on-two = Waiting on { $model } and { $other }
+waiting-on-mixed = Waiting on { $model } and a sub-agent
+waiting-on-count = { $count ->
+    [one] Waiting on a sub-agent
+   *[other] Waiting on { $count } sub-agents
+}
+## Why another model can't be consulted: it follows a colon and a full stop follows it
+
+consult-tools-off = Sub-agent tools are off in Settings → Tools
+consult-no-channel = Trek couldn't open its sub-agent channel this run
+consult-agent-cannot = { $agent } can't use Trek's tools: pick Claude Code, Codex or an ACP agent to consult
+consult-no-server = Trek's tool server (trek-mcp) is missing from this build
+google-refused = { $agent } is on a personal Google plan, and Google doesn't allow { $who ->
+    [sub-agent] another agent to hand it work as a sub-agent
+    [consult] another agent to consult it
+    [start-thread] another agent to start a thread on it
+    [send] another agent to send it messages
+    [handoff] an agent to hand work off to it
+    [orchestrator] Trek to wake it with sub-agents' and started threads' reports
+    [schedule] a schedule to run it
+    [bot] a bot to run it
+    [plugin] a plugin to send it messages
+   *[auto-resume] Trek to resume it by itself
+}: only you, in a thread of your own. Use Gemini with an API key instead (Trek's Gemini API agent, or Gemini CLI set to an API key), or another agent. Why: { $url }
+## What happens to a thread's sub-agents when it goes
+
+sub-agents-archived = { $count ->
+    [one] Its sub-agent is
+   *[other] Its { $count } sub-agents are
+} archived with it{ $stop ->
+    [none] .
+    [it] , and stopped.
+   *[some] ; { $running } still at work stop.
+}
+sub-agents-deleted = { $count ->
+    [one] Its sub-agent is
+   *[other] Its { $count } sub-agents are
+} deleted with it{ $stop ->
+    [none] .
+    [it] , and stopped.
+   *[some] ; { $running } still at work stop.
+}
+## Stopping a sub-agent or writing to it
+
+sub-agent-not-its = That sub-agent isn't this thread's.
+sub-agent-session-ended = Its session has ended.
+sub-agent-no-stop = { $agent } doesn't let Trek stop its sub-agents.
+sub-agent-no-message = { $agent } doesn't take messages for its sub-agents while they run. Write to the thread, and its agent can pass it on.
+sub-agent-write-something = Write something to send.
+## Why an agent's account, usage or models couldn't be read
+
+usage-signed-out = Not signed in, so its plan usage can't be read. Sign in to the agent and Trek will pick it up.
+usage-read-failed = Couldn't read its plan usage just now. Trek will try again shortly.
+usage-late = Its usage didn't arrive in time. Trek will ask again shortly.
+usage-old-reading = Couldn't refresh this just now. These are from the last reading.
+usage-no-answer = { $agent } didn't answer in time
+usage-exited = { $agent } exited
+usage-quota-failed = { $agent } couldn't fetch its quota
+usage-quota-none = { $agent } didn't report its quota
+usage-part-account = account: { $error }
+usage-part-limits = rate limits: { $error }
+usage-part-skills = skills: { $error }
+usage-part-models = models: { $error }
+usage-timed-out = timed out
+usage-codex-late = codex app-server timed out
+usage-managed-by-team = Usage limits are managed by your team.
+usage-devin-trust = Devin asked to trust a folder before showing its quota
+usage-devin-not-started = Devin's terminal UI didn't start
+usage-devin-status = devin auth status failed
+usage-grok-not-opened = Grok's dashboard didn't open

@@ -26,6 +26,7 @@
 //!    script, so nothing said from there is proof.
 
 use std::time::{Duration, Instant};
+use trek_i18n::{Said, said};
 
 /// What every page may load from without the user being asked, as Content-Security-Policy
 /// sources (a source ending in `/` covers what's under it). See the module's notes for what
@@ -402,11 +403,11 @@ impl Asks {
 
 /// What the card's strip says for the hosts it asks about: "cdn.example.com",
 /// "a.example.com and b.example.com", "a.example.com, b.example.com and c.example.com".
-pub fn host_list(hosts: &[String]) -> String {
+pub fn host_list(hosts: &[String]) -> Said {
     match hosts {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => Said::default(),
+        [one] => one.into(),
+        [rest @ .., last] => said!("notice-and", first = rest.join(", "), last = last),
     }
 }
 

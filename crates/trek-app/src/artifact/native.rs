@@ -29,6 +29,7 @@ use gpui_kit::*;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
+use trek_i18n::{Said, said};
 
 /// What a view reports, bridged to the card's task.
 pub enum Event {
@@ -134,8 +135,8 @@ pub struct NativeSurface {
 impl NativeSurface {
     /// A view for `spec` over the window whose handle is `handle`, hidden until placed. Never
     /// from inside an update (see `ArtifactState::make`).
-    pub fn new(spec: Spec, handle: raw_window_handle::RawWindowHandle) -> Result<Self, String> {
-        let clip = platform::Clip::new(handle).ok_or("Couldn't make the web view's container.")?;
+    pub fn new(spec: Spec, handle: raw_window_handle::RawWindowHandle) -> Result<Self, Said> {
+        let clip = platform::Clip::new(handle).ok_or_else(|| said!("artifact-no-container"))?;
         let parent = clip.handle();
         let Spec {
             origin,
@@ -164,7 +165,17 @@ impl NativeSurface {
         #[cfg(windows)]
         let builder = wry::WebViewBuilder::new_with_web_context(&mut context)
             .with_focused(false)
-            .with_background_color((background.0, background.1, background.2, 255));
+            .with_background_color((background.0, background.1, background.2, 255))
+            // A link that leads out is asked for as a new window, which is refused and opens in
+            // the user's browser by the same rule. Begun in the page and refused, WebView2 would
+            // put an error page of its own in the page's place.
+            .with_initialization_script(
+                "addEventListener('click', e => { \
+                   const a = e.target.closest?.('a[href], area[href]'); \
+                   if (/^(https?|mailto):$/.test(a?.protocol) && a.origin !== location.origin) \
+                     a.target = '_blank'; \
+                 }, true);",
+            );
         #[cfg(target_os = "macos")]
         let builder = {
             let _ = background;

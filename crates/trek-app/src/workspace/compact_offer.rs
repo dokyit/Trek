@@ -7,6 +7,7 @@ use super::{Scope, Workspace};
 use trek_agents::Billing;
 use trek_core::AgentId;
 use trek_core::store::Item;
+use trek_i18n::{Said, said};
 
 /// From this share of its window a thread counts as large.
 pub const LARGE: f32 = 0.4;
@@ -46,16 +47,12 @@ impl CompactOffer {
     }
 
     /// The chip's tooltip: why now, and what compacting does.
-    pub fn why(&self) -> String {
+    pub fn why(&self) -> Said {
         let tokens = crate::context_popover::fmt_tokens(self.used);
         if self.life == KEY_CACHE_MS {
-            format!(
-                "The prompt cache has expired: it lasts about 5 minutes on an API key.\nYour next message re-reads all {tokens} tokens at full price.\nCompact first to send less."
-            )
+            said!("compact-why-key", tokens = tokens)
         } else {
-            format!(
-                "The prompt cache has expired: it lasts about an hour on a subscription.\nYour next message re-reads all {tokens} tokens, and they count against your limits.\nCompact first to send less."
-            )
+            said!("compact-why-plan", tokens = tokens)
         }
     }
 }

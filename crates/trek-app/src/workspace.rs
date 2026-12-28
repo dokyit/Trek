@@ -362,9 +362,9 @@ impl Unready {
     /// What the menu says of an agent named `name`.
     pub fn says(self, name: &str) -> String {
         match self {
-            Unready::SignedOut => format!("{name} needs you to sign in."),
-            Unready::NotRunning => format!("{name} isn't running."),
-            Unready::NotInstalled => format!("{name} isn't installed."),
+            Unready::SignedOut => t!("unready-signed-out", name = name),
+            Unready::NotRunning => t!("unready-not-running", name = name),
+            Unready::NotInstalled => t!("unready-not-installed", name = name),
         }
     }
 }
@@ -431,8 +431,8 @@ impl DraftPicks {
 #[derive(Debug, Clone)]
 pub struct PendingPermission {
     pub request_id: String,
-    pub title: String,
-    pub detail: String,
+    pub title: Said,
+    pub detail: Said,
     /// A question or a plan, when the agent asked for more than yes/no.
     pub prompt: Option<trek_agents::Prompt>,
     /// Offered once its turn was over (Codex's plan): it outlives the session that offered it,
@@ -906,24 +906,24 @@ pub enum NoCheckpoint {
 
 impl NoCheckpoint {
     /// Why, for a tooltip.
-    pub fn short(&self) -> &'static str {
+    pub fn short(&self) -> String {
         match self {
-            NoCheckpoint::NotGit => "files aren't restored: not a git repository",
-            NoCheckpoint::Steered => "files aren't restored: sent mid-turn",
-            NoCheckpoint::Failed(_) => "files aren't restored: the checkpoint failed",
-            NoCheckpoint::Missing => "files aren't restored: no checkpoint",
-            NoCheckpoint::WorktreeMissing => "files aren't restored: the worktree is missing",
+            NoCheckpoint::NotGit => t!("files-not-git"),
+            NoCheckpoint::Steered => t!("files-steered"),
+            NoCheckpoint::Failed(_) => t!("files-checkpoint-failed"),
+            NoCheckpoint::Missing => t!("files-no-checkpoint"),
+            NoCheckpoint::WorktreeMissing => t!("files-worktree-missing"),
         }
     }
 
     /// Why, in full.
-    pub fn explain(&self) -> String {
+    pub fn explain(&self) -> Said {
         match self {
-            NoCheckpoint::NotGit => "This folder isn't a git repository, so Trek keeps no file checkpoints for it.".into(),
-            NoCheckpoint::Steered => "This message was sent while a turn was running, so it has no file checkpoint of its own; undo that turn to put the files back.".into(),
-            NoCheckpoint::Failed(why) => format!("Trek couldn't take a file checkpoint when this was sent ({why}), so the files stay as they are."),
-            NoCheckpoint::Missing => "There's no file checkpoint from before this message (it was sent before Trek kept them, outside Trek, or in a worktree since removed), so the files stay as they are.".into(),
-            NoCheckpoint::WorktreeMissing => "This thread's worktree is missing, so its files can't be restored now. To put them back too, recreate it from its branch first.".into(),
+            NoCheckpoint::NotGit => said!("checkpoint-not-git"),
+            NoCheckpoint::Steered => said!("checkpoint-steered"),
+            NoCheckpoint::Failed(why) => said!("checkpoint-failed", why = why),
+            NoCheckpoint::Missing => said!("checkpoint-missing"),
+            NoCheckpoint::WorktreeMissing => said!("checkpoint-worktree-missing"),
         }
     }
 
@@ -2110,13 +2110,20 @@ pub enum MakeThreadError {
     Create(String),
 }
 
+impl MakeThreadError {
+    pub fn said(&self) -> Said {
+        match self {
+            MakeThreadError::Folder(e) => said!("thread-folder-not-made", error = e),
+            MakeThreadError::Worktree(e) => said!("thread-worktree-not-started", error = e),
+            MakeThreadError::Create(e) => said!("thread-not-created", error = e),
+        }
+    }
+}
+
+/// In English, for an agent or a phone: `said` has the user's language.
 impl std::fmt::Display for MakeThreadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            MakeThreadError::Folder(e) => write!(f, "Couldn't make a folder for the thread: {e}"),
-            MakeThreadError::Worktree(e) => write!(f, "Couldn't start a worktree: {e}"),
-            MakeThreadError::Create(e) => write!(f, "Couldn't create thread: {e}"),
-        }
+        f.write_str(self.said().as_str())
     }
 }
 
@@ -2180,9 +2187,10 @@ pub enum WorkspaceEvent {
     /// A thread needs the user or finished: an in-app toast when it's off screen, plus a system
     /// banner / sound per the notification settings.
     Attention {
-        message: String,
+        /// A phone is sent its English.
+        message: Said,
         thread: String,
-        button: Option<&'static str>,
+        button: Option<String>,
     },
     FocusComposer,
     /// The editor's AI side bar takes the keys (a chat tab switched or opened, the editor shown).
@@ -3029,9 +3037,20 @@ impl Workspace {
         // doesn't wait for it on the UI thread, as it did when its session started.
         std::thread::spawn(|| {
             trek_core::detect::login_path();
-            // And the Open in programs, found on that PATH: the hub lists them on every frame.
-            trek_core::open_in::warm();
         });
+        // And the Open in programs, which the hub lists on every frame: it's drawn without them
+        // until they're found, then once more.
+        let (found, openers) = async_channel::bounded::<()>(1);
+        std::thread::spawn(move || {
+            crate::hub::find_openers();
+            let _ = found.try_send(());
+        });
+        cx.spawn(async move |_, cx| {
+            if openers.recv().await.is_ok() {
+                cx.update(|cx| cx.refresh_windows());
+            }
+        })
+        .detach();
         // Agents and language servers a crashed run left behind go first.
         cx.background_executor()
             .spawn(async { trek_core::procs::reap_stale() })
@@ -6665,7 +6684,7 @@ impl Workspace {
     pub fn plan_unavailable(&self, agent: &AgentId) -> Option<String> {
         let reported = self.acp_info.get(&agent.key())?.as_ref().ok()?;
         (reported.plan == Some(false))
-            .then(|| format!("{} has no plan mode.", agent.display_name()))
+            .then(|| t!("plan-mode-missing", agent = agent.display_name()))
     }
 
     /// Agents the model menu can't offer, and why, so it can say so and point at Settings: signed
@@ -6793,7 +6812,7 @@ impl Workspace {
             }
             Err(e) => {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: e.to_string(),
+                    message: e.said().shown().into_owned(),
                     undo: None,
                 });
                 // The message goes back to the composer (which let go of it as it was sent).
@@ -8073,7 +8092,7 @@ impl Workspace {
         // to the composer instead, so the user can rethink them.
         let mut continue_queue = false;
         let mut muse_again = false;
-        let mut notify_text: Option<String> = None;
+        let mut notify_text: Option<Said> = None;
         // What the agent did to a simulator, for the Simulator tool.
         let mut sim: Vec<crate::panels::simulator::SimActivity> = vec![];
         // What a tool call says about the Mac's permissions: computer use started, or a protected
@@ -8654,13 +8673,17 @@ impl Workspace {
                                     &detail,
                                 )
                             }
-                            _ => detail,
+                            _ => detail.into(),
                         };
-                        notify_why = Some(attention::Why::asking(&title, &detail, prompt.as_ref()));
+                        notify_why = Some(attention::Why::asking(
+                            &title,
+                            detail.clone(),
+                            prompt.as_ref(),
+                        ));
                         let after_turn = live.turn_started.is_none();
                         live.ask(PendingPermission {
                             request_id,
-                            title,
+                            title: title.into(),
                             detail,
                             prompt,
                             after_turn,
@@ -9257,10 +9280,10 @@ impl Workspace {
                     // A thread an agent started (or handed off to) the user may not have seen
                     // start: it says so, with a way to it.
                     let message = match (failed, lineage::agent_started(t)) {
-                        (false, false) => format!("Finished: {}", t.title),
-                        (true, false) => format!("Failed: {}", t.title),
-                        (false, true) => format!("Thread completed · {}", t.title),
-                        (true, true) => format!("Thread failed · {}", t.title),
+                        (false, false) => said!("alert-finished", title = &t.title),
+                        (true, false) => said!("alert-failed", title = &t.title),
+                        (false, true) => said!("alert-thread-finished", title = &t.title),
+                        (true, true) => said!("alert-thread-failed", title = &t.title),
                     };
                     notify_text.get_or_insert(message);
                     if let Some(l) = self.live.get_mut(id).filter(|_| woke) {
@@ -9325,7 +9348,7 @@ impl Workspace {
             let button = self
                 .thread(id)
                 .filter(|t| lineage::agent_started(t))
-                .map(|_| "Open thread");
+                .map(|_| t!("toast-open-thread"));
             cx.emit(WorkspaceEvent::Attention {
                 message,
                 thread: id.to_string(),
@@ -10371,7 +10394,10 @@ impl Workspace {
             };
             self.mutate_thread(id, cx, |t| t.run_state = state);
             if !taken {
-                cx.emit(WorkspaceEvent::Toast { message: "The agent's session had ended before it took the answer. Send a message to carry on.".into(), undo: None });
+                cx.emit(WorkspaceEvent::Toast {
+                    message: t!("answer-session-ended"),
+                    undo: None,
+                });
             }
         }
         cx.notify();
@@ -10402,10 +10428,7 @@ impl Workspace {
             .map(|t| t.agent.clone())
             .filter(|a| after_turn && self.agent_updating(&a.key()))
         {
-            let message = format!(
-                "{} is updating. Approve the plan once it's done.",
-                agent.display_name()
-            );
+            let message = t!("plan-agent-updating", agent = agent.display_name());
             cx.emit(WorkspaceEvent::Toast {
                 message,
                 undo: None,
@@ -10832,7 +10855,7 @@ impl Workspace {
                 live.revision += 1;
                 if first {
                     cx.emit(WorkspaceEvent::Failure {
-                        message: format!("Couldn't checkpoint the files: {e:#}"),
+                        message: t!("checkpoint-not-taken", error = format!("{:#}", e)),
                     });
                 }
             }
@@ -10860,7 +10883,7 @@ impl Workspace {
                     }
                 });
                 let failed = match &result {
-                    Err(e) => Some(format!("Couldn't restore the files: {e:#}")),
+                    Err(e) => Some(t!("restore-failed", error = format!("{:#}", e))),
                     Ok(_) => restored
                         .and_then(|r| {
                             r.failed
@@ -10873,12 +10896,7 @@ impl Workspace {
                             } else {
                                 format!("{path}: {why}")
                             };
-                            let more = if n > 1 {
-                                format!(" and {} more", n - 1)
-                            } else {
-                                String::new()
-                            };
-                            format!("Couldn't restore {what}{more}")
+                            t!("restore-some-failed", what = what, more = n - 1)
                         }),
                 };
                 // Restoring went wrong: the checkpoints it would have dropped stay, so the
@@ -10890,15 +10908,9 @@ impl Workspace {
                 let n = restored.map_or(0, |r| r.restored());
                 let message = match (n, failed) {
                     (0, Some(f)) => Some(f),
-                    (n, Some(f)) => Some(format!(
-                        "Restored {n} file{} · {f}",
-                        if n == 1 { "" } else { "s" }
-                    )),
+                    (n, Some(f)) => Some(format!("{} · {f}", t!("restore-done", count = n))),
                     (0, None) => None,
-                    (n, None) => Some(format!(
-                        "Restored {n} file{}",
-                        if n == 1 { "" } else { "s" }
-                    )),
+                    (n, None) => Some(t!("restore-done", count = n)),
                 };
                 let undo = restored.and_then(|r| {
                     let paths = r
@@ -11002,7 +11014,7 @@ impl Workspace {
         }
         if self.turn_running(id) {
             cx.emit(WorkspaceEvent::Toast {
-                message: "Stop the running turn first.".into(),
+                message: t!("stop-turn-first"),
                 undo: None,
             });
             return None;
@@ -11017,7 +11029,7 @@ impl Workspace {
                 .and_then(|c| self.working_in_checkout(c, id))
             {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: format!("“{other}” is working in this folder: restoring files now would change them under it. Wait for it, or rewind without restoring files."),
+                    message: t!("restore-folder-busy", thread = other),
                     undo: None,
                 });
                 return None;
@@ -11286,7 +11298,7 @@ impl Workspace {
         }
         if at == ForkAt::End && self.turn_running(id) {
             cx.emit(WorkspaceEvent::Toast {
-                message: "Wait for the turn to finish, or fork from an earlier message.".into(),
+                message: t!("fork-turn-running"),
                 undo: None,
             });
             return None;
@@ -11418,7 +11430,7 @@ impl Workspace {
             Ok(t) => t,
             Err(e) => {
                 cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Couldn't fork: {e}"),
+                    message: t!("fork-failed", error = e.to_string()),
                 });
                 return None;
             }
@@ -11446,7 +11458,7 @@ impl Workspace {
         if let Err(e) = self.events_forked(id, &fork.id) {
             let _ = self.store.delete_thread(&fork.id);
             cx.emit(WorkspaceEvent::Failure {
-                message: format!("Couldn't fork: {e}"),
+                message: t!("fork-failed", error = e.to_string()),
             });
             return None;
         }
@@ -11516,11 +11528,11 @@ impl Workspace {
         });
         // Named, so a stray ⌘E is noticed (and undone) before the thread leaves sight.
         let message = match self.thread(id) {
-            Some(t) => format!(
-                "Settled “{}”",
-                trek_core::orchestrate::preview(&t.title, 48)
+            Some(t) => t!(
+                "thread-settled",
+                title = trek_core::orchestrate::preview(&t.title, 48)
             ),
-            None => "Settled".into(),
+            None => t!("thread-settled-unnamed"),
         };
         cx.emit(WorkspaceEvent::Toast {
             message,
@@ -11564,7 +11576,7 @@ impl Workspace {
 
     /// Out of the inbox until then; when it wakes it's back in the inbox, settled or not before.
     pub fn snooze(&mut self, id: &str, hours: i64, cx: &mut Context<Self>) {
-        let said = format!("Snoozed for {hours} h");
+        let said = t!("thread-snoozed-hours", hours = hours);
         self.snooze_at(id, now_ms() + hours * 3_600_000, Some(said), cx);
     }
 
@@ -11592,7 +11604,7 @@ impl Workspace {
         }
         self.archive_quietly(id, cx);
         cx.emit(WorkspaceEvent::Toast {
-            message: "Archived".into(),
+            message: t!("thread-archived"),
             undo: Some(UndoAction::Unarchive(id.into())),
         });
     }
@@ -11749,17 +11761,9 @@ impl Workspace {
             t.settled_at = None;
             t.branch = None;
         });
-        let when = chrono::DateTime::from_timestamp_millis(at)
-            .map(|t| t.with_timezone(&chrono::Local))
-            .map(|t| {
-                let today = t.date_naive() == chrono::Local::now().date_naive();
-                t.format(if today { "%-I:%M %p" } else { "%a %-I:%M %p" })
-                    .to_string()
-            })
-            .unwrap_or_default();
-        let said = said.unwrap_or_else(|| format!("Snoozed until {when}"));
+        let said = said.unwrap_or_else(|| snoozed_until(at));
         let message = match before.1 {
-            Some(_) => format!("{said}. It's out of Settled."),
+            Some(_) => t!("thread-snoozed-unsettled", snoozed = said),
             None => said,
         };
         cx.emit(WorkspaceEvent::Toast {
@@ -11853,7 +11857,7 @@ impl Workspace {
         if let Err(e) = result {
             // All that's saved of it stays, then. Its turn and its sub-agents were stopped.
             cx.emit(WorkspaceEvent::Failure {
-                message: format!("Couldn't delete: {e}"),
+                message: t!("thread-not-deleted", error = e.to_string()),
             });
             self.reload(cx);
             return;
@@ -12007,7 +12011,10 @@ impl Workspace {
         if !claude {
             if announce {
                 self.rename(id, trek_core::import_title(&request), cx);
-                cx.emit(WorkspaceEvent::Toast { message: "Titles are written with Claude Code, which isn't available. Used the first message instead.".into(), undo: None });
+                cx.emit(WorkspaceEvent::Toast {
+                    message: t!("title-no-claude"),
+                    undo: None,
+                });
             }
             return;
         }
@@ -12030,7 +12037,7 @@ impl Workspace {
                 Ok(_) if !announce && this.thread(&id).map(|t| t.title.clone()) != asked_over => {}
                 Ok(title) => this.rename(&id, title, cx),
                 Err(e) if announce => cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Couldn't write a title: {e}"),
+                    message: t!("title-failed", error = e),
                 }),
                 Err(e) => tracing::warn!("auto title: {e}"),
             });
@@ -12107,7 +12114,7 @@ impl Workspace {
             // Not under a running turn: the agent's edits since would be lost under it.
             UndoAction::Unrestore { thread, .. } if self.turn_running(&thread) => {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: "Stop the running turn first.".into(),
+                    message: t!("stop-turn-first"),
                     undo: None,
                 });
             }
@@ -12157,7 +12164,7 @@ impl Workspace {
                     cx.notify();
                 }
                 Err(e) => cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Couldn't bring the note back: {e}"),
+                    message: t!("note-not-restored", error = e.to_string()),
                 }),
             },
             UndoAction::RestoreComments { key, drafts } => self.restore_comments(&key, drafts, cx),
@@ -12705,11 +12712,11 @@ impl Workspace {
     pub fn use_reset_credit_then(
         &mut self,
         credit_id: String,
-        done: impl FnOnce(Result<(), String>) + 'static,
+        done: impl FnOnce(Result<(), Said>) + 'static,
         cx: &mut Context<Self>,
     ) {
         if !self.reset_credits_in_flight.insert(credit_id.clone()) {
-            done(Err("That reset is being used already".into()));
+            done(Err(said!("reset-in-use")));
             return;
         }
         cx.notify();
@@ -12752,6 +12759,8 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.reset_credits_in_flight.remove(&credit_id);
                 cx.notify();
+                let res =
+                    res.map_err(|e| said!("reset-failed", error = trek_agents::error_said(&e)));
                 match &res {
                     Ok(()) => {
                         // Spent: gone from the list now, not when the re-read lands.
@@ -12765,15 +12774,15 @@ impl Workspace {
                         // Re-read now (past the 30-second throttle) so the bars jump to 0%.
                         this.refresh_usage_now(cx);
                         cx.emit(WorkspaceEvent::Toast {
-                            message: "Usage limits reset".into(),
+                            message: t!("reset-used"),
                             undo: None,
                         });
                     }
                     Err(e) => cx.emit(WorkspaceEvent::Failure {
-                        message: format!("Couldn't use the reset: {e:#}"),
+                        message: e.shown().into_owned(),
                     }),
                 }
-                done(res.map_err(|e| format!("Couldn't use the reset: {e:#}")));
+                done(res);
             });
         })
         .detach();
@@ -12829,7 +12838,7 @@ impl Workspace {
             // Without a status of its own, Settings keeps what Devin's ACP probe said of its login.
             Err(e) => {
                 if let Some(st) = self.agent_status.get_mut(&key) {
-                    st.error = Some(e.to_string());
+                    st.error = Some(trek_agents::error_said(&e));
                 }
             }
         }
@@ -12898,10 +12907,7 @@ impl Workspace {
                         if st.note.is_none() {
                             st.note = old.note.clone();
                         }
-                        st.error = Some(
-                            "Couldn't refresh this just now. These are from the last reading."
-                                .into(),
-                        );
+                        st.error = Some(said!("usage-old-reading"));
                     }
                 }
                 self.usage_unread.remove(&key);
@@ -12913,7 +12919,7 @@ impl Workspace {
             }
             Err(e) => {
                 if let Some(st) = self.agent_status.get_mut(&key) {
-                    st.error = Some(e.to_string());
+                    st.error = Some(trek_agents::error_said(&e));
                 }
             }
         }
@@ -13089,9 +13095,9 @@ impl Workspace {
     pub fn slash_commands(&self, scope: &Scope, agent: &AgentId) -> Vec<SlashCommand> {
         let mut out: Vec<SlashCommand> = BUILTIN_COMMANDS
             .iter()
-            .map(|(n, d)| SlashCommand {
+            .map(|n| SlashCommand {
                 name: n.to_string(),
-                description: d.to_string(),
+                description: (builtin_about(n).unwrap_or_default().shown()).into_owned(),
                 kind: trek_agents::CommandKind::Command,
             })
             .collect();
@@ -13295,20 +13301,21 @@ impl Workspace {
                 let mut reply =
                     Said::from(format!("**{}**", agent.display_name())).and(" · ", plan);
                 for l in &st.limits {
+                    let limit = trek_agents::limits::limit_name(l);
                     let percent = format!("{:.0}", l.percent);
                     let line = match l.resets_at {
                         Some(at) => said!(
                             "notice-usage-limit-resets",
-                            limit = &l.label,
+                            limit = limit,
                             percent = percent,
                             at = crate::time::until(at)
                         ),
-                        None => said!("notice-usage-limit", limit = &l.label, percent = percent),
+                        None => said!("notice-usage-limit", limit = limit, percent = percent),
                     };
                     reply = reply.and("\n- ", line);
                 }
                 if let Some(note) = &st.note {
-                    reply = reply.and("\n", note);
+                    reply = reply.and("\n", note.clone());
                 }
                 Some(reply)
             }
@@ -14274,6 +14281,29 @@ fn chat_at_work(l: &LiveThread) -> bool {
         || !l.left_over.is_empty()
 }
 
+/// Until when a thread is snoozed: its time, and its day unless that's today.
+fn snoozed_until(at: i64) -> String {
+    use chrono::{Datelike as _, Timelike as _};
+    let Some(at) = chrono::DateTime::from_timestamp_millis(at) else {
+        return String::new();
+    };
+    let at = at.with_timezone(&chrono::Local);
+    let time = t!(
+        "time-clock",
+        hour = at.hour(),
+        minute = format!("{:02}", at.minute())
+    );
+    if at.date_naive() == chrono::Local::now().date_naive() {
+        t!("thread-snoozed-until-time", time = time)
+    } else {
+        t!(
+            "thread-snoozed-until-day",
+            weekday = t!("time-weekday", weekday = at.weekday().number_from_monday()),
+            time = time
+        )
+    }
+}
+
 /// The toast before an update restart, naming the background work it will end.
 fn restart_message(secs: u64, to_update: bool, work: &[&str]) -> String {
     let why = if to_update { "update" } else { "plain" };
@@ -14533,39 +14563,41 @@ pub fn init(cx: &mut App) -> Entity<Workspace> {
 }
 
 /// Commands Trek handles itself, shown first in the `/` menu.
-pub const BUILTIN_COMMANDS: &[(&str, &str)] = &[
-    ("new", "Start a new thread in this project"),
-    ("usage", "Show plan usage and reset times"),
-    ("context", "Show how much of the context window is used"),
-    ("cost", "Show this session's estimated cost"),
-    ("model", "Show the model this thread uses"),
-    (
-        "permissions",
-        "Show or change how much the agent asks first",
-    ),
-    (
-        "permissions supervised",
-        "Ask before every edit and command",
-    ),
-    ("permissions edits", "Apply file edits; ask before commands"),
-    (
-        "permissions auto",
-        "Work on its own; check before risky actions",
-    ),
-    ("permissions full", "No prompts and no sandbox"),
-    (
-        "consult",
-        "Ask other models first: /consult sol high, opus max: your message",
-    ),
-    (
-        "consult arena",
-        "Have other models each design it, judged blind: /consult arena: your message",
-    ),
-    (
-        "restate",
-        "Have the agent say back what you asked before it starts: /restate your message, or /restate alone for the thread so far",
-    ),
+pub const BUILTIN_COMMANDS: &[&str] = &[
+    "new",
+    "usage",
+    "context",
+    "cost",
+    "model",
+    "permissions",
+    "permissions supervised",
+    "permissions edits",
+    "permissions auto",
+    "permissions full",
+    "consult",
+    "consult arena",
+    "restate",
 ];
+
+/// What Trek's own command `name` does, as the `/` menu and a phone's say it.
+pub fn builtin_about(name: &str) -> Option<Said> {
+    Some(match name {
+        "new" => said!("command-new"),
+        "usage" => said!("command-usage"),
+        "context" => said!("command-context"),
+        "cost" => said!("command-cost"),
+        "model" => said!("command-model"),
+        "permissions" => said!("command-permissions"),
+        "permissions supervised" => said!("command-supervised"),
+        "permissions edits" => said!("command-edits"),
+        "permissions auto" => said!("command-auto"),
+        "permissions full" => said!("command-full"),
+        "consult" => said!("command-consult"),
+        "consult arena" => said!("command-arena"),
+        "restate" => said!("command-restate"),
+        _ => return None,
+    })
+}
 
 /// The thread `scope` shows: a thread window's own, or whatever thread the main window is on.
 fn scope_thread<'a>(scope: &'a Scope, route: &'a Route) -> Option<&'a str> {
@@ -15438,7 +15470,7 @@ mod tests {
             call: None,
             request_id: rid.into(),
             title: "Plan".into(),
-            detail: String::new(),
+            detail: Said::default(),
             prompt: None,
             after_turn,
         };

@@ -1588,14 +1588,14 @@ async fn artifacts(
         }
         says if says.starts_with("says") => {
             let want = says["says".len()..].trim();
-            let mut got = (false, "");
+            let mut got = (false, String::new());
             for _ in 0..80 {
                 // The card's page may still be on its way.
                 got = main
                     .update(cx, |_, window, cx| crate::artifact::page_says(window, cx))?
-                    .unwrap_or((false, "no card's page is on screen"));
+                    .unwrap_or((false, "no card's page is on screen".into()));
                 if if want == "nothing" {
-                    got == (true, "")
+                    got.0 && got.1.is_empty()
                 } else {
                     !got.1.is_empty() && got.1.contains(want)
                 } {
@@ -1613,7 +1613,7 @@ async fn artifacts(
                 .unwrap_or_default();
             anyhow::ensure!(
                 if want == "nothing" {
-                    got == (true, "")
+                    got.0 && got.1.is_empty()
                 } else {
                     got.1.contains(want)
                 },

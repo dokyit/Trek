@@ -346,11 +346,15 @@ pub(crate) fn start_failed(
 }
 
 /// What a thread says of `error`: the message it carries, else its words.
-pub(crate) fn error_said(error: &anyhow::Error) -> Said {
+pub fn error_said(error: &anyhow::Error) -> Said {
     if let Some(failed) = error.downcast_ref::<direct::failure::RequestFailure>() {
         return failed.message.clone();
     }
     if let Some(codex::ResponseTimeout(said)) = error.downcast_ref() {
+        return said.clone();
+    }
+    // Given as a context too, which its source hides from `Said::of`.
+    if let Some(said) = error.downcast_ref::<Said>() {
         return said.clone();
     }
     Said::of(&**error)
@@ -828,11 +832,8 @@ impl SubAgentControl {
     }
 
     /// Why there's no message for `agent`'s own sub-agents, in the words the row says it.
-    pub fn no_message(agent: &AgentId) -> String {
-        format!(
-            "{} doesn't take messages for its sub-agents while they run. Write to the thread, and its agent can pass it on.",
-            agent.display_name()
-        )
+    pub fn no_message(agent: &AgentId) -> Said {
+        said!("sub-agent-no-message", agent = agent.display_name())
     }
 }
 

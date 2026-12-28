@@ -7,6 +7,7 @@ use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::AgentId;
+use trek_i18n::t;
 
 /// The most of a header its plan takes beside an account's label, which gives way first.
 const PLAN_SHARE: f32 = 0.4;
@@ -56,9 +57,6 @@ pub fn provider_header(
         })
 }
 
-/// What the mark of an even pace says when hovered.
-pub const PACE_TIP: &str = "Even pace: where you'd be if you used this limit steadily";
-
 /// The mark's colours over a bar: a line of the text's colour inside a halo of the page's, so it
 /// shows over the track and over a fill of any colour, light or dark (the warning fill's own colour
 /// hid it before).
@@ -84,7 +82,7 @@ pub fn pace_mark(id: impl Into<SharedString>, pace: f32, cx: &App) -> impl IntoE
         .w(px(8.))
         .flex()
         .justify_center()
-        .tip(PACE_TIP)
+        .tip(t!("limit-even-pace"))
         .child(
             div()
                 .h_full()

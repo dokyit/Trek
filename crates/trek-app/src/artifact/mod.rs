@@ -39,6 +39,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use surface::{Coverage, Placement, Surface};
 use trek_core::artifact as core;
+use trek_i18n::{Said, t};
 
 const PLUGIN: &str = "trek-artifact";
 /// Live web views a window keeps at once; past this, the one farthest off screen is let go (and
@@ -259,7 +260,7 @@ impl MarkdownPlugin for ArtifactPlugin {
             .as_deref()
             .unwrap_or_else(|| core::unfenced(&code.value));
         let title = if question {
-            Some("Study".to_string())
+            Some(t!("mark-study"))
         } else {
             core::title(html)
         };
@@ -294,10 +295,10 @@ impl MarkdownPlugin for ArtifactPlugin {
                 code.value.as_str().into(),
             )))
         };
-        let text = format!(
-            "Interactive artifact{}",
-            title.map(|t| format!(": {t}")).unwrap_or_default()
-        );
+        let text = match title {
+            Some(title) => t!("artifact-titled", title = title),
+            None => t!("artifact-title"),
+        };
         Some(
             MarkdownNode::new(PLUGIN, block)
                 .text(text.clone())
@@ -314,7 +315,7 @@ impl MarkdownPlugin for ArtifactPlugin {
             // Nothing to run and nothing to read: no card, rather than an empty one.
             Some(Block::Blank { empty: true, .. }) => return div().into_any_element(),
             Some(Block::Blank { source, .. }) if on => {
-                folded("This page has nothing on it.", source, key, window, cx)
+                folded(&t!("artifact-blank"), source, key, window, cx)
             }
             Some(Block::Blank { source, .. }) => as_code(source, key, self.size, cx),
             Some(Block::Ready(doc)) => as_code(&doc.source, key, self.size, cx),
@@ -354,7 +355,7 @@ impl MarkdownPlugin for ArtifactPlugin {
                     Some(doc) => card(doc, key, window, cx),
                     None => as_code(source, key, self.size, cx),
                 };
-                let text = "The answer ended before this page was finished.";
+                let text = t!("artifact-cut");
                 v_flex()
                     .w_full()
                     .gap(px(6.))
@@ -363,7 +364,7 @@ impl MarkdownPlugin for ArtifactPlugin {
                         div()
                             .id(SharedString::from(format!("artifact-ended-{key}")))
                             .test_support()
-                            .aria_label(text)
+                            .aria_label(text.clone())
                             .text_size(px(text::LABEL))
                             .text_color(Look::of(cx).muted)
                             .child(text),
@@ -462,11 +463,12 @@ fn as_code(source: &str, key: usize, size: Pixels, cx: &App) -> AnyElement {
 
 /// "This page is too big to run here (3.1 MB; Trek runs pages up to 2 MB)."
 fn too_big(bytes: usize) -> String {
-    format!(
-        "This page is too big to run here ({:.1} MB; Trek runs pages up to {} MB).",
-        // Never "2.0 MB, up to 2 MB".
-        (bytes as f64 / (1024. * 1024.) * 10.).ceil() / 10.,
-        core::MAX_BYTES / (1024 * 1024)
+    // Never "2.0 MB, up to 2 MB".
+    let size = (bytes as f64 / (1024. * 1024.) * 10.).ceil() / 10.;
+    t!(
+        "artifact-too-big",
+        size = format!("{size:.1}"),
+        most = core::MAX_BYTES / (1024 * 1024)
     )
 }
 
@@ -550,17 +552,21 @@ fn folded(
                 .child(div().child(text.to_string()))
                 .child(quiet_button(
                     SharedString::from(format!("artifact-copy-code-{key}")),
-                    "Copy code",
+                    t!("artifact-copy-code"),
                     &look,
                     move |window, cx| {
                         let html = core::unfenced(&whole).to_string();
                         cx.write_to_clipboard(ClipboardItem::new_string(html));
-                        crate::toast::push(window, "Page source copied", cx);
+                        crate::toast::push(window, t!("artifact-code-copied"), cx);
                     },
                 ))
                 .child(quiet_button(
                     SharedString::from(format!("artifact-show-code-{key}")),
-                    if shown { "Hide code" } else { "Show code" },
+                    if shown {
+                        t!("artifact-hide-code")
+                    } else {
+                        t!("artifact-show-code")
+                    },
                     &look,
                     move |_, cx| {
                         open.update(cx, |open, cx| {
@@ -587,15 +593,16 @@ fn folded(
 /// A word to click in a quiet line: no box, its ink a step up from the line's.
 fn quiet_button(
     id: SharedString,
-    label: &'static str,
+    label: String,
     look: &Look,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let label = SharedString::from(label);
     let (fg, hover) = (look.fg, look.fg.opacity(0.06));
     h_flex()
         .id(id)
         .test_support()
-        .aria_label(label)
+        .aria_label(label.clone())
         .flex_none()
         .h(px(24.))
         .px(px(6.))
@@ -621,7 +628,7 @@ fn building_label(phase: f32, look: &Look) -> AnyElement {
         .text_size(px(text::META))
         .text_color(look.muted)
         .opacity(breath)
-        .child("Building…")
+        .child(t!("artifact-building"))
         .into_any_element()
 }
 
@@ -647,10 +654,7 @@ fn building(
             .child(bar(0.42, 10.))
             .into_any_element(),
     };
-    let summary = format!(
-        "Interactive · {} KB written; it runs once it's finished",
-        bytes.div_ceil(1024)
-    );
+    let summary = t!("artifact-written", size = bytes.div_ceil(1024));
     let band = look.fg.opacity(if look.dark { 0.05 } else { 0.055 });
     const SLICES: usize = 16;
     let sweep = h_flex()
@@ -668,10 +672,10 @@ fn building(
         &look,
         cx,
     )
-    .aria_label(format!(
-        "Interactive artifact being written{}",
-        title.map(|t| format!(": {t}")).unwrap_or_default()
-    ))
+    .aria_label(match title {
+        Some(title) => t!("artifact-writing-titled", title = title),
+        None => t!("artifact-writing"),
+    })
     .test_support()
     .child(header(
         crate::icons::Mark::Artifact,
@@ -705,7 +709,7 @@ fn summary_of(doc: &Doc, allowed: &[String]) -> String {
         let size = std::fs::metadata(file)
             .ok()
             .map(|m| crate::image_preview::file_size(m.len()));
-        return ["Video".to_string(), kind]
+        return [t!("settings-video"), kind]
             .into_iter()
             .filter(|p| !p.is_empty())
             .chain(size)
@@ -714,8 +718,8 @@ fn summary_of(doc: &Doc, allowed: &[String]) -> String {
     }
     if doc.remote.is_some() {
         return match doc.hosts.first() {
-            Some(host) => format!("Video · from {host}"),
-            None => "Video · from the web".to_string(),
+            Some(host) => t!("artifact-video-from", host = host),
+            None => t!("artifact-video-from-web"),
         };
     }
     let loads: Vec<&str> = doc
@@ -725,9 +729,9 @@ fn summary_of(doc: &Doc, allowed: &[String]) -> String {
         .map(String::as_str)
         .collect();
     match (loads.as_slice(), doc.hosts.is_empty()) {
-        ([], true) => "Interactive · self-contained, in a sandbox".to_string(),
-        ([], false) => "Interactive · in a sandbox".to_string(),
-        (hosts, _) => format!("Interactive · loads from {}", hosts.join(", ")),
+        ([], true) => t!("artifact-self-contained"),
+        ([], false) => t!("artifact-in-sandbox"),
+        (hosts, _) => t!("artifact-loads-from", hosts = hosts.join(", ")),
     }
 }
 
@@ -843,10 +847,7 @@ fn allow_hosts(hash: u64, answer: Answer, hosts: Vec<String>, local: &[String], 
             local.join(", ")
         );
         if let Some(ws) = cx.try_global::<crate::workspace::GlobalWorkspace>() {
-            let message = format!(
-                "Trek didn't allow {}: it leads to this computer or its network, which a page can't reach.",
-                local.join(", ")
-            );
+            let message = t!("artifact-local-refused", hosts = local.join(", "));
             ws.0.clone().update(cx, |_, cx| {
                 cx.emit(crate::workspace::WorkspaceEvent::Toast {
                     message,
@@ -907,11 +908,12 @@ fn answer_video(doc: &Doc, always: bool, cx: &mut App) {
 /// A button in a card's question: a word or two, the first one filled.
 fn ask_button(
     id: SharedString,
-    label: &'static str,
+    label: String,
     primary: bool,
     look: &Look,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let label = SharedString::from(label);
     let (fg, edge) = (look.fg, look.hairline);
     let fill = if primary {
         look.fg.opacity(0.09)
@@ -922,7 +924,7 @@ fn ask_button(
     h_flex()
         .id(id)
         .test_support()
-        .aria_label(label)
+        .aria_label(label.clone())
         .flex_none()
         .h(px(24.))
         .px(px(8.))
@@ -951,7 +953,7 @@ fn ask_strip(doc: &Doc, key: usize, look: &Look, cx: &App) -> Option<AnyElement>
         .map(|a| a.shown().to_vec())
         .filter(|h| !h.is_empty())?;
     let hash = doc.hash;
-    let button = |name: &str, label: &'static str, primary: bool, answer: Answer| {
+    let button = |name: &str, label: String, primary: bool, answer: Answer| {
         // The answer is for the hosts this strip drew, however the queue moves before the click.
         let drawn = hosts.clone();
         ask_button(
@@ -983,30 +985,38 @@ fn ask_strip(doc: &Doc, key: usize, look: &Look, cx: &App) -> Option<AnyElement>
                     .line_height(relative(1.45))
                     .text_color(look.fg)
                     .child({
-                        let mut text = format!(
-                            "This page wants to load from {}.",
-                            core::net::host_list(&hosts)
-                        );
+                        let named = core::net::host_list(&hosts);
                         // A host that publishes what was asked of it can be read back later:
                         // the path a page asks for can spell out what it knows.
                         if hosts.iter().any(|h| core::net::leak_host(h)) {
-                            text.push_str(" Anyone can see which files a page asks this host for.");
+                            t!("artifact-ask-public", hosts = named.shown())
+                        } else {
+                            t!("artifact-ask", hosts = named.shown())
                         }
-                        text
                     }),
             )
             .child(
                 h_flex()
                     .flex_none()
                     .gap(px(6.))
-                    .child(button("allow-once", "Allow once", true, Answer::Once))
+                    .child(button(
+                        "allow-once",
+                        t!("approval-once"),
+                        true,
+                        Answer::Once,
+                    ))
                     .child(button(
                         "allow-always",
-                        "Always allow",
+                        t!("artifact-allow-always"),
                         false,
                         Answer::Always,
                     ))
-                    .child(button("deny", "Don't allow", false, Answer::No)),
+                    .child(button(
+                        "deny",
+                        t!("browser-extension-deny"),
+                        false,
+                        Answer::No,
+                    )),
             )
             .into_any_element(),
     )
@@ -1021,7 +1031,7 @@ fn link_ask_strip(doc: &Doc, key: usize, look: &Look, cx: &App) -> Option<AnyEle
         .try_global::<Registry>()
         .and_then(|r| r.link_asks.get(&doc.hash).cloned())?;
     let hash = doc.hash;
-    let button = |name: &str, label: &'static str, primary: bool, open: bool| {
+    let button = |name: &str, label: String, primary: bool, open: bool| {
         // The answer is for the address this strip drew: the page may have asked for another
         // while the click was on its way, and that one keeps its own confirm.
         let drawn = url.clone();
@@ -1067,14 +1077,14 @@ fn link_ask_strip(doc: &Doc, key: usize, look: &Look, cx: &App) -> Option<AnyEle
                     .text_size(px(text::LABEL))
                     .line_height(relative(1.45))
                     .text_color(look.fg)
-                    .child(format!("Open {host}?")),
+                    .child(t!("artifact-open-link", host = host)),
             )
             .child(
                 h_flex()
                     .flex_none()
                     .gap(px(6.))
-                    .child(button("open", "Open", true, true))
-                    .child(button("cancel", "Cancel", false, false)),
+                    .child(button("open", t!("settings-open"), true, true))
+                    .child(button("cancel", t!("connections-cancel"), false, false)),
             )
             .into_any_element(),
     )
@@ -1084,10 +1094,9 @@ fn link_ask_strip(doc: &Doc, key: usize, look: &Look, cx: &App) -> Option<AnyEle
 /// buttons that load it. Nothing has been asked of its site.
 fn held_video(doc: &Arc<Doc>, key: usize, look: &Look) -> AnyElement {
     let host = doc.remote.as_deref().and_then(core::net::host_of);
-    let place = match (&host, doc.hosts.first()) {
-        (Some(host), _) => host.clone(),
-        (None, Some(named)) => named.clone(),
-        (None, None) => "the web".to_string(),
+    let place = match host.as_ref().or(doc.hosts.first()) {
+        Some(host) => t!("artifact-video-held", host = host),
+        None => t!("artifact-video-held-web"),
     };
     let (once, always) = (doc.clone(), doc.clone());
     h_flex()
@@ -1107,7 +1116,7 @@ fn held_video(doc: &Arc<Doc>, key: usize, look: &Look) -> AnyElement {
             div()
                 .text_size(px(text::LABEL))
                 .text_color(look.muted)
-                .child(format!("This video is on {place}. It loads when you ask.")),
+                .child(place),
         )
         .child(
             h_flex()
@@ -1115,7 +1124,7 @@ fn held_video(doc: &Arc<Doc>, key: usize, look: &Look) -> AnyElement {
                 .gap(px(6.))
                 .child(ask_button(
                     SharedString::from(format!("artifact-load-video-{key}")),
-                    "Load video",
+                    t!("artifact-load-video"),
                     true,
                     look,
                     move |_, cx| answer_video(&once, false, cx),
@@ -1124,7 +1133,7 @@ fn held_video(doc: &Arc<Doc>, key: usize, look: &Look) -> AnyElement {
                 .when(host.is_some(), |el| {
                     el.child(ask_button(
                         SharedString::from(format!("artifact-load-always-{key}")),
-                        "Always from this site",
+                        t!("artifact-load-always"),
                         false,
                         look,
                         move |_, cx| answer_video(&always, true, cx),
@@ -1173,11 +1182,10 @@ fn card(doc: &Arc<Doc>, key: usize, window: &mut Window, cx: &mut App) -> AnyEle
     let bare = is_bare(&doc.html);
     let title = doc.title.clone().unwrap_or_else(|| {
         if doc.is_video() {
-            "Video"
+            t!("settings-video")
         } else {
-            "Interactive artifact"
+            t!("artifact-title")
         }
-        .to_string()
     });
     let group = SharedString::from(format!("artifact-group-{key}"));
     let actions = {
@@ -1190,7 +1198,7 @@ fn card(doc: &Arc<Doc>, key: usize, window: &mut Window, cx: &mut App) -> AnyEle
         let expand_button = action(
             SharedString::from(format!("artifact-expand-{key}")),
             Lucide::Maximize2,
-            "Expand",
+            t!("artifact-expand"),
             &look,
             move |window, cx| expand_artifact(&expand, window, cx),
         );
@@ -1200,7 +1208,7 @@ fn card(doc: &Arc<Doc>, key: usize, window: &mut Window, cx: &mut App) -> AnyEle
                 .child(action(
                     SharedString::from(format!("artifact-open-{key}")),
                     Lucide::SquareArrowOutUpRight,
-                    "Open in the default app",
+                    t!("artifact-open-default"),
                     &look,
                     move |_, cx| cx.open_with_system(&file),
                 ))
@@ -1210,7 +1218,7 @@ fn card(doc: &Arc<Doc>, key: usize, window: &mut Window, cx: &mut App) -> AnyEle
                 .child(action(
                     SharedString::from(format!("artifact-open-{key}")),
                     Lucide::SquareArrowOutUpRight,
-                    "Open in the browser",
+                    t!("artifact-open-browser"),
                     &look,
                     move |_, cx| cx.open_url(&url),
                 ))
@@ -1221,18 +1229,18 @@ fn card(doc: &Arc<Doc>, key: usize, window: &mut Window, cx: &mut App) -> AnyEle
                 .child(action(
                     SharedString::from(format!("artifact-reload-{key}")),
                     Lucide::RefreshCw,
-                    "Reload",
+                    t!("plugins-reload"),
                     &look,
                     move |_, cx| reload.update(cx, |s, cx| s.reload(cx)),
                 ))
                 .child(action(
                     SharedString::from(format!("artifact-copy-{key}")),
                     Lucide::Copy,
-                    "Copy source",
+                    t!("artifact-copy-source"),
                     &look,
                     move |window, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(html.to_string()));
-                        crate::toast::push(window, "Artifact source copied", cx);
+                        crate::toast::push(window, t!("artifact-source-copied"), cx);
                     },
                 ))
                 .child(expand_button)
@@ -1269,9 +1277,9 @@ fn card(doc: &Arc<Doc>, key: usize, window: &mut Window, cx: &mut App) -> AnyEle
         cx,
     )
     .aria_label(if doc.is_video() {
-        format!("Video: {title}")
+        t!("artifact-video-titled", title = &title)
     } else {
-        format!("Interactive artifact: {title}")
+        t!("artifact-titled", title = &title)
     })
     .test_support()
     .group(group)
@@ -1312,17 +1320,24 @@ fn health_line(
     }
     let line = match s.health.line()? {
         // A video's player says what's wrong with its file itself.
-        core::watch::STOPPED if s.doc.is_video() => core::watch::VIDEO_STOPPED,
+        core::watch::Line::Stopped if s.doc.is_video() => core::watch::Line::VideoStopped,
         _ if s.doc.is_video() => return None,
         line => line,
     };
-    let (details, open) = (s.health.details(), s.details);
+    let line = SharedString::from(line.said().shown().into_owned());
+    let details: Vec<String> = s
+        .health
+        .details()
+        .iter()
+        .map(|d| d.shown().into_owned())
+        .collect();
+    let open = s.details;
     let (again, fold) = (state.clone(), state.clone());
     Some(
         v_flex()
             .id(SharedString::from(format!("artifact-health-{key}")))
             .test_support()
-            .aria_label(line)
+            .aria_label(line.clone())
             .w_full()
             .px_4()
             .py(px(6.))
@@ -1344,14 +1359,18 @@ fn health_line(
                     )
                     .child(quiet_button(
                         SharedString::from(format!("artifact-again-{key}")),
-                        "Run again",
+                        t!("artifact-run-again"),
                         look,
                         move |_, cx| again.update(cx, |s, cx| s.reload(cx)),
                     ))
                     .when(!details.is_empty(), |row| {
                         row.child(quiet_button(
                             SharedString::from(format!("artifact-details-{key}")),
-                            if open { "Hide details" } else { "Details" },
+                            if open {
+                                t!("artifact-hide-details")
+                            } else {
+                                t!("connections-details")
+                            },
                             look,
                             move |_, cx| {
                                 fold.update(cx, |s, cx| {
@@ -1402,7 +1421,7 @@ enum Status {
 
 fn status_layer(status: Status, look: &Look) -> AnyElement {
     let text = match status {
-        Status::Starting => "Starting…".to_string(),
+        Status::Starting => t!("connections-starting"),
         Status::Running => return div().into_any_element(),
         Status::Unavailable(why) => why,
     };
@@ -1425,15 +1444,16 @@ fn status_layer(status: Status, look: &Look) -> AnyElement {
 fn action(
     id: SharedString,
     icon: Lucide,
-    tip: &'static str,
+    tip: String,
     look: &Look,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let tip = SharedString::from(tip);
     let (muted, hover) = (look.muted, look.fg.opacity(0.06));
     h_flex()
         .id(id)
         .test_support()
-        .aria_label(tip)
+        .aria_label(tip.clone())
         .h(px(24.))
         .min_w(px(24.))
         .px(px(6.))
@@ -1442,12 +1462,12 @@ fn action(
         .cursor_pointer()
         .hover(|s| s.bg(hover))
         .child(Icon::new(icon).size(px(13.)).text_color(muted))
-        .tooltip(move |_, cx| cx.new(|_| Tip(tip)).into())
+        .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
         .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()
 }
 
-struct Tip(&'static str);
+struct Tip(SharedString);
 
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1463,7 +1483,7 @@ impl Render for Tip {
             .bg(theme.popover)
             .text_color(theme.popover_foreground)
             .text_size(px(text::LABEL))
-            .child(self.0)
+            .child(self.0.clone())
     }
 }
 
@@ -1477,11 +1497,10 @@ fn expand_artifact(doc: &Arc<Doc>, window: &mut Window, cx: &mut App) {
     state.update(cx, |s, cx| s.sync_doc(doc, css, hosts, background, cx));
     let title = doc.title.clone().unwrap_or_else(|| {
         if doc.is_video() {
-            "Video"
+            t!("settings-video")
         } else {
-            "Interactive artifact"
+            t!("artifact-title")
         }
-        .to_string()
     });
     window.open_dialog(cx, move |dialog, window, cx| {
         let size = window.viewport_size();
@@ -2016,7 +2035,7 @@ impl ArtifactState {
     /// Take the view `make` made, or say why there's none.
     fn install(
         &mut self,
-        made: Result<Box<dyn Surface>, String>,
+        made: Result<Box<dyn Surface>, Said>,
         rx: async_channel::Receiver<native::Event>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -2045,9 +2064,9 @@ impl ArtifactState {
             Err(why) => {
                 tracing::warn!("artifact: no web view: {why}");
                 self.unavailable = Some(if cfg!(windows) {
-                    "Interactive artifacts need Microsoft's WebView2 runtime.".to_string()
+                    t!("artifact-needs-webview")
                 } else {
-                    format!("Couldn't start a web view: {why}")
+                    t!("artifact-no-webview", why = why.shown())
                 });
                 cx.notify();
             }
@@ -2179,7 +2198,7 @@ impl ArtifactState {
                     Some(core::Action::Send(text)) => self.send(text, window, cx),
                     Some(core::Action::Copy(text)) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
-                        crate::toast::push(window, "Copied", cx);
+                        crate::toast::push(window, t!("connections-copied"), cx);
                     }
                     None => tracing::debug!("artifact: message ignored"),
                 },
@@ -2379,30 +2398,20 @@ impl ArtifactState {
             .doc
             .title
             .clone()
-            .unwrap_or_else(|| "Interactive page".to_string());
+            .unwrap_or_else(|| t!("artifact-page"));
         let ws = crate::workspace::workspace_global(cx);
         let thread = ws.read(cx).card_thread(&self.doc.written);
         match thread {
             // The user's own words, so what's typed in the page may be the secret a card is up for.
-            Some((id, false)) if ws.read(cx).asks_for_secret(&id) => crate::toast::push(
-                window,
-                "This thread is waiting for a secret. Give it in its card or decline it, then send again.",
-                cx,
-            ),
+            Some((id, false)) if ws.read(cx).asks_for_secret(&id) => {
+                crate::toast::push(window, t!("artifact-send-secret"), cx)
+            }
             Some((id, false)) => {
                 ws.update(cx, |ws, cx| ws.send_as(&id, text, Vec::new(), None, cx));
-                crate::toast::push(window, format!("Sent from {title}"), cx);
+                crate::toast::push(window, t!("artifact-sent", title = title), cx);
             }
-            Some((_, true)) => crate::toast::push(
-                window,
-                "This card's thread is archived, so it can't send.",
-                cx,
-            ),
-            None => crate::toast::push(
-                window,
-                "This card isn't in a thread, so it has nowhere to send.",
-                cx,
-            ),
+            Some((_, true)) => crate::toast::push(window, t!("artifact-send-archived"), cx),
+            None => crate::toast::push(window, t!("artifact-send-nowhere"), cx),
         }
     }
 
@@ -3145,9 +3154,9 @@ pub fn seek(hash: u64, secs: f64, window: &Window, cx: &mut App) -> bool {
 
 /// A card's view: made already, or to be made outside any update (see `ArtifactState::make`).
 enum Making {
-    Now(Result<Box<dyn Surface>, String>),
+    Now(Result<Box<dyn Surface>, Said>),
     #[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
-    Later(Box<dyn FnOnce() -> Result<Box<dyn Surface>, String>>),
+    Later(Box<dyn FnOnce() -> Result<Box<dyn Surface>, Said>>),
 }
 
 fn make_surface(spec: native::Spec, window: &mut Window) -> Making {
@@ -3168,7 +3177,7 @@ fn make_surface(spec: native::Spec, window: &mut Window) -> Making {
                     placed: None,
                 }))
             }
-            None => Err("no web view in tests".to_string()),
+            None => Err("no web view in tests".into()),
         })
     }
     #[cfg(not(any(test, feature = "test-support")))]
@@ -3181,7 +3190,7 @@ fn make_surface(spec: native::Spec, window: &mut Window) -> Making {
                         .map(|s| Box::new(s) as Box<dyn Surface>)
                 }))
             }
-            Err(e) => Making::Now(Err(e.to_string())),
+            Err(e) => Making::Now(Err(e.to_string().into())),
         }
     }
 }
@@ -3489,16 +3498,18 @@ pub fn crash_page(window: &Window, cx: &App) -> anyhow::Result<()> {
 
 /// Whether the first live card's page has loaded, and the line under it (empty: none).
 #[cfg(feature = "shots")]
-pub fn page_says(window: &Window, cx: &App) -> anyhow::Result<(bool, &'static str)> {
+pub fn page_says(window: &Window, cx: &App) -> anyhow::Result<(bool, String)> {
     let state = first_live(window, cx)?;
     let s = state.read(cx);
-    Ok((s.loaded, s.health.line().unwrap_or_default()))
+    let line = s.health.line().map(|l| l.said().into());
+    Ok((s.loaded, line.unwrap_or_default()))
 }
 
 /// What's behind "Details" under the first live card's page: the page's own words on what failed.
 #[cfg(feature = "shots")]
 pub fn page_details(window: &Window, cx: &App) -> anyhow::Result<Vec<String>> {
-    Ok(first_live(window, cx)?.read(cx).health.details())
+    let details = first_live(window, cx)?.read(cx).health.details();
+    Ok(details.into_iter().map(String::from).collect())
 }
 
 /// The capture build: the links that would have opened in the user's browser (it opens none),

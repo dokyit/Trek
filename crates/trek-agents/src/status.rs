@@ -16,6 +16,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use trek_core::catalog::ModelInfo;
 use trek_core::{Effort, detect};
+use trek_i18n::{Said, said};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// How long Claude Code's plan usage may take: it asks Anthropic's servers, measured at 14 to 33
@@ -77,19 +78,18 @@ pub struct AgentStatus {
     /// How the login pays for tokens: a plan, or per token.
     pub billing: Option<crate::Billing>,
     /// Something the plan reports besides its limits (Devin's on-demand balance), as it said it.
-    pub note: Option<String>,
+    pub note: Option<Said>,
     /// Granted but unspent rate-limit resets (Codex "Usage limit resets").
     pub resets: Vec<ResetCredit>,
     /// Partial failures (some data may still be present).
-    pub error: Option<String>,
+    pub error: Option<Said>,
 }
 
 impl AgentStatus {
-    fn add_error(&mut self, e: impl std::fmt::Display) {
-        let e = e.to_string();
+    fn add_error(&mut self, e: impl Into<Said>) {
         self.error = Some(match self.error.take() {
-            Some(prev) => format!("{prev}; {e}"),
-            None => e,
+            Some(prev) => prev.and("; ", e),
+            None => e.into(),
         });
     }
 }
@@ -182,11 +182,11 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
                 break;
             }
             Err(_) => {
-                status.add_error("Claude Code didn't answer in time");
+                status.add_error(said!("usage-no-answer", agent = "Claude Code"));
                 break;
             }
             Ok(Err(e)) => {
-                status.add_error(e);
+                status.add_error(e.to_string());
                 break;
             }
             Ok(Ok(None)) => {
@@ -199,10 +199,9 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
                 let last = err
                     .lines()
                     .rev()
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or("Claude Code exited")
-                    .trim()
-                    .to_string();
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .map_or_else(|| said!("usage-exited", agent = "Claude Code"), Said::from);
                 status.add_error(last);
                 break;
             }
@@ -473,7 +472,7 @@ async fn codex_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
     let (mut child, mut rpc, mut lines, _) =
         tokio::time::timeout(TIMEOUT, start_app_server(cwd, &[], &mut backlog))
             .await
-            .context("codex app-server timed out")??;
+            .context(said!("usage-codex-late"))??;
     let mut status = AgentStatus::default();
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     // Codex learns which of its plugins the account installed (over the network) after it
@@ -497,7 +496,7 @@ async fn codex_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
             apply_codex_account(&mut status, &r);
             status.billing = crate::codex::account_billing(&r);
         }
-        Err(e) => status.add_error(format!("account: {e:#}")),
+        Err(e) => status.add_error(said!("usage-part-account", error = crate::error_said(&e))),
     }
     if with_usage && status.logged_in {
         match call(
@@ -515,7 +514,9 @@ async fn codex_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
                 status.resets = codex_reset_credits(&r);
             }
             // API-key accounts have no plan limits.
-            Err(e) if status.plan.is_some() => status.add_error(format!("rate limits: {e:#}")),
+            Err(e) if status.plan.is_some() => {
+                status.add_error(said!("usage-part-limits", error = crate::error_said(&e)));
+            }
             Err(_) => {}
         }
     }
@@ -541,13 +542,17 @@ async fn codex_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
     .await
     {
         Ok(r) => status.commands = codex_skills(&r),
-        Err(e) => status.add_error(format!("skills: {e:#}")),
+        Err(e) => status.add_error(said!("usage-part-skills", error = crate::error_said(&e))),
     }
     match tokio::time::timeout_at(deadline, fetch_models(&mut rpc, &mut lines, &mut backlog)).await
     {
         Ok(Ok(m)) => status.models = m,
-        Ok(Err(e)) => status.add_error(format!("models: {e:#}")),
-        Err(_) => status.add_error("models: timed out"),
+        Ok(Err(e)) => {
+            status.add_error(said!("usage-part-models", error = crate::error_said(&e)));
+        }
+        Err(_) => {
+            status.add_error(said!("usage-part-models", error = said!("usage-timed-out")));
+        }
     }
     // A probe that opened no thread: Codex has nothing to save.
     child.kill_now().await;
@@ -560,7 +565,7 @@ pub async fn codex_consume_reset(cwd: &Path, credit_id: &str) -> Result<()> {
     let (mut child, mut rpc, mut lines, _) =
         tokio::time::timeout(TIMEOUT, start_app_server(cwd, &[], &mut backlog))
             .await
-            .context("codex app-server timed out")??;
+            .context(said!("usage-codex-late"))??;
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     call(
         &mut rpc,
@@ -615,7 +620,7 @@ async fn call(
     };
     tokio::time::timeout_at(deadline, await_response(lines, id, backlog))
         .await
-        .context("timed out")?
+        .context(said!("usage-timed-out"))?
 }
 
 /// The answer to request `id`, sent earlier: put aside while other answers were awaited, or
@@ -641,7 +646,7 @@ async fn response<R: tokio::io::AsyncBufRead + Unpin>(
     }
     tokio::time::timeout_at(deadline, await_response(lines, id, backlog))
         .await
-        .context("timed out")?
+        .context(said!("usage-timed-out"))?
 }
 
 fn apply_codex_account(status: &mut AgentStatus, r: &Value) {
@@ -780,7 +785,11 @@ pub async fn devin_status() -> Result<AgentStatus> {
     let hint = trek_core::catalog::install_hint("devin")
         .map(|h| h.here())
         .unwrap_or_default();
-    let bin = detect::which("devin").context(format!("Devin isn't installed ({hint})"))?;
+    let bin = detect::which("devin").context(said!(
+        "error-not-installed-hint",
+        agent = "Devin",
+        command = hint
+    ))?;
     let out = crate::output_group(
         trek_core::procs::async_command(&bin)
             .args(["auth", "status"])
@@ -789,7 +798,7 @@ pub async fn devin_status() -> Result<AgentStatus> {
         TIMEOUT,
     )
     .await
-    .context("devin auth status failed")?;
+    .context(said!("usage-devin-status"))?;
     let mut status = devin_account(&String::from_utf8_lossy(&out.stdout));
     if !status.logged_in {
         return Ok(status);
@@ -800,16 +809,16 @@ pub async fn devin_status() -> Result<AgentStatus> {
         Ok(screen) => {
             let now = chrono::Local::now();
             status.limits = devin_limits(&screen, now.fixed_offset());
-            status.note = devin_note(&screen);
+            status.note = devin_note(&screen).map(Said::from);
             if status.limits.is_empty() {
                 status.add_error(if screen.contains("Failed to fetch quota") {
-                    "Devin couldn't fetch its quota"
+                    said!("usage-quota-failed", agent = "Devin")
                 } else {
-                    "Devin didn't report its quota"
+                    said!("usage-quota-none", agent = "Devin")
                 });
             }
         }
-        Err(e) => status.add_error(format!("{e:#}")),
+        Err(e) => status.add_error(crate::error_said(&e)),
     }
     Ok(status)
 }
@@ -853,10 +862,10 @@ fn devin_usage_screen(bin: &Path, dir: &Path) -> Result<String> {
             s.contains('❭') || s.contains("Trust ")
         });
         if ready.contains("Trust ") && !ready.contains('❭') {
-            anyhow::bail!("Devin asked to trust a folder before showing its quota");
+            anyhow::bail!(said!("usage-devin-trust"));
         }
         if !ready.contains('❭') {
-            anyhow::bail!("Devin's terminal UI didn't start");
+            anyhow::bail!(said!("usage-devin-not-started"));
         }
         pty.send(b"/usage")?;
         pty.pump(Duration::from_millis(600), &|_| false);
@@ -1213,7 +1222,7 @@ fn devin_note(screen: &str) -> Option<String> {
 struct GrokParsed {
     limits: Vec<UsageLimit>,
     plan: Option<String>,
-    note: Option<String>,
+    note: Option<Said>,
 }
 
 enum GrokReport {
@@ -1233,7 +1242,11 @@ pub async fn grok_status() -> Result<AgentStatus> {
     let hint = trek_core::catalog::install_hint("grok")
         .map(|h| h.here())
         .unwrap_or_default();
-    let bin = detect::which("grok").context(format!("Grok isn't installed ({hint})"))?;
+    let bin = detect::which("grok").context(said!(
+        "error-not-installed-hint",
+        agent = "Grok",
+        command = hint
+    ))?;
     let home = grok_config_dir();
     let socket =
         crate::account_dir("GROK_HOME").map(|dir| trek_core::accounts::grok_leader_socket(&dir));
@@ -1241,7 +1254,7 @@ pub async fn grok_status() -> Result<AgentStatus> {
     match grok_usage_json(&bin, &home, socket.as_deref()).await {
         Ok(GrokReport::Team) => {
             status.logged_in = true;
-            status.note = Some("Usage limits are managed by your team.".into());
+            status.note = Some(said!("usage-managed-by-team"));
             return Ok(status);
         }
         Ok(GrokReport::Json(text)) => {
@@ -1274,14 +1287,14 @@ pub async fn grok_status() -> Result<AgentStatus> {
                 status.add_error(
                     if screen.contains("Couldn't load usage") || screen.contains("No billing data")
                     {
-                        "Grok couldn't fetch its quota"
+                        said!("usage-quota-failed", agent = "Grok")
                     } else {
-                        "Grok didn't report its quota"
+                        said!("usage-quota-none", agent = "Grok")
                     },
                 );
             }
         }
-        Err(e) => status.add_error(format!("{e:#}")),
+        Err(e) => status.add_error(crate::error_said(&e)),
     }
     Ok(status)
 }
@@ -1398,10 +1411,10 @@ fn grok_usage_screen(bin: &Path, dir: &Path, home: &Path, socket: Option<&Path>)
             pty.send(b"y")?;
             let next = pty.pump(Duration::from_secs(15), &dash);
             if !dash(&next) {
-                anyhow::bail!("Grok's dashboard didn't open");
+                anyhow::bail!(said!("usage-grok-not-opened"));
             }
         } else if !dash(&first) {
-            anyhow::bail!("Grok's dashboard didn't open");
+            anyhow::bail!(said!("usage-grok-not-opened"));
         }
         pty.send(b"/usage\r")?;
         let ready = |s: &str| {
@@ -1582,7 +1595,7 @@ fn grok_limits_from_screen(screen: &str, now: chrono::DateTime<chrono::FixedOffs
         return GrokParsed {
             limits: vec![],
             plan: None,
-            note: Some("Usage limits are managed by your team.".into()),
+            note: Some(said!("usage-managed-by-team")),
         };
     }
     let lines: Vec<&str> = screen
@@ -1641,7 +1654,7 @@ fn grok_limits_from_screen(screen: &str, now: chrono::DateTime<chrono::FixedOffs
     GrokParsed {
         limits,
         plan,
-        note: (!notes.is_empty()).then(|| notes.join(" · ")),
+        note: (!notes.is_empty()).then(|| notes.join(" · ").into()),
     }
 }
 
