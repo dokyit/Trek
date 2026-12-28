@@ -822,6 +822,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 run = { restore ->
                     model.turnAction(key, c.item, c.action, c.model?.id, restore) { taken, _ ->
                         if (taken != null) {
+                            model.asides.remove(key)
                             compose(ComposerDraft.of(taken))
                         }
                         if (c.edit) focusRequest++
