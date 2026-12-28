@@ -279,9 +279,11 @@ struct QuietControl: ViewModifier {
 struct QuietButton: ButtonStyle {
     var on = false
     var height: CGFloat = 30
+    /// Off where the row has no room to lend: it wraps or clips, and each takes its own 44.
+    var overhangs = true
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.modifier(QuietControl(on: on, pressed: configuration.isPressed, height: height))
+        configuration.label.modifier(QuietControl(on: on, pressed: configuration.isPressed, height: height, overhangs: overhangs))
     }
 }
 
