@@ -523,6 +523,8 @@ nonisolated enum TrekSymbol {
     static let sideChat = "lucide-message-square"
     /// The agent says back what was asked before it starts.
     static let restate = "lucide-message-square-quote"
+    /// Fast mode, for the models that have it.
+    static let fast = "lucide-zap"
     /// A slash command, and a command an agent runs.
     static let command = "lucide-square-terminal"
     static let compact = "lucide-chevrons-down-up"

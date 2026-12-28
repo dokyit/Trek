@@ -524,6 +524,20 @@ impl Workspace {
         self.event_set(id, On::Email, cx, |w| (w.people, w.about) = (people, about));
     }
 
+    /// A new bot starts on emails from `people` or about `about`, once either is named.
+    pub fn bot_starts_on_mail(
+        &mut self,
+        id: &str,
+        people: &str,
+        about: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.bot_event_names(id, people, about, cx);
+        if !self.bot_events(id).watch(On::Email).unnamed() {
+            self.bot_event_switch(id, On::Email, true, cx);
+        }
+    }
+
     /// How often is too often, for an error.
     pub fn bot_event_over(&mut self, id: &str, over: u32, cx: &mut Context<Self>) {
         self.event_set(id, On::Error, cx, |w| w.over = Some(over.max(1)));

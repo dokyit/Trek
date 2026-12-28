@@ -2792,7 +2792,8 @@ impl Workspace {
                     agent: agent.map(|a| a.key()),
                     schedule,
                     routine,
-                    pal: None,
+                    // A kind that needs a project or an inbox is the person's to make.
+                    ..Default::default()
                 }),
                 format!("hire the bot {shown}"),
                 format!("Hired the bot {shown}."),

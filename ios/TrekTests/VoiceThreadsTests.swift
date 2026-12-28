@@ -365,7 +365,7 @@ struct VoiceThreadsTests {
         let voice = Voice(model: model)
         let starting = Task { try await voice.startThread(project: "studio:p1", task: "Add dark mode", agent: "codex", model: "gpt-5.5") }
         let start = try await sent(backend, "new_thread")
-        guard case .newThread("p1", "codex", "gpt-5.5", "Add dark mode", true, "high", _, _, _, _, _) = start.message else {
+        guard case .newThread("p1", "codex", "gpt-5.5", "Add dark mode", true, "high", _, _, _, _, _, _) = start.message else {
             Issue.record("sent \(start.message)")
             return
         }

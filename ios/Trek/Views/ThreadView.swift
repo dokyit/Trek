@@ -588,6 +588,8 @@ private struct TranscriptList: View, nonisolated Equatable {
         let lastUser = blocks.last(where: \.isPrompt)?.id
         // The latest turn restated what it was asked: under it, "Is that what you meant?".
         let goAhead = working ? nil : lastTurn.flatMap { RestateCheck.goAhead(blocks, endingAt: $0) }
+        // A turn that failed for want of a sign-in: its button is in the footer, under the error.
+        let signIn = working ? nil : store.summary.flatMap { model.offeredSignIn($0) }
         // With earlier messages still to come in, its place may be among them.
         let linkTurn = !store.more && model.notesLinks(store.id) ? LinkNote.turn(blocks) : nil
         var rows: [TranscriptRow] = []
@@ -625,6 +627,7 @@ private struct TranscriptList: View, nonisolated Equatable {
                                act: perform)
             if block.id == lastTurn, block.isTurnEnd { row.goAhead = goAhead }
             row.linkNote = block.id == linkTurn
+            if let signIn, block.id == blocks.last?.id { row.signIn = signIn }
             row.botOnline = online
             row.botAnswer = answers[block.id]
             if botChat, case .user(let text, _, let at?, _) = block.kind, !WakeNote.isWake(text) {
@@ -1022,6 +1025,7 @@ struct EarlierMarker: View {
 struct WorkingFooter: View {
     let store: ThreadStore
     @Environment(\.isBotChat) private var botChat
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         if let t = store.summary {
@@ -1043,6 +1047,8 @@ struct WorkingFooter: View {
                                 model: t.modelLabel, subAgents: (t.runningSubAgents.count, agents.count))
                         .padding(.top, 2)
                         .transaction { $0.animation = nil }
+                } else if store.loaded, let offer = model.offeredSignIn(t) {
+                    TurnSignInRow(threadID: t.id, offer: offer)
                 }
             }
             .animation(.snappy(duration: 0.25), value: agents.isEmpty)
@@ -1076,6 +1082,8 @@ struct BlockRow: View, nonisolated Equatable {
     nonisolated(unsafe) var goAhead: String? = nil
     /// Under this turn, once in the thread: opening links comes with Plus.
     nonisolated(unsafe) var linkNote = false
+    /// The sign-in offered under this error, which says so in place of its last line.
+    nonisolated(unsafe) var signIn: TurnSignIn? = nil
     /// In a bot's chat, the day this message starts ("Today"): said on a line over it.
     nonisolated(unsafe) var day: String? = nil
     nonisolated(unsafe) var botOnline = false
@@ -1085,7 +1093,7 @@ struct BlockRow: View, nonisolated Equatable {
     nonisolated static func == (a: BlockRow, b: BlockRow) -> Bool {
         a.block == b.block && a.part == b.part && a.expanded == b.expanded && a.folded == b.folded && a.endsTurn == b.endsTurn
             && a.latest == b.latest && a.day == b.day && a.botOnline == b.botOnline && a.botAnswer == b.botAnswer
-            && a.busy == b.busy && a.projectName == b.projectName && a.retryModels == b.retryModels && a.goAhead == b.goAhead && a.linkNote == b.linkNote
+            && a.busy == b.busy && a.projectName == b.projectName && a.retryModels == b.retryModels && a.goAhead == b.goAhead && a.linkNote == b.linkNote && a.signIn == b.signIn
     }
 
     var body: some View {
@@ -1188,7 +1196,7 @@ struct BlockRow: View, nonisolated Equatable {
                 .foregroundStyle(Trek.muted.opacity(0.8))
         case .error(let text):
             Label {
-                Text(text)
+                Text(signIn?.without(text) ?? text)
             } icon: {
                 Image(symbol: TrekSymbol.warning)
             }

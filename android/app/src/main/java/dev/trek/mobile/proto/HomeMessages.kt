@@ -29,6 +29,14 @@ object Feature {
     const val NOTE_FILES = "note_files"
     const val MACHINES = "machines"
     const val SIDE_CHAT = "side_chat"
+    const val APPROVAL_ABOUT = "approval_about"
+    const val USAGE_ACCOUNTS = "usage_accounts"
+    const val STAY_REACHABLE = "stay_reachable"
+    const val TURN_SIGN_IN = "turn_sign_in"
+    const val FAST = "fast"
+    const val BASECAMP_WAITS = "basecamp_waits"
+    const val LAST_SELECTED = "last_selected"
+    const val BOT_SETUP = "bot_setup"
 }
 
 /** The computer's snooze menu. */

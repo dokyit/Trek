@@ -131,7 +131,7 @@ sealed interface ClientMessage {
         }
     }
 
-    /** A thread's agent, model, effort, access or plan mode; only what's set changes. */
+    /** A thread's agent, model, effort, access, plan or fast mode; only what's set changes. */
     data class SetPrefs(
         val threadId: String,
         val agent: String? = null,
@@ -139,6 +139,7 @@ sealed interface ClientMessage {
         val effort: String? = null,
         val access: String? = null,
         val plan: Boolean? = null,
+        val fast: Boolean? = null,
     ) : ClientMessage {
         override fun encode(id: String?) = obj("set_prefs", id) {
             put("thread_id", threadId)
@@ -147,6 +148,7 @@ sealed interface ClientMessage {
             effort?.let { put("effort", it) }
             access?.let { put("access", it) }
             plan?.let { put("plan", it) }
+            fast?.let { put("fast", it) }
         }
     }
 
@@ -165,6 +167,8 @@ sealed interface ClientMessage {
         val images: List<ImageUpload> = emptyList(),
         /** Videos and files the computer already has, by upload id. */
         val files: List<String> = emptyList(),
+        /** Said only when it's on: a computer refuses it for a model without a fast mode. */
+        val fast: Boolean = false,
     ) : ClientMessage {
         override fun encode(id: String?) = obj("new_thread", id) {
             put("project_id", projectId)
@@ -175,6 +179,7 @@ sealed interface ClientMessage {
             if (effort != null) put("effort", effort)
             if (access != null) put("access", access)
             if (plan) put("plan", true)
+            if (fast) put("fast", true)
             if (study != null) put("study", study)
             if (images.isNotEmpty()) put("images", buildJsonArray { images.forEach { add(it.json()) } })
             if (files.isNotEmpty()) put("files", buildJsonArray { files.forEach { add(JsonPrimitive(it)) } })
@@ -492,7 +497,7 @@ sealed interface ServerMessage {
                     "upload_progress" -> UploadProgress(re, o.str("upload_id").orEmpty(), o.long("received") ?: 0, o.long("total") ?: 0, o.bool("done") ?: false)
                     "attachment" -> AttachmentImage(re, o.str("thread_id").orEmpty(), o.str("item_id").orEmpty(), o.long("index")?.toInt() ?: 0, o.str("data").orEmpty(), o.bool("cut") ?: false)
                     "usage", "search_results", "basecamp", "notes", "note", "machine_info", "sub_agent",
-                    "bots", "bot_check", "bot_chat", "bot_page", "connections", "connection_catalog",
+                    "bots", "bot_check", "bot_chat", "bot_page", "bot_kinds", "connections", "connection_catalog",
                     "phone_sign_in", "icon",
                     "rules", "rule_test", "git_status", "git_diff", "git_branches", "tool_output",
                     "commands", "side_chat", "switch_preview", "turn_preview", "background_output", "media",

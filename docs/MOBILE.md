@@ -297,6 +297,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `basecamp_waits` | `basecamp` carries `waits`: how long agents waited on the user, and in which threads |
 | `last_selected` | `last_selected` in `settings` and `set_settings`: new threads start with what was last selected |
 | `bot_chats` | `bot_chat`, `bot_send`, `bot_seen`, `bot_page`, and what each bot of `bots` says beside its state: Bots as chats (0.4.84; see "Bots as chats") |
+| `bot_setup` | `bot_kinds`, `bot_edit`, `edit` in a bot's page, and `bot_hire`'s `project_id`, `gives`, `people` and `about`: a bot set up from a phone (0.4.84; see "Setting up a bot") |
 | `designs` | `designs`, `design`, `design_picture`: the boards of Designs, looked at (0.4.84; see "Designs") |
 | `study` | `new_thread.study` (`learn`, `practice`, `quiz`, `solve`…): a study session started as the Mac's Study screen starts one, in the learner's study folder (`project_id`, `worktree`, `access` and `plan` don't apply). Its question cards arrive in answers as `trek-html` pages (`<meta name="trek-bare">`) whose `trek.send` posts the answer as the user's next message; the phone hands each the replies sent after it (`trek.replies`) so an answered card shows its answer again |
 
@@ -1678,6 +1679,50 @@ what it `may` do, and its `memory`. Nothing is pushed: an open screen asks again
 {"type":"bot_send","id":"3","bot_id":"b7","conversation":"5f1c…","text":"And yesterday?"}   → ack
 {"type":"bot_seen","id":"4","bot_id":"b7","conversation":"5f1c…","taken":["u1"]}   → ack
 {"type":"bot_page","id":"5","bot_id":"b1"}   → bot_page
+```
+
+#### Setting up a bot
+
+With `bot_setup` a phone makes any kind of bot New bot offers on the computer, and changes one of
+Trek's own. `crates/trek-remote/src/protocol/bot_setup.rs` writes an example of all of it to
+`ios/TrekTests/Fixtures/bot-setup-wire.jsonl`, for the tests of both phone apps to read.
+
+`bot_kinds` lists every kind, in New bot's order. `bots`' own `roles` still has only those that need
+nothing, so an app that doesn't know `bot_kinds` offers none it can't make. A kind is a role with:
+
+- `when`, the group it's listed in ("On a schedule"; missing for Your own, which comes last with
+  nothing over it), and `runs`, the same about this one ("Mondays at 09:00").
+- `pal`, its character, and `free`, the one a bot made now gets where another bot has that one
+  already. A form shows it until another is picked; `bot_hire` then says `picked` with its `pal`, and
+  the bot is that one whoever else has it.
+- `schedule` and `routine`, what its form starts with. `bot_hire` takes the schedule as it's sent:
+  left empty, the bot works when it's messaged. (A Study partner sent with neither gets its daily
+  review, as apps from before this sent it: send its `routine` where the schedule was cleared.)
+- `needs`: `project` (`bot_hire`'s `project_id`, a project of the snapshot that `is_repo`), `mail`
+  (one of its `gives`, and optionally whose emails start it, `people`, or what they're `about`), or
+  `career` (any of its `gives`). `missing` says why there's nothing to give it yet.
+- `gives`: a switch each, `on` where it starts on. `bot_hire`'s `gives` has the keys of those left
+  on: what isn't named isn't given, and a key its kind doesn't offer is a `bad_request`.
+- `may`, what it may do from the start, and `ends`, what an upkeep job does with its work, in the
+  computer's words. Show them before the bot is made.
+
+`bot_edit` changes a bot's `name`, `role`, `instructions`, `agent`, `schedule`, `routine`, `pal`, or one
+thing in its `memory` (`add` · `change` · `pin` · `forget`, by a note's `id`), and answers with its
+`bot_page`. What isn't said stays. When one part is refused, nothing is changed. An empty `agent` is
+the default agent, an empty `schedule` none. `pal` is a character: 1 to 8 as a kind's, 9 to 16 the
+same ones plain. A picture of the user's own is picked on the computer, and a bot that has one has no
+`pal` in its form. The page's `edit` is what a form starts with; `cut`
+names the texts the page has only the start of, which are changed on the computer, and `fixed` says
+why only its memory can be changed for now.
+
+What a bot may do is read on its page and changed on the computer: `bot_edit` has nothing for its
+level, its connections or its rules.
+
+```json
+{"type":"bot_kinds","id":"1"}   → bot_kinds
+{"type":"bot_hire","id":"2","role_key":"flaky","name":"Cedar","schedule":"mondays 09:00","project_id":"p1"}   → bots
+{"type":"bot_edit","id":"3","bot_id":"b1","schedule":"daily 09:00"}   → bot_page
+{"type":"bot_edit","id":"4","bot_id":"b1","memory":{"kind":"pin","note_id":"n1","pinned":true}}   → bot_page
 ```
 
 #### Designs

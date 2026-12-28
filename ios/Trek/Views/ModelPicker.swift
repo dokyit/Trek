@@ -98,6 +98,9 @@ struct ModelPickerSheet: View {
     var efforts: (_ agent: String, _ model: String?) -> [String]
     var pickModel: (_ agent: String, _ model: String) -> Void
     var pickEffort: (String) -> Void
+    /// Fast mode, where the computer serves it: on or off, and what switches it.
+    var fast = false
+    var pickFast: ((Bool) -> Void)? = nil
     /// What an agent's models need Plus for here, or nil when they can be picked.
     var plusFor: (_ agent: String) -> PlusFeature? = { _ in nil }
     /// Without Plus, what it would add to this list: under the models that can be picked.
@@ -119,6 +122,7 @@ struct ModelPickerSheet: View {
     /// The other accounts of what's shown, itself among them.
     private var accounts: [AgentOption] { shown.map { s in groups.first { $0.agents.contains(s) }?.agents ?? [] } ?? [] }
     private var currentEfforts: [String] { efforts(agentKey, current?.id) }
+    private var offersFast: Bool { pickFast != nil && current?.fast == true }
 
     /// Tall enough for every provider on the rail and the longest model list, up to most of the
     /// screen (it scrolls, or drags up to full height, past that).
@@ -129,7 +133,8 @@ struct ModelPickerSheet: View {
         let plan: CGFloat = agents.contains { PhoneAgents.isChatGPT($0.key) } ? 44 : 0
         let several: CGFloat = groups.contains { $0.agents.count > 1 } ? 56 : 0
         let more: CGFloat = offers.isEmpty ? 0 : CGFloat(offers.count) * 62 + 40
-        return min(96 + max(rail, list + plan + several + more) + effort, 640)
+        let quick: CGFloat = offersFast ? 56 : 0
+        return min(96 + max(rail, list + plan + several + more) + effort + quick, 640)
     }
 
     var body: some View {
@@ -141,6 +146,7 @@ struct ModelPickerSheet: View {
                 modelList
             }
             .frame(maxHeight: .infinity)
+            if offersFast { fastRow }
             if !currentEfforts.isEmpty {
                 effortSection
             }
@@ -412,6 +418,23 @@ struct ModelPickerSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Only for a model that has it, as the Mac's model menu has it over Effort.
+    private var fastRow: some View {
+        Toggle(isOn: Binding(get: { fast }, set: { pickFast?($0) })) {
+            HStack(spacing: 8) {
+                Image(symbol: TrekSymbol.fast).font(.system(size: 14, weight: .medium)).foregroundStyle(Trek.muted)
+                    .accessibilityHidden(true)
+                Text("Fast").font(.ui(.subheadline).weight(.semibold))
+            }
+        }
+        .tint(Trek.done)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .frame(minHeight: 48)
+        .overlay(alignment: .top) { Rectangle().fill(Trek.border).frame(height: 0.5) }
+        .sensoryFeedback(.selection, trigger: fast)
     }
 
     private var effortSection: some View {

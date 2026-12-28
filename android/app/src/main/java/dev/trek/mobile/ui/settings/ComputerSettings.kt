@@ -22,6 +22,7 @@ import dev.trek.mobile.proto.Access
 import dev.trek.mobile.proto.AgentOption
 import dev.trek.mobile.proto.ComputerSettings
 import dev.trek.mobile.proto.ComputerTheme
+import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.NotifyMode
 import dev.trek.mobile.proto.ProjectSummary
 import dev.trek.mobile.proto.ProjectSwitch
@@ -75,24 +76,34 @@ fun ComputerSettingsPage(model: AppModel, nav: Nav, hostId: String) {
         val s = host.settings
             ?: return@FormPage section { machineAsk(host, "Asking your Mac…", failure) { scope.launch { load() } } }
         settings(
-            s, ui.agents[hostId].orEmpty(), ui.projects[hostId].orEmpty(), rules = "rules" in host.features,
+            s, ui.agents[hostId].orEmpty(), ui.projects[hostId].orEmpty(), features = host.features,
             open = { nav.push(place(it, hostId)) },
         ) { model.changeSettings(hostId, it) }
     }
 }
 
 private fun FormScope.settings(
-    s: ComputerSettings, agents: List<AgentOption>, projects: List<ProjectSummary>, rules: Boolean, open: (String) -> Unit, set: (SettingsChange) -> Unit,
+    s: ComputerSettings, agents: List<AgentOption>, projects: List<ProjectSummary>, features: List<String>, open: (String) -> Unit, set: (SettingsChange) -> Unit,
 ) {
     val agent = agents.firstOrNull { it.key == s.default_agent }
     val models = agent?.models.orEmpty()
     val efforts = models.firstOrNull { it.id == (s.default_model ?: agent?.default_model) }?.efforts.orEmpty()
-    section("New threads", "New threads on the Mac and here start with this agent and model. Leave the model on the agent's default to follow whatever it recommends.", key = "new") {
-        picker("Agent", agents.map { it.key to it.name }.orHaving(s.default_agent, s.default_agent), s.default_agent, key = "agent", tag = "default-agent") {
-            set(SettingsChange(defaultAgent = it))
-        }
-        val named = listOf("" to "Agent's default") + models.map { it.id to it.label }
-        picker("Model", s.default_model?.let { named.orHaving(it, ModelNaming.display(it)) } ?: named, s.default_model.orEmpty(), key = "model", tag = "default-model") {
+    val offersLast = s.last_selected != null && Feature.LAST_SELECTED in features
+    val last = offersLast && s.last_selected == true
+    section(
+        "New threads",
+        if (last) "New threads start with the agent, account, model and effort last selected in the composer."
+        else "New threads on the Mac and here start with this agent and model. Leave the model on the agent's default to follow whatever it recommends.",
+        key = "new",
+    ) {
+        val named = agents.map { it.key to it.name }.orHaving(s.default_agent, s.default_agent)
+        picker(
+            "Agent", if (offersLast) listOf(LAST_SELECTED to "Last selected") + named else named, if (last) LAST_SELECTED else s.default_agent,
+            key = "agent", tag = "default-agent",
+        ) { set(pickedAgent(it)) }
+        if (last) return@section
+        val offered = listOf("" to "Agent's default") + models.map { it.id to it.label }
+        picker("Model", s.default_model?.let { offered.orHaving(it, ModelNaming.display(it)) } ?: offered, s.default_model.orEmpty(), key = "model", tag = "default-model") {
             set(SettingsChange(defaultModel = it))
         }
         if (efforts.isNotEmpty()) picker(
@@ -127,6 +138,18 @@ private fun FormScope.settings(
             }
         }
     }
+    s.stay_reachable?.takeIf { Feature.STAY_REACHABLE in features }?.let { on ->
+        section(
+            "Staying reachable",
+            if (on && s.stay_refused) "It doesn't let Trek keep it awake. Trek asks again every few minutes."
+            else "It doesn't go to sleep by itself while it's plugged in. The screen still turns off, and choosing Sleep or closing the lid still works.",
+            key = "reachable",
+        ) {
+            toggle("Stay reachable while plugged in", on, tint = { Trek.colors.done }, key = "stay", tag = "stay-reachable") {
+                set(SettingsChange(stayReachable = it))
+            }
+        }
+    }
     section(
         "Permissions",
         if (s.full_access == true) "What new threads start with. Change it for any thread from its settings bar."
@@ -135,7 +158,7 @@ private fun FormScope.settings(
     ) {
         link("Hand-holding", key = "access", tag = "default-access", value = s.access.label) { open(Places.HAND_HOLDING) }
         // The rules on top of the level: read and tried from here, written where the computer lets it.
-        if (rules) link("Permission rules", key = "rules", tag = "rules", value = if (s.phone_rules == true) "" else "Read only") { open(Places.RULES) }
+        if ("rules" in features) link("Permission rules", key = "rules", tag = "rules", value = if (s.phone_rules == true) "" else "Read only") { open(Places.RULES) }
     }
     val repos = projects.filter { it.is_repo }
     if (s.send_failed_checks != null && repos.isNotEmpty()) section(
@@ -158,6 +181,12 @@ private fun FormScope.settings(
         }
     }
 }
+
+/** The Agent picker's own choice, which no agent's key is. */
+internal const val LAST_SELECTED = "last selected"
+
+/** What a pick in it changes: one or the other, never both in one request. */
+internal fun pickedAgent(key: String) = if (key == LAST_SELECTED) SettingsChange(lastSelected = true) else SettingsChange(defaultAgent = key)
 
 /** What's set is always there to be shown, also when the list doesn't have it. */
 private fun <T> List<Pair<T, String>>.orHaving(value: T, words: String) = if (any { it.first == value }) this else this + (value to words)

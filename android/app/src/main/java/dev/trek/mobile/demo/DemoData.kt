@@ -20,6 +20,7 @@ import dev.trek.mobile.proto.SecretAsk
 import dev.trek.mobile.proto.SubAgent
 import dev.trek.mobile.proto.SubAgentLink
 import dev.trek.mobile.proto.ThreadSummary
+import dev.trek.mobile.proto.TurnSignIn
 import java.time.Instant
 import java.time.ZoneId
 
@@ -68,7 +69,7 @@ internal class DemoData(val now: Long) {
         ProjectSummary(id, name, hue, monogram(name), branch, is_repo = true, icon = icon)
 
     private fun agent(key: String, name: String, default: String, logo: String?, vararg models: Pair<String, String>) =
-        AgentOption(key, name, default, models.map { ModelOption(it.first, it.second, efforts) }, logo)
+        AgentOption(key, name, default, models.map { ModelOption(it.first, it.second, efforts, fast = it.first in FAST) }, logo)
 
     fun ref(pid: String): ProjectRef? = projects.firstOrNull { it.id == pid }?.ref
 
@@ -374,7 +375,7 @@ internal class DemoData(val now: Long) {
         add(id, tool("edit", "Edit", "src/models/user.rs", added = 14, removed = 2))
         add(id, assistant("Both edits are in. Migration 0042 is written but not applied, so I'd like to run `./migrate` on the development database. It applies 0042 and nothing else."))
         add(id, Item("rr-flaky", kind = "approval", request_id = "r-flaky", title = "Run command", detail = "./migrate", state = "pending",
-            always_allow = RuleDraft("command", "./migrate")))
+            always_allow = RuleDraft("command", "./migrate"), about = "Claude Code says: Apply migration 0042 to the development database"))
 
         // Question
         id = "t-ratelimit"
@@ -492,6 +493,17 @@ internal class DemoData(val now: Long) {
         add(id, tool("read", "Read", "src/jobs/worktree_gc.rs"))
         add(id, assistant("It removes worktrees whose branch was **merged** into the default branch more than 7 days ago, and never touches one with uncommitted changes."))
         add(id, turnEnd(18))
+        if (DemoSwitches.signedOut) {
+            val hint = "Sign in to Codex again in Settings › Agents & Subscriptions."
+            threads.replaceAll {
+                if (it.id != id) it else it.copy(
+                    agent = agentRef("codex"), model = "gpt-6-astra", model_label = modelLabel("codex", "gpt-6-astra"), run_state = "failed",
+                    needs = Needs("failed", "Its sign-in has ended"), sign_in = TurnSignIn("codex", "Sign in to Codex", hint),
+                )
+            }
+            add(id, user("Which job removes a merged worktree?", now - 3 * 60 * m))
+            add(id, error("Unauthorized (401): the sign-in has ended. $hint"))
+        }
 
         // The files finished turns changed, after their ends.
         add("t-tailscale", changes(file("crates/trek-remote/src/pairing.rs", "modified", 41, 3), file("crates/trek-remote/tests/pairing.rs", "added", 13, 0),
@@ -762,6 +774,9 @@ internal class DemoData(val now: Long) {
 
         /** The thread where a connection asks before it sends a message. */
         const val SERVER_THREAD = DemoServerAsk.THREAD
+
+        /** The models with a fast mode. */
+        private val FAST = setOf("claude-opus-5-5", "gpt-6-astra")
 
         /** Every thread, in the order the iPhone's demo keeps them. */
         private val ORDER = listOf(
