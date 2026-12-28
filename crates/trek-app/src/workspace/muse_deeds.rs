@@ -647,7 +647,7 @@ impl Workspace {
 
     /// Why `thread`, when it's a bot's or one held for Muse, can't move to `agent`: one that
     /// wouldn't keep to what it was given.
-    pub(super) fn held_from(&self, thread: &str, agent: &AgentId) -> Option<String> {
+    pub(crate) fn held_from(&self, thread: &str, agent: &AgentId) -> Option<String> {
         self.thread_bot(thread)?;
         let t = self.thread(thread).filter(|t| t.agent != *agent)?;
         Self::bot_refusal(agent, t.cwd.as_deref())

@@ -1,12 +1,12 @@
 //! What the phones caught up with in Trek 0.4.84 (`trek_remote::protocol::catch_up`): the agent's
 //! word on what a command is for, fast mode, the sign-in offered where a turn failed for want of
 //! one, each account's usage, and Basecamp's "Waited on you". All of it is what this computer's
-//! own screens show, in their words.
+//! own screens show.
 
 use super::agent_ref;
 use crate::basecamp::{thread_waited, waited};
 use crate::workspace::accounts::NOT_SIGNED_IN;
-use crate::workspace::permission_requests::about_line;
+use crate::workspace::permission_requests::about_line_in_english;
 use crate::workspace::usage::UsageRow;
 use crate::workspace::{PendingPermission, Scope, Workspace};
 use trek_core::AgentId;
@@ -14,9 +14,9 @@ use trek_core::basecamp::insights::{Picked, Waits};
 use trek_core::store::{Item, Thread};
 use trek_remote as tr;
 
-/// The line under a card's command, as the card here has it.
+/// The line under a card's command, as the card here has it, in English as all a phone is told.
 pub(super) fn about(ws: &Workspace, id: &str, p: &PendingPermission) -> Option<String> {
-    about_line(&ws.thread(id)?.agent.display_name(), p)
+    about_line_in_english(&ws.thread(id)?.agent.display_name(), p)
 }
 
 pub(super) fn usage_limits(limits: &[trek_agents::UsageLimit]) -> Vec<tr::UsageLimit> {

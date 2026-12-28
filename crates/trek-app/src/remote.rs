@@ -1824,26 +1824,32 @@ impl Workspace {
         // What its composer is on: a switch waiting for the next message, where there's one.
         let chosen = self.chosen_prefs_in(&scope);
         let moves = req.agent.is_some() || req.model.is_some();
-        // Held, a change of something else leaves a waiting switch where it is.
-        let mut prefs = match req.hold && !moves {
+        let own = self.prefs_in(&scope);
+        // Held, a change goes on from a waiting switch, effort and account with it, unless it names
+        // another agent than the one waited for.
+        let agent = req.agent.as_deref().map(AgentId::from_key);
+        let mut prefs = match req.hold && agent.as_ref().is_none_or(|a| *a == chosen.agent) {
             true => chosen.clone(),
-            false => self.prefs_in(&scope),
+            false => own.clone(),
         };
         // Turned on for a model since left, it doesn't come back with another by itself. The thread
         // goes on with its own model while a switch waits, so its own is asked as well.
         let has =
             |on: &crate::workspace::Prefs| self.has_fast(&on.agent, on.model.as_deref()).is_ok();
-        if moves && !has(&prefs) && !has(&chosen) {
+        if moves && !has(&own) && !has(&chosen) {
             prefs.fast = false;
         }
-        if let Some(key) = &req.agent {
-            let agent = AgentId::from_key(key);
+        if let Some(agent) = agent {
             if !self.ready_agents().contains(&agent) {
                 return Err(tr::HostError::not_found(format!(
                     "{} isn't set up on {}",
                     agent.display_name(),
                     crate::words::words().this_computer
                 )));
+            }
+            // A bot's thread that can't move there: nothing else of the change is made either.
+            if let Some(why) = self.held_from(&req.thread_id, &agent) {
+                return Err(tr::HostError::conflict(why));
             }
             if agent != prefs.agent {
                 // Another agent starts on its default model, as its model menu shows first.
@@ -2080,9 +2086,7 @@ impl Workspace {
             .map_err(tr::HostError::other);
         // Refused, it has no use for the pictures that came with it.
         if started.is_err() {
-            for picture in &saved {
-                let _ = std::fs::remove_file(picture);
-            }
+            forget_uploads(&saved);
         }
         cx.notify();
         started
@@ -4471,17 +4475,26 @@ fn save_uploads(images: &[tr::ImageUpload]) -> tr::HostResult<Vec<PathBuf>> {
     std::fs::create_dir_all(&dir)
         .map_err(|e| tr::HostError::other(format!("Couldn't keep the photo: {e}")))?;
     let stamp = chrono::Local::now().format("%Y-%m-%d at %H.%M.%S");
-    read.into_iter()
-        .enumerate()
-        .map(|(i, (bytes, ext))| {
-            // The stamp is to the second, and two sends can land in one.
-            let n = UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let path = dir.join(format!("iPhone {stamp} {}-{n}.{ext}", i + 1));
-            std::fs::write(&path, bytes)
-                .map_err(|e| tr::HostError::other(format!("Couldn't keep the photo: {e}")))?;
-            Ok(path)
-        })
-        .collect()
+    let mut kept = vec![];
+    for (i, (bytes, ext)) in read.into_iter().enumerate() {
+        // The stamp is to the second, and two sends can land in one.
+        let n = UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        kept.push(dir.join(format!("iPhone {stamp} {}-{n}.{ext}", i + 1)));
+        if let Err(e) = std::fs::write(&kept[i], bytes) {
+            forget_uploads(&kept);
+            return Err(tr::HostError::other(format!(
+                "Couldn't keep the photo: {e}"
+            )));
+        }
+    }
+    Ok(kept)
+}
+
+/// The photos of a message that came to nothing.
+fn forget_uploads(kept: &[PathBuf]) {
+    for photo in kept {
+        let _ = std::fs::remove_file(photo);
+    }
 }
 
 /// One of Trek's own slash commands, which only the Mac runs.

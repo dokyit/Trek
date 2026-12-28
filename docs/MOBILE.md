@@ -1781,10 +1781,10 @@ Mac's status line does (`"cached":"92% cached"`, and `cached_detail` in words).
 Fields beside what was there, each absent until there's something in it. A phone from before them
 skips what it doesn't know, and one that knows them hides what its computer doesn't list.
 `crates/trek-remote/src/protocol/catch_up.rs` writes an example of all of it to
-`ios/TrekTests/Fixtures/catch-up-wire.jsonl`, for the tests of both phone apps to read.
+`ios/TrekTests/Fixtures/catch-up-wire.jsonl`, there for the tests of both phone apps.
 
-**`approval_about`**: the line under a card's command, in the words the computer's card has. They're
-the agent's words, not Trek's and not the command: draw them quieter than the command, below it.
+**`approval_about`**: the line under a card's command, as the computer's card has it (in English,
+whatever language the computer's own is in). They're the agent's words, not Trek's and not the command: draw them quieter than the command, below it.
 
 ```json
 item: {"id":"r1","seq":7,"at":null,"kind":"approval","request_id":"r1","title":"Run command","detail":"cargo test -p auth","state":"pending","about":"Claude Code says: Run the auth tests"}

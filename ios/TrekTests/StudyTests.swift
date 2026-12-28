@@ -125,8 +125,8 @@ struct StudySessionTests {
     }
 
     /// What the Mac draws with a symbol of Trek's isn't drawn with Apple's lookalike. Siri's list and
-    /// the Live Activity may only show Apple's, and the demo draws no more than it's told. (`xmark.circle` isn't here: filled, it's
-    /// the button that clears a field, as on every iPhone.)
+    /// the Live Activity may only show Apple's, and the demo draws no more than it's told.
+    /// (`xmark.circle` isn't here: filled, it's the button that clears a field, as on every iPhone.)
     @Test func noLookalikeStandsForATrekSymbol() throws {
         let retired = ["mountain.2", "note.text", "point.3.connected.trianglepath.dotted", "gearshape", "bubble.left",
                        "bubble.left.and.text.bubble.right", "hand.raised", "questionmark.bubble", "list.bullet.clipboard", "pin.slash",

@@ -308,9 +308,10 @@ fn the_phones_drawings_are_made_from_the_desktops_icons() {
     assert!(problems.is_empty(), "{problems:#?}\n{FIX}");
 }
 
-/// What stands under a "From:" line is that icon, not another's or half of one: Android draws a
-/// path for each shape, Lucide's own word for word, and the iPhone has all 27 weights and sizes,
-/// whose outlines (stroked by the generator) no other icon has.
+/// What stands under a "From:" line was drawn from it, as far as can be told without drawing it
+/// again: Android has a path for each shape, and Lucide's own paths word for word (its circles and
+/// lines are only counted); the iPhone has all 27 weights and sizes, none of them another icon's
+/// (that no shape is missing from them all isn't seen here).
 #[test]
 fn the_phones_drawings_draw_what_they_were_made_from() {
     let mut problems = vec![];
