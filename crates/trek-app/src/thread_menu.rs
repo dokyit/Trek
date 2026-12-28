@@ -447,6 +447,7 @@ pub fn delete(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
     // deletes once that's agreed to here.
     if f.remote {
         return entry("thread-delete", "Delete…", None)
+            .danger()
             .icon(crate::assets::Lucide::Trash)
             .on_click(move |_, window, cx| {
                 if let Some(ws) = ws.upgrade() {
@@ -462,6 +463,7 @@ pub fn delete(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
     }
     if f.in_worktree {
         return entry("thread-delete", "Delete…", None)
+            .danger()
             .icon(crate::assets::Lucide::Trash)
             .on_click(move |_, window, cx| {
                 if let Some(ws) = ws.upgrade() {
@@ -471,6 +473,7 @@ pub fn delete(ws: &WeakEntity<Workspace>, f: &Facts) -> PopupMenuItem {
     }
     let (imported, note) = (f.imported, f.delete_note.clone());
     entry("thread-delete", "Delete…", None)
+        .danger()
         .icon(crate::assets::Lucide::Trash)
         .on_click(move |_, window, cx| {
             let (ws, id, title, note) = (ws.clone(), id.clone(), title.clone(), note.clone());

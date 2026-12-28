@@ -447,7 +447,7 @@ impl Workspace {
     /// transcript goes to its end, unless `was_running`: the message joined a turn under way (or
     /// waits in the queue), and the reader stays where they are, perhaps commenting on something
     /// above. A reader already at the end keeps following either way. A side chat answers beside
-    /// its thread, which is what's on screen anyway.
+    /// its thread, which is what's on screen anyway, and a board of designs beside itself.
     pub fn note_prompt_sent(
         &mut self,
         scope: &Scope,
@@ -457,7 +457,7 @@ impl Workspace {
         if !was_running {
             cx.emit(super::WorkspaceEvent::PromptSent(scope.clone()));
         }
-        if matches!(scope, Scope::Side) {
+        if matches!(scope, Scope::Side | Scope::Design) {
             return;
         }
         if let Some(id) = self.thread_id_in(scope).map(str::to_string) {

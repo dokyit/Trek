@@ -150,7 +150,7 @@ settings-general-settle-days = { $days ->
 }
 settings-general-settle-week = 1 settimana
 settings-general-settle-on-merge = Segna i thread come conclusi al merge
-settings-general-settle-on-merge-note = Se un thread ha creato commit su un branch, si conclude quando unisci quel branch a quello predefinito, qui o su origin, oppure quando unisci il worktree dal tool Git.
+settings-general-settle-on-merge-note = Se un thread ha creato commit su un branch, si conclude al merge di quel branch in quello predefinito, qui o su origin, oppure al merge del worktree dal tool Git.
 
 settings-general-terminal = Terminale
 settings-general-open-links = Apri link in

@@ -1,6 +1,6 @@
 //! Files the editor doesn't edit as text, shown for what they are in a tab of their own: an image
-//! drawn (fit to the tab; a click shows it at actual pixels, drag or scroll to pan, a click goes
-//! back), a PDF, a video or a song in the system's web view (WebView2 on Windows, WKWebView on a
+//! drawn (fit to the tab; a click shows it at actual pixels, a pinch or the zoom keys zoom, drag or
+//! scroll to pan, a click goes back), a PDF, a video or a song in the system's web view (WebView2 on Windows, WKWebView on a
 //! Mac: the controls are the engine's own), and for anything else a note saying what it is, with
 //! the file's own app a click away. A file Trek can't read says why, in words a person can act on,
 //! with a Retry; one OneDrive keeps online is fetched first ("Fetching from OneDrive…").
@@ -11,7 +11,9 @@
 //! downloads.
 
 use crate::assets::Lucide;
+use crate::picture_zoom::{self, Place, Zoom};
 use crate::scale::text;
+use crate::zoom::Step;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -308,13 +310,14 @@ pub struct PreviewView {
     status: Status,
     bytes: Option<u64>,
     pixels: Option<(u32, u32)>,
-    /// The image at actual pixels, panned.
-    actual: bool,
+    /// How large the image is; larger than its tab, it pans.
+    zoom: Zoom,
     scroll: ScrollHandle,
-    /// A press on the actual-size image: where, the scroll offset then, and whether it's a pan yet.
+    /// A press on the zoomed image: where, the scroll offset then, and whether it's a pan yet.
     drag: Option<(Point<Pixels>, Point<Pixels>, bool)>,
-    /// Where the image is drawn, as last laid out.
+    /// Where the image is drawn, as last laid out, and the screen's pixels a point there.
     area: Bounds<Pixels>,
+    scale: f32,
     /// The image's own cache: GPUI's global one keeps a path's picture for the whole run, so a
     /// file rewritten since (an agent's chart) would open as it was.
     images: Entity<RetainAllImageCache>,
@@ -351,10 +354,11 @@ impl PreviewView {
             status: Status::Loading,
             bytes: None,
             pixels: None,
-            actual: false,
+            zoom: Zoom::Fit,
             scroll: ScrollHandle::new(),
             drag: None,
             area: Bounds::default(),
+            scale: 1.,
             images: RetainAllImageCache::new(cx),
             web: Web::None,
             shown: false,
@@ -489,9 +493,14 @@ impl PreviewView {
         }
     }
 
-    /// What the status bar says: the kind, the image's pixels, the file's size.
+    /// What the status bar says: the kind, the image's pixels (and its zoom, while it's zoomed),
+    /// the file's size.
     pub fn status_items(&self) -> (String, Option<String>, Option<String>) {
-        let pixels = self.pixels.map(|(w, h)| format!("{w} × {h}"));
+        let pixels = self.pixels.map(|(w, h)| {
+            let zoom = picture_zoom::percent(self.zoom, self.place().as_ref());
+            let zoom = zoom.map(|z| format!(" · {z}")).unwrap_or_default();
+            format!("{w} × {h}{zoom}")
+        });
         (
             kind_label(&self.path, self.kind),
             pixels,
@@ -658,45 +667,63 @@ impl PreviewView {
             .into_any_element()
     }
 
-    /// Fit ⇄ actual pixels, keeping the spot pressed (or the middle) where it was.
-    fn toggle_actual(&mut self, at: Option<Point<Pixels>>, scale: f32, cx: &mut Context<Self>) {
-        let Some(layout) = ImageLayout::of(self.pixels, self.area, scale) else {
+    /// Where the image goes, once its tab was laid out.
+    fn place(&self) -> Option<Place> {
+        place(self.pixels, self.area, self.scale)
+    }
+
+    /// Draw it at `to`, what's at `at` in the window (else in its middle) staying where it is.
+    fn zoom_to(&mut self, to: Zoom, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+        let Some(place) = self.place().filter(|_| self.zoom != to) else {
             return;
         };
-        if !self.actual && !layout.zoomable() {
-            return;
-        }
-        self.actual = !self.actual;
-        if self.actual {
-            let fit = layout.fit;
-            let at = at.filter(|p| fit.contains(p)).unwrap_or(fit.center());
-            let (fx, fy) = (
-                (at.x - fit.origin.x) / fit.size.width,
-                (at.y - fit.origin.y) / fit.size.height,
-            );
-            let image = layout.actual_in_content();
-            let target = point(
-                image.origin.x + image.size.width * fx - (at.x - self.area.origin.x),
-                image.origin.y + image.size.height * fy - (at.y - self.area.origin.y),
-            );
-            self.scroll.set_offset(crate::image_preview::clamp_offset(
-                point(-target.x, -target.y),
-                layout.content(),
-                self.area.size,
-            ));
-        }
+        let at = at.unwrap_or(place.area.center());
+        let pan = place.pan_for(self.zoom, self.scroll.offset(), to, at);
+        self.scroll.set_offset(pan);
+        self.zoom = to;
+        self.drag = None;
         cx.notify();
     }
 
-    fn mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.actual {
-            self.drag = Some((e.position, self.scroll.offset(), false));
-        } else {
-            self.toggle_actual(Some(e.position), window.scale_factor(), cx);
+    /// Fit ⇄ actual pixels (a click); from any other zoom, back to fit.
+    fn toggle_actual(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let more = self.place().is_some_and(|p| p.has_more());
+        match self.zoom {
+            Zoom::Fit if more => self.zoom_to(Zoom::Times(1.), Some(at), cx),
+            Zoom::Fit => {}
+            Zoom::Times(_) => self.zoom_to(Zoom::Fit, None, cx),
         }
     }
 
-    fn mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn zoom_step(&mut self, step: Step, cx: &mut Context<Self>) {
+        if let Some(place) = self.place() {
+            self.zoom_to(place.stepped(self.zoom, step), None, cx);
+        }
+    }
+
+    /// A pinch or a wheel with Ctrl: `by` times larger, at the pointer.
+    fn zoom_by(&mut self, by: f32, at: Point<Pixels>, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        if let Some(place) = self.place() {
+            self.zoom_to(place.scaled(self.zoom, by), Some(at), cx);
+        }
+    }
+
+    fn wheel(&mut self, e: &ScrollWheelEvent, window: &Window, cx: &mut Context<Self>) {
+        if let Some(by) = picture_zoom::wheel(e, window.line_height()) {
+            self.zoom_by(by, e.position, cx);
+        }
+    }
+
+    fn mouse_down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
+        if self.zoom != Zoom::Fit {
+            self.drag = Some((e.position, self.scroll.offset(), false));
+        } else {
+            self.toggle_actual(e.position, cx);
+        }
+    }
+
+    fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let Some((from, offset, panned)) = self.drag.as_mut() else {
             return;
         };
@@ -710,30 +737,27 @@ impl PreviewView {
         }
         *panned = true;
         let to = *offset + d;
-        if let Some(layout) = ImageLayout::of(self.pixels, self.area, window.scale_factor()) {
-            self.scroll.set_offset(crate::image_preview::clamp_offset(
-                to,
-                layout.content(),
-                self.area.size,
-            ));
+        if let Some(place) = self.place() {
+            self.scroll.set_offset(place.clamp(self.zoom, to));
         }
         cx.notify();
     }
 
-    fn mouse_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, _, panned)) = self.drag.take() {
+    fn mouse_up(&mut self, cx: &mut Context<Self>) {
+        if let Some((from, _, panned)) = self.drag.take() {
             if !panned {
-                self.toggle_actual(None, window.scale_factor(), cx);
+                self.toggle_actual(from, cx);
             }
         }
     }
 
-    /// The image: fit to the tab (never past actual pixels), or at actual pixels in a pan area.
-    fn image(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The image: fit to the tab (never past actual pixels), or zoomed in a pan area.
+    fn image(&self, cx: &mut Context<Self>) -> AnyElement {
         let me = cx.entity().downgrade();
         let measure = canvas(
-            move |bounds, _, cx| {
-                let _ = me.update(cx, |p, _| p.area = bounds);
+            move |bounds, window, cx| {
+                let scale = window.scale_factor();
+                let _ = me.update(cx, |p, _| (p.area, p.scale) = (bounds, scale));
             },
             |_, _, _, _| {},
         )
@@ -741,29 +765,34 @@ impl PreviewView {
         .top_0()
         .left_0()
         .size_full();
-        let layout = ImageLayout::of(self.pixels, self.area, window.scale_factor());
+        let layout = self.place();
         let path = self.path.clone();
-        let press =
-            cx.listener(|this, e: &MouseDownEvent, window, cx| this.mouse_down(e, window, cx));
+        let press = cx.listener(|this, e: &MouseDownEvent, _, cx| this.mouse_down(e, cx));
         let stage = div()
             .id("ide-preview-stage")
             .relative()
             .size_full()
-            .on_mouse_move(
-                cx.listener(|this, e: &MouseMoveEvent, window, cx| this.mouse_move(e, window, cx)),
+            .on_pinch(
+                cx.listener(|this, e: &PinchEvent, _, cx| {
+                    this.zoom_by(1. + e.delta, e.position, cx)
+                }),
             )
+            .on_scroll_wheel(
+                cx.listener(|this, e: &ScrollWheelEvent, window, cx| this.wheel(e, window, cx)),
+            )
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.mouse_move(e, cx)))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.mouse_up(window, cx)),
+                cx.listener(|this, _, _, cx| this.mouse_up(cx)),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.mouse_up(window, cx)),
+                cx.listener(|this, _, _, cx| this.mouse_up(cx)),
             )
             .child(measure);
         match layout {
-            Some(layout) if self.actual => {
-                let (content, at) = (layout.content(), layout.actual_in_content());
+            Some(layout) if self.zoom != Zoom::Fit => {
+                let (content, at) = (layout.content(self.zoom), layout.in_content(self.zoom));
                 let grabbing = self.drag.as_ref().is_some_and(|d| d.2);
                 stage
                     .child(
@@ -774,31 +803,46 @@ impl PreviewView {
                             .left_0()
                             .size_full()
                             .overflow_scroll()
+                            .map(|mut el| {
+                                // Two fingers pan it both ways at once.
+                                el.style().allow_concurrent_scroll = Some(true);
+                                el
+                            })
                             .track_scroll(&self.scroll)
                             .child(
-                                div().relative().w(content.width).h(content.height).child(
-                                    div()
-                                        .id("ide-preview-image")
-                                        .test_support()
-                                        .absolute()
-                                        .left(at.origin.x)
-                                        .top(at.origin.y)
-                                        .w(at.size.width)
-                                        .h(at.size.height)
-                                        .cursor(if grabbing {
-                                            CursorStyle::ClosedHand
-                                        } else {
-                                            CursorStyle::OpenHand
-                                        })
-                                        .child(img(path).image_cache(&self.images).size_full())
-                                        .on_mouse_down(MouseButton::Left, press),
-                                ),
+                                div()
+                                    .relative()
+                                    .w(content.width)
+                                    .h(content.height)
+                                    // Here too, before the area scrolls by it.
+                                    .on_scroll_wheel(cx.listener(
+                                        |this, e: &ScrollWheelEvent, window, cx| {
+                                            this.wheel(e, window, cx)
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .id("ide-preview-image")
+                                            .test_support()
+                                            .absolute()
+                                            .left(at.origin.x)
+                                            .top(at.origin.y)
+                                            .w(at.size.width)
+                                            .h(at.size.height)
+                                            .cursor(if grabbing {
+                                                CursorStyle::ClosedHand
+                                            } else {
+                                                CursorStyle::OpenHand
+                                            })
+                                            .child(img(path).image_cache(&self.images).size_full())
+                                            .on_mouse_down(MouseButton::Left, press),
+                                    ),
                             ),
                     )
                     .into_any_element()
             }
             layout => {
-                let zoomable = layout.as_ref().is_some_and(ImageLayout::zoomable);
+                let zoomable = layout.as_ref().is_some_and(Place::has_more);
                 // Before the first layout (or with no size in the file's header) the image fits
                 // itself; after it, it's placed where a click measures it to be.
                 let image = div()
@@ -809,10 +853,10 @@ impl PreviewView {
                 let image = match layout {
                     Some(l) => image
                         .absolute()
-                        .left(l.fit.origin.x - self.area.origin.x)
-                        .top(l.fit.origin.y - self.area.origin.y)
-                        .w(l.fit.size.width)
-                        .h(l.fit.size.height)
+                        .left(l.in_content(Zoom::Fit).origin.x)
+                        .top(l.in_content(Zoom::Fit).origin.y)
+                        .w(l.fit.width)
+                        .h(l.fit.height)
                         .child(img(path).image_cache(&self.images).size_full()),
                     None => image
                         .absolute()
@@ -836,66 +880,25 @@ impl PreviewView {
 /// Room round a fit image.
 const PAD: f32 = 24.;
 
-/// Where an image goes in an `area`: fit inside it (never past actual pixels), and at actual
-/// pixels in a pan area as big as it.
-struct ImageLayout {
-    area: Bounds<Pixels>,
-    actual: Size<Pixels>,
-    /// In window coordinates.
-    fit: Bounds<Pixels>,
-}
-
-impl ImageLayout {
-    fn of(pixels: Option<(u32, u32)>, area: Bounds<Pixels>, scale: f32) -> Option<Self> {
-        let (w, h) = pixels.filter(|(w, h)| *w > 0 && *h > 0)?;
-        if area.size.width <= px(2. * PAD) || area.size.height <= px(2. * PAD) {
-            return None;
-        }
-        let actual = size(px(w as f32 / scale), px(h as f32 / scale));
-        let room = size(
-            area.size.width - px(2. * PAD),
-            area.size.height - px(2. * PAD),
-        );
-        let k = (room.width / actual.width)
-            .min(room.height / actual.height)
-            .min(1.);
-        let shown = size(actual.width * k, actual.height * k);
-        let fit = Bounds::new(
-            area.origin
-                + point(
-                    (area.size.width - shown.width) / 2.,
-                    (area.size.height - shown.height) / 2.,
-                ),
-            shown,
-        );
-        Some(Self { area, actual, fit })
+/// Where an image goes in an `area`: fit inside it, never past actual pixels.
+fn place(pixels: Option<(u32, u32)>, area: Bounds<Pixels>, scale: f32) -> Option<Place> {
+    let (w, h) = pixels.filter(|(w, h)| *w > 0 && *h > 0)?;
+    if area.size.width <= px(2. * PAD) || area.size.height <= px(2. * PAD) {
+        return None;
     }
-
-    fn zoomable(&self) -> bool {
-        self.fit.size.width < self.actual.width - px(0.5)
-    }
-
-    fn content(&self) -> Size<Pixels> {
-        size(
-            self.actual.width.max(self.area.size.width),
-            self.actual.height.max(self.area.size.height),
-        )
-    }
-
-    fn actual_in_content(&self) -> Bounds<Pixels> {
-        let c = self.content();
-        Bounds::new(
-            point(
-                (c.width - self.actual.width) / 2.,
-                (c.height - self.actual.height) / 2.,
-            ),
-            self.actual,
-        )
-    }
+    let actual = size(px(w as f32 / scale), px(h as f32 / scale));
+    let k = ((area.size.width - px(2. * PAD)) / actual.width)
+        .min((area.size.height - px(2. * PAD)) / actual.height)
+        .min(1.);
+    Some(Place {
+        area,
+        actual,
+        fit: size(actual.width * k, actual.height * k),
+    })
 }
 
 impl Render for PreviewView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match &self.status {
             Status::Loading => div().into_any_element(),
             Status::Fetching { slow } => {
@@ -922,7 +925,7 @@ impl Render for PreviewView {
                 )
             }
             Status::Ready => match (self.kind, &self.web) {
-                (Kind::Image, _) if !self.undecodable() => self.image(window, cx),
+                (Kind::Image, _) if !self.undecodable() => self.image(cx),
                 (Kind::Document | Kind::Media, Web::Made(web)) => v_flex()
                     .size_full()
                     .child(self.header(cx))
@@ -987,6 +990,19 @@ impl Render for PreviewView {
             .id("ide-preview")
             .test_support()
             .track_focus(&self.focus)
+            // The zoom keys are the picture's while it has the keys, as the one's over the window.
+            .when(self.kind == Kind::Image, |el| {
+                el.key_context("AttachmentPreview")
+                    .on_action(cx.listener(|this, _: &crate::PreviewZoomIn, _, cx| {
+                        this.zoom_step(Step::In, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &crate::PreviewZoomOut, _, cx| {
+                        this.zoom_step(Step::Out, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &crate::PreviewFit, _, cx| {
+                        this.zoom_step(Step::Reset, cx)
+                    }))
+            })
             .size_full()
             .child(body)
     }

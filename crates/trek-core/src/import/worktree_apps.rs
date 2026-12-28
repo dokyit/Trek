@@ -30,6 +30,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OpenFlags};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// How deep under an app's folder its worktrees are: `<repo>/<name>`.
 const DEPTH: usize = 2;
@@ -168,40 +169,24 @@ pub struct LeftOut {
 
 impl LeftOut {
     /// In words, for under the list: empty when nothing's left out.
-    pub fn words(&self) -> Vec<String> {
+    pub fn words(&self) -> Vec<Said> {
         let mut out = vec![];
-        let n = |count: usize, one: &str, many: &str| {
-            format!("{count} {}", if count == 1 { one } else { many })
-        };
         if self.archived > 0 {
-            out.push(n(
-                self.archived,
-                "archived workspace",
-                "archived workspaces",
-            ));
+            out.push(said!("worktree-app-archived", count = self.archived));
         }
         if self.cloud > 0 {
-            out.push(n(self.cloud, "cloud workspace", "cloud workspaces"));
+            out.push(said!("worktree-app-cloud", count = self.cloud));
         }
         if self.no_repo > 0 {
-            out.push(n(
-                self.no_repo,
-                "worktree whose repository is gone",
-                "worktrees whose repository is gone",
-            ));
+            out.push(said!("worktree-app-no-repo", count = self.no_repo));
         }
         if self.detached > 0 {
-            out.push(n(
-                self.detached,
-                "worktree not on a branch",
-                "worktrees not on a branch",
-            ));
+            out.push(said!("worktree-app-detached", count = self.detached));
         }
         if self.other_agents > 0 {
-            out.push(n(
-                self.other_agents,
-                "session from an agent Trek can't import",
-                "sessions from agents Trek can't import",
+            out.push(said!(
+                "worktree-app-other-agents",
+                count = self.other_agents
             ));
         }
         out
@@ -236,15 +221,12 @@ impl AppPlan {
     }
 
     /// "2 projects, 3 worktrees, 4 agent sessions".
-    pub fn counts(&self) -> String {
-        let n = |count: usize, one: &str, many: &str| {
-            format!("{count} {}", if count == 1 { one } else { many })
-        };
-        format!(
-            "{}, {}, {}",
-            n(self.repos.len(), "project", "projects"),
-            n(self.worktrees(), "worktree", "worktrees"),
-            n(self.sessions(), "agent session", "agent sessions"),
+    pub fn counts(&self) -> Said {
+        said!(
+            "worktree-app-counts",
+            projects = self.repos.len(),
+            worktrees = self.worktrees(),
+            sessions = self.sessions()
         )
     }
 }

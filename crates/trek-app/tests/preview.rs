@@ -196,14 +196,183 @@ fn a_big_image_fits_and_zooms_to_actual_pixels() {
         assert_eq!(showing(&trek, cx), Some((big.clone(), true)));
         trek.press(cx, "secondary-0");
         assert_eq!(showing(&trek, cx), Some((big.clone(), false)));
-        trek.press(cx, "secondary-=");
-        assert_eq!(showing(&trek, cx), Some((big.clone(), true)));
-        trek.press(cx, "space");
         // A click on the image zooms too, and Esc closes from actual pixels.
         trek.click(cx, "preview-image");
         assert_eq!(showing(&trek, cx), Some((big.clone(), true)));
         trek.press(cx, "escape");
         assert_eq!(showing(&trek, cx), None);
+    });
+}
+
+/// Two fingers `delta` further apart at `at` (a tenth larger: 0.1).
+fn pinch(trek: &Trek, cx: &mut TestAppContext, at: gpui_kit::Point<gpui_kit::Pixels>, delta: f32) {
+    let pinch = gpui_kit::PinchEvent {
+        position: at,
+        delta,
+        ..Default::default()
+    };
+    trek.window(cx, |window, cx| {
+        _ = window.dispatch_event(gpui_kit::InputEvent::to_platform_input(pinch), cx)
+    });
+    trek.render(cx);
+}
+
+fn wheel(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    by: gpui_kit::Point<gpui_kit::Pixels>,
+    control: bool,
+) {
+    let wheel = gpui_kit::ScrollWheelEvent {
+        position: point(px(640.), px(400.)),
+        delta: gpui_kit::ScrollDelta::Pixels(by),
+        modifiers: gpui_kit::Modifiers {
+            control,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    trek.window(cx, |window, cx| {
+        _ = window.dispatch_event(gpui_kit::InputEvent::to_platform_input(wheel), cx)
+    });
+    trek.render(cx);
+}
+
+#[test]
+fn keys_zoom_the_picture_and_not_the_interface() {
+    run(async |cx| {
+        let trek = open(cx);
+        let images = [
+            png(&trek, "big.png", 4000, 2600),
+            png(&trek, "icon.png", 16, 16),
+        ];
+        attach(&trek, cx, &images);
+        trek.click(cx, ("attachment", 0usize));
+        let wide = |cx: &mut TestAppContext| {
+            trek.render(cx);
+            let drawn = trek.bounds(cx, "preview-image").expect("drawn");
+            drawn.size.width.as_f32()
+        };
+        let fit = wide(cx);
+        for (larger, smaller, back) in [
+            ("secondary-=", "secondary--", "secondary-0"),
+            ("secondary-+", "secondary--", "secondary-0"),
+            ("=", "-", "0"),
+            ("+", "-", "0"),
+        ] {
+            trek.press(cx, larger);
+            assert!((wide(cx) / fit - 1.25).abs() < 0.01, "{larger}");
+            trek.press(cx, smaller);
+            assert_eq!(wide(cx), fit, "{smaller}");
+            // No smaller than fits.
+            trek.press(cx, smaller);
+            assert_eq!(wide(cx), fit, "{smaller}");
+            trek.press(cx, larger);
+            trek.press(cx, larger);
+            assert!(wide(cx) > fit * 1.5);
+            trek.press(cx, back);
+            assert_eq!(wide(cx), fit, "{back}");
+        }
+        // The View menu's and the palette's, and whatever keys those were given.
+        trek.window(cx, |window, cx| {
+            window.dispatch_action(Box::new(trek_app::ZoomIn), cx)
+        });
+        cx.run_until_parked();
+        assert!(wide(cx) > fit);
+        assert_eq!(cx.read(trek_app::zoom::current), 1., "the interface stays");
+
+        // The next picture starts as it fits, and a small one zooms too.
+        trek.press(cx, "right");
+        assert_eq!(showing(&trek, cx), Some((images[1].clone(), false)));
+        let small = wide(cx);
+        trek.press(cx, "secondary-=");
+        assert!(wide(cx) > small);
+        trek.press(cx, "left");
+        assert_eq!(wide(cx), fit);
+
+        // Put away, the keys are the interface's again.
+        trek.press(cx, "escape");
+        trek.press(cx, "secondary-=");
+        assert_eq!(cx.read(trek_app::zoom::current), 1.1);
+    });
+}
+
+#[test]
+fn a_pinch_zooms_at_the_fingers_and_two_fingers_pan() {
+    run(async |cx| {
+        let trek = open(cx);
+        let big = png(&trek, "big.png", 4000, 2600);
+        attach(&trek, cx, std::slice::from_ref(&big));
+        trek.click(cx, ("attachment", 0usize));
+        let drawn = |cx: &mut TestAppContext| {
+            trek.render(cx);
+            trek.bounds(cx, "preview-image").expect("drawn")
+        };
+        let fit = drawn(cx);
+        let at = point(px(500.), px(300.));
+        let under = |b: gpui_kit::Bounds<gpui_kit::Pixels>| {
+            (
+                (at.x - b.origin.x) / b.size.width,
+                (at.y - b.origin.y) / b.size.height,
+            )
+        };
+        // It stays in the middle until it's as wide as the window.
+        pinch(&trek, cx, at, 0.5);
+        let covers = drawn(cx);
+        assert!((covers.size.width / fit.size.width - 1.5).abs() < 0.01);
+        for _ in 0..8 {
+            pinch(&trek, cx, at, 0.1);
+        }
+        let near = drawn(cx);
+        assert!(near.size.width > fit.size.width * 3.);
+        let (was, now) = (under(covers), under(near));
+        assert!(
+            (was.0 - now.0).abs() < 0.002 && (was.1 - now.1).abs() < 0.002,
+            "{was:?} {now:?}"
+        );
+        // Both ways at once.
+        wheel(&trek, cx, point(px(-30.), px(-20.)), false);
+        let panned = drawn(cx);
+        assert_eq!(panned.size, near.size);
+        let by = panned.origin - near.origin;
+        assert!((by.x + px(30.)).abs() < px(1.) && (by.y + px(20.)).abs() < px(1.));
+        // Together again, and further than it goes.
+        for _ in 0..30 {
+            pinch(&trek, cx, at, -0.1);
+        }
+        assert_eq!(drawn(cx), fit);
+        // A click still goes to actual pixels, and from any zoom back.
+        trek.click(cx, "preview-image");
+        assert_eq!(showing(&trek, cx), Some((big, true)));
+        pinch(&trek, cx, at, 0.5);
+        trek.click(cx, "attachment-preview");
+        assert_eq!(drawn(cx), fit);
+    });
+}
+
+#[test]
+fn ctrl_and_the_wheel_zoom_except_on_a_mac() {
+    run(async |cx| {
+        let trek = open(cx);
+        let big = png(&trek, "big.png", 4000, 2600);
+        attach(&trek, cx, std::slice::from_ref(&big));
+        trek.click(cx, ("attachment", 0usize));
+        let wide = |cx: &mut TestAppContext| {
+            let drawn = trek.bounds(cx, "preview-image").expect("drawn");
+            drawn.size.width
+        };
+        let fit = wide(cx);
+        let turn = |cx: &mut TestAppContext, mac: bool, by: f32| {
+            trek_app::keys::with_mac(mac, || wheel(&trek, cx, point(px(0.), px(by)), true));
+            wide(cx)
+        };
+        assert_eq!(turn(cx, true, 60.), fit);
+        let once = turn(cx, false, 60.);
+        assert!(once > fit);
+        // Zoomed, it zooms on and doesn't scroll.
+        let twice = turn(cx, false, 60.);
+        assert!((twice / once - once / fit).abs() < 0.01);
+        assert!(turn(cx, false, -600.) == fit);
     });
 }
 

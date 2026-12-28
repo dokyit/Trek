@@ -151,7 +151,7 @@ impl ThreadView {
         match &self.scope {
             Scope::Thread(_) => true,
             scope @ (Scope::Main | Scope::Beside) => !ws.ide() && ws.harness_scope() == *scope,
-            Scope::Ide | Scope::Side => false,
+            Scope::Ide | Scope::Side | Scope::Design => false,
         }
     }
 
