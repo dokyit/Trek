@@ -398,6 +398,8 @@ impl BackgroundStrip {
                     })
                     .xsmall(),
                 )
+                // The row opens its popover on the press, not the click.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
                     this.expanded = !this.expanded;

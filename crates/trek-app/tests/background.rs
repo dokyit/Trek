@@ -420,8 +420,16 @@ fn several_background_tasks_fold_into_one_row_until_opened() {
         assert_eq!(rows.len(), 2, "{rows:?}");
         assert!(rows[1].starts_with("cargo watch -x test — "), "{rows:?}");
         assert!(trek.visible(cx, ("bg-task", 1usize)));
+        let output = |cx: &TestAppContext| {
+            cx.read(|cx| trek.root.read(cx).background_strip.read(cx).output_open())
+        };
+        assert_eq!(output(cx), None, "unfolding opens no task's output");
         trek.render(cx);
         assert!(trek.visible(cx, format!("live-line-at-work-{id}")));
+        trek.click(cx, "bg-toggle");
+        trek.render(cx);
+        assert_eq!(strip(&trek, cx).len(), 1);
+        assert_eq!(output(cx), None, "nor does folding");
     });
 }
 
