@@ -71,6 +71,12 @@ class CloneTest {
         )) assertEquals(folder, CloneSource.folder(typed))
     }
 
+    @Test fun theFolderOfferedIsNeverAHiddenOne() {
+        for ((typed, folder) in listOf(
+            "octo/trail" to "~/trail", "octo/.github" to "~/github", "octo/..config.d" to "~/config.d", "octo/..." to "~/repo",
+        )) assertEquals(folder, CloneSource.of(typed)?.folder)
+    }
+
     @Test fun gitsPercentIsHowFarItIs() {
         fun fraction(line: String) = CloneRun("trail", "~/trail", line).fraction
         assertEquals(0.42f, fraction("Receiving objects:  42% (10/24), 3.1 MiB")!!, 0.0001f)

@@ -5,6 +5,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import dev.trek.mobile.demo.DemoHost
 import dev.trek.mobile.demo.DemoSwitches
 import dev.trek.mobile.model.AppModel
@@ -95,6 +100,37 @@ class SideChatSheetTest {
         compose.runOnIdle { shown = false }
         compose.waitForIdle()
         assertEquals("/side Why this one?", model.draft(thread))
+    }
+
+    /**
+     * A new side chat is on its way when the computer says where the question goes: the question goes
+     * after the new one's first message, not away with the draft.
+     */
+    @Test fun aQuestionThatWaitedForANewSideChatGoesThere() {
+        val thread = "${DemoHost.ID}:t-tailscale"
+        fun until(what: () -> Boolean) = compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            what()
+        }
+        scope.launch { model.startSideChat(thread, "An earlier one") }
+        until { model.sideChats[thread] != null }
+        val earlier = model.sideChats.getValue(thread)
+        val (finding, starting) = CompletableDeferred<Unit>() to CompletableDeferred<Unit>()
+        DemoSwitches.sideChatAfter = finding
+        compose.setContent { TrekTheme { SideChatSheet(model, thread, "Why this one?", onDismiss = {}) } }
+        compose.onNodeWithTag("side-new").performClick()
+        compose.onNodeWithTag("composer").performTextInput("And this?")
+        Thread.sleep(400) // (the demo computer's own delay: it waits for `finding` now)
+        DemoSwitches.sideChatAfter = starting
+        compose.onNodeWithTag("send").performClick()
+        model.sideChats.remove(thread)
+        finding.complete(Unit)
+        until { model.sideChats[thread] == earlier }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10)); Thread.sleep(5) }
+        starting.complete(Unit)
+        until { model.sideChats[thread] != earlier }
+        until { compose.onAllNodesWithText("Why this one?", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("And this?", substring = true).assertExists()
     }
 
     @Test fun withNoSideChatYetItWaitsInTheThread() {

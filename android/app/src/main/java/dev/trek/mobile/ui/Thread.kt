@@ -31,6 +31,7 @@ import dev.trek.mobile.model.ComposerDraft
 import dev.trek.mobile.model.ComposerRules
 import dev.trek.mobile.model.Quote
 import dev.trek.mobile.model.SideCommand
+import dev.trek.mobile.model.SlashCommand
 import dev.trek.mobile.model.MessageText
 import dev.trek.mobile.model.RestateCheck
 import dev.trek.mobile.proto.Uploads
@@ -685,6 +686,11 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                             compose(ComposerDraft())
                             // What was quoted here goes along: it's what the question is about.
                             sideAsk = Quote.prepend(quotes, aside)
+                            return@beforeSharing
+                        }
+                        // With a quote ahead of it a command would go to the agent as words.
+                        if (quotes.isNotEmpty() && SlashCommand.starts(typed, listed)) {
+                            model.notice(SlashCommand.NOT_QUOTED)
                             return@beforeSharing
                         }
                         // Quotes say enough by themselves; attachments alone get a line of their own.

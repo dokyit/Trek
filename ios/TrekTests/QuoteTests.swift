@@ -239,6 +239,24 @@ struct QuoteTests {
         #expect(SideCommand.typed(Quote.prepend(quotes, "")) == Quote.prepend(quotes, "/side"))
     }
 
+    @Test func twoSideQuestionsComeBackAsOne() {
+        let quotes = [Quote(text: "the cache", from: "assistant")]
+        let first = SideChatAsk(question: Quote.prepend(quotes, "why?"))
+        #expect(SideChatAsk(question: "And this?").after(first).question == Quote.prepend(quotes, "why?\nAnd this?"))
+        #expect(SideChatAsk(question: "And this?").after(SideChatAsk(question: Quote.prepend(quotes, ""))).question
+            == Quote.prepend(quotes, "And this?"))
+    }
+
+    @Test func aCommandIsToldFromWords() {
+        let listed = [CommandInfo(name: "review", description: "", kind: .command), CommandInfo(name: "permissions auto", description: "", kind: .command, trek: true)]
+        for text in ["/review", "/Review the sync", "/permissions full", "/consult opus: is this right?", "/new\nStart here", "/compact"] {
+            #expect(SlashCommand.starts(text, among: listed), "\(text)")
+        }
+        for text in ["/usr/bin/env fails", "/reviewer", "/", "/ review", "review", "see /review", ""] {
+            #expect(!SlashCommand.starts(text, among: listed), "\(text)")
+        }
+    }
+
     @Test func aQueuedMessageIsShownWithoutItsMarks() {
         let quoted = Quote.prepend([Quote(text: "the cache\nis cold", from: "assistant")], "")
         #expect(QueuedStrip.preview(quoted, images: nil) == "“the cache is cold”")

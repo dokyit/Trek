@@ -1774,6 +1774,10 @@ private struct ComposerArea: View {
             composer.cleared(after: composer.draft)
             return
         }
+        // With a quote ahead of it a command would go to the agent as words.
+        if !composer.quotes.isEmpty, SlashCommand.starts(text, among: model.commands[threadID] ?? []) {
+            return model.show(SlashCommand.notQuoted, error: true)
+        }
         // The first message from this iPhone (or the first to this agent's provider): say where
         // it goes and ask. Until there's a yes nothing is sent and the draft stays as it is.
         // A model on this phone other than Apple's is Plus: the paywall, and the draft stays.

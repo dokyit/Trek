@@ -34,6 +34,12 @@ struct CloneTests {
         }
     }
 
+    @Test func theFolderOfferedIsNeverAHiddenOne() throws {
+        for (typed, folder) in [("octo/trail", "~/trail"), ("octo/.github", "~/github"), ("octo/..config.d", "~/config.d"), ("octo/...", "~/repo")] {
+            #expect(try #require(CloneSource(typed)).folder == folder)
+        }
+    }
+
     @Test func gitsPercentIsHowFarItIs() {
         func fraction(_ line: String) -> Double? { CloneRun(name: "trail", folder: "~/trail", line: line).fraction }
         #expect(fraction("Receiving objects:  42% (10/24), 3.1 MiB") == 0.42)

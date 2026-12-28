@@ -11,6 +11,8 @@ import dev.trek.mobile.model.MessageText
 import dev.trek.mobile.model.QueueRows
 import dev.trek.mobile.model.Quote
 import dev.trek.mobile.model.SideCommand
+import dev.trek.mobile.model.SlashCommand
+import dev.trek.mobile.proto.CommandInfo
 import dev.trek.mobile.store.PairingStore
 import dev.trek.mobile.store.Sealer
 import dev.trek.mobile.ui.AnswerText
@@ -210,6 +212,14 @@ class QuoteTest {
         assertEquals(Quote.prepend(quotes, "/side why?"), SideCommand.typed(Quote.prepend(quotes, "why?")))
         assertEquals("/side why?", SideCommand.typed("why?"))
         assertEquals(Quote.prepend(quotes, "/side"), SideCommand.typed(Quote.prepend(quotes, "")))
+    }
+
+    @Test fun aCommandIsToldFromWords() {
+        val listed = listOf(CommandInfo("review"), CommandInfo("permissions auto", trek = true))
+        for (text in listOf("/review", "/Review the sync", "/permissions full", "/consult opus: is this right?", "/new\nStart here", "/compact"))
+            assertTrue(text, SlashCommand.starts(text, listed))
+        for (text in listOf("/usr/bin/env fails", "/reviewer", "/", "/ review", "review", "see /review", ""))
+            assertFalse(text, SlashCommand.starts(text, listed))
     }
 
     @Test fun aMessagePutBackHasItsQuotes() {

@@ -18,8 +18,11 @@ data class CloneSource(
     /** The repository's own name, for the project and its folder. */
     val name: String,
 ) {
-    /** The folder it goes in unless another is typed: its own, in the home folder there. */
-    val folder: String get() = "~/$name"
+    /**
+     * The folder it goes in unless another is typed: its own, in the home folder there. Without the
+     * dots a name starts with (`.github`): the computer takes no hidden folder.
+     */
+    val folder: String get() = "~/${name.trimStart('.').ifEmpty { "repo" }}"
 
     companion object {
         private val SCHEMES = setOf("https", "http", "ssh", "git")

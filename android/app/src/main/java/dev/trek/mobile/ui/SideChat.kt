@@ -100,6 +100,9 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
     val up = remember(parent) { booleanArrayOf(true) }
     // The draft was asked and didn't go: closed with it, the sheet leaves it in the thread too.
     val owed = remember(parent) { booleanArrayOf(false) }
+    // What came with `/side`, when a new side chat was already starting: it goes after its first
+    // message, or comes back with it.
+    val held = remember(parent) { arrayOfNulls<String>(1) }
     DisposableEffect(parent) {
         onDispose {
             up[0] = false
@@ -118,7 +121,15 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
         owed[0] = false
         fun failed(why: String?) {
             model.notice(why ?: "The side chat didn't start.")
-            if (up[0]) owed[0] = true else model.putBack(parent, SideCommand.typed(text))
+            val waited = held[0]
+            held[0] = null
+            if (up[0]) {
+                if (waited != null) draft = draft.restoring(waited)
+                owed[0] = true
+            } else {
+                val both = if (waited == null) text else ComposerDraft.of(text).restoring(waited).unsent
+                model.putBack(parent, SideCommand.typed(both))
+            }
         }
         later {
             try {
@@ -127,6 +138,8 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
                     draft = ComposerDraft()
                     fresh = false
                     phase = SideChatPhase.Chat(key)
+                    held[0]?.let { model.sendLater(key, it, null) {} }
+                    held[0] = null
                 }
             } catch (e: RequestFailed) {
                 failed(e.message)
@@ -149,7 +162,8 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
             phase = SideChatPhase.found(phase, found, fresh)
             if (waiting != null) when (val p = phase) {
                 is SideChatPhase.Chat -> model.sendLater(p.key, waiting, null) {}
-                SideChatPhase.Draft -> {
+                // The draft is on its way: put in it, this would be cleared with it.
+                SideChatPhase.Draft -> if (starting) held[0] = waiting else {
                     // Ahead of what was typed here meanwhile; then it waits, as that may not be finished.
                     val typed = draft.unsent.isNotBlank()
                     draft = draft.restoring(waiting)
@@ -172,7 +186,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
             // The question waits in the composer there is: the side chat's, a new one's, or the thread's, as it was typed there.
             if (waiting != null) when (val p = phase) {
                 is SideChatPhase.Chat -> model.putBack(p.key, waiting)
-                SideChatPhase.Draft -> {
+                SideChatPhase.Draft -> if (starting) held[0] = waiting else {
                     draft = draft.restoring(waiting)
                     owed[0] = true
                 }

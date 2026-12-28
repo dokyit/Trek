@@ -51,8 +51,12 @@ nonisolated struct CloneSource: Equatable, Sendable {
 
     private static func unsuffixed(_ s: Substring) -> String { String(s.hasSuffix(".git") ? s.dropLast(4) : s) }
 
-    /// The folder it goes in unless another is typed: its own, in the home folder there.
-    var folder: String { "~/\(name)" }
+    /// The folder it goes in unless another is typed: its own, in the home folder there. Without the
+    /// dots a name starts with (`.github`): the computer takes no hidden folder.
+    var folder: String {
+        let shown = name.drop { $0 == "." }
+        return "~/\(shown.isEmpty ? "repo" : shown)"
+    }
 
     /// `typed` as the computer takes a folder: under the home folder when it isn't said where.
     static func folder(_ typed: String) -> String {

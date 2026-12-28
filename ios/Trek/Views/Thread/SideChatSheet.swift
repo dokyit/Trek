@@ -9,6 +9,13 @@ struct SideChatAsk: Identifiable {
     var photos: [PickedPhoto] = []
 
     var isEmpty: Bool { question.isEmpty && photos.isEmpty }
+
+    /// `first` and this as one, for a composer they both go back to.
+    func after(_ first: SideChatAsk) -> SideChatAsk {
+        let (one, two) = (Quote.split(first.question), Quote.split(question))
+        let words = [one.words, two.words].filter { !$0.isEmpty }.joined(separator: "\n")
+        return SideChatAsk(question: Quote.prepend(one.quotes + two.quotes, words), photos: first.photos + photos)
+    }
 }
 
 /// What a thread's screen does differently in a side chat's sheet: its bar closes the sheet and
@@ -47,6 +54,9 @@ struct SideChatSheet: View {
         var open = true
         /// The draft was asked and didn't go: closed with it, the sheet leaves it in the thread.
         var owed = false
+        /// What came with `/side`, when a new side chat was already starting: it goes after its
+        /// first message, or comes back with it.
+        var held: SideChatAsk?
     }
 
     var body: some View {
@@ -127,6 +137,9 @@ struct SideChatSheet: View {
         switch phase {
         case .chat(let id):
             Self.send(w, to: id, model)
+        case .draft where starting:
+            // The draft is on its way: put in it, this would be cleared with it.
+            life.held = w
         case .draft:
             // Ahead of what was typed here meanwhile; then it waits, as that may not be finished.
             let typed = !composer.unsent.isEmpty || !composer.photos.isEmpty
@@ -171,6 +184,8 @@ struct SideChatSheet: View {
         switch phase {
         case .chat(let id):
             model.composer(id).restore(text: w.question, photos: w.photos)
+        case .draft where starting:
+            life.held = w
         case .draft:
             composer.restore(text: w.question, photos: w.photos)
             life.owed = true
@@ -198,17 +213,25 @@ struct SideChatSheet: View {
         let (life, model, parent) = (self.life, self.model, self.parent)
         let went = SideChatAsk(question: text, photos: composer.photos)
         model.startSideChat(beside: parent, text: words, images: uploads) { result in
+            let held = life.held
+            life.held = nil
             guard life.open else {
+                let both = held.map { went.after($0) } ?? went
                 switch result {
-                case .success(_?): break
-                case .success(nil): Self.back(went, to: parent, "The side chat didn't start.", model)
-                case .failure(let why): Self.back(went, to: parent, why.message, model)
+                case .success(let id?): if let held { Self.send(held, to: id, model) }
+                case .success(nil): Self.back(both, to: parent, "The side chat didn't start.", model)
+                case .failure(let why): Self.back(both, to: parent, why.message, model)
                 }
                 return
             }
             starting = false
-            // What was typed stays in the composer if it didn't start.
-            if case .success(_?) = result {} else { life.owed = true }
+            // What was typed stays in the composer if it didn't start, with what waited for it.
+            if case .success(let id?) = result {
+                if let held { Self.send(held, to: id, model) }
+            } else {
+                if let held { composer.restore(text: held.question, photos: held.photos) }
+                life.owed = true
+            }
             switch result {
             case .success(let id?):
                 composer.cleared(after: composer.draft)

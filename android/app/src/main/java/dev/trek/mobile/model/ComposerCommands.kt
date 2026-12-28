@@ -62,6 +62,24 @@ object SideCommand {
     }
 }
 
+/**
+ * A message that is a slash command: it's read as one only where it comes first, so words quoted
+ * ahead of it would make it an ordinary message.
+ */
+object SlashCommand {
+    /** Trek's own, for a thread whose list isn't in yet. */
+    private val TREK = setOf("new", "clear", "compact", "consult", "restate", "permissions", "access", "mode",
+        "model", "usage", "context", "cost")
+    const val NOT_QUOTED = "A command goes without quotes. Take the quote off, then send it again."
+
+    /** Whether [text] starts with one of [commands] (or Trek's own); a path (`/usr/bin`) doesn't. */
+    fun starts(text: String, commands: List<CommandInfo>): Boolean {
+        if (!text.startsWith("/")) return false
+        val name = text.drop(1).takeWhile { !it.isWhitespace() }.lowercase()
+        return name.isNotEmpty() && (name in TREK || commands.any { it.name.substringBefore(' ').lowercase() == name })
+    }
+}
+
 /** What the side chat's sheet shows. */
 sealed interface SideChatPhase {
     /** The computer is being asked for the thread's side chat. */

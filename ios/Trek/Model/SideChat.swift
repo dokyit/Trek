@@ -51,6 +51,23 @@ nonisolated enum SideCommand {
     }
 }
 
+/// A message that is a slash command: it's read as one only where it comes first, so words quoted
+/// ahead of it would make it an ordinary message.
+nonisolated enum SlashCommand {
+    /// Trek's own, for a thread whose list isn't in yet.
+    static let trek: Set = ["new", "clear", "compact", "consult", "restate", "permissions", "access", "mode",
+                            "model", "usage", "context", "cost"]
+    static let notQuoted = "A command goes without quotes. Take the quote off, then send it again."
+
+    /// Whether `text` starts with one of `commands` (or Trek's own); a path (`/usr/bin`) doesn't.
+    static func starts(_ text: String, among commands: [CommandInfo]) -> Bool {
+        guard text.hasPrefix("/"), let word = text.dropFirst().split(whereSeparator: \.isWhitespace).first,
+              text.dropFirst().first?.isWhitespace == false else { return false }
+        let name = word.lowercased()
+        return trek.contains(name) || commands.contains { $0.name.split(separator: " ").first?.lowercased() == name }
+    }
+}
+
 /// What the side chat's sheet shows.
 nonisolated enum SideChatPhase: Equatable {
     /// The Mac is being asked for the thread's side chat.
