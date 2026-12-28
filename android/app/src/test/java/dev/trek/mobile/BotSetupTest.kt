@@ -3,6 +3,7 @@ package dev.trek.mobile
 import dev.trek.mobile.demo.DemoBotSetup
 import dev.trek.mobile.demo.DemoHost
 import dev.trek.mobile.demo.DemoIntegrations
+import dev.trek.mobile.model.Clock
 import dev.trek.mobile.model.Integrations
 import dev.trek.mobile.net.RequestFailed
 import dev.trek.mobile.proto.*
@@ -105,6 +106,17 @@ class BotSetupTest {
         assertEquals("On weekdays at 08:30", BotRuns.of("weekdays 08:30")!!.said)
         assertEquals("Every hour", BotRuns.of("every 1h")!!.said)
         assertEquals("When you ask", BotRuns().said)
+        // On a form, the time is as the phone tells it.
+        val was = Clock.hours24
+        try {
+            Clock.hours24 = false
+            assertEquals("Mondays at 9:05 AM", BotRuns.of("mondays 09:05")!!.said(Clock.time(9, 5)))
+            assertEquals("12:00 AM", Clock.time(0, 0))
+            Clock.hours24 = true
+            assertEquals("09:05", Clock.time(9, 5))
+        } finally {
+            Clock.hours24 = was
+        }
     }
 
     @Test fun aKindThisAppDoesntKnowLosesOnlyItself() {

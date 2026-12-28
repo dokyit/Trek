@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
+import dev.trek.mobile.model.Clock
 import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.model.connected
 import dev.trek.mobile.proto.*
@@ -201,7 +202,7 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
     BotFormPart("Runs", when {
         asks && kind.isStudyPartner && kind.schedule.isEmpty() -> "Its guide and the study folder are set up on ${host.name}, with its daily review on a schedule unless you pick one."
         asks -> "It works when you message it. A schedule can be added later."
-        else -> "${runs?.said ?: kind.runs.ifBlank { kind.schedule }}, by ${host.name}’s clock."
+        else -> "${runs?.let { it.said(Clock.time(it.hour, it.minute)) } ?: kind.runs.ifBlank { kind.schedule }}, by ${host.name}’s clock."
     }) {
         BotRunsFields(runs, kind.runs.ifBlank { kind.schedule }, { runs = it }, routine) { routine = it }
     }

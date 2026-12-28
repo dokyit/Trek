@@ -91,7 +91,7 @@ private fun NewBotFromRoles(model: AppModel, nav: Nav, host: HostUi) {
                 })
         }
         @Composable fun choose(title: String, options: List<String>, label: String? = null, pick: (Int) -> Unit) =
-            BotChoice(title, options, label, if (label == null) 44.dp else 48.dp, shape, pick)
+            BotChoice(title, options, label, if (label == null) 44.dp else 48.dp, shape, pick = pick)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {

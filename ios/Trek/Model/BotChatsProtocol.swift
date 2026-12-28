@@ -442,7 +442,16 @@ nonisolated struct BotRuns: Hashable {
     }
 
     /// In a sentence: "Every day at 09:00", "Mondays at 09:00", "Every 4 hours".
-    var said: String {
+    var said: String { said(at: time) }
+
+    /// As `said`, with the time as this device tells it ("Mondays at 9:00 AM"), like the form's
+    /// own time picker.
+    var saidHere: String {
+        let at = Calendar.current.date(bySettingHour: min(max(hour, 0), 23), minute: min(max(minute, 0), 59), second: 0, of: .now)
+        return said(at: at?.formatted(date: .omitted, time: .shortened) ?? time)
+    }
+
+    private func said(at time: String) -> String {
         switch kind {
         case .asked: "When you ask"
         case .daily: "Every day at \(time)"
