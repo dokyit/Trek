@@ -68,7 +68,6 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use trek_core::bots::access::Access;
-use trek_core::bots::events::On;
 use trek_core::bots::{
     Account, Author, Avatar, Bot, Config, Control, PALS, Platform, Role as Job, Schedule, Status,
     TrekBot, Uses,
@@ -136,6 +135,19 @@ struct Grouping {
 enum Field {
     Line(Entity<InputState>),
     Text(Entity<TextareaState>),
+}
+
+/// What the settings of one of Trek's own show of its record and a phone can change too: its
+/// name, role, instructions, schedule and routine. None for a bot on another platform.
+fn own_texts(bot: &Bot) -> Option<[String; 5]> {
+    let t = bot.trek.as_ref()?;
+    Some([
+        bot.name.clone(),
+        t.role.clone(),
+        t.instructions.clone(),
+        t.schedule.map(|s| s.text()).unwrap_or_default(),
+        t.routine.clone(),
+    ])
 }
 
 impl Field {
@@ -279,6 +291,8 @@ pub struct BotsView {
     filled_for: Option<String>,
     /// They were read while another computer had its schedule.
     filled_away: bool,
+    /// What one of Trek's own had in its record when they were ([`own_texts`]).
+    filled_own: Option<[String; 5]>,
     /// The bot the composer's placeholder names.
     named_for: Option<String>,
     saving: bool,
@@ -472,6 +486,7 @@ impl BotsView {
             columns: HashMap::new(),
             filled_for: None,
             filled_away: false,
+            filled_own: None,
             named_for: None,
             saving: false,
             note: None,
@@ -689,9 +704,25 @@ impl BotsView {
         let ws = self.workspace.read(cx);
         let away = ws.schedule_fixed(&bot.id).is_some()
             || matches!(ws.runs_on(&bot.id), RunsOn::Unknown { .. });
+        let own = own_texts(bot);
         if self.filled_for.as_deref() == Some(&bot.id) && self.filled_away == away {
+            // Changed from a phone meanwhile: a field nobody has typed in follows it, or Save
+            // would put back what it had.
+            let was = std::mem::replace(&mut self.filled_own, own.clone());
+            if let (Some(was), Some(now)) = (was, own)
+                && was != now
+            {
+                let f = &self.fields;
+                let fields = [&f.name, &f.role, &f.instructions, &f.schedule, &f.routine];
+                for ((field, was), now) in fields.into_iter().zip(was).zip(now) {
+                    if was != now && field.value(cx) == was {
+                        field.set(&now, window, cx);
+                    }
+                }
+            }
             return;
         }
+        self.filled_own = own;
         self.filled_for = Some(bot.id.clone());
         self.filled_away = away;
         self.feed = Default::default();

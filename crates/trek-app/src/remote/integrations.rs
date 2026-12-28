@@ -583,14 +583,15 @@ impl Workspace {
         let given = role.map_or(Ok(Default::default()), |r| self.phone_gives(r, &req))?;
         project = given.project.or(project);
         // A Study partner starts from its guide and the study folder, with its daily nudge, as
-        // New bot fills them in; what the phone wrote instead wins.
+        // New bot fills them in; what the phone wrote instead wins. One that says what it does
+        // each time and not when has had its schedule cleared.
         if role.is_some_and(|r| r.key == bots::partner::KEY) {
             let t = crate::study_partner::template()
                 .map_err(|e| bad(format!("Couldn't set up the study folder: {e}")))?;
             if instructions.is_empty() {
                 instructions = t.instructions;
             }
-            if schedule.is_empty() {
+            if schedule.is_empty() && routine.is_empty() {
                 schedule = t.schedule;
             }
             if routine.is_empty() {

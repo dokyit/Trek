@@ -826,6 +826,28 @@ fn bots_and_connections_are_turned_off_freely_and_on_by_the_person() {
     ] {
         assert_eq!(ruling(&req, HELD).class, Class::Tap);
     }
+    // One that's given something is the person's to make.
+    let plain = BotHireRequest::default;
+    for hire in [
+        BotHireRequest {
+            project_id: Some("p1".into()),
+            ..plain()
+        },
+        BotHireRequest {
+            gives: vec!["gmail".into()],
+            ..plain()
+        },
+        BotHireRequest {
+            people: "ana@example.com".into(),
+            ..plain()
+        },
+        BotHireRequest {
+            about: "invoices".into(),
+            ..plain()
+        },
+    ] {
+        assert_eq!(class(ask!(BotHire { req: hire }), HELD), Class::Never);
+    }
 
     let name = || "linear".to_string();
     for (req, want) in [

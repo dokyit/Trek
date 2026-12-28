@@ -14,7 +14,9 @@ use gpui_kit::Context;
 use std::path::PathBuf;
 use trek_core::AgentId;
 use trek_core::bots::access::Access;
-use trek_core::bots::{Bot, Role, Schedule, TrekBot, Uses, When, events, roles_when};
+use trek_core::bots::{
+    Bot, Role, Schedule, TrekBot, Uses, When, events, memory, partner, roles_when,
+};
 use trek_remote as tr;
 
 /// The longest name, role or note a phone may give, in characters.
@@ -42,6 +44,15 @@ impl Workspace {
     fn phone_kind(&self, r: &'static Role) -> tr::BotKind {
         let access = role_access(r);
         let level = self.bot_level(&access);
+        // As New bot fills them in; written as `edit` and a phone's own picker write a schedule,
+        // since a role's may be put another way.
+        let (schedule, routine) = match r.key == partner::KEY {
+            true => (partner::NUDGE.text(), partner::ROUTINE),
+            false => (
+                Schedule::parse(r.schedule).map_or(String::new(), Schedule::text),
+                r.routine,
+            ),
+        };
         let gives: Vec<tr::BotGive> = (self.role_gives(r).into_iter())
             .map(|g| tr::BotGive {
                 on: access.has(self.conn(&g.name)),
@@ -61,9 +72,8 @@ impl Workspace {
             },
             when: r.when().label().map(str::to_string),
             runs: r.runs(),
-            // As `edit` and a phone's own picker write it: a role's may be put another way.
-            schedule: Schedule::parse(r.schedule).map_or(String::new(), Schedule::text),
-            routine: r.routine.into(),
+            schedule,
+            routine: routine.into(),
             needs: match r.uses {
                 Uses::Nothing => None,
                 Uses::Mail => Some(tr::BotNeeds::Mail),
@@ -243,7 +253,7 @@ impl Workspace {
             E::Change { note_id, text } => (Some(note_id), Some(text)),
             E::Pin { note_id, .. } | E::Forget { note_id } => (Some(note_id), None),
         };
-        if text.is_some_and(|t| t.trim().is_empty()) {
+        if text.is_some_and(|t| memory::is_nothing(t)) {
             return Err(bad("Write what it should remember."));
         }
         if text.is_some_and(|t| t.chars().count() > SHORT) {

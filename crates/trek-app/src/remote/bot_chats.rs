@@ -14,6 +14,7 @@ use std::collections::HashSet;
 use std::hash::{BuildHasher as _, RandomState};
 use std::sync::OnceLock;
 use trek_core::bots::access::{Grant, shown_name};
+use trek_core::bots::memory::NOTE_CHARS;
 use trek_core::bots::{Author, Bot, Platform, Status};
 use trek_core::orchestrate;
 use trek_core::store::Item;
@@ -478,7 +479,8 @@ impl Workspace {
             .take(NOTES)
             .map(|n| tr::BotNote {
                 id: Some(n.id.clone()),
-                text: cut(&n.text, 1 << 10).0,
+                // All of it: a phone sends back what it changed of this.
+                text: cut(&n.text, 4 * NOTE_CHARS).0,
                 at: n.at,
                 pinned: n.pinned,
             })

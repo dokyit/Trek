@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 use trek_core::bots::access::LEVELS;
-use trek_core::bots::{Schedule, Uses, upkeep};
+use trek_core::bots::{Schedule, Uses};
 
 const DAYS: [&str; 7] = [
     "Monday",

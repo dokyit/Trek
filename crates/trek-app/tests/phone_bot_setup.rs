@@ -99,6 +99,10 @@ fn a_phone_is_offered_every_kind_new_bot_has_with_what_it_needs() {
         }
         assert_eq!(flaky.may.as_ref().unwrap().level, HandHolding::Auto.label());
         assert!(flaky.ends.is_some() && flaky.gives.is_empty());
+        // A Study partner's form starts with its daily review, which `runs` promises.
+        let partner = kind(trek_core::bots::partner::KEY);
+        assert_eq!(partner.schedule, "daily 18:00");
+        assert!(!partner.routine.is_empty() && partner.runs.contains("18:00"));
         // There's no inbox to give yet, and it says so.
         let inbox = kind("inbox");
         assert!(inbox.gives.is_empty() && inbox.missing.is_some());
@@ -113,6 +117,27 @@ fn a_phone_is_offered_every_kind_new_bot_has_with_what_it_needs() {
         for key in ["flaky", "inbox", "career"] {
             assert!(old.roles.iter().all(|r| r.key != key), "{key}");
         }
+    });
+}
+
+#[test]
+fn a_study_partner_has_its_review_unless_the_phone_cleared_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let partner = |name: &str, routine: &str| tr::BotHireRequest {
+            role_key: trek_core::bots::partner::KEY.into(),
+            name: name.into(),
+            routine: routine.into(),
+            ..Default::default()
+        };
+        // An app from before says neither; one whose form started with both, when it was cleared.
+        hire(&trek, cx, partner("Moss", "")).unwrap();
+        let review = Some(trek_core::bots::partner::NUDGE);
+        assert_eq!(bot(&trek, cx, "Moss").1.schedule, review);
+        hire(&trek, cx, partner("Fern", "Ask me one card.")).unwrap();
+        let fern = bot(&trek, cx, "Fern").1;
+        assert_eq!(fern.schedule, None);
+        assert_eq!(fern.routine, "Ask me one card.");
     });
 }
 
@@ -347,6 +372,12 @@ fn a_change_that_cant_be_made_whole_changes_nothing() {
                 memory: Some(tr::BotMemoryEdit::Add { text: " ".into() }),
                 ..change()
             },
+            // Nothing would be kept of it.
+            tr::BotEditRequest {
+                name: Some("Quinn".into()),
+                memory: Some(tr::BotMemoryEdit::Add { text: "...".into() }),
+                ..change()
+            },
             tr::BotEditRequest {
                 bot_id: "gone".into(),
                 ..change()
@@ -404,5 +435,9 @@ fn what_a_bot_remembers_is_added_to_changed_pinned_and_forgotten() {
         let page = edit(&trek, cx, remember(&id, forget)).unwrap();
         assert_eq!(page.memory.len(), 1);
         assert_eq!(page.memory[0].text, "Releases on Thursdays");
+        // The longest note is there whole, whatever it's written in: a phone sends it back.
+        let long = "語".repeat(trek_core::bots::memory::NOTE_CHARS);
+        let page = edit(&trek, cx, remember(&id, add(&long))).unwrap();
+        assert!(page.memory.iter().any(|n| n.text == long));
     });
 }

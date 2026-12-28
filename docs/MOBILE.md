@@ -1690,7 +1690,8 @@ nothing, so an app that doesn't know `bot_kinds` offers none it can't make. A ki
 - `when`, the group it's listed in ("On a schedule"; missing for Your own, which comes last with
   nothing over it), and `runs`, the same about this one ("Mondays at 09:00").
 - `schedule` and `routine`, what its form starts with. `bot_hire` takes the schedule as it's sent:
-  left empty, the bot works when it's messaged.
+  left empty, the bot works when it's messaged. (A Study partner sent with neither gets its daily
+  review, as apps from before this sent it: send its `routine` where the schedule was cleared.)
 - `needs`: `project` (`bot_hire`'s `project_id`, a project of the snapshot that `is_repo`), `mail`
   (one of its `gives`, and optionally whose emails start it, `people`, or what they're `about`), or
   `career` (any of its `gives`). `missing` says why there's nothing to give it yet.
