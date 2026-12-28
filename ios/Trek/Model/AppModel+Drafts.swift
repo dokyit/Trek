@@ -31,6 +31,10 @@ extension AppModel {
         }
     }
 
+    /// Something typed in `tid` here was left unsent: its row has a pencil, as the computer's own
+    /// list marks what was left there. Not while a message is on its way.
+    func leftUnsent(_ tid: String) -> Bool { drafts.kept.contains(tid) && sending[tid, default: 0] == 0 }
+
     private func draftChanged(_ tid: String, _ text: String) {
         // Under a secret's card it may be the secret, typed in the wrong place: kept in the
         // composer, not on disk, and not once the card has gone either, till the box is emptied.

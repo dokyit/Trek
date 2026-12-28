@@ -78,6 +78,26 @@ nonisolated struct UsageLimit: Codable, Hashable, Identifiable {
     /// "5h", "7d".
     var window: String? = nil
     var id: String { label }
+
+    /// How far through its window it is at `now` (0 to 1): where its use would stand at an even
+    /// pace, so a bar past this is running ahead. Nil without a reset ahead or a window to go by.
+    func pace(now: Int64) -> Double? {
+        guard let resetsAt, let length = Self.length(window) else { return nil }
+        let left = resetsAt - now
+        guard left > 0, left <= length else { return nil }
+        return 1 - Double(left) / Double(length)
+    }
+
+    /// "5h", "7d" or "90m", in milliseconds.
+    static func length(_ window: String?) -> Int64? {
+        guard let window, let unit = window.last, let n = Int64(window.dropLast()), n > 0, n < 100_000 else { return nil }
+        switch unit {
+        case "m": return n * 60_000
+        case "h": return n * 3_600_000
+        case "d": return n * 86_400_000
+        default: return nil
+        }
+    }
 }
 
 // MARK: Basecamp

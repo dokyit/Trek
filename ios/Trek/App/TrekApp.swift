@@ -490,9 +490,10 @@ struct MainView: View {
                 tabs
             }
         }
-        .sheet(isPresented: $showNew) {
+        .sheet(isPresented: $showNew, onDismiss: { model.newThreadProject = nil }) {
             // Out of the pill over the tab bar, where there is one.
-            NewThreadSheet { open($0) }.grows(from: .newThread, in: growing)
+            let project = model.newThreadProject
+            NewThreadSheet(project: project, on: project.flatMap(model.link(for:))) { open($0) }.grows(from: .newThread, in: growing)
         }
         .onAppear {
             switch Launch.tab {

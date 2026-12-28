@@ -11,12 +11,23 @@ struct UsageView: View {
     var host: HostLink? = nil
     private var link: HostLink? { host ?? model.computer }
     private var providers: [ProviderUsage] { link?.usage?.providers ?? [] }
+    /// Every limit with a bar here, the added accounts' too.
+    private var shown: [UsageLimit] {
+        providers.flatMap { p in p.limits + (link?.serves(.usageAccounts) == true ? (p.accounts ?? []).flatMap(\.limits) : []) }
+    }
     private var asking: Bool { link?.usageLoading == true || link?.usage?.loading == true }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 ForEach(providers) { ProviderCard(provider: $0, link: link) }
+                if shown.contains(where: { $0.pace(now: RemoteCard.nowMs()) != nil }) {
+                    Text("The mark on a bar is an even pace: where you'd be if you used that limit steadily.")
+                        .font(.ui(.footnote))
+                        .foregroundStyle(Trek.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 6)
+                }
                 if let picked = link?.usage?.picked, !providers.isEmpty {
                     Text(picked ? "The providers you picked for the Usage card on your Mac. Change them there."
                                 : "The providers on your Mac's Usage card, picked by Trek. Choose others there.")
@@ -219,6 +230,8 @@ private struct LimitRow: View {
     var limit: UsageLimit
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var pace: Double? { limit.pace(now: RemoteCard.nowMs()) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             BesideOrOver(alignment: .firstTextBaseline, spacing: 8) {
@@ -238,12 +251,13 @@ private struct LimitRow: View {
                     .font(.ui(.subheadline).monospacedDigit())
                     .foregroundStyle(Trek.muted)
             }
-            UsageBar(percent: limit.percent, height: 6)
+            UsageBar(percent: limit.percent, height: 6, pace: pace)
             if let at = limit.resetsAt {
                 Text("Resets \(Resets.until(at))").font(.ui(.caption)).foregroundStyle(Trek.muted)
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityHint(pace.map { "At an even pace, \(Int((100 - $0 * 100).rounded())) percent would be left" } ?? "")
     }
 }
 

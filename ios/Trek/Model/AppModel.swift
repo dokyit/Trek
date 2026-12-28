@@ -203,6 +203,8 @@ final class AppModel {
     @ObservationIgnored var offDisk: Set<String> = []
     /// The thread screens up, the one in view last (a side chat's sheet is over its thread's).
     @ObservationIgnored private(set) var screens: [String] = []
+    /// The project New thread was asked for in (a project's +), until its sheet has gone.
+    var newThreadProject: String?
     /// The views on each of those screens: an iPad window made narrow or wide draws the thread in
     /// a new view, and the old one goes after the new one is up.
     @ObservationIgnored private var views: [String: Set<UUID>] = [:]

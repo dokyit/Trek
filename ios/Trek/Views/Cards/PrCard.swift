@@ -204,7 +204,15 @@ struct PrCard: View {
         case .open where card.checksCancelled:
             CardDivider()
             let passed = card.checks.filter { $0.state == .pass }.count
-            CardOutcome(tile: ("circle-x", nil), title: card.step, detail: passed == 0 ? "None passed" : "\(passed) passed")
+            CardOutcome(tile: ("circle-x", nil), title: card.step, detail: passed == 0 ? "None passed" : "\(passed) passed", inline: nil) {
+                EmptyView()
+            } actions: {
+                if pressed == .rerun {
+                    CardActions { CardButton(label: "Running again", style: .busy) }
+                } else if card.actions.contains(.rerun), act != nil {
+                    CardActions { CardButton(label: "Run again", style: .dark) { press(.rerun) } }
+                }
+            }
         default:
             EmptyView()
         }
