@@ -66,7 +66,7 @@ pub(crate) async fn await_response<R: AsyncBufRead + Unpin>(
         }
         backlog.push(v);
     }
-    bail!("codex app-server exited")
+    bail!(said!("usage-exited", agent = "codex app-server"))
 }
 
 const RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);

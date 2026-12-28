@@ -85,15 +85,13 @@ pub fn plan_phrase(plan: &Option<String>) -> Said {
 }
 
 /// How a session is billed, in words: in the tooltip of the composer's model.
-pub fn billing_note(billing: Option<&Billing>) -> Option<String> {
-    match billing? {
-        Billing::Plan(plan) => Some(format!("Included in {}", plan_phrase(plan))),
-        Billing::Metered => Some("Billed per token by your API provider".to_string()),
-        Billing::Local => Some(format!(
-            "Runs on {}, nothing is billed",
-            crate::words::words().this_computer
-        )),
-    }
+pub fn billing_note(billing: Option<&Billing>) -> Option<Said> {
+    Some(match billing? {
+        Billing::Plan(plan) => said!("cost-included", plan = plan_phrase(plan)),
+        Billing::Metered => said!("cost-metered"),
+        // Said of this computer, and never saved.
+        Billing::Local => said!("cost-local"),
+    })
 }
 
 /// The status strip's text: "≈ $1.24 at API prices · included in plan" (a plan covers it: the
@@ -102,30 +100,31 @@ pub fn billing_note(billing: Option<&Billing>) -> Option<String> {
 /// may run on a plan, spent some of it), "12.3K tokens · price unknown" (nothing has a price),
 /// "202K tokens · free" (the models are free), or nothing (no tokens yet, or a model on this
 /// Mac).
-pub fn label(billing: Option<&Billing>, s: &ThreadSpend) -> Option<String> {
+pub fn label(billing: Option<&Billing>, s: &ThreadSpend) -> Option<Said> {
     if matches!(billing, Some(Billing::Local)) || s.tokens() == 0 && s.usd() == 0.0 {
         return None;
     }
     if !s.priced() {
-        return Some(format!(
-            "{} tokens · price unknown",
-            fmt_tokens(s.unpriced())
+        return Some(said!(
+            "cost-tokens-unpriced",
+            tokens = fmt_tokens(s.unpriced())
         ));
     }
     if s.usd() == 0.0 {
-        return Some(format!("{} tokens · free", fmt_tokens(s.tokens())));
+        return Some(said!("cost-tokens-free", tokens = fmt_tokens(s.tokens())));
     }
     Some(match billing {
         // Sub-agents may run on a plan: only the thread's own spend is what was billed.
-        Some(Billing::Metered) if s.subs.usd() > 0.0 => format!(
-            "{} + ≈ {} from {}",
-            usd(s.own.usd()),
-            usd(s.subs.usd()),
-            if s.consults { "consults" } else { "sub-agents" }
-        ),
-        Some(Billing::Metered) => usd(s.usd()),
-        Some(Billing::Plan(_)) => format!("≈ {} at API prices · included in plan", usd(s.usd())),
-        _ => format!("≈ {} at API prices", usd(s.usd())),
+        Some(Billing::Metered) if s.subs.usd() > 0.0 => {
+            let (own, subs) = (usd(s.own.usd()), usd(s.subs.usd()));
+            match s.consults {
+                true => said!("cost-with-consults", own = own, consults = subs),
+                false => said!("cost-with-sub-agents", own = own, sub_agents = subs),
+            }
+        }
+        Some(Billing::Metered) => usd(s.usd()).into(),
+        Some(Billing::Plan(_)) => said!("cost-in-plan", cost = usd(s.usd())),
+        _ => said!("cost-at-api-prices", cost = usd(s.usd())),
     })
 }
 
@@ -163,7 +162,7 @@ impl CacheHits {
     }
 
     /// The status strip's text: "82% cached".
-    pub fn label(&self) -> String {
+    pub fn label(&self) -> Said {
         let pct = self.ratio() * 100.0;
         // 99.6% isn't "100%": all of it is only all of it.
         let shown = if self.read > 0 && pct < 1.0 {
@@ -173,23 +172,23 @@ impl CacheHits {
         } else {
             format!("{pct:.0}")
         };
-        format!("{shown}% cached")
+        said!("cost-cached", percent = shown)
     }
 
     /// Its tooltip, in words.
-    pub fn detail(&self) -> String {
-        let mut s = format!(
-            "{} of {} prompt tokens came from the prompt cache, cheaper and faster than sending them again.",
-            fmt_tokens(self.read),
-            fmt_tokens(self.prompt())
+    pub fn detail(&self) -> Said {
+        let read = said!(
+            "cost-cached-detail",
+            read = fmt_tokens(self.read),
+            all = fmt_tokens(self.prompt())
         );
-        if self.written > 0 {
-            s.push_str(&format!(
-                " {} were written to it for later turns.",
-                fmt_tokens(self.written)
-            ));
+        match self.written {
+            0 => read,
+            written => read.and(
+                " ",
+                said!("cost-cached-written", written = fmt_tokens(written)),
+            ),
         }
-        s
     }
 }
 

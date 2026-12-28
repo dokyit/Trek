@@ -8,6 +8,7 @@
 
 use crate::rewind::{self, RecapLimits, clip};
 use crate::store::{Item, ToolStatus};
+use trek_i18n::{Said, said};
 
 /// Roughly four characters to a token: how the handover's size is estimated.
 const CHARS_PER_TOKEN: usize = 4;
@@ -81,23 +82,17 @@ pub struct LeftOut {
 
 impl LeftOut {
     /// "output of 14 tool calls, thinking, 2 images, 1 secret"; `None` with nothing left out.
-    pub fn list(&self) -> Option<String> {
-        let some = |n: usize, one: &str, many: &str| match n {
-            0 => None,
-            1 => Some(format!("1 {one}")),
-            n => Some(format!("{n} {many}")),
-        };
-        let parts: Vec<String> = [
-            some(self.outputs, "tool call", "tool calls").map(|n| format!("output of {n}")),
-            (self.thinking > 0).then(|| "thinking".to_string()),
-            some(self.images, "image", "images"),
-            some(self.messages, "earlier message", "earlier messages"),
-            some(self.secrets, "secret", "secrets"),
+    pub fn list(&self) -> Option<Said> {
+        [
+            (self.outputs > 0).then(|| said!("handover-outputs", count = self.outputs)),
+            (self.thinking > 0).then(|| said!("handover-thinking")),
+            (self.images > 0).then(|| said!("handover-images", count = self.images)),
+            (self.messages > 0).then(|| said!("handover-messages", count = self.messages)),
+            (self.secrets > 0).then(|| said!("handover-secrets", count = self.secrets)),
         ]
         .into_iter()
         .flatten()
-        .collect();
-        (!parts.is_empty()).then(|| parts.join(", "))
+        .reduce(|list, part| list.and(", ", part))
     }
 }
 

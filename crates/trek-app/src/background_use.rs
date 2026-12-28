@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::assets::Lucide;
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 /// The picture, unfolded: header, frame, caption.
 const WIDTH: f32 = 340.;
@@ -106,11 +106,13 @@ impl Session {
 
     /// What the thread says about it: "Safari in the background", or while it waits for the user
     /// to leave the app, "Waiting: you're using Safari".
-    pub fn chip(&self) -> String {
-        if self.waiting() {
-            self.step.detail.clone()
-        } else {
-            format!("{} in the background", self.window.app)
+    pub fn chip(&self) -> Said {
+        if !self.waiting() {
+            return said!("background-use-chip", app = &self.window.app);
+        }
+        match self.step.detail.strip_prefix("Waiting: you're using ") {
+            Some(app) => said!("background-use-waiting", app = app),
+            None => Said::from(&self.step.detail),
         }
     }
 }

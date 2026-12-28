@@ -77,7 +77,7 @@ fn alerts(trek: &Trek, cx: &mut TestAppContext) -> Rc<RefCell<Vec<String>>> {
     cx.update(|cx| {
         cx.subscribe(&trek.ws, move |_, event: &WorkspaceEvent, _| {
             if let WorkspaceEvent::Attention { message, .. } = event {
-                sink.borrow_mut().push(message.clone());
+                sink.borrow_mut().push(message.to_string());
             }
         })
         .detach()

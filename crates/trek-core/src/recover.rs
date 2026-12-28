@@ -286,12 +286,12 @@ pub fn next_try(now: i64, tries: u32) -> Option<i64> {
 }
 
 /// When the next try is, as the thread says it: "Trying again in 2 min".
-pub fn trying_again(next: Option<i64>, now: i64) -> String {
+pub fn trying_again(next: Option<i64>, now: i64) -> Said {
     let secs = next.map_or(0, |at| (at - now + 999) / 1000);
     match secs {
-        ..=0 => "Trying again now".to_string(),
-        1..60 => format!("Trying again in {secs} s"),
-        _ => format!("Trying again in {} min", (secs + 59) / 60),
+        ..=0 => said!("composer-offline-now"),
+        1..60 => said!("composer-offline-seconds", seconds = secs),
+        _ => said!("composer-offline-minutes", minutes = (secs + 59) / 60),
     }
 }
 

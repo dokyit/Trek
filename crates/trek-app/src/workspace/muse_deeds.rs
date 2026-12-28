@@ -715,6 +715,7 @@ impl Workspace {
         let fits = |a: &AgentId| {
             google::check(a, Some(project), Driver::StartThread)
                 .err()
+                .map(String::from)
                 .or_else(|| Self::bot_refusal(a, Some(project)))
         };
         if let Some(name) = &asked.agent {
@@ -3701,7 +3702,7 @@ impl Workspace {
             _ => MUSE_PREFIX,
         };
         // It outlives a turn that ends under it; a message of the person's takes it down.
-        let (card, rx) = self.browser_ask_card(prefix, thread, title.into(), detail, true, cx);
+        let (card, rx) = self.browser_ask_card(prefix, thread, title, detail, true, cx);
         let (thread, request) = (thread.to_string(), request.to_string());
         cx.spawn(async move |this, cx| {
             let began = Instant::now();

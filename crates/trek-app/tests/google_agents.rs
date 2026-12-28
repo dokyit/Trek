@@ -232,7 +232,8 @@ fn consults_and_agents_lists_leave_out_personal_plan_google_agents() {
         let trek = open(cx);
         google_agents(&trek, cx);
         let id = trek.quiet_thread(cx);
-        refused(trek_app::composer::consult_refusal(&antigravity()).map_or(Ok(()), Err));
+        let why = trek_app::composer::consult_refusal(&antigravity());
+        refused(why.map_or(Ok(()), |why| Err(why.into())));
         assert_eq!(trek_app::composer::consult_refusal(&gemini()), None);
         let (agents, arena) = trek.read(cx, |ws, _| {
             (

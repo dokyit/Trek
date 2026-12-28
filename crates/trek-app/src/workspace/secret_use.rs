@@ -93,29 +93,12 @@ pub struct CardInfo {
     pub grants: bool,
     /// Why it's asked every time in this thread, as `EveryTime::Trek` names it
     /// ([`Workspace::secret_each_time`]).
-    pub each_time: Option<&'static str>,
+    pub each_time: Option<Said>,
     /// The bot it would be allowed for, by name; `None`: the thread's project.
     pub bot: Option<String>,
     /// What allowing it for that bot gives it, said beside the choice.
-    pub longer: Option<String>,
+    pub longer: Option<Said>,
 }
-
-/// What a card for a secret says Trek always asks about, when Muse's words are behind it.
-const MUSE_REASON: &str = "a secret in work Muse asked for";
-/// When a bot that was removed asks.
-const BOT_REASON: &str = "a secret a bot uses";
-/// When a bot asks in a group: the others' words are in what it's told.
-const GROUP_REASON: &str = "a secret a bot uses in a group";
-/// When it's the staff's work: its lead, not the owner, says what to do.
-const STAFF_REASON: &str = "a secret a bot uses in the staff's work";
-/// When a chat app's people, or a plugin, write in the bot's thread.
-const OTHERS_REASON: &str = "a secret in a bot's chat that someone else writes in";
-/// When something that happened started the work.
-const EVENT_REASON: &str = "a secret in work a bot started by itself";
-/// On Linux, where the user says yes to each sign-in an agent has filled.
-const FILL_REASON: &str = "a sign-in an agent has Trek fill";
-/// When there's no saying what a yes for longer would cover.
-const UNREAD_REASON: &str = "a bot's command when it can't tell where a secret goes";
 
 /// The references on each open card, by request id.
 static CARDS: LazyLock<Mutex<HashMap<String, CardInfo>>> = LazyLock::new(Default::default);
@@ -125,8 +108,8 @@ pub fn card_info(request_id: &str) -> Option<CardInfo> {
 }
 
 /// Why the secret's card `request_id` is asked every time, if it is.
-pub(super) fn each_time(request_id: &str) -> Option<&'static str> {
-    CARDS.lock().unwrap().get(request_id)?.each_time
+pub(super) fn each_time(request_id: &str) -> Option<Said> {
+    CARDS.lock().unwrap().get(request_id)?.each_time.clone()
 }
 
 /// The bot that asks, in a thread of its own.
@@ -150,14 +133,14 @@ struct Ask {
     command: String,
     cwd: std::path::PathBuf,
     timeout: Duration,
-    hosts: Result<BTreeSet<String>, String>,
+    hosts: Result<BTreeSet<String>, Said>,
     /// A bot's command: allowed for longer, it's this one alone.
     only_exact: bool,
     why: String,
     /// What it fills (`Mode::Fill`).
     fill: Option<FillInto>,
     /// Why the user's grants don't count for it ([`Workspace::secret_each_time`]).
-    each_time: Option<&'static str>,
+    each_time: Option<Said>,
 }
 
 /// The field of the page a fill goes into.
@@ -205,27 +188,12 @@ struct SavedLogin {
 }
 
 /// How the user confirms an agent's fill of a saved login: each time, unlike one of their own.
-fn confirms() -> &'static str {
+fn confirms() -> Said {
     #[cfg(target_os = "linux")]
     if crate::panels::browser::password_asks_an_administrator() {
-        return "Your desktop then asks for an administrator's password, each time.";
+        return said!("secret-fill-admin");
     }
-    if cfg!(target_os = "linux") {
-        "Your desktop then asks for your password, each time."
-    } else {
-        "Touch ID or your password confirms it."
-    }
-}
-
-impl FillInto {
-    /// The kind of field, in words.
-    fn kind(&self) -> &'static str {
-        match self.field.as_str() {
-            "otp" => "one-time code",
-            "username" => "user name",
-            _ => "password",
-        }
-    }
+    said!("secret-fill-confirm")
 }
 
 /// A value the user allowed, on its way into the page (`panels::browser`): given back with how
@@ -322,130 +290,133 @@ fn fail(reply: &async_channel::Sender<Reply>, why: impl Into<String>) {
     let _ = reply.try_send(Reply::Done(Err(why.into())));
 }
 
+/// `provider`'s name as the card shows it.
+fn provider_name(provider: Provider) -> Said {
+    match provider {
+        Provider::Trek => said!("managers-keys"),
+        Provider::Vault => said!("secret-from-browser"),
+        _ => provider.name().into(),
+    }
+}
+
+/// `hosts` in a line.
+fn listed(hosts: &BTreeSet<String>) -> String {
+    hosts.iter().cloned().collect::<Vec<_>>().join(", ")
+}
+
 /// The card's words: what happens, to which secrets, and why.
-fn card_text(ask: &Ask, new_here: bool) -> (String, String) {
+fn card_text(ask: &Ask, new_here: bool) -> (Said, Said) {
     let title = match ask.secrets.as_slice() {
-        [(_, r)] => format!("Use a secret: {}", r.text),
-        many => format!("Use {} secrets", many.len()),
+        [(_, r)] => said!("secret-use", reference = &r.text),
+        many => said!("secret-use-many", count = many.len()),
     };
-    let mut detail = String::new();
+    let from = |r: &Reference| {
+        Said::from(&r.text)
+            .and(" (", provider_name(r.provider))
+            .and("", ")")
+    };
+    let mut lines: Vec<Said> = vec![];
     match ask.mode {
         Mode::Run => {
             // Its later lines stand in from the card's own, which say where the secret goes.
-            detail.push_str(&format!("$ {}\n", ask.command.replace('\n', "\n    ")));
+            lines.push(format!("$ {}", ask.command.replace('\n', "\n    ")).into());
             for (name, r) in &ask.secrets {
-                detail.push_str(&format!("{name} ← {} ({})\n", r.text, r.provider.name()));
+                lines.push(Said::from(name).and(" ← ", from(r)));
             }
-            match &ask.hosts {
-                Ok(h) if h.is_empty() => detail.push_str("Sends to: no host it names\n"),
-                Ok(h) => detail.push_str(&format!(
-                    "Sends to: {}\n",
-                    h.iter().cloned().collect::<Vec<_>>().join(", ")
-                )),
-                Err(why) => detail.push_str(&format!("Sends to: can't tell ({why})\n")),
-            }
-            detail.push_str("Trek runs it; the agent sees its output with the value taken out.\n");
+            lines.push(match &ask.hosts {
+                Ok(h) if h.is_empty() => said!("secret-sends-nowhere"),
+                Ok(h) => said!("secret-sends-to", hosts = listed(h)),
+                Err(why) => said!("secret-sends-unknown", why = why),
+            });
+            lines.push(said!("secret-run-note"));
         }
         Mode::File => {
-            for (_, r) in &ask.secrets {
-                detail.push_str(&format!("{} ({})\n", r.text, r.provider.name()));
-            }
-            detail.push_str("As a private file the agent reads until this turn ends. A command of the agent's that prints it puts it in what the model sees.\n");
+            lines.extend(ask.secrets.iter().map(|(_, r)| from(r)));
+            lines.push(said!("secret-file-note"));
         }
         Mode::Fill => {
-            for (_, r) in &ask.secrets {
-                detail.push_str(&format!("{} ({})\n", r.text, r.provider.name()));
-            }
+            lines.extend(ask.secrets.iter().map(|(_, r)| from(r)));
             if let Some(f) = &ask.fill {
-                detail.push_str(&match &f.inside {
-                    Some(inside) => format!(
-                        "Into the {} field of {}, in a frame on the page at {}\n",
-                        f.kind(),
-                        f.origin,
-                        inside
+                lines.push(match &f.inside {
+                    Some(inside) => said!(
+                        "secret-fill-framed",
+                        field = &f.field,
+                        site = &f.origin,
+                        page = inside
                     ),
-                    None => format!("Into the {} field of {}\n", f.kind(), f.origin),
+                    None => said!("secret-fill", field = &f.field, site = &f.origin),
                 });
                 if let Some(s) = f.saved.as_ref().filter(|s| s.origin != f.origin) {
-                    detail.push_str(&format!("Saved for {}\n", s.origin));
+                    lines.push(said!("secret-saved-for", site = &s.origin));
                 }
                 if f.saved.is_none()
                     && let Some((_, r)) = ask.secrets.first()
                 {
-                    detail.push_str(&if providers::keeps_websites(r.provider) {
-                        format!("If {} lists other websites for this item and not this one, Trek won't fill it.\n", r.provider.name())
-                    } else {
-                        format!("{} doesn't say which site this is for, so check the address.\n", r.provider.name())
+                    let manager = provider_name(r.provider);
+                    lines.push(match providers::keeps_websites(r.provider) {
+                        true => said!("secret-other-sites", manager = manager),
+                        false => said!("secret-no-site", manager = manager),
                     });
                 }
                 if !f.sends.is_empty() {
-                    detail.push_str(&format!(
-                        "Its form can send it to another site: {}\n",
-                        f.sends.replace(' ', ", ")
+                    lines.push(said!(
+                        "secret-form-sends",
+                        sites = f.sends.replace(' ', ", ")
                     ));
                 }
                 if f.scripted {
-                    detail.push_str("An agent ran a script at this site since Trek opened. What that script left in the site's storage could read what's filled in.\n");
+                    lines.push(said!("secret-site-scripted"));
                 }
                 if !grants::fill_grantable(&f.origin) {
-                    detail.push_str("This isn't a public https site. If the agent runs the page, it can read what's filled in.\n");
+                    lines.push(said!("secret-site-not-public"));
                 }
             }
             let shows = ask.fill.as_ref().is_some_and(|f| f.field != "password");
             let framed = ask.fill.as_ref().is_some_and(|f| f.inside.is_some());
-            detail.push_str(match (framed, shows) {
-                (false, true) => {
-                    "Trek fills this page itself, never a frame inside it. The page shows it as it's typed, so the agent can read it there.\n"
-                }
-                (false, false) => {
-                    "Trek fills this page itself, never a frame inside it; the agent isn't told the value.\n"
-                }
-                (true, true) => {
-                    "Trek fills that frame alone, and only while it's at the address above. The frame shows it as it's typed, so the agent can read it there.\n"
-                }
-                (true, false) => {
-                    "Trek fills that frame alone, and only while it's at the address above; the agent isn't told the value.\n"
-                }
+            lines.push(match (framed, shows) {
+                (false, true) => said!("secret-page-shows"),
+                (false, false) => said!("secret-page-hidden"),
+                (true, true) => said!("secret-frame-shows"),
+                (true, false) => said!("secret-frame-hidden"),
             });
             if ask
                 .fill
                 .as_ref()
                 .is_some_and(|f| f.saved.is_some() && f.field == "password")
             {
-                detail.push_str(confirms());
-                detail.push('\n');
+                lines.push(confirms());
             }
         }
     }
-    detail.push_str(&format!("Why: {}", ask.why));
+    lines.push(said!("secret-why", why = &ask.why));
     if new_here {
-        let whose = if ask.bot.is_some() { "bot" } else { "project" };
-        detail.push_str(&format!("\nNew for this {whose}"));
-        detail.push_str(if ask.mode == Mode::Fill {
-            " on this page."
-        } else {
-            "."
-        });
+        lines.push(said!(
+            "secret-new",
+            whose = if ask.bot.is_some() { "bot" } else { "project" },
+            place = if ask.mode == Mode::Fill {
+                "page"
+            } else {
+                "command"
+            }
+        ));
     }
-    (title, detail)
+    (title, trek_core::approval_text::lines(lines))
 }
 
 /// What "Allow for this bot…" gives the bot that asks, in words on the card that offers it.
-fn longer_for_bot(ask: &Ask) -> Option<String> {
+fn longer_for_bot(ask: &Ask) -> Option<Said> {
     let bot = &ask.bot.as_ref().filter(|_| ask.grantable())?.name;
-    let may = match (ask.mode, &ask.hosts) {
-        (Mode::Run, Ok(h)) if !ask.only_exact => format!(
-            "run any command that sends it only to {}",
-            h.iter().cloned().collect::<Vec<_>>().join(", ")
-        ),
-        (Mode::Run, _) => "run this exact command again, and no other,".to_string(),
-        (Mode::File, _) => {
-            "have it in a file again, where Trek can't see what it does with it,".to_string()
-        }
-        (Mode::Fill, _) => "fill it into this field of this site again".to_string(),
+    let (what, hosts) = match (ask.mode, &ask.hosts) {
+        (Mode::Run, Ok(h)) if !ask.only_exact => ("hosts", listed(h)),
+        (Mode::Run, _) => ("command", String::new()),
+        (Mode::File, _) => ("file", String::new()),
+        (Mode::Fill, _) => ("fill", String::new()),
     };
-    Some(format!(
-        "Allowed for this bot, {bot} may {may} without asking, in your chats with it and on its schedule. That holds even if something it read, such as a web page, put it up to it."
+    Some(said!(
+        "secret-longer",
+        bot = bot,
+        what = what,
+        hosts = hosts
     ))
 }
 
@@ -865,7 +836,7 @@ impl Workspace {
                 scripted: into.scripted,
             }),
             each_time: (self.secret_each_time(thread))
-                .or(cfg!(target_os = "linux").then_some(FILL_REASON)),
+                .or_else(|| cfg!(target_os = "linux").then(|| said!("secret-reason-fill"))),
         })
     }
 
@@ -907,8 +878,9 @@ impl Workspace {
     /// or its bot, if it is. A grant is their word for their own work: it doesn't answer what
     /// Muse's words set going, nor a bot where someone else says what to do
     /// ([`Self::secret_asks_bot`]).
-    fn secret_each_time(&self, thread: &str) -> Option<&'static str> {
-        (self.secret_muse_behind(thread).then_some(MUSE_REASON))
+    fn secret_each_time(&self, thread: &str) -> Option<Said> {
+        (self.secret_muse_behind(thread))
+            .then(|| said!("secret-reason-muse"))
             .or_else(|| self.secret_asks_bot(thread))
     }
 
@@ -918,23 +890,23 @@ impl Workspace {
     /// the task), or in a chat that people reach from a chat app, or a plugin writes in. Trek
     /// knows those people by a code they were given, not as the owner, so the owner's own phone
     /// there asks too.
-    fn secret_asks_bot(&self, thread: &str) -> Option<&'static str> {
+    fn secret_asks_bot(&self, thread: &str) -> Option<Said> {
         let id = self.bot_of_thread(thread)?;
         if self.staff().whose(thread).is_some() {
-            return Some(STAFF_REASON);
+            return Some(said!("secret-reason-staff"));
         }
         if self.bot_group_threads(&id).iter().any(|t| t == thread) {
-            return Some(GROUP_REASON);
+            return Some(said!("secret-reason-group"));
         }
         let own = (self.bot(&id).and_then(|b| b.trek.as_ref()))
             .is_some_and(|t| t.threads.iter().any(|t| t == thread));
         if !own {
-            return Some(BOT_REASON);
+            return Some(said!("secret-reason-bot"));
         }
         if self.event_thread(thread) {
-            return Some(EVENT_REASON);
+            return Some(said!("secret-reason-event"));
         }
-        self.bot_hears_others(thread).then_some(OTHERS_REASON)
+        (self.bot_hears_others(thread)).then(|| said!("secret-reason-others"))
     }
 
     /// The bot whose grants count in `thread`, when it's a bot's.
@@ -960,10 +932,11 @@ impl Workspace {
     /// names no host. `Err`: neither says where the secret goes, so it's asked each time. That's
     /// a command Trek can't read, or one that names no host while the bot's level asks about
     /// commands and not edits: it may run a script the bot has changed since.
-    fn secret_bots_command(&self, ask: &Ask) -> Result<bool, &'static str> {
-        let hosts = ask.hosts.as_ref().map_err(|_| UNREAD_REASON)?;
+    fn secret_bots_command(&self, ask: &Ask) -> Result<bool, Said> {
+        let unread = || said!("secret-reason-unread");
+        let hosts = ask.hosts.as_ref().map_err(|_| unread())?;
         let Some(thread) = self.thread(&ask.thread) else {
-            return Err(BOT_REASON);
+            return Err(said!("secret-reason-bot"));
         };
         let levels = [
             Some(thread.hand_holding),
@@ -974,7 +947,7 @@ impl Workspace {
             || is(HandHolding::Supervised)
             || is(HandHolding::AutoAcceptEdits);
         if hosts.is_empty() && asks && !levels.iter().all(|l| *l == Some(HandHolding::Supervised)) {
-            return Err(UNREAD_REASON);
+            return Err(unread());
         }
         Ok(asks || hosts.is_empty())
     }
@@ -1153,7 +1126,7 @@ impl Workspace {
             CardInfo {
                 references: ask.references(),
                 grants: ask.grantable(),
-                each_time: ask.each_time,
+                each_time: ask.each_time.clone(),
                 bot: ask.bot.as_ref().map(|b| b.name.clone()),
                 longer: longer_for_bot(&ask),
             },
@@ -1987,7 +1960,7 @@ mod tests {
             "Into the password field of https://login.example.com",
             "Saved for https://example.com",
             "never a frame inside it",
-            confirms(),
+            confirms().as_str(),
         ] {
             assert!(detail.contains(line), "{line}\n{detail}");
         }
