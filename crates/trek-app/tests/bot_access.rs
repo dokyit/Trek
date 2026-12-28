@@ -128,6 +128,39 @@ fn an_agent_a_bots_thread_refuses_is_no_pick() {
             said.iter().any(|(m, _)| m.contains("Bots can't run on")),
             "{said:?}"
         );
+
+        // Asked for by a phone, the phone hears no, and nothing else it asked for is done.
+        let cursor = trek_core::AgentId::from_key("acp:cursor");
+        trek.update(cx, |ws, _| {
+            ws.agents.push(trek_core::detect::DetectedAgent {
+                agent: cursor.clone(),
+                name: "Cursor".into(),
+                path: None,
+                version: None,
+                availability: trek_core::detect::Availability::Ready,
+                models: vec![],
+                install_hint: None,
+            });
+            ws.acp_info.insert(cursor.key(), Ok(Default::default()));
+            assert!(ws.ready_agents().contains(&cursor));
+        });
+        for hold in [true, false] {
+            let (reply, mut answer) = tokio::sync::oneshot::channel();
+            let req = trek_remote::PrefsRequest {
+                thread_id: thread.clone(),
+                agent: Some("acp:cursor".into()),
+                plan: Some(true),
+                hold,
+                ..Default::default()
+            };
+            trek.update(cx, |ws, cx| {
+                ws.remote_request(trek_remote::HostRequest::SetPrefs { req, reply }, cx)
+            });
+            cx.run_until_parked();
+            let refused = answer.try_recv().expect("an answer").unwrap_err();
+            assert!(refused.message.contains("Bots can't run on"), "{refused:?}");
+            trek.read(cx, |ws, _| assert!(!ws.chosen_prefs_in(&scope).plan));
+        }
     });
 }
 

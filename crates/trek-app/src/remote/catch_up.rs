@@ -1,21 +1,22 @@
 //! What the phones caught up with in Trek 0.4.84 (`trek_remote::protocol::catch_up`): the agent's
 //! word on what a command is for, fast mode, the sign-in offered where a turn failed for want of
 //! one, each account's usage, and Basecamp's "Waited on you". All of it is what this computer's
-//! own screens show, in their words.
+//! own screens show.
 
 use super::agent_ref;
 use crate::basecamp::{thread_waited, waited};
-use crate::workspace::permission_requests::about_line;
+use crate::workspace::accounts::NOT_SIGNED_IN;
+use crate::workspace::permission_requests::about_line_in_english;
 use crate::workspace::usage::UsageRow;
-use crate::workspace::{Item, PendingPermission, Workspace};
+use crate::workspace::{PendingPermission, Scope, Workspace};
 use trek_core::AgentId;
 use trek_core::basecamp::insights::{Picked, Waits};
-use trek_core::store::Thread;
+use trek_core::store::{Item, Thread};
 use trek_remote as tr;
 
-/// The line under a card's command, as the card here has it.
+/// The line under a card's command, as the card here has it, in English as all a phone is told.
 pub(super) fn about(ws: &Workspace, id: &str, p: &PendingPermission) -> Option<String> {
-    about_line(&ws.thread(id)?.agent.display_name(), p)
+    about_line_in_english(&ws.thread(id)?.agent.display_name(), p)
 }
 
 pub(super) fn usage_limits(limits: &[trek_agents::UsageLimit]) -> Vec<tr::UsageLimit> {
@@ -33,8 +34,10 @@ pub(super) fn usage_limits(limits: &[trek_agents::UsageLimit]) -> Vec<tr::UsageL
 impl Workspace {
     /// Fast mode is on for `t`, as its model pill shows it: not for a model that has none.
     pub(super) fn remote_fast(&self, t: &Thread) -> bool {
-        self.live.get(&t.id).is_some_and(|l| l.fast)
-            && self.has_fast(&t.agent, t.model.as_deref()).is_ok()
+        self.live.get(&t.id).is_some_and(|l| l.fast) && {
+            let on = self.chosen_prefs_in(&Scope::Thread(t.id.clone()));
+            self.has_fast(&on.agent, on.model.as_deref()).is_ok()
+        }
     }
 
     /// Refused for a model with no fast mode, which the composer here doesn't offer it for either.
@@ -70,7 +73,12 @@ impl Workspace {
                 limits: usage_limits(&u.limits),
                 plan: u.plan,
                 note: u.note,
-                error: u.error,
+                // An agent's own words may quote its config folder, which is named by the
+                // account's id: they stay here.
+                error: u.error.map(|e| match e == NOT_SIGNED_IN {
+                    true => e,
+                    false => "Couldn't read its usage".to_string(),
+                }),
                 no_limits: u.no_limits,
                 as_of: u.as_of,
             })
@@ -86,6 +94,7 @@ impl Workspace {
         &self,
         waits: &Waits,
         found: &[Picked],
+        by_id: impl Fn(&str) -> Option<tr::ProjectRef>,
         by_name: impl Fn(&str) -> Option<tr::ProjectRef>,
     ) -> Option<tr::BasecampWaits> {
         (waits.count > 0).then(|| tr::BasecampWaits {
@@ -100,7 +109,9 @@ impl Workspace {
                     thread_id: p.id.clone(),
                     title: p.title.clone(),
                     agent: agent_ref(&p.agent),
-                    project: p.project.as_deref().and_then(&by_name),
+                    project: (self.thread(&p.id))
+                        .and_then(|t| by_id(t.project_id.as_deref()?))
+                        .or_else(|| by_name(p.project.as_deref()?)),
                     sub_agent: p.sub_agent,
                     waited: thread_waited(p.waited_ms),
                     longest: thread_waited(p.longest_wait_ms),

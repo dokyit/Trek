@@ -6,6 +6,7 @@ mod common;
 
 use common::{Trek, mock, open, run};
 use gpui_kit::TestAppContext;
+use trek_app::workspace::Route;
 use trek_core::catalog::ModelInfo;
 use trek_core::detect::{Availability, DetectedAgent};
 use trek_core::store::Item;
@@ -90,6 +91,7 @@ fn is_fast(trek: &Trek, cx: &TestAppContext, id: &str) -> bool {
 fn an_approval_says_what_its_agent_says_the_command_is_for() {
     run(async |cx| {
         let trek = open(cx);
+        trek.update(cx, |ws, _| ws.start_test_remote());
         let about = async |cx: &mut TestAppContext, prompt: &str| {
             let id = trek.send(cx, prompt);
             trek.wait_needs_you(cx, &id).await;
@@ -120,15 +122,26 @@ fn an_approval_says_what_its_agent_says_the_command_is_for() {
         )
         .await;
         let said = said.expect("the agent's line");
-        // In the card's words, which say whose they are.
-        assert!(
-            said.starts_with(&mock().display_name())
-                && said.contains("Check what the deploy would do"),
-            "{said}"
+        // It says whose words they are.
+        let english = format!(
+            "{} says: Check what the deploy would do",
+            mock().display_name()
         );
+        assert_eq!(said, english);
         assert_eq!(detail, "./deploy.sh --dry-run", "the command is as it was");
         let (said, _) = about(cx, "permission mock:run ./deploy.sh").await;
         assert_eq!(said, None, "it said nothing");
+        // A phone reads English, whatever language this computer is in.
+        trek_i18n::test::preview(true);
+        trek_i18n::apply(Some("it"));
+        let (said, _) = about(
+            cx,
+            "permission mock:run ./deploy.sh --dry-run mock:about Check what the deploy would do",
+        )
+        .await;
+        trek_i18n::set(trek_i18n::english());
+        trek_i18n::test::preview(false);
+        assert_eq!(said.as_deref(), Some(english.as_str()));
     });
 }
 
@@ -195,6 +208,93 @@ fn a_phone_turns_fast_mode_on_only_where_the_model_has_it() {
         };
         set_prefs(&trek, cx, off).await.unwrap();
         assert!(!is_fast(&trek, cx, &id));
+
+        // Left on for a model since left, it isn't back with the next one that has it: a change
+        // that doesn't say fast never turns it on (nor one Muse makes, which goes this way).
+        let to = |model: &str, fast: Option<bool>| tr::PrefsRequest {
+            model: Some(model.into()),
+            fast,
+            ..prefs()
+        };
+        set_prefs(&trek, cx, to("quick", Some(true))).await.unwrap();
+        set_prefs(&trek, cx, to("plain", None)).await.unwrap();
+        set_prefs(&trek, cx, to("quick", None)).await.unwrap();
+        assert!(!is_fast(&trek, cx, &id) && !row(&trek, cx, &id).await.fast);
+
+        // While a move to another agent waits for the next message, fast is that agent's to have,
+        // as in the composer here, and the move goes on waiting.
+        let scope = trek_app::workspace::Scope::Thread(id.clone());
+        trek.update(cx, |ws, cx| {
+            let mut prefs = ws.prefs_in(&scope);
+            prefs.agent = AgentId::ClaudeCode;
+            prefs.model = Some("no-fast-here".into());
+            ws.choose_prefs_in(&scope, prefs, cx);
+            assert!(ws.pending_switch(&id).is_some());
+        });
+        let on = tr::PrefsRequest {
+            fast: Some(true),
+            hold: true,
+            ..prefs()
+        };
+        let refused = set_prefs(&trek, cx, on).await.unwrap_err();
+        assert_eq!(refused.code, tr::ErrorCode::BadRequest);
+        let plan = tr::PrefsRequest {
+            plan: Some(true),
+            hold: true,
+            ..prefs()
+        };
+        set_prefs(&trek, cx, plan).await.unwrap();
+        trek.read(cx, |ws, _| {
+            let waits = ws.pending_switch(&id).expect("the switch still waits");
+            assert_eq!(waits.agent, AgentId::ClaudeCode);
+            assert_eq!(waits.model.as_deref(), Some("no-fast-here"));
+            assert!(ws.live[&id].plan);
+        });
+
+        // Another model of the agent it waits for is picked with the effort and the account waiting
+        // with it, not the thread's own.
+        trek.update(cx, |ws, cx| {
+            let work = ws.add_account(&mock(), cx).expect("an account");
+            let mut prefs = ws.prefs_in(&scope);
+            assert_eq!(prefs.effort, Effort::Low);
+            (prefs.model, prefs.effort) = (Some("quick".into()), Effort::High);
+            prefs.account = Some(work.clone());
+            ws.choose_prefs_in(&scope, prefs, cx);
+            assert_eq!(ws.pending_switch(&id).unwrap().account, Some(work));
+        });
+        let model = tr::PrefsRequest {
+            agent: Some(mock().key()),
+            hold: true,
+            ..to("plain", None)
+        };
+        set_prefs(&trek, cx, model).await.unwrap();
+        trek.update(cx, |ws, cx| {
+            let waits = ws.pending_switch(&id).expect("the switch still waits");
+            assert_eq!(waits.model.as_deref(), Some("plain"));
+            assert_eq!(waits.effort, Effort::High);
+            assert!(waits.account.is_some());
+            let mut prefs = ws.prefs_in(&scope);
+            prefs.agent = AgentId::ClaudeCode;
+            prefs.model = Some("no-fast-here".into());
+            ws.choose_prefs_in(&scope, prefs, cx);
+        });
+
+        // Fast on its own model, it stays so while a switch to one without it waits, and when
+        // that switch is called off again.
+        trek.update(cx, |ws, cx| {
+            let mut own = ws.prefs_in(&scope);
+            (own.model, own.fast) = (Some("quick".into()), true);
+            ws.set_prefs_in(&scope, own, cx);
+            assert!(ws.pending_switch(&id).is_some());
+        });
+        let back = tr::PrefsRequest {
+            agent: Some(mock().key()),
+            hold: true,
+            ..to("quick", None)
+        };
+        set_prefs(&trek, cx, back).await.unwrap();
+        assert!(is_fast(&trek, cx, &id), "it never left its model");
+        assert!(trek.read(cx, |ws, _| ws.pending_switch(&id).is_none()));
     });
 }
 
@@ -229,11 +329,18 @@ fn a_thread_started_from_a_phone_is_fast_only_when_the_phone_says_so() {
             trek.wait_done(cx, &id, RunState::Idle).await;
         }
         let threads = trek.read(cx, |ws, _| ws.threads.len());
-        let req = start("plain", true);
+        // Refused, it leaves no picture of the message's behind either.
+        let mut req = start("plain", true);
+        req.images = vec![tr::ImageUpload {
+            mime: "image/png".into(),
+            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==".into(),
+        }];
         let refused = ask(&trek, cx, |reply| tr::HostRequest::NewThread { req, reply }).await;
         assert_eq!(refused.unwrap_err().code, tr::ErrorCode::BadRequest);
         trek.read(cx, |ws, _| {
             assert_eq!(ws.threads.len(), threads, "nothing started");
+            let pictures = std::fs::read_dir(trek_core::paths::data_dir().join("snapshots"));
+            assert_eq!(pictures.map_or(0, |d| d.count()), 0, "no picture kept");
             assert!(ws.draft_prefs.fast, "its own composer is as it was");
         });
     });
@@ -386,6 +493,18 @@ fn usage_lists_an_agents_other_accounts_under_it() {
         let sent = serde_json::to_string(&row).unwrap();
         assert!(!sent.contains("example.com"), "who it's signed in as");
         assert!(!sent.contains(&ids[0]), "nor its id here");
+
+        // An agent's own words on why it couldn't say may name both, in its folder's path.
+        trek.update(cx, |ws, _| {
+            let status = ws.accounts.status.get_mut(&ids[0]).unwrap();
+            status.limits.clear();
+            status.error = Some(format!("no such file: /Users/me/accounts/{}", ids[0]));
+        });
+        let row = usage(cx).await;
+        let sent = serde_json::to_string(&row).unwrap();
+        assert!(!sent.contains(&ids[0]) && !sent.contains("/Users/me"));
+        let said = row.accounts[0].error.as_deref();
+        assert_eq!(said, Some("Couldn't read its usage"));
     });
 }
 
@@ -405,7 +524,8 @@ fn basecamp_says_how_long_agents_waited_and_in_which_threads() {
         let quiet = trek.send(cx, "hello");
         trek.wait_done(cx, &quiet, RunState::Idle).await;
         assert_eq!(waits(cx).await, None, "nobody asked anything");
-        trek.update(cx, |ws, cx| ws.new_thread(cx));
+        let project = Some(trek.project.clone());
+        trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project }, cx));
         let id = trek.send(cx, "permission");
         trek.wait_needs_you(cx, &id).await;
         trek.update(cx, |ws, cx| {

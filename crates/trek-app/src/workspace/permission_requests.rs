@@ -133,13 +133,25 @@ pub(super) fn agent_says(agent: &str, words: &str) -> String {
 
 /// The line under a card's command: what its agent says it's for.
 pub fn about_line(agent: &str, request: &PendingPermission) -> Option<String> {
+    let words = about_words(request)?;
+    Some(trek_core::approval_text::shown(&agent_says(agent, &words)))
+}
+
+/// The same line in English, as a phone reads what Trek says (docs/LOCALIZATION.md).
+pub(crate) fn about_line_in_english(agent: &str, request: &PendingPermission) -> Option<String> {
+    let words = about_words(request)?;
+    let line = trek_i18n::said!("card-agent-says", agent = agent, words = words);
+    Some(trek_core::approval_text::shown(line.as_str()))
+}
+
+fn about_words(request: &PendingPermission) -> Option<String> {
     let about = request.call.as_ref()?.about.as_deref()?;
     let one_line = about.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut words: String = one_line.chars().take(MAX_ABOUT).collect();
     if words.len() < one_line.len() {
         words.push('…');
     }
-    (!words.is_empty()).then(|| trek_core::approval_text::shown(&agent_says(agent, &words)))
+    (!words.trim().is_empty()).then_some(words)
 }
 
 /// Why a card is asked every time, with no "Allow for session".

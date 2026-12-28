@@ -49,6 +49,11 @@ fn clean(text: &str) -> Option<String> {
     (!one.is_empty()).then_some(one)
 }
 
+/// Whether nothing would be kept of `text` as a note.
+pub fn is_nothing(text: &str) -> bool {
+    clean(text).is_none()
+}
+
 impl Memory {
     /// Add a note (said the same way already: it's refreshed, not doubled). Returns whether
     /// anything new was kept.

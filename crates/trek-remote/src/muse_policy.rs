@@ -167,6 +167,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
         | HostRequest::Search { req: _, reply: _ }
         | HostRequest::MachineInfo { reply: _ }
         | HostRequest::Bots { reply: _ }
+        | HostRequest::BotKinds { reply: _ }
         | HostRequest::Staff { reply: _ }
         | HostRequest::Connections { reply: _ }
         | HostRequest::ConnectionCatalog { reply: _ } => trek(Look),
@@ -539,9 +540,32 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             };
             trek(class.max(when(facts.muse, Never)))
         }
-        HostRequest::BotCheck { req: _, reply: _ }
-        | HostRequest::BotAdd { req: _, reply: _ }
-        | HostRequest::BotHire { req: _, reply: _ } => trek(Tap),
+        HostRequest::BotCheck { req: _, reply: _ } | HostRequest::BotAdd { req: _, reply: _ } => {
+            trek(Tap)
+        }
+        HostRequest::BotHire { req, reply: _ } => {
+            let BotHireRequest {
+                role_key: _,
+                name: _,
+                role: _,
+                instructions: _,
+                agent: _,
+                schedule: _,
+                routine: _,
+                pal: _,
+                project_id,
+                gives,
+                people,
+                about,
+            } = req;
+            // A kind that's given something (a project to work in, a mailbox) is the person's to
+            // make: Muse's own have the safe set and nothing more.
+            let given = project_id.is_some()
+                || !gives.is_empty()
+                || !people.is_empty()
+                || !about.is_empty();
+            trek(Tap.max(when(given, Never)))
+        }
         // What a bot was told and remembers, and what the person has seen of it, is theirs.
         HostRequest::BotChat { req: _, reply: _ }
         | HostRequest::BotPage {
@@ -549,6 +573,20 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             reply: _,
         }
         | HostRequest::BotSeen { req: _, reply: _ } => trek(Tap.max(when(facts.muse, Never))),
+        HostRequest::BotEdit { req, reply: _ } => {
+            // What it is and does; nothing here changes what it may do.
+            let BotEditRequest {
+                bot_id: _,
+                name: _,
+                role: _,
+                instructions: _,
+                agent: _,
+                schedule: _,
+                routine: _,
+                memory: _,
+            } = req;
+            trek(Tap.max(when(facts.muse, Never)))
+        }
         HostRequest::BotSend { req: _, reply: _ } => trek(message_to_bot(facts)),
         HostRequest::StaffAction { req, reply: _ } => {
             let class = match req {
