@@ -18,7 +18,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 /// Where the files a text names are.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,10 +139,10 @@ fn waiting(shown: &Shown, name: &str, machine: &str) -> (crate::assets::Lucide, 
         ),
         Shown::Failed(why) => (
             Lucide::RefreshCw,
-            format!("{name} · {why} · {}", t!("connections-try-again")),
+            format!("{name} · {} · {}", why.shown(), t!("connections-try-again")),
             true,
         ),
-        Shown::Away(why) => (Lucide::ImageOff, format!("{name} · {why}"), false),
+        Shown::Away(why) => (Lucide::ImageOff, format!("{name} · {}", why.shown()), false),
     }
 }
 
@@ -254,7 +254,7 @@ fn when_here(
             let come = coming.await;
             let _ = cx.update(|window, cx| match come {
                 Ok(Ok(path)) => then(path, window, cx),
-                Ok(Err(why)) => crate::toast::push(window, format!("{name}: {why}"), cx),
+                Ok(Err(why)) => crate::toast::push(window, format!("{name}: {}", why.shown()), cx),
                 // The thread was rewritten, or its machine unpaired, meanwhile.
                 Err(_) => {}
             });
@@ -436,10 +436,10 @@ fn waiting_tile(
     let theme = cx.theme();
     let (icon, says, click) = match shown {
         Shown::Failed(why) => {
-            let says = format!("{why}\n{}", t!("connections-try-again"));
+            let says = format!("{}\n{}", why.shown(), t!("connections-try-again"));
             (Lucide::ImageOff, says, true)
         }
-        Shown::Away(why) => (Lucide::ImageOff, why.clone(), false),
+        Shown::Away(why) => (Lucide::ImageOff, why.shown().into_owned(), false),
         _ => (
             Lucide::Image,
             t!("machine-image-from", machine = machine),
@@ -550,7 +550,7 @@ impl RenderOnce for Videos {
 /// say it: its tooltip does, and a click asks for it again when that can help.
 #[derive(Debug, Clone)]
 pub(crate) struct Missing {
-    why: String,
+    why: Said,
     key: Option<Key>,
 }
 
@@ -558,7 +558,7 @@ impl Missing {
     fn of(key: &Key, shown: &Shown) -> Option<Self> {
         let (why, key) = match shown {
             Shown::Failed(why) => (why.clone(), Some(key.clone())),
-            Shown::Held(_) => (t!("machine-file-held"), Some(key.clone())),
+            Shown::Held(_) => (said!("machine-file-held"), Some(key.clone())),
             Shown::Away(why) => (why.clone(), None),
             Shown::Loading { .. } | Shown::Ready(_) => return None,
         };
@@ -567,8 +567,8 @@ impl Missing {
 
     pub(crate) fn says(&self) -> String {
         match self.key {
-            Some(_) => format!("{} · {}", self.why, t!("connections-try-again")),
-            None => self.why.clone(),
+            Some(_) => format!("{} · {}", self.why.shown(), t!("connections-try-again")),
+            None => self.why.shown().into_owned(),
         }
     }
 
