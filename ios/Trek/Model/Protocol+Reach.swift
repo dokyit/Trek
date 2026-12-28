@@ -39,7 +39,7 @@ nonisolated enum MacFeature: String, CaseIterable {
     case noteImages = "note_images"
     /// A note's other files (PDFs, videos, anything) as they are, a piece at a time.
     case noteFiles = "note_files"
-    /// `machine_info` (and running another Trek's threads, which the phone doesn't).
+    /// `machine_info`, `clone_project` (and running another Trek's threads, which the phone doesn't).
     case machines
     /// A card's Merge, Resolve conflicts and Re-run.
     case cardActions = "card_actions"

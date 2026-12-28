@@ -9,6 +9,8 @@ struct Composer: View {
     @Binding var mode: SendMode
     @Binding var photos: [PickedPhoto]
     @Binding var files: [PickedFile]
+    /// Words quoted over the field go with it: enough to send by themselves.
+    var quoted = false
     var placeholder: String
     var working: Bool
     /// The Mac takes videos and files (`uploads`).
@@ -41,7 +43,7 @@ struct Composer: View {
         var attached: Int
     }
 
-    private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photos.isEmpty && files.isEmpty }
+    private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photos.isEmpty && files.isEmpty && !quoted }
 
     var body: some View {
         GlassEffectContainer(spacing: GlassLook.gap) {

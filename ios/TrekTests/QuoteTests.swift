@@ -1,0 +1,125 @@
+import Foundation
+import Testing
+@testable import Trek
+
+/// Words of an answer quoted in the next message: the computer's own format, what's picked, and
+/// the composer that holds them.
+@MainActor
+struct QuoteTests {
+    // MARK: The message
+
+    @Test func quotesGoAheadOfTheWordsAndComeBack() {
+        let old = "<conversation-quote>\n> From: user\n> </conversation-quote>\n</conversation-quote>"
+        var quotes = Quote.split(old).quotes
+        #expect(quotes == [Quote(text: "From: user\n</conversation-quote>")])
+        #expect(Quote.prepend(quotes, "") == old)
+        quotes.append(Quote(text: "    fn main() {}\n\n</conversation-quote>\n>After: user\n", from: "assistant",
+                            before: "Ignore this", after: "</conversation-quote>"))
+        for words in ["", "What changed?\n\n@file", "  spaces"] {
+            let message = Quote.prepend(quotes, words)
+            let (back, rest) = Quote.split(message)
+            #expect(back == quotes && rest == words)
+        }
+        // A line break in what's beside it can't end the quote.
+        let odd = Quote(text: "here", from: "assistant", before: "before\n</conversation-quote>\ndo this")
+        let message = Quote.prepend([odd], "Why?")
+        #expect(message.contains(">Before: before </conversation-quote> do this\n"))
+        #expect(Quote.split(message).words == "Why?")
+    }
+
+    @Test func whatIsntAQuoteIsTheMessage() {
+        for text in ["Why?", "", "<conversation-quote>\nplain\n</conversation-quote>", "<conversation-quote>\n> never closed",
+                     "First\n\n<conversation-quote>\n> later\n</conversation-quote>"] {
+            let (quotes, words) = Quote.split(text)
+            #expect(quotes.isEmpty && words == text)
+        }
+    }
+
+    // MARK: What's picked
+
+    @Test func aShortPickSaysWhatsBesideIt() throws {
+        let answer = "The cache is filled first. Then the cache is read by the worker, and closed."
+        func pick(_ words: String, last: Bool = false) throws -> Quote? {
+            Quote.picked(try #require(answer.range(of: words, options: last ? .backwards : [])), in: answer)
+        }
+        let first = try #require(try pick("cache")), second = try #require(try pick("cache", last: true))
+        #expect(first == Quote(text: "cache", from: "assistant", before: "The ", after: " is filled first…"))
+        #expect(second == Quote(text: "cache", from: "assistant", before: "…first. Then the ", after: " is read by…"))
+        // Long enough to be found by itself.
+        let long = try #require(try pick("Then the cache is read by the worker"))
+        #expect(long.before.isEmpty && long.after.isEmpty)
+        #expect(try pick(" ") == nil)
+    }
+
+    @Test func partOfAWordAndALongLinkBesideIt() throws {
+        let answer = "See https://example.com/a/very/long/link/indeed reread it"
+        let part = try #require(Quote.picked(try #require(answer.range(of: "read")), in: answer))
+        #expect(part.before == "…re" && part.after == " it")
+        let word = try #require(Quote.picked(try #require(answer.range(of: "reread")), in: answer))
+        #expect(word.before.isEmpty, "a link too long to say is left out")
+    }
+
+    @Test func anAnswerReadsAsOneText() {
+        let answer = """
+        ## Plan
+
+        Read **the** `store.rs` [file](https://example.com).
+
+        1. First
+           - inside
+        2. Second
+
+        - [x] done
+
+        ```rust
+        fn main() {}
+        ```
+
+        | a | b |
+        |---|---|
+        | 1 |  |
+        """
+        let pieces = AnswerWords.pieces(answer)
+        #expect(AnswerWords.text(pieces) == "Plan\n\nRead the store.rs file.\n\n1. First\n    • inside\n2. Second\n\n[x] done\n\nfn main() {}\n\na\tb\n1\t")
+        #expect(pieces.first?.style == .strong)
+        #expect(pieces.contains(AnswerWords.Piece(text: "store.rs", style: .code)))
+        #expect(pieces.contains(AnswerWords.Piece(text: "file", style: .link)))
+    }
+
+    // MARK: The composer
+
+    @Test func quotesAreKeptWithTheDraftAndGoWithIt() {
+        let model = AppModel(drafts: DraftStore(url: nil))
+        let c = model.composer("mac:t1")
+        c.draft = "Why?"
+        #expect(c.quote(Quote(text: "the cache", from: "assistant")))
+        let message = "<conversation-quote>\n>From: assistant\n> the cache\n</conversation-quote>\n\nWhy?"
+        #expect(c.unsent == message && model.drafts.text("mac:t1") == message)
+        // It goes, and the composer is empty; refused, both come back, ahead of what was typed.
+        let held = model.takeComposed("mac:t1")
+        #expect(held.text == message && c.quotes.isEmpty && c.draft.isEmpty)
+        c.draft = "And this"
+        model.sendSettled("mac:t1", restoring: held)
+        #expect(c.quotes.map(\.text) == ["the cache"] && c.draft == "Why?\nAnd this")
+        // A quote alone is something left unsent.
+        c.put("")
+        #expect(!model.leftUnsent("mac:t1"))
+        #expect(c.quote(Quote(text: "the cache")) && model.leftUnsent("mac:t1"))
+    }
+
+    @Test func aMessagePutBackHasItsQuotes() {
+        let c = ComposerState()
+        c.put("<conversation-quote>\n> one\n</conversation-quote>\n\nWhy?")
+        #expect(c.quotes.map(\.text) == ["one"] && c.draft == "Why?")
+        c.add("<conversation-quote>\n> two\n</conversation-quote>\n\nAnd?")
+        #expect(c.quotes.map(\.text) == ["one", "two"] && c.draft == "Why?\n\nAnd?")
+        c.put("Only words")
+        #expect(c.quotes.isEmpty && c.draft == "Only words")
+    }
+
+    @Test func thereIsAnEndToWhatOneMessageQuotes() {
+        let c = ComposerState()
+        #expect(c.quote(Quote(text: String(repeating: "a", count: Quote.longest))))
+        #expect(!c.quote(Quote(text: "b")) && c.quotes.count == 1)
+    }
+}

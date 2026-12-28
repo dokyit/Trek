@@ -33,7 +33,7 @@ private struct RowIcon: View {
     }
 }
 
-/// Under each turn, as on the Mac: copy the response, when it finished and how long it took, then
+/// Under each turn, as on the Mac: copy the response, quote words of it, when it finished and how long it took, then
 /// undo, retry (or retry with another model) and fork. The latest turn's are out; earlier turns
 /// keep theirs in a menu, so the transcript stays quiet.
 struct TurnActions: View {
@@ -79,7 +79,10 @@ struct TurnActions: View {
     }
 
     private var copy: some View {
-        RowIconButton(symbol: "doc.on.doc", label: "Copy response") { act(.copyResponse(end: end)) }
+        HStack(spacing: 0) {
+            RowIconButton(symbol: "doc.on.doc", label: "Copy response") { act(.copyResponse(end: end)) }
+            RowIconButton(symbol: TrekSymbol.quote, label: "Quote part of the response") { act(.quoteResponse(end: end)) }
+        }
     }
 
     /// In a bot's chat: when it answered, and no more. What can be done with the answer is a

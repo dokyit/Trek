@@ -66,7 +66,7 @@ final class MockHost: Backend {
         silent = Launch.demoSilent && [name, id == "demo-mac" ? PairedMac.demo.hostId : id].contains(Launch.demoOffline)
     }
 
-    let projects: [ProjectSummary] = [
+    var projects: [ProjectSummary] = [
         MockHost.project("p-trek", "trek", hue: 272, branch: "main"),
         MockHost.project("p-api", "trek-api", hue: 175, branch: "main"),
         MockHost.project("p-atlas", "atlas-web", hue: 145, branch: "develop"),
@@ -295,6 +295,8 @@ final class MockHost: Backend {
             deliver(.pong(re: id))
         case .machineInfo:
             deliver(.machineInfo(re: id, MachineInfo(name: host.name, platform: platform)))
+        case .cloneProject(_, let folder, let name):
+            clone(name, into: folder, id: id)
         case .useReset, .queueAction, .queueSend, .attachment, .backgroundOutput, .stopBackground, .icon, .noteAsset, .addNoteImage, .noteFile:
             takeParity(message, id: id)
         case .cardAction(let tid, let key, let action):
@@ -935,6 +937,24 @@ final class MockHost: Backend {
 
     func later(_ secs: Double, _ f: @escaping () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + secs) { f() }
+    }
+
+    /// A clone, as git tells it: some seconds of progress, then a project. One named "private"
+    /// fails, as a repository does that the computer isn't signed in to.
+    private func clone(_ name: String, into folder: String, id: String?) {
+        let lines = ["Cloning into '\(name)'...", "Receiving objects:  18% (412/2290)", "Receiving objects:  56% (1283/2290), 3.10 MiB | 2.06 MiB/s",
+                     "Receiving objects: 100% (2290/2290), 5.62 MiB | 2.21 MiB/s, done.", "Resolving deltas:  71% (902/1270)"]
+        for (i, line) in lines.enumerated() { deliver(.cloneProgress(folder: folder, line: line), after: 0.3 + Double(i) * 0.7) }
+        guard name != "private" else {
+            return deliver(.error(re: id, code: .cloneFailed, message: "Repository not found."), after: 1.2)
+        }
+        later(4) { [weak self] in
+            guard let self else { return }
+            let project = Self.project("p-clone-\(projects.count)", name, hue: 210, branch: "main")
+            projects.append(project)
+            deliver(.snapshot(snapshot(look: DemoMac.look)))
+            deliver(.cloned(re: id, projectId: project.id))
+        }
     }
 
     /// Everything the demo Mac's inbox has, with its look.

@@ -119,7 +119,8 @@ struct SideChatSheet: View {
 
     /// The first message starts the side chat; the sheet turns into it.
     private func start() {
-        let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        // With what was quoted in the thread, when `/side` was typed there.
+        let text = composer.unsent.trimmingCharacters(in: .whitespacesAndNewlines)
         let uploads = composer.photos.compactMap(\.upload)
         guard !starting, !text.isEmpty || !uploads.isEmpty else { return }
         guard model.link(for: parent)?.connection == .connected else {
@@ -236,9 +237,12 @@ private struct SideChatDraft: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Trek.background)
         .glassFoot {
-            Composer(text: $c.draft, mode: .constant(.steer), photos: $c.photos, files: .constant([]),
-                     placeholder: "Ask \(thread?.agent.name ?? "the agent")", working: false, uploads: false, uploading: starting,
-                     focusRequest: composer.focusRequest, echoDropped: composer.echoDropped, send: send, stop: {})
+            VStack(spacing: 10) {
+                if !composer.quotes.isEmpty { QuoteStrip(quotes: $c.quotes) }
+                Composer(text: $c.draft, mode: .constant(.steer), photos: $c.photos, files: .constant([]), quoted: !composer.quotes.isEmpty,
+                         placeholder: "Ask \(thread?.agent.name ?? "the agent")", working: false, uploads: false, uploading: starting,
+                         focusRequest: composer.focusRequest, echoDropped: composer.echoDropped, send: send, stop: {})
+            }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 6)
                 .padding(.top, 8)

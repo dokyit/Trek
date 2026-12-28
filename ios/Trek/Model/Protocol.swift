@@ -844,6 +844,8 @@ nonisolated struct Snapshot: Decodable {
 nonisolated enum ErrorCode: String, LenientEnum {
     case badRequest = "bad_request", unauthorized, pairingFailed = "pairing_failed", rateLimited = "rate_limited"
     case unsupportedProtocol = "unsupported_protocol", notFound = "not_found", conflict, hostError = "host_error"
+    /// Git couldn't clone; the message is what it said (`clone_project`).
+    case cloneFailed = "clone_failed"
     case unknown
     // The phone's own, never on the wire: what became of a request the Mac didn't answer.
     /// Nothing went: no connection, or the user said no to sharing.
@@ -874,6 +876,8 @@ nonisolated enum ReplyTimeout {
     /// Bytes moving (a file going up, a picture or a video coming down) and work that can take the
     /// Mac minutes (a push, a merge, a worktree made or removed, files put back).
     static let slow: TimeInterval = 180
+    /// A repository coming down, however large.
+    static let clone: TimeInterval = 1_800
 
     /// The wait for `message`'s answer; nil for one that has none.
     static func seconds(for message: ClientMessage) -> TimeInterval? {
@@ -891,6 +895,8 @@ nonisolated enum ReplyTimeout {
         case .uploadPart, .media, .attachment, .noteAsset, .noteFile, .addNoteImage,
              .gitCommit, .gitPush, .gitSwitch, .worktreeMerge, .worktreeRemove, .turnAction, .newThread, .updatePhone:
             return slow
+        case .cloneProject:
+            return clone
         case .send(_, _, _, let images, let files):
             return images.isEmpty && files.isEmpty ? action : slow
         case .sendConsult(_, _, _, let images, _, let files):
@@ -927,6 +933,10 @@ nonisolated enum ServerMessage {
     /// `open`: the phone carries on by itself (`/new` sent to a thread opens the new-thread sheet).
     /// `text`: a rewound message, for the composer.
     case ack(re: String?, threadId: String?, open: OpenScreen? = nil, text: String? = nil)
+    /// The project a clone became (`clone_project`'s ack, with its `project_id`).
+    case cloned(re: String?, projectId: String)
+    /// A line git said while a clone runs, to the phone that asked for it.
+    case cloneProgress(folder: String, line: String)
     case pong(re: String?)
     /// What the machine is (`machine_info`): its platform marks its threads here.
     case machineInfo(re: String?, MachineInfo)
@@ -1053,7 +1063,12 @@ nonisolated enum ServerMessage {
             guard let item = r.item, let tid = r.threadId else { throw ProtocolError.missing("item") }
             return .item(threadId: tid, item: item)
         case "transcript_reset": return .transcriptReset(r.threadId ?? "")
-        case "ack": return .ack(re: r.re, threadId: r.threadId, open: r.open, text: r.text)
+        case "ack":
+            if let id = (try? decoder.decode(CloneWire.self, from: data))?.projectId { return .cloned(re: r.re, projectId: id) }
+            return .ack(re: r.re, threadId: r.threadId, open: r.open, text: r.text)
+        case "clone_progress":
+            let c = try decoder.decode(CloneWire.self, from: data)
+            return .cloneProgress(folder: c.folder ?? "", line: c.line ?? "")
         case "pong": return .pong(re: r.re)
         case "machine_info": return .machineInfo(re: r.re, try decoder.decode(MachineInfo.self, from: data))
         case "error": return .error(re: r.re, code: r.code ?? .unknown, message: r.message ?? "")
@@ -1202,6 +1217,8 @@ nonisolated enum ClientMessage {
     case ping
     /// What the machine is: its name and platform (a Mac that lists `machines` answers).
     case machineInfo
+    /// `git clone url folder` there, then the folder a project named `name`.
+    case cloneProject(url: String, folder: String, name: String)
     /// Threads whose title or messages match, as the Mac's own search finds them.
     case search(query: String, limit: Int?)
     // Parity with the Mac (Parity.swift); a Mac lists the ones it answers in `features`.
@@ -1414,6 +1431,8 @@ nonisolated enum ClientMessage {
             o = ["type": "ping"]
         case .machineInfo:
             o = ["type": "machine_info"]
+        case .cloneProject(let url, let folder, let name):
+            o = ["type": "clone_project", "url": url, "folder": folder, "name": name]
         case .search(let query, let limit):
             o = ["type": "search", "query": query]
             if let limit { o["limit"] = limit }

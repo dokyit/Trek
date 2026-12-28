@@ -1,0 +1,183 @@
+import SwiftUI
+import UIKit
+
+/// Picking words of an answer to ask about: the answer as one text, and Quote. Beside the thread
+/// on an iPad, a sheet over it on an iPhone (`inspector`).
+struct QuotePicker: View {
+    /// The answer, as written. Empty as the picker closes: what it showed stays till it has.
+    var markdown: String
+    var quote: (Quote) -> Void
+    var close: () -> Void
+    @State private var pieces: [AnswerWords.Piece]?
+    @State private var picked = NSRange(location: 0, length: 0)
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let pieces {
+                    PickableText(pieces: pieces, scale: TextScale.factor(typeSize), picked: $picked, quote: take)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .background(Trek.background)
+            .navigationTitle("Quote")
+            .navigationSubtitle("Pick the words to ask about")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark", action: close)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Quote", action: take).disabled(picked.length == 0)
+                }
+            }
+        }
+        .task(id: markdown) {
+            guard !markdown.isEmpty else { return }
+            let markdown = markdown
+            picked = NSRange(location: 0, length: 0)
+            pieces = nil
+            pieces = await Task.detached(priority: .userInitiated) { AnswerWords.pieces(markdown) }.value
+        }
+    }
+
+    private func take() {
+        guard let pieces else { return }
+        let text = AnswerWords.text(pieces)
+        guard let range = Range(picked, in: text), let q = Quote.picked(range, in: text) else { return }
+        quote(q)
+    }
+}
+
+/// Text to select in, read only: SwiftUI's own copies a whole `Text` and doesn't say what's
+/// picked. Its menu over a selection has Quote first.
+private struct PickableText: UIViewRepresentable {
+    var pieces: [AnswerWords.Piece]
+    /// How much larger than Default the text is set (Dynamic Type).
+    var scale: CGFloat
+    @Binding var picked: NSRange
+    var quote: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.backgroundColor = .clear
+        view.alwaysBounceVertical = true
+        view.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 24, right: 12)
+        view.delegate = context.coordinator
+        view.accessibilityIdentifier = "quote-text"
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let c = context.coordinator
+        c.parent = self
+        let look = LookStore.shared.generation
+        guard c.pieces != pieces || c.scale != scale || c.look != look else { return }
+        let kept = c.pieces == pieces ? view.selectedRange : NSRange(location: 0, length: 0)
+        (c.pieces, c.scale, c.look) = (pieces, scale, look)
+        view.attributedText = Self.set(pieces, scale: scale)
+        if kept.length > 0 { view.selectedRange = kept }
+    }
+
+    /// `pieces` in the conversation's face.
+    private static func set(_ pieces: [AnswerWords.Piece], scale: CGFloat) -> NSAttributedString {
+        let look = LookStore.shared.look
+        let size = 16 * scale * look.conversationScale
+        func face(_ f: Look.Face, _ weight: Font.Weight, _ size: CGFloat) -> UIFont {
+            UIFont(name: f.postScript(weight), size: size) ?? .systemFont(ofSize: size)
+        }
+        let line = NSMutableParagraphStyle()
+        line.lineSpacing = 3
+        let out = NSMutableAttributedString()
+        for piece in pieces {
+            var attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: line, .foregroundColor: UIColor(Trek.foreground)]
+            switch piece.style {
+            case .plain: attributes[.font] = face(look.conversationFont, .regular, size)
+            case .strong: attributes[.font] = face(look.conversationFont, .semibold, size)
+            case .italic:
+                attributes[.font] = face(look.conversationFont, .regular, size)
+                attributes[.obliqueness] = 0.18
+            case .code: attributes[.font] = face(.mono, .medium, size * 0.86)
+            case .link:
+                attributes[.font] = face(look.conversationFont, .regular, size)
+                attributes[.foregroundColor] = UIColor(Trek.link)
+            }
+            out.append(NSAttributedString(string: piece.text, attributes: attributes))
+        }
+        return out
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: PickableText
+        var pieces: [AnswerWords.Piece] = []
+        var scale: CGFloat = 0
+        var look = -1
+
+        init(_ parent: PickableText) { self.parent = parent }
+
+        func textViewDidChangeSelection(_ view: UITextView) {
+            let range = view.selectedRange
+            // Setting the text moves the selection inside SwiftUI's own update.
+            DispatchQueue.main.async { [self] in
+                if parent.picked != range { parent.picked = range }
+            }
+        }
+
+        func textView(_ view: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard range.length > 0 else { return nil }
+            let quote = UIAction(title: "Quote", image: UIImage(named: TrekSymbol.quote)) { [weak self] _ in
+                guard let self else { return }
+                parent.picked = range
+                parent.quote()
+            }
+            return UIMenu(children: [quote] + suggestedActions)
+        }
+    }
+}
+
+/// The quotes going with the next message, over the field: each on a line, and taken off with ×.
+struct QuoteStrip: View {
+    @Binding var quotes: [Quote]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(quotes) { quote in
+                HStack(spacing: 8) {
+                    Image(symbol: TrekSymbol.quote).font(.system(size: 13)).foregroundStyle(Trek.muted)
+                    Text(verbatim: Self.line(quote))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        quotes.removeAll { $0.id == quote.id }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Trek.muted)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove quote: \(Self.line(quote))")
+                }
+                .padding(.leading, 14)
+            }
+        }
+        .font(.ui(.subheadline))
+        .foregroundStyle(Trek.foreground)
+        .glassPanel()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(quotes.count == 1 ? "Quoted words" : "\(quotes.count) quotes")
+    }
+
+    /// The quoted words on one line.
+    static func line(_ quote: Quote) -> String {
+        quote.text.prefix(300).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+}

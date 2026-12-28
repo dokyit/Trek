@@ -817,8 +817,10 @@ final class AppModel {
             let qid = link.qualified(tid)
             protocolLog.info("transcript \(qid, privacy: .public): the host asked for it to be read again")
             if let s = stores[qid], s.subscribed { resubscribe(s, on: link, whole: true) }
-        case .ack(let re, _, _, _), .pong(let re), .machineInfo(let re, _):
+        case .ack(let re, _, _, _), .cloned(let re, _), .pong(let re), .machineInfo(let re, _):
             link.reply(re, message)
+        case .cloneProgress(let folder, let line):
+            if link.cloning?.running == true, link.cloning?.folder == folder { link.cloning?.line = line }
         case .usage(let re, _), .basecamp(let re, _), .notes(let re, _), .note(let re, _), .gitStatus(let re, _),
              .gitDiff(let re, _), .gitBranches(let re, _), .commands(let re, _, _), .settings(let re, _),
              .searchResults(let re, _), .attachment(let re, _), .backgroundOutput(let re, _), .icon(let re, _),

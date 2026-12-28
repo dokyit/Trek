@@ -63,9 +63,17 @@ final class ComposerState {
                 }
                 return
             }
-            onDraft?(draft)
+            onDraft?(unsent)
         }
     }
+    /// Words of answers that go ahead of it, in the order they were picked.
+    var quotes: [Quote] = [] {
+        didSet { if quotes != oldValue { onDraft?(unsent) } }
+    }
+    /// What would go, quotes and all: how the draft is kept, and how it comes back (`put`).
+    var unsent: String { Quote.prepend(quotes, draft) }
+    /// The answer words are being picked in, as written: the picker is up.
+    var quoting: String?
     /// Bumped with the words each time the keyboard's write-back was emptied: the field showing
     /// them is cleared too.
     var echoDropped: (count: Int, text: String) = (0, "")
@@ -106,6 +114,7 @@ final class ComposerState {
         KeyboardEcho.after(sending: text)
         sent = (text, time ?? now())
         draft = ""
+        quotes = []
         photos = []
         for f in files { f.discard() }
         files = []
@@ -119,6 +128,8 @@ final class ComposerState {
     /// A message that didn't go comes back, ahead of anything typed since.
     func restore(text: String, photos kept: [PickedPhoto], between: String = "\n") {
         sent = nil
+        let (quoted, text) = Quote.split(text)
+        quotes = quoted + quotes
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { draft = typed.isEmpty ? text : text + between + draft }
         photos = kept + photos
@@ -127,7 +138,24 @@ final class ComposerState {
     /// A message put back on purpose (undo, rewind, Edit): not an echo, however soon.
     func put(_ text: String) {
         sent = nil
-        draft = text
+        let (quoted, words) = Quote.split(text)
+        quotes = quoted
+        draft = words
+    }
+
+    /// A message taken back to change (one that was queued), after what's here.
+    func add(_ text: String) {
+        sent = nil
+        let (quoted, words) = Quote.split(text)
+        quotes += quoted
+        if !words.isEmpty { draft = draft.isEmpty ? words : draft + "\n\n" + words }
+    }
+
+    /// `quote` goes with the next message. False when that would be more than one message quotes.
+    func quote(_ quote: Quote) -> Bool {
+        guard (quotes + [quote]).reduce(0, { $0 + $1.text.count }) <= Quote.longest else { return false }
+        quotes.append(quote)
+        return true
     }
 
     /// The draft changed: if that's the keyboard putting back what was just sent, it's emptied
@@ -310,6 +338,17 @@ private struct ThreadScreen: View {
             } message: {
                 Text("It leaves your threads on the Mac too.")
             }
+            // Words of an answer to ask about: beside the thread on an iPad, a sheet on an iPhone.
+            .inspector(isPresented: Binding(get: { composer.quoting != nil }, set: { if !$0 { composer.quoting = nil } })) {
+                QuotePicker(markdown: composer.quoting ?? "", quote: { quote in
+                    guard composer.quote(quote) else {
+                        return model.show("That's too long to quote. Pick a shorter part.", error: true)
+                    }
+                    composer.quoting = nil
+                    composer.focusRequest += 1
+                }, close: { composer.quoting = nil })
+                .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
+            }
             .sheet(isPresented: $showingGit) { GitSheet(threadID: threadID).grows(from: .git, in: growing) }
             .sheet(isPresented: $showingUsage) { UsageSheet(host: model.link(for: threadID)) }
             .sheet(isPresented: $snoozePicking) { if let t = thread { SnoozePicker(thread: t) } }
@@ -343,6 +382,13 @@ private struct ThreadScreen: View {
                     // A screenshot's, not something typed: not kept for the next launch.
                     model.drafts.clear(threadID)
                 case "snooze": snoozePicking = true
+                case "quote":
+                    // Once the transcript is in: its latest answer.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        if let end = store.items.last(where: { if case .turnEnd = $0.body { true } else { false } }) {
+                            composer.quoting = store.responseText(endingAt: end.id)
+                        }
+                    }
                 case "delete":
                     // Once the row is in.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if let t = thread { model.askToDelete(t, into: $deleteAsk) } }
@@ -433,6 +479,9 @@ private struct ThreadScreen: View {
 enum RowAction {
     case copy(String)
     case copyResponse(end: String)
+    /// Pick words of an answer, to go with the next message: of this text, or of a turn's.
+    case quote(String)
+    case quoteResponse(end: String)
     case undo(end: String)
     case retry(end: String, model: ModelOption?)
     case fork(item: String)
@@ -661,6 +710,12 @@ private struct TranscriptList: View, nonisolated Equatable {
             guard !text.isEmpty else { return model.show("Nothing to copy in this turn") }
             UIPasteboard.general.string = text
             model.show("Copied the response")
+        case .quote(let text):
+            composer.quoting = text
+        case .quoteResponse(let end):
+            let text = store.responseText(endingAt: end)
+            guard !text.isEmpty else { return model.show("Nothing to quote in this turn") }
+            composer.quoting = text
         case .undo(let end):
             confirming = Confirmation(action: .undo, item: end)
         case .retry(let end, let m):
@@ -1161,6 +1216,7 @@ struct BlockRow: View, nonisolated Equatable {
             if botChat {
                 answerText.modifier(BotMessageMenu(on: true) {
                     Button("Copy", systemImage: "doc.on.doc") { act(.copy(text)) }
+                    Button("Quote", symbol: TrekSymbol.quote) { act(.quote(text)) }
                     if botOnline, let answer = botAnswer {
                         if !busy && answer.hasPrompt {
                             Button("Try again", symbol: TrekSymbol.retry) { act(.retry(end: answer.end, model: nil)) }
@@ -1412,7 +1468,7 @@ private struct ComposerArea: View {
                 }
                 if let queued = thread?.queued, !queued.isEmpty, model.serves(.queueAction, on: threadID) {
                     QueuedStrip(threadID: threadID, queued: queued) { text in
-                        composer.put(composer.draft.isEmpty ? text : composer.draft + "\n\n" + text)
+                        composer.add(text)
                         composer.focusRequest += 1
                     }
                     .transition(.panel(motion))
@@ -1480,7 +1536,11 @@ private struct ComposerArea: View {
                             .transition(.afterPanel)
                     }
                 }
-                Composer(text: $c.draft.timed("keystroke"), mode: $c.mode, photos: $c.photos, files: $c.files,
+                if !composer.quotes.isEmpty {
+                    QuoteStrip(quotes: $c.quotes)
+                        .transition(.panel(motion))
+                }
+                Composer(text: $c.draft.timed("keystroke"), mode: $c.mode, photos: $c.photos, files: $c.files, quoted: !composer.quotes.isEmpty,
                          placeholder: asks.map { "Ask \($0)" } ?? "Message \(thread?.agent.name ?? "the agent")",
                          working: working, uploads: model.serves(.uploads, on: threadID), uploading: composer.uploading,
                          focusRequest: composer.focusRequest, echoDropped: composer.echoDropped, send: send, stop: {
@@ -1522,6 +1582,7 @@ private struct ComposerArea: View {
         // The bars over the composer, each as it comes and goes.
         .animation(.glass(motion), value: [thread?.pause != nil, thread?.offlineWait != nil, thread?.checks?.bar == true,
                                            thread?.pendingSwitch != nil, thread?.museUntil != nil, composer.consult != nil])
+        .animation(.glass(motion), value: composer.quotes)
         .sensoryFeedback(trigger: felt) { _, new in new?.feedback }
         // What the Mac has closed needn't be kept back any more.
         .onChange(of: store.pending.map(\.id) + (kidStore?.pending ?? []).map { SubAgentAsk.key($0.id, in: needsKid) }) { _, ids in
@@ -1635,7 +1696,7 @@ private struct ComposerArea: View {
 
     private func send() {
         let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !composer.uploading, !text.isEmpty || !composer.photos.isEmpty || !composer.files.isEmpty else { return }
+        guard !composer.uploading, !text.isEmpty || !composer.photos.isEmpty || !composer.files.isEmpty || !composer.quotes.isEmpty else { return }
         // A secret's card is up: what's typed here may be the secret, in the wrong place. It stays
         // in the composer, as on the Mac, whichever of this thread and its sub-agent asks.
         if let held = model.secretHold(over: threadID) { return model.show(held, error: true) }
@@ -1652,7 +1713,7 @@ private struct ComposerArea: View {
                 return
             }
             felt = Felt(feedback: .impact(weight: .light))
-            openSide(SideChatAsk(question: question, photos: composer.photos))
+            openSide(SideChatAsk(question: Quote.prepend(composer.quotes, question), photos: composer.photos))
             composer.cleared(after: composer.draft)
             return
         }
@@ -1669,9 +1730,10 @@ private struct ComposerArea: View {
             prompt = String(text.dropFirst(command.count)).trimmingCharacters(in: .whitespaces)
         }
         let files = composer.files
-        let words = text.isEmpty
+        let said = text.isEmpty && !(composer.photos.isEmpty && files.isEmpty)
             ? MessageFiles.caption(photos: uploads.count, videos: files.count { $0.kind == .video }, files: files.count { $0.kind == .file })
             : text
+        let words = Quote.prepend(composer.quotes, said)
         let mode = store.summary?.runState == .working ? composer.mode : nil
         let consult = model.serves(.consult, on: threadID) ? composer.consult : nil
         guard !files.isEmpty else {
