@@ -56,7 +56,7 @@ struct BotSetupTests {
             case "bot_hire":
                 #expect(try same(.botHire(BotHire(roleKey: text("role_key") ?? "", name: text("name") ?? "", role: text("role") ?? "",
                                                   instructions: text("instructions") ?? "", agent: text("agent"), schedule: text("schedule") ?? "",
-                                                  routine: text("routine") ?? "", pal: o["pal"] as? Int, projectId: text("project_id"),
+                                                  routine: text("routine") ?? "", pal: o["pal"] as? Int, picked: o["picked"] as? Bool ?? false, projectId: text("project_id"),
                                                   gives: o["gives"] as? [String] ?? [], people: text("people") ?? "", about: text("about") ?? "")), line))
             case "bot_edit":
                 var edit = BotEdit(botId: text("bot_id") ?? "", name: text("name"), role: text("role"), instructions: text("instructions"),
@@ -115,6 +115,15 @@ struct BotSetupTests {
         #expect(BotNeedsView.lacks(inbox, hire, projects: [], on: "Studio") == inbox.missing)
         BotNeedsView.start(kinds.first { $0.id == "career" }!, projects: [], &hire)
         #expect(hire.gives == ["cv", "jobs"])
+    }
+
+    /// A form shows the character the bot will be, and Your own none until one is picked.
+    @Test func aNewBotStartsAsTheOneItWillBe() throws {
+        let line = try #require(try Self.fixture().first { $0.contains("\"kinds\"") })
+        guard case .botKinds(_, let read) = try ServerMessage.decode(Data(line.utf8)) else { Issue.record("not bot_kinds"); return }
+        #expect(read.kinds.map(\.stands) == [6, 7, 5, nil], "the second kind's own is another bot's already")
+        #expect(BotHire(pal: 4).json["picked"] == nil)
+        #expect(BotHire(pal: 4, picked: true).json["picked"] as? Bool == true)
     }
 
     @Test func aCharacterIsNamedByItsNumber() {

@@ -35,7 +35,7 @@ internal fun List<ProjectSummary>.repositories(): List<ProjectSummary> = filter 
 internal fun BotKind.start(projects: List<ProjectSummary>): BotHire {
     val on = gives.filter { it.on }.map { it.key }
     return BotHire(
-        key, name, if (isOwn) "" else blurb, instructions, schedule = schedule, routine = routine, pal = pal.takeUnless { isOwn },
+        key, name, if (isOwn) "" else blurb, instructions, schedule = schedule, routine = routine, pal = stands,
         projectId = if (needs == BotNeeds.PROJECT) projects.repositories().firstOrNull()?.id else null,
         // One inbox is read, so it's clear which.
         gives = if (needs == BotNeeds.MAIL) on.take(1) else on,
@@ -131,6 +131,8 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
     val repositories = projects.repositories()
     val agents = bots.value?.agents.orEmpty()
     val first = remember { kind.start(projects) }
+    // The character picked; none: the one it comes with.
+    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
     var name by rememberSaveable { mutableStateOf(first.name) }
     var role by rememberSaveable { mutableStateOf(first.role) }
     var instructions by rememberSaveable { mutableStateOf(first.instructions) }
@@ -154,18 +156,19 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
         // What to do on a run goes only with a schedule, but where the kind came with one: its
         // words without a time say that it was cleared (a Study partner's daily review).
         if (asks && kind.schedule.isEmpty()) "" else routine,
-        // Your own is given one no other bot has.
-        kind.pal.takeUnless { kind.isOwn },
+        // Your own is given one no other bot has, unless one is picked.
+        picked ?: first.pal,
         projectId = works?.id?.takeIf { kind.needs == BotNeeds.PROJECT },
         gives = gives.filter { given -> kind.gives.any { it.key == given } },
         people = people.trim(), about = about.trim(),
+        picked = picked != null,
     )
     val lacks = kind.lacks(hire, projects, host.name)
     val busy = doing[task]?.busy == true
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (kind.isOwn) Box(Modifier.padding(bottom = 6.dp)) { BotOutline(96) }
-        else Box(Modifier.padding(bottom = 6.dp).botGround(114f)) { Character(model, id, kind.figure(), 104, true) }
+        BotLookPicker(model, id, null, hire.pal) { picked = it }
+        Spacer(Modifier.height(4.dp))
         BotWhoField("Name", name, name = true) { name = it }
         BotWhoField("What it’s for, in a few words", role, name = false) { role = it }
     }
