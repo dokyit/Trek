@@ -39,6 +39,8 @@ internal object DemoSwitches {
     @Volatile var asksFail: Boolean = false
     /** It refuses what a thread is told to do, and every changed setting. */
     @Volatile var refuses: Boolean = false
+    /** It says there's no side chat yet, and then refuses to start one. */
+    @Volatile var startsNoSideChat: Boolean = false
     /** What its word on a thread's side chat waits for. */
     @Volatile var sideChatAfter: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     /** It takes its time over Basecamp: the page stays on "Reading the trail…". */
@@ -58,6 +60,7 @@ internal object DemoSwitches {
         asksFail = false
         refuses = false
         sideChatAfter = null
+        startsNoSideChat = false
         asksWait = false
         serverAsk = null
         subAsk = null

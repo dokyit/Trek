@@ -45,6 +45,8 @@ struct SideChatSheet: View {
     /// when the rest of its state can't be read any more.
     private final class SheetLife {
         var open = true
+        /// The draft was asked and didn't go: closed with it, the sheet leaves it in the thread.
+        var owed = false
     }
 
     var body: some View {
@@ -60,7 +62,14 @@ struct SideChatSheet: View {
             life.open = true
             open()
         }
-        .onDisappear { life.open = false }
+        .onDisappear {
+            life.open = false
+            let left = composer.unsent.trimmingCharacters(in: .whitespacesAndNewlines)
+            if life.owed, !left.isEmpty || !composer.photos.isEmpty {
+                model.composer(parent).restore(text: SideCommand.typed(left), photos: composer.photos)
+            }
+            life.owed = false
+        }
     }
 
     @ViewBuilder
@@ -122,6 +131,7 @@ struct SideChatSheet: View {
             // Ahead of what was typed here meanwhile; then it waits, as that may not be finished.
             let typed = !composer.unsent.isEmpty || !composer.photos.isEmpty
             composer.restore(text: w.question, photos: w.photos)
+            life.owed = true
             if !typed { start() }
         case .finding, .unavailable:
             break
@@ -163,6 +173,7 @@ struct SideChatSheet: View {
             model.composer(id).restore(text: w.question, photos: w.photos)
         case .draft:
             composer.restore(text: w.question, photos: w.photos)
+            life.owed = true
         case .finding, .unavailable:
             model.composer(parent).restore(text: SideCommand.typed(w.question), photos: w.photos)
         }
@@ -182,6 +193,7 @@ struct SideChatSheet: View {
         // Asked before anything goes (Sharing.swift); "Not now" leaves what was typed here.
         guard model.mayShare(with: model.sharingRecipient(thread: parent), on: model.link(for: parent), then: { start() }) else { return }
         starting = true
+        life.owed = false
         let words = text.isEmpty ? MessageFiles.caption(photos: uploads.count, videos: 0, files: 0) : text
         let (life, model, parent) = (self.life, self.model, self.parent)
         let went = SideChatAsk(question: text, photos: composer.photos)
@@ -195,6 +207,8 @@ struct SideChatSheet: View {
                 return
             }
             starting = false
+            // What was typed stays in the composer if it didn't start.
+            if case .success(_?) = result {} else { life.owed = true }
             switch result {
             case .success(let id?):
                 composer.cleared(after: composer.draft)
@@ -203,7 +217,6 @@ struct SideChatSheet: View {
             case .success(nil):
                 model.show("The side chat didn't start.", error: true)
             case .failure(let why):
-                // What was typed stays in the composer.
                 model.show(why.message, error: true)
             }
         }

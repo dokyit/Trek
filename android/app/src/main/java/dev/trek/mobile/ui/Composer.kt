@@ -112,11 +112,13 @@ fun Composer(
     focusRequest: Int = 0,
     /** Words quoted over the field go with it: enough to send by themselves. */
     quoted: Boolean = false,
+    /** What's written is on its way: it waits as it is until that's settled. */
+    locked: Boolean = false,
 ) {
     val c = Trek.colors
     val view = LocalView.current
     val context = LocalContext.current
-    val uploading = attached.uploading
+    val uploading = attached.uploading || locked
     val button = ComposerRules.button(working, text, attached = !attached.isEmpty || quoted)
     val given = dictation ?: LocalDictation.current
     val voice = given ?: remember { Dictation(context.applicationContext) }
