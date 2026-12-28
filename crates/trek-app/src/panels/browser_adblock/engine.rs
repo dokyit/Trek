@@ -1,11 +1,12 @@
 //! Trek's ad blocker's engine: uBlock Origin's lists (`lists`) read by Brave's `adblock` crate
 //! (MPL-2.0), the engine Brave's browsers block with. It gives two things:
 //!
-//! - **Network filters as WebKit content rules** (`adblock`'s `content-blocking`, as Brave's iOS
+//! - **Network filters.** On macOS and Linux as WebKit content rules (`adblock`'s `content-blocking`, as Brave's iOS
 //!   browser uses it): WebKit itself blocks the requests, in its own process, with no per-request
 //!   cost in Trek. A list WebKit compiles takes at most 150,000 rules, so the rules are split into
 //!   lists of up to [`MAX_RULES`], each carrying every exception rule after its blocks (an
-//!   exception, `ignore-previous-rules`, only applies within its own list).
+//!   exception, `ignore-previous-rules`, only applies within its own list). On Windows the engine
+//!   answers for each request itself (`verdict`), as WebView2 asks Trek about it.
 //! - **The engine itself**, kept in memory, for what happens in a page: the site's element hiding,
 //!   the lists' generic hiding (asked by the page's classes and ids), procedural filters, and the
 //!   scriptlets (`+js(…)`, uBlock Origin's own, `scriptlets`), per page as it loads (`page`).
@@ -115,6 +116,56 @@ pub fn content_rules(sources: &[Source], user: &str) -> (Vec<String>, Stats) {
         .map(|l| serde_json::to_string(l).unwrap_or_else(|_| "[]".into()))
         .collect();
     (json, stats)
+}
+
+/// What there is to say of `sources` where no WebKit rules are made of them (Windows).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn counted(sources: &[Source]) -> Stats {
+    let network = |s: &Source| s.text.lines().filter(|l| is_network_line(l)).count();
+    Stats {
+        lists: sources.len(),
+        network: sources.iter().map(network).sum(),
+        ..Default::default()
+    }
+}
+
+/// What the lists say of a request.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Verdict {
+    /// Nothing against it.
+    Pass,
+    Block,
+    /// Blocked, with one of uBlock Origin's stand-ins (an empty script, a silent sound) in its
+    /// place, for pages that wait for one: its type and body.
+    Instead(String, Vec<u8>),
+}
+
+/// What the lists say of a request for `url` made by a document at `source`: `kind` in the
+/// lists' words ("script", "image", "subdocument"…), `method` as HTTP's.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn verdict(engine: &Engine, url: &str, source: &str, kind: &str, method: &str) -> Verdict {
+    let Ok(request) = adblock::request::Request::new(url, source, kind, method) else {
+        return Verdict::Pass;
+    };
+    let result = engine.check_network_request(&request);
+    if !result.should_block() {
+        return Verdict::Pass;
+    }
+    result
+        .redirect
+        .as_deref()
+        .and_then(stand_in)
+        .unwrap_or(Verdict::Block)
+}
+
+/// A stand-in as the engine gives it (`data:<type>;base64,<body>`).
+fn stand_in(data: &str) -> Option<Verdict> {
+    use base64::Engine as _;
+    let (kind, body) = data.strip_prefix("data:")?.split_once(";base64,")?;
+    let body = base64::engine::general_purpose::STANDARD
+        .decode(body)
+        .ok()?;
+    Some(Verdict::Instead(kind.to_string(), body))
 }
 
 /// Whether `line` is a network filter (not a comment, a cosmetic filter or a directive).
@@ -289,7 +340,8 @@ pub fn page_data(page: &Page) -> Value {
 }
 
 /// The answer to a question `cosmetic.js` asks Trek: the generic selectors for its page's classes
-/// and ids.
+/// and ids; or what a page is to hide whose address isn't the one it was given `page_data` for,
+/// nothing when that's the same.
 pub fn answer(engine: &Engine, asked: &Value) -> Value {
     let strings = |k: &str| -> Vec<String> {
         asked[k]
@@ -309,6 +361,13 @@ pub fn answer(engine: &Engine, asked: &Value) -> Value {
             &strings("ids"),
             &strings("exceptions"),
         )),
+        Some("page") => {
+            let page = page(engine, asked["url"].as_str().unwrap_or_default());
+            if asked["generichide"] == json!(page.generichide) {
+                return Value::Null;
+            }
+            json!({ "hide": page.hide, "generichide": page.generichide })
+        }
         _ => Value::Null,
     }
 }
@@ -357,6 +416,65 @@ mod tests {
         assert!(last_block < first_exception, "{kinds:?}");
         // Cosmetic filters aren't WebKit rules: the page gets them.
         assert!(!kinds.contains(&"css-display-none"));
+    }
+
+    #[test]
+    fn a_request_is_judged_by_the_document_that_makes_it() {
+        use base64::Engine as _;
+        let s = [source(
+            "||ads.example^\n||tracker.test^$third-party\n||pixel.test^$image\n@@||ads.example/ok.js\n||cdn.test/ads.js$script,redirect=noop.js\n",
+        )];
+        let noop = adblock::resources::Resource {
+            name: "noop.js".into(),
+            aliases: vec![],
+            kind: adblock::resources::ResourceType::Mime(
+                adblock::resources::MimeType::ApplicationJavascript,
+            ),
+            content: base64::engine::general_purpose::STANDARD.encode("(()=>{})()"),
+            dependencies: vec![],
+            permission: Default::default(),
+        };
+        let engine = engine(&s, "||mine.test^", vec![noop]);
+        let page = "https://news.test/a";
+        let says = |url: &str, source: &str, kind: &str| verdict(&engine, url, source, kind, "GET");
+        assert_eq!(
+            says("https://ads.example/x.js", page, "script"),
+            Verdict::Block
+        );
+        assert_eq!(
+            says("https://ads.example/ok.js", page, "script"),
+            Verdict::Pass
+        );
+        assert_eq!(
+            says("https://news.test/app.js", page, "script"),
+            Verdict::Pass
+        );
+        assert_eq!(
+            says("https://mine.test/x", page, "xmlhttprequest"),
+            Verdict::Block
+        );
+        // By its kind, and by whose document asks.
+        assert_eq!(says("https://pixel.test/1", page, "image"), Verdict::Block);
+        assert_eq!(says("https://pixel.test/1", page, "script"), Verdict::Pass);
+        assert_eq!(
+            says("https://tracker.test/t", page, "script"),
+            Verdict::Block
+        );
+        let own = says(
+            "https://tracker.test/t",
+            "https://www.tracker.test/",
+            "script",
+        );
+        assert_eq!(own, Verdict::Pass);
+        // A stand-in where the list names one.
+        let Verdict::Instead(kind, body) = says("https://cdn.test/ads.js", page, "script") else {
+            panic!("no stand-in");
+        };
+        assert!(kind.contains("javascript"), "{kind}");
+        assert_eq!(body, b"(()=>{})()");
+        // Not a web address: nothing's business.
+        assert_eq!(says("data:text/plain,x", page, "image"), Verdict::Pass);
+        assert_eq!(counted(&s).network, 5);
     }
 
     #[test]

@@ -1,14 +1,15 @@
 /*trek-adblock*/
-// Trek's ad blocker in a page (browser_adblock/page.rs, page_gtk.rs), in a content world of its own: what the
-// filter lists hide on this site, given before the page's first script (`__trekAdblock`), and
+// Trek's ad blocker in a page (browser_adblock/page.rs, page_gtk.rs, page_webview2.rs), in a
+// content world of its own: what the filter lists hide on this site, given before the page's first script (`__trekAdblock`), and
 // what the lists' generic rules hide, asked of Trek as the page's classes and ids appear. Also
 // the procedural filters (`:has-text()`, `:upward()`, `:remove()`…), which CSS can't say.
 (() => {
   const data = globalThis.__trekAdblock;
-  if (!data || globalThis.__trekAdblockRan) return;
-  globalThis.__trekAdblockRan = true;
+  // Once a document: Chromium keeps a blank page's window for the page after it.
+  if (!data || globalThis.__trekAdblockRan === document) return;
+  globalThis.__trekAdblockRan = document;
   const ask = (message) => {
-    // WebKitGTK's way (page_gtk.rs), set beside `__trekAdblock`.
+    // WebKitGTK's and WebView2's way (page_gtk.rs, page_webview2.rs), set beside `__trekAdblock`.
     if (globalThis.__trekAdblockAsk) return globalThis.__trekAdblockAsk(message);
     const h = globalThis.webkit && webkit.messageHandlers && webkit.messageHandlers.trekAdblock;
     if (!h) return Promise.reject(new Error('no handler'));
@@ -17,6 +18,10 @@
 
   // ---- Hiding: one style element, added to as selectors come.
   let sheet = null;
+  let css = '';
+  // In the element's place where the page's own policy forbids style elements.
+  let adopted = null;
+  let adoptedCss = '';
   const hidden = new Set();
   const pending = [];
   const flush = () => {
@@ -34,8 +39,26 @@
     for (let i = 0; i < pending.length; i += 200) {
       text.push(`${pending.slice(i, i + 200).join(',\n')}\n{display:none!important}`);
     }
-    sheet.textContent += text.join('\n') + '\n';
+    css += text.join('\n') + '\n';
+    sheet.textContent = css;
     pending.length = 0;
+    keep();
+  };
+  // The sheet is there and says what it said, whatever the page did to it.
+  const keep = () => {
+    if (!sheet) return;
+    const root = document.documentElement;
+    if (!sheet.isConnected && root) root.appendChild(sheet);
+    if (sheet.textContent !== css) sheet.textContent = css;
+    if (sheet.disabled) sheet.disabled = false;
+    if (sheet.sheet || !sheet.isConnected) return;
+    try {
+      adopted = adopted || new CSSStyleSheet();
+      if (adoptedCss !== css) { adopted.replaceSync(css); adoptedCss = css; }
+      if (adopted.disabled) adopted.disabled = false;
+      const all = [...document.adoptedStyleSheets];
+      if (!all.includes(adopted)) document.adoptedStyleSheets = [...all, adopted];
+    } catch {}
   };
   const hide = (selectors) => {
     for (const s of selectors) {
@@ -47,6 +70,29 @@
     flush();
   };
   hide(data.hide || []);
+  // Whether the lists' generic rules hide here. They may for one page of a site and not for
+  // another (`$generichide`): a document that isn't the one `data` is for (a frame, the page an
+  // address sent on to) asks which it is, before anything more is hidden.
+  const here = location.href.split('#')[0];
+  let generic = !data.generichide;
+  if (data.url && location.host && here !== data.url) {
+    const was = generic;
+    generic = false;
+    const known = (page) => {
+      generic = was;
+      if (page) {
+        generic = !page.generichide;
+        css = '';
+        hidden.clear();
+        pending.length = 0;
+        if (sheet) sheet.textContent = '';
+        hide(page.hide || []);
+        keep();
+      }
+      if (generic) scan(document.documentElement);
+    };
+    ask({ kind: 'page', url: here, generichide: !was }).then(known, () => known(null));
+  }
   if (!sheet) document.addEventListener('readystatechange', flush, { once: true });
 
   // ---- Generic rules: the page's classes and ids, asked of Trek in batches.
@@ -192,16 +238,16 @@
   const later = () => {
     if (queued) return;
     queued = true;
-    setTimeout(() => { queued = false; if (procedural.length) apply(); }, 100);
+    setTimeout(() => { queued = false; keep(); if (procedural.length) apply(); }, 100);
   };
   const start = () => {
     flush();
-    if (!data.generichide) scan(document.documentElement);
+    if (generic) scan(document.documentElement);
     if (procedural.length) apply();
     new MutationObserver((records) => {
       for (const r of records) {
-        if (r.type === 'attributes') { if (!data.generichide) note(r.target); continue; }
-        for (const n of r.addedNodes) if (n.nodeType === 1 && !data.generichide) scan(n);
+        if (r.type === 'attributes') { if (generic) note(r.target); continue; }
+        for (const n of r.addedNodes) if (n.nodeType === 1 && generic) scan(n);
       }
       later();
     }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
