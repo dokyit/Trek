@@ -270,10 +270,10 @@ connections-connect = Connect
 
 managers-title = Your password manager
 managers-note = Agents ask for what they need by name. You say yes, and Trek fills it in for them.
-managers-connect-yours = Connect yours
-managers-use-another = Use another
+managers-more = More password managers
+# Under Bitwarden Secrets Manager's name, which is easily taken for Bitwarden's vault.
+managers-line-bitwarden-secrets = For teams and servers. Not your password vault.
 managers-choose = Choose…
-managers-choose-title = Choose a password manager
 managers-connect-title = Connect { $name }
 managers-docs = Its CLI's docs
 managers-get-cli = Get the CLI

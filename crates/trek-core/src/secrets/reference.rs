@@ -70,6 +70,17 @@ impl Provider {
             .find(|p| p.scheme().eq_ignore_ascii_case(scheme))
     }
 
+    /// The provider a reference or a grant's pattern names (`op://Dev/*`), by its scheme alone.
+    pub fn named_in(reference: &str) -> Option<Provider> {
+        Provider::from_scheme(reference.split_once("://")?.0)
+    }
+
+    /// Whether it's where a person keeps their own passwords, rather than a service that holds a
+    /// team's or a server's secrets.
+    pub fn personal(self) -> bool {
+        matches!(self, Provider::OnePassword | Provider::Bitwarden)
+    }
+
     /// The reference's scheme, without `://`.
     pub fn scheme(self) -> &'static str {
         match self {
@@ -566,6 +577,16 @@ mod tests {
             assert!(Reference::parse(bad).is_err(), "{bad:?} should be refused");
         }
         assert!(Reference::parse(&format!("keychain://{}", "A".repeat(500))).is_err());
+    }
+
+    #[test]
+    fn a_pattern_names_its_provider() {
+        let named = Provider::named_in;
+        assert_eq!(named("bw://GitHub/password"), Some(Provider::Bitwarden));
+        assert_eq!(named("bws://*"), Some(Provider::BitwardenSecrets));
+        assert_eq!(named("OP://Dev/*"), Some(Provider::OnePassword));
+        assert_eq!(named("https://example.com"), None);
+        assert_eq!(named("doppler"), None);
     }
 
     #[test]

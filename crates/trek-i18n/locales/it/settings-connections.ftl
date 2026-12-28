@@ -268,10 +268,9 @@ connections-connect = Connetti
 
 managers-title = Il tuo gestore di password
 managers-note = Gli agenti chiedono ciò che serve per nome. Se acconsenti, Trek lo compila per loro.
-managers-connect-yours = Connetti il tuo
-managers-use-another = Usa un altro
+managers-more = Altri gestori di password
+managers-line-bitwarden-secrets = Per team e server. Non è la cassaforte delle tue password.
 managers-choose = Scegli…
-managers-choose-title = Scegli un gestore di password
 managers-connect-title = Connetti { $name }
 managers-docs = Documentazione della CLI
 managers-get-cli = Ottieni la CLI

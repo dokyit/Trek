@@ -1,8 +1,9 @@
 //! Settings › Passwords & Keys: what is kept where, and who uses it (`trek_core::secrets`).
 //!
 //! - **Your password manager**: 1Password, Bitwarden (its vault and its Secrets Manager), Doppler
-//!   and Infisical. The ones in use have a row each; the rest are behind "Use another", each with
-//!   a sheet that sets it up.
+//!   and Infisical. The user's own come first: switched on, named by something they allowed, or
+//!   with its program on this computer. The rest are under "More password managers", closed until
+//!   it's opened. Each has a sheet that sets it up.
 //! - **Saved in Trek**: the keys the user gave Trek for their agents (`keychain://NAME`), one row
 //!   each.
 //! - **Website passwords** and **Passkeys**: the Browser's own (macOS, `passwords.rs`).
@@ -16,15 +17,16 @@
 use super::connections::Tone;
 use super::{Probe, SettingsView};
 use crate::icons::Mark;
-use crate::scale::text;
+use crate::scale::{radius, text};
 use crate::time::in_a_sentence;
+use crate::ui::KeyboardReachable as _;
 use crate::workspace::{SettingsSection, Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, WindowExt as _,
-    h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
+    WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -51,7 +53,15 @@ pub(crate) fn install_page(provider: Provider) -> &'static str {
     }
 }
 
-/// What agents do with each, as its row says.
+/// What tells `provider` apart in a list, where its name alone doesn't: Bitwarden makes two.
+pub(crate) fn line(provider: Provider) -> String {
+    match provider {
+        Provider::BitwardenSecrets => t!("managers-line-bitwarden-secrets"),
+        _ => String::new(),
+    }
+}
+
+/// What agents do with each, as its sheet says.
 pub(crate) fn about(provider: Provider) -> String {
     match provider {
         Provider::Trek => t!("managers-about-trek"),
@@ -122,6 +132,17 @@ impl ManagersProbe {
 #[derive(Default)]
 pub(crate) struct ManagersRow {
     pub(super) probe: Probe<ManagersProbe>,
+    /// The managers whose program (the CLI Trek runs, not a desktop app) is on this computer.
+    /// Nothing is run to find out, and it's looked for as soon as Settings opens, so the rows'
+    /// order is known before the page is, and long before `probe` says how each stands.
+    found: Probe<Vec<Provider>>,
+    /// The rows above "More password managers", settled once a visit to the page: one that's set
+    /// up or installed meanwhile stays where it is.
+    listed: Option<Vec<Provider>>,
+    /// "More password managers" is open.
+    more_open: bool,
+    /// Managers a search or a link asked for: the fold opens if one of them is in it.
+    asked: Vec<Provider>,
     /// Something being saved, removed, unlocked or checked.
     busy: bool,
     /// Why the last step didn't go through, for the sheet.
@@ -130,6 +151,50 @@ pub(crate) struct ManagersRow {
     pub(crate) installing: Option<Provider>,
     /// Why the last install didn't go, for its row and sheet.
     pub(crate) install_failed: Option<(Provider, String)>,
+}
+
+impl ManagersRow {
+    /// Leaving the page: the next visit looks at the computer again, with the fold closed.
+    pub(super) fn leave(&mut self) {
+        self.probe.invalidate();
+        self.found.invalidate();
+        self.listed = None;
+        self.more_open = false;
+        // An install left running is shown on the way back, however it went.
+        self.asked = self.installing.into_iter().collect();
+    }
+
+    /// Whether the rows' order is settled: until then, what's below them may move.
+    pub(super) fn settled(&self) -> bool {
+        self.listed.is_some()
+    }
+
+    /// What's installed may have changed: look again before the page is next opened.
+    pub(super) fn look_again(&mut self) {
+        self.found.invalidate();
+    }
+
+    /// `providers` are on their way to the page: it shows them, in the fold or out of it.
+    pub(super) fn ask_for(&mut self, providers: impl IntoIterator<Item = Provider>) {
+        self.asked.extend(providers);
+    }
+}
+
+/// The managers there are to list, in their order (not Trek's own store, which has a section).
+fn managers() -> impl Iterator<Item = Provider> {
+    Provider::ALL.into_iter().filter(|p| *p != Provider::Trek)
+}
+
+/// The rows above "More password managers": those `known` as the user's before the computer is
+/// looked at, then those `found` on it, so nothing that's already drawn moves. With neither, the
+/// ones a person keeps their own passwords in.
+fn yours(known: &[Provider], found: &[Provider]) -> Vec<Provider> {
+    let mut mine = known.to_vec();
+    mine.extend(managers().filter(|p| found.contains(p) && !known.contains(p)));
+    if mine.is_empty() {
+        mine.extend(managers().filter(|p| p.personal()));
+    }
+    mine
 }
 
 impl ManagersProbe {
@@ -365,85 +430,17 @@ pub(crate) fn usable(provider: Provider, p: &ManagersProbe) -> bool {
     }
 }
 
-/// Whether the user has begun with `provider`: signed in, or given Trek a token for it, whether
-/// or not that still works. Its CLI being here by itself doesn't count.
-pub(crate) fn begun(provider: Provider, p: &ManagersProbe) -> bool {
-    match provider {
-        Provider::Trek | Provider::Vault => false,
-        Provider::OnePassword => match &p.one_password {
-            OnePassword::NotInstalled => false,
-            OnePassword::DesktopApp(accounts) => !accounts.is_empty(),
-            OnePassword::ServiceAccount(_) | OnePassword::TokenLocked => true,
-        },
-        Provider::Bitwarden => {
-            !matches!(p.bitwarden, Bitwarden::NotInstalled | Bitwarden::LoggedOut)
-        }
-        Provider::BitwardenSecrets => !matches!(
-            p.bitwarden_secrets,
-            BitwardenSecrets::NotInstalled | BitwardenSecrets::NoToken
-        ),
-        Provider::Doppler => !matches!(p.doppler, Doppler::NotInstalled | Doppler::NoToken),
-        Provider::Infisical => {
-            !matches!(p.infisical, Infisical::NotInstalled | Infisical::NoIdentity)
-        }
-    }
-}
-
 /// The brand of `provider`, as its releases are named.
 fn brand(provider: Provider) -> &'static str {
-    brands(&[provider])[0]
+    match provider {
+        Provider::BitwardenSecrets => Provider::Bitwarden.name(),
+        p => p.name(),
+    }
 }
 
 /// What installs a CLI, as a terminal is told.
 fn command(how: &providers::Installer) -> String {
     format!("{} {}", how.program, how.args.join(" "))
-}
-
-/// The makers of `providers`, each once, in their order.
-fn brands(providers: &[Provider]) -> Vec<&'static str> {
-    let mut out: Vec<&str> = vec![];
-    for p in providers {
-        let brand = match p {
-            Provider::BitwardenSecrets => Provider::Bitwarden.name(),
-            p => p.name(),
-        };
-        if !out.contains(&brand) {
-            out.push(brand);
-        }
-    }
-    out
-}
-
-/// Those of `others` whose maker has no row of its own among `mine`, so Bitwarden isn't offered
-/// beneath Bitwarden for its other product; all of them once that's everything left.
-fn not_named_yet(mine: &[Provider], others: &[Provider]) -> Vec<Provider> {
-    let here = brands(mine);
-    let new: Vec<Provider> = others
-        .iter()
-        .copied()
-        .filter(|p| !here.contains(&brands(&[*p])[0]))
-        .collect();
-    if new.is_empty() { others.to_vec() } else { new }
-}
-
-/// Their logos, each once.
-fn logos(providers: &[Provider]) -> Vec<&'static str> {
-    let mut out: Vec<&str> = vec![];
-    for p in providers {
-        if !out.contains(&logo_file(*p)) {
-            out.push(logo_file(*p));
-        }
-    }
-    out
-}
-
-/// "1Password", "Bitwarden or Doppler", "Bitwarden, Doppler or Infisical".
-fn or_list(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.to_string(),
-        [most @ .., last] => t!("managers-or", first = most.join(", "), last = *last),
-    }
 }
 
 /// What a key's row says: where agents may use it without asking, and when one last did.
@@ -710,10 +707,10 @@ impl SettingsView {
                         .child(self.switch(switch_id(provider), on, set_on(provider))),
                 )
             });
-        Self::integration(
+        let row = Self::integration(
             mark(provider, cx),
             provider.name(),
-            "",
+            line(provider),
             Self::status_line(
                 SharedString::from(format!("secrets-{key}-status")),
                 tone,
@@ -723,7 +720,15 @@ impl SettingsView {
             ),
             controls,
             cx,
-        )
+        );
+        // Named, so its buttons ("Set up", "Install") are heard as this manager's.
+        div()
+            .id(SharedString::from(format!("secrets-{key}-row")))
+            .test_support()
+            .role(Role::Group)
+            .aria_label(provider.name())
+            .child(row)
+            .into_any_element()
     }
 
     /// Settings › Passwords & Keys.
@@ -745,48 +750,74 @@ impl SettingsView {
         out
     }
 
-    /// The managers with a row on the page, and the ones still to choose from.
-    fn managers_in_use(&self, cx: &App) -> (Vec<Provider>, Vec<Provider>) {
-        let secrets = &self.workspace.read(cx).settings.secrets;
-        let probe = self.managers.probe.value.as_ref();
-        Provider::ALL
-            .into_iter()
-            .filter(|p| *p != Provider::Trek)
-            .partition(|p| secrets.on(*p) || probe.is_some_and(|probe| begun(*p, probe)))
+    /// Look for the managers' programs, unless that's fresh or under way.
+    pub(super) fn look_for_managers(&mut self, cx: &mut Context<Self>) {
+        self.probe(
+            |this| &mut this.managers.found,
+            || {
+                managers()
+                    .filter(|p| providers::program(*p).is_some())
+                    .collect()
+            },
+            cx,
+        );
     }
 
-    /// Your password manager: a row for each one in use, and one for choosing another.
+    /// The managers known as the user's without looking at the computer: agents may use them, or
+    /// something the user allowed names one.
+    fn managers_known(&self, cx: &App) -> Vec<Provider> {
+        let ws = self.workspace.read(cx);
+        let grants = ws.secret_grants(None);
+        managers()
+            .filter(|p| {
+                ws.settings.secrets.on(*p)
+                    || grants
+                        .iter()
+                        .any(|g| Provider::named_in(&g.pattern) == Some(*p))
+            })
+            .collect()
+    }
+
+    /// Your password manager: the user's own, a row each, then the others in a fold.
     fn managers_section(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (mine, others) = self.managers_in_use(cx);
-        let mut rows: Vec<AnyElement> = mine.iter().map(|p| self.manager_row(*p, cx)).collect();
-        if !others.is_empty() {
-            let named = not_named_yet(&mine, &others);
-            rows.push(Self::plain_row(
-                "secrets-more-row",
-                h_flex()
-                    .gap(px(6.))
-                    .children(
-                        logos(&named)
-                            .into_iter()
-                            .map(|file| Self::picture_mark(file, cx)),
-                    )
-                    .into_any_element(),
-                if mine.is_empty() {
-                    t!("managers-connect-yours")
-                } else {
-                    t!("managers-use-another")
-                },
-                or_list(&brands(&named)),
-                Button::new("secrets-more-managers")
-                    .small()
-                    .outline()
-                    .label(t!("managers-choose"))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.open_managers_sheet(window, cx)),
-                    ),
-                cx,
-            ));
+        if self.managers.listed.is_none() {
+            self.look_for_managers(cx);
+            let found = &self.managers.found;
+            if let Some(found) = found.value.as_ref().filter(|_| found.fresh) {
+                self.managers.listed = Some(yours(&self.managers_known(cx), found));
+            }
         }
+        let rows = match self.managers.listed.clone() {
+            Some(mine) => {
+                let others: Vec<Provider> = managers().filter(|p| !mine.contains(p)).collect();
+                let asked = std::mem::take(&mut self.managers.asked);
+                self.managers.more_open |= asked.iter().any(|p| others.contains(p));
+                let mut rows: Vec<AnyElement> =
+                    mine.iter().map(|p| self.manager_row(*p, cx)).collect();
+                if !others.is_empty() {
+                    rows.push(self.more_managers_row(&others, cx));
+                    if self.managers.more_open {
+                        rows.extend(others.iter().map(|p| self.manager_row(*p, cx)));
+                    }
+                }
+                rows
+            }
+            // A moment: what's known already has its place, and the rest comes below it.
+            None => {
+                let known = self.managers_known(cx);
+                let mut rows: Vec<AnyElement> =
+                    known.iter().map(|p| self.manager_row(*p, cx)).collect();
+                rows.push(Self::plain_row(
+                    "secrets-looking",
+                    Self::icon_mark(Mark::Passwords, cx),
+                    t!("connections-checking"),
+                    "",
+                    div(),
+                    cx,
+                ));
+                rows
+            }
+        };
         vec![
             self.first_section(
                 Some(SettingsSection::PasswordManagers),
@@ -796,6 +827,56 @@ impl SettingsView {
             ),
             crate::ui::group(rows, cx),
         ]
+    }
+
+    /// "More password managers": the fold's own row, which opens and closes it. It names what's
+    /// in it.
+    fn more_managers_row(&self, others: &[Provider], cx: &mut Context<Self>) -> AnyElement {
+        let open = self.managers.more_open;
+        let title = t!("managers-more");
+        let names: Vec<&str> = others.iter().map(|p| p.name()).collect();
+        let names = names.join(", ");
+        let label = format!("{title}: {names}");
+        let theme = cx.theme();
+        let (hover, muted) = (theme.foreground.opacity(0.04), theme.muted_foreground);
+        let row = Self::plain_row(
+            "secrets-more-row",
+            Self::icon_mark(IconName::Ellipsis, cx),
+            title,
+            names,
+            Icon::new(if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .size(px(16.))
+            .text_color(muted),
+            cx,
+        );
+        div()
+            .id("secrets-more-managers")
+            .keyboard_reachable(cx)
+            .role(Role::Button)
+            .aria_label(label)
+            .aria_expanded(open)
+            // Its highlight reaches past the column; its words stay on the rows' line.
+            .mx(px(-8.))
+            .px(px(8.))
+            .rounded(px(crate::fluent::control(radius::CONTROL)))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.managers.more_open = !this.managers.more_open;
+                // One of them may have been installed outside Trek since the page was read.
+                if this.managers.more_open {
+                    this.managers.probe.invalidate();
+                    this.probe_password_managers(cx);
+                }
+                cx.notify();
+            }))
+            .child(row)
+            .test_support()
+            .into_any_element()
     }
 
     /// Saved in Trek: a row for each key, and one for adding another.
@@ -909,34 +990,6 @@ impl SettingsView {
         ]
     }
 
-    /// The managers not in use yet, each with its next step.
-    pub(crate) fn open_managers_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let listed = self.managers_in_use(cx).1;
-        self.managers.probe.invalidate();
-        self.probe_password_managers(cx);
-        let view = cx.entity();
-        let sheet = cx.new(|cx| ManagersSheet {
-            listed,
-            _sub: cx.observe(&view, |_, _, cx| cx.notify()),
-            settings: view,
-        });
-        window.open_dialog(cx, move |dialog, _, _| {
-            dialog
-                .title(t!("managers-choose-title"))
-                .w(px(600.))
-                .child(sheet.clone())
-                .footer(
-                    gpui_kit::component::dialog::DialogFooter::new().child(
-                        Button::new("secrets-managers-done")
-                            .small()
-                            .primary()
-                            .label(t!("usage-picked"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
-                )
-        });
-    }
-
     /// The sheet that saves a key in Trek: a new one, or another value for `name`.
     pub(crate) fn open_key_sheet(
         &mut self,
@@ -970,9 +1023,11 @@ impl SettingsView {
         if provider == Provider::Trek {
             return self.open_key_sheet(None, window, cx);
         }
+        self.managers.ask_for([provider]);
         self.managers.probe.invalidate();
         self.managers.error = None;
         self.probe_password_managers(cx);
+        cx.notify();
         let view = cx.entity();
         let workspace = self.workspace.clone();
         let sheet = cx.new(|cx| ManagerSheet::new(provider, view, workspace, window, cx));
@@ -1088,30 +1143,6 @@ fn confirm_remove_key(
                     ),
             )
     });
-}
-
-/// "Choose a password manager": the ones not in use yet, as the rows they'd have on the page.
-struct ManagersSheet {
-    /// The ones not in use when it opened: one set up here stays in sight with its switch,
-    /// though it has a row on the page now.
-    listed: Vec<Provider>,
-    settings: Entity<SettingsView>,
-    _sub: Subscription,
-}
-
-impl Render for ManagersSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = self.settings.update(cx, |settings, cx| {
-            self.listed
-                .iter()
-                .map(|p| settings.manager_row(*p, cx))
-                .collect::<Vec<_>>()
-        });
-        v_flex()
-            .id("secrets-managers-sheet")
-            .test_support()
-            .child(crate::ui::group(rows, cx))
-    }
 }
 
 /// The form that saves a key in Trek: its name (fixed when it's a new value for one) and value.
@@ -2395,7 +2426,7 @@ impl Render for ActivitySheet {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the gpui glob import brings its own `test` attribute.
-    use super::{ManagersProbe, Tone, begun, integrity_line, not_named_yet, status, usable};
+    use super::{ManagersProbe, Tone, integrity_line, line, status, usable, yours};
     use trek_core::secrets::Provider;
     use trek_core::secrets::audit;
     use trek_core::secrets::providers::{Bitwarden, BitwardenSecrets, OnePassword};
@@ -2445,48 +2476,29 @@ mod tests {
     }
 
     #[test]
-    fn a_manager_has_a_row_once_the_user_has_begun_with_it() {
-        let mut p = probe();
-        let mine = |p: &ManagersProbe| {
-            Provider::ALL
-                .into_iter()
-                .filter(|x| begun(*x, p))
-                .collect::<Vec<_>>()
-        };
-        assert!(mine(&p).is_empty());
-        // Its CLI alone says nothing: Homebrew may have brought it along.
-        p.one_password = OnePassword::DesktopApp(vec![]);
-        p.bitwarden = Bitwarden::LoggedOut;
-        assert!(mine(&p).is_empty());
-        p.bitwarden = Bitwarden::Locked("me@example.com".into());
-        p.bitwarden_secrets = BitwardenSecrets::Token(Err("revoked".into()));
+    fn the_users_own_come_first_and_nothing_known_moves() {
+        use Provider::*;
+        // On this computer, in the list's order.
+        assert_eq!(yours(&[], &[Doppler, Bitwarden]), [Bitwarden, Doppler]);
+        // What was drawn before the computer was looked at keeps its place, and is there once.
         assert_eq!(
-            mine(&p),
-            [Provider::Bitwarden, Provider::BitwardenSecrets],
-            "locked or refused, it's still the user's"
+            yours(&[Infisical], &[OnePassword, Infisical]),
+            [Infisical, OnePassword]
         );
+        assert_eq!(yours(&[BitwardenSecrets], &[]), [BitwardenSecrets]);
+        // Nothing yet: the ones for a person's own passwords, never an empty section.
+        assert_eq!(yours(&[], &[]), [OnePassword, Bitwarden]);
     }
 
     #[test]
-    fn the_others_are_named_once_each() {
-        use super::{brands, logos, or_list};
-        let all = [
-            Provider::OnePassword,
-            Provider::Bitwarden,
-            Provider::BitwardenSecrets,
-            Provider::Doppler,
-            Provider::Infisical,
-        ];
+    fn bitwardens_two_products_are_told_apart() {
         assert_eq!(
-            or_list(&brands(&all)),
-            "1Password, Bitwarden, Doppler or Infisical"
+            line(Provider::BitwardenSecrets),
+            "For teams and servers. Not your password vault."
         );
-        assert_eq!(logos(&all).len(), 4);
-        let (mine, others) = ([Provider::Bitwarden], [all[0], Provider::BitwardenSecrets]);
-        assert_eq!(not_named_yet(&mine, &others), vec![all[0]]);
-        assert_eq!(not_named_yet(&mine, &others[1..]), others[1..].to_vec());
-        assert_eq!(or_list(&brands(&all[3..])), "Doppler or Infisical");
-        assert_eq!(or_list(&brands(&all[4..])), "Infisical");
+        assert_eq!(line(Provider::Bitwarden), "");
+        assert!(super::about(Provider::BitwardenSecrets).contains("bws://"));
+        assert_eq!(super::brand(Provider::BitwardenSecrets), "Bitwarden");
     }
 
     #[test]

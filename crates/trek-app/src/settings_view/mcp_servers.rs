@@ -1030,7 +1030,8 @@ impl SettingsView {
                             .small()
                             .outline()
                             .label(t!("settings-open"))
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.managers.ask_for(managers.iter().copied());
                                 this.workspace.update(cx, |ws, cx| {
                                     ws.open_settings(SettingsSection::PasswordManagers, cx)
                                 })
