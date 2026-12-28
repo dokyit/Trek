@@ -319,8 +319,10 @@ private struct WaitedSection: View {
             }
             .card(padding: 14)
             if waits.threads.count > waitedRows {
-                Button(expanded ? "Show less" : "Show \(waits.threads.count - waitedRows) more") {
-                    withAnimation(.snappy) { expanded.toggle() }
+                Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                    Text(expanded ? "Show less" : "Show \(waits.threads.count - waitedRows) more")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
