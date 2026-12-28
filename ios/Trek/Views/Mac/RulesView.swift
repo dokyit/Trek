@@ -223,11 +223,12 @@ struct AlwaysAllowSheet: View {
             .navigationTitle("Always allow")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }.plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add rule and allow", action: add)
                         .disabled(pattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.medium, .large])

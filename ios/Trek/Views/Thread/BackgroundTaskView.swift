@@ -92,6 +92,7 @@ struct BackgroundTaskView: View {
                         .labelStyle(.titleAndIcon)
                         .disabled(task.stopping == true)
                 }
+                .plainInBar()
             }
         }
         .confirmationDialog("Stop this task?", isPresented: $confirmingStop, titleVisibility: .visible) {

@@ -396,6 +396,7 @@ struct AtWorkSheet: View {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.medium, .large])

@@ -602,12 +602,13 @@ struct MainView: View {
         case .notes: NotesView(path: $notesPath, stacked: true)
         case .settings: SettingsView()
         case .search: SearchView(path: $searchPath)
-        case .bots: NavigationStack { IntegrationPlace(kind: .bots) }
+        case .bots: NavigationStack { IntegrationPlace(kind: .bots).bringsSidebarBack() }
         case .study: NavigationStack {
             StudyPlace { tid in
                 tab = .threads
                 path = [tid]
             }
+            .bringsSidebarBack()
         }
         case .threads: EmptyView()
         }

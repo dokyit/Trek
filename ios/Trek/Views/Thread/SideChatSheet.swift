@@ -267,6 +267,7 @@ private struct SideChatBar: ViewModifier {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done", systemImage: "xmark", action: close)
                 }
+                .plainInBar()
             }
     }
 }

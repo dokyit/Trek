@@ -132,6 +132,7 @@ struct BotsHome: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = .new } label: { NewBotLabel() }
             }
+            .plainInBar()
         }
     }
 

@@ -140,6 +140,7 @@ struct ThreadsView: View {
                 NavigationStack(path: Binding(get: { Array(path.dropFirst()) }, set: { path = Array(path.prefix(1)) + $0 })) {
                     Group {
                         if let first = path.first {
+                            // (A thread brings the sidebar back itself, pushed or not.)
                             ThreadView(threadID: first)
                                 // Only while it's still the one open: a delete answered after another was picked.
                                 .environment(\.leaveDetail) { if path.first == first { path = [] } }
@@ -152,8 +153,10 @@ struct ThreadsView: View {
                                 // stays the one being read (the new one is in the list).
                                 if path.isEmpty, current == .threads { path = [tid] }
                             }
+                            .bringsSidebarBack()
                         } else {
                             NoThreadPicked(needsYou: model.needsYouCount, working: model.workingCount) { showNew = true }
+                                .bringsSidebarBack()
                         }
                     }
                     .navigationDestination(for: String.self) { tid in
@@ -310,6 +313,7 @@ struct ThreadsView: View {
             .navigationTitle("Threads")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(removing: .title)
+            .toolbar(removing: .sidebarToggle)
             .refreshable { await model.refresh() }
             .toolbar { toolbar }
             .confirmationDialog("Snooze", isPresented: Binding(get: { snoozeChoice != nil }, set: { if !$0 { snoozeChoice = nil } }),
@@ -350,6 +354,7 @@ struct ThreadsView: View {
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
+            .plainInBar()
             ToolbarSpacer(.flexible, placement: .bottomBar)
             if model.links.contains(where: { !$0.isPhone }) {
                 ToolbarItem(placement: .bottomBar) {
@@ -358,20 +363,24 @@ struct ThreadsView: View {
                             UsageSheet().frame(minWidth: 380, idealWidth: 420, minHeight: 520)
                         }
                 }
+                .plainInBar()
             }
         } else if model.links.contains(where: { !$0.isPhone }) {
             ToolbarItem(placement: .topBarTrailing) {
                 UsageButton { showingUsage = true }
             }
+            .plainInBar()
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
         // Beside the list in a sidebar: the "New thread" pill under the tab bar would sit over the
         // open thread's composer there, so the sidebar has the compose button Mail has instead.
         if splitting {
+            SidebarButton(room: sidebar, hidden: sidebar.columns == .detailOnly)
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New thread", symbol: TrekSymbol.newThread) { showNew = true }
                     .keyboardShortcut("n", modifiers: .command)
             }
+            .plainInBar()
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -419,6 +428,7 @@ struct ThreadsView: View {
             .accessibilityLabel("Group and filter")
             .accessibilityValue(filtering ? "Filtered" : "")
         }
+        .plainInBar()
     }
 
     // MARK: Needs you
@@ -1667,7 +1677,7 @@ private struct FirstLaunchEmpty: View {
             NavigationStack {
                 PhoneModelsView()
                     .toolbar {
-                        ToolbarItem(placement: .confirmationAction) { Button("Done") { choosing = false } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { choosing = false } }.plainInBar()
                     }
             }
         }

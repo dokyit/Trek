@@ -129,6 +129,7 @@ struct SubAgentView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") { dismiss() }
                 }
+                .plainInBar()
                 if watch.log?.canStop == true {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Stop", symbol: TrekSymbol.stop, role: .destructive) { confirmingStop = true }
@@ -136,6 +137,7 @@ struct SubAgentView: View {
                             .disabled(watch.sending)
                             .accessibilityIdentifier("sub-agent-stop")
                     }
+                    .plainInBar()
                 }
             }
             .confirmationDialog("Stop this sub-agent?", isPresented: $confirmingStop, titleVisibility: .visible) {

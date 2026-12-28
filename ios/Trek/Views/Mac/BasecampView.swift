@@ -78,6 +78,7 @@ struct BasecampView: View {
             .clearsColumn()
             .navigationTitle("Basecamp")
             .navigationSubtitle(link?.serves(.basecampV2) == true ? "" : recap?.greeting ?? "")
+            .bringsSidebarBack()
             .refreshable { await reload() }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -92,6 +93,7 @@ struct BasecampView: View {
                     MachinePicker(computersOnly: true)
                     UsageButton { path.append(.usage) }
                 }
+                .plainInBar()
             }
             .task(id: "\(range)-\(link?.id ?? "")") { model.loadBasecamp(range, on: link) }
             .asksAgainOnConnect(link) { if recap == nil { model.loadBasecamp(range, on: link) } }

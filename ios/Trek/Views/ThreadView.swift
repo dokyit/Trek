@@ -390,6 +390,8 @@ private struct ThreadScreen: View {
             // On an iPhone the thread has the screen; beside a sidebar (an iPad) the tabs stay in reach.
             .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
             .toolbar { toolbar }
+            // (A side chat is a sheet over the sidebar and the thread alike.)
+            .bringsSidebarBack(side == nil)
             .alert("Rename thread", isPresented: $renaming) {
                 TextField("Title", text: $newTitle)
                 Button("Rename") {
@@ -498,10 +500,12 @@ private struct ThreadScreen: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Done", systemImage: "xmark") { side.close() }
             }
+            .plainInBar()
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New side chat", symbol: TrekSymbol.newThread) { side.startNew() }
                     .accessibilityHint("This one stays on your Mac, in the Side Chat panel's history")
             }
+            .plainInBar()
         } else if let bot {
             BotChatBar(seat: bot)
         } else {
@@ -516,6 +520,7 @@ private struct ThreadScreen: View {
                 Button { showingGit = true } label: { GitButtonLabel(changed: t.git?.changed ?? 0) }
             }
             .matchedTransitionSource(id: GrowingSheet.git, in: growing)
+            .plainInBar()
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -536,6 +541,7 @@ private struct ThreadScreen: View {
                     ContextCostDetail(context: thread?.context, cost: thread?.cost, threadID: threadID).asCostPopover()
                 }
         }
+        .plainInBar()
     }
 }
 

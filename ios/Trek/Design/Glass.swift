@@ -473,6 +473,14 @@ struct TitleGround: View {
     }
 }
 
+extension ToolbarContent {
+    /// A bar's button with no glass behind it: its symbol or its word stands on the bar, as the
+    /// Mac's do. Glass is for what floats over a page (the message box, the tab bar); a row of
+    /// grey circles along the top was the loudest thing on a calm screen. The system keeps the
+    /// button's 44 points.
+    func plainInBar() -> some ToolbarContent { sharedBackgroundVisibility(.hidden) }
+}
+
 extension Text {
     /// What an empty field asks for: the system's grey was too faint to read on glass.
     static func hint(_ words: String) -> Text { Text(words).foregroundStyle(Trek.muted) }

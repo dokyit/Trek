@@ -102,10 +102,12 @@ struct LongTextSheet: View {
                         model.show("Copied")
                     }
                 }
+                .plainInBar()
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .plainInBar()
             }
         }
         .task {

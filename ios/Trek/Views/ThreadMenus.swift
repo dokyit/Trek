@@ -53,7 +53,7 @@ struct SnoozePicker: View {
             .navigationTitle("Snooze")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }.plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Snooze") {
                         model.snooze(thread.id, until: at)
@@ -61,6 +61,7 @@ struct SnoozePicker: View {
                     }
                     .fontWeight(.semibold)
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.large])

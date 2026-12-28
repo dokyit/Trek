@@ -203,6 +203,7 @@ private struct EditQueued: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .cancel) { dismiss() }
                     }
+                    .plainInBar()
                     ToolbarItem(placement: .confirmationAction) {
                         Button(role: .confirm) {
                             save(text)
@@ -210,6 +211,7 @@ private struct EditQueued: View {
                         }
                         .disabled(!quotes && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                    .plainInBar()
                 }
                 .onAppear { focused = true }
         }

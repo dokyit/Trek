@@ -182,6 +182,7 @@ private struct LineCommentSheet: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Cancel")
                 }
+                .plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         done(comment)
@@ -189,6 +190,7 @@ private struct LineCommentSheet: View {
                     } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Keep the comment")
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.height(280), .large])

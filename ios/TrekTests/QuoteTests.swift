@@ -344,4 +344,23 @@ struct QuoteTests {
         room.bringBack()
         #expect(room.columns == .detailOnly)
     }
+
+    /// The sidebar's own button (the split view's came on glass): away and back, and a sidebar
+    /// the reader hid with it is theirs, not a page's to bring back.
+    @Test func theSidebarsButtonPutsItAwayAndBringsItBack() {
+        let room = SidebarRoom(columns: .all)
+        room.toggle()
+        #expect(room.columns == .detailOnly)
+        room.bringBack()
+        #expect(room.columns == .detailOnly)
+        room.toggle()
+        #expect(room.columns == .all)
+        // Put away for a page, shown again with the button, hidden with it: the page's end leaves it.
+        room.putAway()
+        room.toggle()
+        #expect(room.columns == .all)
+        room.toggle()
+        room.bringBack()
+        #expect(room.columns == .detailOnly)
+    }
 }

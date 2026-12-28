@@ -41,6 +41,7 @@ struct BackgroundStrip: View {
                             Button { open = nil } label: { Image(systemName: "checkmark") }
                                 .accessibilityLabel("Done")
                         }
+                        .plainInBar()
                     }
             }
             .presentationDetents([.medium, .large])

@@ -58,10 +58,12 @@ struct GitSheet: View {
                 ToolbarItem(placement: .topBarLeading) {
                     if busy { ProgressView().accessibilityLabel("Working on it") }
                 }
+                .plainInBar()
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .plainInBar()
             }
             .refreshable { load() }
         }

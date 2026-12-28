@@ -60,12 +60,14 @@ struct ConsultSheet: View {
                     }
                     .disabled(consult == nil && picked.isEmpty)
                 }
+                .plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         consult = picked.isEmpty ? nil : ConsultRequest(with: order(picked), style: style, implement: implement)
                         dismiss()
                     }
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.medium, .large])

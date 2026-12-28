@@ -72,10 +72,11 @@ struct UsageView: View {
         .background(PageGround())
         .navigationTitle("Usage")
         .navigationSubtitle(asking && !providers.isEmpty ? "Asking your agents…" : "")
+        .bringsSidebarBack()
         .toolbar {
-            if host == nil { ToolbarItem(placement: .topBarTrailing) { MachinePicker(computersOnly: true) } }
+            if host == nil { ToolbarItem(placement: .topBarTrailing) { MachinePicker(computersOnly: true) }.plainInBar() }
             if asking {
-                ToolbarItem(placement: .topBarTrailing) { ProgressView().controlSize(.small) }
+                ToolbarItem(placement: .topBarTrailing) { ProgressView().controlSize(.small) }.plainInBar()
             }
         }
         .refreshable { await reload() }
@@ -105,8 +106,11 @@ struct UsageSheet: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done", systemImage: "xmark") { dismiss() }
                     }
+                    .plainInBar()
                 }
         }
+        // A sheet or a popover, over the sidebar and the page alike: no button for the sidebar in it.
+        .environment(\.sidebar, nil)
         .presentationDetents([.medium, .large])
     }
 }

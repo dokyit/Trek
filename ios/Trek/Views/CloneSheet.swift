@@ -72,9 +72,11 @@ struct CloneSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
+                .plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Clone", action: start).disabled(running || typed.isEmpty)
                 }
+                .plainInBar()
             }
         }
         .onAppear {

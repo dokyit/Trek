@@ -80,6 +80,7 @@ struct DiffSheet: View {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .plainInBar()
             }
         }
         .modifier(DiffCommenting(target: target))
@@ -171,6 +172,7 @@ struct DiffScreen: View {
                     }
                     .accessibilityLabel(viewed ? "Viewed" : "Mark viewed")
                 }
+                .plainInBar()
             }
             if files.count > 1, let at = files.firstIndex(where: { $0.path == file.path }) {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -181,6 +183,7 @@ struct DiffScreen: View {
                         .disabled(at == files.count - 1)
                         .accessibilityLabel("Next file")
                 }
+                .plainInBar()
             }
         }
         .task(id: status != nil) {

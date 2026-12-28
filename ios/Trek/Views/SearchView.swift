@@ -80,7 +80,8 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("Search")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { MachinePicker() } }
+            .bringsSidebarBack()
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { MachinePicker() }.plainInBar() }
             // In the bar and always there: left to itself the field sat in the navigation bar's
             // drawer, which an iPhone with iOS 27.2 opened collapsed, out of sight until the list
             // was pulled down: the tab came up with nothing to type in.

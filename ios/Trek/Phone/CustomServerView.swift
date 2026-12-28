@@ -127,6 +127,7 @@ struct CustomServerView: View {
                     .disabled(empty || checking)
                     .accessibilityIdentifier("server-save")
             }
+            .plainInBar()
         }
         .onAppear { if server == nil { focus = .address } }
         .onChange(of: address) { outdated() }

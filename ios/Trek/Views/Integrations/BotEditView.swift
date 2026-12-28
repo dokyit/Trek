@@ -138,6 +138,7 @@ struct BotEditView: View {
                         .disabled(edit.isEmpty || name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            .plainInBar()
         }
     }
 
@@ -224,6 +225,7 @@ struct BotMemory: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Add a note", systemImage: "plus") { writing = Writing() }.disabled(busy)
                 }
+                .plainInBar()
             }
         }
         .navigationDestination(item: $writing) { writing in
@@ -327,6 +329,7 @@ private struct BotNoteView: View {
                         .disabled(words.isEmpty || words == note?.text)
                 }
             }
+            .plainInBar()
         }
         .onAppear {
             guard text.isEmpty else { return }

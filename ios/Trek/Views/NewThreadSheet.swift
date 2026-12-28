@@ -138,6 +138,7 @@ struct NewThreadSheet: View {
                         Button { dismiss() } label: { Image(systemName: "xmark") }
                             .accessibilityLabel("Close")
                     }
+                    .plainInBar()
                 }
             }
             // A sheet is its own box, also when it is opened from beside an iPad's sidebar: art

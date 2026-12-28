@@ -64,12 +64,13 @@ struct BotPageSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // The name is on the page, large.
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }.plainInBar()
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
+                .plainInBar()
                 if let form = page?.edit, form.fixed == nil {
-                    ToolbarItem(placement: .primaryAction) { Button("Edit") { path.append(.edit) } }
+                    ToolbarItem(placement: .primaryAction) { Button("Edit") { path.append(.edit) } }.plainInBar()
                 }
             }
             .navigationDestination(for: Step.self) { step in
@@ -95,6 +96,8 @@ struct BotPageSheet: View {
                 }
             }
         }
+        // A sheet over the sidebar and the page alike: a thread in it has no button for the sidebar.
+        .environment(\.sidebar, nil)
         .presentationSizing(.page)
         .presentationDragIndicator(.visible)
         .presentationBackground { PageGround() }

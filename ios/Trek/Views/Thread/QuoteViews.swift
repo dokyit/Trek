@@ -196,9 +196,11 @@ struct QuotePicker: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark", action: close)
                 }
+                .plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Quote", action: take).disabled(picked.length == 0)
                 }
+                .plainInBar()
             }
         }
     }

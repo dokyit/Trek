@@ -122,11 +122,12 @@ struct BotChatBar: ToolbarContent {
                 .accessibilityHint("Opens its page")
             }
         }
-        .sharedBackgroundVisibility(.hidden)
+        .plainInBar()
         if let add = seat.add {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: add) { NewBotLabel() }
             }
+            .plainInBar()
         }
     }
 
