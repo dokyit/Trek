@@ -62,7 +62,7 @@ struct ThreadStatusStrip: View {
                 }
                 Spacer(minLength: 0)
             }
-            // Its first mark stands on the text's edge, as the controls over the composer do.
+            // Its first mark stands on the text's edge, as the controls in the message box do.
             .padding(.horizontal, -8)
             .onAppear {
                 switch Launch.sheet {

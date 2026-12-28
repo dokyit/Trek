@@ -113,26 +113,30 @@ Rejected:
 
 `Design/Glass.swift` holds the material's rules, from Apple's guidance for Liquid Glass:
 
-- **What floats is glass, what's read isn't.** The composer, the strips and bars stacked on it,
-  the jump to the latest and the toasts are glass. The controls over the composer (model, access,
-  plan, consult) and the marks under a thread's title are words, with no shape at rest
-  (`QuietControl`, docs/CONTROLS.md). Cards in a list, plans, empty states and
+- **What floats is glass, what's read isn't.** The message box, the jump to the latest and the
+  toasts are glass. The box is one piece: what the thread has to say (a failing check, a usage
+  limit, what runs in the background, what's queued) stands in it as rows at its top
+  (`View.notice`), and the thread's controls (model, access, plan, consult) in its last row, beside
+  + and the one button. Those controls and the marks under a thread's title are words, with no
+  shape at rest (`QuietControl`, docs/CONTROLS.md). Cards in a list, plans, empty states and
   request cards are content: `contentCard` and `.buttonStyle(.content)`, so glass never lies on
   glass.
 - **Something shows through it.** `glassFoot` lets the conversation run on under the composer, with
   the system's own scroll edge and some of the page's colour over the rows, so nothing between two
-  pieces of glass reads as text: half where the bar is all glass, nearly all under a thread's
-  controls, which are words on the page. SwiftUI gives its scroll views that edge; the transcript is a
+  pieces of glass reads as text. SwiftUI gives its scroll views that edge; the transcript is a
   UIKit list, so it names itself through `footList`. The title has the same edge and a fuller
   ground (`TitleGround`): it is words on the page. Both grounds turn solid with Reduce
   Transparency, Increase Contrast and Low Power Mode.
-- **One shape family.** Panels over the composer have its corner (`GlassLook.corner`), and round
-  buttons share the centre of the corner they sit in.
+- **One shape family.** A panel over the message box has its corner (`GlassLook.corner`), and the
+  box's buttons stand 5 points in from its edge.
 - **One spring.** `Animation.glass(motion)` moves every change of shape, so a change can be caught
   half way. Chips and buttons that open a sheet are what the sheet grows out of
   (`growsSheet` / `grows(from:)`).
 - **One text at a time.** A panel's words are gone in 0.09 s (`GlassLook.leave`), and the
-  conversation and the chips come back only after that, so two texts are never read through each
-  other. With Reduce Motion the conversation waits as long, then is back in one step.
-- **Colour means something.** Glass is clear unless it says a state: a failure's rim. A quiet
-  control that is on (plan mode) has a firm fill in the ink.
+  conversation comes back only after that, so two texts are never read through each other. With
+  Reduce Motion the conversation waits as long, then is back in one step. The box's own parts are
+  the same views on one line or two (`BoxLayout`): they move, and the field keeps the keyboard.
+- **Colour means something.** Glass is clear. A notice has a breath of its state's colour
+  behind its row: red for what broke (failed checks, a resume that failed), ember for a turn cut
+  short that waits on the user. A quiet control that is on (plan
+  mode) has a firm fill in the ink.

@@ -300,7 +300,8 @@ private struct PickableText: UIViewRepresentable {
     }
 }
 
-/// The quotes going with the next message, over the field: each on a line, and taken off with ×.
+/// The quotes going with the next message, as rows at the message box's top, over the words:
+/// each on a line, and taken off with ×.
 struct QuoteStrip: View {
     @Binding var quotes: [Quote]
 
@@ -330,7 +331,7 @@ struct QuoteStrip: View {
         }
         .font(.ui(.subheadline))
         .foregroundStyle(Trek.foreground)
-        .glassPanel()
+        .notice()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(quotes.count == 1 ? "Quoted words" : "\(quotes.count) quotes")
     }

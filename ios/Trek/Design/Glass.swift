@@ -10,8 +10,8 @@ import UIKit
 // access) is no glass either: it's its words (`QuietControl`), as on the computer.
 
 enum GlassLook {
-    /// The composer's corner, and every panel's stacked over it: its round buttons (34 points)
-    /// sit 5 in from its edge, and share its centre.
+    /// The message box's corner, and that of a panel over it: its buttons (34 points) sit 5 in
+    /// from its edge.
     static let corner: CGFloat = 22
     /// Between two pieces of glass, and how near two have to be before they flow together: the
     /// same, so at rest they're apart, and one that comes or goes leaves from its neighbour.
@@ -19,8 +19,8 @@ enum GlassLook {
     /// The spring all of it moves with (`Animation.glass`, and the list behind it).
     static let spring = 0.36
     static let bounce = 0.18
-    /// How long a panel's words take to go. What takes their place (the conversation, the chips)
-    /// waits for that, so two texts are never read through each other.
+    /// How long a panel's words take to go. The conversation waits for that, so two texts are
+    /// never read through each other.
     static let leave = 0.09
 
     static var panel: RoundedRectangle { RoundedRectangle(cornerRadius: Trek.corner(corner), style: .continuous) }
@@ -43,24 +43,42 @@ extension AnyTransition {
         guard motion else { return fade }
         return .scale(scale: 0.94, anchor: .bottom).combined(with: .offset(y: 12)).combined(with: fade)
     }
-
-    /// What a panel stood in for: back once the panel's words are gone.
-    static var afterPanel: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(GlassLook.leave)), removal: .opacity)
-    }
 }
 
 extension View {
-    /// A panel floating over the conversation, stacked on the composer. `rim`: what it says at a
-    /// glance (a failure's red), as a line round it; the glass itself stays clear of colour.
-    func glassPanel(rim: Color? = nil) -> some View {
+    /// A panel floating over the conversation, stacked on the composer. The glass stays clear of
+    /// colour: what a notice says at a glance is its row's tint in the box (`notice`).
+    func glassPanel() -> some View {
         // Its whole shape takes touches: what's under it isn't pressed through it.
         contentShape(GlassLook.panel)
             .glassEffect(.regular, in: GlassLook.panel)
             .glassRim(GlassLook.panel)
-            .overlay {
-                if let rim { GlassLook.panel.strokeBorder(rim, lineWidth: 1).allowsHitTesting(false) }
+    }
+
+    /// A notice in the message box: a row at its top, on the box's own glass, with a hairline
+    /// under it. `tint`: a breath of a status colour behind it (red: something broke). The box
+    /// clips it to its corners.
+    func notice(tint: Color? = nil) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background { if let tint { tint.opacity(0.07) } }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Trek.foreground.opacity(0.1)).frame(height: 1).allowsHitTesting(false)
             }
+    }
+
+    /// The face of a notice's button: the main one on the card's button colour, the others a
+    /// thin line. 32 points to the eye and 44 to a finger.
+    func barButton(strong: Bool) -> some View {
+        let reach = (ControlLook.touch - 32) / 2
+        return padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background { if strong { ControlLook.shape(height: 32).fill(CardInk.button) } }
+            .overlay {
+                if !strong { ControlLook.shape(height: 32).strokeBorder(Trek.foreground.opacity(0.18), lineWidth: 1) }
+            }
+            .padding(.vertical, reach)
+            .contentShape(.interaction, Rectangle())
+            .padding(.vertical, -reach)
     }
 
     /// A pill floating there. `pressed`: the pill is one button, so the glass answers the finger;
@@ -305,17 +323,13 @@ extension View {
     /// and the system's own scroll edge softens the rows as they go under, as it does under the
     /// title. Where that would be hard to read or costly, the bar has a solid ground instead.
     /// `overArt`: the page may have the user's art behind it, which the ground then carries on.
-    /// `cover`: how much of the page's colour lies over the rows under the bar. Half where all of
-    /// the bar is glass; nearly all where words stand in it with no shape of their own (a
-    /// thread's controls), which would otherwise be read through the rows passing under them.
-    func glassFoot(overArt: Bool = false, cover: Double = 0.5, @ViewBuilder _ bar: () -> some View) -> some View {
-        modifier(GlassFoot(overArt: overArt, cover: cover, bar: bar()))
+    func glassFoot(overArt: Bool = false, @ViewBuilder _ bar: () -> some View) -> some View {
+        modifier(GlassFoot(overArt: overArt, bar: bar()))
     }
 }
 
 private struct GlassFoot<Bar: View>: ViewModifier {
     var overArt: Bool
-    var cover: Double
     var bar: Bar
     @State private var list = FootList()
     @Environment(\.accessibilityReduceTransparency) private var opaque
@@ -330,7 +344,7 @@ private struct GlassFoot<Bar: View>: ViewModifier {
                     ScrollEdge(list: list, solid: solid).ignoresSafeArea(edges: .bottom)
                     // It starts over the last rows by less than the page leaves under the last
                     // one, so nothing at the end is dimmed; and it's all there where the glass is.
-                    GlassGround(solid: solid, overArt: overArt, cover: cover).padding(.top, -14).ignoresSafeArea(edges: .bottom)
+                    GlassGround(solid: solid, overArt: overArt).padding(.top, -14).ignoresSafeArea(edges: .bottom)
                 }
                 // Below the glass there's nothing for the rows to show through: scraps of them
                 // round the home indicator only looked untidy.

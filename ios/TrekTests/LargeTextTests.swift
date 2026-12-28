@@ -65,6 +65,66 @@ struct LargeTextTests {
         }
     }
 
+    @Test func theMessageBoxStaysInTheScreen() {
+        // One box: a notice at its top, the words, then +, the thread's own controls and the
+        // buttons. It's 28 narrower than its screen, and a third of an iPad is 320 wide.
+        let notice = Text("Usage limit reached").padding(12).notice()
+        let controls = ThreadSettingsBar(thread: thread("Fix"))
+        for width in [292] + Self.widths.map({ $0 - 28 }) {
+            for working in [false, true] {
+                let box = Composer(text: .constant(""), mode: .constant(.steer), photos: .constant([]), files: .constant([]),
+                                   placeholder: "Message Claude Code", working: working,
+                                   notices: AnyView(notice), controls: AnyView(controls), send: {}, stop: {})
+                #expect(size(box, width: width).width <= width + 0.5, "at \(Int(width)) pt")
+                let usual = size(box, width: width, type: .large)
+                #expect(usual.width <= width + 0.5, "the usual size at \(Int(width)) pt")
+                // The notice, the words (and where a follow-up goes), one row of controls.
+                #expect(usual.height <= (working ? 190 : 150), "the usual size at \(Int(width)) pt: \(usual.height)")
+            }
+            // While a card waits it's one line, and no taller than a finger's row and its margins,
+            // with the controls still in it and out of sight.
+            let line = Composer(text: .constant(""), mode: .constant(.steer), photos: .constant([]), files: .constant([]),
+                                placeholder: ReplyNote.declines.words, working: false,
+                                controls: AnyView(ThreadSettingsBar(thread: thread("Fix"), showsChips: false)), lined: true,
+                                send: {}, stop: {})
+            let one = size(line, width: width, type: .large)
+            #expect(one.width <= width + 0.5, "at \(Int(width)) pt")
+            // In a third of an iPad the sentence may take a second line.
+            #expect(one.height <= (width < 340 ? 82 : 60), "one line at \(Int(width)) pt: \(one.height)")
+        }
+    }
+
+    /// The box's parts keep clear of each other, two lines or one, and nothing leaves the box.
+    @Test func theMessageBoxsPartsKeepClearOfEachOther() {
+        let plus = CGSize(width: 44, height: 44)
+        for width in [292, 347, 365, 412, 760] as [CGFloat] {
+            for buttons in [44, 88] as [CGFloat] {
+                for lines in [1, 6] as [CGFloat] {
+                    for lined in [false, true] {
+                        for attach in [plus, .zero] {
+                            let f = BoxLayout.frames(lined: lined, inset: 5, width: width, attach: attach,
+                                                     buttons: CGSize(width: buttons, height: 44),
+                                                     controls: { CGSize(width: $0, height: 30) },
+                                                     field: { CGSize(width: $0, height: 22 * lines) })
+                            let shown = lined ? [f.attach, f.field, f.buttons] : [f.attach, f.field, f.controls, f.buttons]
+                            for (i, a) in shown.enumerated() {
+                                #expect(a.minX >= 0 && a.maxX <= width + 0.5 && a.minY >= 0 && a.maxY <= f.height + 0.5, "in the box: \(a)")
+                                for b in shown.dropFirst(i + 1) where a.width > 0 && b.width > 0 {
+                                    #expect(!a.insetBy(dx: 0.25, dy: 0.25).intersects(b), "\(a) and \(b), lined \(lined)")
+                                }
+                            }
+                            // One line of words: a finger's row. The words begin on one edge
+                            // whatever the box shows before them.
+                            if lined, lines == 1 { #expect(f.height == 44) }
+                            #expect(f.field.width >= 100, "room to write at \(Int(width)) pt")
+                            if attach == .zero { #expect(f.field.minX == BoxLayout.margin) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test func aRowsTitleKeepsItsRoom() {
         // One short title and one long: beside "Working 6m 12s" a title got no room at all, so a row
         // grew no taller for three lines of it. On lines of their own, it takes them.

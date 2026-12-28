@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Above the composer: what the thread runs with, each a quiet control that changes it, as the
-/// Mac's composer has them: words at rest, a fill when on. The model (or another agent), its
+/// In the message box's last row: what the thread runs with, each a quiet control that changes
+/// it, as the Mac's composer has them: words at rest, a fill when on. The model (or another agent), its
 /// effort, how much the agent may do without asking, and plan mode. Full access, when the Mac
 /// allows it at all, asks for Face ID first.
 struct ThreadSettingsBar: View {
@@ -10,9 +10,11 @@ struct ThreadSettingsBar: View {
     var pickRequest = 0
     /// Consultants for the next message (the consult pill), where the Mac takes them.
     var consult: Binding<ConsultRequest?>? = nil
-    /// Bumped to open the consult sheet (the line over the composer was tapped).
+    /// Bumped to open the consult sheet (its line in the message box was tapped).
     var consultRequest = 0
-    /// In a bot chat only the limit bar and a pending consult can request these sheets.
+    /// Off while the box is one line (a card waits, a command is being picked, a bot's chat):
+    /// nothing of it shows, and the sheets a notice asks for (the limit's "Switch…", a pending
+    /// consult) still open from it.
     var showsChips = true
     @State private var consulting = false
     @Environment(AppModel.self) private var model
@@ -34,7 +36,9 @@ struct ThreadSettingsBar: View {
     }
 
     var body: some View {
-        Group {
+        // One view whichever it shows: on a `Group` the sheets would belong to the branch, and a
+        // card coming up (which takes the chips away) would close an open one.
+        ZStack {
             if showsChips { chips }
             else { Color.clear.frame(width: 0, height: 0) }
         }
@@ -56,7 +60,7 @@ struct ThreadSettingsBar: View {
                 },
                 pickModel: { agentKey, modelID in
                     // A Mac that holds a move for the next message, as its own composer does (the
-                    // bar over the composer says so, and Stay on drops it); an older one moves now.
+                    // row in the message box says so, and Stay on drops it); an older one moves now.
                     let holds = model.serves(.switchPreview, on: thread.id)
                     if agentKey != thread.agent.key {
                         if holds {
@@ -86,18 +90,19 @@ struct ThreadSettingsBar: View {
     }
 
     private var chips: some View {
-        // All three in the width, never cut off at the screen's edge: the words go from the
-        // plan chip, then the access chip, before the row has to scroll.
+        // All of them in the room between + and the buttons, never over either: the words go
+        // from the plan chip, then the access chip, then the effort, before the row has to scroll.
         ViewThatFits(in: .horizontal) {
             row(words: 4)
             row(words: 3)
             row(words: 2)
             row(words: 1)
             row(words: 0)
+            row(words: -1)
             // A scroll view is touched only inside its own frame: here the row takes a finger's
-            // 44 itself, and the scroll view gives the 14 back.
-            ScrollView(.horizontal, showsIndicators: false) { row(words: 0).padding(.vertical, Self.reach) }
-                .scrollClipDisabled()
+            // 44 itself, and the scroll view gives the 14 back. It clips at its edges: + stands
+            // before it and the buttons after.
+            ScrollView(.horizontal, showsIndicators: false) { row(words: -1).padding(.vertical, Self.reach) }
                 .padding(.vertical, -Self.reach)
         }
         .animation(.glass(motion), value: plan)
@@ -107,10 +112,11 @@ struct ThreadSettingsBar: View {
 
     /// The chips; `words`: 4 all labelled, 3 the plan chip an icon, 2 the access chip's label
     /// shortened too ("Accept edits"), 1 the model's effort left out too, 0 the access chip an
-    /// icon (the effort back).
+    /// icon (the effort back), -1 an icon and no effort: what a phone's box has room for beside
+    /// the microphone and Send.
     private func row(words: Int) -> some View {
         HStack(spacing: Self.gap) {
-            modelChip(effort: words != 1)
+            modelChip(effort: words != 1 && words != -1)
             // A thread on this phone has no tools to gate or plan with.
             if model.link(for: thread.id)?.isPhone != true {
                 accessChip(label: words >= 3 ? access.label : words >= 1 ? access.shortLabel : nil)
@@ -119,9 +125,6 @@ struct ThreadSettingsBar: View {
             if consult != nil, model.serves(.consult, on: thread.id) { consultChip }
             Spacer(minLength: 0)
         }
-        // The first one's mark stands on the composer's edge; the fill it gets under a finger
-        // reaches past it.
-        .padding(.horizontal, -8)
     }
 
     /// Between two of them: with the room inside each, their words stand 20 apart.
