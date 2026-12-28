@@ -294,7 +294,7 @@ pub fn find_model(ws: &crate::workspace::Workspace, query: &str) -> Option<(Agen
         return None;
     }
     let all: Vec<(AgentId, ModelInfo)> = ws
-        .ready_agents()
+        .offered_agents()
         .into_iter()
         .flat_map(|a| ws.models_for(&a).into_iter().map(move |m| (a.clone(), m)))
         .collect();
@@ -326,7 +326,7 @@ pub fn consult_refusal(agent: &AgentId) -> Option<trek_i18n::Said> {
 
 /// The agents a consult can ask: those the user can pick, but Google's on a personal plan.
 pub fn consult_agents(ws: &crate::workspace::Workspace) -> Vec<AgentId> {
-    ws.ready_agents()
+    ws.offered_agents()
         .into_iter()
         .filter(|a| consult_refusal(a).is_none())
         .collect()

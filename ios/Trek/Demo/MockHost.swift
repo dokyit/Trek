@@ -83,8 +83,8 @@ final class MockHost: Backend {
             ModelOption(id: "gpt-5.6-luna", label: "GPT-5.6 Luna")], logo: "codex"),
         AgentOption(key: "opencode", name: "OpenCode", defaultModel: "kimi-k3", models: [
             ModelOption(id: "kimi-k3", label: "Kimi K3"), ModelOption(id: "glm-5", label: "GLM 5")], logo: "opencode"),
-        AgentOption(key: "acp:cursor", name: "Cursor", defaultModel: "composer-2", models: [
-            ModelOption(id: "composer-2", label: "Composer 2")], logo: "cursor"),
+        AgentOption(key: "acp:cursor", name: "Grok Build", defaultModel: "composer-2", models: [
+            ModelOption(id: "composer-2", label: "Composer 2")], logo: "grok"),
     ]
 
     static func project(_ id: String, _ name: String, hue: Int, branch: String) -> ProjectSummary {

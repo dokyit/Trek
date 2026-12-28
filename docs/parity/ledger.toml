@@ -277,7 +277,7 @@ windows = "yes"
 linux = "yes"
 live = ["route project:{project}", "pace 0", "send Show a short answer", "wait idle 30000", "count hub-open 1", "count hub-open-more 1"]
 live_linux = ["route project:{project}", "pace 0", "send Show a short answer", "wait idle 30000", "count hub-open 1"]
-how = { macos = "Finder, Terminal, Ghostty, Zed, Cursor, VS Code, the JetBrains IDEs and Xcode, found in /Applications or the user's own ~/Applications (one list, trek_core::open_in::MAC_APPS, for both menus). Looked for once at launch and kept; looked for again off the UI thread once a minute old.", windows = "File Explorer, Windows Terminal (its default profile: PowerShell, cmd or Git Bash as the user set it), Zed, Cursor, VS Code, the JetBrains IDEs (JetBrains Toolbox's scripts on the PATH) and Visual Studio, found through App Paths and the PATH. Looked for once at launch and kept; looked for again off the UI thread once a minute old (a search of the PATH is thousands of file checks: done on each frame, it was most of each frame's time with the hub pinned open).", linux = "The file manager (xdg-open), then VS Code, Cursor, Windsurf, Zed, Sublime Text and a terminal found on the PATH (`linux_open_in`). Looked for once at launch and kept; looked for again off the UI thread once a minute old (a slow folder on the PATH would hold the window still)." }
+how = { macos = "Finder, Terminal, Ghostty, Zed, Grok Build (Cursor until it's updated), VS Code, the JetBrains IDEs and Xcode, found in /Applications or the user's own ~/Applications (one list, trek_core::open_in::MAC_APPS, for both menus). Looked for once at launch and kept; looked for again off the UI thread once a minute old.", windows = "File Explorer, Windows Terminal (its default profile: PowerShell, cmd or Git Bash as the user set it), Zed, Cursor, VS Code, the JetBrains IDEs (JetBrains Toolbox's scripts on the PATH) and Visual Studio, found through App Paths and the PATH. Looked for once at launch and kept; looked for again off the UI thread once a minute old (a search of the PATH is thousands of file checks: done on each frame, it was most of each frame's time with the hub pinned open).", linux = "The file manager (xdg-open), then VS Code, Cursor, Windsurf, Zed, Sublime Text and a terminal found on the PATH (`linux_open_in`). Looked for once at launch and kept; looked for again off the UI thread once a minute old (a slow folder on the PATH would hold the window still)." }
 code = ["crates/trek-core/src/open_in.rs", "crates/trek-app/src/hub.rs", "crates/trek-app/src/thread_menu.rs", "crates/trek-app/src/linux_open_in.rs"]
 tests = ["crates/trek-app/tests/hub.rs"]
 
@@ -1438,8 +1438,8 @@ windows = "yes"
 linux = "yes"
 live = ["route settings:agents", "wait 300", "reveal check-agent-updates", "count check-agent-updates 1", "count agent-updates-auto 1"]
 how = { macos = "npm, Bun, pnpm, Volta, Homebrew, and vendors' own updaters; agents added from the ACP Registry against the registry's index, installed by Trek beside the version in use (SHA-256 checked, started once to answer ACP's initialize) and used only then. Agents of the user's own command aren't checked, and Settings says so.", windows = "npm, Volta, WinGet, Scoop, Chocolatey (one administrator prompt for all), PowerShell installers and vendors' own updaters; registry agents as on the Mac, with the registry's Windows build. A CLI that replaces its own files (Copilot) updates itself even when WinGet installed it; the version probes end with what they started; an update waits for the agent's running copies to end." }
-code = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/detect.rs", "crates/trek-core/src/elevated.rs", "crates/trek-core/src/procs.rs", "crates/trek-app/src/agent_updates.rs"]
-tests = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/detect.rs", "crates/trek-app/tests/agent_updates.rs"]
+code = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/grok_build.rs", "crates/trek-core/src/detect.rs", "crates/trek-core/src/elevated.rs", "crates/trek-core/src/procs.rs", "crates/trek-app/src/agent_updates.rs"]
+tests = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/grok_build.rs", "crates/trek-core/src/detect.rs", "crates/trek-app/tests/agent_updates.rs"]
 
 [[feature.promise]]
 what = "An update waits for its agent's running turn"
@@ -2273,7 +2273,7 @@ tests = ["crates/trek-app/tests/phone_bot_setup.rs", "crates/trek-remote/src/pro
 [[feature]]
 id = "agent-sign-in-from-phone"
 area = "Agents"
-what = "Starting an agent's own sign-in (Claude Code, Antigravity, Grok, GitHub Copilot, Cursor) from the iPhone or iPad: the page or terminal opens on this computer, the person finishes it here, and the phone sees the agent once it's signed in"
+what = "Starting an agent's own sign-in (Claude Code, Antigravity, Grok Build, GitHub Copilot) from the iPhone or iPad: the page or terminal opens on this computer, the person finishes it here, and the phone sees the agent once it's signed in"
 macos = "yes"
 windows = "yes"
 linux = "yes"

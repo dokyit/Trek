@@ -10,7 +10,7 @@ Codex
 Devin
 Gemini
 OpenCode
-Cursor
+Grok Build
 GitHub
 Git
 Google Fonts

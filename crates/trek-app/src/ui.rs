@@ -767,7 +767,6 @@ pub fn logo_key(agent: &AgentId) -> Option<&'static str> {
         "codex",
         "opencode",
         "droid",
-        "cursor",
         "github-copilot",
         "gemini",
         "kimi",
@@ -795,6 +794,8 @@ pub fn logo_key(agent: &AgentId) -> Option<&'static str> {
         AgentId::Droid => "droid".to_string(),
         // Google's CLI, under Google's mark.
         AgentId::Acp(id) if id == "antigravity" => "google".to_string(),
+        // Cursor's CLI is Grok Build now, which has no mark of its own: Grok's.
+        AgentId::Acp(id) if id == trek_core::grok_build::OLD_ID => "grok".to_string(),
         AgentId::Acp(id) | AgentId::Direct(id) => id.clone(),
     };
     KEYS.iter().find(|k| **k == key).copied()
