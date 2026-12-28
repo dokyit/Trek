@@ -291,6 +291,8 @@ private struct BotNoteView: View {
                     HStack(spacing: 24) {
                         Button { leave(.pin(id, note.pinned != true)) } label: { target(note.pinned == true ? "Unpin" : "Pin") }
                             .foregroundStyle(Trek.foreground)
+                            // Pinning closes the note: not over words that aren't saved.
+                            .disabled(words != note.text.trimmingCharacters(in: .whitespacesAndNewlines))
                         Button(role: .destructive) { leave(.forget(id)) } label: { target("Forget") }
                             .foregroundStyle(Trek.failed)
                     }

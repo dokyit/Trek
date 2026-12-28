@@ -126,7 +126,6 @@ internal class DemoReads(private val data: DemoData) {
         return reply("search_results", SearchReply(q, (titled.map { SearchHit(it) } + said).take(50)))
     }
 
-    /** The range in numbers, and what waits: as the iPhone's demo tells it. */
     /** How long the demo's agents waited, in threads it has. */
     private fun waits(): BasecampWaits? {
         val times = listOf("38m" to "21m", "17m" to "9m", "12m" to "12m", "6m" to "4m", "3m" to "2m", "48s" to "48s", "12s" to "12s")
@@ -136,6 +135,7 @@ internal class DemoReads(private val data: DemoData) {
         return if (waited.isEmpty()) null else BasecampWaits(14, "1m", "5m", "21m", waited)
     }
 
+    /** The range in numbers, and what waits: as the iPhone's demo tells it. */
     fun basecamp(range: String): ServerMessage.Reply {
         val review = data.threads.filter { it.parent_id == null && (it.needs != null || it.unseen || it.runState == RunState.FAILED) }.map { t ->
             val kind = t.needs?.kind
