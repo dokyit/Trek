@@ -47,9 +47,9 @@ final class ComposerState {
     var draft = "" {
         didSet {
             guard draft != oldValue else { return }
-            // The question that came back was deleted: typed again, it's a new one, and all of
-            // it goes.
-            if aside != nil, SideCommand.question(draft) == nil { aside = nil }
+            // The question that came back was deleted or changed: typed again, it's a new one,
+            // and all of it goes.
+            if aside != nil, !hasAside { aside = nil }
             // Checked here, on every write, not where a view sees the change: the keyboard's
             // write-back can land in the same update as the clearing, and a view then sees no
             // change at all (2026-11-29: a dictated steer stayed in the composer after it went).

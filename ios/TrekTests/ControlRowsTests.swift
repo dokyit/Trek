@@ -7,7 +7,8 @@ struct ControlRowsTests {
     private typealias Part = ControlRows.Part
     private typealias Place = ControlRows.Place
 
-    /// Attach, Study, a project, a model, Access, Plan, the worktree, Start: as the box has them.
+    /// Attach, Study, a project, a model, Access, Plan, the worktree, Start, in the box's order,
+    /// at widths of about their size.
     private let box: [Part] = [
         Part(full: 44, least: 44),
         Part(full: 90, short: 44, least: 44, place: Place(sheds: 0)),
@@ -47,7 +48,7 @@ struct ControlRowsTests {
         for width in [740, 620, 590] as [CGFloat] { #expect(whole(ControlRows.spots(box, width: width), in: width)) }
     }
 
-    @Test func aPhoneHasTwoRowsAndNothingIsCut() {
+    @Test func aPhoneHasTwoRowsAndNothingLeavesTheBox() {
         for width in [350, 318, 398, 280] as [CGFloat] {
             let spots = ControlRows.spots(box, width: width)
             #expect(spots[0...3].allSatisfy { $0.row == 0 } && spots[4...].allSatisfy { $0.row == 1 })

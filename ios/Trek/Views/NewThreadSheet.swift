@@ -385,8 +385,8 @@ struct NewThreadSheet: View {
 
     /// The box's controls after the attachments'. Study, Access, Plan and the worktree say what
     /// they are in words where their row has the room, and are their symbols alone where it
-    /// hasn't (VoiceOver reads the words either way); the model loses its effort. A name is cut
-    /// short only where all that isn't enough.
+    /// hasn't (VoiceOver reads the words either way); so is the computer, and the model loses its
+    /// effort. A name is cut short only where all that isn't enough.
     @ViewBuilder private var controls: some View {
         // Without Plus the computers are over the composer, marked (`computers`).
         if model.links.count > 1, !onPlan { machineChip }
@@ -404,7 +404,8 @@ struct NewThreadSheet: View {
             agentChip
             // In two rows these are the second. In one they lose their words before the row
             // breaks: the worktree's first, then Access's (its symbol says the level), then Plan's.
-            accessChip.controlPlace(second: true, sheds: 1)
+            // (Before the computer has said its settings Access is a word with no symbol to be.)
+            accessChip.controlPlace(second: true, sheds: NewThreadStart.access(picked: access, settings: link?.macSettings) == nil ? nil : 1)
             planChip.controlPlace(second: true, sheds: 2)
             if !isNoProject, project?.isRepo ?? true { worktreeChip.controlPlace(second: true, sheds: 0) }
         }
@@ -546,9 +547,12 @@ struct NewThreadSheet: View {
         } label: {
             chip(menu: true) {
                 MachineMark(kind: link?.kind ?? .unknown, size: 13)
-                Text(link?.name ?? "Machine").lineLimit(1)
+            } words: {
+                Text(link?.name ?? "Machine")
             }
         }
+        // Its name, which the line over the box says too, goes after Study's word.
+        .controlPlace(sheds: 1)
     }
 
     private var projectChip: some View {
@@ -566,7 +570,7 @@ struct NewThreadSheet: View {
             chip(menu: true) {
                 if let p = project {
                     ProjectBadge(project: p.ref, size: 18)
-                    Text(p.name).lineLimit(1)
+                    Text(p.name)
                 } else if isNoProject {
                     Image(symbol: TrekSymbol.threads).font(.system(size: 13, weight: .medium))
                     Text("No project")
@@ -580,14 +584,18 @@ struct NewThreadSheet: View {
     /// Logo, model and effort, like the thread's chip; opens the same picker.
     private var agentChip: some View {
         Button { choosingModel = true } label: {
-            // Its effort goes before any name in its row is cut short.
-            ViewThatFits(in: .horizontal) {
-                chip { ModelChipLabel(agentKey: agent?.key ?? "", agentLogo: agent?.logo, model: modelLabel, account: agent?.account, effort: effort, logo: 17) }
+            if effort != nil {
+                // Its effort goes before any name in its row is cut short.
+                ViewThatFits(in: .horizontal) {
+                    chip { ModelChipLabel(agentKey: agent?.key ?? "", agentLogo: agent?.logo, model: modelLabel, account: agent?.account, effort: effort, logo: 17) }
+                    chip { ModelChipLabel(agentKey: agent?.key ?? "", agentLogo: agent?.logo, model: modelLabel, account: agent?.account, effort: nil, logo: 17) }
+                }
+            } else {
                 chip { ModelChipLabel(agentKey: agent?.key ?? "", agentLogo: agent?.logo, model: modelLabel, account: agent?.account, effort: nil, logo: 17) }
             }
         }
         .buttonStyle(.press)
-        .controlPlace(sheds: 1)
+        .controlPlace(sheds: effort == nil ? nil : 2)
         .accessibilityLabel("Model: \(modelLabel)\(agent?.account.map { ", account \($0)" } ?? "")")
     }
 
@@ -630,6 +638,8 @@ struct NewThreadSheet: View {
         }
             .font(.ui(.subheadline).weight(.medium))
             .foregroundStyle(Trek.foreground)
+            // Pressed for room, a name ends in "…": it never takes a second line.
+            .lineLimit(1)
             .barText()
             .quietControl(on: selected, height: 36)
     }

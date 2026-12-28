@@ -158,6 +158,15 @@ struct QuoteTests {
         #expect(!c.hasAside)
         #expect(c.takeSide()?.question == "why?\n\nolder words and more")
         #expect(c.draft.isEmpty)
+
+        // Deleted back to the command alone, which is still a command: over as well.
+        let d = ComposerState()
+        d.draft = "older words"
+        d.restore(side: SideChatAsk(question: "why?"))
+        #expect(d.hasAside)
+        d.draft = "/side "
+        d.draft = "/side why?\n\nolder words, changed"
+        #expect(!d.hasAside && d.takeSide()?.question == "why?\n\nolder words, changed")
     }
 
     /// Put back ahead of words typed since, a side question goes by itself.

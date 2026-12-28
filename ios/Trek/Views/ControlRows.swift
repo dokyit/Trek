@@ -126,10 +126,9 @@ struct ControlRows: Layout {
             let full = view.sizeThatFits(.unspecified).width
             let place = view[ControlPlaceKey.self]
             // Offered a little less than it wants, a control with two forms answers with its
-            // shorter one's width. One whose forms are the same (a model with no effort to lose)
-            // answers with its name cut by that little: it has no shorter form.
-            let offered = place.sheds == nil ? full : view.sizeThatFits(ProposedViewSize(width: full - 1, height: nil)).width
-            let short = offered < full - 1.5 ? offered : full
+            // shorter one's width. (Only one that has two says it sheds: another would answer
+            // with its name cut.)
+            let short = place.sheds == nil ? full : min(full, view.sizeThatFits(ProposedViewSize(width: full - 1, height: nil)).width)
             return Part(full: full, short: short, least: min(short, view.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width),
                         place: place)
         }
