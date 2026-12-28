@@ -16,6 +16,7 @@ struct BasecampSections: View {
         } else {
             if let totals = recap.totals { TotalsGrid(totals: totals) }
             if let chart = recap.chart, !chart.bars.isEmpty { TurnsCard(chart: chart) }
+            if let waits = recap.waits { WaitedSection(waits: waits) }
             if let rows = recap.projects, !rows.isEmpty { UsageTable(title: "Projects", rows: rows) }
             if let rows = recap.models, !rows.isEmpty { UsageTable(title: "Models", rows: rows) }
         }
@@ -280,6 +281,97 @@ private struct TurnsChart: View, Animatable {
             taken = x + w / 2
             ctx.draw(label, at: CGPoint(x: x, y: base + 5), anchor: .top)
         }
+    }
+}
+
+// MARK: Waited on you
+
+/// Threads of "Waited on you" shown before "Show more".
+private let waitedRows = 5
+
+/// How long agents waited for the user's answers, and in which threads, longest first.
+private struct WaitedSection: View {
+    var waits: BasecampWaits
+    @State private var expanded = false
+
+    var body: some View {
+        let shown = expanded ? waits.threads : Array(waits.threads.prefix(waitedRows))
+        let line = Trek.foreground.opacity(0.07)
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(title: "Waited on you")
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
+                    figure("Median", waits.median)
+                    figure("Average", waits.average).padding(.leading, 14).overlay(alignment: .leading) { Rectangle().fill(line).frame(width: 0.75) }
+                    figure("Longest", waits.longest).padding(.leading, 14).overlay(alignment: .leading) { Rectangle().fill(line).frame(width: 0.75) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Text("From an agent asking to your answer · \(waits.asks) \(waits.asks == 1 ? "ask" : "asks")")
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Trek.muted)
+                    .padding(.top, 10)
+                    .padding(.bottom, shown.isEmpty ? 0 : 6)
+                ForEach(shown) { t in
+                    Divider().overlay(Trek.foreground.opacity(0.04))
+                    NavigationLink(value: BasecampRoute.thread(t.threadId)) { WaitedRow(thread: t) }
+                        .buttonStyle(.plain)
+                }
+            }
+            .card(padding: 14)
+            if waits.threads.count > waitedRows {
+                Button(expanded ? "Show less" : "Show \(waits.threads.count - waitedRows) more") {
+                    withAnimation(.snappy) { expanded.toggle() }
+                }
+                .font(.ui(.footnote))
+                .foregroundStyle(Trek.muted)
+                .padding(.horizontal, 4)
+            }
+            if let more = waits.more, more > 0, expanded || waits.threads.count <= waitedRows {
+                Text("and \(more) more on the computer")
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Trek.muted)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private func figure(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.ui(.caption)).foregroundStyle(Trek.muted).lineLimit(1)
+            Text(value).scaledFont(19, weight: .medium).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct WaitedRow: View {
+    var thread: WaitedThread
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            AgentGlyph(thread.agent, size: 18).frame(minWidth: 22, minHeight: 20)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(thread.title).font(.ui(.body)).lineLimit(1)
+                Text(under).font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(thread.waited).font(.ui(.subheadline).weight(.medium)).monospacedDigit()
+                Text("longest \(thread.longest)").font(.ui(.footnote)).monospacedDigit().foregroundStyle(Trek.muted)
+            }
+            .fixedSize()
+        }
+        .padding(.vertical, 9)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(thread.title), \(under). Waited \(thread.waited), longest \(thread.longest)")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var under: String {
+        [thread.project?.name ?? "No project", thread.subAgent == true ? "sub-agent" : nil].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

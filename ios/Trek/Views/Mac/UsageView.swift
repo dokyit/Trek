@@ -146,30 +146,70 @@ private struct ProviderCard: View {
                         .accessibilityLabel("\(left) percent left on the tightest limit")
                 }
             }
-            if let error = provider.error {
-                Label(error, symbol: TrekSymbol.warning)
-                    .font(.ui(.footnote))
-                    .foregroundStyle(Trek.caution)
-            }
-            if let note = provider.note {
-                Text(note).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
-            }
-            if provider.noLimits ?? (provider.limits.isEmpty && provider.error == nil && provider.note == nil) {
-                Text("No usage limits on this plan.").font(.ui(.subheadline)).foregroundStyle(Trek.muted)
-            }
-            ForEach(provider.limits) { LimitRow(limit: $0) }
-            if let today = provider.today, provider.limits.isEmpty {
-                Text(today).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
-            }
-            if let at = provider.asOf {
-                let ago = When.short(at)
-                Text(ago == "now" ? "As of just now" : "As of \(ago) ago").font(.ui(.caption)).foregroundStyle(Trek.muted)
-            }
+            // With other accounts under it, whose limits these are.
+            if let name = provider.account, !accounts.isEmpty { AccountHeading(name: name) }
+            PlanSays(error: provider.error, note: provider.note, noLimits: provider.noLimits, limits: provider.limits,
+                     today: provider.today, asOf: provider.asOf)
             if let resets = provider.resets, !resets.isEmpty, link?.serves(.useReset) == true {
                 ResetCredits(resets: resets, link: link)
             }
+            // Two accounts may have the same name: told apart by their place.
+            ForEach(Array(accounts.enumerated()), id: \.offset) { _, a in
+                Rectangle().fill(Trek.border).frame(height: 0.75)
+                AccountHeading(name: a.label, plan: a.plan)
+                PlanSays(error: a.error, note: a.note, noLimits: a.noLimits, limits: a.limits, today: nil, asOf: a.asOf)
+            }
         }
         .card(padding: 18)
+    }
+
+    private var accounts: [AccountUsage] { link?.serves(.usageAccounts) == true ? provider.accounts ?? [] : [] }
+}
+
+/// An account's name in its agent's card, and its plan.
+private struct AccountHeading: View {
+    var name: String
+    var plan: String? = nil
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(name).font(.ui(.subheadline).weight(.semibold))
+            if let plan { Text(plan).font(.ui(.subheadline)).foregroundStyle(Trek.muted) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// What a plan says of itself: why it couldn't, its limits, and when that was read.
+private struct PlanSays: View {
+    var error: String?
+    var note: String?
+    var noLimits: Bool?
+    var limits: [UsageLimit]
+    var today: String?
+    var asOf: Int64?
+
+    var body: some View {
+        if let error {
+            Label(error, symbol: TrekSymbol.warning)
+                .font(.ui(.footnote))
+                .foregroundStyle(Trek.caution)
+        }
+        if let note {
+            Text(note).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
+        }
+        if noLimits ?? (limits.isEmpty && error == nil && note == nil) {
+            Text("No usage limits on this plan.").font(.ui(.subheadline)).foregroundStyle(Trek.muted)
+        }
+        ForEach(limits) { LimitRow(limit: $0) }
+        if let today, limits.isEmpty {
+            Text(today).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
+        }
+        if let asOf {
+            let ago = When.short(asOf)
+            Text(ago == "now" ? "As of just now" : "As of \(ago) ago").font(.ui(.caption)).foregroundStyle(Trek.muted)
+        }
     }
 }
 

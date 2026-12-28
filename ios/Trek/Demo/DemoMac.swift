@@ -195,6 +195,12 @@ enum DemoMac {
                 UsageLimit(label: "5-hour limit", percent: 42, resetsAt: h(2), window: "5h"),
                 UsageLimit(label: "Weekly limit", percent: 18, resetsAt: h(96), window: "7d"),
                 UsageLimit(label: "Weekly · Opus", percent: 64, resetsAt: h(96), window: "7d"),
+            ], account: "Default", accounts: [
+                AccountUsage(label: "Work", plan: "Claude Team", limits: [
+                    UsageLimit(label: "5-hour limit", percent: 12, resetsAt: h(3), window: "5h"),
+                    UsageLimit(label: "Weekly limit", percent: 47, resetsAt: h(70), window: "7d"),
+                ]),
+                AccountUsage(label: "Side projects", error: "Not signed in"),
             ]),
             ProviderUsage(agent: codex, plan: "ChatGPT Pro", limits: [
                 UsageLimit(label: "5-hour limit", percent: 91, resetsAt: h(1), window: "5h"),
@@ -297,7 +303,17 @@ enum DemoMac {
                 StatTile(kind: .planLeft, label: "Left on Claude Max", figure: "36%", note: "Weekly · Opus · resets in 4d", agent: claude, percent: 36, resetsAt: now + 96 * 3_600_000),
                 StatTile(kind: .planLeft, label: "Left on ChatGPT Pro", figure: "9%", note: "5-hour limit · resets in 58m", agent: codex, percent: 9, resetsAt: now + 3_500_000),
             ],
-            totals: numbers.totals, chart: numbers.chart, projects: numbers.projects, models: numbers.models)
+            totals: numbers.totals, chart: numbers.chart, projects: numbers.projects, models: numbers.models,
+            waits: waits(threads))
+    }
+
+    /// How long the demo's agents waited, in threads it has.
+    private static func waits(_ threads: [ThreadSummary]) -> BasecampWaits? {
+        let times = [("38m", "21m"), ("17m", "9m"), ("12m", "12m"), ("6m", "4m"), ("3m", "2m"), ("48s", "48s"), ("12s", "12s")]
+        let waited = zip(threads.filter { $0.project != nil }, times).map { t, time in
+            WaitedThread(threadId: t.id, title: t.title, agent: t.agent, project: t.project, waited: time.0, longest: time.1)
+        }
+        return waited.isEmpty ? nil : BasecampWaits(asks: 14, median: "1m", average: "5m", longest: "21m", threads: waited)
     }
 
     /// The range in numbers, as the Mac's Basecamp draws it now: turns a bar an hour (today), a day
@@ -526,7 +542,7 @@ enum DemoMac {
                     autoSettleDays: 3, theme: .system, fullAccess: true, sessionApprovals: false,
                     resumeInterrupted: false, continueOnOtherAccount: true,
                     // This demo Mac lets the phone write rules (a real one starts with it off).
-                    phoneRules: true, sendFailedChecks: [])
+                    phoneRules: true, sendFailedChecks: [], stayReachable: false, lastSelected: false)
     }
 
     /// ntfy's links for a topic, as the Mac makes them.

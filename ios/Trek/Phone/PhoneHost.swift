@@ -179,7 +179,7 @@ final class PhoneHost: Backend {
             subscribed.remove(tid)
         case .markSeen(let tid):
             edit(tid) { $0.summary.unseen = false }
-        case .newThread(_, let agentKey, let model, let text, _, let effort, _, _, let images, _, _):
+        case .newThread(_, let agentKey, let model, let text, _, let effort, _, _, let images, _, _, _):
             newThread(agent: agentKey, model: model, effort: effort, text: text, images: images, id: id)
         case .send(let tid, let text, let mode, let images, _):
             guard threads[tid] != nil else { return refuse(id, .notFound, "That thread isn't on this \(ThisDevice.noun) any more.") }
@@ -213,7 +213,7 @@ final class PhoneHost: Backend {
             ack(id)
             giveBack(tid)
             running[tid]?.cancel()
-        case .setPrefs(let tid, let agentKey, let model, let effort, _, _):
+        case .setPrefs(let tid, let agentKey, let model, let effort, _, _, _):
             ack(id)
             edit(tid) { t in
                 let before = (t.summary.agent.key, t.summary.model)

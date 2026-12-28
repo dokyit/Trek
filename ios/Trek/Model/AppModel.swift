@@ -896,7 +896,7 @@ final class AppModel {
              .sendConsult(let tid, _, _, _, _, _), .sideChat(let tid, _, _), .subAgent(let tid, _),
              .subAgentAction(let tid, _, _, _), .toolOutput(let tid, _), .turnDiff(let tid, _, _):
             return t(tid)
-        case .setPrefs(let tid, _, _, _, _, _), .holdSwitch(let tid, _, _), .switchPreview(let tid), .alwaysAllow(let tid, _, _):
+        case .setPrefs(let tid, _, _, _, _, _, _), .holdSwitch(let tid, _, _), .switchPreview(let tid), .alwaysAllow(let tid, _, _):
             return t(tid)
         case .setViewed(let g, _, _):
             switch g {
@@ -904,7 +904,7 @@ final class AppModel {
             }
         case .worktreeRemove(let tid, _, _):
             return t(tid)
-        case .newThread(let pid, _, _, _, _, _, _, _, _, _, _):
+        case .newThread(let pid, _, _, _, _, _, _, _, _, _, _, _):
             return t(pid)
         case .gitStatus(let g), .gitDiff(let g, _), .gitCommit(let g, _), .gitPush(let g),
              .gitBranches(let g), .gitSwitch(let g, _):
@@ -930,11 +930,11 @@ final class AppModel {
         case .send(let tid, let text, let mode, let images, let files):
             return .send(threadId: b(tid), text: text, mode: mode, images: images, files: files)
         case .newThread(let pid, let agent, let model, let text, let worktree, let effort, let access, let plan, let images, let files,
-                        let study):
+                        let study, let fast):
             return .newThread(projectId: b(pid), agent: agent, model: model, text: text, worktree: worktree,
-                              effort: effort, access: access, plan: plan, images: images, files: files, study: study)
-        case .setPrefs(let tid, let a, let m2, let e, let ac, let p2):
-            return .setPrefs(threadId: b(tid), agent: a, model: m2, effort: e, access: ac, plan: p2)
+                              effort: effort, access: access, plan: plan, images: images, files: files, study: study, fast: fast)
+        case .setPrefs(let tid, let a, let m2, let e, let ac, let p2, let f):
+            return .setPrefs(threadId: b(tid), agent: a, model: m2, effort: e, access: ac, plan: p2, fast: f)
         case .threadAction(let tid, let action): return .threadAction(threadId: b(tid), action: action)
         case .answer(let tid, let rid, let r): return .answer(threadId: b(tid), requestId: rid, response: r)
         case .interrupt(let tid): return .interrupt(threadId: b(tid))
@@ -1304,9 +1304,10 @@ final class AppModel {
         }
     }
 
-    /// Change a thread's agent, model, effort, access or plan mode. The row changes here at once;
+    /// Change a thread's agent, model, effort, access, plan or fast mode. The row changes here at once;
     /// the host's own row follows (and puts it back if it refused).
-    func setPrefs(_ tid: String, agent: String? = nil, model: String? = nil, effort: String? = nil, access: Access? = nil, plan: Bool? = nil) {
+    func setPrefs(_ tid: String, agent: String? = nil, model: String? = nil, effort: String? = nil, access: Access? = nil, plan: Bool? = nil,
+                  fast: Bool? = nil) {
         let before = thread(tid)
         let agents = link(for: tid)?.agents ?? []
         if let i = threads.firstIndex(where: { $0.id == tid }) {
@@ -1322,8 +1323,11 @@ final class AppModel {
             if let effort { threads[i].effort = effort }
             if let access { threads[i].access = access }
             if let plan { threads[i].plan = plan }
+            if let fast { threads[i].fast = fast }
+            // A model without it leaves nothing on.
+            if agent != nil || model != nil, !hasFast(agent: threads[i].agent.key, model: threads[i].model, on: tid) { threads[i].fast = false }
         }
-        request(.setPrefs(threadId: tid, agent: agent, model: model, effort: effort, access: access, plan: plan)) { [weak self] reply in
+        request(.setPrefs(threadId: tid, agent: agent, model: model, effort: effort, access: access, plan: plan, fast: fast)) { [weak self] reply in
             // Refused: say why, and put the row back as the host has it.
             guard case .error(_, _, let text) = reply, let self else { return }
             self.show(text, error: true)
@@ -1348,6 +1352,12 @@ final class AppModel {
         return models.first { $0.id == id }?.efforts ?? []
     }
 
+    /// Whether that model has a fast mode, on a computer that serves it (`fast`).
+    func hasFast(agent agentKey: String, model modelId: String?, on qid: String) -> Bool {
+        guard let link = link(for: qid), link.serves(.fast) else { return false }
+        return ModelNaming.current(modelId, agent: link.agents.first { $0.key == agentKey })?.fast == true
+    }
+
     func interrupt(_ tid: String) {
         act(.interrupt(threadId: tid))
     }
@@ -1366,11 +1376,11 @@ final class AppModel {
 
     func newThread(project: String, agent: String, model: String?, text: String, worktree: Bool,
                    effort: String? = nil, access: Access? = nil, plan: Bool = false, images: [ImageUpload] = [],
-                   files: [String] = [], study: StudyKind? = nil, failed: ((ErrorCode) -> Void)? = nil,
+                   files: [String] = [], study: StudyKind? = nil, fast: Bool = false, failed: ((ErrorCode) -> Void)? = nil,
                    opened: @escaping (String) -> Void) {
         let message = ClientMessage.newThread(projectId: project, agent: agent, model: model, text: text, worktree: worktree,
                                               effort: effort, access: access, plan: plan, images: images, files: files,
-                                              study: study?.rawValue)
+                                              study: study?.rawValue, fast: fast)
         let link = route(message)
         // The sheet shows the paywall instead; this stops any other way in (AppModel+Plus.swift).
         guard mayStart(agent, on: link) else {

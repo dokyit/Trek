@@ -33,6 +33,10 @@ nonisolated struct ProviderUsage: Codable, Hashable, Identifiable {
     var today: String? = nil
     /// Resets Codex granted and the user hasn't spent.
     var resets: [ResetCredit]? = nil
+    /// What the agent's own login is called beside its other accounts ("Default").
+    var account: String? = nil
+    /// Its other accounts (`usage_accounts`), in the computer's order.
+    var accounts: [AccountUsage]? = nil
     var id: String { agent.key }
 
     /// The limit closest to running out.
@@ -43,6 +47,17 @@ nonisolated struct ProviderUsage: Codable, Hashable, Identifiable {
         guard let t = tightest else { return nil }
         return "\(Int(max(0, 100 - t.percent).rounded()))% left · \(t.label)"
     }
+}
+
+/// One of an agent's accounts beside its own login: what the user calls it, and its plan.
+nonisolated struct AccountUsage: Codable, Hashable {
+    var label: String
+    var plan: String? = nil
+    var limits: [UsageLimit] = []
+    var note: String? = nil
+    var error: String? = nil
+    var noLimits: Bool? = nil
+    var asOf: Int64? = nil
 }
 
 extension Usage {
@@ -101,6 +116,33 @@ nonisolated struct Basecamp: Codable, Hashable {
     var chart: BasecampChart? = nil
     var projects: [BasecampRow]? = nil
     var models: [BasecampRow]? = nil
+    /// "Waited on you" (`basecamp_waits`): nil when nobody asked anything in the range.
+    var waits: BasecampWaits? = nil
+}
+
+/// How long agents waited for the user's answers. The times are in the computer's words ("4m").
+nonisolated struct BasecampWaits: Codable, Hashable {
+    var asks: Int
+    var median: String
+    var average: String
+    var longest: String
+    /// The threads that waited, longest in all first.
+    var threads: [WaitedThread] = []
+    /// How many more there are than the computer sends.
+    var more: Int? = nil
+}
+
+nonisolated struct WaitedThread: Codable, Hashable, Identifiable {
+    var threadId: String
+    var title: String
+    var agent: AgentRef
+    var project: ProjectRef? = nil
+    /// A sub-agent's thread.
+    var subAgent: Bool? = nil
+    /// In all, and its longest wait.
+    var waited: String
+    var longest: String
+    var id: String { threadId }
 }
 
 /// The range's totals: figures, and the words the Mac shows for them.
@@ -465,6 +507,13 @@ nonisolated struct MacSettings: Codable, Hashable {
     /// The projects (by bare id) whose failing checks go back to their threads by themselves.
     /// Nil from a Mac before `failed_checks`.
     var sendFailedChecks: [String]? = nil
+    /// The computer stays awake while it's plugged in. Nil from one before `stay_reachable`.
+    var stayReachable: Bool? = nil
+    /// It's on, and the computer doesn't let Trek keep it awake.
+    var stayRefused: Bool? = nil
+    /// New threads start with what was last selected, not with the default above. Nil from a
+    /// computer before `last_selected`.
+    var lastSelected: Bool? = nil
 }
 
 /// Notifications on the phone through ntfy.
@@ -505,6 +554,9 @@ nonisolated struct SettingsChange: Hashable {
     var continueOnOtherAccount: Bool? = nil
     /// A project's sending failing checks by itself (its bare id, as the Mac knows it).
     var sendFailedChecks: ProjectSwitch? = nil
+    var stayReachable: Bool? = nil
+    /// Sent alone: with a default of its own the computer refuses it.
+    var lastSelected: Bool? = nil
 
     var json: [String: Any] {
         var o: [String: Any] = [:]
@@ -524,6 +576,8 @@ nonisolated struct SettingsChange: Hashable {
         if let resumeInterrupted { o["resume_interrupted"] = resumeInterrupted }
         if let continueOnOtherAccount { o["continue_on_other_account"] = continueOnOtherAccount }
         if let sendFailedChecks { o["send_failed_checks"] = sendFailedChecks.json }
+        if let stayReachable { o["stay_reachable"] = stayReachable }
+        if let lastSelected { o["last_selected"] = lastSelected }
         return o
     }
 
@@ -547,6 +601,16 @@ nonisolated struct SettingsChange: Hashable {
             on.removeAll { $0 == p.projectId }
             if p.on { on.append(p.projectId) }
             s.sendFailedChecks = on
+        }
+        if let stayReachable {
+            s.stayReachable = stayReachable
+            // Whether the computer lets it is for its answer to say.
+            s.stayRefused = nil
+        }
+        // A default picked here is what new threads start with again.
+        if s.lastSelected != nil {
+            if defaultAgent != nil || defaultModel != nil || defaultEffort != nil { s.lastSelected = false }
+            if let lastSelected { s.lastSelected = lastSelected }
         }
         return s
     }
