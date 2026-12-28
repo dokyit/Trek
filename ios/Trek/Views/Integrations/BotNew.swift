@@ -146,7 +146,7 @@ struct NewBotView: View {
     }
 
     private var scheduleNote: String {
-        if role?.isStudyPartner == true, runs.kind == .asked {
+        if role?.isStudyPartner == true, runs.kind == .asked, kind?.schedule.isEmpty != false {
             return "Its guide and the study folder are set up on \(link.name), with its daily review on a schedule unless you pick one."
         }
         if runs.kind == .asked {
@@ -230,8 +230,9 @@ struct NewBotView: View {
         // unchanged starters, and send the description as written if the user edited it.
         if let role, role.key != "own", hire.role == role.blurb { hire.role = role.title }
         hire.schedule = runs.text
-        // What to do on a run goes only with a schedule.
-        if runs.kind == .asked { hire.routine = "" }
+        // What to do on a run goes only with a schedule, but where the kind came with one: its
+        // words without a time say that it was cleared (a Study partner's daily review).
+        if runs.kind == .asked, kind?.schedule.isEmpty != false { hire.routine = "" }
         let before = Set(list.bots.map(\.id))
         (busy, error) = (true, nil)
         model.hireBot(hire, on: link) { result in

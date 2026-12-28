@@ -158,23 +158,30 @@ nonisolated extension BotRuns {
     init?(_ text: String) {
         self.init()
         guard !text.isEmpty else { return }
+        guard read(text), self.text == text else { return nil }
+    }
+
+    /// Takes `text` apart; whether it was understood. `init` then checks it reads back the same,
+    /// so "daily 9:5" isn't taken for something else.
+    private mutating func read(_ text: String) -> Bool {
         let words = text.split(separator: " ")
-        guard words.count == 2 else { return nil }
+        guard words.count == 2 else { return false }
         if words[0] == "every" {
-            guard words[1].hasSuffix("h"), let n = Int(words[1].dropLast()), (1...24).contains(n) else { return nil }
+            guard words[1].hasSuffix("h"), let n = Int(words[1].dropLast()), (1...24).contains(n) else { return false }
             (kind, every) = (.hours, n)
-            return
+            return true
         }
         let time = words[1].split(separator: ":").compactMap { Int($0) }
-        guard time.count == 2, (0..<24).contains(time[0]), (0..<60).contains(time[1]) else { return nil }
+        guard time.count == 2, (0..<24).contains(time[0]), (0..<60).contains(time[1]) else { return false }
         (hour, minute) = (time[0], time[1])
         switch words[0] {
         case "daily": kind = .daily
         case "weekdays": kind = .weekdays
         default:
-            guard let day = Self.days.firstIndex(where: { $0 + "s" == words[0] }) else { return nil }
+            guard let day = Self.days.firstIndex(where: { $0 + "s" == words[0] }) else { return false }
             (kind, self.day) = (.weekly, day)
         }
+        return true
     }
 }
 

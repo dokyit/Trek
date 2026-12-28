@@ -82,7 +82,7 @@ struct BotSetupTests {
         for text in ["", "daily 09:00", "weekdays 08:30", "mondays 09:00", "sundays 23:59", "every 1h", "every 24h"] {
             #expect(BotRuns(text)?.text == text, "\(text)")
         }
-        for text in ["whenever", "every 0h", "every 25h", "daily 24:00", "daily 9", "someday 09:00", "daily"] {
+        for text in ["whenever", "every 0h", "every 25h", "daily 24:00", "daily 9", "daily 9:05", "daily  09:00", "daily x:09:00", "someday 09:00", "daily"] {
             #expect(BotRuns(text) == nil, "\(text)")
         }
     }

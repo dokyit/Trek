@@ -149,8 +149,9 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
         // The computer uses the title for its suggested first questions: kept for an unchanged starter.
         if (!kind.isOwn && role == kind.blurb) kind.title else role.trim(),
         instructions, runsOn?.key, runs?.text ?: kind.schedule,
-        // What to do on a run goes only with a schedule.
-        if (asks) "" else routine,
+        // What to do on a run goes only with a schedule, but where the kind came with one: its
+        // words without a time say that it was cleared (a Study partner's daily review).
+        if (asks && kind.schedule.isEmpty()) "" else routine,
         kind.pal,
         projectId = works?.id?.takeIf { kind.needs == BotNeeds.PROJECT },
         gives = gives.filter { given -> kind.gives.any { it.key == given } },
@@ -197,7 +198,7 @@ private fun ColumnScope.KindFields(model: AppModel, nav: Nav, host: HostUi, kind
         BotFormCard { BotCardField("What it should do, and how", instructions, 3..10) { instructions = it } }
     }
     BotFormPart("Runs", when {
-        asks && kind.isStudyPartner -> "Its guide and the study folder are set up on ${host.name}, with its daily review on a schedule unless you pick one."
+        asks && kind.isStudyPartner && kind.schedule.isEmpty() -> "Its guide and the study folder are set up on ${host.name}, with its daily review on a schedule unless you pick one."
         asks -> "It works when you message it. A schedule can be added later."
         else -> "${runs?.said ?: kind.runs.ifBlank { kind.schedule }}, by ${host.name}’s clock."
     }) {

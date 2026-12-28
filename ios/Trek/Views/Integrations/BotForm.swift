@@ -36,6 +36,9 @@ struct BotFormLine<Value: View>: View {
         self.value = value()
     }
 
+    /// `name` is the computer's own words.
+    init(verbatim name: String, @ViewBuilder value: () -> Value) { self.init(name, value: value) }
+
     var body: some View {
         HStack {
             Text(name).foregroundStyle(Trek.foreground)

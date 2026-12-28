@@ -5,10 +5,12 @@ import SwiftUI
 /// changed on the computer.
 struct BotEditView: View {
     var link: HostLink
-    var page: BotPage
-    var form: BotEditable
     var agents: [BotAgent]
     var saved: (BotPage) -> Void
+    /// The page as it was when this opened. It's read again behind this, and a field nobody
+    /// touched would else look changed, back to what it was.
+    @State private var page: BotPage
+    @State private var form: BotEditable
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
@@ -17,17 +19,23 @@ struct BotEditView: View {
     @State private var routine: String
     @State private var agent: String
     @State private var runs: BotRuns
+    /// It has a schedule written some way this app can't: it stays as it is until another is picked.
+    @State private var written: String?
     @State private var busy = false
     @State private var error: String?
 
     init(link: HostLink, page: BotPage, form: BotEditable, agents: [BotAgent], saved: @escaping (BotPage) -> Void) {
-        (self.link, self.page, self.form, self.agents, self.saved) = (link, page, form, agents, saved)
+        (self.link, self.agents, self.saved) = (link, agents, saved)
+        _page = State(initialValue: page)
+        _form = State(initialValue: form)
         _name = State(initialValue: form.name)
         _role = State(initialValue: form.role ?? "")
         _instructions = State(initialValue: page.instructions)
         _routine = State(initialValue: page.routine)
         _agent = State(initialValue: form.agent ?? "")
-        _runs = State(initialValue: BotRuns(form.schedule ?? "") ?? BotRuns())
+        let runs = BotRuns(form.schedule ?? "")
+        _runs = State(initialValue: runs ?? BotRuns())
+        _written = State(initialValue: runs == nil ? form.schedule : nil)
     }
 
     private var cut: [String] { form.cut ?? [] }
@@ -44,8 +52,7 @@ struct BotEditView: View {
         if !cut.contains("instructions") { edit.instructions = changed(instructions, from: page.instructions) }
         if !cut.contains("routine") { edit.routine = changed(routine, from: page.routine) }
         edit.agent = changed(agent, from: form.agent ?? "")
-        // One written some way this app doesn't know stays, unless another was picked.
-        if runs != (BotRuns(form.schedule ?? "") ?? BotRuns()) { edit.schedule = changed(runs.text, from: form.schedule ?? "") }
+        if written == nil { edit.schedule = changed(runs.text, from: form.schedule ?? "") }
         return edit
     }
 
@@ -68,8 +75,20 @@ struct BotEditView: View {
                             .font(.ui(.subheadline))
                     }
                 }
-                BotFormPart(title: "Runs", note: runs.kind == .asked ? "It works when you message it." : "\(runs.said), by \(link.name)’s clock.") {
-                    BotRunsFields(runs: $runs, routine: cut.contains("routine") ? nil : $routine)
+                if let written {
+                    BotFormPart(title: "Runs") {
+                        BotFormLine(verbatim: written) {
+                            Button("Change") { self.written = nil }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Trek.accent)
+                                .frame(minHeight: 44)
+                        }
+                        .font(.ui(.subheadline))
+                    }
+                } else {
+                    BotFormPart(title: "Runs", note: runs.kind == .asked ? "It works when you message it." : "\(runs.said), by \(link.name)’s clock.") {
+                        BotRunsFields(runs: $runs, routine: cut.contains("routine") ? nil : $routine)
+                    }
                 }
                 if cut.contains("routine"), runs.kind != .asked { long("What to do when it runs") }
                 if !agents.isEmpty {
@@ -196,7 +215,7 @@ struct BotMemory: View {
             }
         }
         .navigationDestination(item: $writing) { writing in
-            BotNoteView(note: writing.note, name: name) { send($0) }
+            BotNoteView(note: writing.note, name: name) { send($0, done: $1) }
         }
     }
 
@@ -221,13 +240,17 @@ struct BotMemory: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func send(_ memory: BotEdit.Memory) {
+    /// `done`: for a note that's open, which says itself why it wasn't kept.
+    private func send(_ memory: BotEdit.Memory, done: ((String?) -> Void)? = nil) {
         (busy, error) = (true, nil)
         model.editBot(BotEdit(botId: botId, memory: memory), on: link) { result in
             busy = false
             switch result {
-            case .success(let page): changed(page)
-            case .failure(let no): error = no.message
+            case .success(let page):
+                changed(page)
+                done?(nil)
+            case .failure(let no):
+                if let done { done(no.message) } else { error = no.message }
             }
         }
     }
@@ -237,9 +260,12 @@ struct BotMemory: View {
 private struct BotNoteView: View {
     var note: BotNote?
     var name: String
-    var send: (BotEdit.Memory) -> Void
+    /// Sends it; called back with why it wasn't kept, if it wasn't.
+    var send: (BotEdit.Memory, @escaping (String?) -> Void) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var busy = false
+    @State private var error: String?
     @FocusState private var focused: Bool
 
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -254,6 +280,7 @@ private struct BotNoteView: View {
                         .padding(14)
                         .focused($focused)
                 }
+                if let error { BotFormError(text: error) }
                 if let note, let id = note.id {
                     HStack(spacing: 24) {
                         Button(note.pinned == true ? "Unpin" : "Pin") { leave(.pin(id, note.pinned != true)) }
@@ -263,6 +290,7 @@ private struct BotNoteView: View {
                     }
                     .font(.ui(.subheadline).weight(.medium))
                     .buttonStyle(.plain)
+                    .disabled(busy)
                     .frame(minHeight: 44)
                     .padding(.horizontal, 4)
                 }
@@ -277,18 +305,27 @@ private struct BotNoteView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { leave(note?.id.map { .change($0, text: words) } ?? .add(words)) }
-                    .disabled(words.isEmpty || words == note?.text)
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Save") { leave(note?.id.map { .change($0, text: words) } ?? .add(words)) }
+                        .disabled(words.isEmpty || words == note?.text)
+                }
             }
         }
         .onAppear {
+            guard text.isEmpty else { return }
             text = note?.text ?? ""
             if note == nil { focused = true }
         }
     }
 
     private func leave(_ memory: BotEdit.Memory) {
-        send(memory)
-        dismiss()
+        (busy, error) = (true, nil)
+        send(memory) { why in
+            busy = false
+            // Not kept: what was written stays, with why.
+            if let why { error = why } else { dismiss() }
+        }
     }
 }
