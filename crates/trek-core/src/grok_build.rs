@@ -334,6 +334,7 @@ mod tests {
     }
 
     /// The unified installer links `cursor-agent` to `grok`'s own file: started as `grok` is.
+    /// On Unix only: the installer makes no such link on Windows.
     #[cfg(unix)]
     #[test]
     fn one_file_under_both_names_starts_as_grok_does() {

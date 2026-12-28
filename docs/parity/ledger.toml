@@ -1438,8 +1438,8 @@ windows = "yes"
 linux = "yes"
 live = ["route settings:agents", "wait 300", "reveal check-agent-updates", "count check-agent-updates 1", "count agent-updates-auto 1"]
 how = { macos = "npm, Bun, pnpm, Volta, Homebrew, and vendors' own updaters; agents added from the ACP Registry against the registry's index, installed by Trek beside the version in use (SHA-256 checked, started once to answer ACP's initialize) and used only then. Agents of the user's own command aren't checked, and Settings says so.", windows = "npm, Volta, WinGet, Scoop, Chocolatey (one administrator prompt for all), PowerShell installers and vendors' own updaters; registry agents as on the Mac, with the registry's Windows build. A CLI that replaces its own files (Copilot) updates itself even when WinGet installed it; the version probes end with what they started; an update waits for the agent's running copies to end." }
-code = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/detect.rs", "crates/trek-core/src/elevated.rs", "crates/trek-core/src/procs.rs", "crates/trek-app/src/agent_updates.rs"]
-tests = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/detect.rs", "crates/trek-app/tests/agent_updates.rs"]
+code = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/grok_build.rs", "crates/trek-core/src/detect.rs", "crates/trek-core/src/elevated.rs", "crates/trek-core/src/procs.rs", "crates/trek-app/src/agent_updates.rs"]
+tests = ["crates/trek-core/src/agent_update.rs", "crates/trek-core/src/registry.rs", "crates/trek-core/src/grok_build.rs", "crates/trek-core/src/detect.rs", "crates/trek-app/tests/agent_updates.rs"]
 
 [[feature.promise]]
 what = "An update waits for its agent's running turn"
