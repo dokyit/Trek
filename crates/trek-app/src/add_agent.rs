@@ -22,7 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::AgentId;
 use trek_core::registry::{self, AgentSource, EnvVar, RegistryAgent};
-use trek_i18n::t;
+use trek_i18n::{Said, t};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -119,13 +119,12 @@ impl AddAgentSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search the ACP Registry"));
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. My agent"));
-        let command = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("e.g. my-agent or /usr/local/bin/my-agent")
-        });
-        let id = cx.new(|cx| InputState::new(window, cx).placeholder("Made from the name"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("add-agent-search")));
+        let name =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("add-agent-name-example")));
+        let command =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("add-agent-program-example")));
+        let id = cx.new(|cx| InputState::new(window, cx).placeholder(t!("add-agent-id-made")));
         let subs = vec![
             cx.observe(&workspace, |_, _, cx| cx.notify()),
             cx.observe(&search, |_, _, cx| cx.notify()),
@@ -133,7 +132,7 @@ impl AddAgentSheet {
             cx.observe_in(&name, window, |this: &mut Self, name, window, cx| {
                 let made = registry::id_from_name(&name.read(cx).value());
                 let hint = if made.is_empty() {
-                    "Made from the name".to_string()
+                    t!("add-agent-id-made")
                 } else {
                     made
                 };
@@ -227,11 +226,11 @@ impl AddAgentSheet {
             (_, true, _) => h_flex()
                 .gap(px(6.))
                 .child(Spinner::new().xsmall().color(muted))
-                .child("Checking…")
+                .child(t!("connections-checking"))
                 .into_any_element(),
             (_, false, Some(_)) => div()
                 .text_color(palette::caution(cx))
-                .child("Offline")
+                .child(t!("composer-offline"))
                 .into_any_element(),
             (Some(r), false, None) if r.fetched_at > 0 => div()
                 .child(match crate::time::since(r.fetched_at) {
@@ -245,7 +244,7 @@ impl AddAgentSheet {
         let refresh = ui::icon_button(
             "registry-refresh",
             IconName::RefreshCw,
-            "Check the registry again",
+            t!("add-agent-registry-refresh"),
         )
         .disabled(loading)
         .on_click(cx.listener(|this, _, _, cx| {
@@ -280,11 +279,11 @@ impl AddAgentSheet {
                 h_flex()
                     .gap(px(8.))
                     .child(Spinner::new().small().color(muted))
-                    .child("Reading the ACP Registry…"),
+                    .child(t!("add-agent-registry-reading")),
                 cx,
             ),
             None => {
-                let why = error.unwrap_or_else(|| "The ACP Registry hasn't been read yet.".into());
+                let why = error.unwrap_or_else(|| t!("add-agent-registry-unread"));
                 Self::placeholder(
                     v_flex()
                         .items_center()
@@ -294,7 +293,7 @@ impl AddAgentSheet {
                             Button::new("registry-retry")
                                 .small()
                                 .outline()
-                                .label("Try again")
+                                .label(t!("connections-try-again"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.workspace
                                         .update(cx, |ws, cx| ws.load_registry(true, cx));
@@ -307,10 +306,7 @@ impl AddAgentSheet {
                 let hits: Vec<RegistryAgent> = r.search(&query).into_iter().cloned().collect();
                 if hits.is_empty() {
                     Self::placeholder(
-                        div().child(format!(
-                            "No agent in the registry matches “{}”.",
-                            query.trim()
-                        )),
+                        div().child(t!("add-agent-registry-none", query = query.trim())),
                         cx,
                     )
                 } else {
@@ -386,7 +382,7 @@ impl AddAgentSheet {
                 .test_support()
                 .text_size(px(text::BODY))
                 .text_color(muted)
-                .child("Built in")
+                .child(t!("add-agent-built-in"))
                 .into_any_element(),
             RowState::Added { update: None } => h_flex()
                 .id(SharedString::from(format!("registry-added-{id}")))
@@ -398,13 +394,13 @@ impl AddAgentSheet {
                         .xsmall()
                         .text_color(palette::emerald(cx)),
                 )
-                .child("Added")
+                .child(t!("add-agent-added"))
                 .into_any_element(),
             RowState::Added { update: Some(v) } => {
                 Button::new(SharedString::from(format!("registry-update-{id}")))
                     .small()
                     .outline()
-                    .label(format!("Update to {v}"))
+                    .label(t!("settings-agents-update-to", version = v))
                     .on_click(install)
                     .into_any_element()
             }
@@ -419,18 +415,18 @@ impl AddAgentSheet {
             RowState::Failed(_) => Button::new(SharedString::from(format!("registry-add-{id}")))
                 .small()
                 .outline()
-                .label("Retry")
+                .label(t!("sidebar-retry"))
                 .on_click(install)
                 .into_any_element(),
             RowState::Unavailable => div()
                 .text_size(px(text::BODY))
                 .text_color(muted)
-                .child(format!("Not for {}", crate::words::words().this_computer))
+                .child(t!("add-agent-unavailable"))
                 .into_any_element(),
             RowState::Available => Button::new(SharedString::from(format!("registry-add-{id}")))
                 .small()
                 .outline()
-                .label("Add")
+                .label(t!("connections-add"))
                 .on_click(install)
                 .into_any_element(),
         };
@@ -465,7 +461,7 @@ impl AddAgentSheet {
                 .text_color(muted.opacity(0.7))
                 .hover(|s| s.text_color(theme.foreground))
                 .child(Icon::new(crate::assets::Lucide::SquareArrowOutUpRight).size(px(11.)))
-                .tip("Open its website")
+                .tip(t!("add-agent-website"))
                 .on_click(move |_, _, cx| cx.open_url(&url))
         });
         h_flex()
@@ -540,15 +536,17 @@ impl AddAgentSheet {
     // Your own command
 
     fn add_arg(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. --acp"));
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("add-agent-argument-example")));
         input.update(cx, |s, cx| s.focus(window, cx));
         self.args.push(input);
         cx.notify();
     }
 
     fn add_env(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("NAME"));
-        let value = cx.new(|cx| InputState::new(window, cx).placeholder("Value"));
+        let name =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("add-agent-variable-example")));
+        let value = cx.new(|cx| InputState::new(window, cx).placeholder(t!("managers-key-value")));
         name.update(cx, |s, cx| s.focus(window, cx));
         self.env.push(EnvRow {
             name,
@@ -614,7 +612,7 @@ impl AddAgentSheet {
                         ui::icon_button(
                             SharedString::from(format!("arg-remove-{i}")),
                             IconName::Close,
-                            "Remove",
+                            t!("settings-remove"),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if i < this.args.len() {
@@ -649,15 +647,9 @@ impl AddAgentSheet {
                         }),
                     )
                     .tooltip(if secret {
-                        format!(
-                            "Secret: kept in {}",
-                            crate::words::words().your_credential_store
-                        )
+                        t!("add-agent-variable-secret")
                     } else {
-                        format!(
-                            "Keep it in {} instead of settings",
-                            crate::words::words().your_credential_store
-                        )
+                        t!("add-agent-variable-make-secret")
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(row) = this.env.get_mut(i) {
@@ -692,7 +684,7 @@ impl AddAgentSheet {
                         ui::icon_button(
                             SharedString::from(format!("env-remove-{i}")),
                             IconName::Close,
-                            "Remove",
+                            t!("settings-remove"),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if i < this.env.len() {
@@ -704,20 +696,15 @@ impl AddAgentSheet {
                     .into_any_element()
             })
             .collect();
-        let add_row = |id: &'static str, label: &'static str| {
+        let add_row = |id: &'static str, label: String| {
             Button::new(id)
                 .ghost()
                 .xsmall()
                 .icon(Icon::new(IconName::Plus).text_color(muted))
                 .label(label)
         };
-        let id_hint = "Threads and settings know the agent by it. Lowercase letters, digits, dots, dashes and underscores.";
-        let env_hint = (!self.env.is_empty()).then(|| {
-            format!(
-                "A locked value is kept in {}, never in settings.toml.",
-                crate::words::words().your_credential_store
-            )
-        });
+        let id_hint = t!("add-agent-id-note");
+        let env_hint = (!self.env.is_empty()).then(|| t!("add-agent-environment-note"));
         div()
             .id("command-form")
             .test_support()
@@ -730,26 +717,48 @@ impl AddAgentSheet {
                     .pt(px(4.))
                     .pb(px(16.))
                     .gap(px(16.))
-                    .child(Self::field("Name", Input::new(&self.name).id("command-name").small(), None, cx))
                     .child(Self::field(
-                        "Program",
-                        div().font_family(mono.clone()).child(Input::new(&self.command).id("command-program").small()),
-                        Some("Its name on your PATH, or its full path. Trek talks to it over the Agent Client Protocol, on stdin and stdout; it keeps its own login."),
-                        cx,
-                    ))
-                    .child(Self::field(
-                        "Arguments",
-                        v_flex().gap(px(6.)).children(args).child(h_flex().child(add_row("arg-add", "Add argument").on_click(cx.listener(|this, _, window, cx| this.add_arg(window, cx))))),
+                        &t!("settings-project-name"),
+                        Input::new(&self.name).id("command-name").small(),
                         None,
                         cx,
                     ))
                     .child(Self::field(
-                        "Environment",
-                        v_flex().gap(px(6.)).children(env).child(h_flex().child(add_row("env-add", "Add variable").on_click(cx.listener(|this, _, window, cx| this.add_env(window, cx))))),
+                        &t!("add-agent-program"),
+                        div()
+                            .font_family(mono.clone())
+                            .child(Input::new(&self.command).id("command-program").small()),
+                        Some(&t!("add-agent-program-note")),
+                        cx,
+                    ))
+                    .child(Self::field(
+                        &t!("add-agent-arguments"),
+                        v_flex().gap(px(6.)).children(args).child(h_flex().child(
+                            add_row("arg-add", t!("add-agent-add-argument")).on_click(
+                                cx.listener(|this, _, window, cx| this.add_arg(window, cx)),
+                            ),
+                        )),
+                        None,
+                        cx,
+                    ))
+                    .child(Self::field(
+                        &t!("add-agent-environment"),
+                        v_flex().gap(px(6.)).children(env).child(h_flex().child(
+                            add_row("env-add", t!("add-agent-add-variable")).on_click(
+                                cx.listener(|this, _, window, cx| this.add_env(window, cx)),
+                            ),
+                        )),
                         env_hint.as_deref(),
                         cx,
                     ))
-                    .child(Self::field("ID", div().font_family(mono).child(Input::new(&self.id).id("command-id").small()), Some(id_hint), cx)),
+                    .child(Self::field(
+                        "ID",
+                        div()
+                            .font_family(mono)
+                            .child(Input::new(&self.id).id("command-id").small()),
+                        Some(&id_hint),
+                        cx,
+                    )),
             )
             .into_any_element()
     }
@@ -799,7 +808,7 @@ impl AddAgentSheet {
         let agent = match registry::custom(&name, &id, &command, args, env, &taken) {
             Ok(agent) => agent,
             Err(e) => {
-                self.error = Some(e.to_string());
+                self.error = Some(Said::of(e.as_ref()).shown().into_owned());
                 return cx.notify();
             }
         };
@@ -817,7 +826,7 @@ impl AddAgentSheet {
                     match &added {
                         Ok(()) if up => this.close(window, cx),
                         Ok(()) => {}
-                        Err(e) => this.error = Some(e.to_string()),
+                        Err(e) => this.error = Some(Said::of(e.as_ref()).shown().into_owned()),
                     }
                     cx.notify();
                     up
@@ -825,10 +834,14 @@ impl AddAgentSheet {
                 .unwrap_or(false);
             workspace.update(cx, |ws, cx| {
                 let message = match added {
-                    Ok(()) => format!("Added {name}"),
+                    Ok(()) => t!("add-agent-done", name = name),
                     // The sheet says it.
                     Err(_) if up => return,
-                    Err(e) => format!("{name} wasn't added. {e}"),
+                    Err(e) => t!(
+                        "add-agent-failed",
+                        name = name,
+                        why = Said::of(e.as_ref()).shown()
+                    ),
                 };
                 if up
                     && ws.route != Route::Settings(SettingsPage::Agents)
@@ -858,7 +871,7 @@ impl AddAgentSheet {
             .cursor_pointer()
             .hover(|s| s.text_color(theme.foreground))
             .child(Icon::new(crate::icons::Mark::Models).size(px(13.)))
-            .child("Paying per token instead? Add an API key")
+            .child(t!("add-agent-api-key"))
             .child(Icon::new(IconName::ChevronRight).size(px(12.)))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.close(window, cx);
@@ -895,7 +908,7 @@ impl AddAgentSheet {
                     Button::new("command-cancel")
                         .small()
                         .ghost()
-                        .label("Cancel")
+                        .label(t!("connections-cancel"))
                         .disabled(self.saving)
                         .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                 )
@@ -904,9 +917,9 @@ impl AddAgentSheet {
                         .small()
                         .primary()
                         .label(if self.saving {
-                            "Saving…"
+                            t!("connections-saving")
                         } else {
-                            "Add agent"
+                            t!("add-agent-add")
                         })
                         .loading(self.saving)
                         .on_click(cx.listener(|this, _, window, cx| this.add_command(window, cx))),
@@ -929,16 +942,30 @@ impl Render for AddAgentSheet {
             .pt(px(16.))
             .pb(px(12.))
             .gap(px(4.))
-            .child(div().text_size(px(text::HEADING)).font_semibold().child("Add an agent"))
+            .child(
+                div()
+                    .text_size(px(text::HEADING))
+                    .font_semibold()
+                    .child(t!("add-agent-title")),
+            )
             .child(
                 div()
                     .max_w(px(520.))
                     .text_size(px(text::BODY))
                     .line_height(relative(1.5))
                     .text_color(theme.muted_foreground)
-                    .child("Any agent that speaks the Agent Client Protocol runs in Trek like the built-in ones, signed in with its own account."),
+                    .child(t!("add-agent-note")),
             )
-            .child(h_flex().pt(px(12.)).child(ui::segmented("add-agent-tab", vec![(Tab::Registry, "ACP Registry"), (Tab::Command, "Your own command")], self.tab, pick, cx)));
+            .child(h_flex().pt(px(12.)).child(ui::segmented(
+                "add-agent-tab",
+                vec![
+                    (Tab::Registry, "ACP Registry".to_string()),
+                    (Tab::Command, t!("add-agent-tab-command")),
+                ],
+                self.tab,
+                pick,
+                cx,
+            )));
         let body = match self.tab {
             Tab::Registry => self.registry_body(cx),
             Tab::Command => self.command_body(cx),
@@ -962,7 +989,7 @@ pub fn source_line(agent: &AgentId) -> Option<String> {
     let a = trek_core::catalog::added_agent(id)?;
     Some(match a.source {
         AgentSource::Registry => match a.distribution.as_deref() {
-            Some(kind @ ("npx" | "uvx")) => format!("ACP Registry · runs with {kind}"),
+            Some(kind @ ("npx" | "uvx")) => t!("add-agent-source-runs", kind = kind),
             _ => "ACP Registry".to_string(),
         },
         AgentSource::Command => a.command_line(),

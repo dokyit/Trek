@@ -207,3 +207,57 @@ worktree-app-other-agents = { $count ->
 } Trek can't import
 worktree-app-title = Bring over from { $app }?
 worktree-app-bring = Bring over
+## Sharing a thread: a link, a file, another app or computer
+
+share-title = Share “{ $title }”
+share-note = A read-only copy of this thread. The thread itself stays on your { -os.kind ->
+    [mac] Mac
+    [windows] PC
+   *[other] computer
+}.
+share-tab-link = Link
+share-tab-export = Export
+share-tab-send = Send to
+share-tools = Include tool calls and diffs
+share-thinking = Include thinking
+share-hide = Hide file paths and secrets
+share-hide-note = Your home folder shows as ~, files outside the project by name only, and keys and tokens are taken out.
+share-anyone = Anyone with the link can view
+share-anyone-on = A secret GitHub gist: not listed anywhere, but anyone who has the link can open it.
+share-anyone-off = Off: no link is made.
+share-link-creating = Creating link…
+share-link-updating = Updating link…
+share-link-deleting = Deleting link…
+share-link-copied = Copied the link
+share-markdown = Markdown (.md)
+share-markdown-note = Text with its formatting, for notes and repositories.
+share-html = HTML page
+share-html-note = One file that opens in any browser, light or dark.
+share-json = Transcript (JSON)
+share-json-note = Every item as Trek stores it, for scripts and tools.
+share-saved = Saved { $file }
+share-phone-note = A notification on your phone that opens the thread in Trek there.
+share-phone-off = Turn on phone notifications in Settings › { settings-page-mobile } first.
+share-machine-note = A new thread on { $name } that starts from this conversation.
+share-machine-off = { $name } can't be reached right now.
+share-more = More…
+share-more-note = { -os.kind ->
+    [windows] Nearby Sharing, Outlook, Teams and the other apps in Windows' share window.
+   *[other] AirDrop, Messages, Mail, Notes and the rest of the share menu.
+}
+share-windows-failed = Windows' share window couldn't open
+## What went wrong with a thread's link
+
+share-gh-signed-out = GitHub CLI isn't signed in. Run `gh auth login` in a terminal, then try again.
+share-gh-no-scope = Your GitHub CLI login can't make gists. Run `gh auth refresh -s gist`, then try again.
+share-gist-gone = GitHub doesn't have that gist any more.
+share-gh-failed = GitHub CLI couldn't do it.
+share-gh-said = GitHub CLI said: { $line }
+share-gh-missing = GitHub CLI (gh) isn't installed. Install it from cli.github.com, then run `gh auth login`.
+share-gh-not-run = Couldn't run GitHub CLI: { $why }
+share-gh-not-given = Couldn't hand the thread to GitHub CLI: { $why }
+share-gh-not-finished = GitHub CLI didn't finish: { $why }
+share-gh-no-link = GitHub CLI made no link.
+share-link-create = Create link
+share-link-delete = Delete link
+share-save = Save…

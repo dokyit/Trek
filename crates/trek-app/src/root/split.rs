@@ -16,6 +16,7 @@ use gpui_kit::base::TextSelection;
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 /// A pane's header: what's in it, the way to close it, and which has the focus.
 const HEADER: f32 = 30.;
@@ -331,7 +332,7 @@ impl TrekWindow {
                         .flex_none()
                         .text_size(to_rems(text::META))
                         .text_color(theme.muted_foreground)
-                        .child("Widen the window to see both"),
+                        .child(t!("window-split-narrow")),
                 )
             })
             .when(!alone, |el| {
@@ -353,7 +354,7 @@ impl TrekWindow {
                         Pane::Right => "split-close-right",
                     },
                     IconName::Close,
-                    "Close pane (⌘W)", // icon_button( localizes
+                    t!("window-split-close-tip"), // icon_button( localizes
                 )
                 .xsmall()
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -557,7 +558,7 @@ impl TrekWindow {
             return vec![];
         }
         let theme = cx.theme().clone();
-        let zone = |id: &'static str, label: &'static str| {
+        let zone = |id: &'static str, label: String| {
             let tint = theme.foreground;
             let group = SharedString::from(id);
             div()
@@ -599,7 +600,7 @@ impl TrekWindow {
             .filter(|_| crate::workspace::split::fits(panes))
         {
             None => vec![
-                zone("split-drop", "Open beside")
+                zone("split-drop", t!("thread-open-beside"))
                     .right_0()
                     .w(px((room / 2.).max(0.)))
                     .on_drop(cx.listener(|this, d: &DraggedThread, _, cx| {
@@ -611,7 +612,7 @@ impl TrekWindow {
             Some(split) => {
                 let width = left_width(split.ratio, panes);
                 vec![
-                    zone("split-drop-left", "Open here")
+                    zone("split-drop-left", t!("window-split-here"))
                         .left_0()
                         .w(px(width))
                         .on_drop(cx.listener(|this, d: &DraggedThread, _, cx| {
@@ -619,7 +620,7 @@ impl TrekWindow {
                                 .update(cx, |ws, cx| ws.open_in_pane(Pane::Left, &d.id, cx))
                         }))
                         .into_any_element(),
-                    zone("split-drop-right", "Open here")
+                    zone("split-drop-right", t!("window-split-here"))
                         .left(px(width + DIVIDER))
                         .right_0()
                         .on_drop(cx.listener(|this, d: &DraggedThread, _, cx| {
@@ -645,7 +646,7 @@ impl TrekWindow {
         } else {
             self.workspace.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
-                    message: "Open a thread first, then another beside it".into(),
+                    message: t!("window-split-no-thread"),
                     undo: None,
                 })
             });

@@ -380,3 +380,13 @@ error-endpoint-moved = { $name } sends this address to { $place }. An endpoint's
 error-endpoint-moved-elsewhere = somewhere else
 error-endpoint-not-a-reply = { $name } answered, but not with a chat reply (it began with “{ $start }”). Is the address the API's base URL? It usually ends in /v1.
 error-endpoint-empty-reply = { $name } answered, but not with a chat reply (it began with nothing). Is the address the API's base URL? It usually ends in /v1.
+
+# Sending a thread, or a test, to the phone as a notification.
+push-turn-on-first = Turn on phone notifications first: the thread goes to your phone as one, which opens it when tapped.
+push-thread-sent = Sent to your phone. Tap the notification to open the thread there.
+push-thread-not-sent = Couldn't send it to your phone
+push-test-sent = Sent. It should be on your phone in a moment.
+push-test-not-sent = Couldn't send it
+# $failed is `push-thread-not-sent` or `push-test-not-sent`.
+push-failed-why = { $failed }: { $error }
+push-failed-no-phone = { $failed }: no phone takes notifications yet

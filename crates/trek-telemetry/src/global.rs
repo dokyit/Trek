@@ -11,6 +11,7 @@ use crate::{Batch, Config, Status, Telemetry};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+use trek_i18n::said;
 
 /// The loop wakes at least this often.
 const TICK_SECS: i64 = 600;
@@ -185,9 +186,9 @@ async fn post_usage<T>(batch: &Batch, send: impl std::future::Future<Output = T>
 async fn post(client: &reqwest::Client, batch: &Batch) -> Outcome {
     match client.post(&batch.url).json(&batch.body).send().await {
         Ok(response) => Outcome::of_status(response.status().as_u16()),
-        Err(e) if e.is_timeout() => Outcome::Retry("it timed out".into()),
-        Err(e) if e.is_connect() => Outcome::Retry("no connection".into()),
-        Err(e) => Outcome::Retry(e.without_url().to_string()),
+        Err(e) if e.is_timeout() => Outcome::Retry(said!("posthog-late")),
+        Err(e) if e.is_connect() => Outcome::Retry(said!("posthog-offline")),
+        Err(e) => Outcome::Retry(e.without_url().to_string().into()),
     }
 }
 
@@ -360,7 +361,7 @@ pub fn send_feedback(feedback: Feedback) -> Answer {
             .build();
         let outcome = match client {
             Ok(client) => post(&client, &batch).await,
-            Err(e) => Outcome::Retry(e.to_string()),
+            Err(e) => Outcome::Retry(e.to_string().into()),
         };
         let result = match outcome {
             Outcome::Sent => {

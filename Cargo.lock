@@ -11059,6 +11059,7 @@ dependencies = [
  "tracing",
  "trek-caught",
  "trek-core",
+ "trek-i18n",
  "trek-logging",
  "uuid",
 ]

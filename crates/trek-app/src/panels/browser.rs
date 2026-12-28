@@ -1475,7 +1475,7 @@ pub struct BrowserPanel {
     adblock_reload: bool,
     picking: bool,
     /// A part is being picked for a board of screens (`bring`): where its picture goes.
-    part_wanted: Option<async_channel::Sender<Result<crate::designs::Page, String>>>,
+    part_wanted: Option<async_channel::Sender<Result<crate::designs::Page, trek_i18n::Said>>>,
     /// A page is being taken for one, and is scrolled meanwhile.
     taking: bool,
     /// Asks the picker what the user picked, while `picking` (`watch_pick`).

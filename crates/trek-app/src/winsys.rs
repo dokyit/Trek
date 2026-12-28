@@ -68,11 +68,7 @@ pub fn badge_rgba(count: usize, size: usize) -> Vec<u8> {
 /// What the taskbar button's badge says to a screen reader.
 #[cfg(any(windows, test, feature = "test-support"))]
 pub fn badge_description(count: usize) -> String {
-    format!(
-        "{count} thread{} need{} you",
-        if count == 1 { "" } else { "s" },
-        if count == 1 { "s" } else { "" }
-    )
+    trek_i18n::t!("app-needs-you", count = count)
 }
 
 /// Put `count` on the taskbar button of window `hwnd` (cleared at 0). Returns whether it was

@@ -19,6 +19,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::rc::Rc;
+use trek_i18n::{said, t};
 use trek_telemetry::{Diagnostics, Feedback, Kind, NotSent};
 
 const WIDTH: f32 = 470.;
@@ -83,15 +84,15 @@ pub struct FeedbackSheet {
     pub destination: Result<String, NotSent>,
     send: Send,
     /// What's wrong with what was typed.
-    pub problem: Option<&'static str>,
+    pub problem: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
-fn placeholder(kind: Kind) -> &'static str {
+fn placeholder(kind: Kind) -> String {
     match kind {
-        Kind::Bug => "What happened, and what did you expect?",
-        Kind::Idea => "What would you like Trek to do?",
-        Kind::Other => "What's on your mind?",
+        Kind::Bug => t!("feedback-bug-placeholder"),
+        Kind::Idea => t!("feedback-idea-placeholder"),
+        Kind::Other => t!("feedback-other-placeholder"),
     }
 }
 
@@ -102,9 +103,7 @@ impl FeedbackSheet {
                 .auto_grow(4, 10)
                 .placeholder(placeholder(Kind::Bug))
         });
-        let email = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Email, if you'd like a reply (optional)")
-        });
+        let email = cx.new(|cx| InputState::new(window, cx).placeholder(t!("feedback-email")));
         // A problem is about what was typed: typing again clears it.
         let typed = |this: &mut Self, event: &InputEvent, cx: &mut Context<Self>| {
             if matches!(event, InputEvent::Change) {
@@ -192,13 +191,13 @@ impl FeedbackSheet {
     fn check(&mut self, cx: &App) -> bool {
         let f = self.feedback(cx);
         self.problem = if f.message.is_empty() {
-            Some("Write what happened first.")
+            Some(t!("feedback-empty"))
         } else if f
             .email
             .as_deref()
             .is_some_and(|e| !trek_telemetry::feedback::plausible_email(e))
         {
-            Some("That email address doesn't look right.")
+            Some(t!("feedback-email-wrong"))
         } else {
             None
         };
@@ -220,7 +219,7 @@ impl FeedbackSheet {
         cx.spawn(async move |this, cx| {
             let result = answer
                 .await
-                .unwrap_or_else(|_| Err(NotSent::Failed("it stopped".into())));
+                .unwrap_or_else(|_| Err(NotSent::Failed(said!("feedback-stopped"))));
             let _ = this.update(cx, |this, cx| {
                 this.stage = match result {
                     Ok(()) => Stage::Sent,
@@ -238,7 +237,7 @@ impl FeedbackSheet {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(self.feedback(cx).report()));
-        crate::toast::push(window, "Report copied", cx);
+        crate::toast::push(window, t!("feedback-copied"), cx);
     }
 
     fn file_on_github(&mut self, cx: &mut Context<Self>) {
@@ -252,29 +251,23 @@ impl FeedbackSheet {
     /// What it sends, in a line.
     fn summary(&self, cx: &App) -> String {
         let f = self.feedback(cx);
-        let you = if f.email.is_some() {
-            "your message and email"
-        } else {
-            "your message"
-        };
+        let email = if f.email.is_some() { "yes" } else { "no" };
         match (&f.diagnostics, self.include_diagnostics) {
-            (_, false) => format!("Sends {you}, and nothing else."),
-            (None, true) => format!("Sends {you} and diagnostics (reading the log…)."),
+            (_, false) => t!("feedback-sends-message", email = email),
+            (None, true) => t!("feedback-sends-reading", email = email),
             (Some(d), true) => {
-                let errors = match d.recent_errors.len() {
-                    0 => "no recent errors".to_string(),
-                    1 => "1 recent error".to_string(),
-                    n => format!("{n} recent errors"),
-                };
                 let os = match &d.platform.os_version {
                     Some(v) => format!("{} {v}", d.platform.os),
                     None => d.platform.os.to_string(),
                 };
-                format!(
-                    "Sends {you}, Trek {} on {os} ({}), {errors} and the last {} lines of its log.",
-                    d.platform.app_version,
-                    d.platform.arch,
-                    d.log_tail.len()
+                t!(
+                    "feedback-sends-all",
+                    email = email,
+                    version = d.platform.app_version.to_string(),
+                    os = os,
+                    arch = d.platform.arch.to_string(),
+                    errors = d.recent_errors.len(),
+                    lines = d.log_tail.len()
                 )
             }
         }
@@ -291,14 +284,11 @@ fn note(text: impl Into<SharedString>, cx: &App) -> Div {
 
 impl FeedbackSheet {
     fn sent(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let reply = self
-            .email
-            .read(cx)
-            .value()
-            .trim()
-            .is_empty()
-            .then_some("It went to Trek's developer.")
-            .unwrap_or("It went to Trek's developer, who may write back to the email you gave.");
+        let reply = if self.email.read(cx).value().trim().is_empty() {
+            t!("feedback-went")
+        } else {
+            t!("feedback-went-reply")
+        };
         v_flex()
             .id("feedback-sent")
             .test_support()
@@ -317,7 +307,7 @@ impl FeedbackSheet {
                         div()
                             .text_size(px(text::HEADING))
                             .font_semibold()
-                            .child("Thanks, it's sent"),
+                            .child(t!("feedback-thanks")),
                     ),
             )
             .child(note(reply, cx))
@@ -326,7 +316,7 @@ impl FeedbackSheet {
                     Button::new("feedback-done")
                         .small()
                         .primary()
-                        .label("Done")
+                        .label(t!("usage-picked"))
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 ),
             )
@@ -348,12 +338,9 @@ impl Render for FeedbackSheet {
         let can_send = self.destination.is_ok();
         // Where it goes, or why it can't, or why it didn't.
         let (status, failed) = match (&self.stage, &self.destination) {
-            (Stage::NotSent(why), _) => (why.message(), true),
-            (_, Err(why)) => (why.message(), false),
-            (_, Ok(host)) => (
-                format!("Goes to Trek's developer through PostHog ({host})."),
-                false,
-            ),
+            (Stage::NotSent(why), _) => (why.message().shown().into_owned(), true),
+            (_, Err(why)) => (why.message().shown().into_owned(), false),
+            (_, Ok(host)) => (t!("feedback-goes-to", host = host), false),
         };
         let report = self.showing.then(|| self.feedback(cx).report());
         v_flex()
@@ -365,25 +352,31 @@ impl Render for FeedbackSheet {
             .child(
                 v_flex()
                     .gap(px(4.))
-                    .child(div().text_size(px(text::HEADING)).font_semibold().child("Send feedback"))
-                    .child(note("A bug, an idea, or anything else about Trek.", cx)),
+                    .child(
+                        div()
+                            .text_size(px(text::HEADING))
+                            .font_semibold()
+                            .child(t!("feedback-title")),
+                    )
+                    .child(note(t!("feedback-note"), cx)),
             )
             .child(h_flex().child(crate::ui::segmented(
                 "feedback-kind",
-                vec![(Kind::Bug, "Bug"), (Kind::Idea, "Idea"), (Kind::Other, "Other")],
+                vec![
+                    (Kind::Bug, t!("feedback-bug")),
+                    (Kind::Idea, t!("feedback-idea")),
+                    (Kind::Other, t!("feedback-other")),
+                ],
                 self.kind,
                 pick,
                 cx,
             )))
             .child(
-                div()
-                    .id("feedback-message")
-                    .test_support()
-                    .child(
-                        Textarea::new(&self.message)
-                            .aria_label("Feedback")
-                            .text_size(px(text::BODY)),
-                    ),
+                div().id("feedback-message").test_support().child(
+                    Textarea::new(&self.message)
+                        .aria_label(t!("settings-about-feedback"))
+                        .text_size(px(text::BODY)),
+                ),
             )
             .child(
                 div()
@@ -401,11 +394,12 @@ impl Render for FeedbackSheet {
                             .flex_1()
                             .min_w_0()
                             .gap(px(2.))
-                            .child(div().text_size(px(text::BODY)).child("Include diagnostics"))
-                            .child(note(
-                                "The version, OS and architecture, recent errors and the end of Trek's log, with paths, emails and keys taken out.",
-                                cx,
-                            )),
+                            .child(
+                                div()
+                                    .text_size(px(text::BODY))
+                                    .child(t!("feedback-diagnostics")),
+                            )
+                            .child(note(t!("feedback-diagnostics-note"), cx)),
                     )
                     .child(
                         Switch::new("feedback-diagnostics")
@@ -432,7 +426,11 @@ impl Render for FeedbackSheet {
                                 Button::new("feedback-show")
                                     .ghost()
                                     .xsmall()
-                                    .label(if self.showing { "Hide" } else { "Show all" })
+                                    .label(if self.showing {
+                                        t!("connections-hide")
+                                    } else {
+                                        t!("settings-keys-show-all")
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.showing = !this.showing;
                                         cx.notify();
@@ -457,7 +455,7 @@ impl Render for FeedbackSheet {
                         )
                     }),
             )
-            .when_some(self.problem, |el, problem| {
+            .when_some(self.problem.clone(), |el, problem| {
                 el.child(
                     div()
                         .id("feedback-problem")
@@ -493,7 +491,7 @@ impl Render for FeedbackSheet {
                             // Its words start where the sheet's do; its fill hangs outside.
                             .ml(px(-crate::scale::space::M))
                             .icon(IconName::ExternalLink)
-                            .label("Report a bug on GitHub")
+                            .label(t!("feedback-github"))
                             .on_click(cx.listener(|this, _, _, cx| this.file_on_github(cx))),
                     )
                     .child(div().flex_1())
@@ -503,7 +501,7 @@ impl Render for FeedbackSheet {
                             Button::new("feedback-copy")
                                 .outline()
                                 .small()
-                                .label("Copy report")
+                                .label(t!("feedback-copy"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.copy_report(window, cx)),
                                 ),
@@ -514,9 +512,9 @@ impl Render for FeedbackSheet {
                             .primary()
                             .small()
                             .label(match (&self.stage, can_send) {
-                                (_, false) => "Copy report",
-                                (Stage::NotSent(_), true) => "Try again",
-                                _ => "Send",
+                                (_, false) => t!("feedback-copy"),
+                                (Stage::NotSent(_), true) => t!("connections-try-again"),
+                                _ => t!("keys-send"),
                             })
                             .disabled(sending || reading)
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),

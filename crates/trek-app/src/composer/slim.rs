@@ -13,6 +13,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
+use trek_i18n::t;
 
 /// What the board says of the box.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -125,7 +126,7 @@ impl Composer {
                 .id("composer-part")
                 .test_support()
                 .role(Role::Group)
-                .aria_label(format!("Only this part: {part}"))
+                .aria_label(t!("designs-only-part", part = &*part))
                 .flex_none()
                 .max_w(px(240.))
                 .h(px(CHIP))
@@ -147,7 +148,7 @@ impl Composer {
                         .keyboard_reachable(cx)
                         .test_support()
                         .role(Role::Button)
-                        .aria_label("Not only this part")
+                        .aria_label(t!("designs-not-only-part"))
                         .flex()
                         .flex_none()
                         .size(px(16.))
@@ -156,7 +157,7 @@ impl Composer {
                         .rounded(px(fluent::control(radius::CONTROL)))
                         .cursor_pointer()
                         .hover(|s| s.bg(look::chip_fill(cx)))
-                        .tip("Not only this part")
+                        .tip(t!("designs-not-only-part"))
                         .child(
                             Icon::new(crate::assets::Lucide::X)
                                 .size(px(11.))

@@ -739,3 +739,21 @@ approval-rule-add = Aggiungi regola e consenti
 secret-card-title = { $agent } ha bisogno di un segreto
 secret-card-note = Trek lo tiene in un file privato fino alla chiusura e dice all’agente dove si trova. Resta fuori dalla conversazione.
 secret-card-decline = Rifiuta
+thread-to-machine = Continua su { $name }
+answer-open-program-note =
+    { $path }
+
+    Aprirlo avvia un programma. Aprilo solo se sai cosa fa.
+answer-open-program = Aprire un file che avvia un programma?
+answer-open-link-note =
+    { $url }
+
+    Questo link si apre nell’app che gestisce i link { $scheme }:. Aprilo solo se sai dove porta.
+answer-open-link = Aprire un link in un’altra app?
+answer-link-refused = Trek non apre i link { $scheme }:
+answer-link-nowhere = Nessun file o URL in { $url }
+## Links, paths and images in an answer
+
+answer-path-missing = Non trovato: { $shown }
+answer-path-unavailable = Non disponibile: { $shown }
+answer-image-web = Immagine web non caricata

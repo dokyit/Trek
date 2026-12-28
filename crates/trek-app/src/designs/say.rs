@@ -14,6 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::designs::Frame;
 use trek_core::designs::work::TAKES;
+use trek_i18n::t;
 
 /// The slim box: its width, and what it leaves of a narrow pane at either side.
 const BOX: f32 = 580.;
@@ -107,7 +108,7 @@ impl DesignsView {
             .id(id)
             .test_support()
             .role(Role::Button)
-            .aria_label(words)
+            .aria_label(words.clone())
             .flex_none()
             .h(px(height::SMALL))
             .px(px(space::M))
@@ -137,7 +138,7 @@ impl DesignsView {
         };
         self.quiet(
             id,
-            words,
+            &words,
             "",
             false,
             move |this, window, cx| {
@@ -256,22 +257,19 @@ impl DesignsView {
     ) -> AnyElement {
         let theme = cx.theme();
         let (muted, line) = (theme.muted_foreground, theme.foreground.opacity(0.14));
-        let count = match new.len() {
-            TAKES => "Five versions",
-            1 => "One version",
-            2 => "Two versions",
-            3 => "Three versions",
-            _ => "Four versions",
-        };
+        let count = t!("designs-count-versions", count = new.len());
         let words = match (agent, works) {
-            (Some(agent), true) if new.len() < TAKES => format!("{count} so far, by {agent}"),
-            (Some(agent), _) => format!("{count}, by {agent}"),
-            (None, _) => count.to_string(),
+            (Some(agent), true) if new.len() < TAKES => {
+                t!("designs-versions-so-far", versions = count, agent = &*agent)
+            }
+            (Some(agent), _) => t!("designs-versions-by", versions = count, agent = &*agent),
+            (None, _) => count,
         };
         let names: Vec<SharedString> = (new.iter())
             .map(|id| {
                 let take = (self.at().into_iter().flat_map(|f| &f.takes)).find(|t| t.id == *id);
-                take.map_or("A version".into(), |t| t.name.clone().into())
+                take.map_or_else(|| t!("designs-a-version"), |t| t.name.clone())
+                    .into()
             })
             .collect();
         let thumbs: Vec<AnyElement> = (new.iter().zip(names).enumerate())
@@ -378,17 +376,17 @@ impl DesignsView {
         let icon = crate::composer::hand_icon(level)
             .size(px(text::BODY))
             .text_color(ink);
-        let words = level.label();
+        let words = crate::settings_view::level_name(level);
         self.control(
             "designs-build-access",
             Some(icon),
-            words,
+            &words,
             "",
             open,
             |this, _, cx| this.toggle_menu(super::MenuOf::Access, cx),
             cx,
         )
-        .tip(level.description())
+        .tip(crate::settings_view::level_note(level))
     }
 
     /// The box that hands what's picked to an agent of the person's own, in place of the message
@@ -400,12 +398,12 @@ impl DesignsView {
         let muted = cx.theme().muted_foreground;
         let what = match self.picked.len() {
             1 => self.at().map(|f| f.name.clone()).unwrap_or_default(),
-            n => format!("{n} screens"),
+            n => t!("designs-count-screens", count = n),
         };
         let b = self.building.clone().unwrap_or_default();
         let project = match &b.project {
             Some(dir) => (dir.file_name()).map_or(String::new(), |n| n.to_string_lossy().into()),
-            None => "Pick a project".into(),
+            None => t!("designs-pick-project"),
         };
         let first = h_flex()
             .min_w_0()
@@ -416,14 +414,14 @@ impl DesignsView {
                     .max_w(px(300.))
                     .truncate()
                     .font_semibold()
-                    .child(format!("Build {what}")),
+                    .child(t!("designs-build-what", what = what)),
             )
             .child(
                 div()
                     .min_w_0()
                     .truncate()
                     .text_color(muted)
-                    .child("A new thread gets its page and its picture."),
+                    .child(t!("designs-build-gets")),
             )
             .into_any_element();
         let open = |of| self.menu.is_some_and(|(o, _)| o == of);
@@ -445,10 +443,10 @@ impl DesignsView {
             .into_any_element(),
             self.quiet(
                 "designs-build-where",
-                if b.worktree {
-                    "New worktree"
+                &if b.worktree {
+                    t!("composer-place-worktree")
                 } else {
-                    "In its folder"
+                    t!("designs-in-folder")
                 },
                 "",
                 open(MenuOf::Where),
@@ -465,7 +463,7 @@ impl DesignsView {
         let right = vec![
             self.quiet(
                 "designs-build-cancel",
-                "Cancel",
+                &t!("connections-cancel"),
                 "Esc",
                 false,
                 |this, window, cx| this.leave_build(window, cx),
@@ -474,7 +472,7 @@ impl DesignsView {
             .into_any_element(),
             self.main_button(
                 "designs-build-go",
-                "Build",
+                &t!("designs-build"),
                 "↩", // keys::shared in `main_button`
                 |this, window, cx| this.go_build(window, cx),
                 cx,

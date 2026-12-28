@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use trek_i18n::{Said, said};
 
 /// Events kept at most; the oldest go first.
 pub const MAX_QUEUED: usize = 500;
@@ -29,9 +30,9 @@ pub struct Queued {
 pub enum Outcome {
     Sent,
     /// Worth trying again later: no network, a timeout, PostHog busy or down (429, 5xx).
-    Retry(String),
+    Retry(Said),
     /// Never going to work: the key or the payload was turned down (4xx).
-    Rejected(String),
+    Rejected(Said),
 }
 
 impl Outcome {
@@ -39,8 +40,8 @@ impl Outcome {
     pub fn of_status(status: u16) -> Outcome {
         match status {
             200..=299 => Outcome::Sent,
-            408 | 429 | 500..=599 => Outcome::Retry(format!("PostHog answered {status}")),
-            _ => Outcome::Rejected(format!("PostHog turned it down ({status})")),
+            408 | 429 | 500..=599 => Outcome::Retry(said!("posthog-answered", status = status)),
+            _ => Outcome::Rejected(said!("posthog-refused", status = status)),
         }
     }
 }

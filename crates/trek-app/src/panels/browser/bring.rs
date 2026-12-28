@@ -14,6 +14,7 @@ use image::RgbaImage;
 use serde_json::Value;
 use std::time::Duration;
 use trek_core::designs::style::{LEARN_JS, Measured};
+use trek_i18n::{Said, said};
 
 /// How much of the page to bring in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,15 +95,16 @@ struct Taking<'a> {
     tab: u64,
 }
 
-const MOVED: &str = "Another page came to the front meanwhile.";
-const SILENT: &str = "The page didn’t answer. It may still be loading.";
+fn moved() -> Said {
+    said!("designs-cause-moved")
+}
 
 impl Taking<'_> {
     async fn sleep(&self, time: Duration) {
         self.cx.background_executor().timer(time).await;
     }
 
-    async fn within<T: Send + 'static>(&self, rx: async_channel::Receiver<T>) -> Result<T, String> {
+    async fn within<T: Send + 'static>(&self, rx: async_channel::Receiver<T>) -> Result<T, Said> {
         let (tx, first) = async_channel::bounded::<Option<T>>(1);
         let time = self.cx.background_executor().timer(ANSWERS);
         let answered = tx.clone();
@@ -118,56 +120,56 @@ impl Taking<'_> {
         let answer = first.recv().await.ok().flatten();
         // Whichever is still waiting ends with them.
         drop((wait, limit));
-        answer.ok_or_else(|| SILENT.into())
+        answer.ok_or_else(|| said!("designs-cause-no-answer"))
     }
 
     /// Run `js` in Trek's own world of the page, which has to be in front.
-    async fn js(&mut self, js: &str) -> Result<Value, String> {
+    async fn js(&mut self, js: &str) -> Result<Value, Said> {
         self.js_in(js, true).await
     }
 
-    async fn js_in(&mut self, js: &str, in_front: bool) -> Result<Value, String> {
+    async fn js_in(&mut self, js: &str, in_front: bool) -> Result<Value, Said> {
         let (tx, rx) = async_channel::bounded::<String>(1);
         let tab = self.tab;
         self.this
             .update(self.cx, |p, cx| {
                 if in_front && p.active != tab {
-                    return Err(MOVED.into());
+                    return Err(moved());
                 }
-                let tab = p.tabs.iter().find(|t| t.id == tab).ok_or(MOVED)?;
+                let tab = p.tabs.iter().find(|t| t.id == tab).ok_or_else(moved)?;
                 let done: isolated::Done = Box::new(move |answer| {
                     let _ = tx.try_send(answer);
                 });
-                isolated::eval(tab.view.read(cx).raw(), js, js, None, done)
+                isolated::eval(tab.view.read(cx).raw(), js, js, None, done).map_err(Said::from)
             })
-            .map_err(|_| MOVED.to_string())??;
-        agent_core::answer(&self.within(rx).await?)
+            .map_err(|_| moved())??;
+        Ok(agent_core::answer(&self.within(rx).await?)?)
     }
 
-    async fn picture(&mut self) -> Result<RgbaImage, String> {
+    async fn picture(&mut self) -> Result<RgbaImage, Said> {
         let tab = self.tab;
         let rx = self
             .this
             .update(self.cx, |p, cx| {
-                let tab = p.active_tab().filter(|t| t.id == tab).ok_or(MOVED)?;
+                let tab = p.active_tab().filter(|t| t.id == tab).ok_or_else(moved)?;
                 let view = tab.view.read(cx);
                 match p.visible && view.visible() {
                     true => Ok(agent::page_picture(view.raw())),
-                    false => Err("The page has to be on screen to be brought in."),
+                    false => Err(said!("designs-cause-not-on-screen")),
                 }
             })
-            .map_err(|_| MOVED.to_string())??;
+            .map_err(|_| moved())??;
         let bytes = self.within(rx).await??;
         self.cx
             .background_spawn(async move {
                 image::load_from_memory(&bytes)
                     .map(|i| i.into_rgba8())
-                    .map_err(|e| format!("The page’s picture couldn’t be read: {e}"))
+                    .map_err(|e| said!("designs-cause-picture-unread", error = e.to_string()))
             })
             .await
     }
 
-    async fn whole(&mut self, state: &Value, first: RgbaImage) -> Result<RgbaImage, String> {
+    async fn whole(&mut self, state: &Value, first: RgbaImage) -> Result<RgbaImage, Said> {
         let (w, h) = (
             number(state, "w", 1.).max(1.),
             number(state, "h", 1.).max(1.),
@@ -192,7 +194,7 @@ impl Taking<'_> {
         long: f64,
         k: f64,
         wide: u32,
-    ) -> Result<RgbaImage, String> {
+    ) -> Result<RgbaImage, Said> {
         let row = |y: f64| (y * k).round() as u32;
         let mut all = RgbaImage::new(wide, row(long));
         let mut y = 0.;
@@ -227,16 +229,16 @@ impl BrowserPanel {
         &mut self,
         take: Take,
         cx: &mut Context<Self>,
-    ) -> async_channel::Receiver<Result<Page, String>> {
+    ) -> async_channel::Receiver<Result<Page, Said>> {
         let (tx, rx) = async_channel::bounded(1);
         let page = (self.active_tab()).filter(|t| !t.page.url.starts_with("trek://"));
         let Some(id) = page.map(|t| t.id) else {
-            let _ = tx.try_send(Err("Open a page in the Browser first.".into()));
+            let _ = tx.try_send(Err(said!("designs-open-page-first")));
             return rx;
         };
         if self.taking {
             // Two at once would scroll it from under each other.
-            let _ = tx.try_send(Err("The page is still being taken.".into()));
+            let _ = tx.try_send(Err(said!("designs-cause-still-taken")));
             return rx;
         }
         self.stop_picking(cx);
@@ -283,7 +285,7 @@ impl BrowserPanel {
         tab: u64,
         take: Take,
         part: Option<([f64; 4], String)>,
-        tx: async_channel::Sender<Result<Page, String>>,
+        tx: async_channel::Sender<Result<Page, Said>>,
         cx: &mut Context<Self>,
     ) {
         self.taking = true;
@@ -306,9 +308,8 @@ impl BrowserPanel {
                 let k = first.width() as f64 / wide;
                 let picture = match (take, &part) {
                     (Take::Whole, _) => taking.whole(&state, first).await?,
-                    (_, Some((part, _))) => {
-                        crop(&first, wide, *part).ok_or("That part isn’t in view.")?
-                    }
+                    (_, Some((part, _))) => crop(&first, wide, *part)
+                        .ok_or_else(|| said!("designs-cause-part-out-of-view"))?,
                     _ => first,
                 };
                 let title = state["title"].as_str().unwrap_or_default().to_string();

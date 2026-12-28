@@ -5,6 +5,7 @@
 //! is someone else's code; what holds it is in `artifact::native` (`NativeSurface::page`) and
 //! `trek_core::designs::page`.
 
+use super::said_by;
 use crate::artifact::down::{self, Down};
 use crate::artifact::native::{Event, NativeSurface, PageSpec};
 use crate::artifact::weight;
@@ -15,6 +16,7 @@ use std::time::{Duration, Instant};
 use trek_core::designs::faults::{FAULTS_JS, Faults};
 use trek_core::designs::page::Files;
 use trek_core::designs::style::{LEARN_JS, Measured};
+use trek_i18n::{Said, said, t};
 
 /// The window a page is first laid out in is this tall.
 pub const TALL: f32 = 900.;
@@ -86,15 +88,15 @@ pub struct Asks {
 pub fn window(
     workspace: &Entity<crate::workspace::Workspace>,
     cx: &AsyncApp,
-) -> Result<raw_window_handle::RawWindowHandle, String> {
+) -> Result<raw_window_handle::RawWindowHandle, Said> {
     let main = cx.read_entity(workspace, |ws, _| ws.main_window);
-    let main = main.ok_or("Trek’s window was closed.")?;
+    let main = main.ok_or_else(|| said!("designs-cause-window"))?;
     let mut cx = cx.clone();
     main.update(&mut cx, |_, window, _| {
         let handle = raw_window_handle::HasWindowHandle::window_handle(window);
-        handle.map(|h| h.as_raw()).map_err(|e| e.to_string())
+        handle.map(|h| h.as_raw()).map_err(|e| e.to_string().into())
     })
-    .map_err(|e| e.to_string())?
+    .map_err(|e| said_by(&e))?
 }
 
 /// An origin for one run of a page.
@@ -111,7 +113,7 @@ pub fn run(
     #[cfg(feature = "shots")] loose: bool,
     window: raw_window_handle::RawWindowHandle,
     cx: &AsyncApp,
-) -> Result<(NativeSurface, async_channel::Receiver<Event>), String> {
+) -> Result<(NativeSurface, async_channel::Receiver<Event>), Said> {
     let (tx, rx) = async_channel::unbounded();
     let weighed = tx.downgrade();
     let spec = PageSpec {
@@ -123,7 +125,7 @@ pub fn run(
         loose,
         events: tx,
     };
-    let mut page = NativeSurface::page(spec, window).map_err(|why| down::said(&why).to_string())?;
+    let mut page = NativeSurface::page(spec, window).map_err(|why| down::said(&why))?;
     page.aside(width, TALL);
     let scales = page.scales();
     cx.spawn(async move |cx| weight::watch(scales, weighed, cx).await)
@@ -132,22 +134,15 @@ pub fn run(
 }
 
 /// What became of a page whose process has ended.
-fn ended() -> String {
+fn ended() -> Said {
     match weight::lately() {
-        true => format!(
-            "the page used more than {} GB of memory.",
-            weight::MOST >> 30
-        ),
-        false => "the page stopped.".into(),
+        true => said!("designs-cause-memory", gigabytes = weight::MOST >> 30),
+        false => said!("designs-cause-page-stopped"),
     }
 }
 
 /// `wait`, or an error once `until` has passed.
-async fn by<T>(
-    until: Instant,
-    wait: async_channel::Receiver<T>,
-    cx: &AsyncApp,
-) -> Result<T, String> {
+async fn by<T>(until: Instant, wait: async_channel::Receiver<T>, cx: &AsyncApp) -> Result<T, Said> {
     let late = cx
         .background_executor()
         .timer(until.saturating_duration_since(Instant::now()));
@@ -159,7 +154,7 @@ async fn by<T>(
         futures::future::Either::Left((Err(_), _)) => Err(ended()),
         // Stopped while it was asked something, it never answers.
         futures::future::Either::Right(_) if weight::lately() => Err(ended()),
-        futures::future::Either::Right(_) => Err("the page didn’t finish loading.".into()),
+        futures::future::Either::Right(_) => Err(said!("designs-cause-loading")),
     }
 }
 
@@ -168,7 +163,7 @@ pub async fn loaded(
     heard: &async_channel::Receiver<Event>,
     until: Instant,
     cx: &AsyncApp,
-) -> Result<(), String> {
+) -> Result<(), Said> {
     loop {
         match by(until, heard.clone(), cx).await? {
             Event::Loaded => return Ok(()),
@@ -186,7 +181,7 @@ pub async fn still(
     asks: Asks,
     window: raw_window_handle::RawWindowHandle,
     cx: &AsyncApp,
-) -> Result<Still, String> {
+) -> Result<Still, Said> {
     let began = Instant::now();
     let until = began + LIMIT;
     let mut took = Took::default();
@@ -232,7 +227,9 @@ pub async fn still(
     settled(&page, &heard, until, |s| s.drawn, cx).await?;
     took.laid_out = at.elapsed();
     let at = Instant::now();
-    let picture = page.picture().ok_or("pages can’t be pictured here.")?;
+    let picture = page
+        .picture()
+        .ok_or_else(|| said!("designs-cause-no-pictures"))?;
     let pixels = by(until, picture, cx).await??;
     took.pictured = at.elapsed();
     Ok(Still {
@@ -261,7 +258,7 @@ pub async fn said(
     js: &str,
     window: raw_window_handle::RawWindowHandle,
     cx: &AsyncApp,
-) -> Result<String, String> {
+) -> Result<String, Said> {
     let until = Instant::now() + LIMIT;
     let (mut page, heard) = run(
         files,
@@ -293,7 +290,7 @@ async fn settled(
     until: Instant,
     done: impl Fn(&State) -> bool,
     cx: &AsyncApp,
-) -> Result<State, String> {
+) -> Result<State, Said> {
     let enough = Instant::now() + FILLS;
     loop {
         while let Ok(event) = heard.try_recv() {
@@ -303,7 +300,7 @@ async fn settled(
         }
         let answer = by(until, page.ask(STATE_JS), cx).await?;
         let state: State =
-            serde_json::from_str(&answer).map_err(|_| "the page didn’t answer.".to_string())?;
+            serde_json::from_str(&answer).map_err(|_| said!("designs-cause-silent"))?;
         if done(&state) || Instant::now() > enough {
             return Ok(state);
         }
@@ -351,7 +348,7 @@ impl super::DesignsView {
                 .timer(crate::motion::scaled(super::GLIDE))
                 .await;
             let made = async {
-                let files = Rc::new(read.await.map_err(|e| e.to_string())?);
+                let files = Rc::new(read.await.map_err(|e| said_by(&e))?);
                 let window = window(&workspace, cx)?;
                 let at = Instant::now();
                 let (page, heard) = run(
@@ -365,15 +362,15 @@ impl super::DesignsView {
                 let made = at.elapsed();
                 loaded(&heard, at + LIMIT, cx).await?;
                 settled(&page, &heard, at + LIMIT, |s| s.full, cx).await?;
-                Ok::<_, String>((page, heard, made))
+                Ok::<_, Said>((page, heard, made))
             };
             let (page, heard, made) = match made.await {
                 Ok(made) => made,
                 Err(why) => {
                     let _ = this.update(cx, |this, cx| {
                         let why = match Down::of(&why) {
-                            Some(_) => down::shown(&why),
-                            None => format!("This page couldn’t be run: {why}"),
+                            Some(_) => why.shown().into_owned(),
+                            None => t!("designs-page-not-run", why = why.shown()),
                         };
                         this.page_ended(id, why, cx)
                     });
@@ -398,11 +395,11 @@ impl super::DesignsView {
                         let _ = this.update(cx, |this, cx| {
                             let id = this.live.take().map(|live| live.id);
                             let why = match weight::lately() {
-                                true => format!(
-                                    "This page was stopped: it used more than {} GB of memory.",
-                                    weight::MOST >> 30
+                                true => t!(
+                                    "designs-page-stopped-memory",
+                                    gigabytes = weight::MOST >> 30
                                 ),
-                                false => "This page stopped by itself.".into(),
+                                false => t!("designs-page-stopped"),
                             };
                             this.page_ended(id.unwrap_or_default(), why, cx);
                         });

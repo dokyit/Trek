@@ -2,8 +2,7 @@
 //! It's read, checked and written into the board's folder off the main thread, and only then put
 //! on the board.
 
-use super::{DesignsView, live, pics};
-use crate::artifact::down;
+use super::{DesignsView, live, pics, said_by};
 use crate::panels::browser::bring::Take;
 use crate::workspace::{Route, WorkspaceEvent};
 use gpui_kit::*;
@@ -11,6 +10,7 @@ use image::RgbaImage;
 use std::path::PathBuf;
 use trek_core::designs::style::Measured;
 use trek_core::designs::{self, Frame, Kind};
+use trek_i18n::{Said, said, t};
 
 pub enum Source {
     Bytes(Vec<u8>),
@@ -78,14 +78,12 @@ impl DesignsView {
                     };
                     let made = page_file(html, 1440., dir.clone(), &ws, cx).await;
                     let _ = this.update(cx, |this, cx| match made {
-                        Ok(_) if this.kept.as_ref().is_none_or(|k| k.dir != dir) => this.tell(
-                            "That screen wasn’t added: another board was opened meanwhile.",
-                            cx,
-                        ),
+                        Ok(_) if this.kept.as_ref().is_none_or(|k| k.dir != dir) => {
+                            this.tell(t!("designs-not-added"), cx)
+                        }
                         Ok((frame, style, _)) => this.add_learned(frame, style, cx),
                         Err(why) => {
-                            let why = down::shown(&why.to_string());
-                            this.tell(format!("That couldn’t be brought in: {why}"), cx)
+                            this.tell(t!("designs-not-brought", why = said_by(&why).shown()), cx)
                         }
                     });
                 }
@@ -118,12 +116,12 @@ impl DesignsView {
     /// A page is on its way from the Browser (none: there is no Browser open).
     pub fn page_coming(
         &mut self,
-        page: Option<async_channel::Receiver<Result<Page, String>>>,
+        page: Option<async_channel::Receiver<Result<Page, Said>>>,
         cx: &mut Context<Self>,
     ) {
         let Some(page) = page else {
             self.taking = None;
-            return self.tell("Open a page in the Browser first.", cx);
+            return self.tell(t!("designs-open-page-first"), cx);
         };
         let task = cx.spawn(async move |this, cx| {
             let page = page.recv().await;
@@ -137,7 +135,7 @@ impl DesignsView {
                 });
                 match page {
                     Ok(Ok(page)) => this.bring(move || page_frame(page), cx),
-                    Ok(Err(why)) => this.tell(why, cx),
+                    Ok(Err(why)) => this.tell(why.shown(), cx),
                     // The user left picking a part.
                     Err(_) => cx.notify(),
                 }
@@ -191,12 +189,13 @@ impl DesignsView {
                 this.coming.pop_front();
                 match ready {
                     // Another board since: its pictures are in the first one's folder.
-                    Ok(_) if this.kept.as_ref().is_none_or(|k| k.dir != board) => this.tell(
-                        "That screen wasn’t added: another board was opened meanwhile.",
-                        cx,
-                    ),
+                    Ok(_) if this.kept.as_ref().is_none_or(|k| k.dir != board) => {
+                        this.tell(t!("designs-not-added"), cx)
+                    }
                     Ok((frame, style)) => this.add_learned(frame, style, cx),
-                    Err(why) => this.tell(format!("That couldn’t be brought in: {why}"), cx),
+                    Err(why) => {
+                        this.tell(t!("designs-not-brought", why = said_by(&why).shown()), cx)
+                    }
                 }
                 this.bring_next(cx);
             });
@@ -222,14 +221,12 @@ pub async fn page_file(
         })
         .await?;
     let files = std::rc::Rc::new(files);
-    let window = live::window(workspace, cx).map_err(anyhow::Error::msg)?;
+    let window = live::window(workspace, cx)?;
     let asks = live::Asks {
         style: true,
         ..live::Asks::default()
     };
-    let still = live::still(files.clone(), (width, live::TALL), asks, window, cx)
-        .await
-        .map_err(anyhow::Error::msg)?;
+    let still = live::still(files.clone(), (width, live::TALL), asks, window, cx).await?;
     let files = Files::clone(&files);
     let (style, mut took) = (still.style, still.took);
     let at = std::time::Instant::now();
@@ -273,21 +270,27 @@ pub(super) fn keep_page(
 }
 
 /// What the strip says while a page is taken.
-pub(super) fn taking_words(take: Take) -> &'static str {
+pub(super) fn taking_words(take: Take) -> String {
     match take {
-        Take::Part => "Click a part of the page",
-        Take::InView | Take::Whole => "Taking the page…",
+        Take::Part => t!("designs-click-part"),
+        Take::InView | Take::Whole => t!("designs-taking"),
     }
 }
 
 fn picture(from: Source) -> anyhow::Result<Ready> {
     let (bytes, name) = match from {
-        Source::Bytes(bytes) => (bytes, "Pasted picture".to_string()),
+        Source::Bytes(bytes) => (bytes, t!("designs-pasted-picture")),
         Source::File(path) => {
             let size = std::fs::metadata(&path)?.len();
-            anyhow::ensure!(size <= designs::PICTURE_CAP, "the file is too large.");
+            anyhow::ensure!(
+                size <= designs::PICTURE_CAP,
+                said!("designs-cause-file-large")
+            );
             let name = path.file_stem().map(|n| n.to_string_lossy().to_string());
-            (std::fs::read(&path)?, name.unwrap_or("Picture".into()))
+            (
+                std::fs::read(&path)?,
+                name.unwrap_or_else(|| t!("designs-kind-picture")),
+            )
         }
     };
     let (whole, turned) = decoded(&bytes)?;
@@ -339,7 +342,7 @@ fn where_from(address: &str) -> Option<String> {
 /// A picture, turned as its file says it should be (a phone's photo), and whether it was.
 fn decoded(bytes: &[u8]) -> anyhow::Result<(RgbaImage, bool)> {
     use image::ImageDecoder as _;
-    let not = || anyhow::anyhow!("it isn’t a picture Trek can read.");
+    let not = || anyhow::anyhow!(said!("designs-cause-not-picture"));
     let reader = || {
         image::ImageReader::new(std::io::Cursor::new(bytes))
             .with_guessed_format()
@@ -348,7 +351,7 @@ fn decoded(bytes: &[u8]) -> anyhow::Result<(RgbaImage, bool)> {
     let (w, h) = reader()?.into_dimensions().map_err(|_| not())?;
     anyhow::ensure!(
         w as u64 * h as u64 <= designs::PIXEL_CAP,
-        "the picture is too large."
+        said!("designs-cause-picture-large")
     );
     let mut decoder = reader()?.into_decoder().map_err(|_| not())?;
     let turn = (decoder.orientation()).unwrap_or(image::metadata::Orientation::NoTransforms);
@@ -382,8 +385,11 @@ fn ready(
     let name: String = name.chars().take(NAME).collect();
     // A sliver is at least a point either way: a board with less isn't opened.
     let size = (size.0.max(1.), size.1.max(1.));
-    let name = if name.is_empty() { "Untitled" } else { &name };
-    let mut frame = Frame::new(id, name, kind, size);
+    let name = match name.is_empty() {
+        true => t!("note-untitled"),
+        false => name,
+    };
+    let mut frame = Frame::new(id, &name, kind, size);
     frame.added = chrono::Utc::now().timestamp_millis();
     Ok(Ready {
         frame,

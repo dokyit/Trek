@@ -40,12 +40,10 @@ use std::path::PathBuf;
 use trek_core::RunState;
 use trek_core::orchestrate::Consult;
 use trek_core::settings::FollowUp;
+use trek_i18n::t;
 
 actions!(ai_input, [UndoAllOrStop]);
 
-const PLACEHOLDER: &str = "Ask, plan or build… @ for context, / for commands";
-/// The placeholder in a narrow side bar, where the full one would be cut off.
-const PLACEHOLDER_NARROW: &str = "Ask, plan or build…";
 /// Below this side-bar width the pills go compact: the mode as its icon, the model without effort.
 const NARROW: f32 = 420.;
 
@@ -131,7 +129,7 @@ impl AiInput {
             TextareaState::new(window, cx)
                 .auto_grow(2, 10)
                 .submit_on_enter(!cmd_enter)
-                .placeholder(PLACEHOLDER)
+                .placeholder(t!("ide-chat-placeholder"))
         });
         let pickers = Pickers::new(window, cx);
         let tab = draft_key(workspace.read(cx), &scope);
@@ -552,7 +550,7 @@ impl AiInput {
             }
             if let Some(c) = consult.as_ref() {
                 if let Some(why) = ws.consult_unavailable(&ws.prefs_in(&self.scope).agent) {
-                    return toast(self, format!("Can't consult: {why}."), cx);
+                    return toast(self, t!("composer-consult-refused", why = why.shown()), cx);
                 }
                 match super::commands::consult_prompt(ws, &self.scope, &text, c) {
                     Ok(t) => text = t,
@@ -562,14 +560,14 @@ impl AiInput {
         }
         if let Some(e) = &self.editing {
             let why = if ws.turn_running(&e.thread) {
-                Some("Stop the running turn to send the edited message.")
+                Some(t!("composer-edit-while-running"))
             } else if !ws.can_rewind(&e.thread, &e.item) {
-                Some("That message can't be edited any more.")
+                Some(t!("composer-edit-too-late"))
             } else {
                 None
             };
             if let Some(message) = why {
-                return toast(self, message.into(), cx);
+                return toast(self, message, cx);
             }
         }
         let images = self.outbox.paths.clone();
@@ -710,7 +708,7 @@ impl AiInput {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Attach".into()),
+            prompt: Some(t!("composer-attach").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
@@ -794,10 +792,7 @@ impl AiInput {
                     "ai-chip-current".into(),
                     crate::file_icon::badge(&name, px(11.), cx),
                     name,
-                    format!(
-                        "{}\nThe file in front goes with your message",
-                        path.display()
-                    ),
+                    t!("ide-chat-file-in-front", path = path.display().to_string()),
                 )
                 .text_color(theme.muted_foreground)
                 .child(close("ai-chip-current-off".into()).on_click(cx.listener(
@@ -854,8 +849,8 @@ impl AiInput {
                         .size(px(11.))
                         .text_color(palette::accent(cx))
                         .into_any_element(),
-                    "Restate first".into(),
-                    "The agent says back what you asked before it starts (/restate)".into(),
+                    t!("composer-restate"),
+                    t!("ide-chat-restate-tip"),
                 )
                 .child(close("ai-chip-restate-off".into()).on_click(cx.listener(
                     |this, _, _, cx| {
@@ -870,7 +865,9 @@ impl AiInput {
             let names: Vec<String> = c
                 .consultants
                 .iter()
-                .map(|c| super::commands::consultant_name(ws, c))
+                .map(|c| {
+                    super::commands::consultant_name(ws, c, crate::composer::pickers::effort_name)
+                })
                 .collect();
             row = row.child(
                 chip(
@@ -879,8 +876,8 @@ impl AiInput {
                         .size(px(11.))
                         .text_color(palette::accent(cx))
                         .into_any_element(),
-                    format!("Consult {}", names.join(", ")),
-                    "These models are consulted with the next message (/consult)".into(),
+                    t!("ide-chat-consult", models = names.join(", ")),
+                    t!("ide-chat-consult-tip"),
                 )
                 .child(close("ai-chip-consult-off".into()).on_click(cx.listener(
                     |this, _, _, cx| {
@@ -907,7 +904,7 @@ impl AiInput {
             .rounded(px(fluent::control(radius::CONTROL)))
             .cursor_pointer()
             .hover(|s| s.bg(theme.foreground.opacity(0.07)))
-            .tip("Add context (@)")
+            .tip(t!("ide-chat-add-context"))
             .child(
                 Icon::new(IconName::Plus)
                     .size(px(14.))
@@ -944,7 +941,7 @@ impl AiInput {
             .trigger(
                 Pill::new("ai-mode-pill")
                     .small(true)
-                    .tooltip(crate::keys::shared("Mode (⇧Tab)"))
+                    .tooltip(crate::keys::shared(&t!("ide-chat-mode-tip")))
                     .child(icon(mode).size(px(12.)).text_color(tint))
                     // Named always, as Copilot Chat's "Agent ▾": it says what Return will do.
                     .child(mode.label())
@@ -963,7 +960,7 @@ impl AiInput {
                         .w(px(280.))
                         .children(ChatMode::ALL.into_iter().map(|m| {
                             ui::menu_row(
-                                SharedString::from(format!("ai-mode-{}", m.label().to_lowercase())),
+                                SharedString::from(format!("ai-mode-{m:?}").to_lowercase()),
                                 m == mode,
                                 cx,
                             )
@@ -1010,22 +1007,26 @@ impl AiInput {
         };
         let restore = match (e.restore, &e.files) {
             (Some(_), Files::Changes(changes)) if changes.iter().all(|f| !restore::acts(f)) => {
-                ui::check_row("ai-edit-restore", "Restore files", false, true, cx)
-                    .test_support()
-                    .tooltip(tooltip(
-                        "The files are as they were when this message was first sent.".into(),
-                    ))
+                ui::check_row(
+                    "ai-edit-restore",
+                    t!("composer-restore-files"),
+                    false,
+                    true,
+                    cx,
+                )
+                .test_support()
+                .tooltip(tooltip(t!("composer-restore-unchanged")))
             }
             (Some(on), files) => {
                 let (label, tip) = match files {
                     Files::Changes(changes) => restore::summary(changes),
                     Files::Failed(why) => (
-                        "Restore files".into(),
-                        format!("Couldn't check the files: {why}"),
+                        t!("composer-restore-files"),
+                        t!("composer-restore-unchecked", why = why),
                     ),
                     _ => (
-                        "Restore files".into(),
-                        "Checking which files changed…".into(),
+                        t!("composer-restore-files"),
+                        t!("composer-restore-checking"),
                     ),
                 };
                 ui::check_row("ai-edit-restore", label, on, false, cx)
@@ -1038,14 +1039,23 @@ impl AiInput {
                         cx.notify();
                     }))
             }
-            (None, Files::Unavailable(why)) => {
-                ui::check_row("ai-edit-restore", "Restore files", false, true, cx)
-                    .test_support()
-                    .tooltip(tooltip(why.clone()))
-            }
-            (None, _) => {
-                ui::check_row("ai-edit-restore", "Restore files", false, true, cx).test_support()
-            }
+            (None, Files::Unavailable(why)) => ui::check_row(
+                "ai-edit-restore",
+                t!("composer-restore-files"),
+                false,
+                true,
+                cx,
+            )
+            .test_support()
+            .tooltip(tooltip(why.clone())),
+            (None, _) => ui::check_row(
+                "ai-edit-restore",
+                t!("composer-restore-files"),
+                false,
+                true,
+                cx,
+            )
+            .test_support(),
         };
         Some(
             v_flex()
@@ -1063,7 +1073,7 @@ impl AiInput {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .child("Editing message · Esc to cancel"),
+                                .child(t!("composer-editing")),
                         )
                         .child(
                             div()
@@ -1071,7 +1081,7 @@ impl AiInput {
                                 .test_support()
                                 .cursor_pointer()
                                 .hover(|s| s.text_color(theme.foreground))
-                                .child("Cancel")
+                                .child(t!("connections-cancel"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)),
                                 ),
@@ -1134,10 +1144,11 @@ impl Render for AiInput {
         let narrow = self.workspace.read(cx).settings.ide.layout.ai_width < NARROW;
         if self.narrow != narrow {
             self.narrow = narrow;
+            // The full one would be cut off in a narrow side bar.
             let placeholder = if narrow {
-                PLACEHOLDER_NARROW
+                t!("ide-chat-placeholder-narrow")
             } else {
-                PLACEHOLDER
+                t!("ide-chat-placeholder")
             };
             self.input
                 .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
@@ -1172,7 +1183,7 @@ impl Render for AiInput {
             square("ai-stop")
                 .cursor_pointer()
                 .bg(theme.foreground.opacity(0.85))
-                .tip(crate::keys::shared("Stop (⌘.)"))
+                .tip(crate::keys::shared(&t!("ide-chat-stop-tip")))
                 // scale: ok, the stop glyph
                 .child(div().size(px(8.)).rounded(px(1.5)).bg(theme.background))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1253,7 +1264,7 @@ impl Render for AiInput {
             .child(
                 div().px(px(2.)).text_size(px(text::BODY)).child(
                     Textarea::new(&self.input)
-                        .aria_label("Message")
+                        .aria_label(t!("composer-message"))
                         .appearance(false)
                         .on_paste({
                             let me = cx.entity().downgrade();
@@ -1307,7 +1318,7 @@ impl Render for AiInput {
                             .rounded(px(fluent::control(radius::CONTROL)))
                             .cursor_pointer()
                             .hover(|s| s.bg(theme.foreground.opacity(0.07)))
-                            .tip("Attach files")
+                            .tip(t!("bot-attach-files"))
                             .child(
                                 Icon::new(crate::assets::Lucide::Paperclip)
                                     .size(px(13.))

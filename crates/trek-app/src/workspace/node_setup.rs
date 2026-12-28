@@ -4,6 +4,7 @@
 
 use super::{Workspace, WorkspaceEvent};
 use trek_core::node::{self, Progress};
+use trek_i18n::t;
 
 /// Setting up Node.js for an agent's install, while there's something to show about it.
 #[derive(Debug, Clone, PartialEq)]
@@ -104,7 +105,7 @@ impl Workspace {
                         Step::Done(Ok(_)) => {
                             this.node_setup = None;
                             cx.emit(WorkspaceEvent::Toast {
-                                message: "Node.js is installed for Trek's agents".into(),
+                                message: t!("node-installed"),
                                 undo: None,
                             });
                             if let Some(line) = then.clone() {

@@ -30,7 +30,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 const WIDTH: f32 = 430.;
 const PAD: f32 = crate::scale::space::XL;
@@ -68,13 +68,6 @@ pub enum Target {
     /// The system's share: the Mac's share menu, Windows' share window.
     System,
 }
-
-/// What More… says it reaches, as the platform's share has it.
-const SYSTEM_SHARE: &str = if cfg!(windows) {
-    "Nearby Sharing, Outlook, Teams and the other apps in Windows' share window."
-} else {
-    "AirDrop, Messages, Mail, Notes and the rest of the share menu."
-};
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
@@ -118,8 +111,8 @@ pub struct ShareSheet {
     /// The thread's gist, made now or before.
     pub gist: Option<gist::Gist>,
     /// What's under way (gh is running).
-    busy: Option<&'static str>,
-    pub error: Option<String>,
+    busy: Option<String>,
+    pub error: Option<Said>,
     pub format: Format,
     pub target: Option<Target>,
     _subscriptions: Vec<Subscription>,
@@ -237,7 +230,7 @@ impl ShareSheet {
         let title = self.title(cx);
         let filename = format!("{}.md", render::slug(&title));
         let id = self.id.clone();
-        self.run_gh("Creating link…", cx, move || {
+        self.run_gh(t!("share-link-creating"), cx, move || {
             let g = gist::create(gist::gh()?, &title, &filename, &markdown)?;
             gist::remember(&id, Some(g.clone()));
             Ok(Some(g))
@@ -250,7 +243,7 @@ impl ShareSheet {
         };
         let markdown = self.markdown(cx);
         let id = self.id.clone();
-        self.run_gh("Updating link…", cx, move || {
+        self.run_gh(t!("share-link-updating"), cx, move || {
             let g = gist::update(gist::gh()?, &g, &markdown)?;
             gist::remember(&id, Some(g.clone()));
             Ok(Some(g))
@@ -262,11 +255,11 @@ impl ShareSheet {
             return;
         };
         let id = self.id.clone();
-        self.run_gh("Deleting link…", cx, move || {
+        self.run_gh(t!("share-link-deleting"), cx, move || {
             match gist::delete(gist::gh()?, &g) {
                 // Gone already (deleted on GitHub): forgotten here too.
                 Ok(()) => {}
-                Err(e) if e.contains("doesn't have that gist") => {}
+                Err(e) if e == said!("share-gist-gone") => {}
                 Err(e) => return Err(e),
             }
             gist::remember(&id, None);
@@ -277,9 +270,9 @@ impl ShareSheet {
     /// Run `job` (gh) off the UI thread with `doing` shown; the gist it leaves is the thread's.
     fn run_gh(
         &mut self,
-        doing: &'static str,
+        doing: String,
         cx: &mut Context<Self>,
-        job: impl FnOnce() -> Result<Option<gist::Gist>, String> + Send + 'static,
+        job: impl FnOnce() -> Result<Option<gist::Gist>, Said> + Send + 'static,
     ) {
         self.busy = Some(doing);
         self.error = None;
@@ -313,13 +306,14 @@ impl ShareSheet {
                 return;
             };
             let message = match std::fs::write(&path, contents) {
-                Ok(()) => format!(
-                    "Saved {}",
-                    path.file_name()
+                Ok(()) => t!(
+                    "share-saved",
+                    file = path
+                        .file_name()
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_default()
                 ),
-                Err(e) => format!("Couldn't save it: {e}"),
+                Err(e) => t!("share-not-saved", why = e.to_string()),
             };
             ws.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Toast {
@@ -375,7 +369,7 @@ impl ShareSheet {
             tracing::warn!("share: Windows' share window: {e}");
             self.workspace.update(cx, |_, cx| {
                 cx.emit(WorkspaceEvent::Failure {
-                    message: "Windows' share window couldn't open".into(),
+                    message: t!("share-windows-failed"),
                 })
             });
         }
@@ -406,8 +400,8 @@ fn note(text: impl Into<SharedString>, cx: &App) -> Div {
 /// A switch with its label (and what it means, under it).
 fn switch_row(
     id: &'static str,
-    label: &'static str,
-    detail: Option<&'static str>,
+    label: String,
+    detail: Option<String>,
     on: bool,
     disabled: bool,
     set: impl Fn(&mut ShareSheet, bool) + 'static,
@@ -519,7 +513,7 @@ impl ShareSheet {
         vec![
             switch_row(
                 "share-tools",
-                "Include tool calls and diffs",
+                t!("share-tools"),
                 None,
                 self.tools,
                 false,
@@ -528,7 +522,7 @@ impl ShareSheet {
             ),
             switch_row(
                 "share-thinking",
-                "Include thinking",
+                t!("share-thinking"),
                 None,
                 self.thinking,
                 false,
@@ -537,10 +531,8 @@ impl ShareSheet {
             ),
             switch_row(
                 "share-redact",
-                "Hide file paths and secrets",
-                Some(
-                    "Your home folder shows as ~, files outside the project by name only, and keys and tokens are taken out.",
-                ),
+                t!("share-hide"),
+                Some(t!("share-hide-note")),
                 self.redact,
                 false,
                 |this, v| this.redact = v,
@@ -553,11 +545,11 @@ impl ShareSheet {
         let busy = self.busy.is_some();
         let mut rows = vec![switch_row(
             "share-public",
-            "Anyone with the link can view",
+            t!("share-anyone"),
             Some(if self.public {
-                "A secret GitHub gist: not listed anywhere, but anyone who has the link can open it."
+                t!("share-anyone-on")
             } else {
-                "Off: no link is made."
+                t!("share-anyone-off")
             }),
             self.public,
             busy,
@@ -598,14 +590,14 @@ impl ShareSheet {
                                         .outline()
                                         .small()
                                         .icon(IconName::Copy)
-                                        .label("Copy")
+                                        .label(t!("connections-copy"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(
                                                 copy_url.clone(),
                                             ));
                                             this.workspace.update(cx, |_, cx| {
                                                 cx.emit(WorkspaceEvent::Toast {
-                                                    message: "Copied the link".into(),
+                                                    message: t!("share-link-copied"),
                                                     undo: None,
                                                 })
                                             });
@@ -616,7 +608,7 @@ impl ShareSheet {
                                         .outline()
                                         .small()
                                         .icon(IconName::ExternalLink)
-                                        .label("Open")
+                                        .label(t!("palette-open"))
                                         .on_click(move |_, _, cx| cx.open_url(&open_url)),
                                 ),
                         )
@@ -637,7 +629,7 @@ impl ShareSheet {
                                     Button::new("share-delete")
                                         .ghost()
                                         .small()
-                                        .label("Delete link")
+                                        .label(t!("share-link-delete"))
                                         .destructive()
                                         .disabled(busy)
                                         .on_click(
@@ -647,7 +639,7 @@ impl ShareSheet {
                         ),
                 )
             })
-            .when_some(self.busy, |el, doing| {
+            .when_some(self.busy.clone(), |el, doing| {
                 el.child(
                     h_flex()
                         .id("share-busy")
@@ -667,7 +659,7 @@ impl ShareSheet {
                         .text_size(px(text::BODY))
                         .line_height(relative(1.45))
                         .text_color(crate::palette::red(cx))
-                        .child(why),
+                        .child(why.shown().into_owned()),
                 )
             })
     }
@@ -676,20 +668,20 @@ impl ShareSheet {
         let formats = [
             (
                 Format::Markdown,
-                "Markdown (.md)",
-                "Text with its formatting, for notes and repositories.",
+                t!("share-markdown"),
+                t!("share-markdown-note"),
                 icon(IconName::FileText, cx),
             ),
             (
                 Format::Html,
-                "HTML page",
-                "One file that opens in any browser, light or dark.",
+                t!("share-html"),
+                t!("share-html-note"),
                 icon(IconName::Globe, cx),
             ),
             (
                 Format::Json,
-                "Transcript (JSON)",
-                "Every item as Trek stores it, for scripts and tools.",
+                t!("share-json"),
+                t!("share-json-note"),
                 icon(crate::assets::Lucide::Braces, cx),
             ),
         ];
@@ -731,9 +723,9 @@ impl ShareSheet {
             icon(crate::assets::Lucide::Smartphone, cx),
             phone,
             if phone_ready {
-                "A notification on your phone that opens the thread in Trek there."
+                t!("share-phone-note")
             } else {
-                "Turn on phone notifications in Settings › Phone & Machines first."
+                t!("share-phone-off")
             },
             self.target == Some(Target::Phone),
             |this, _, _| this.target = Some(Target::Phone),
@@ -745,11 +737,11 @@ impl ShareSheet {
             list = list.child(choice(
                 SharedString::from(format!("share-to-machine-{host}")),
                 crate::composer::reach_dot(reachable, cx).into_any_element(),
-                format!("Continue on {name}"),
+                t!("thread-to-machine", name = &name),
                 if reachable {
-                    format!("A new thread on {name} that starts from this conversation.")
+                    t!("share-machine-note", name = &name)
                 } else {
-                    format!("{name} can't be reached right now.")
+                    t!("share-machine-off", name = &name)
                 },
                 chosen,
                 move |this, _, _| this.target = Some(target.clone()),
@@ -760,8 +752,8 @@ impl ShareSheet {
             list = list.child(choice(
                 "share-to-system",
                 icon(crate::assets::Lucide::Share, cx),
-                "More…",
-                SYSTEM_SHARE,
+                t!("share-more"),
+                t!("share-more-note"),
                 self.target == Some(Target::System),
                 |this, _, _| this.target = Some(Target::System),
                 cx,
@@ -772,21 +764,22 @@ impl ShareSheet {
 
     fn primary_label(&self, cx: &App) -> String {
         match self.tab {
-            Tab::Link if self.gist.is_some() => t!("share-link-update").into(),
-            Tab::Link => "Create link".into(),
-            Tab::Export => "Save…".into(),
+            Tab::Link if self.gist.is_some() => t!("share-link-update"),
+            Tab::Link => t!("share-link-create"),
+            Tab::Export => t!("share-save"),
             Tab::SendTo => match &self.target {
-                Some(Target::Machine(host)) => format!(
-                    "Continue on {}",
-                    self.workspace
+                Some(Target::Machine(host)) => t!(
+                    "thread-to-machine",
+                    name = self
+                        .workspace
                         .read(cx)
                         .machines
                         .get(host)
                         .map(|m| m.entry.name.clone())
                         .unwrap_or_default()
                 ),
-                Some(Target::System) => "Share…".into(),
-                _ => "Send".into(),
+                Some(Target::System) => t!("menu-share"),
+                _ => t!("keys-send"),
             },
         }
     }
@@ -795,7 +788,6 @@ impl ShareSheet {
 impl Render for ShareSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let words = crate::words::words();
         let title = self.title(cx);
         let view = cx.entity();
         let pick = move |tab: Tab, _: &mut Window, cx: &mut App| {
@@ -830,22 +822,16 @@ impl Render for ShareSheet {
                             .text_size(px(text::HEADING))
                             .font_semibold()
                             .line_clamp(2)
-                            .child(format!("Share “{title}”")),
+                            .child(t!("share-title", title = title)),
                     )
-                    .child(note(
-                        format!(
-                            "A read-only copy of this thread. The thread itself stays on your {}.",
-                            words.computer
-                        ),
-                        cx,
-                    )),
+                    .child(note(t!("share-note"), cx)),
             )
             .child(h_flex().child(crate::ui::segmented(
                 "share-tab",
                 vec![
-                    (Tab::Link, "Link"),
-                    (Tab::Export, "Export"),
-                    (Tab::SendTo, "Send to"),
+                    (Tab::Link, t!("share-tab-link")),
+                    (Tab::Export, t!("share-tab-export")),
+                    (Tab::SendTo, t!("share-tab-send")),
                 ],
                 self.tab,
                 pick,
@@ -863,7 +849,7 @@ impl Render for ShareSheet {
                         Button::new("share-done")
                             .small()
                             .ghost()
-                            .label("Done")
+                            .label(t!("settings-setup-done"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(

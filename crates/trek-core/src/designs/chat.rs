@@ -7,6 +7,7 @@
 use super::work::{Ask, TAKES};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use trek_i18n::Said;
 
 pub(super) const CHAT_FILE: &str = "chat.json";
 
@@ -73,8 +74,8 @@ pub struct Left {
 pub struct Why {
     pub fault: Fault,
     /// In the words of whoever met it, an agent's or the computer's, where they say more.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub said: String,
+    #[serde(default, skip_serializing_if = "str::is_empty")]
+    pub said: Said,
 }
 
 /// What was the matter, as far as it says what the person can do about it.
@@ -124,11 +125,11 @@ impl Why {
     pub fn of(fault: Fault) -> Why {
         Why {
             fault,
-            said: String::new(),
+            said: Said::default(),
         }
     }
 
-    pub fn said(fault: Fault, said: impl Into<String>) -> Why {
+    pub fn said(fault: Fault, said: impl Into<Said>) -> Why {
         Why {
             fault,
             said: said.into(),
@@ -136,8 +137,8 @@ impl Why {
     }
 }
 
-impl From<String> for Why {
-    fn from(said: String) -> Why {
+impl From<Said> for Why {
+    fn from(said: Said) -> Why {
         Why::said(Fault::Other, said)
     }
 }

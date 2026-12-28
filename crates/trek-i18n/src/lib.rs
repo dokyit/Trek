@@ -86,19 +86,19 @@ pub static SCREENS: &[Screen] = &[
     },
     Screen {
         name: "Onboarding",
-        in_catalog: false,
+        in_catalog: true,
     },
     Screen {
         name: "Sidebar and inbox",
-        in_catalog: false,
+        in_catalog: true,
     },
     Screen {
         name: "Thread view",
-        in_catalog: false,
+        in_catalog: true,
     },
     Screen {
         name: "Composer",
-        in_catalog: false,
+        in_catalog: true,
     },
     Screen {
         name: "Command palette",
@@ -110,7 +110,7 @@ pub static SCREENS: &[Screen] = &[
     },
     Screen {
         name: "Errors and notices",
-        in_catalog: false,
+        in_catalog: true,
     },
 ];
 

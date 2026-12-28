@@ -781,7 +781,7 @@ fn the_owner_reads_that_theres_more_than_whats_named() {
     };
     access(&mut theirs, &|a| a.level = HandHolding::Auto);
     let more = "Other settings of it are different";
-    assert!(!facts::bot_changes(&mine, &theirs).contains(&more.to_string()));
+    assert!((facts::bot_changes(&mine, &theirs).iter()).all(|l| *l != more));
     theirs.control = Some(crate::bots::muse_control::Control {
         on: true,
         ..Default::default()

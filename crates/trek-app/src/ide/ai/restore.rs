@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 use trek_core::checkpoint::{Change, FileChange};
+use trek_i18n::{Said, said, t};
 
 /// Files a tooltip or a card lists before "and N more".
 pub const LISTED: usize = 8;
@@ -35,30 +36,33 @@ pub fn acts(f: &FileChange) -> bool {
 }
 
 /// What restoring does to `f`: "revert", "delete", "bring back", "left as is".
-pub fn verb(f: &FileChange) -> &'static str {
+pub fn verb(f: &FileChange) -> String {
     match f.change {
-        Change::Modified => "revert",
-        Change::Added => "delete",
-        Change::Deleted => "bring back",
-        Change::Nested | Change::Kept => "left as is",
+        Change::Modified => t!("confirm-file-revert"),
+        Change::Added => t!("confirm-file-delete"),
+        Change::Deleted => t!("confirm-file-bring-back"),
+        Change::Nested | Change::Kept => t!("confirm-file-left"),
     }
 }
 
 /// "Restore 3 files", and a tooltip listing them.
 pub fn summary(changes: &[FileChange]) -> (String, String) {
     let acting: Vec<&FileChange> = changes.iter().filter(|f| acts(f)).collect();
-    let mut tip = String::from("Put the files back as they were when this message was first sent:");
+    let mut tip = t!("composer-restore-tip");
     for f in acting.iter().take(LISTED) {
-        tip.push_str(&format!("\n{} {}", verb(f), f.path));
+        tip.push('\n');
+        tip.push_str(&match f.change {
+            Change::Added => t!("composer-restore-deletes", path = &f.path),
+            Change::Deleted => t!("composer-restore-brings-back", path = &f.path),
+            _ => t!("composer-restore-reverts", path = &f.path),
+        });
     }
     if acting.len() > LISTED {
-        tip.push_str(&format!("\nand {} more", acting.len() - LISTED));
+        tip.push('\n');
+        tip.push_str(&t!("composer-restore-more", count = acting.len() - LISTED));
     }
     let n = acting.len();
-    (
-        format!("Restore {n} file{}", if n == 1 { "" } else { "s" }),
-        tip,
-    )
+    (t!("composer-restore-count", n = n), tip)
 }
 
 /// The checkpoint `item` of `thread` would restore from (its repository and commit), or why
@@ -74,17 +78,18 @@ pub fn checkpoint(
             .no_checkpoint(thread, item)
             .unwrap_or(crate::workspace::NoCheckpoint::Missing)
             .explain()
-            .to_string()),
+            .shown()
+            .into_owned()),
     }
 }
 
 /// What restoring to `sha` of `repo` changes (run off the main thread).
 pub fn read(repo: PathBuf, sha: String) -> Files {
     let result = trek_core::checkpoint::Repo::find(&repo)
-        .ok_or_else(|| anyhow::anyhow!("{} isn't a git repository any more", repo.display()))
+        .ok_or_else(|| anyhow::anyhow!(said!("ide-diff-gone", path = repo.display().to_string())))
         .and_then(|r| r.changes_since(&sha));
     match result {
         Ok(changes) => Files::Changes(changes),
-        Err(e) => Files::Failed(format!("{e:#}")),
+        Err(e) => Files::Failed(Said::of(e.as_ref()).shown().into_owned()),
     }
 }

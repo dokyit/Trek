@@ -10,6 +10,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use trek_core::designs::walk::Dir;
 use trek_core::designs::{Frame, Kind, ROW_GAP};
+use trek_i18n::t;
 
 /// From a frame's top edge up to the top of its label, in points on screen.
 pub const LABEL_ROOM: f32 = 24.;
@@ -22,13 +23,13 @@ pub(super) const STICK: f32 = 14.;
 /// Frames narrower than this on screen go without a label, but for the picked ones.
 const LABELLED: f32 = 34.;
 
-pub fn kind_name(kind: &Kind) -> &'static str {
+pub fn kind_name(kind: &Kind) -> String {
     match kind {
-        Kind::Web => "Web",
-        Kind::Tablet => "Tablet",
-        Kind::Phone => "Phone",
-        Kind::Part => "Part",
-        Kind::Picture | Kind::Other(_) => "Picture",
+        Kind::Web => t!("designs-kind-web"),
+        Kind::Tablet => t!("designs-kind-tablet"),
+        Kind::Phone => t!("designs-kind-phone"),
+        Kind::Part => t!("designs-kind-part"),
+        Kind::Picture | Kind::Other(_) => t!("designs-kind-picture"),
     }
 }
 
@@ -41,8 +42,8 @@ const AFTER_RING: f32 = 6.;
 pub(super) fn size_words(f: &Frame, view: &DesignsView) -> SharedString {
     let broken = view.pics.held.get(&f.id).is_some_and(|h| h.broken);
     match broken {
-        _ if super::work::is_waiting(&f.id) => "Still to come".into(),
-        true => "Its picture can’t be read".into(),
+        _ if super::work::is_waiting(&f.id) => t!("designs-still-to-come").into(),
+        true => t!("designs-unreadable").into(),
         false => format!("{} · {} × {}", kind_name(&f.kind), f.w.round(), f.h.round()).into(),
     }
 }
@@ -446,9 +447,9 @@ impl DesignsView {
         };
         let (words, color, clock) = match status {
             Status::Works(words, clock) => (words, inks.picked, clock),
-            Status::Waits(words, clock) => (words.into(), inks.ink, clock),
-            Status::Left(words) => (words.into(), inks.ink, None),
-            Status::Rests(words) => (words.into(), inks.name, None),
+            Status::Waits(words, clock) => (words, inks.ink, clock),
+            Status::Left(words) => (words, inks.ink, None),
+            Status::Rests(words) => (words, inks.name, None),
         };
         // Each whole or not at all: half of one says nothing the dot and the ring don't.
         let mut from = at + point(px(lead), px(0.));

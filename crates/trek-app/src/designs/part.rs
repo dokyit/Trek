@@ -6,9 +6,9 @@
 //! is put into the page as it is when it's done, so the last to come undoes none before it.
 
 use super::live::{self, Asks};
-use super::work::{Came, GONE, Job, keep, tall, turn_over};
+use super::said_by;
+use super::work::{Came, Job, keep, off_board, tall, trek_closed, turn_over, was_stopped};
 use super::{Area, DesignsView};
-use crate::artifact::down;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,7 @@ use trek_core::designs::part::{self, Around, Part, PartIs, Piece, Shot};
 use trek_core::designs::walk::{self, Dir, Walk};
 use trek_core::designs::work::{self, Ask};
 use trek_core::designs::{self, Frame, Kind};
+use trek_i18n::{said, t};
 
 /// How often a part that doesn't fit goes back. In the trials the second try was enough.
 const REPAIRS: usize = 2;
@@ -111,11 +112,11 @@ impl DesignsView {
         }
         let Some(at) = self.at().cloned() else { return };
         if !at.page {
-            let why = format!("{} is a picture. Only a page has parts.", at.name);
+            let why = t!("designs-is-picture-parts", screen = &at.name);
             return self.tell(why, cx);
         }
         if (self.jobs.iter()).any(|j| j.frame == at.id && j.on.is_none()) {
-            return self.tell(format!("{} is being worked on already.", at.name), cx);
+            return self.tell(t!("designs-worked-on", screen = &at.name), cx);
         }
         let opened = self.open.is_none();
         self.pointing = Some(Pointing {
@@ -133,7 +134,7 @@ impl DesignsView {
             self.changed(cx);
         }
         self.read_parts(cx);
-        self.say(format!("Pointing at the parts of {}.", at.name), cx);
+        self.say(t!("designs-pointing", screen = &at.name), cx);
     }
 
     /// Ask the page what its parts are. The one that stands where the last one pointed at did is
@@ -181,12 +182,11 @@ impl DesignsView {
                     }
                     Ok(_) => {
                         this.leave_pointing(cx);
-                        this.tell("There’s nothing on this page to point at.", cx);
+                        this.tell(t!("designs-no-parts"), cx);
                     }
                     Err(why) => {
                         this.leave_pointing(cx);
-                        let why = down::shown(&why);
-                        this.tell(format!("Its parts can’t be read: {why}"), cx);
+                        this.tell(t!("designs-parts-unread", why = why.shown()), cx);
                     }
                 }
             });
@@ -283,7 +283,7 @@ impl DesignsView {
                     (self.pointed()).and_then(|(frame, part)| self.job_on_part(frame, part.n));
                 match job.map(|j| j.id.clone()) {
                     Some(id) => self.stop_job(&id, cx),
-                    None => self.say("Nobody is changing this part.", cx),
+                    None => self.say(t!("designs-nobody-on-part"), cx),
                 }
                 return true;
             }
@@ -370,10 +370,7 @@ impl DesignsView {
         };
         let (part, frame) = (p.part().cloned(), p.frame.clone());
         let Some(part) = part else {
-            self.tell(
-                "The page is still being read. Send it again in a moment.",
-                cx,
-            );
+            self.tell(t!("designs-page-being-read"), cx);
             return false;
         };
         let words = words.trim().to_string();
@@ -381,12 +378,13 @@ impl DesignsView {
             return false;
         }
         if self.job_on_part(&frame, part.n).is_some() {
-            self.tell(format!("{} is being changed already.", part.name()), cx);
+            let part = part::said(&part.name());
+            self.tell(t!("designs-part-being-changed", part = part.shown()), cx);
             return false;
         }
         if self.job_on_page(&frame).is_some() {
             let name = self.frame_name(&frame);
-            self.tell(format!("{name} is being worked on as a whole."), cx);
+            self.tell(t!("designs-worked-on-whole", screen = name), cx);
             return false;
         }
         let on = OnPart::new(&frame, part.n);
@@ -523,8 +521,8 @@ async fn put(
             let job = this.jobs.iter().find(|j| j.id == id)?;
             Some((job.frame.clone(), job.on.as_ref()?.n(&job.frame)?))
         })
-        .map_err(|_| GONE.to_string())?
-        .ok_or("it was stopped.".to_string())
+        .map_err(|_| trek_closed())?
+        .ok_or_else(was_stopped)
     };
     let (frame, n) = now(cx)?;
     let read = cx.background_spawn({
@@ -535,7 +533,7 @@ async fn put(
             id[id.len() - 10..].to_string(),
         );
         async move {
-            let files = Files::kept(&board, &frame).map_err(|e| e.to_string())?;
+            let files = Files::kept(&board, &frame).map_err(|e| said_by(&e))?;
             let html = files.html();
             let piece = Piece::of(&html, n).filter(|p| p.html == was.html);
             let piece = piece.ok_or_else(|| Why::of(Fault::PartGone))?;
@@ -563,16 +561,13 @@ async fn put(
             let kept = this.kept.as_ref().filter(|k| k.dir == board)?;
             Some(kept.board.frame(&frame)?.w)
         })
-        .map_err(|_| GONE.to_string())?;
+        .map_err(|_| trek_closed())?;
     // Another board may be open by now: the page is as wide as it was pictured.
     let width = match width {
         Some(w) => w,
         None => {
-            let kept = trek_core::designs::open(board).map_err(|e| e.to_string())?;
-            kept.board
-                .frame(&frame)
-                .ok_or("it’s gone from the board.")?
-                .w
+            let kept = trek_core::designs::open(board).map_err(|e| said_by(&e))?;
+            kept.board.frame(&frame).ok_or_else(off_board)?.w
         }
     };
     let window = live::window(workspace, cx)?;
@@ -594,7 +589,7 @@ async fn put(
         ));
     }
     let (Some((after, new, there)), Some((_, old, stood))) = (shots.pop(), shots.pop()) else {
-        return Err("the page couldn’t be pictured.".into());
+        return Err(said!("designs-cause-not-pictured").into());
     };
     let mut why = there.moved(&stood);
     let scale = new.width() as f32 / width;
@@ -629,7 +624,7 @@ pub(super) async fn drive(
     id: &str,
     cx: &mut AsyncApp,
 ) -> Result<(), Why> {
-    let gone = |_| GONE.to_string();
+    let gone = |_| trek_closed();
     let (workspace, board, frame, n, ask, style) = this
         .update(cx, |this, _| {
             let job = this.jobs.iter().find(|j| j.id == id)?;
@@ -639,7 +634,7 @@ pub(super) async fn drive(
             Some((this.workspace.clone(), of.0, of.1, of.2, of.3, style))
         })
         .map_err(gone)?
-        .ok_or("it’s gone from the board.")?;
+        .ok_or_else(off_board)?;
     let laid = cx.background_spawn({
         let (board, ask) = (board.clone(), ask.clone());
         async move {
@@ -659,7 +654,7 @@ pub(super) async fn drive(
             anyhow::Ok(Ok((of, piece)))
         }
     });
-    let laid = laid.await.map_err(|e| e.to_string())?;
+    let laid = laid.await.map_err(|e| said_by(&e))?;
     let (folder, piece) = laid.map_err(Why::of)?;
     let mut words = ask.words();
     let started = this.update(cx, |this, cx| this.start(id, &folder, &words, cx));
@@ -690,7 +685,7 @@ pub(super) async fn drive(
                 tracing::info!("designs: part {id} is in after {tries} more tries");
                 return this
                     .update(cx, |this, cx| this.part_came(id, n, more, &came, cx))
-                    .map_err(|_| GONE.into());
+                    .map_err(|_| trek_closed().into());
             }
         };
         tracing::info!("designs: part {id} doesn’t fit: {}", why.join(" "));
@@ -707,7 +702,7 @@ pub(super) async fn drive(
                 designs::put(&of, work::PART_NOW, &png.into_inner())?;
                 anyhow::Ok(())
             });
-            put.await.map_err(|e| e.to_string())?;
+            put.await.map_err(|e| super::said_by(&e))?;
         }
         words = work::part_back(&why, shown);
         sent = std::time::Instant::now();

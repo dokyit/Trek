@@ -33,6 +33,7 @@
 use anyhow::{Context as _, Result, anyhow, bail};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// Where Trek tells `trek-mcp video` its downloaded tools are.
 pub const ENV_TOOLS_DIR: &str = "TREK_TOOLS_DIR";
@@ -407,17 +408,20 @@ pub enum Progress {
 
 impl Progress {
     /// As a line under the button: "Downloading ffmpeg · 42%".
-    pub fn label(&self, tool: Tool) -> String {
+    pub fn label(&self, tool: Tool) -> Said {
+        let tool = tool.name();
         match self {
-            Progress::Downloading { done, total } if *total > 0 => format!(
-                "Downloading {} · {}%",
-                tool.name(),
-                (done * 100 / total).min(99)
+            Progress::Downloading { done, total } if *total > 0 => said!(
+                "media-downloading",
+                tool = tool,
+                percent = (done * 100 / total).min(99)
             ),
-            Progress::Downloading { done, .. } => {
-                format!("Downloading {} · {:.1} MB", tool.name(), *done as f64 / 1e6)
-            }
-            Progress::Finishing => format!("Setting up {}…", tool.name()),
+            Progress::Downloading { done, .. } => said!(
+                "media-downloading-size",
+                tool = tool,
+                size = format!("{:.1}", *done as f64 / 1e6)
+            ),
+            Progress::Finishing => said!("media-finishing", tool = tool),
         }
     }
 }

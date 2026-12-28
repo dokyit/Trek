@@ -3,7 +3,7 @@
 
 use super::DesignsView;
 use super::why;
-use super::work::{CLOSED, Job, Waits};
+use super::work::{Job, Waits, closed, copied_from};
 use crate::workspace::{ItemRef, PanelTool, Route, Scope, WorkspaceEvent};
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use std::time::Instant;
 use trek_core::designs::chat::{Chat, How, Left, Note, What, Why};
 use trek_core::designs::work::Ask;
 use trek_core::store::{Item, now_ms};
+use trek_i18n::{Said, said, t};
 
 /// One request that's being done, as a line over the message box.
 #[derive(Clone, PartialEq)]
@@ -134,18 +135,22 @@ impl DesignsView {
 
     /// What the person asked is said in the chat, in their own words.
     pub(super) fn note_asked(&mut self, job: &Job, name: &str, cx: &mut Context<Self>) {
-        let of = name.strip_suffix(", improved").unwrap_or(name);
+        let of = copied_from(name);
         let (words, name) = match &job.ask {
             Ask::Change(words) => (words.clone(), name.to_string()),
             Ask::Part {
                 name: part, words, ..
             } => (words.clone(), format!("{name} · {part}")),
-            Ask::Improve => (format!("Improve a copy of {of}"), name.to_string()),
+            Ask::Improve => (t!("designs-asked-improve", screen = of), name.to_string()),
             Ask::New { words, .. } => (words.clone(), name.to_string()),
-            Ask::Takes { shown } if shown.is_empty() => {
-                (format!("Five versions of {name}"), name.to_string())
-            }
-            Ask::Takes { .. } => (format!("Five more versions of {name}"), name.to_string()),
+            Ask::Takes { shown } if shown.is_empty() => (
+                t!("designs-title-versions", screen = name),
+                name.to_string(),
+            ),
+            Ask::Takes { .. } => (
+                t!("designs-asked-more-versions", screen = name),
+                name.to_string(),
+            ),
         };
         let what = match made_of(&job.ask) {
             What::Versions(_) => What::Versions(job.set),
@@ -333,15 +338,16 @@ impl DesignsView {
         };
         let said = match how {
             How::Made => Item::Assistant {
-                text: (job.thread.as_ref().and_then(last)).unwrap_or_else(|| "It’s done.".into()),
+                text: (job.thread.as_ref().and_then(last))
+                    .unwrap_or_else(|| t!("designs-said-done")),
             },
             How::Stopped => Item::Notice {
-                text: "Stopped.".into(),
+                text: said!("designs-stopped"),
             },
             How::Failed => Item::Notice {
                 text: match why {
                     Some(_) => why::what(why, &job.agent),
-                    None => "Nothing came of it.".into(),
+                    None => said!("designs-said-nothing"),
                 },
             },
         };
@@ -403,9 +409,7 @@ impl DesignsView {
             if self.goes_on_by_itself(&id, cx) {
                 continue;
             }
-            let said = Item::Notice {
-                text: CLOSED.into(),
-            };
+            let said = Item::Notice { text: closed() };
             self.say_ended(&dir, &id, How::Failed, said, 0, cx);
         }
     }
@@ -417,7 +421,7 @@ impl DesignsView {
         frames: Vec<String>,
         name: String,
         project: &str,
-        to: Result<String, String>,
+        to: Result<String, Said>,
         cx: &mut Context<Self>,
     ) {
         let id = uuid::Uuid::now_v7().simple().to_string();
@@ -432,18 +436,19 @@ impl DesignsView {
             left: None,
             name: name.clone(),
         };
-        self.say_asked(dir, note, format!("Build {name} in {project}"), &[], cx);
+        let words = t!("designs-asked-build", what = name, project = project);
+        self.say_asked(dir, note, words, &[], cx);
         let (how, said) = match to {
             Ok(_) => (
                 How::Made,
                 Item::Assistant {
-                    text: format!("It’s being built in {project}, in a thread of its own."),
+                    text: t!("designs-said-building", project = project),
                 },
             ),
             Err(why) => (
                 How::Failed,
                 Item::Notice {
-                    text: format!("That couldn’t be handed over: {why}").into(),
+                    text: said!("designs-not-handed", why = why),
                 },
             ),
         };
@@ -488,7 +493,7 @@ impl DesignsView {
     pub(super) fn follow_agent(&mut self, cx: &mut Context<Self>) {
         if let Some(job) = self.job_here() {
             if job.thread.is_none() {
-                return self.say("It’s only just being started on.", cx);
+                return self.say(t!("designs-only-just-started"), cx);
             }
             let id = job.id.clone();
             self.watch(Some(id), cx);
@@ -497,7 +502,7 @@ impl DesignsView {
             let at = at.or_else(|| self.at().map(|f| f.id.clone()));
             let note = at.and_then(|id| self.chat.last_for(&id));
             let Some(item) = note.and_then(|n| n.asked.first().cloned()) else {
-                return self.say("Nothing was asked about this screen yet.", cx);
+                return self.say(t!("designs-nothing-asked"), cx);
             };
             self.watch(None, cx);
             let workspace = self.workspace.clone();
@@ -546,7 +551,7 @@ impl DesignsView {
     pub(super) fn to_said(&mut self, item: &str, cx: &mut Context<Self>) {
         let note = self.chat.asking(item).or_else(|| self.chat.ending(item));
         let Some(id) = note.and_then(|n| self.frame_of(n)) else {
-            return self.tell("That screen isn’t on the board any more.", cx);
+            return self.tell(t!("designs-chat-screen-gone"), cx);
         };
         if self.choosing.is_some() {
             self.leave_takes(cx);
@@ -668,26 +673,30 @@ impl DesignsView {
             .map(|j| {
                 let name = self.frame_name(&j.frame);
                 let words = match &j.ask {
-                    _ if j.needs => format!("{name} waits for your answer"),
+                    _ if j.needs => t!("designs-works-answer", screen = name),
                     _ if j.paused == Some(Waits::Connection) => {
-                        format!("{name} waits for the connection")
+                        t!("designs-works-connection", screen = name)
                     }
-                    _ if j.paused.is_some() => format!("{name} waits for the plan’s limit"),
+                    _ if j.paused.is_some() => t!("designs-works-limit", screen = name),
                     Ask::Improve => {
-                        let of = name.strip_suffix(", improved").unwrap_or(&name);
-                        format!("Improving {of}")
+                        t!("designs-works-improving", screen = copied_from(&name))
                     }
-                    Ask::New { .. } if j.looking => format!("Looking over {name}"),
+                    Ask::New { .. } if j.looking => t!("designs-works-looking", screen = name),
                     Ask::New { .. } => match j.ideas.iter().flatten().count() {
-                        n if n > 1 => format!("Drawing {n} pages"),
-                        _ => "Drawing a page".into(),
+                        n if n > 1 => t!("designs-works-pages", count = n),
+                        _ => t!("designs-works-page"),
                     },
-                    Ask::Change(_) => format!("Changing {name}"),
-                    Ask::Part { name: part, .. } => format!("Changing {part}"),
-                    Ask::Takes { .. } if j.looking => {
-                        format!("Looking over the versions of {name}")
+                    Ask::Change(_) => t!("designs-works-changing", screen = name),
+                    Ask::Part { name, .. } => {
+                        t!(
+                            "designs-works-changing",
+                            screen = trek_core::designs::part::said(name).shown()
+                        )
                     }
-                    Ask::Takes { .. } => format!("Drawing five versions of {name}"),
+                    Ask::Takes { .. } if j.looking => {
+                        t!("designs-works-looking-versions", screen = name)
+                    }
+                    Ask::Takes { .. } => t!("designs-works-versions", screen = name),
                 };
                 Line {
                     job: j.id.clone(),
@@ -700,7 +709,7 @@ impl DesignsView {
             .collect();
         let watched = self.chat_at.as_ref().map(|id| {
             let job = self.jobs.iter().find(|j| j.id == *id);
-            let words = job.map(|j| j.ask.title(&self.frame_name(&j.frame)));
+            let words = job.map(|j| (j.ask.title(&self.frame_name(&j.frame)).shown()).into_owned());
             let note = self.chat.notes.iter().find(|n| n.id == *id);
             words
                 .or_else(|| note.map(|n| n.name.clone()))

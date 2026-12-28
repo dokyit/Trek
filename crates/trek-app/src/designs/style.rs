@@ -3,7 +3,7 @@
 //! picture in the product's own type.
 
 use super::DesignsView;
-use super::live;
+use super::{live, said_by};
 use crate::scale::{height, radius, space, text, to_rems};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{StyledExt as _, h_flex};
@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use trek_core::designs::page::Files;
 use trek_core::designs::style::{self, Learned, Measured, SHEET_WIDTH};
+use trek_i18n::Said;
 
 /// How tall the window is that the sheet is first laid out in: less than any sheet is.
 const SHEET_TALL: f32 = 200.;
@@ -162,7 +163,7 @@ impl DesignsView {
                         }
                     })
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| said_by(&e))?;
                 let _ = this.update(cx, |this, _| this.style.on_disk = Some(kept));
                 let window = live::window(&workspace, cx)?;
                 let size = (SHEET_WIDTH, SHEET_TALL);
@@ -175,7 +176,7 @@ impl DesignsView {
                     style::keep_picture(&dir, &png.into_inner())?;
                     anyhow::Ok(())
                 });
-                keep.await.map_err(|e| e.to_string())
+                keep.await.map_err(|e| said_by(&e))
             };
             let drawn = drawn.await;
             let _ = this.update(cx, |this, _| {
@@ -207,7 +208,7 @@ impl DesignsView {
                     let (id, dir) = (id.clone(), dir.clone());
                     async move { Files::kept(&dir, &id) }
                 });
-                let files = Rc::new(files.await.map_err(|e| e.to_string())?);
+                let files = Rc::new(files.await.map_err(|e| said_by(&e))?);
                 let window = live::window(&workspace, cx)?;
                 let asks = live::Asks {
                     style: true,
@@ -216,7 +217,7 @@ impl DesignsView {
                 let still = live::still(files, (wide, live::TALL), asks, window, cx).await?;
                 still
                     .style
-                    .ok_or("it doesn’t say how it looks.".to_string())
+                    .ok_or_else(|| Said::from("it doesn’t say how it looks."))
             };
             let learned = learned.await;
             let _ = this.update(cx, |this, cx| {

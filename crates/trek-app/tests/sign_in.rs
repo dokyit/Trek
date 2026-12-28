@@ -13,6 +13,7 @@ use trek_agents::{AcpInfo, AgentStatus};
 use trek_app::workspace::{Route, SettingsPage};
 use trek_core::AgentId;
 use trek_core::detect::{Availability, DetectedAgent};
+use trek_i18n::Said;
 
 fn detected(agent: AgentId, availability: Availability) -> DetectedAgent {
     DetectedAgent {
@@ -26,7 +27,7 @@ fn detected(agent: AgentId, availability: Availability) -> DetectedAgent {
     }
 }
 
-fn needs_auth(needs: bool) -> Result<AcpInfo, String> {
+fn needs_auth(needs: bool) -> Result<AcpInfo, Said> {
     Ok(AcpInfo {
         needs_auth: needs,
         ..Default::default()

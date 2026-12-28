@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use trek_i18n::said;
 
 /// The page itself, in its folder.
 pub const ENTRY: &str = "page.html";
@@ -138,7 +139,7 @@ impl Files {
                 let there = real(root, &name);
                 looked.insert(name.clone());
                 let Some(path) = there else { continue };
-                anyhow::ensure!(files.len() < FILES_CAP, "the page has too many files.");
+                anyhow::ensure!(files.len() < FILES_CAP, said!("designs-cause-page-files"));
                 let bytes = read_capped(&path, WEIGHT_CAP - weight)?;
                 weight += bytes.len() as u64;
                 if [".css", ".js", ".mjs", ".svg", ".html", ".htm"]
@@ -162,7 +163,7 @@ impl Files {
         let page = read_capped(&of.join(ENTRY), WEIGHT_CAP)?;
         let list: BTreeMap<String, String> =
             serde_json::from_slice(&read_capped(&of.join(LIST), WEIGHT_CAP)?)?;
-        anyhow::ensure!(list.len() < FILES_CAP, "the page has too many files.");
+        anyhow::ensure!(list.len() < FILES_CAP, said!("designs-cause-page-files"));
         let mut weight = page.len() as u64;
         let mut files = BTreeMap::new();
         for (name, hash) in list {
@@ -172,10 +173,11 @@ impl Files {
             // Trek wrote the list, but a board can come from anywhere: no path is made of it.
             anyhow::ensure!(
                 hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
-                "its list of files can’t be read."
+                said!("designs-cause-page-list")
             );
-            let path = real(&dir.join(SHARED), &hash)
-                .ok_or_else(|| anyhow::anyhow!("{name} is missing."))?;
+            let path = real(&dir.join(SHARED), &hash).ok_or_else(|| {
+                anyhow::anyhow!(said!("designs-cause-page-missing", file = &name))
+            })?;
             let bytes = read_capped(&path, WEIGHT_CAP - weight)?;
             weight += bytes.len() as u64;
             files.insert(name, bytes);
@@ -278,7 +280,7 @@ pub fn lay(dir: &Path, id: &str, into: &Path) -> anyhow::Result<()> {
             |p: &str| !p.is_empty() && !p.starts_with('.') && !p.contains(['\\', ':', '\0']);
         anyhow::ensure!(
             name.split('/').all(plain),
-            "it has a file whose name leads elsewhere."
+            said!("designs-cause-page-elsewhere")
         );
         super::put(into, name, bytes)?;
     }
@@ -294,13 +296,10 @@ fn hash(bytes: &[u8]) -> String {
 fn read_capped(path: &Path, cap: u64) -> anyhow::Result<Vec<u8>> {
     use std::io::Read as _;
     let file = std::fs::File::open(path)?;
-    anyhow::ensure!(file.metadata()?.is_file(), "it isn’t a page.");
+    anyhow::ensure!(file.metadata()?.is_file(), said!("designs-cause-not-page"));
     let mut bytes = vec![];
     file.take(cap + 1).read_to_end(&mut bytes)?;
-    anyhow::ensure!(
-        bytes.len() as u64 <= cap,
-        "the page and its files are too large."
-    );
+    anyhow::ensure!(bytes.len() as u64 <= cap, said!("designs-cause-page-large"));
     Ok(bytes)
 }
 

@@ -36,7 +36,7 @@ use trek_agents::Decision;
 use trek_core::secrets::grants::{self, Exact, Grant, Length, Whose};
 use trek_core::secrets::{Mode, Provider, Reference, audit, hosts, providers, run};
 use trek_core::{AgentId, HandHolding};
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 use zeroize::Zeroizing;
 
 /// A secret's card: asked at every access level (the Browser's each-time prefix), and allowed for
@@ -1492,34 +1492,37 @@ impl Workspace {
     /// `grant` in a line, as it's listed beside its Revoke: what, for whom (left out where the
     /// page is that bot's own), how long, and what it's held to.
     pub fn secret_grant_line(&self, grant: &Grant, whose: bool) -> String {
-        let mut line = grant.pattern.clone();
-        if whose {
-            let to = if grant.bot.is_some() { "for" } else { "in" };
-            line.push_str(&format!(" {to} {}", self.secret_grant_for(grant)));
-        }
-        line.push_str(&format!(" · {}", grant.length().words()));
+        let (pattern, to) = (&grant.pattern, self.secret_grant_for(grant));
+        let mut line = vec![match (whose, grant.bot.is_some()) {
+            (false, _) => pattern.clone(),
+            (true, true) => t!("grant-for-bot", pattern = pattern, bot = to.shown()),
+            (true, false) => t!("grant-in-project", pattern = pattern, project = to.shown()),
+        }];
+        line.push(grant.length().words().shown().into_owned());
         match &grant.hosts {
             Some(h) if h.is_empty() && grant.exact.is_some() => {}
-            Some(h) if h.is_empty() => line.push_str(" · to no host a command names"),
-            Some(h) => line.push_str(&format!(" · to {}", h.join(", "))),
+            Some(h) if h.is_empty() => line.push(t!("secret-to-no-host")),
+            Some(h) => line.push(t!("secret-to-hosts", hosts = h.join(", "))),
             None => {}
         }
         if grant.modes.contains(&Mode::File) {
-            line.push_str(" · in a file");
+            line.push(t!("grant-in-file"));
         }
         if let Some(one) = &grant.exact {
             let command = trek_core::approval_text::shown(&one.command);
-            line.push_str(&format!(" · only to run: {command}"));
+            line.push(t!("grant-only-command", command = command));
         }
-        line
+        line.join(" · ")
     }
 
     /// Whom `grant` is for, by name.
-    pub fn secret_grant_for(&self, grant: &Grant) -> String {
+    pub fn secret_grant_for(&self, grant: &Grant) -> Said {
         match &grant.bot {
-            Some(id) => (self.bot(id)).map_or("a bot that was removed".into(), |b| b.name.clone()),
+            Some(id) => {
+                (self.bot(id)).map_or_else(|| said!("grant-bot-removed"), |b| (&b.name).into())
+            }
             None => (self.projects.iter().find(|p| p.id == grant.project))
-                .map_or("a project".into(), |p| p.name.clone()),
+                .map_or_else(|| said!("grant-project-gone"), |p| (&p.name).into()),
         }
     }
 }
@@ -1635,10 +1638,12 @@ fn fetch_saved(saved: &SavedLogin, fill: &FillInto) -> Result<Zeroizing<String>,
         return Ok(Zeroizing::new(saved.username.clone()));
     }
     let auth = trek_passkeys::platform().ok_or("Trek can't confirm it's you on this computer.")?;
-    auth.verify(&format!(
-        "let an agent fill your password for {} on {}",
-        trek_passkeys::store::named(&saved.username, "").unwrap_or_else(|| "your account".into()),
-        fill.origin.strip_prefix("https://").unwrap_or(&fill.origin)
+    let account = trek_passkeys::store::named(&saved.username, "")
+        .unwrap_or_else(|| t!("browser-passkey-your-account"));
+    auth.verify(&t!(
+        "secret-saved-confirm",
+        account = &account,
+        site = fill.origin.strip_prefix("https://").unwrap_or(&fill.origin)
     ))
     .map_err(|e| match e {
         // A Mac's prompt says itself what's wrong.

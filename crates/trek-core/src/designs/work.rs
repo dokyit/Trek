@@ -21,6 +21,7 @@ use super::style::Learned;
 use super::{Board, Frame, GAP};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use trek_i18n::{Said, said, t};
 
 /// The page an agent makes.
 pub const OUT: &str = "out.html";
@@ -291,13 +292,15 @@ impl Ask {
     }
 
     /// The thread's title.
-    pub fn title(&self, frame: &str) -> String {
+    pub fn title(&self, frame: &str) -> Said {
         match self {
-            Ask::New { words, .. } => format!("Design {}", about(words)),
-            Ask::Improve => format!("Improve {frame}"),
-            Ask::Change(_) => format!("Change {frame}"),
-            Ask::Part { name, .. } => format!("Change {name}"),
-            Ask::Takes { .. } => format!("Five versions of {frame}"),
+            Ask::New { words, .. } => said!("designs-title-new", what = about(words)),
+            Ask::Improve => said!("designs-title-improve", screen = frame),
+            Ask::Change(_) => said!("designs-title-change", screen = frame),
+            Ask::Part { name, .. } => {
+                said!("designs-title-change", screen = super::part::said(name))
+            }
+            Ask::Takes { .. } => said!("designs-title-versions", screen = frame),
         }
     }
 }
@@ -486,7 +489,7 @@ pub fn pages(work: &Path) -> Option<[Option<Fresh>; TAKES]> {
         if let Some(n) = (0..TAKES).find(|n| said.file == page_file(*n)) {
             out[n] = Some(Fresh {
                 name: match typed(&said.name, NAME) {
-                    name if name.is_empty() => "A page".into(),
+                    name if name.is_empty() => t!("designs-a-page"),
                     name => name,
                 },
                 phone: said.on.trim().eq_ignore_ascii_case("phone"),
@@ -630,7 +633,7 @@ impl Board {
             id: f.id.clone(),
             name: match f.kept.take() {
                 Some(name) => name,
-                None => "As it was".into(),
+                None => t!("designs-as-it-was"),
             },
             idea: String::new(),
             w: f.w,

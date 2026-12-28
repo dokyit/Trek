@@ -117,11 +117,22 @@ pub fn clock(ms: i64) -> String {
     else {
         return String::new();
     };
+    let time = clock_time(&t);
     if t.date_naive() == chrono::Local::now().date_naive() {
-        t.format("%-I:%M %p").to_string()
+        time.shown().into_owned()
     } else {
-        t.format("%b %-d, %-I:%M %p").to_string()
+        on_date(&t, time).shown().into_owned()
     }
+}
+
+/// "Oct 9, 2:10 AM", of `time` on `at`'s day.
+fn on_date(at: &DateTime<chrono::Local>, time: Said) -> Said {
+    said!(
+        "time-date",
+        month = month(at.month()),
+        day = at.day(),
+        time = time
+    )
 }
 
 /// When a usage limit resets, as of `now` (both unix ms): "2:10 AM" today, "tomorrow 2:10 AM",
@@ -137,12 +148,7 @@ pub fn reset_clock(ms: i64, now: i64) -> Said {
     match (at.date_naive() - now.date_naive()).num_days() {
         0 => time,
         1 => said!("time-tomorrow", time = time),
-        _ => said!(
-            "time-date",
-            month = month(at.month()),
-            day = at.day(),
-            time = time
-        ),
+        _ => on_date(&at, time),
     }
 }
 

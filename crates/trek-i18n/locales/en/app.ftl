@@ -244,3 +244,320 @@ email-which-unnamed = you name
 email-which-from = from { $people }
 email-which-about = about { $topics }
 email-which-either = from { $people } or about { $topics }
+## Adding an agent
+
+add-agent-search = Search the ACP Registry
+add-agent-name-example = e.g. My agent
+add-agent-program-example = e.g. my-agent or /usr/local/bin/my-agent
+add-agent-id-made = Made from the name
+add-agent-registry-refresh = Check the registry again
+add-agent-registry-reading = Reading the ACP Registry…
+add-agent-registry-unread = The ACP Registry hasn't been read yet.
+add-agent-registry-none = No agent in the registry matches “{ $query }”.
+add-agent-built-in = Built in
+add-agent-added = Added
+add-agent-unavailable = Not for { -this-computer }
+add-agent-website = Open its website
+add-agent-argument-example = e.g. --acp
+add-agent-variable-example = NAME
+add-agent-variable-secret = Secret: kept in { -credential-store }
+add-agent-variable-make-secret = Keep it in { -credential-store } instead of settings
+add-agent-id-note = Threads and settings know the agent by it. Lowercase letters, digits, dots, dashes and underscores.
+add-agent-environment-note = A locked value is kept in { -credential-store }, never in settings.toml.
+add-agent-program = Program
+add-agent-program-note = Its name on your PATH, or its full path. Trek talks to it over the Agent Client Protocol, on stdin and stdout; it keeps its own login.
+add-agent-arguments = Arguments
+add-agent-add-argument = Add argument
+add-agent-environment = Environment
+add-agent-add-variable = Add variable
+add-agent-done = Added { $name }
+add-agent-failed = { $name } wasn't added. { $why }
+add-agent-api-key = Paying per token instead? Add an API key
+add-agent-add = Add agent
+add-agent-title = Add an agent
+add-agent-note = Any agent that speaks the Agent Client Protocol runs in Trek like the built-in ones, signed in with its own account.
+add-agent-tab-command = Your own command
+add-agent-source-runs = ACP Registry · runs with { $kind }
+background-use-unfold = Show the picture
+background-use-watching = Watching { $app }…
+# After `sidebar-waiting`, as a part of its own.
+background-use-you-use = you're using { $app }
+# Before the app and its window, as a part of its own: "Safari · Docs".
+background-use-working-in = Working in
+background-use-next = Show the next thread using the computer
+background-use-fold = Fold to a pill
+background-use-threads = { $thread } · { $count } threads
+background-use-open = Open the thread in Trek
+## Links and files opened from elsewhere
+
+link-names-nothing = That trek:// link doesn't name anything Trek can open.
+link-not-whole-path = That link names { $path }, not a full path, so Trek can't tell which file it means.
+link-folder-title = Open a folder from another application?
+link-folder-note =
+    { $path }
+
+    This isn't in one of your projects. Adding it lets Trek read the folder with git and open files and links there without asking again. It may start a language server. Only add folders you trust.
+link-file-title = Open a file from a link?
+link-file-note =
+    { $path }
+
+    This isn't in one of your projects. Opening it reads the folder with git and may start a language server there. Only open files from folders you trust.
+link-folder-gone = There's no folder at { $path } any more.
+link-file-gone = There's no file at { $path } any more.
+## Send feedback
+
+feedback-bug-placeholder = What happened, and what did you expect?
+feedback-idea-placeholder = What would you like Trek to do?
+feedback-other-placeholder = What's on your mind?
+feedback-email = Email, if you'd like a reply (optional)
+feedback-empty = Write what happened first.
+feedback-email-wrong = That email address doesn't look right.
+feedback-stopped = it stopped
+feedback-copied = Report copied
+feedback-sends-message = Sends { $email ->
+    [yes] your message and email
+   *[no] your message
+}, and nothing else.
+feedback-sends-reading = Sends { $email ->
+    [yes] your message and email
+   *[no] your message
+} and diagnostics (reading the log…).
+feedback-sends-all = Sends { $email ->
+    [yes] your message and email
+   *[no] your message
+}, Trek { $version } on { $os } ({ $arch }), { $errors ->
+    [0] no recent errors
+    [one] 1 recent error
+   *[other] { $errors } recent errors
+} and the last { $lines } lines of its log.
+feedback-went = It went to Trek's developer.
+feedback-went-reply = It went to Trek's developer, who may write back to the email you gave.
+feedback-thanks = Thanks, it's sent
+feedback-goes-to = Goes to Trek's developer through PostHog ({ $host }).
+feedback-title = Send feedback
+feedback-note = A bug, an idea, or anything else about Trek.
+feedback-bug = Bug
+feedback-idea = Idea
+feedback-other = Other
+feedback-diagnostics = Include diagnostics
+feedback-diagnostics-note = The version, OS and architecture, recent errors and the end of Trek's log, with paths, emails and keys taken out.
+feedback-github = Report a bug on GitHub
+feedback-copy = Copy report
+## The window
+
+zoom-shown = Zoom { $zoom }
+zoom-fits = Zoom { $zoom } · { $here } fits this window
+## The system around Trek
+
+keep-awake-reason = Agents are working in Trek
+app-needs-you = { $count ->
+    [one] 1 thread needs you
+   *[other] { $count } threads need you
+}
+## The tray icon's menu
+
+tray-idle = No agents running
+tray-working = { $count ->
+    [one] 1 agent
+   *[other] { $count } agents
+} working
+tray-show-background = Show Background Use
+tray-hide-background = Hide Background Use
+tray-open = Open Trek
+## Release notes
+
+release-installed = · Installed
+## Opening Trek while it's already open and can't answer
+
+launch-refused = { $process ->
+    [none] Trek is already running with this data folder,
+   *[other] Trek is already running with this data folder (process { $process }),
+} but { $why }.
+launch-unanswered = { $process ->
+    [none] Trek is already running with this data folder ({ $folder }),
+   *[other] Trek is already running with this data folder ({ $folder }) (process { $process }),
+} but it isn't answering: { $why }.
+launch-not-listening = it hasn't said where it listens
+launch-quitting = Trek is quitting
+launch-close-it = Close it (from Task Manager if need be: it's “Trek”, under Background processes while it has no window, and trek.exe on the Details tab) and open Trek again.
+launch-no-window = { -os.kind ->
+    [windows] Trek couldn’t open its window: neither this PC’s graphics card nor Windows’ own software drawing gave it what it needs.
+   *[other] Trek couldn’t open its window.
+}
+launch-no-window-do = { -os.kind ->
+    [windows] Close other apps or restart the PC, update the graphics driver, then open Trek again.
+   *[other] Update this computer’s graphics driver, then open Trek again.
+}
+## Deleting all of Trek's data
+
+wipe-title = Delete all Trek data?
+wipe-intro = Trek deletes everything it keeps for you on { -this-computer }, then quits. The next time you open it, it starts as new. This can't be undone.
+wipe-intro-running = { $count ->
+    [one] The thread that's running is stopped first.
+   *[other] The { $count } threads that are running are stopped first.
+}
+wipe-goes = Deleted
+wipe-stays = Kept
+wipe-type = Type { $word } to confirm
+wipe-confirm = Delete and quit
+wipe-phone-schedule = The iPhone updater's schedule ({ $label })
+wipe-update-task = The task that updates Trek while it's closed (Task Scheduler › { $name })
+wipe-logs-browser = Logs, and the Browser's cookies, site data and extensions
+wipe-logs = Logs, freeze and crash notes
+wipe-caches = Caches: videos' frames, pictures' previews, web pages
+wipe-site-data = The Browser's site data and extensions
+wipe-cookies = The Browser's cookies
+wipe-windows = Where Trek's windows were
+wipe-preferences = The system's preferences file for Trek
+wipe-phone-folder = The iPhone updater's folder: its copy of the script, and what it last installed
+wipe-phone-agent = The iPhone updater's schedule
+wipe-phone-log = The iPhone updater's log
+wipe-secrets = API keys and tokens Trek saved in { -credential-store }
+wipe-paired = Paired phones and machines: a phone connected now is told it's unpaired; any other is turned away when it next connects
+wipe-keep-projects = Your projects and every file in them
+wipe-keep-agents = Claude Code's, Codex's and the other agents' own history and sign-ins
+wipe-keep-trek = Trek itself
+wipe-keep-worktrees = Worktrees Trek made for threads: your work, on their trek/… branches. Remove one in the Git tool, or with git worktree remove
+wipe-keep-accounts = Second sign-ins to Claude Code or Codex added in Trek: the agents' own logins and history
+wipe-keep-skills = Skills of yours switched off in Trek
+wipe-keep-chats = Folders of threads without a project, with what the agents made in them
+wipe-keep-study = Your study folder
+wipe-keep-setup = The agents' own setup, for this profile
+wipe-keep-secrets = Its keys stay: this profile's data folder is elsewhere, and it shares the secret store with Trek's usual one.
+wipe-refused = { $path }: not deleted, as { $why }
+wipe-left-title = Some of Trek's data is still there
+wipe-left-note = Everything else is deleted. These were in use or not Trek's to delete; Trek tries them again as it quits, and you can delete what's left yourself:
+wipe-left-secrets = { $count } keys another build of Trek saved in { -credential-store }, which this one may not delete: remove them there (search for dev.trek.Trek)
+wipe-quit = Quit Trek
+wipe-launchctl-failed = launchctl didn't run: { $why }
+wipe-launchd-kept = launchd still has it: { $why }
+## Why feedback or usage totals didn't go. The ones without a capital go in "Couldn't send it (…)"
+
+feedback-no-key = This build of Trek has nowhere to send reports yet. Copy the report and email it, or report it on GitHub.
+feedback-test-profile = This is a test profile, so nothing is sent. Copy the report instead.
+feedback-not-sent = Couldn't send it ({ $why }). Try again, or copy the report.
+posthog-answered = PostHog answered { $status }
+posthog-refused = PostHog turned it down ({ $status })
+posthog-late = it timed out
+posthog-offline = no connection
+## What was changed outside Trek: the line in the sidebar
+
+seal-locked = Trek couldn't check your bots and phones, as { -credential-store } is locked: they wait for you.
+seal-changed = Trek's own record of what you allow was changed outside Trek: your bots and phones wait for you.
+seal-elsewhere = These bots and phones weren't set up in this Trek: they wait for you.
+seal-put-back = { $names } { $count ->
+    [one] was missing from Trek's files, and Trek put it back.
+   *[other] were missing from Trek's files, and Trek put them back.
+}
+seal-phone-added = A phone, “{ $phone }”, was added outside Trek: it can't connect until you say it's yours.
+seal-something = Something was changed outside Trek: it isn't used until you've looked.
+seal-review = Review
+
+## What was changed outside Trek: the sheet asking whose each thing is
+
+seal-title = Are these yours?
+seal-intro-locked = Trek keeps its record of them in { -credential-store }, which it can't read just now. Unlock it, or say here which are yours. Nothing is deleted meanwhile.
+seal-intro-elsewhere = They came with this data folder. Keep the ones you know: the others can't do anything until you do.
+seal-intro-changed = Trek can't tell which of them you set up, as its record was changed or removed by something else. After moving to a new computer this is normal. Keep the ones you know: the others can't do anything until you do.
+seal-intro-program = Another program changed Trek's files, so Trek went by what you last set in it. If that was you, keep the change.
+# Of a phone, a computer, a bot or a group chat.
+seal-mine = It's mine
+seal-all-mine = They're all mine
+seal-bot-on = A bot on { $platform }.
+seal-bot-changes = Changes to { $bot }
+seal-bot-meanwhile = Until you choose, it runs as you left it.
+seal-use = Use them
+seal-undo = Undo them
+seal-group = The group chat “{ $group }”
+seal-group-bots = { $count ->
+    [one] { $count } bot.
+   *[other] { $count } bots.
+}
+seal-permissions = Your permission settings
+seal-threads = { $count ->
+    [one] 1 thread that runs commands without asking
+   *[other] { $count } threads that run commands without asking
+}
+seal-thread = “{ $thread }”
+# $more is how many threads $names leaves out.
+seal-threads-named = { $names }{ $more ->
+    [0] { "" }
+   *[other] { " " }and { $more } more
+}. They ask first meanwhile.
+seal-threads-let = Let them
+seal-threads-ask = Ask first
+seal-back = Missing from Trek's files, and put back as you left it.
+seal-waiting = Waiting…
+
+## What was changed outside Trek: what a bot may do, a line each
+
+seal-bot-asks = It asks before edits and commands
+seal-bot-edits = It edits files without asking
+seal-bot-runs = It runs commands without asking
+seal-bot-uses = It uses { $connection }
+seal-bot-uses-phone = It uses your whole iPhone without asking, its texts too
+# $kind is a service: "gmail".
+seal-bot-uses-every = It uses every { $kind } account
+seal-bot-uses-accounts = It uses { $connection }: { $accounts }
+seal-bot-rule = A rule of its own: { $rule }
+seal-bot-agent = It runs on { $agent }
+seal-bot-folder = It works in { $folder }
+seal-bot-schedule = On its schedule it's asked: “{ $ask }”
+seal-bot-most = It starts by itself at most { $count ->
+    [one] 1 time
+   *[other] { $count } times
+} a day
+seal-bot-person = { $person } may write to it
+seal-bot-person-approves = { $person } may write to it and approve from there
+seal-bot-muse = Muse may use Trek
+seal-bot-on-error = When an error in { $project } has happened more than { $over } times, it's asked: “{ $ask }”
+seal-bot-on-errors = When an error happens too often, it's asked: “{ $ask }”
+# $which is one of the `email-which-` or `bot-event-which-` messages.
+seal-bot-on-email = When an email { $which } comes to { $inbox }, it's asked: “{ $ask }”
+seal-bot-on-any-email = When an email { $which } comes in, it's asked: “{ $ask }”
+seal-bot-on-deadline = When something is due, it's asked: “{ $ask }”
+seal-bot-on-clash = When two things are at the same time, it's asked: “{ $ask }”
+
+## What was changed outside Trek: how a bot differs from the one Trek knows
+
+# $what is one of the lines above.
+seal-bot-no-longer = No longer: { $what }
+seal-bot-instructions = Its instructions are different
+seal-bot-called = It's called { $name }
+seal-bot-other = Other settings of it are different
+
+## What was changed outside Trek: the permission settings
+
+seal-full-access = Full access in the composer: { $on ->
+    [yes] on
+   *[no] off
+}
+seal-phone-rules = The phone may write rules: { $on ->
+    [yes] on
+   *[no] off
+}
+seal-phone-sessions = The phone may allow for a whole session: { $on ->
+    [yes] on
+   *[no] off
+}
+seal-new-threads = New threads start at { $level }
+seal-new-threads-in = New threads in { $project } start at { $level }
+seal-chats-go-on = Chats cut off by a quit go on by themselves, with “{ $message }”
+seal-chats-wait = Chats cut off by a quit wait for you
+seal-rule-removed = { $rule }: removed
+seal-rules-order = The order of your permission rules
+
+## Why the Trek already open didn't take a launch: after "but"
+
+launch-said-no = the running Trek said no: { $why }
+launch-late = the running Trek didn't answer in time
+launch-hung-up = it closed the connection without answering
+launch-not-json = it answered something that isn't JSON
+launch-unexpected = it answered something unexpected
+background-use-hide = Put away (bring it back from the { -tray-icon })
+wipe-data = { -os.kind ->
+    [mac] Threads and their transcripts, settings, notes, pictures, uploads from phones, pairings, the Browser's saved passwords, passkeys and kept tabs, plugins and themes, and what Trek downloaded (its Node.js, agents, the browser's extensions)
+    [linux] Threads and their transcripts, settings, notes, pictures, uploads from phones, pairings, the Browser's saved passwords, kept tabs, cookies and site data, plugins and themes, and what Trek downloaded (its Node.js, agents, the browser's extensions)
+   *[other] Threads and their transcripts, settings, notes, pictures, uploads from phones, pairings, the Browser's kept tabs, plugins and themes, and what Trek downloaded (its Node.js, agents, the browser's extensions)
+}
+wipe-downloads = Downloads kept on this computer only (the video tools, the speech model)

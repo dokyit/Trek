@@ -19,6 +19,7 @@ use trek_core::designs::chat::{Chat, Left, Note, What};
 use trek_core::designs::work::{Ask, TAKES};
 use trek_core::designs::{self, Board, Frame, Kept, walk};
 use trek_core::store::Thread;
+use trek_i18n::Said;
 use trek_remote as tr;
 use trek_remote::{DesignAsked, DesignState};
 
@@ -268,8 +269,8 @@ impl Around<'_> {
         let thread = note.worker.as_deref().and_then(self.thread);
         let agent = thread.map(|t| t.agent.display_name()).unwrap_or_default();
         let mut wrong = left.wrong.clone();
-        if let Some(wrong) = wrong.as_mut().filter(|w| placeless(&w.said) != w.said) {
-            wrong.said.clear();
+        if let Some(wrong) = wrong.as_mut().filter(|w| w.said != placeless(&w.said)) {
+            wrong.said = Said::default();
         }
         Some(tr::DesignLeft {
             asked: what,

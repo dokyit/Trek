@@ -172,7 +172,7 @@ fn sync(workspace: &Entity<Workspace>, applied: &mut Applied, cx: &mut App) {
         workspace.update(cx, |ws, cx| ws.keep_reachable(false, cx));
     }
     if awake != applied.awake.is_some() {
-        applied.awake = awake.then(|| cx.prevent_idle_sleep("Agents are working in Trek"));
+        applied.awake = awake.then(|| cx.prevent_idle_sleep(&trek_i18n::t!("keep-awake-reason")));
         tracing::debug!("keep awake: {awake}");
     }
     // Nothing else may happen in Trek until then, so the limit is looked at again by itself.
@@ -230,6 +230,7 @@ fn sync(workspace: &Entity<Workspace>, applied: &mut Applied, cx: &mut App) {
         if changed {
             workspace.update(cx, |ws, _| ws.name_agents_again());
             cx.set_menus(crate::menus());
+            crate::tray::relabel(workspace, cx);
             cx.refresh_windows();
         }
     }

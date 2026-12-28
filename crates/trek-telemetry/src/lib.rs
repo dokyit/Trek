@@ -33,6 +33,7 @@ use queue::{Queue, Queued};
 use serde_json::Value;
 use state::{Files, State};
 use std::path::{Path, PathBuf};
+use trek_i18n::Said;
 
 /// Names counted on one day at most (a runaway caller can't grow the file).
 const MAX_NAMES_A_DAY: usize = 64;
@@ -77,7 +78,7 @@ pub struct Status {
     pub waiting: usize,
     pub last_sent: Option<Sent>,
     /// Why the last send failed, while it's still failing.
-    pub last_error: Option<String>,
+    pub last_error: Option<Said>,
     /// Where a key for trying a build out goes.
     pub override_file: PathBuf,
 }
@@ -91,7 +92,7 @@ pub struct Telemetry {
     state: State,
     queue: Queue,
     last_sent: Option<Sent>,
-    last_error: Option<String>,
+    last_error: Option<Said>,
     /// Counts changed since they were last saved.
     dirty: bool,
     /// The setup as the app last described it, for the day's `setup`.

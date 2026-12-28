@@ -163,18 +163,18 @@ fn explore_parts(calls: &[(String, String)], cwd: Option<&Path>) -> Vec<Part> {
             ToolKind::WebSearch => web += 1,
             ToolKind::Fetch => fetched.push(o.text),
             _ => other.push(if o.text.is_empty() {
-                o.verb.into()
+                o.verb.shown().into_owned()
             } else {
-                format!("{} {}", o.verb, o.text)
+                format!("{} {}", o.verb.shown(), o.text)
             }),
         }
     }
     reads.dedup();
     let mut parts: Vec<Vec<Part>> = vec![];
     if !reads.is_empty() {
-        let mut p = vec![Part::Text("Read".into())];
+        let mut p = vec![Part::Text(t!("ide-explore-read"))];
         if reads.len() > 3 {
-            p.push(Part::Text(format!("{} files", reads.len())));
+            p = vec![Part::Text(t!("ide-explore-files", count = reads.len()))];
         } else {
             p.extend(reads.into_iter().map(Part::File));
         }
@@ -187,21 +187,17 @@ fn explore_parts(calls: &[(String, String)], cwd: Option<&Path>) -> Vec<Part> {
             String::new()
         };
         parts.push(vec![Part::Text(format!(
-            "searched “{}”{more}",
-            orch::preview(first, 40)
+            "{}{more}",
+            t!("ide-explore-searched", query = orch::preview(first, 40))
         ))]);
     }
     if web > 0 {
-        parts.push(vec![Part::Text(if web == 1 {
-            "searched the web".into()
-        } else {
-            format!("searched the web {web} times")
-        })]);
+        parts.push(vec![Part::Text(t!("ide-explore-web", count = web))]);
     }
     if let Some(first) = fetched.first() {
-        parts.push(vec![Part::Text(format!(
-            "fetched {}",
-            orch::preview(first, 40)
+        parts.push(vec![Part::Text(t!(
+            "ide-explore-fetched",
+            page = orch::preview(first, 40)
         ))]);
     }
     if let Some(first) = other.first() {
@@ -229,7 +225,7 @@ fn explore_parts(calls: &[(String, String)], cwd: Option<&Path>) -> Vec<Part> {
         }
     }
     if out.is_empty() {
-        out.push(Part::Text("Thought it through".into()));
+        out.push(Part::Text(t!("activity-thought")));
     }
     out
 }
@@ -679,9 +675,9 @@ impl AiTranscript {
                             let o = op(t, d, cwd.as_deref());
                             (
                                 if o.verb.is_empty() || o.text.is_empty() {
-                                    format!("{}{}", o.verb, o.text)
+                                    format!("{}{}", o.verb.shown(), o.text)
                                 } else {
-                                    format!("{} {}", o.verb, o.text)
+                                    format!("{} {}", o.verb.shown(), o.text)
                                 },
                                 t.clone(),
                                 *s,
@@ -844,7 +840,8 @@ impl AiTranscript {
                         Item::Limit {
                             scope, resets_at, ..
                         } => View::Limit(format!(
-                            "Usage limit reached · {}",
+                            "{} · {}",
+                            t!("composer-limit-reached"),
                             crate::thread_view::limit_when(scope, *resets_at, ws.now())
                         )),
                         _ => View::Notice(String::new()),
@@ -867,7 +864,7 @@ impl AiTranscript {
                                             to_model.as_deref(),
                                         )
                                     });
-                            View::Handoff(format!("Handed off to {name}"))
+                            View::Handoff(t!("ide-chat-handed-off", name = name))
                         }
                         _ => View::Notice(String::new()),
                     },
@@ -1007,9 +1004,9 @@ impl AiTranscript {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let (title, action) = match &c.ask {
-            Ask::Rewind => ("Restore to before this message?".to_string(), "Restore"),
-            Ask::Undo => ("Undo this turn?".to_string(), "Undo turn"),
-            Ask::Retry(None) => ("Retry this turn?".to_string(), "Retry"),
+            Ask::Rewind => (t!("ide-confirm-rewind-title"), t!("sidebar-restore")),
+            Ask::Undo => (t!("confirm-undo-title"), t!("confirm-undo")),
+            Ask::Retry(None) => (t!("confirm-retry-title"), t!("sidebar-retry")),
             Ask::Retry(Some(m)) => {
                 let name = ws
                     .models_for(&thread.agent)
@@ -1017,22 +1014,20 @@ impl AiTranscript {
                     .find(|i| crate::composer::same_model(m, &i.id))
                     .map(|i| i.name)
                     .unwrap_or_else(|| m.clone());
-                (format!("Retry with {name}?"), "Retry")
+                (
+                    t!("confirm-retry-with-title", name = name),
+                    t!("sidebar-retry"),
+                )
             }
         };
         let mut body = match &c.ask {
-            Ask::Rewind => format!(
-                "This message and everything after it leave the chat, and {agent} forgets them. Your message comes back to the input."
-            ),
-            Ask::Undo => format!(
-                "This turn and everything after it leave the chat, and {agent} forgets them. Your message comes back to the input."
-            ),
-            Ask::Retry(_) => format!(
-                "This turn and everything after it leave the chat, and {agent} gets your message again."
-            ),
+            Ask::Rewind => t!("ide-confirm-rewind-note", agent = &agent),
+            Ask::Undo => t!("ide-confirm-undo-note", agent = &agent),
+            Ask::Retry(_) => t!("ide-confirm-retry-note", agent = &agent),
         };
         if ws.rewind_plan(&thread.id, &c.message) == Some(trek_core::rewind::Reopen::Recap) {
-            body.push_str(&format!(" {agent} can't take its own session back to this point, so it continues in a new one with a recap."));
+            body.push(' ');
+            body.push_str(&t!("confirm-recap", agent = &agent));
         }
         let note = |text: String| {
             div()
@@ -1048,10 +1043,10 @@ impl AiTranscript {
                 .text_size(px(text::LABEL))
                 .text_color(muted)
                 .child(Spinner::new().xsmall())
-                .child("Checking which files changed…")
+                .child(t!("composer-restore-checking"))
                 .into_any_element(),
             Files::Changes(changes) if changes.iter().all(|f| !restore::acts(f)) => {
-                note("The files are as they were then.".into())
+                note(t!("ide-confirm-files-same"))
             }
             Files::Changes(changes) => {
                 let shown: Vec<_> = changes.iter().take(restore::LISTED).cloned().collect();
@@ -1060,7 +1055,7 @@ impl AiTranscript {
                     .child(
                         crate::ui::check_row(
                             "ai-confirm-restore",
-                            "Also restore files",
+                            t!("confirm-restore-files"),
                             c.restore,
                             false,
                             cx,
@@ -1095,11 +1090,12 @@ impl AiTranscript {
                                     )
                             }))
                             .when(changes.len() > restore::LISTED, |el| {
-                                el.child(
-                                    div().text_size(px(text::META)).text_color(muted).child(
-                                        format!("and {} more", changes.len() - restore::LISTED),
+                                el.child(div().text_size(px(text::META)).text_color(muted).child(
+                                    t!(
+                                        "composer-restore-more",
+                                        count = changes.len() - restore::LISTED
                                     ),
-                                )
+                                ))
                             }),
                     )
                     .into_any_element()
@@ -1109,7 +1105,7 @@ impl AiTranscript {
                 .child(
                     crate::ui::check_row(
                         "ai-confirm-restore",
-                        "Also restore files",
+                        t!("confirm-restore-files"),
                         false,
                         true,
                         cx,
@@ -1118,7 +1114,7 @@ impl AiTranscript {
                 )
                 .child(note(why.clone()))
                 .into_any_element(),
-            Files::Failed(e) => note(format!("Couldn't check the files: {e}")),
+            Files::Failed(e) => note(t!("composer-restore-unchecked", why = e)),
         };
         Some(
             v_flex()
@@ -1154,7 +1150,7 @@ impl AiTranscript {
                             Button::new("ai-confirm-cancel")
                                 .ghost()
                                 .xsmall()
-                                .label("Cancel")
+                                .label(t!("connections-cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| this.close_confirm(cx))),
                         )
                         .child(
@@ -1192,15 +1188,16 @@ impl AiTranscript {
             .and_then(|l| trek_core::rewind::turn_start(&l.items, ix))
             .is_some();
         let off = busy || !started;
-        let tip = |what: &str| -> SharedString {
+        let tip = |running: String, ready: String| -> SharedString {
             if busy {
-                format!("Stop the running turn to {what}").into()
+                running.into()
             } else if !started {
-                "This turn didn't start from a message of yours".into()
+                t!("turn-not-yours").into()
             } else {
-                capitalize(what).into()
+                ready.into()
             }
         };
+        let retry_tip = || tip(t!("turn-retry-running"), t!("sidebar-retry"));
         let restated = live.is_some_and(|l| trek_core::restate::asked_in_turn(&l.items, ix));
         let (agent, model) = ws
             .thread(&thread)
@@ -1208,7 +1205,7 @@ impl AiTranscript {
             .unzip();
         let group = SharedString::from(format!("ai-turn-{n}"));
         let action =
-            |id: (&'static str, usize), icon: Icon, label: &'static str, tooltip: SharedString| {
+            |id: (&'static str, usize), icon: Icon, label: String, tooltip: SharedString| {
                 h_flex()
                     .id(id)
                     .test_support()
@@ -1238,9 +1235,9 @@ impl AiTranscript {
                 .xsmall()
                 .icon(Icon::new(IconName::ChevronDown).text_color(muted))
                 .tooltip(if off {
-                    tip("retry")
+                    retry_tip()
                 } else {
-                    "Retry with another model".into()
+                    t!("turn-retry-model").into()
                 })
                 .disabled(off)
                 .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, cx| {
@@ -1248,7 +1245,7 @@ impl AiTranscript {
                         .min_w(px(220.))
                         .max_h(px(320.))
                         .scrollable(true)
-                        .label("Retry with");
+                        .label(t!("turn-retry-with"));
                     let Some(agent) = agent.clone() else {
                         return menu;
                     };
@@ -1303,8 +1300,8 @@ impl AiTranscript {
                         action(
                             ("ai-undo-turn", n),
                             Icon::new(crate::assets::Lucide::Undo2),
-                            "Undo",
-                            tip("undo this turn"),
+                            t!("toast-undo"),
+                            tip(t!("ide-chat-undo-running"), t!("turn-undo")),
                         )
                         .when(!off, |el| {
                             el.on_click(cx.listener(move |this, _, _, cx| {
@@ -1316,8 +1313,8 @@ impl AiTranscript {
                         action(
                             ("ai-retry-turn", n),
                             Icon::new(crate::assets::Lucide::RefreshCw),
-                            "Retry",
-                            tip("retry"),
+                            t!("sidebar-retry"),
+                            retry_tip(),
                         )
                         .when(!off, |el| {
                             el.on_click(cx.listener(move |this, _, _, cx| {
@@ -1339,13 +1336,13 @@ impl AiTranscript {
                             div()
                                 .text_size(px(text::LABEL))
                                 .text_color(muted)
-                                .child("Is that what you meant?"),
+                                .child(t!("restate-ask")),
                         )
                         .child(
                             Button::new(("ai-restate-yes", n))
                                 .xsmall()
                                 .map(|b| crate::ui::ember_button(b, cx))
-                                .label("That's right — go ahead")
+                                .label(t!("restate-yes"))
                                 .on_click(move |_, _, cx| {
                                     ws1.update(cx, |ws, cx| ws.go_ahead(&t1, cx))
                                 }),
@@ -1354,7 +1351,7 @@ impl AiTranscript {
                             Button::new(("ai-restate-no", n))
                                 .xsmall()
                                 .ghost()
-                                .label("Not quite…")
+                                .label(t!("restate-no"))
                                 .on_click({
                                     let scope = self.scope.clone();
                                     move |_, _, cx| {
@@ -1454,7 +1451,7 @@ impl AiTranscript {
             let field = cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
-                    .placeholder("Type it here")
+                    .placeholder(t!("question-secret-placeholder"))
             });
             // Kept with its field: a new card's fields drop the old ones' watches with them.
             let watch =
@@ -1500,8 +1497,8 @@ impl AiTranscript {
                     &id,
                     &p.request_id,
                     &agent,
-                    &p.title.shown(),
-                    &p.detail.shown(),
+                    &p.title,
+                    &p.detail,
                     crate::workspace::permission_requests::about_line(&agent, &p),
                     asked_by,
                     seen,
@@ -1664,7 +1661,7 @@ impl AiTranscript {
                         .pl(px(19.)) // scale: ok, under the words, past the mark
                         .text_size(px(text::LABEL))
                         .text_color(muted)
-                        .child(div().flex_none().child("Queued"))
+                        .child(div().flex_none().child(t!("ide-chat-queued")))
                         .child(
                             div()
                                 .flex_1()
@@ -1740,7 +1737,7 @@ impl Render for AiTranscript {
                     .text_color(muted)
                     .cursor_pointer()
                     .hover(|s| s.text_color(theme.foreground))
-                    .child(format!("Show {earlier} earlier"))
+                    .child(t!("ide-chat-earlier", earlier = earlier))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.shown += SHOWN;
                         cx.notify();
@@ -1846,7 +1843,7 @@ impl Render for AiTranscript {
                         false => text,
                     };
                     let (k_restore, k_edit, k_more) = (key.clone(), key.clone(), key.clone());
-                    let action = |id: &'static str, icon: Icon, label: &'static str| {
+                    let action = |id: &'static str, icon: Icon, label: String| {
                         h_flex()
                             .id((id, n))
                             .test_support()
@@ -1878,9 +1875,9 @@ impl Render for AiTranscript {
                                         .child(Icon::new(if muse { crate::assets::Lucide::MessagesSquare } else { crate::assets::Lucide::User }).size(px(11.)).text_color(if aside || muse { muted } else { accent })),
                                 )
                                 .child(div().font_weight(FontWeight::SEMIBOLD).text_color(theme.foreground).child(match (muse, aside) {
-                                    (true, _) => "Muse",
-                                    (_, true) => "You (aside)",
-                                    _ => "You",
+                                    (true, _) => "Muse".to_string(),
+                                    (_, true) => t!("ide-chat-you-aside"),
+                                    _ => t!("message-from-you"),
                                 }))
                                 .children(at.map(|at| div().text_size(px(text::META)).text_color(muted).child(crate::time::clock(at)))),
                         )
@@ -1894,7 +1891,7 @@ impl Render for AiTranscript {
                                     .text_size(px(text::META))
                                     .text_color(muted)
                                     .cursor_pointer()
-                                    .child(if open { "Show less" } else { "Show all" })
+                                    .child(if open { t!("sidebar-show-less") } else { t!("settings-keys-show-all") })
                                     .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k_more, cx))),
                             )
                         })
@@ -1907,7 +1904,7 @@ impl Render for AiTranscript {
                                 .flex_wrap()
                                 .text_size(px(text::META))
                                 .text_color(muted)
-                                .when(ask, |el| el.child(h_flex().gap(px(4.)).text_color(palette::sky(cx)).child(Icon::new(crate::assets::Lucide::MessageCircleQuestionMark).size(px(11.))).child("Ask")))
+                                .when(ask, |el| el.child(h_flex().gap(px(4.)).text_color(palette::sky(cx)).child(Icon::new(crate::assets::Lucide::MessageCircleQuestionMark).size(px(11.))).child(t!("ide-mode-ask"))))
                                 .children(chips.into_iter().map(|c| h_flex().gap(px(4.)).child(crate::file_icon::badge(c.split(':').next().unwrap_or(&c), px(10.), cx)).child(c)))
                                 // What it carried: a click previews the images.
                                 .when(!images.is_empty(), |el| {
@@ -1920,7 +1917,7 @@ impl Render for AiTranscript {
                                             .cursor_pointer()
                                             .hover(|s| s.text_color(theme.foreground))
                                             .child(Icon::new(crate::assets::Lucide::Image).size(px(11.)))
-                                            .child(format!("{count} image{}", if count == 1 { "" } else { "s" }))
+                                            .child(t!("composer-images", count = count))
                                             .on_click(move |_, window, cx| crate::image_preview::open(images.clone(), 0, window, cx)),
                                     )
                                 })
@@ -1931,8 +1928,8 @@ impl Render for AiTranscript {
                                         .invisible()
                                         .group_hover(group, |s| s.visible())
                                         .when(!aside && !busy, |el| {
-                                            el.child(action("ai-restore", Icon::new(crate::assets::Lucide::Undo2), "Restore").on_click(cx.listener(move |this, _, _, cx| this.open_confirm(Ask::Rewind, k_restore.clone(), cx))))
-                                                .child(action("ai-edit", Icon::new(crate::assets::Lucide::Pencil), "Edit").on_click(cx.listener(move |this, _, _, cx| {
+                                            el.child(action("ai-restore", Icon::new(crate::assets::Lucide::Undo2), t!("sidebar-restore")).on_click(cx.listener(move |this, _, _, cx| this.open_confirm(Ask::Rewind, k_restore.clone(), cx))))
+                                                .child(action("ai-edit", Icon::new(crate::assets::Lucide::Pencil), t!("connections-edit")).on_click(cx.listener(move |this, _, _, cx| {
                                                     let Some(thread) = this.current.clone() else { return };
                                                     let item = k_edit.clone();
                                                     let msg = this.workspace.read(cx).live.get(&thread).and_then(|l| l.items.position(&item).and_then(|p| match &l.items[p] {
@@ -1945,9 +1942,9 @@ impl Render for AiTranscript {
                                                     }
                                                 })))
                                         })
-                                        .child(action("ai-copy", Icon::new(IconName::Copy), "Copy").on_click(move |_, window, cx| {
+                                        .child(action("ai-copy", Icon::new(IconName::Copy), t!("connections-copy")).on_click(move |_, window, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                                            crate::toast::push(window, "Copied", cx);
+                                            crate::toast::push(window, t!("connections-copied"), cx);
                                         })),
                                 ),
                         )
@@ -2001,8 +1998,8 @@ impl Render for AiTranscript {
                                 .hover(|s| s.text_color(theme.foreground))
                                 .child(chevron(open))
                                 .child(match secs {
-                                    Some(s) => format!("Thought for {s}s"),
-                                    None => "Thought".to_string(),
+                                    Some(s) => t!("ide-chat-thought-for", seconds = s),
+                                    None => t!("thought-title"),
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| this.toggle(&key, cx))),
                         )
@@ -2048,10 +2045,7 @@ impl Render for AiTranscript {
                             })
                             .when(!running, |el| {
                                 let count = calls.len().max(1);
-                                el.child(format!(
-                                    "Used {count} reference{}",
-                                    if count == 1 { "" } else { "s" }
-                                ))
+                                el.child(t!("ide-chat-references", count = count))
                             })
                             .when(running, |el| {
                                 el.children(part_elements(parts.clone(), n, cx))
@@ -2118,7 +2112,7 @@ impl Render for AiTranscript {
                             .text_color(muted.opacity(0.8))
                             .into_any_element()
                     })
-                    .child("Edited")
+                    .child(t!("ide-chat-edited"))
                     .children(files.into_iter().enumerate().map(|(i, f)| {
                         let ws = self.workspace.clone();
                         let path = f.path.clone();
@@ -2176,9 +2170,9 @@ impl Render for AiTranscript {
                                 .hover(|s| s.text_color(theme.foreground))
                                 .child(status_el)
                                 .child(div().flex_none().child(if running {
-                                    "Running"
+                                    t!("task-running")
                                 } else {
-                                    "Ran"
+                                    t!("ide-chat-ran")
                                 }))
                                 .child(
                                     div()
@@ -2232,7 +2226,7 @@ impl Render for AiTranscript {
                                             .text_color(muted)
                                             .cursor_pointer()
                                             .hover(|s| s.text_color(theme.foreground))
-                                            .child("Open in Terminal")
+                                            .child(t!("ide-chat-open-terminal"))
                                             .child(
                                                 Icon::new(crate::assets::Lucide::ArrowUpRight)
                                                     .size(px(10.)),
@@ -2313,7 +2307,7 @@ impl Render for AiTranscript {
                                         Icon::new(crate::assets::Lucide::SquareArrowOutUpRight)
                                             .text_color(muted),
                                     )
-                                    .tooltip("Open its thread in a window")
+                                    .tooltip(t!("ide-chat-sub-agent-open"))
                                     .on_click(move |_, _, cx| {
                                         crate::thread_window::open(ws.clone(), &child, cx)
                                     }),
@@ -2592,10 +2586,7 @@ mod tests {
             &calls(&[("Read", "a"), ("Read", "b"), ("Read", "c"), ("Read", "d")]),
             None,
         );
-        assert_eq!(
-            many,
-            vec![Part::Text("Read".into()), Part::Text("4 files".into())]
-        );
+        assert_eq!(many, vec![Part::Text("Read 4 files".into())]);
         assert_eq!(
             explore_parts(&calls(&[("Search", "x")]), None),
             vec![Part::Text("Searched “x”".into())]

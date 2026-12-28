@@ -23,6 +23,7 @@ use gpui_kit::{App, Entity};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use trek_i18n::Said;
 use trek_ipc::instance::Open;
 
 use crate::workspace::Workspace;
@@ -59,7 +60,7 @@ pub enum Claim {
     /// Handed over to the running Trek: exit.
     Forwarded,
     /// Another Trek holds the data folder and didn't take the arguments: say why, exit.
-    Failed(String),
+    Failed(Said),
 }
 
 /// The launch's decision, first thing in `main`. On a Mac, always the Trek for its folder: macOS
@@ -148,9 +149,10 @@ pub fn launch_args(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Vec<
 /// `claim` for the data folder `dir`, trying for at most `wait` to reach a running Trek.
 #[cfg(any(windows, target_os = "linux"))]
 pub fn claim_in(dir: &Path, open: Open, wait: Duration) -> Claim {
+    use trek_i18n::said;
     use trek_ipc::instance::ForwardError;
     let deadline = std::time::Instant::now() + wait;
-    let mut why = "it hasn't said where it listens".to_string();
+    let mut why = said!("launch-not-listening");
     // The running Trek's process, as its pipe's name says: for the user to find it by.
     let mut pid = None;
     loop {
@@ -189,31 +191,38 @@ pub fn claim_in(dir: &Path, open: Open, wait: Duration) -> Claim {
                 // On its way out: its window would only have closed again, leaving this launch
                 // with nothing on screen. The folder comes free in a moment, and this launch is
                 // the Trek then.
-                Err(ForwardError::Refused(e)) if e == QUITTING => why = e,
+                Err(ForwardError::Refused(e)) if e == QUITTING => why = said!("launch-quitting"),
                 Err(e) => {
-                    return Claim::Failed(format!(
-                        "Trek is already running with this data folder{}, but {e}.",
-                        process(pid)
+                    let why = match e {
+                        ForwardError::Refused(e) => said!("launch-said-no", why = e),
+                        ForwardError::TimedOut => said!("launch-late"),
+                        ForwardError::Unreachable(e) => e,
+                    };
+                    return Claim::Failed(said!(
+                        "launch-refused",
+                        process = process(pid),
+                        why = why
                     ));
                 }
             }
         }
         if std::time::Instant::now() >= deadline {
-            return Claim::Failed(format!(
-                "Trek is already running with this data folder ({}){}, but it isn't answering: {why}.",
-                dir.display(),
-                process(pid)
+            return Claim::Failed(said!(
+                "launch-unanswered",
+                folder = dir.to_string_lossy(),
+                process = process(pid),
+                why = why
             ));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
 
-/// " (process 1234)", for a running Trek whose process is known: Task Manager's Details tab lists
-/// it by that number.
+/// The running Trek's process as the messages take it, "none" when it isn't known: Task Manager's
+/// Details tab lists it by that number.
 #[cfg(any(windows, target_os = "linux"))]
 fn process(pid: Option<u32>) -> String {
-    pid.map(|p| format!(" (process {p})")).unwrap_or_default()
+    pid.map_or_else(|| "none".to_string(), |p| p.to_string())
 }
 
 /// The running Trek's pipe, as it wrote it to the data folder.
@@ -340,13 +349,15 @@ fn publish(dir: &Path, address: &Path) -> std::io::Result<()> {
 
 /// A launch that couldn't hand over: say why where the user will see it (a message box, as a
 /// release build has no console; not for a launch in the background), and in the log.
-pub fn tell(why: &str) {
+pub fn tell(why: &Said) {
     tracing::error!("single instance: {why}");
+    // This launch never gets as far as `system`, which applies the user's language.
+    let settings = trek_core::settings::Settings::load();
+    trek_i18n::apply(settings.general.language.as_deref());
+    let why = why.shown();
     eprintln!("{why}");
     #[cfg(windows)]
-    in_a_box(&format!(
-        "{why}\n\nClose it (from Task Manager if need be: it's “Trek”, under Background processes while it has no window, and trek.exe on the Details tab) and open Trek again."
-    ));
+    in_a_box(&format!("{why}\n\n{}", trek_i18n::t!("launch-close-it")));
 }
 
 /// The main window couldn't be opened, and there's no Trek without one: say so, and what may help,
@@ -357,7 +368,7 @@ pub fn no_window(why: &anyhow::Error) -> ! {
     eprintln!("{words}");
     #[cfg(windows)]
     {
-        in_a_box(words);
+        in_a_box(&words);
         std::process::exit(1)
     }
     // With no box to say it in, the next launch does, as after any crash.
@@ -365,15 +376,11 @@ pub fn no_window(why: &anyhow::Error) -> ! {
     panic!("the main window didn't open: {why:#}")
 }
 
-fn no_window_words() -> &'static str {
-    match cfg!(windows) {
-        true => {
-            "Trek couldn’t open its window: neither this PC’s graphics card nor Windows’ own software drawing gave it what it needs.\n\nClose other apps or restart the PC, update the graphics driver, then open Trek again."
-        }
-        false => {
-            "Trek couldn’t open its window. Update this computer’s graphics driver, then open Trek again."
-        }
-    }
+fn no_window_words() -> String {
+    let what = trek_i18n::t!("launch-no-window");
+    let to_do = trek_i18n::t!("launch-no-window-do");
+    let between = if cfg!(windows) { "\n\n" } else { " " };
+    format!("{what}{between}{to_do}")
 }
 
 /// `text` in a message box; not for a launch in the background.

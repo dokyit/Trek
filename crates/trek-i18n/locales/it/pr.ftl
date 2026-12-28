@@ -196,3 +196,57 @@ worktree-app-other-agents = { $count ->
 } che Trek non può importare
 worktree-app-title = Importare da { $app }?
 worktree-app-bring = Importa
+## Sharing a thread: a link, a file, another app or computer
+
+share-title = Condividi «{ $title }»
+share-note = Una copia di sola lettura di questo thread. L’originale resta { -os.kind ->
+    [mac] sul tuo Mac
+    [windows] sul tuo PC
+   *[other] sul tuo computer
+}.
+share-tab-link = Link
+share-tab-export = Esporta
+share-tab-send = Invia a
+share-tools = Includi chiamate ai tool e diff
+share-thinking = Includi il ragionamento
+share-hide = Nascondi percorsi e segreti
+share-hide-note = La tua cartella Home compare come ~, i file fuori dal progetto solo con il nome, e chiavi e token vengono rimossi.
+share-anyone = Chiunque abbia il link può vederlo
+share-anyone-on = Un gist segreto su GitHub: non compare in nessun elenco, ma chi ha il link può aprirlo.
+share-anyone-off = Disattivato: non viene creato alcun link.
+share-link-creating = Creazione del link in corso…
+share-link-updating = Aggiornamento del link in corso…
+share-link-deleting = Eliminazione del link in corso…
+share-link-copied = Link copiato
+share-markdown = Markdown (.md)
+share-markdown-note = Testo con la sua formattazione, per note e repository.
+share-html = Pagina HTML
+share-html-note = Un solo file che si apre in qualsiasi browser, chiaro o scuro.
+share-json = Trascrizione (JSON)
+share-json-note = Ogni elemento come lo conserva Trek, per script e tool.
+share-saved = { $file } salvato
+share-phone-note = Una notifica sul telefono che apre il thread in Trek lì.
+share-phone-off = Prima attiva le notifiche sul telefono in Impostazioni › { settings-page-mobile }.
+share-machine-note = Un nuovo thread su { $name } che parte da questa conversazione.
+share-machine-off = Al momento { $name } non è raggiungibile.
+share-more = Altro…
+share-more-note = { -os.kind ->
+    [windows] Condivisione in prossimità, Outlook, Teams e le altre app nella finestra di condivisione di Windows.
+   *[other] AirDrop, Messaggi, Mail, Note e il resto del menu Condividi.
+}
+share-windows-failed = Impossibile aprire la finestra di condivisione di Windows
+## What went wrong with a thread's link
+
+share-gh-signed-out = Non hai effettuato l’accesso alla CLI di GitHub. Esegui `gh auth login` in un terminale, poi riprova.
+share-gh-no-scope = Il tuo accesso alla CLI di GitHub non può creare gist. Esegui `gh auth refresh -s gist`, poi riprova.
+share-gist-gone = Quel gist non esiste più su GitHub.
+share-gh-failed = La CLI di GitHub non ci è riuscita.
+share-gh-said = La CLI di GitHub ha risposto: { $line }
+share-gh-missing = La CLI di GitHub (gh) non è installata. Installala da cli.github.com, poi esegui `gh auth login`.
+share-gh-not-run = Impossibile eseguire la CLI di GitHub: { $why }
+share-gh-not-given = Impossibile passare il thread alla CLI di GitHub: { $why }
+share-gh-not-finished = La CLI di GitHub non ha terminato: { $why }
+share-gh-no-link = La CLI di GitHub non ha creato alcun link.
+share-link-create = Crea link
+share-link-delete = Elimina link
+share-save = Salva…

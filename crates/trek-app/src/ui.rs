@@ -10,6 +10,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::AgentId;
+use trek_i18n::t;
 
 /// What a window's glass is made of, which decides how much of the theme's colour the panels on
 /// it keep.
@@ -1162,7 +1163,7 @@ pub fn releases_notes(
                                         el.child(
                                             div()
                                                 .text_color(theme.muted_foreground)
-                                                .child("· Installed"),
+                                                .child(t!("release-installed")),
                                         )
                                     }),
                             )

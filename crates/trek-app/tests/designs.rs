@@ -497,7 +497,7 @@ fn a_board_with_a_name_keeps_it() {
 }
 
 /// What can be done about what isn't done, the main one first.
-fn offers(trek: &Trek, cx: &TestAppContext) -> Vec<&'static str> {
+fn offers(trek: &Trek, cx: &TestAppContext) -> Vec<String> {
     let view = view(trek, cx);
     cx.read(|cx| view.read(cx).left_offers(cx))
 }
@@ -1531,12 +1531,12 @@ fn a_request_trek_was_closed_on_is_there_to_go_on_with() {
         let trek = show(cx);
         trek.render(cx);
         assert_eq!(at(&trek, cx), "New page", "its place is kept");
-        assert!(trek.visible(cx, "designs-again"));
+        assert!(trek.visible(cx, "connections-try-again"));
         assert_eq!(left_words().as_deref(), Some("A bakery’s home page"));
         // It's begun again, and nothing more is offered for it meanwhile.
         trek.press(cx, "enter");
         trek.render(cx);
-        assert!(!trek.visible(cx, "designs-again"));
+        assert!(!trek.visible(cx, "connections-try-again"));
         assert_eq!(left_words().as_deref(), Some("A bakery’s home page"));
         let dir = designs::list_in(&designs::designs_dir()).remove(0).dir;
         assert_eq!(
@@ -1588,7 +1588,10 @@ fn a_request_whose_thread_waits_is_followed_after_a_restart() {
         };
         trek.update(cx, |ws, cx| ws.navigate(Route::Designs, cx));
         trek.render(cx);
-        assert!(!trek.visible(cx, "designs-again"), "it's being done");
+        assert!(
+            !trek.visible(cx, "connections-try-again"),
+            "it's being done"
+        );
         assert_eq!(Chat::open(&dir).notes[0].ended, None);
     });
 }
@@ -1637,7 +1640,7 @@ fn whats_made_while_no_window_is_open_is_taken_in() {
         trek.update(cx, |ws, cx| ws.navigate(Route::Designs, cx));
         trek.render(cx);
         assert_eq!(at_work(&trek, cx), 1);
-        assert!(!trek.visible(cx, "designs-again"));
+        assert!(!trek.visible(cx, "connections-try-again"));
         assert_eq!(Chat::open(&dir).notes[0].ended, None);
     });
 }
@@ -1680,7 +1683,7 @@ fn what_isnt_done_is_said_in_sight_on_a_page_longer_than_the_pane() {
         trek.render(cx);
         trek.render(cx);
         let (way, sheet) = (
-            trek.bounds(cx, "designs-again").unwrap(),
+            trek.bounds(cx, "connections-try-again").unwrap(),
             trek.bounds(cx, "designs-message").unwrap(),
         );
         assert!(way.bottom() <= sheet.top(), "{way:?} over {sheet:?}");
