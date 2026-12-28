@@ -1048,9 +1048,8 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                         parts::Attached::There(_) => None,
                     })
                     .collect();
-                let mut untold = 0;
                 if !from.pictures {
-                    untold = images.saturating_sub(here.len() as u32);
+                    message.untold = images.saturating_sub(here.len() as u32);
                     message
                         .pictures
                         .retain(|p| matches!(p, parts::Attached::Here(_)));
@@ -1058,13 +1057,8 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                 if message != parts::Message::default() {
                     out.parts.messages.insert(it.id.clone(), message);
                 }
-                let text = files::shown_here(text, sent);
-                let text = match untold {
-                    0 => text,
-                    n => format!("{text}\n\n({})", t!("composer-images", count = n)),
-                };
                 Item::User {
-                    text,
+                    text: files::shown_here(text, sent),
                     images: here,
                     at: it.at,
                     resume: None,
