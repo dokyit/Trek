@@ -836,14 +836,18 @@ class AppModel(
         return row.key
     }
 
-    /** "Stay on …": the move waiting for the next message goes, at once here and then on the computer. */
+    /** "Stay on …": the move waiting for the next message goes, at once here and then on the computer; refused, it waits as before. */
     fun stayOnAgent(key: String) {
         val (hostId, threadId) = split(key) ?: return
-        patchRow(key) { it.copy(pending_switch = null) }
+        val before = row(key)?.thread ?: return
+        val after = before.copy(pending_switch = null)
+        patchRow(key) { after }
         scope.launch {
             try {
                 tell(hostId, dev.trek.mobile.proto.StayOnAgent(threadId))
             } catch (e: RequestFailed) {
+                // Unless the computer has sent a newer row since.
+                patchRow(key) { if (it == after) before else it }
                 notice(e.message ?: "The computer didn't take that.")
             }
         }

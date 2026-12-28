@@ -332,9 +332,9 @@ fn the_phones_drawings_draw_what_they_were_made_from() {
             ));
         }
         for (shape, path) in made.iter().zip(&drawn) {
-            let close = |d: &str| d.split_whitespace().collect::<String>();
-            let of = quoted(shape, " d=\"").next().map(close);
-            if shape.starts_with("<path") && of != Some(close(path)) {
+            // Lucide's as SVG reads it; Android's as Compose does, a flag like any other number.
+            let of = quoted(shape, " d=\"").next().map(|d| numbers(d, true));
+            if shape.starts_with("<path") && of != Some(numbers(path, false)) {
                 problems.push(format!("{file} draws {path} for {shape}"));
             }
         }
@@ -368,6 +368,37 @@ fn quoted<'a>(text: &'a str, before: &'a str) -> impl Iterator<Item = &'a str> {
     text.split(before)
         .skip(1)
         .map(|rest| rest.split('"').next().unwrap())
+}
+
+/// Path data's letters and numbers, one by one. `packed`: an arc's two flags are a digit each,
+/// whatever stands against them (`0 00-2.474`).
+fn numbers(d: &str, packed: bool) -> Vec<&str> {
+    let bytes = d.as_bytes();
+    let (mut out, mut at, mut arc, mut n) = (vec![], 0, false, 0);
+    while at < bytes.len() {
+        let (start, first) = (at, bytes[at]);
+        at += 1;
+        if first.is_ascii_whitespace() || first == b',' {
+            continue;
+        }
+        if first.is_ascii_alphabetic() {
+            (arc, n) = (first.eq_ignore_ascii_case(&b'a'), 0);
+        } else {
+            let flag = packed && arc && matches!(n % 7, 3 | 4);
+            let mut point = first == b'.';
+            while !flag && at < bytes.len() {
+                match bytes[at] {
+                    b'0'..=b'9' => {}
+                    b'.' if !point => point = true,
+                    _ => break,
+                }
+                at += 1;
+            }
+            n += 1;
+        }
+        out.push(&d[start..at]);
+    }
+    out
 }
 
 /// An SVG's shapes as written, spaces evened out, one after another: what the generators write down.
