@@ -196,11 +196,11 @@ enum DemoMac {
                 UsageLimit(label: "Weekly limit", percent: 18, resetsAt: h(96), window: "7d"),
                 UsageLimit(label: "Weekly · Opus", percent: 64, resetsAt: h(96), window: "7d"),
             ], account: "Default", accounts: [
-                AccountUsage(label: "Work", plan: "Claude Team", limits: [
+                ProviderAccount(label: "Work", plan: "Claude Team", limits: [
                     UsageLimit(label: "5-hour limit", percent: 12, resetsAt: h(3), window: "5h"),
                     UsageLimit(label: "Weekly limit", percent: 47, resetsAt: h(70), window: "7d"),
                 ]),
-                AccountUsage(label: "Side projects", error: "Not signed in"),
+                ProviderAccount(label: "Side projects", error: "Not signed in"),
             ]),
             ProviderUsage(agent: codex, plan: "ChatGPT Pro", limits: [
                 UsageLimit(label: "5-hour limit", percent: 91, resetsAt: h(1), window: "5h"),
