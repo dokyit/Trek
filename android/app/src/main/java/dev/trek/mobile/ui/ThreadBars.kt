@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,7 +127,7 @@ private fun ChecksMenu(model: AppModel, row: HostThread, auto: Boolean) {
         ) { Symbol(R.drawable.ic_ellipsis, 13f, c.muted) }
         TrekMenu(open, { open = false }) {
             CheckRow(
-                "Send by itself in ${project.name}", auto, TrekSymbol.send, Modifier.testTag("checks-auto"),
+                "Send by itself in ${project.name}", auto, TrekSymbol.send, Modifier.semantics { toggleableState = ToggleableState(auto) }.testTag("checks-auto"),
                 about = "Up to ${ThreadBarWords.AUTO_TRIES} tries a pull request",
             ) {
                 open = false

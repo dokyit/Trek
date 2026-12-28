@@ -192,6 +192,20 @@ struct QuoteTests {
         c.restore(text: "/side why?", photos: [])
         c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
         #expect(c.draft == "/side why?\n\nrun the tests")
+        // Heard longer than it went: the words more may be new.
+        c.draft = "fix the login"
+        c.uploading = true
+        c.draft = "fix the login page and also the signup flow"
+        c.add("run the tests")
+        c.cleared(after: "fix the login", quoted: [], carried: [], took: [])
+        #expect(c.draft == "fix the login page and also the signup flow\n\nrun the tests")
+        // Another put in its place, that reads as this one corrected.
+        c.draft = "Look at this pickr"
+        c.uploading = true
+        c.draft = "Look at this picker"
+        c.put("Look at this picker")
+        c.cleared(after: "Look at this pickr", quoted: [], carried: [], took: [])
+        #expect(c.draft == "Look at this picker")
         // What was typed since, though its start is what went, isn't thrown away.
         c.draft = "Look at this pickr"
         c.uploading = true

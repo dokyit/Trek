@@ -327,10 +327,10 @@ internal fun CheckRow(text: String, on: Boolean?, icon: Int? = null, modifier: M
         }
         if (icon != null) Glyph(icon, 5.dp)
         val words = Modifier.padding(start = if (icon != null) 12.dp else 6.dp, end = 24.dp).weight(1f)
-        if (about == null) Text(text, style = TrekType.body, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = words)
-        else Column(words.padding(vertical = 6.dp)) {
+        // An address or a name to pick by is read whole.
+        Column(words.padding(vertical = 6.dp)) {
             Text(text, style = TrekType.body, color = c.label)
-            Text(about, style = TrekType.footnote, color = c.sectionName)
+            if (about != null) Text(about, style = TrekType.footnote, color = c.sectionName)
         }
     }
 }
