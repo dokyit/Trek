@@ -1829,7 +1829,22 @@ impl Workspace {
             return Err(tr::HostError::not_found("No such thread"));
         }
         let scope = crate::workspace::Scope::Thread(req.thread_id.clone());
-        let mut prefs = self.prefs_in(&scope);
+        // What its composer is on: a switch waiting for the next message, where there's one.
+        let chosen = self.chosen_prefs_in(&scope);
+        let moves = req.agent.is_some() || req.model.is_some();
+        // Held, a change of something else leaves a waiting switch where it is.
+        let mut prefs = match req.hold && !moves {
+            true => chosen.clone(),
+            false => self.prefs_in(&scope),
+        };
+        // Turned on for a model since left, it doesn't come back with another by itself.
+        if moves
+            && self
+                .has_fast(&chosen.agent, chosen.model.as_deref())
+                .is_err()
+        {
+            prefs.fast = false;
+        }
         if let Some(key) = &req.agent {
             let agent = AgentId::from_key(key);
             if !self.ready_agents().contains(&agent) {
@@ -1882,7 +1897,8 @@ impl Workspace {
         }
         if let Some(fast) = req.fast {
             if fast {
-                self.has_fast(&prefs.agent, prefs.model.as_deref())?;
+                let on = if moves { &prefs } else { &chosen };
+                self.has_fast(&on.agent, on.model.as_deref())?;
             }
             prefs.fast = fast;
         }
@@ -1957,8 +1973,6 @@ impl Workspace {
                 crate::words::words().this_computer
             )));
         }
-        let mut images = save_uploads(&req.images)?;
-        images.extend(sent_images);
         let hand_holding = req
             .access
             .map(|a| hand_holding(a, &self.settings))
@@ -1974,6 +1988,9 @@ impl Workspace {
         if req.fast {
             self.has_fast(&agent, req.model.as_deref())?;
         }
+        // Last of what may refuse it: a refused one leaves no pictures behind.
+        let mut images = save_uploads(&req.images)?;
+        images.extend(sent_images);
         // Started the way the Mac's composer starts one, without taking over the Mac's screen.
         // `draft_became` too: the Mac's own draft didn't become this thread, and the terminal dock
         // would give the draft's shells to it.
@@ -2040,8 +2057,6 @@ impl Workspace {
             .ok_or_else(|| tr::HostError::bad_request(format!("No study session called {kind}")))?;
         let (files, sent_images) = uploads::finished(&req.files)?;
         let text = uploads::mentioning(&req.text, &files);
-        let mut images = save_uploads(&req.images)?;
-        images.extend(sent_images);
         let mut prefs = self.study_prefs();
         let agent = AgentId::from_key(&req.agent);
         if !req.agent.is_empty() && agent != prefs.agent {
@@ -2067,6 +2082,8 @@ impl Workspace {
             self.has_fast(&prefs.agent, prefs.model.as_deref())?;
         }
         prefs.fast = req.fast;
+        let mut images = save_uploads(&req.images)?;
+        images.extend(sent_images);
         let started = self
             .begin_study(kind, &text, None, images, vec![], prefs, false, cx)
             .map_err(tr::HostError::other);

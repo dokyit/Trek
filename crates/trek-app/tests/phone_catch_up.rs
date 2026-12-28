@@ -195,6 +195,45 @@ fn a_phone_turns_fast_mode_on_only_where_the_model_has_it() {
         };
         set_prefs(&trek, cx, off).await.unwrap();
         assert!(!is_fast(&trek, cx, &id));
+
+        // Left on for a model since left, it isn't back with the next one that has it: a change
+        // that doesn't say fast never turns it on (nor one Muse makes, which goes this way).
+        let to = |model: &str, fast: Option<bool>| tr::PrefsRequest {
+            model: Some(model.into()),
+            fast,
+            ..prefs()
+        };
+        set_prefs(&trek, cx, to("quick", Some(true))).await.unwrap();
+        set_prefs(&trek, cx, to("plain", None)).await.unwrap();
+        set_prefs(&trek, cx, to("quick", None)).await.unwrap();
+        assert!(!is_fast(&trek, cx, &id) && !row(&trek, cx, &id).await.fast);
+
+        // While a move to another agent waits for the next message, fast is that agent's to have,
+        // as in the composer here, and the move goes on waiting.
+        let scope = trek_app::workspace::Scope::Thread(id.clone());
+        trek.update(cx, |ws, cx| {
+            let mut prefs = ws.prefs_in(&scope);
+            prefs.agent = AgentId::ClaudeCode;
+            prefs.model = Some("no-fast-here".into());
+            ws.choose_prefs_in(&scope, prefs, cx);
+            assert!(ws.pending_switch(&id).is_some());
+        });
+        let on = tr::PrefsRequest {
+            fast: Some(true),
+            hold: true,
+            ..prefs()
+        };
+        let refused = set_prefs(&trek, cx, on).await.unwrap_err();
+        assert_eq!(refused.code, tr::ErrorCode::BadRequest);
+        let plan = tr::PrefsRequest {
+            plan: Some(true),
+            hold: true,
+            ..prefs()
+        };
+        set_prefs(&trek, cx, plan).await.unwrap();
+        trek.read(cx, |ws, _| {
+            assert!(ws.pending_switch(&id).is_some() && ws.live[&id].plan);
+        });
     });
 }
 
@@ -386,6 +425,18 @@ fn usage_lists_an_agents_other_accounts_under_it() {
         let sent = serde_json::to_string(&row).unwrap();
         assert!(!sent.contains("example.com"), "who it's signed in as");
         assert!(!sent.contains(&ids[0]), "nor its id here");
+
+        // An agent's own words on why it couldn't say may name both, in its folder's path.
+        trek.update(cx, |ws, _| {
+            let status = ws.accounts.status.get_mut(&ids[0]).unwrap();
+            status.limits.clear();
+            status.error = Some(format!("no such file: /Users/me/accounts/{}", ids[0]));
+        });
+        let row = usage(cx).await;
+        let sent = serde_json::to_string(&row).unwrap();
+        assert!(!sent.contains(&ids[0]) && !sent.contains("/Users/me"));
+        let said = row.accounts[0].error.as_deref();
+        assert_eq!(said, Some("Couldn't read its usage"));
     });
 }
 

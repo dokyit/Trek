@@ -11,6 +11,8 @@ use trek_remote as tr;
 
 /// How long a phone waits for the agents to answer before it gets what's known.
 const WAIT: Duration = Duration::from_secs(15);
+/// And for added accounts: `loading` says when one is still to come, and a phone asks again.
+const ACCOUNTS_WAIT: Duration = Duration::from_secs(3);
 
 impl Workspace {
     pub(super) fn remote_usage(&mut self, reply: tr::Reply<tr::Usage>, cx: &mut Context<Self>) {
@@ -25,7 +27,7 @@ impl Workspace {
                         ws.usage_loading
                             || ws.devin_loading
                             || ws.grok_loading
-                            || ws.usage_accounts_loading()
+                            || (started.elapsed() < ACCOUNTS_WAIT && ws.usage_accounts_loading())
                     })
                     .unwrap_or(false);
                 if !busy {
@@ -67,11 +69,12 @@ impl Workspace {
                     }
                     None => None,
                 });
+                let account = self.usage_row_label(&u);
                 tr::ProviderUsage {
                     agent: agent_ref(&u.agent),
                     plan: u.plan,
                     limits: super::catch_up::usage_limits(&u.limits),
-                    account: self.usage_row_label(&u),
+                    account,
                     accounts: self.remote_accounts(&u.agent),
                     note: u.note,
                     error: u.error,
