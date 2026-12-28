@@ -284,7 +284,7 @@ private struct LookMini: View {
         .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(col(c.border), lineWidth: 1))
         .overlay(alignment: .topTrailing) {
             if mac {
-                Image(systemName: "laptopcomputer")
+                Image(symbol: TrekSymbol.computer)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(col(c.muted))
                     .padding(5)
@@ -593,7 +593,7 @@ private struct TextSample: View {
                 .environment(\.trekConversation, true)
             HStack(spacing: 6) {
                 StatusPill(look: StatusLook(label: "Working", color: Trek.working, symbol: nil, pulses: false))
-                StatusPill(look: StatusLook(label: "Approval", color: Trek.needsYou, symbol: "hand.raised.fill", pulses: false))
+                StatusPill(look: StatusLook(label: "Approval", color: Trek.needsYou, symbol: TrekSymbol.needsYou, pulses: false))
             }
         }
         .padding(.vertical, 4)

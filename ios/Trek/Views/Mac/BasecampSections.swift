@@ -325,7 +325,7 @@ private struct UsageTableRow: View {
                 } else if let project = row.project {
                     ProjectBadge(project: project, size: 18)
                 } else {
-                    Image(systemName: "tray").font(.system(size: 13)).foregroundStyle(Trek.muted)
+                    Image(symbol: TrekSymbol.threads).font(.system(size: 13)).foregroundStyle(Trek.muted)
                 }
             }
             .frame(minWidth: 22, minHeight: 20)
@@ -369,7 +369,7 @@ private struct NoActivity: View {
             Text(text).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
             Spacer(minLength: 8)
             Button(action: newThread) {
-                Label("New thread", systemImage: "square.and.pencil").fontWeight(.semibold)
+                Label("New thread", symbol: TrekSymbol.newThread).fontWeight(.semibold)
             }
             .buttonStyle(.content)
         }

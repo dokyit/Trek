@@ -149,7 +149,7 @@ struct LivePageCard: View {
             Button {
                 withAnimation(.easeOut(duration: 0.2)) { running.toggle() }
             } label: {
-                Label(running ? "Stop" : "Run", systemImage: running ? "stop.fill" : "play.fill")
+                Label(running ? "Stop" : "Run", symbol: running ? TrekSymbol.stop : TrekSymbol.play)
                     .scaledFont(size * 0.82, weight: .semibold)
                     .foregroundStyle(Trek.foreground)
                     .padding(.horizontal, 11)

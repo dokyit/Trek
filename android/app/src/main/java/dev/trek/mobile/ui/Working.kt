@@ -119,7 +119,7 @@ fun WorkingLine(
             }
             if (total > 0) {
                 if (model != null) Text("·", style = style, color = c.muted.copy(alpha = 0.6f))
-                Icon(painterResource(R.drawable.ic_person_2_fill), null, tint = c.muted, modifier = Modifier.size(sym(10f, 1.37f)))
+                Icon(painterResource(TrekSymbol.subAgents), null, tint = c.muted, modifier = Modifier.size(sym(10f)))
                 Text("$running/$total sub-agents", style = style, color = c.muted, maxLines = 1)
             }
         }
@@ -280,7 +280,7 @@ private fun SubAgentLine(s: SubAgent, now: Long, onOpen: ((SubAgent) -> Unit)?, 
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem(
                 text = { Text("Stop sub-agent", color = c.failed) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_stop_fill), null, tint = c.failed, modifier = Modifier.size(sym(15f))) },
+                leadingIcon = { Icon(painterResource(TrekSymbol.stop), null, tint = c.failed, modifier = Modifier.size(sym(15f))) },
                 onClick = { menu = false; onStop?.invoke(s) },
             )
         }

@@ -71,7 +71,7 @@ fun SwitchBar(thread: ThreadSummary, pending: PendingSwitch, onStay: () -> Unit,
     ) {
         Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(
-                painterResource(R.drawable.ic_arrow_left_arrow_right), null, tint = c.muted,
+                painterResource(TrekSymbol.handoff), null, tint = c.muted,
                 modifier = Modifier.padding(top = 2.dp).size(sym(15f)),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

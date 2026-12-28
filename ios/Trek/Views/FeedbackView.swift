@@ -25,7 +25,7 @@ struct FeedbackView: View {
         Form {
             if sent {
                 Section {
-                    Label("Thanks, it's sent", systemImage: "checkmark.circle.fill")
+                    Label("Thanks, it's sent", symbol: TrekSymbol.done)
                         .foregroundStyle(Trek.done)
                 } footer: {
                     Text(feedback.trimmedEmail.isEmpty

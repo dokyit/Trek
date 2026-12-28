@@ -409,7 +409,7 @@ struct CardMenu: View {
             Button { UIPasteboard.general.url = url } label: { Label("Copy link", systemImage: "link") }
         }
         if let notes = card.notesUrl.flatMap(URL.init(string:)) {
-            Button { openURL(notes) } label: { Label("Release notes", systemImage: "doc.text") }
+            Button { openURL(notes) } label: { Label("Release notes", symbol: TrekSymbol.read) }
         }
     }
 }
@@ -554,7 +554,7 @@ struct LiveCard: View {
         case .run: RunCard(card: card, act: act)
         case .release: ReleaseCard(card: card, act: act)
         case .other:
-            Label(card.summary, systemImage: "info.circle").font(.ui(.subheadline)).foregroundStyle(Trek.muted)
+            Label(card.summary, symbol: TrekSymbol.about).font(.ui(.subheadline)).foregroundStyle(Trek.muted)
         }
     }
 }

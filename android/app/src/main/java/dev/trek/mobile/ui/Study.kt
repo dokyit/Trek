@@ -48,7 +48,7 @@ fun StudyScreen(model: AppModel, nav: Nav) {
                     k.key, AfterTile, { machine?.let { nav.push(Screen.NewStudy(k.key, it.hostId)) } }, enabled = machine != null,
                     tag = "study-${k.key}", closesAtText = true, clickLabel = "Start a ${k.label} session",
                 ) {
-                    SettingsLabel(k.label, k.blurb, kind.icon, enabled = machine != null)
+                    SettingsLabel(k.label, k.blurb, studySymbol(k.label), enabled = machine != null)
                 }
             }
         }
@@ -63,11 +63,23 @@ fun StudyScreen(model: AppModel, nav: Nav) {
                 }
                 val where = if (ui.hosts.size > 1) ui.hosts.firstOrNull { it.hostId == t.hostId }?.name else null
                 row(t.key, AfterTile, { nav.openThread(t.key) }, tag = "session-${t.thread.id}", closesAtText = true) {
-                    SettingsLabel(s?.topic ?: t.thread.title, listOfNotNull(s?.kind, status, where).joinToString(" · "), kind.icon)
+                    SettingsLabel(s?.topic ?: t.thread.title, listOfNotNull(s?.kind, status, where).joinToString(" · "), s?.let { studySymbol(it.kind) } ?: kind.icon)
                 }
             }
         }
     }
+}
+
+/** What the desktop draws for a kind of session, by its label (its `kind_icon`). */
+internal fun studySymbol(kind: String): Int = when (kind) {
+    "Practice" -> TrekSymbol.practice
+    "Quiz" -> TrekSymbol.quiz
+    "Solve" -> TrekSymbol.solve
+    "Research" -> TrekSymbol.research
+    "Read" -> TrekSymbol.studyRead
+    "Book" -> TrekSymbol.book
+    "Lesson" -> TrekSymbol.lesson
+    else -> TrekSymbol.study
 }
 
 /** "5 hours ago", "yesterday", "2 days ago", "last week": the iPhone's named relative time. */

@@ -74,15 +74,15 @@ fun SharingSheet(model: AppModel) {
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 12.dp).testTag("sharing-sheet"),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Icon(painterResource(R.drawable.ic_paperplane), null, tint = c.text, modifier = Modifier.size(38.4.dp))
+                Icon(painterResource(TrekSymbol.send), null, tint = c.text, modifier = Modifier.size(38.4.dp))
                 Text(words.title, style = TrekType.inter(22f, FontWeight.SemiBold), color = c.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
                 Column(
                     Modifier.fillMaxWidth().background(c.text.copy(alpha = 0.05f), RoundedCornerShape(16.dp)).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (r.local) Line(R.drawable.ic_desktopcomputer, 18.dp, words.computer) else Line(R.drawable.ic_laptopcomputer_and_iphone, 21.8.dp, words.computer)
-                    if (r.local) Line(R.drawable.lucide_box, 18.dp, words.agent) else Line(R.drawable.ic_cloud, 18.3.dp, words.agent)
-                    Line(R.drawable.ic_lock, 18.dp, words.trek)
+                    Line(TrekSymbol.computer, 18.dp, words.computer)
+                    if (r.local) Line(TrekSymbol.models, 18.dp, words.agent) else Line(R.drawable.ic_cloud, 18.3.dp, words.agent)
+                    Line(TrekSymbol.supervised, 18.dp, words.trek)
                 }
                 Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     InkButton("Allow", { answer(true) }, Modifier.fillMaxWidth().testTag("sharing-allow"))

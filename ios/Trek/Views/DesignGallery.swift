@@ -50,11 +50,11 @@ struct DesignGallery: View {
                     section("Status") {
                         FlowLayout(spacing: 6) {
                             StatusPill(look: StatusLook(label: "Working", color: Trek.working, symbol: nil, pulses: true))
-                            StatusPill(look: StatusLook(label: "Needs you", color: Trek.needsYou, symbol: "hand.raised.fill", pulses: false))
-                            StatusPill(look: StatusLook(label: "Approval", color: Trek.needsYou, symbol: "hand.raised.fill", pulses: false))
-                            StatusPill(look: StatusLook(label: "Question", color: Trek.needsYou, symbol: "questionmark.bubble.fill", pulses: false))
-                            StatusPill(look: StatusLook(label: "Plan", color: Trek.needsYou, symbol: "list.bullet.clipboard.fill", pulses: false))
-                            StatusPill(look: StatusLook(label: "Failed", color: Trek.failed, symbol: "exclamationmark.triangle.fill", pulses: false))
+                            StatusPill(look: StatusLook(label: "Needs you", color: Trek.needsYou, symbol: TrekSymbol.needsYou, pulses: false))
+                            StatusPill(look: StatusLook(label: "Approval", color: Trek.needsYou, symbol: TrekSymbol.needsYou, pulses: false))
+                            StatusPill(look: StatusLook(label: "Question", color: Trek.needsYou, symbol: TrekSymbol.question, pulses: false))
+                            StatusPill(look: StatusLook(label: "Plan", color: Trek.needsYou, symbol: TrekSymbol.plan, pulses: false))
+                            StatusPill(look: StatusLook(label: "Failed", color: Trek.failed, symbol: TrekSymbol.failed, pulses: false))
                             StatusPill(look: StatusLook(label: "Done", color: Trek.done, symbol: "checkmark", pulses: false))
                         }
                     }

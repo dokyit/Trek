@@ -207,7 +207,7 @@ private struct SideChatDraft: View {
                     Button(action: back) {
                         // A long title gives way at its end, and keeps its closing quote.
                         HStack(spacing: 0) {
-                            Image(systemName: "arrow.uturn.backward")
+                            Image(symbol: TrekSymbol.undo)
                                 .font(.system(size: 13, weight: .semibold))
                                 .padding(.trailing, 8)
                             Text("Back to “\(previous.title)")

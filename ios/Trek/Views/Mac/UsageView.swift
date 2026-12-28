@@ -51,7 +51,7 @@ struct UsageView: View {
                         ProgressView("Asking your agents…").foregroundStyle(Trek.muted)
                     }
                 } else if !asking {
-                    ContentUnavailableView("No plan usage", systemImage: "gauge.with.dots.needle.0percent",
+                    ContentUnavailableView("No plan usage", symbol: TrekSymbol.usage,
                                            description: Text(link?.usage?.picked == true ? "No providers picked. Choose some on your Mac's Usage card."
                                                                                        : "None of the agents on your Mac reported a plan."))
                 }
@@ -109,19 +109,9 @@ struct UsageButton: View {
     private var usage: Usage? { model.computer?.usage }
     private var peak: Double { usage?.peak ?? 0 }
 
-    private var symbol: String {
-        switch peak {
-        case 95...: "gauge.with.dots.needle.100percent"
-        case 60..<95: "gauge.with.dots.needle.67percent"
-        case 40..<60: "gauge.with.dots.needle.50percent"
-        case 15..<40: "gauge.with.dots.needle.33percent"
-        default: "gauge.with.dots.needle.0percent"
-        }
-    }
-
     var body: some View {
         Button(action: action) {
-            Label("Usage", systemImage: symbol)
+            Label("Usage", symbol: TrekSymbol.usage)
                 .foregroundStyle(peak >= 95 ? Trek.failed : peak >= 80 ? Trek.caution : Trek.foreground)
         }
         .accessibilityValue(usage.map { _ in "\(Int(max(0, 100 - peak).rounded())) percent left on the tightest limit" } ?? "")
@@ -157,7 +147,7 @@ private struct ProviderCard: View {
                 }
             }
             if let error = provider.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
+                Label(error, symbol: TrekSymbol.warning)
                     .font(.ui(.footnote))
                     .foregroundStyle(Trek.caution)
             }

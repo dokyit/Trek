@@ -21,7 +21,7 @@ struct SharingSheet: View {
         let words = words
         ScrollView {
             VStack(spacing: 18) {
-                Image(systemName: "paperplane")
+                Image(symbol: TrekSymbol.send)
                     .font(.system(size: 32, weight: .medium))
                     .foregroundStyle(Trek.foreground)
                     .padding(.top, 30)
@@ -32,9 +32,9 @@ struct SharingSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 VStack(alignment: .leading, spacing: 14) {
-                    line(ask.recipient.local ? "desktopcomputer" : "laptopcomputer.and.iphone", words.computer)
+                    line(TrekSymbol.computer, words.computer)
                     line(ask.recipient.local ? TrekSymbol.models : "cloud", words.agent)
-                    line("lock", words.trek)
+                    line(TrekSymbol.supervised, words.trek)
                     if let dictation = words.dictation { line("mic", dictation) }
                 }
                 .padding(16)

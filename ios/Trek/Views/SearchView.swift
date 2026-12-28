@@ -124,7 +124,7 @@ private struct SearchHitLine: View {
             VStack(alignment: .leading, spacing: 2) {
                 if result.thread.parentId != nil {
                     HStack(spacing: 5) {
-                        Image(systemName: "person.2")
+                        Image(symbol: TrekSymbol.subAgents)
                         Text(parent.map { "Sub-agent of \($0)" } ?? "Sub-agent")
                     }
                     .font(.ui(.caption)).foregroundStyle(Trek.muted).lineLimit(1)

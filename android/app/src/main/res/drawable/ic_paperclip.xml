@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- From Lucide (ISC), adjusted for Trek: tinted where it's drawn. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M15.36,6.5L7.65,14.37C6.94,15.09 6.94,16.25 7.65,16.96C8.37,17.68 9.53,17.68 10.25,16.96L17.96,9.09C19.39,7.66 19.39,5.34 17.96,3.91C16.53,2.48 14.2,2.48 12.77,3.91L5.09,11.75C2.91,13.89 2.9,17.39 5.06,19.55C7.22,21.72 10.73,21.7 12.87,19.52L20.55,11.69" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
-</vector>

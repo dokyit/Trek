@@ -53,7 +53,7 @@ struct BasecampView: View {
                             TrekCard(recap: recap, loading: link?.basecampLoading.contains(range) == true)
                             TileGrid(tiles: recap.tiles)
                             if recap.review.isEmpty {
-                                Label("Nothing waiting on you. Every thread is read.", systemImage: "checkmark.circle")
+                                Label("Nothing waiting on you. Every thread is read.", symbol: TrekSymbol.done)
                                     .font(.ui(.subheadline))
                                     .foregroundStyle(Trek.muted)
                                     .padding(.horizontal, 4)
@@ -153,20 +153,20 @@ struct ReviewRowView: View {
         switch row.status {
         case .needsYou:
             switch row.label {
-            case "Question": ("questionmark.bubble", Trek.needsYou)
-            case "Plan to review": ("list.bullet.clipboard", Trek.needsYou)
-            case "Approval", "Sub-agent needs you": ("checkmark.shield", Trek.needsYou)
-            default: ("exclamationmark.circle", Trek.needsYou)
+            case "Question": (TrekSymbol.threads, Trek.needsYou)
+            case "Plan to review": (TrekSymbol.plan, Trek.needsYou)
+            case "Approval", "Sub-agent needs you": (TrekSymbol.permissions, Trek.needsYou)
+            default: (TrekSymbol.alert, Trek.needsYou)
             }
-        case .failed: ("xmark.circle", Trek.failed)
-        case .paused: ("clock", Trek.caution)
-        case .done: ("checkmark.circle", Trek.done)
+        case .failed: (TrekSymbol.failed, Trek.failed)
+        case .paused: (TrekSymbol.paused, Trek.caution)
+        case .done: (TrekSymbol.done, Trek.done)
         }
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: 11) {
-            Image(systemName: look.symbol)
+            Image(symbol: look.symbol)
                 .font(.system(size: 16, weight: .regular))
                 .foregroundStyle(row.status == .needsYou ? Trek.ember : look.color)
                 .frame(width: 20)
@@ -352,7 +352,7 @@ private struct EmptyTrekCard: View {
                 .scaledFont(17)
                 .foregroundStyle(Trek.foreground.opacity(0.85))
             Button(action: newThread) {
-                Label("New thread", systemImage: "plus").fontWeight(.semibold).foregroundStyle(Trek.background)
+                Label("New thread", symbol: TrekSymbol.newThread).fontWeight(.semibold).foregroundStyle(Trek.background)
             }
             .buttonStyle(.contentProminent)
             .tint(Trek.foreground)

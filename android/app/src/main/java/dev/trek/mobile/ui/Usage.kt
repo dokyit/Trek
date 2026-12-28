@@ -94,17 +94,10 @@ fun UsageButton(model: AppModel, onGlass: Boolean = false, onClick: () -> Unit) 
     LaunchedEffect(host.hostId, host.connected) { if (host.connected) model.usages.load(host.hostId, quiet = true) }
     val peak = held[host.hostId]?.peak
     val used = peak ?: 0.0
-    val icon = when {
-        used >= 95 -> R.drawable.ic_gauge_with_dots_needle_100percent
-        used >= 60 -> R.drawable.ic_gauge_with_dots_needle_67percent
-        used >= 40 -> R.drawable.ic_gauge_with_dots_needle_50percent
-        used >= 15 -> R.drawable.ic_gauge_with_dots_needle_33percent
-        else -> R.drawable.ic_gauge_with_dots_needle_0percent
-    }
     GlassCircle(
         if (peak != null) "Usage, ${left(peak)} percent left on the tightest limit" else "Usage",
         onClick, Modifier.testTag("usage"), onGlass = onGlass,
-    ) { Symbol(icon, BarSymbol, if (used >= 95) c.failed else if (used >= 80) c.caution else c.text) }
+    ) { Symbol(TrekSymbol.usage, BarSymbol, if (used >= 95) c.failed else if (used >= 80) c.caution else c.text) }
 }
 
 /** What's left of a limit [percent] used, in whole percent. */
@@ -229,7 +222,7 @@ private fun Nothing(host: HostUi?, now: HeldUsage, retry: () -> Unit) {
     val c = Trek.colors
     when {
         now.reply != null && !now.asking -> Unavailable(
-            R.drawable.ic_gauge_with_dots_needle_0percent, "No plan usage",
+            TrekSymbol.usage, "No plan usage",
             if (now.reply.picked) "No providers picked. Choose some on your computer's Usage card." else "None of the agents on your computer reported a plan.",
         )
         now.reply == null && host != null && !host.connected -> Text(host.waitingWords, style = TrekType.body, color = c.muted, textAlign = TextAlign.Center)
@@ -295,7 +288,7 @@ private fun ProviderCard(p: Provider, spending: Set<String>?, onUse: (ResetCredi
         }
         p.error?.let {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Symbol(R.drawable.ic_exclamationmark_triangle_fill, 13f, c.caution, Modifier.padding(top = 1.dp))
+                Symbol(TrekSymbol.warning, 13f, c.caution, Modifier.padding(top = 1.dp))
                 Text(it, style = TrekType.footnote, color = c.caution)
             }
         }

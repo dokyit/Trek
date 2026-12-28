@@ -160,7 +160,7 @@ internal fun StepRow(item: Item, output: @Composable (Item) -> Unit = {}) {
             Box(Modifier.width(10.dp).height(1.dp).background(c.border))
             Spacer(Modifier.width(9.dp))
             Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                Icon(painterResource(stepIcon(item)), null, tint = tint, modifier = Modifier.requiredSize(sym(13f, stepFactor(item))))
+                Icon(painterResource(stepIcon(item)), null, tint = tint, modifier = Modifier.requiredSize(sym(13f)))
             }
             Spacer(Modifier.width(6.dp))
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -177,9 +177,9 @@ internal fun StepRow(item: Item, output: @Composable (Item) -> Unit = {}) {
             }
             Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                 when {
-                    item.interrupted -> Icon(painterResource(R.drawable.ic_xmark_circle), "Interrupted", tint = c.muted, modifier = Modifier.size(sym(11f)))
+                    item.interrupted -> Icon(painterResource(TrekSymbol.failed), "Interrupted", tint = c.muted, modifier = Modifier.size(sym(11f)))
                     running -> Spinner(c.working, Modifier.size(15.dp))
-                    failed -> Icon(painterResource(R.drawable.ic_xmark_circle), "Failed", tint = c.failed, modifier = Modifier.size(sym(11f)))
+                    failed -> Icon(painterResource(TrekSymbol.failed), "Failed", tint = c.failed, modifier = Modifier.size(sym(11f)))
                     item.kind == "tool" -> Icon(painterResource(R.drawable.ic_checkmark), "Done", tint = c.muted.copy(alpha = 0.7f), modifier = Modifier.size(sym(11f)))
                 }
             }
@@ -206,17 +206,16 @@ internal fun StepRow(item: Item, output: @Composable (Item) -> Unit = {}) {
 }
 
 /** A step's symbol, as the iPhone's `StepRow.symbol` picks it. */
-private fun stepIcon(item: Item): Int = if (item.kind == "reasoning") R.drawable.ic_text_bubble else when (item.tool) {
-    "command" -> R.drawable.ic_apple_terminal
-    "read" -> R.drawable.ic_doc_text
-    "edit" -> R.drawable.ic_square_and_pencil
-    "search" -> R.drawable.ic_magnifyingglass
-    "web" -> R.drawable.ic_globe
-    "agent" -> R.drawable.ic_person_2
-    else -> R.drawable.ic_wrench_adjustable
+private fun stepIcon(item: Item): Int = if (item.kind == "reasoning") TrekSymbol.thought else when (item.tool) {
+    "command" -> TrekSymbol.command
+    "read" -> TrekSymbol.read
+    "edit" -> TrekSymbol.edit
+    "search" -> TrekSymbol.search
+    "web" -> TrekSymbol.web
+    "agent" -> TrekSymbol.subAgents
+    else -> TrekSymbol.tool
 }
 
-private fun stepFactor(item: Item): Float = if (item.kind != "reasoning" && item.tool == "agent") 1.37f else 1.2f
 
 /**
  * A sub-agent the agent sent out (the iPhone's `SubAgentCallRow`): its agent's logo with a state
@@ -386,15 +385,15 @@ private fun HeaderButtons(allFolded: Boolean, labelled: Boolean, onFold: () -> U
     Row(horizontalArrangement = Arrangement.spacedBy(if (labelled) 2.dp else 0.dp)) {
         HeaderButton(
             if (allFolded) "Expand all" else "Collapse all",
-            if (allFolded) R.drawable.ic_arrow_up_and_line_horizontal_and_arrow_down else R.drawable.ic_arrow_down_and_line_horizontal_and_arrow_up,
-            1.24f, labelled, onFold,
+            if (allFolded) TrekSymbol.expand else TrekSymbol.compact,
+            labelled, onFold,
         )
-        onViewDiff?.let { HeaderButton("View diff", R.drawable.ic_doc_text_magnifyingglass, 1.21f, labelled, it, Modifier.testTag("view-diff")) }
+        onViewDiff?.let { HeaderButton("View diff", TrekSymbol.diff, labelled, it, Modifier.testTag("view-diff")) }
     }
 }
 
 @Composable
-private fun HeaderButton(title: String, icon: Int, factor: Float, labelled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun HeaderButton(title: String, icon: Int, labelled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val ink = Trek.colors.text.copy(alpha = 0.85f)
     Row(
         modifier.heightIn(min = 34.dp).widthIn(min = 34.dp).clickable(role = Role.Button, onClick = onClick)
@@ -402,7 +401,7 @@ private fun HeaderButton(title: String, icon: Int, factor: Float, labelled: Bool
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
-        Icon(painterResource(icon), null, tint = ink, modifier = Modifier.size(sym(11f, factor)))
+        Icon(painterResource(icon), null, tint = ink, modifier = Modifier.size(sym(11f)))
         if (labelled) Text(title, style = TrekType.inter(12f, FontWeight.SemiBold), color = ink, maxLines = 1)
     }
 }
@@ -559,7 +558,7 @@ fun ContextSheet(context: ContextUse?, cost: Cost?, onDismiss: () -> Unit) {
                 val billing = when (cost.billing) {
                     "plan" -> "Covered by a plan" to R.drawable.ic_checkmark_seal
                     "metered" -> "Billed per token" to R.drawable.ic_creditcard
-                    "local" -> "Runs on the computer: not billed" to R.drawable.ic_desktopcomputer
+                    "local" -> "Runs on the computer: not billed" to TrekSymbol.computer
                     else -> null
                 }
                 billing?.let { (words, icon) ->
