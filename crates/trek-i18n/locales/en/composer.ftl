@@ -4,6 +4,31 @@ composer-dismiss = Dismiss
 attachment-names = { $first }, { $second } and { $count } more
 
 composer-dictate = Dictate
+composer-dictate-windows = Dictate with Windows' online speech recognition
+composer-dictate-system = Press Win+H to dictate
+composer-dictation-starting = Starting dictation…
+composer-dictation-offer = Dictation needs a speech model on { -this-computer }
+composer-dictation-download = Download { $size } MB
+composer-dictation-download-tip = Download it, then listen
+composer-dictation-not-now = Not now (esc)
+composer-dictation-preparing = Getting dictation ready…
+composer-dictation-downloading = Getting dictation ready: { $progress }
+composer-dictation-getting-ready = Getting ready…
+composer-listening = Listening…
+composer-dictation-discard = Discard (esc)
+composer-dictation-insert = Insert the text (↩)
+composer-dictation-insert-send = Insert the text and send (↩)
+composer-dictation-finishing = Finishing…
+composer-dictation-sending = Sending…
+composer-dictation-sending-in = Sending in { $seconds }…
+composer-dictation-send-now = Send now (↩)
+composer-dictation-keep = Keep editing
+composer-dictation-keep-tip = Keep editing (esc)
+composer-dictation-stopped = Dictation stopped: { $why }
+composer-dictation-background = Dictation stopped when the window went to the background.
+composer-dictation-nothing = Nothing heard.
+composer-dictation-ended = Dictation ended.
+artifact-no-dictation = Trek can't take dictation here.
 
 ## What it says while empty
 
@@ -55,7 +80,6 @@ attachment-bytes = { $count } bytes
 attachment-folder-not-made = { $folder } couldn't be created
 attachment-not-written = { $path } couldn't be written
 attachment-pasted-image = the pasted image
-
 composer-snapshot-impossible = Trek can't take a snapshot in this session: no screenshot portal answers on the session bus (xdg-desktop-portal, as GNOME and KDE have), and there is no X server whose screen it could read.
 
 ## Where a new thread runs
@@ -66,3 +90,33 @@ composer-snapshot = Take a snapshot
 composer-mention-file = Mention a file
 composer-use-skill = Use a skill
 composer-source-control = Source control
+
+composer-ask-again = Ask again
+
+## What a message or its box says
+
+composer-message = Message
+composer-images = { $count ->
+    [one] { $count } image
+   *[other] { $count } images
+}
+composer-restore-machine-away = Its machine isn't connected.
+
+## Which computer a thread is on
+
+composer-on-this-computer = On { -this-computer }
+composer-machine-title = New thread runs on
+composer-machine-add = Add to another machine…
+composer-machine-reconnecting = reconnecting…
+composer-machine-asleep = asleep
+
+## Attachments on their way to another computer
+
+composer-upload-packing = Packing a folder to send to { $machine }…
+composer-upload-sending = Sending { $count ->
+    [one] 1 file
+   *[other] { $count } files
+} to { $machine } · { $sent } of { $total }
+composer-upload-too-big = { $name } is too big to send to { $machine }: files of up to { $limit } can go.
+composer-upload-failed = Couldn't send { $name } to { $machine }: { $why }
+composer-upload-dropped = Couldn't send { $name } to { $machine }: the connection dropped. Send again when it's back.

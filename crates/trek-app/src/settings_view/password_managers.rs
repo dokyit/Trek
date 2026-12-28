@@ -52,22 +52,16 @@ pub(crate) fn install_page(provider: Provider) -> &'static str {
 }
 
 /// What agents do with each, as its row says.
-pub(crate) fn about(provider: Provider) -> &'static str {
+pub(crate) fn about(provider: Provider) -> String {
     match provider {
-        Provider::Trek => "Agents use it as keychain://NAME, after your yes each time.",
-        Provider::OnePassword => {
-            "Agents use your logins and keys as op://vault/item/field. 1Password asks you to unlock it itself."
-        }
-        Provider::Bitwarden => "Agents use your vault as bw://item/field while it's unlocked.",
-        Provider::BitwardenSecrets => {
-            "Agents use your machine account's secrets as bws://<secret id>."
-        }
-        Provider::Doppler => "Agents use the configs you choose as doppler://project/config/NAME.",
-        Provider::Infisical => {
-            "Agents use your machine identity's secrets as infisical://project/environment/NAME."
-        }
+        Provider::Trek => t!("managers-about-trek"),
+        Provider::OnePassword => t!("managers-about-1password"),
+        Provider::Bitwarden => t!("managers-about-bitwarden"),
+        Provider::BitwardenSecrets => t!("managers-about-bitwarden-secrets"),
+        Provider::Doppler => t!("managers-about-doppler"),
+        Provider::Infisical => t!("managers-about-infisical"),
         // Website passwords has these; no row here.
-        Provider::Vault => "Trek fills the logins you saved into pages for agents.",
+        Provider::Vault => t!("managers-about-vault"),
     }
 }
 
@@ -168,105 +162,104 @@ pub(crate) fn status(
     on: bool,
 ) -> (Tone, String, Option<String>) {
     let Some(p) = probe else {
-        return (Tone::Quiet, "Checking…".into(), None);
+        return (Tone::Quiet, t!("connections-checking"), None);
     };
-    let off = |what: String| (Tone::Quiet, "Off".to_string(), Some(what));
+    let off = |what: String| (Tone::Quiet, t!("settings-off"), Some(what));
     match provider {
         // A row for each key instead (`key_row`).
         Provider::Trek => (Tone::Quiet, String::new(), None),
         Provider::OnePassword => match &p.one_password {
             OnePassword::NotInstalled => (
                 Tone::Quiet,
-                "Not installed".into(),
-                Some("Trek uses 1Password's CLI (op)".into()),
+                t!("connections-not-installed"),
+                Some(t!("managers-1password-cli")),
             ),
             OnePassword::TokenLocked => (
                 Tone::NeedsYou,
-                "Allow access".into(),
-                Some("Another build of Trek saved the service account's token".into()),
+                t!("managers-allow-access"),
+                Some(t!("managers-1password-locked")),
             ),
             OnePassword::ServiceAccount(Err(why)) => (
                 Tone::Bad,
-                "Service account refused".into(),
+                t!("managers-1password-refused"),
                 Some(why.clone()),
             ),
-            OnePassword::ServiceAccount(Ok(url)) if !on => off(format!("Service account on {url}")),
+            OnePassword::ServiceAccount(Ok(url)) if !on => {
+                off(t!("managers-1password-account", url = url))
+            }
             OnePassword::ServiceAccount(Ok(url)) => (
                 Tone::Good,
-                "Connected".into(),
-                Some(format!("Service account on {url}")),
+                t!("connections-connected"),
+                Some(t!("managers-1password-account", url = url)),
             ),
             OnePassword::DesktopApp(accounts) if accounts.is_empty() => (
                 Tone::NeedsYou,
-                "Turn on CLI integration".into(),
-                Some(
-                    "In the 1Password app: Settings › Developer › Integrate with 1Password CLI"
-                        .into(),
-                ),
+                t!("managers-1password-integration"),
+                Some(t!("managers-1password-integration-how")),
             ),
             OnePassword::DesktopApp(accounts) if !on => off(accounts.join(", ")),
-            OnePassword::DesktopApp(accounts) => {
-                (Tone::Good, "Connected".into(), Some(accounts.join(", ")))
-            }
+            OnePassword::DesktopApp(accounts) => (
+                Tone::Good,
+                t!("connections-connected"),
+                Some(accounts.join(", ")),
+            ),
         },
         Provider::Bitwarden => match &p.bitwarden {
             Bitwarden::NotInstalled => (
                 Tone::Quiet,
-                "Not installed".into(),
-                Some("Trek uses Bitwarden's CLI (bw)".into()),
+                t!("connections-not-installed"),
+                Some(t!("managers-bitwarden-cli")),
             ),
             Bitwarden::LoggedOut => (
                 Tone::NeedsYou,
-                "Log in".into(),
-                Some("Log in to Bitwarden's CLI on this computer".into()),
+                t!("managers-log-in"),
+                Some(t!("managers-bitwarden-log-in-how")),
             ),
             Bitwarden::Locked(email) => (
                 Tone::NeedsYou,
-                "Locked".into(),
-                Some(format!("{email} · unlock it for agents until Trek quits")),
+                t!("managers-locked"),
+                Some(t!("managers-bitwarden-locked", email = email)),
             ),
             Bitwarden::Unlocked(email) if !on => {
-                off(format!("{email} · unlocked until Trek quits"))
+                off(t!("managers-bitwarden-unlocked", email = email))
             }
             Bitwarden::Unlocked(email) => (
                 Tone::Good,
-                "Unlocked".into(),
-                Some(format!("{email} · until Trek quits")),
+                t!("managers-unlocked"),
+                Some(t!("managers-bitwarden-until", email = email)),
             ),
-            Bitwarden::Problem(why) => {
-                (Tone::Bad, "Can't read Bitwarden".into(), Some(why.clone()))
-            }
+            Bitwarden::Problem(why) => (
+                Tone::Bad,
+                t!("managers-bitwarden-unreadable"),
+                Some(why.clone()),
+            ),
         },
         Provider::BitwardenSecrets => match &p.bitwarden_secrets {
             BitwardenSecrets::NotInstalled => (
                 Tone::Quiet,
-                "Not installed".into(),
-                Some("Trek uses Bitwarden's Secrets Manager CLI (bws)".into()),
+                t!("connections-not-installed"),
+                Some(t!("managers-bws-cli")),
             ),
             BitwardenSecrets::NoToken => (
                 Tone::NeedsYou,
-                "Needs an access token".into(),
-                Some("A machine account's access token, from Bitwarden Secrets Manager".into()),
+                t!("managers-bws-needs-token"),
+                Some(t!("managers-bws-needs-token-how")),
             ),
             BitwardenSecrets::TokenLocked => (
                 Tone::NeedsYou,
-                "Allow access".into(),
-                Some("Another build of Trek saved the access token".into()),
+                t!("managers-allow-access"),
+                Some(t!("managers-bws-locked")),
             ),
             BitwardenSecrets::Token(Err(why)) => {
-                (Tone::Bad, "Token refused".into(), Some(why.clone()))
+                (Tone::Bad, t!("managers-token-refused"), Some(why.clone()))
             }
             BitwardenSecrets::Token(Ok((n, server))) => {
-                let mut projects: String = if *n == 1 {
-                    "1 project".into()
-                } else {
-                    format!("{n} projects")
-                };
+                let mut projects = t!("managers-projects", count = *n);
                 if let Some(s) = server {
                     projects.push_str(&format!(" · {}", host_of(s)));
                 }
                 if on {
-                    (Tone::Good, "Connected".into(), Some(projects))
+                    (Tone::Good, t!("connections-connected"), Some(projects))
                 } else {
                     off(projects)
                 }
@@ -275,31 +268,31 @@ pub(crate) fn status(
         Provider::Doppler => match &p.doppler {
             Doppler::NotInstalled => (
                 Tone::Quiet,
-                "Not installed".into(),
-                Some("Trek uses Doppler's CLI (doppler)".into()),
+                t!("connections-not-installed"),
+                Some(t!("managers-doppler-cli")),
             ),
             Doppler::NoToken => (
                 Tone::NeedsYou,
-                "Needs a service token".into(),
-                Some("One for each config agents may use".into()),
+                t!("managers-doppler-needs-token"),
+                Some(t!("managers-doppler-needs-token-how")),
             ),
             Doppler::TokenLocked => (
                 Tone::NeedsYou,
-                "Allow access".into(),
-                Some("Another build of Trek saved the service tokens".into()),
+                t!("managers-allow-access"),
+                Some(t!("managers-doppler-locked")),
             ),
             Doppler::Tokens(all) => {
                 if let Some((config, Err(why))) = all.iter().find(|(_, r)| r.is_err()) {
                     return (
                         Tone::Bad,
-                        "Token refused".into(),
+                        t!("managers-token-refused"),
                         Some(format!("{config}: {why}")),
                     );
                 }
                 let names: Vec<&str> = all.iter().map(|(c, _)| c.as_str()).collect();
                 let names = names.join(", ");
                 if on {
-                    (Tone::Good, "Connected".into(), Some(names))
+                    (Tone::Good, t!("connections-connected"), Some(names))
                 } else {
                     off(names)
                 }
@@ -308,26 +301,28 @@ pub(crate) fn status(
         Provider::Infisical => match &p.infisical {
             Infisical::NotInstalled => (
                 Tone::Quiet,
-                "Not installed".into(),
-                Some("Trek uses Infisical's CLI (infisical)".into()),
+                t!("connections-not-installed"),
+                Some(t!("managers-infisical-cli")),
             ),
             Infisical::NoIdentity => (
                 Tone::NeedsYou,
-                "Needs a machine identity".into(),
-                Some("Its client ID and secret, from Infisical".into()),
+                t!("managers-infisical-needs-identity"),
+                Some(t!("managers-infisical-needs-identity-how")),
             ),
             Infisical::IdentityLocked => (
                 Tone::NeedsYou,
-                "Allow access".into(),
-                Some("Another build of Trek saved the machine identity".into()),
+                t!("managers-allow-access"),
+                Some(t!("managers-infisical-locked")),
             ),
-            Infisical::Identity(_, Err(why)) => {
-                (Tone::Bad, "Identity refused".into(), Some(why.clone()))
-            }
+            Infisical::Identity(_, Err(why)) => (
+                Tone::Bad,
+                t!("managers-infisical-refused"),
+                Some(why.clone()),
+            ),
             Infisical::Identity(server, Ok(())) => {
                 let server = host_of(server).to_string();
                 if on {
-                    (Tone::Good, "Connected".into(), Some(server))
+                    (Tone::Good, t!("connections-connected"), Some(server))
                 } else {
                     off(server)
                 }
@@ -394,6 +389,16 @@ pub(crate) fn begun(provider: Provider, p: &ManagersProbe) -> bool {
     }
 }
 
+/// The brand of `provider`, as its releases are named.
+fn brand(provider: Provider) -> &'static str {
+    brands(&[provider])[0]
+}
+
+/// What installs a CLI, as a terminal is told.
+fn command(how: &providers::Installer) -> String {
+    format!("{} {}", how.program, how.args.join(" "))
+}
+
 /// The makers of `providers`, each once, in their order.
 fn brands(providers: &[Provider]) -> Vec<&'static str> {
     let mut out: Vec<&str> = vec![];
@@ -437,7 +442,7 @@ fn or_list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => one.to_string(),
-        [most @ .., last] => format!("{} or {last}", most.join(", ")),
+        [most @ .., last] => t!("managers-or", first = most.join(", "), last = *last),
     }
 }
 
@@ -457,16 +462,15 @@ fn about_key(name: &str, grants: &[Grant], events: Option<&[audit::Event]>) -> S
             .collect::<std::collections::BTreeSet<_>>()
             .len()
     };
-    let count = |n: usize, one: &str| match n {
-        0 => None,
-        1 => Some(format!("1 {one}")),
-        n => Some(format!("{n} {one}s")),
-    };
-    let allowed = match (count(given(false), "project"), count(given(true), "bot")) {
-        (None, None) => "Asks you before each use".to_string(),
-        (Some(projects), None) => format!("Allowed in {projects}"),
-        (None, Some(bots)) => format!("Allowed for {bots}"),
-        (Some(projects), Some(bots)) => format!("Allowed in {projects} and for {bots}"),
+    let allowed = match (given(false), given(true)) {
+        (0, 0) => t!("managers-key-asks"),
+        (projects, 0) => t!("managers-key-projects", projects = projects),
+        (0, bots) => t!("managers-key-bots", bots = bots),
+        (projects, bots) => t!(
+            "managers-key-projects-bots",
+            projects = projects,
+            bots = bots
+        ),
     };
     // Still being read: when it was last used isn't known yet.
     let Some(events) = events else {
@@ -574,7 +578,7 @@ impl SettingsView {
             let done = rx
                 .recv()
                 .await
-                .unwrap_or_else(|_| Err("Trek stopped first.".into()));
+                .unwrap_or_else(|_| Err(t!("connections-stopped")));
             let _ = this.update(cx, |this, cx| {
                 this.managers.busy = false;
                 match done {
@@ -606,7 +610,7 @@ impl SettingsView {
             let done = rx
                 .recv()
                 .await
-                .unwrap_or_else(|_| Err("Trek stopped first.".into()));
+                .unwrap_or_else(|_| Err(t!("connections-stopped")));
             let _ = this.update(cx, |this, cx| {
                 this.managers.installing = None;
                 if let Err(why) = done {
@@ -630,15 +634,17 @@ impl SettingsView {
         let (tone, words, detail) = match (&self.managers.install_failed, installer) {
             _ if installing => (
                 Tone::Quiet,
-                "Installing…".to_string(),
+                t!("connections-installing"),
                 installer.map(|i| match i.download {
-                    Some(_) => format!("From {}", i.name),
-                    None => format!("With {}", i.name),
+                    Some(_) => t!("managers-from-releases", brand = brand(provider)),
+                    None => t!("managers-with", installer = i.name),
                 }),
             ),
-            (Some((p, why)), _) if *p == provider && !installed => {
-                (Tone::Bad, "Couldn't install".to_string(), Some(why.clone()))
-            }
+            (Some((p, why)), _) if *p == provider && !installed => (
+                Tone::Bad,
+                t!("connections-install-failed"),
+                Some(why.clone()),
+            ),
             _ => status(provider, probe.as_ref(), on),
         };
         let ready = probe.as_ref().is_some_and(|p| usable(provider, p));
@@ -653,8 +659,19 @@ impl SettingsView {
                         .small()
                         .outline()
                         .icon(crate::assets::Lucide::Download)
-                        .label("Install")
-                        .tooltip(format!("Trek {}", how.how()))
+                        .label(t!("connections-install"))
+                        .tooltip(match how.download {
+                            Some((version, _)) => t!(
+                                "managers-tip-download",
+                                version = version,
+                                brand = brand(provider)
+                            ),
+                            None => t!(
+                                "managers-tip-install",
+                                installer = how.name,
+                                command = command(&how)
+                            ),
+                        })
                         .loading(installing)
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -666,7 +683,7 @@ impl SettingsView {
                         .small()
                         .outline()
                         .icon(crate::assets::Lucide::Download)
-                        .label("Get the CLI")
+                        .label(t!("managers-get-cli"))
                         .on_click(move |_, _, cx| cx.open_url(install_page(provider))),
                 ),
             })
@@ -676,9 +693,11 @@ impl SettingsView {
                     // The row's next step, until it's connected.
                     .map(|b| if ready { b.ghost() } else { b.outline() })
                     .label(match probe.as_ref().map(|p| &p.bitwarden) {
-                        _ if ready => "Details",
-                        Some(Bitwarden::Locked(_)) if provider == Provider::Bitwarden => "Unlock…",
-                        _ => "Set up",
+                        _ if ready => t!("connections-details"),
+                        Some(Bitwarden::Locked(_)) if provider == Provider::Bitwarden => {
+                            t!("managers-unlock-more")
+                        }
+                        _ => t!("connections-set-up"),
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_manager_sheet(provider, window, cx)
@@ -743,6 +762,7 @@ impl SettingsView {
         if !others.is_empty() {
             let named = not_named_yet(&mine, &others);
             rows.push(Self::plain_row(
+                "secrets-more-row",
                 h_flex()
                     .gap(px(6.))
                     .children(
@@ -752,15 +772,15 @@ impl SettingsView {
                     )
                     .into_any_element(),
                 if mine.is_empty() {
-                    "Connect yours"
+                    t!("managers-connect-yours")
                 } else {
-                    "Use another"
+                    t!("managers-use-another")
                 },
                 or_list(&brands(&named)),
                 Button::new("secrets-more-managers")
                     .small()
                     .outline()
-                    .label("Choose…")
+                    .label(t!("managers-choose"))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_managers_sheet(window, cx)),
                     ),
@@ -770,8 +790,8 @@ impl SettingsView {
         vec![
             self.first_section(
                 Some(SettingsSection::PasswordManagers),
-                "Your password manager",
-                "Agents ask for what they need by name. You say yes, and Trek fills it in for them.",
+                &t!("managers-title"),
+                &t!("managers-note"),
                 cx,
             ),
             crate::ui::group(rows, cx),
@@ -792,32 +812,25 @@ impl SettingsView {
             .map(|(i, name)| self.key_row(i, name, events, cx))
             .collect();
         rows.push(Self::plain_row(
+            "secrets-key-add-row",
             Self::icon_mark(IconName::Plus, cx),
-            "Add a key",
+            t!("managers-key-add"),
             if cfg!(target_os = "linux") {
                 t!("managers-key-place-keyring")
             } else {
-                format!(
-                    "Kept in {}, for Trek only",
-                    crate::words::words().your_credential_store
-                )
+                t!("managers-key-add-note")
             },
             Button::new("secrets-keychain-setup")
                 .small()
                 .outline()
-                .label("Add…")
+                .label(t!("managers-add-more"))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_manager_sheet(Provider::Trek, window, cx)
                 })),
             cx,
         ));
         vec![
-            self.section(
-                None,
-                "Saved in Trek",
-                "Keys you gave Trek for your agents, such as a GitHub token. Handy if you don't use a password manager.",
-                cx,
-            ),
+            self.section(None, &t!("managers-keys"), &t!("managers-keys-note"), cx),
             crate::ui::group(rows, cx),
         ]
     }
@@ -839,15 +852,13 @@ impl SettingsView {
             .map(|(_, has)| *has);
         let grants = self.workspace.read(cx).secret_grants(None);
         let about = match has {
-            Some(Some(false)) => format!(
-                "Missing from {}. Replace it, or remove it here.",
-                crate::words::words().your_credential_store
-            ),
-            Some(None) => "Another build of Trek saved it. Replace it to use it here.".into(),
+            Some(Some(false)) => t!("managers-key-missing"),
+            Some(None) => t!("managers-key-locked"),
             _ => about_key(&name, &grants, events),
         };
         let (again, gone) = (name.clone(), name.clone());
         Self::plain_row(
+            ("secrets-key-row", i),
             Self::icon_mark(Mark::Passwords, cx),
             name,
             about,
@@ -857,7 +868,7 @@ impl SettingsView {
                     Button::new(("secrets-keychain-replace", i))
                         .small()
                         .ghost()
-                        .label("Replace")
+                        .label(t!("managers-key-replace"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_key_sheet(Some(again.clone()), window, cx)
                         })),
@@ -866,7 +877,7 @@ impl SettingsView {
                     Button::new(("secrets-keychain-remove", i))
                         .small()
                         .ghost()
-                        .label("Remove")
+                        .label(t!("settings-remove"))
                         .on_click(cx.listener(move |_, _, window, cx| {
                             confirm_remove_key(cx.entity().downgrade(), gone.clone(), window, cx)
                         })),
@@ -878,20 +889,21 @@ impl SettingsView {
     /// Activity: every time a secret was asked for, and what the user has allowed.
     fn secrets_activity_section(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let row = Self::plain_row(
+            "secrets-activity-row",
             Self::icon_mark(crate::assets::Lucide::RotateCcwClock, cx),
-            "Who used what",
-            "Every time an agent or bot asked, and what you've allowed",
+            t!("managers-activity-who"),
+            t!("managers-activity-note"),
             Button::new("secrets-activity")
                 .small()
                 .outline()
-                .label("Open")
+                .label(t!("palette-open"))
                 .on_click(
                     cx.listener(|this, _, window, cx| this.open_secrets_activity(window, cx)),
                 ),
             cx,
         );
         vec![
-            self.section(None, "Activity", "", cx),
+            self.section(None, &t!("managers-activity"), "", cx),
             crate::ui::group(vec![row], cx),
         ]
     }
@@ -909,7 +921,7 @@ impl SettingsView {
         });
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title("Choose a password manager")
+                .title(t!("managers-choose-title"))
                 .w(px(600.))
                 .child(sheet.clone())
                 .footer(
@@ -917,7 +929,7 @@ impl SettingsView {
                         Button::new("secrets-managers-done")
                             .small()
                             .primary()
-                            .label("Done")
+                            .label(t!("usage-picked"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
                 )
@@ -934,8 +946,8 @@ impl SettingsView {
         self.managers.error = None;
         let view = cx.entity();
         let title = match &name {
-            Some(name) => format!("Replace {name}"),
-            None => "Add a key".to_string(),
+            Some(name) => t!("managers-key-replace-title", name = name),
+            None => t!("managers-key-add"),
         };
         let sheet = cx.new(|cx| KeySheet::new(name, view, window, cx));
         window.open_dialog(cx, move |dialog, _, cx| {
@@ -963,7 +975,7 @@ impl SettingsView {
         let view = cx.entity();
         let workspace = self.workspace.clone();
         let sheet = cx.new(|cx| ManagerSheet::new(provider, view, workspace, window, cx));
-        let title = format!("Connect {}", provider.name());
+        let title = t!("managers-connect-title", name = provider.name());
         window.open_dialog(cx, move |dialog, _, _| {
             let footer = gpui_kit::component::dialog::DialogFooter::new()
                 .gap_2()
@@ -971,7 +983,7 @@ impl SettingsView {
                     Button::new("secrets-sheet-docs")
                         .small()
                         .ghost()
-                        .label("Its CLI's docs")
+                        .label(t!("managers-docs"))
                         .on_click(move |_, _, cx| cx.open_url(install_page(provider))),
                 );
             dialog
@@ -983,7 +995,7 @@ impl SettingsView {
                         Button::new("secrets-sheet-done")
                             .small()
                             .primary()
-                            .label("Done")
+                            .label(t!("usage-picked"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
                 )
@@ -998,7 +1010,7 @@ impl SettingsView {
         window.open_dialog(cx, move |dialog, _, _| {
             let csv = sheet.clone();
             dialog
-                .title("Who used what")
+                .title(t!("managers-activity-who"))
                 .w(px(680.))
                 .child(sheet.clone())
                 .footer(
@@ -1008,14 +1020,14 @@ impl SettingsView {
                             Button::new("secrets-activity-export")
                                 .small()
                                 .ghost()
-                                .label("Export CSV…")
+                                .label(t!("managers-activity-export"))
                                 .on_click(move |_, _, cx| csv.update(cx, |s, cx| s.export(cx))),
                         )
                         .child(
                             Button::new("secrets-activity-done")
                                 .small()
                                 .primary()
-                                .label("Done")
+                                .label(t!("usage-picked"))
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         ),
                 )
@@ -1034,11 +1046,8 @@ fn confirm_remove_key(
     window.open_alert_dialog(cx, move |alert, _, _| {
         let (view, name) = (view.clone(), name.clone());
         alert
-            .title(format!("Remove {name}?"))
-            .description(format!(
-                "Your agents can't use it again, and its value is deleted from {}.",
-                crate::words::words().your_credential_store
-            ))
+            .title(t!("managers-key-remove-title", name = &name))
+            .description(t!("managers-key-remove-note"))
             .footer(
                 DialogFooter::new()
                     .child(
@@ -1046,7 +1055,7 @@ fn confirm_remove_key(
                             Button::new("secrets-keychain-remove-cancel")
                                 .small()
                                 .ghost()
-                                .label("Cancel"),
+                                .label(t!("connections-cancel")),
                         ),
                     )
                     .child(
@@ -1054,7 +1063,7 @@ fn confirm_remove_key(
                             Button::new("secrets-keychain-remove-ok")
                                 .small()
                                 .with_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                                .label("Remove")
+                                .label(t!("settings-remove"))
                                 .on_click(move |_, _, cx| {
                                     let (gone, listed) = (name.clone(), name.clone());
                                     let _ = view.update(cx, |this, cx| {
@@ -1126,7 +1135,7 @@ impl KeySheet {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("GITHUB_TOKEN"));
         let value = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Paste it here")
+                .placeholder(t!("managers-key-paste"))
                 .masked(true)
         });
         let first = if replacing.is_some() { &value } else { &name };
@@ -1209,14 +1218,14 @@ impl KeySheet {
                 Button::new("secrets-sheet-cancel")
                     .small()
                     .ghost()
-                    .label("Cancel")
+                    .label(t!("connections-cancel"))
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .child(
                 Button::new("secrets-sheet-save")
                     .small()
                     .primary()
-                    .label("Save")
+                    .label(t!("connections-save"))
                     .loading(self.saving)
                     .disabled(!self.can_save(cx))
                     .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
@@ -1229,19 +1238,19 @@ impl Render for KeySheet {
         let theme = cx.theme().clone();
         let name = self.name(cx);
         let error = self.settings.read(cx).managers.error.clone();
-        let field = |label: &'static str, input: AnyElement| {
+        let field = |label: String, input: AnyElement| {
             v_flex()
                 .gap(px(6.))
                 .child(div().text_size(px(text::BODY)).font_medium().child(label))
                 .child(input)
         };
         // What an agent would ask for, or why a name won't do.
-        let hint: SharedString = if name.is_empty() {
-            "Letters, digits and _ only, like GITHUB_TOKEN.".into()
+        let hint = if name.is_empty() {
+            t!("managers-key-name-empty")
         } else if trek_core::session_secrets::valid_name(&name) {
-            format!("Agents ask for it as keychain://{name}, and you say yes each time.").into()
+            t!("managers-key-name-good", name = name)
         } else {
-            "A name has letters, digits and _ only, and doesn't start with a digit.".into()
+            t!("managers-key-name-bad")
         };
         #[cfg(any(test, feature = "test-support"))]
         super::shown::text(&hint);
@@ -1251,14 +1260,14 @@ impl Render for KeySheet {
             .gap(px(12.))
             .when(self.replacing.is_none(), |el| {
                 el.child(field(
-                    "Name",
+                    t!("managers-key-name"),
                     Input::new(&self.name)
                         .id("secrets-keychain-name")
                         .into_any_element(),
                 ))
             })
             .child(field(
-                "Value",
+                t!("managers-key-value"),
                 Input::new(&self.value)
                     .id("secrets-keychain-value")
                     .mask_toggle()
@@ -1308,12 +1317,12 @@ impl ManagerSheet {
         cx: &mut Context<Self>,
     ) -> Self {
         let placeholder = match provider {
-            Provider::OnePassword => "Service account token (ops_…)",
-            Provider::Bitwarden => "Master password",
-            Provider::BitwardenSecrets => "Access token",
-            Provider::Doppler => "Service token (dp.st.…)",
-            Provider::Infisical => "Client ID",
-            Provider::Trek | Provider::Vault => "",
+            Provider::OnePassword => t!("managers-field-1password"),
+            Provider::Bitwarden => t!("managers-field-bitwarden"),
+            Provider::BitwardenSecrets => t!("managers-bws-token"),
+            Provider::Doppler => t!("managers-field-doppler"),
+            Provider::Infisical => t!("managers-field-client-id"),
+            Provider::Trek | Provider::Vault => String::new(),
         };
         let first = cx.new(|cx| {
             let s = InputState::new(window, cx).placeholder(placeholder);
@@ -1325,7 +1334,7 @@ impl ManagerSheet {
         });
         let second = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Client secret")
+                .placeholder(t!("managers-field-client-secret"))
                 .masked(true)
         });
         let server = cx.new(|cx| {
@@ -1378,9 +1387,9 @@ impl ManagerSheet {
             .child(crate::ui::segmented(
                 "secrets-server",
                 vec![
-                    (Region::Us, "US cloud"),
-                    (Region::Eu, "EU cloud"),
-                    (Region::Own, "Your server"),
+                    (Region::Us, t!("managers-server-us")),
+                    (Region::Eu, t!("managers-server-eu")),
+                    (Region::Own, t!("managers-server-own")),
                 ],
                 self.region,
                 move |region, _, cx| {
@@ -1560,7 +1569,7 @@ impl ManagerSheet {
                 .flex_1()
                 .child(Input::new(input).id(id).small().mask_toggle())
         };
-        let save = |label: &'static str, enabled: bool, cx: &mut Context<Self>| {
+        let save = |label: String, enabled: bool, cx: &mut Context<Self>| {
             Button::new("secrets-sheet-save")
                 .small()
                 .primary()
@@ -1569,38 +1578,48 @@ impl ManagerSheet {
                 .label(label)
                 .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))
         };
+        let program = provider.program().unwrap_or_default();
         let install = SettingsView::step(
             1,
             installed,
             match provider {
-                Provider::OnePassword => "Install 1Password's CLI",
-                Provider::Bitwarden => "Install Bitwarden's CLI",
-                Provider::Doppler => "Install Doppler's CLI",
-                Provider::Infisical => "Install Infisical's CLI",
-                _ => "Install Bitwarden's Secrets Manager CLI",
+                Provider::OnePassword => t!("managers-step-1password"),
+                Provider::Bitwarden => t!("managers-step-bitwarden"),
+                Provider::Doppler => t!("managers-step-doppler"),
+                Provider::Infisical => t!("managers-step-infisical"),
+                _ => t!("managers-step-bws"),
             },
             match (&install_failed, installer) {
-                _ if installed => "It's on this computer.".to_string(),
-                _ if installing == Some(provider) => format!(
-                    "Installing {} {} {}…",
-                    provider.program().unwrap_or_default(),
-                    if installer.is_some_and(|i| i.download.is_some()) {
-                        "from"
-                    } else {
-                        "with"
-                    },
-                    installer.map_or("its package manager", |i| i.name)
-                ),
-                (Some(why), _) => format!("Couldn't install it: {why}"),
-                (None, Some(how)) => format!(
-                    "Trek runs {} itself; agents never do. To install it, Trek {}.",
-                    provider.program().unwrap_or_default(),
-                    how.how()
-                ),
-                (None, None) => format!(
-                    "Trek runs {} itself; agents never do. Install it, then check again.",
-                    provider.program().unwrap_or_default()
-                ),
+                _ if installed => t!("managers-on-this-computer"),
+                _ if installing == Some(provider) => match installer {
+                    Some(how) if how.download.is_some() => t!(
+                        "managers-installing-from",
+                        program = program,
+                        brand = brand(provider)
+                    ),
+                    Some(how) => t!(
+                        "managers-installing-with",
+                        program = program,
+                        installer = how.name
+                    ),
+                    None => t!("managers-installing", program = program),
+                },
+                (Some(why), _) => t!("managers-install-failed", why = why),
+                (None, Some(how)) => match how.download {
+                    Some((version, _)) => t!(
+                        "managers-runs-download",
+                        program = program,
+                        version = version,
+                        brand = brand(provider)
+                    ),
+                    None => t!(
+                        "managers-runs-install",
+                        program = program,
+                        installer = how.name,
+                        command = command(&how)
+                    ),
+                },
+                (None, None) => t!("managers-runs", program = program),
             },
             (!installed).then(|| {
                 let settings = self.settings.clone();
@@ -1612,7 +1631,13 @@ impl ManagerSheet {
                                 .small()
                                 .primary()
                                 .icon(crate::assets::Lucide::Download)
-                                .label(how.button())
+                                .label(match how.download {
+                                    Some((_, size)) => t!(
+                                        "managers-install-size",
+                                        size = (size + 500_000) / 1_000_000
+                                    ),
+                                    None => t!("managers-install-with", installer = how.name),
+                                })
                                 .loading(installing == Some(provider))
                                 .disabled(installing.is_some())
                                 .on_click(move |_, _, cx| {
@@ -1625,7 +1650,7 @@ impl ManagerSheet {
                             .small()
                             .when(installer.is_some(), |b| b.ghost())
                             .when(installer.is_none(), |b| b.outline())
-                            .label("How to install")
+                            .label(t!("managers-how-to-install"))
                             .on_click(move |_, _, cx| cx.open_url(install_page(provider))),
                     )
                     .child(
@@ -1633,7 +1658,7 @@ impl ManagerSheet {
                             .small()
                             .ghost()
                             .icon(IconName::RefreshCw)
-                            .label("Check again")
+                            .label(t!("connections-check-again"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.settings.update(cx, |s, cx| {
                                     s.managers.probe.invalidate();
@@ -1650,8 +1675,8 @@ impl ManagerSheet {
             SettingsView::step(
                 n,
                 on && ready,
-                "Give it to your agents",
-                "Every use still asks on the thread's card, unless you allow it in a project.",
+                t!("managers-give"),
+                t!("managers-give-note"),
                 ready.then(|| {
                     Switch::new("secrets-sheet-switch")
                         .checked(on)
@@ -1677,10 +1702,16 @@ impl ManagerSheet {
                 let desktop_ok =
                     matches!(&state, Some(OnePassword::DesktopApp(a)) if !a.is_empty());
                 let connect_detail = match &state {
-                    Some(OnePassword::ServiceAccount(Ok(url))) => format!("A service account on {url}, its token in {}. It reaches only the vaults it was given.", crate::words::words().your_credential_store),
-                    Some(OnePassword::ServiceAccount(Err(why))) => format!("1Password refused the service account: {why}"),
-                    Some(OnePassword::DesktopApp(a)) if !a.is_empty() => format!("Through the 1Password app: {}. It asks you to unlock it ({}) the first time a use you allowed reaches it.", a.join(", "), unlock_word()),
-                    _ => "In the 1Password app, open Settings › Developer and turn on Integrate with 1Password CLI. Or use a service account below, for vaults you share with agents.".to_string(),
+                    Some(OnePassword::ServiceAccount(Ok(url))) => {
+                        t!("managers-1password-kept", url = url)
+                    }
+                    Some(OnePassword::ServiceAccount(Err(why))) => {
+                        t!("managers-1password-refused-why", why = why)
+                    }
+                    Some(OnePassword::DesktopApp(a)) if !a.is_empty() => {
+                        t!("managers-1password-app", accounts = a.join(", "))
+                    }
+                    _ => t!("managers-1password-connect"),
                 };
                 vec![
                     install,
@@ -1689,14 +1720,14 @@ impl ManagerSheet {
                         .child(SettingsView::step(
                             2,
                             desktop_ok || matches!(state, Some(OnePassword::ServiceAccount(Ok(_)))),
-                            "Connect",
+                            t!("connections-connect"),
                             connect_detail,
                             installed.then(|| {
                                 Button::new("secrets-sheet-recheck")
                                     .small()
                                     .ghost()
                                     .icon(IconName::RefreshCw)
-                                    .label("Check again")
+                                    .label(t!("connections-check-again"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.settings.update(cx, |s, cx| {
                                             s.managers.probe.invalidate();
@@ -1714,7 +1745,11 @@ impl ManagerSheet {
                                 .when(!token, |el| {
                                     let can = !Self::typed(&self.first, cx).trim().is_empty();
                                     el.child(field(&self.first, "secrets-1password-token"))
-                                        .child(save("Use service account", can && installed, cx))
+                                        .child(save(
+                                            t!("managers-1password-use-account"),
+                                            can && installed,
+                                            cx,
+                                        ))
                                 })
                                 .when(token, |el| {
                                     el.child(
@@ -1722,7 +1757,7 @@ impl ManagerSheet {
                                             .small()
                                             .ghost()
                                             .loading(busy)
-                                            .label("Remove the service account")
+                                            .label(t!("managers-1password-remove"))
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.forget(None, cx)),
                                             ),
@@ -1745,16 +1780,18 @@ impl ManagerSheet {
                     SettingsView::step(
                         2,
                         logged_in,
-                        "Log in",
+                        t!("managers-log-in"),
                         match &state {
-                            Some(Bitwarden::Locked(e) | Bitwarden::Unlocked(e)) => format!("Logged in as {e}."),
-                            _ => "Log in to Bitwarden's CLI in Trek's terminal, with your own email and two-step login. Then check again.".into(),
+                            Some(Bitwarden::Locked(e) | Bitwarden::Unlocked(e)) => {
+                                t!("managers-bitwarden-logged-in", email = e)
+                            }
+                            _ => t!("managers-bitwarden-log-in-note"),
                         },
                         (installed && !logged_in).then(|| {
                             Button::new("secrets-bitwarden-login")
                                 .small()
                                 .outline()
-                                .label("Log in…")
+                                .label(t!("managers-log-in-more"))
                                 .on_click(move |_, _, cx| {
                                     workspace.update(cx, |_, cx| {
                                         cx.emit(WorkspaceEvent::RunInTerminal {
@@ -1772,11 +1809,11 @@ impl ManagerSheet {
                         .child(SettingsView::step(
                             3,
                             unlocked,
-                            "Unlock for this run of Trek",
+                            t!("managers-bitwarden-unlock"),
                             if unlocked {
-                                "Unlocked until Trek quits or you lock it. Trek keeps the session in memory only."
+                                t!("managers-bitwarden-unlocked-note")
                             } else {
-                                "Your master password goes to Bitwarden's CLI and isn't kept. Its session stays in Trek's memory until Trek quits."
+                                t!("managers-bitwarden-unlock-note")
                             },
                             None,
                             cx,
@@ -1788,15 +1825,17 @@ impl ManagerSheet {
                                 .when(!unlocked, |el| {
                                     let can = !Self::typed(&self.first, cx).is_empty();
                                     el.child(field(&self.first, "secrets-bitwarden-password"))
-                                        .child(save("Unlock", can && logged_in, cx))
+                                        .child(save(t!("managers-unlock"), can && logged_in, cx))
                                 })
                                 .when(unlocked, |el| {
                                     el.child(
                                         Button::new("secrets-bitwarden-lock")
                                             .small()
                                             .outline()
-                                            .label("Lock")
-                                            .on_click(cx.listener(|this, _, _, cx| this.forget(None, cx))),
+                                            .label(t!("managers-lock"))
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.forget(None, cx)),
+                                            ),
                                     )
                                 }),
                         )
@@ -1818,11 +1857,18 @@ impl ManagerSheet {
                         .child(SettingsView::step(
                             2,
                             matches!(state, Some(BitwardenSecrets::Token(Ok(_)))),
-                            "Access token",
+                            t!("managers-bws-token"),
                             match &state {
-                                Some(BitwardenSecrets::Token(Ok((n, server)))) => format!("Kept in {}, for {}. It reaches {n} project{}.", crate::words::words().your_credential_store, server.as_deref().map_or("Bitwarden's US cloud", host_of), if *n == 1 { "" } else { "s" }),
-                                Some(BitwardenSecrets::Token(Err(why))) => format!("Bitwarden refused it: {why}"),
-                                _ => format!("Make a machine account in Bitwarden Secrets Manager, give it the projects agents may use, and paste its access token. Trek keeps it in {}.", crate::words::words().your_credential_store),
+                                Some(BitwardenSecrets::Token(Ok((n, Some(server))))) => {
+                                    t!("managers-bws-kept", server = host_of(server), count = *n)
+                                }
+                                Some(BitwardenSecrets::Token(Ok((n, None)))) => {
+                                    t!("managers-bws-kept-us", count = *n)
+                                }
+                                Some(BitwardenSecrets::Token(Err(why))) => {
+                                    t!("managers-bws-refused", why = why)
+                                }
+                                _ => t!("managers-bws-connect"),
                             },
                             None,
                             cx,
@@ -1836,7 +1882,7 @@ impl ManagerSheet {
                                     let can = !Self::typed(&self.first, cx).trim().is_empty()
                                         && self.server_given(cx);
                                     el.child(field(&self.first, "secrets-bws-token"))
-                                        .child(save("Save token", can && installed, cx))
+                                        .child(save(t!("managers-bws-save"), can && installed, cx))
                                 })
                                 .when(token, |el| {
                                     el.child(
@@ -1844,8 +1890,10 @@ impl ManagerSheet {
                                             .small()
                                             .ghost()
                                             .loading(busy)
-                                            .label("Remove the token")
-                                            .on_click(cx.listener(|this, _, _, cx| this.forget(None, cx))),
+                                            .label(t!("managers-bws-remove"))
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.forget(None, cx)),
+                                            ),
                                     )
                                 }),
                         )
@@ -1878,8 +1926,8 @@ impl ManagerSheet {
                         )
                         .child(div().text_size(px(text::LABEL)).text_color(muted).child(
                             match took {
-                                Ok(()) => "Connected".to_string(),
-                                Err(why) => format!("Refused: {why}"),
+                                Ok(()) => t!("connections-connected"),
+                                Err(why) => t!("managers-doppler-refused", why = why),
                             },
                         ))
                         .child(
@@ -1887,7 +1935,7 @@ impl ManagerSheet {
                                 .small()
                                 .ghost()
                                 .disabled(busy)
-                                .label("Remove")
+                                .label(t!("settings-remove"))
                                 .on_click(cx.listener({
                                     move |this, _, _, cx| this.forget(Some(gone.clone()), cx)
                                 })),
@@ -1902,8 +1950,8 @@ impl ManagerSheet {
                         .child(SettingsView::step(
                             2,
                             ready,
-                            "Service tokens",
-                            format!("In Doppler, open a config agents may use, then Access › Service Tokens, and make one that can read. Add one for each config. Trek keeps them in {}. Your own token is refused: it reaches every project you can.", crate::words::words().your_credential_store),
+                            t!("managers-doppler-tokens"),
+                            t!("managers-doppler-connect"),
                             None,
                             cx,
                         ))
@@ -1913,17 +1961,17 @@ impl ManagerSheet {
                                 .pl(px(32.))
                                 .gap_2()
                                 .child(field(&self.first, "secrets-doppler-token"))
-                                .child(save("Add", can && installed, cx))
+                                .child(save(t!("connections-add"), can && installed, cx))
                                 .when(locked, |el| {
                                     el.child(
                                         Button::new("secrets-doppler-forget")
                                             .small()
                                             .ghost()
                                             .disabled(busy)
-                                            .label("Remove the saved tokens")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.forget(None, cx)
-                                            })),
+                                            .label(t!("managers-doppler-remove"))
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.forget(None, cx)),
+                                            ),
                                     )
                                 }),
                         )
@@ -1948,11 +1996,15 @@ impl ManagerSheet {
                         .child(SettingsView::step(
                             2,
                             ready,
-                            "Machine identity",
+                            t!("managers-infisical-identity"),
                             match &state {
-                                Some(Infisical::Identity(server, Ok(()))) => format!("Signed in to {}. Its client ID and secret are in {}, and it reaches only the projects it was given.", host_of(server), crate::words::words().your_credential_store),
-                                Some(Infisical::Identity(_, Err(why))) => format!("Infisical refused it: {why}"),
-                                _ => format!("In Infisical, make a machine identity with Universal Auth, give it the projects agents may read, and paste its client ID and client secret. Trek keeps them in {}.", crate::words::words().your_credential_store),
+                                Some(Infisical::Identity(server, Ok(()))) => {
+                                    t!("managers-infisical-kept", server = host_of(server))
+                                }
+                                Some(Infisical::Identity(_, Err(why))) => {
+                                    t!("managers-infisical-refused-why", why = why)
+                                }
+                                _ => t!("managers-infisical-connect"),
                             },
                             None,
                             cx,
@@ -1966,7 +2018,7 @@ impl ManagerSheet {
                                         Input::new(&self.first).id("secrets-infisical-id").small(),
                                     ))
                                     .child(field(&self.second, "secrets-infisical-secret"))
-                                    .child(save("Save", can && installed, cx)),
+                                    .child(save(t!("connections-save"), can && installed, cx)),
                             )
                         })
                         .when(kept, |el| {
@@ -1976,7 +2028,7 @@ impl ManagerSheet {
                                         .small()
                                         .ghost()
                                         .loading(busy)
-                                        .label("Remove the machine identity")
+                                        .label(t!("managers-infisical-remove"))
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.forget(None, cx)),
                                         ),
@@ -1993,28 +2045,16 @@ impl ManagerSheet {
     }
 }
 
-/// How the 1Password app asks to be unlocked, here.
-fn unlock_word() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "Touch ID or your password"
-    } else if cfg!(windows) {
-        "Windows Hello or your password"
-    } else {
-        "your password or your system's unlock"
-    }
-}
-
-/// What every provider's sheet ends with: how a use goes.
-pub(crate) const HOW_IT_WORKS: &str = "An agent names a secret by reference. Trek shows you the reference, the whole command and the agent's reason on the thread's card (and your phone), and fetches the value only after you allow it, once or in that project for an hour, until Trek quits, or always. Trek runs the command itself and takes the value out of what comes back. Every request and answer is in Activity.";
-
 impl Render for ManagerSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let probe = self.settings.read(cx).managers.probe.value.clone();
         let on = self.workspace.read(cx).settings.secrets.on(self.provider);
         let (tone, words, detail) = status(self.provider, probe.as_ref(), on);
         let muted = cx.theme().muted_foreground;
+        // Every provider's sheet ends with it: how a use goes.
+        let how = t!("managers-how");
         #[cfg(any(test, feature = "test-support"))]
-        super::shown::text(HOW_IT_WORKS);
+        super::shown::text(&how);
         let room = (window.viewport_size().height - px(220.)).max(px(240.));
         let header = h_flex().gap(px(12.)).child(mark(self.provider, cx)).child(
             v_flex()
@@ -2046,7 +2086,7 @@ impl Render for ManagerSheet {
                     .text_size(px(text::LABEL))
                     .line_height(relative(1.5))
                     .text_color(muted)
-                    .child(HOW_IT_WORKS),
+                    .child(how),
             )
     }
 }
@@ -2103,8 +2143,11 @@ impl ActivitySheet {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.said = Some(match written {
-                    Ok(()) => format!("Exported to {}.", path.display()),
-                    Err(e) => format!("The export failed: {e}"),
+                    Ok(()) => t!(
+                        "managers-activity-exported",
+                        path = path.display().to_string()
+                    ),
+                    Err(e) => t!("passwords-export-failed", error = e),
                 });
                 cx.notify();
             });
@@ -2117,26 +2160,47 @@ impl ActivitySheet {
 fn when(at: i64) -> String {
     chrono::DateTime::from_timestamp_millis(at)
         .map(|t| {
-            t.with_timezone(&chrono::Local)
-                .format("%b %-d, %H:%M")
-                .to_string()
+            t!(
+                "managers-event-time",
+                date = crate::time::short_date(at, &chrono::Local).shown(),
+                time = t.with_timezone(&chrono::Local).format("%H:%M").to_string()
+            )
         })
         .unwrap_or_default()
 }
 
+/// An event's name in the list (`audit::Kind::label` is what the export has).
+fn kind_name(kind: Option<audit::Kind>) -> String {
+    use audit::Kind;
+    match kind {
+        Some(Kind::Requested) => t!("managers-event-requested"),
+        Some(Kind::Allowed) => t!("managers-event-allowed"),
+        Some(Kind::Denied) => t!("managers-event-denied"),
+        Some(Kind::Unanswered) => t!("managers-event-unanswered"),
+        Some(Kind::Used) => t!("managers-event-used"),
+        Some(Kind::Failed) => t!("managers-event-failed"),
+        Some(Kind::Refused) => t!("managers-event-refused"),
+        Some(Kind::Granted) => t!("managers-event-granted"),
+        Some(Kind::Revoked) => t!("managers-event-revoked"),
+        Some(Kind::PurchaseRequested) => t!("managers-event-purchase-requested"),
+        Some(Kind::PurchaseApproved) => t!("managers-event-purchase-approved"),
+        Some(Kind::ProviderApproved) => t!("managers-event-provider-approved"),
+        Some(Kind::CheckoutOpened) => t!("managers-event-checkout-opened"),
+        Some(Kind::CredentialIssued) => t!("managers-event-card-issued"),
+        Some(Kind::Filled) => t!("managers-event-filled"),
+        Some(Kind::PurchaseOutcome) => t!("managers-event-purchase-ended"),
+        Some(Kind::Altered) => t!("managers-event-altered"),
+        None => t!("managers-event-other"),
+    }
+}
+
 /// What the log's state says, if anything is wrong with it.
-pub(crate) fn integrity_line(i: &audit::Integrity) -> Option<&'static str> {
+pub(crate) fn integrity_line(i: &audit::Integrity) -> Option<String> {
     match i {
         audit::Integrity::Intact | audit::Integrity::Empty => None,
-        audit::Integrity::Broken(_) => {
-            Some("The log was changed outside Trek: a line doesn't follow from the one before it.")
-        }
-        audit::Integrity::Truncated => Some(
-            "The log was cut short or replaced outside Trek: its last lines aren't the ones Trek wrote.",
-        ),
-        audit::Integrity::Unchecked => {
-            Some("Another build of Trek wrote the log last, so its end couldn't be checked.")
-        }
+        audit::Integrity::Broken(_) => Some(t!("managers-log-broken")),
+        audit::Integrity::Truncated => Some(t!("managers-log-cut")),
+        audit::Integrity::Unchecked => Some(t!("managers-log-unchecked")),
     }
 }
 
@@ -2171,7 +2235,7 @@ impl Render for ActivitySheet {
                         Button::new(SharedString::from(format!("secrets-grant-revoke-{i}")))
                             .small()
                             .ghost()
-                            .label("Revoke")
+                            .label(t!("managers-activity-revoke"))
                             .on_click(move |_, _, cx| {
                                 workspace.update(cx, |ws, cx| ws.secret_revoke(&grant, cx))
                             }),
@@ -2183,7 +2247,7 @@ impl Render for ActivitySheet {
             .take(SHOWN)
             .enumerate()
             .map(|(i, e)| {
-                let kind = e.kind.map(audit::Kind::label).unwrap_or("Event");
+                let kind = kind_name(e.kind);
                 let what = e.references.join(", ");
                 let mut more: Vec<String> = vec![];
                 if !e.thread_title.is_empty() {
@@ -2263,27 +2327,30 @@ impl Render for ActivitySheet {
             .max_h(room)
             .overflow_y_scroll()
             .gap_3()
-            .when_some(log.as_ref().and_then(|log| integrity_line(&log.1)), |el, line| {
-                el.child(
-                    div()
-                        .id("secrets-activity-tampered")
-                        .test_support()
-                        .text_size(px(text::LABEL))
-                        .text_color(crate::palette::red(cx))
-                        .child(line),
-                )
-            })
+            .when_some(
+                log.as_ref().and_then(|log| integrity_line(&log.1)),
+                |el, line| {
+                    el.child(
+                        div()
+                            .id("secrets-activity-tampered")
+                            .test_support()
+                            .text_size(px(text::LABEL))
+                            .text_color(crate::palette::red(cx))
+                            .child(line),
+                    )
+                },
+            )
             .child(
                 div()
                     .text_size(px(text::BODY))
                     .font_weight(FontWeight::MEDIUM)
-                    .child("Grants"),
+                    .child(t!("managers-activity-grants")),
             )
             .child(if grant_rows.is_empty() {
                 div()
                     .text_size(px(text::LABEL))
                     .text_color(muted)
-                    .child("None. A card's \"Allow in this project…\" makes one, or \"Allow for this bot…\" in a bot's thread.")
+                    .child(t!("managers-activity-no-grants"))
                     .into_any_element()
             } else {
                 v_flex().children(grant_rows).into_any_element()
@@ -2293,13 +2360,17 @@ impl Render for ActivitySheet {
                     .pt_2()
                     .text_size(px(text::BODY))
                     .font_weight(FontWeight::MEDIUM)
-                    .child("Requests"),
+                    .child(t!("managers-activity-requests")),
             )
             .child(if event_rows.is_empty() {
                 div()
                     .text_size(px(text::LABEL))
                     .text_color(muted)
-                    .child(if reading { "Reading…" } else { "Nothing yet." })
+                    .child(if reading {
+                        t!("connections-reading")
+                    } else {
+                        t!("managers-activity-none")
+                    })
                     .into_any_element()
             } else {
                 v_flex().children(event_rows).into_any_element()

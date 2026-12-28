@@ -513,19 +513,16 @@ fn apply_scan(
     };
     if let Some(problem) = new_problems.first() {
         toast(
-            format!(
-                "Plugin {} wasn't loaded: {}",
-                problem.id,
-                problem.message.lines().next().unwrap_or_default()
+            t!(
+                "plugin-not-loaded",
+                id = &problem.id,
+                why = problem.message.lines().next().unwrap_or_default()
             ),
             cx,
         );
     }
     if let Some(name) = newly_waiting.first() {
-        toast(
-            format!("{name} asks for permissions: allow it in Settings › Plugins"),
-            cx,
-        );
+        toast(t!("plugin-asks", name = name), cx);
     }
     if announce && !fresh.is_empty() {
         let message = added_message(&fresh, &state, by.as_ref());
@@ -542,20 +539,29 @@ fn apply_scan(
 /// When a plugin was added and by whom, for its row in Settings ("Added 18 Nov 2026 by Codex
 /// (“Add a marmot”)"). `at` is milliseconds since the epoch; nothing known gives an empty line.
 pub fn added_text(at: Option<i64>, by: Option<&str>, title: Option<&str>) -> String {
-    use chrono::TimeZone as _;
+    use chrono::{Datelike as _, TimeZone as _};
     let when = at
         .and_then(|ms| chrono::Local.timestamp_millis_opt(ms).single())
-        .map(|t| t.format("%-d %b %Y").to_string());
+        .map(|d| {
+            t!(
+                "plugin-added-date",
+                day = d.day(),
+                month = t!("time-month", month = d.month()),
+                year = d.year()
+            )
+        });
     match (when, by) {
         (None, None) => String::new(),
-        (Some(w), None) => format!("Added {w}"),
-        (None, Some(b)) => format!("Added by {b}"),
+        (Some(w), None) => t!("plugin-added", date = w),
+        (None, Some(b)) => t!("plugin-added-by", agent = b),
         (Some(w), Some(b)) => match title.filter(|t| !t.trim().is_empty()) {
-            Some(t) => format!(
-                "Added {w} by {b} (“{}”)",
-                t.chars().take(40).collect::<String>().trim()
+            Some(title) => t!(
+                "plugin-added-thread",
+                date = w,
+                agent = b,
+                title = title.chars().take(40).collect::<String>().trim()
             ),
-            None => format!("Added {w} by {b}"),
+            None => t!("plugin-added-both", date = w, agent = b),
         },
     }
 }
@@ -595,33 +601,28 @@ pub fn at_work(ws: &Entity<Workspace>, cx: &App) -> Option<AtWork> {
 /// What the user is told when `fresh` plugins appear: what was added, by whom if known, whether
 /// it runs or waits, and where to manage it.
 pub fn added_message(fresh: &[Plugin], state: &State, by: Option<&AtWork>) -> String {
-    let who = by.map(|w| format!(" by {}", w.agent)).unwrap_or_default();
+    let agent = by.map(|w| w.agent.as_str()).unwrap_or_default();
+    let known = if by.is_some() { "yes" } else { "no" };
     match fresh {
         [one] => {
             let m = &one.manifest;
+            let name = &m.name;
             if !m.permissions.is_empty() && !state.missing(m).is_empty() {
-                format!(
-                    "{} was added{who} and asks for permissions. Allow it in Settings › Plugins.",
-                    m.name
-                )
+                t!("plugin-new-asks", name = name, known = known, agent = agent)
             } else if state.running(m) {
-                format!(
-                    "{} was added{who} and is on. Manage it in Settings › Plugins.",
-                    m.name
-                )
+                t!("plugin-new-on", name = name, known = known, agent = agent)
             } else {
-                format!(
-                    "{} was added{who}; it's off. Turn it on in Settings › Plugins.",
-                    m.name
-                )
+                t!("plugin-new-off", name = name, known = known, agent = agent)
             }
         }
         many => {
             let names: Vec<&str> = many.iter().map(|p| p.manifest.name.as_str()).collect();
-            format!(
-                "{} plugins were added{who}: {}. Manage them in Settings › Plugins.",
-                many.len(),
-                names.join(", ")
+            t!(
+                "plugin-new-several",
+                count = many.len(),
+                known = known,
+                agent = agent,
+                names = names.join(", ")
             )
         }
     }
@@ -1040,15 +1041,13 @@ fn turn_with(
 pub fn cant_allow(plugin: &Plugin) -> String {
     let name = &plugin.manifest.name;
     if plugin.hash.is_none() {
-        format!(
-            "{name} can't be allowed: it has more than {} files, or one Trek can't read",
-            core::MAX_FILES
+        t!(
+            "plugin-too-many-files",
+            name = name,
+            count = core::MAX_FILES
         )
     } else {
-        format!(
-            "{name} can't be allowed: Trek couldn't read its key in {}",
-            crate::words::words().your_credential_store
-        )
+        t!("plugin-no-key", name = name)
     }
 }
 
@@ -1073,15 +1072,15 @@ pub fn switch(id: &str, on: bool, ws: &Entity<Workspace>, window: &mut Window, c
     window.open_alert_dialog(cx, move |alert, _, cx| {
         let (id, ws) = (id.clone(), ws.clone());
         alert
-            .title(format!("Turn on “{name}”?"))
+            .title(t!("plugin-turn-on-title", name = &name))
             .description(
                 v_flex()
                     .gap(px(6.))
-                    .child(div().child("It may then:"))
+                    .child(div().child(t!("plugins-waiting-may")))
                     .children(asks.iter().map(|p| permission_line(p, cx))),
             )
             .confirm()
-            .ok_text("Allow and turn on")
+            .ok_text(t!("plugins-allow"))
             .on_ok({
                 let shown = shown.clone();
                 move |_, _, cx| {
@@ -1129,9 +1128,10 @@ pub fn stop(id: &str, why: &str, ws: &Entity<Workspace>, cx: &mut App) {
     update_state(ws, cx, |s| s.stop(id, why));
     ws.update(cx, |_, cx| {
         cx.emit(WorkspaceEvent::Toast {
-            message: format!(
-                "{name} stopped: {}. It's off until you turn it on in Settings › Plugins.",
-                why.lines().next().unwrap_or(why)
+            message: t!(
+                "plugin-stopped",
+                name = &name,
+                why = why.lines().next().unwrap_or(why)
             ),
             undo: None,
         })
@@ -1190,7 +1190,7 @@ pub fn install_from_folder(ws: &Entity<Workspace>, cx: &mut App) {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Install".into()),
+        prompt: Some(t!("connections-install").into()),
     });
     let ws = ws.downgrade();
     cx.spawn(async move |cx| {

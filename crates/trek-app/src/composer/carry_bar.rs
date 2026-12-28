@@ -13,6 +13,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 /// The bar's words: what's so, and what follows from it.
 fn words(bar: &CarryBar) -> (String, String) {
@@ -20,17 +21,19 @@ fn words(bar: &CarryBar) -> (String, String) {
     match bar {
         CarryBar::Moving { name, stage, .. } => (
             match stage {
-                Stage::Packing => format!("Getting it ready for {name}…"),
-                Stage::Sending(p) => format!("Sending it to {name}… {p}%"),
-                Stage::Asking => format!("Starting it on {name}…"),
+                Stage::Packing => t!("carry-packing", machine = name),
+                Stage::Sending(p) => t!("carry-sending", machine = name, percent = *p),
+                Stage::Asking => t!("carry-starting", machine = name),
                 // Until something comes, that computer is still packing it.
-                Stage::Fetching(0) | Stage::Placing => format!("Bringing it back from {name}…"),
-                Stage::Fetching(p) => format!("Bringing it back from {name}… {p}%"),
-                Stage::Opening => "Opening it here…".into(),
+                Stage::Fetching(0) | Stage::Placing => t!("carry-bringing", machine = name),
+                Stage::Fetching(p) => {
+                    t!("carry-bringing-percent", machine = name, percent = *p)
+                }
+                Stage::Opening => t!("carry-opening"),
             },
             match stage {
                 Stage::Fetching(_) | Stage::Placing | Stage::Opening => none,
-                _ => format!("Keep {} on", crate::words::words().this_computer),
+                _ => t!("carry-keep-on"),
             },
         ),
         CarryBar::There {
@@ -39,24 +42,18 @@ fn words(bar: &CarryBar) -> (String, String) {
             lost,
             ..
         } => (
-            format!("On {name}"),
+            t!("hub-source-on", machine = name),
             match (lost, reachable) {
-                (Some(why), _) => why.clone(),
-                (None, true) => format!("You can close {}", crate::words::words().this_computer),
-                (None, false) => format!("{name} isn't answering"),
+                (Some(why), _) => why.shown().into_owned(),
+                (None, true) => t!("carry-can-close"),
+                (None, false) => t!("carry-no-answer", machine = name),
             },
         ),
-        CarryBar::Unsure { name } => (
-            format!("Waiting for {name}"),
-            "It stopped answering before it said it has the thread".into(),
-        ),
-        CarryBar::GoingBack { name } => (format!("Going back to {name}"), none),
-        CarryBar::BackThere { name } => (format!("Back on {name}"), none),
-        CarryBar::Left { name } => (
-            format!("{name} goes on without it"),
-            "What was done here stays here".into(),
-        ),
-        CarryBar::Unknown => ("On another computer".into(), none),
+        CarryBar::Unsure { name } => (t!("carry-waiting", machine = name), t!("carry-waiting-why")),
+        CarryBar::GoingBack { name } => (t!("carry-going-back", machine = name), none),
+        CarryBar::BackThere { name } => (t!("carry-back-there", machine = name), none),
+        CarryBar::Left { name } => (t!("carry-left", machine = name), t!("carry-left-why")),
+        CarryBar::Unknown => (t!("carry-elsewhere"), none),
     }
 }
 
@@ -71,25 +68,34 @@ impl Composer {
         let theme = cx.theme().clone();
         let (title, detail) = words(&bar);
         let busy = matches!(bar, CarryBar::Moving { .. });
-        let action = |key: &'static str, label: &'static str| Button::new(key).small().label(label);
+        let action = |key: &'static str, label: String| Button::new(key).small().label(label);
         let ws = self.workspace.clone();
         let mut actions: Vec<AnyElement> = vec![];
         let mut back = None;
-        let without = |name: &str| {
-            let (ws, id, name) = (ws.clone(), id.to_string(), name.to_string());
-            action("carry-take-back", "Go on here without it")
+        // `None`: nothing says which computer it's on.
+        let without = |name: Option<&String>| {
+            let (ws, id, name) = (ws.clone(), id.to_string(), name.cloned());
+            action("carry-take-back", t!("carry-without"))
                 .ghost()
                 .on_click(move |_, window, cx| {
                     let (ws, id, name) = (ws.clone(), id.clone(), name.clone());
                     window.open_alert_dialog(cx, move |alert, _, _| {
                         let (ws, id) = (ws.clone(), id.clone());
+                        let (title, note) = match &name {
+                            Some(name) => (
+                                t!("carry-without-title", machine = name),
+                                t!("carry-without-note", machine = name),
+                            ),
+                            None => (
+                                t!("carry-without-title-unknown"),
+                                t!("carry-without-note-unknown"),
+                            ),
+                        };
                         alert
-                            .title(format!("Go on here without {name}?"))
-                            .description(format!(
-                                "What was done on {name} stays there, and Trek can't bring it into this thread later."
-                            ))
+                            .title(title)
+                            .description(note)
                             .confirm()
-                            .ok_text("Go on here")
+                            .ok_text(t!("carry-without-go"))
                             .on_ok(move |_, _, cx| {
                                 ws.update(cx, |ws, cx| ws.carry_take_back(&id, cx));
                                 true
@@ -101,11 +107,11 @@ impl Composer {
         match &bar {
             CarryBar::Moving {
                 name, long: true, ..
-            } => actions.push(without(name)),
+            } => actions.push(without(Some(name))),
             CarryBar::Moving { cancel: true, .. } => {
                 let (ws, id) = (ws.clone(), id.to_string());
                 actions.push(
-                    action("carry-call-off", "Cancel")
+                    action("carry-call-off", t!("connections-cancel"))
                         .ghost()
                         .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.carry_cancel(&id, cx)))
                         .into_any_element(),
@@ -119,12 +125,12 @@ impl Composer {
                 silent,
             } => {
                 if lost.is_some() || !reachable || *silent {
-                    actions.push(without(name));
+                    actions.push(without(Some(name)));
                 }
                 if let Some(remote) = open.clone() {
                     let ws = ws.clone();
                     actions.push(
-                        action("carry-open", "Open it there")
+                        action("carry-open", t!("carry-open"))
                             .ghost()
                             .on_click(move |_, _, cx| {
                                 ws.update(cx, |ws, cx| {
@@ -137,7 +143,7 @@ impl Composer {
                 if *reachable {
                     let (ws, id) = (ws.clone(), id.to_string());
                     back = Some(
-                        action("carry-bring-back", "Bring it back")
+                        action("carry-bring-back", t!("carry-bring-back"))
                             .outline()
                             .on_click(move |_, _, cx| {
                                 ws.update(cx, |ws, cx| ws.carry_bring_back(&id, cx))
@@ -146,13 +152,13 @@ impl Composer {
                     );
                 }
             }
-            CarryBar::Unsure { name } => actions.push(without(name)),
-            CarryBar::Unknown => actions.push(without("the other computer")),
+            CarryBar::Unsure { name } => actions.push(without(Some(name))),
+            CarryBar::Unknown => actions.push(without(None)),
             CarryBar::GoingBack { .. } | CarryBar::Left { .. } => {
                 let (ws, id) = (ws.clone(), id.to_string());
                 let label = match &bar {
-                    CarryBar::Left { .. } => "Go on here too",
-                    _ => "Keep it here",
+                    CarryBar::Left { .. } => t!("carry-keep-too"),
+                    _ => t!("carry-keep"),
                 };
                 actions.push(
                     action("carry-keep", label)

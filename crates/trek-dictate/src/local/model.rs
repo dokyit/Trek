@@ -7,11 +7,9 @@
 //! What's decided from what the server says is plain code every platform's tests run; the
 //! request itself is each platform's (`host::http`: WinHTTP on Windows, reqwest on Linux).
 
-/// A speech model: what it's called, where it comes from, and what it must be.
+/// A speech model: where it comes from, and what it must be.
 #[derive(Clone, Copy, Debug)]
 pub struct Spec {
-    /// What Settings calls it.
-    pub name: &'static str,
     /// Its file in the model folder.
     pub file: &'static str,
     pub url: &'static str,
@@ -26,7 +24,6 @@ pub struct Spec {
 /// only in languages with less training data, and several times slower; smaller and quantized
 /// ones save download but lose words.
 pub const BASE: Spec = Spec {
-    name: "Whisper base (multilingual)",
     file: "ggml-base.bin",
     url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin",
     bytes: 147_951_465,
@@ -378,7 +375,6 @@ mod tests {
     fn a_model_in_place_is_used_and_removed() {
         let dir = std::env::temp_dir().join(format!("trek-dictate-model-{}", std::process::id()));
         let tiny = Spec {
-            name: "test",
             file: "model.bin",
             url: "https://example.invalid/model.bin",
             bytes: 4,

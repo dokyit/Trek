@@ -544,8 +544,9 @@ version = "0.6.2"
 [target.'cfg(target_os = "windows")'.dependencies.raw-window-handle]
 version = "0.6.2"
 
+# Trek: the version gpui-pre draws SVGs with (upstream: 0.45), so there is one.
 [target.'cfg(target_os = "windows")'.dependencies.resvg]
-version = "0.45.1"
+version = "0.49.0"
 
 [target.'cfg(target_os = "windows")'.dependencies.windows]
 version = "0.58.0"

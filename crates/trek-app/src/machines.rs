@@ -93,7 +93,7 @@ pub struct PairLink {
 
 impl PairLink {
     /// A pairing link as copied from the other machine's Settings › Phone & Machines.
-    pub fn parse(text: &str) -> Result<Self, String> {
+    pub fn parse(text: &str) -> Result<Self, Said> {
         let text = text.trim();
         let query = ["trek://pair?", "trek://pair/?"]
             .iter()
@@ -102,7 +102,7 @@ impl PairLink {
                     .filter(|head| head.eq_ignore_ascii_case(p))
                     .map(|_| &text[p.len()..])
             })
-            .ok_or_else(|| "That isn't a pairing link: it starts with trek://pair?".to_string())?;
+            .ok_or_else(|| said!("machine-link-not-one"))?;
         let (mut host, mut code, mut fp, mut name, mut hid, mut alt) =
             (None, None, None, None, None, vec![]);
         for part in query.split('&') {
@@ -128,14 +128,13 @@ impl PairLink {
         let host = host
             .map(|h| h.trim().to_string())
             .filter(|h| !h.is_empty())
-            .ok_or("The link names no address (host=)")?;
+            .ok_or_else(|| said!("machine-link-no-address"))?;
         let code = code
             .map(|c| c.trim().to_string())
             .filter(|c| !c.is_empty())
-            .ok_or("The link has no pairing code (code=)")?;
-        let fingerprint = full_fingerprint(&fp.ok_or(
-            "The link has no fingerprint (fp=): the other machine's server runs without TLS",
-        )?)?;
+            .ok_or_else(|| said!("machine-link-no-code"))?;
+        let fingerprint =
+            full_fingerprint(&fp.ok_or_else(|| said!("machine-link-no-fingerprint"))?)?;
         let mut routes = vec![with_port(&host)];
         for r in alt.iter().map(|r| with_port(r)) {
             if !routes.contains(&r) {
@@ -153,14 +152,14 @@ impl PairLink {
 
     /// What was typed instead of a link: the address (`192.168.1.20` or `studio.local:7420`), the
     /// code, and the whole fingerprint.
-    pub fn typed(host: &str, code: &str, fingerprint: &str) -> Result<Self, String> {
+    pub fn typed(host: &str, code: &str, fingerprint: &str) -> Result<Self, Said> {
         let host = host.trim();
         if host.is_empty() {
-            return Err("Type the other machine's address".into());
+            return Err(said!("machine-pair-type-address"));
         }
         let code = code.trim();
         if code.is_empty() {
-            return Err("Type the pairing code the other machine shows".into());
+            return Err(said!("machine-pair-type-code"));
         }
         Ok(Self {
             routes: vec![with_port(host)],
@@ -174,7 +173,7 @@ impl PairLink {
 
 /// A fingerprint as typed or linked (any case, spaces, colons or dashes between), as the client
 /// pins it.
-fn full_fingerprint(text: &str) -> Result<String, String> {
+fn full_fingerprint(text: &str) -> Result<String, Said> {
     let hex: String = text
         .chars()
         .filter(|c| !matches!(c, ' ' | ':' | '-'))
@@ -184,9 +183,9 @@ fn full_fingerprint(text: &str) -> Result<String, String> {
         return Ok(hex);
     }
     if hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("That's the short fingerprint a phone takes. A machine needs the whole one: copy the pairing link instead, which carries it".into());
+        return Err(said!("machine-pair-fingerprint-short"));
     }
-    Err("The fingerprint is 64 hex characters (the pairing link carries it)".into())
+    Err(said!("machine-pair-fingerprint-wrong"))
 }
 
 /// `host` with the phone server's usual port when it names none.
@@ -357,7 +356,7 @@ pub enum Reach {
     Connecting,
     Connected,
     /// For good, until it's paired again: why.
-    Stopped(String),
+    Stopped(Said),
 }
 
 /// Whether a machine's row is of a thread whose turn is over while work it started is still out:
@@ -597,7 +596,7 @@ impl Machine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pairing {
     Busy,
-    Failed(String),
+    Failed(Said),
     /// Paired with the machine of this name.
     Done(String),
 }
@@ -618,7 +617,7 @@ pub enum CloneStage {
     Cloning,
     Copying { files: usize },
     Done { project_id: String },
-    Failed(String),
+    Failed(Said),
 }
 
 /// Every paired machine, and what pairing and cloning are doing.
@@ -853,7 +852,9 @@ impl Machines {
         let m = self.get(host)?;
         let name = &m.entry.name;
         Some(match m.row(id).map(|r| r.project.name.as_str()) {
-            Some(project) if !project.is_empty() => format!("{project} on {name}"),
+            Some(project) if !project.is_empty() => {
+                t!("machine-place", project = project, machine = name)
+            }
             _ => name.clone(),
         })
     }
@@ -1070,8 +1071,7 @@ pub fn map_items(items: &[tr::Item], from: Source) -> Mapped {
                 let text = files::shown_here(text, sent);
                 let text = match untold {
                     0 => text,
-                    1 => format!("{text}\n\n(1 image)"),
-                    n => format!("{text}\n\n({n} images)"),
+                    n => format!("{text}\n\n({})", t!("composer-images", count = n)),
                 };
                 Item::User {
                     text,
@@ -1598,13 +1598,11 @@ pub fn tailnet_routes(
 
 /// Why machine `name`, which isn't connected, can't be reached from here, and what to do about
 /// it, when Trek can tell: every route it knows is on a local network (none on the tailnet), or
-/// this computer's own Tailscale is off, or the machine is offline in the tailnet. `this` is what
-/// this computer is called ("this Mac").
+/// this computer's own Tailscale is off, or the machine is offline in the tailnet.
 pub fn reach_advice(
     name: &str,
     routes: &[String],
     here: &crate::remote::Addresses,
-    this: &str,
 ) -> Option<String> {
     let tailscale_here = here.tailscale.is_some();
     let tailnet = here.tailnet.as_ref().filter(|_| tailscale_here);
@@ -1612,26 +1610,18 @@ pub fn reach_advice(
     if peer.is_none() && !routes.iter().any(|r| tailnet_route(r)) {
         let account = tailnet.and_then(|t| t.account.as_deref());
         return Some(match (tailscale_here, account) {
-            (true, Some(account)) => format!(
-                "{name} is only reachable on its local network. Install Tailscale on it, signed in as {account} like {this}, to reach it from anywhere."
-            ),
-            (true, None) => format!(
-                "{name} is only reachable on its local network. Install Tailscale on it, signed in to the same account as {this}, to reach it from anywhere."
-            ),
-            (false, _) => format!(
-                "{name} is only reachable on its local network. Install Tailscale on it and on {this}, signed in to the same account, to reach it from anywhere."
-            ),
+            (true, Some(account)) => {
+                t!("machine-local-only-account", name = name, account = account)
+            }
+            (true, None) => t!("machine-local-only", name = name),
+            (false, _) => t!("machine-local-only-both", name = name),
         });
     }
     if !tailscale_here {
-        return Some(format!(
-            "{name} is on your tailnet, but Tailscale isn't on on {this}. Turn it on to reach {name} from here."
-        ));
+        return Some(t!("machine-tailscale-off", name = name));
     }
     match peer {
-        Some(p) if !p.online => Some(format!(
-            "{name} is offline in your tailnet: it may be asleep or off, or Tailscale isn't on on it."
-        )),
+        Some(p) if !p.online => Some(t!("machine-tailnet-offline", name = name)),
         _ => None,
     }
 }
@@ -1639,7 +1629,7 @@ pub fn reach_advice(
 /// What the sidebar and Settings say of a machine that isn't connected: since when (or that it's
 /// connecting), then why and what to do when Trek can tell (`reach_advice`). `None` while it's
 /// connected.
-pub fn offline_note(m: &Machine, here: &crate::remote::Addresses, this: &str) -> Option<String> {
+pub fn offline_note(m: &Machine, here: &crate::remote::Addresses) -> Option<String> {
     if let Some(note) = m.paused_note() {
         return Some(note);
     }
@@ -1657,12 +1647,14 @@ pub fn offline_note(m: &Machine, here: &crate::remote::Addresses, this: &str) ->
     }
     let since = match (&m.reach, m.offline_since.or(m.entry.last_seen)) {
         (Reach::Connected, _) => return None,
-        (Reach::Stopped(why), _) => format!("Not connecting: {why}. Forget it and pair again."),
-        (Reach::Connecting, Some(at)) => format!("Offline since {}", crate::time::clock(at)),
-        (Reach::Connecting, None) => "Connecting…".to_string(),
+        (Reach::Stopped(why), _) => t!("machine-stopped", why = why.shown()),
+        (Reach::Connecting, Some(at)) => {
+            t!("machine-offline-since", when = crate::time::clock(at))
+        }
+        (Reach::Connecting, None) => t!("machine-connecting"),
     };
     let advice = match m.reach {
-        Reach::Connecting => reach_advice(&m.entry.name, &m.entry.paired.routes, here, this),
+        Reach::Connecting => reach_advice(&m.entry.name, &m.entry.paired.routes, here),
         _ => None,
     };
     Some(match advice {
@@ -1862,7 +1854,7 @@ impl Workspace {
                     self.fetch_machine_info(&host, client, cx);
                 }
             }
-            Err(e) => machine.reach = Reach::Stopped(e.to_string()),
+            Err(e) => machine.reach = Reach::Stopped(e.said()),
         }
         self.machines.list.push(machine);
         match connected {
@@ -1967,8 +1959,8 @@ impl Workspace {
                 m.offline_since = Some(now_ms());
             }
             m.reach = match &state {
-                State::Stopped(reason) => Reach::Stopped(reason.to_string()),
-                _ => Reach::Stopped("closed".into()),
+                State::Stopped(reason) => Reach::Stopped(reason.said()),
+                _ => Reach::Stopped(tr::client::StopReason::Closed.said()),
             };
             m.wake = wake::Wake::default();
             m.listed = false;
@@ -2353,9 +2345,9 @@ impl Workspace {
             return;
         }
         let what = match action {
-            tr::CardActionKind::Merge => "merge it",
-            tr::CardActionKind::Resolve => "have the conflicts resolved",
-            tr::CardActionKind::Rerun => "run it again",
+            tr::CardActionKind::Merge => said!("machine-do-merge"),
+            tr::CardActionKind::Resolve => said!("machine-do-resolve"),
+            tr::CardActionKind::Rerun => said!("machine-do-rerun"),
         };
         self.machine_request(
             id,
@@ -2512,13 +2504,13 @@ impl Workspace {
     /// Why machine `host` can't be asked anything now (`None`: it can). A request made while it
     /// is out of reach would be held (the client has no timeout) and go whenever it's back, long
     /// after the person has forgotten it.
-    pub(crate) fn machine_unavailable_why(&self, host: &str) -> Option<String> {
+    pub(crate) fn machine_unavailable_why(&self, host: &str) -> Option<Said> {
         let m = self.machines.get(host)?;
         let name = &m.entry.name;
         if m.client.is_none() {
-            Some(format!("{name} isn't connected."))
+            Some(said!("machine-not-connected", name = name))
         } else if !m.reachable() {
-            Some(format!("{name} is offline. Try again when it's back."))
+            Some(said!("machine-offline", name = name))
         } else {
             None
         }
@@ -2529,22 +2521,22 @@ impl Workspace {
         if self.machines.get(host).is_none() {
             return true;
         }
-        let Some(message) = self.machine_unavailable_why(host) else {
+        let Some(why) = self.machine_unavailable_why(host) else {
             return false;
         };
         cx.emit(WorkspaceEvent::Toast {
-            message,
+            message: why.shown().into_owned(),
             undo: None,
         });
         true
     }
 
     /// Send `msg` (made from the thread's id on its machine) for the machine's thread `id`; a
-    /// refusal is said in a toast that names `what` was tried.
+    /// refusal is said in a toast that names `what` was tried, as a `machine-do-…` message says it.
     pub(crate) fn machine_request(
         &mut self,
         id: &str,
-        what: &'static str,
+        what: Said,
         msg: impl FnOnce(String) -> tr::ClientMessage,
         cx: &mut Context<Self>,
     ) {
@@ -2566,7 +2558,7 @@ impl Workspace {
             if let Err(e) = client.request(msg).await {
                 // In the machine's own words; one too old for the request is said to need a
                 // newer Trek, never to be gone to.
-                let message = turns::refused(&e, &name, what, None);
+                let message = turns::refused(&e, &name, &what, None).shown().into_owned();
                 let _ = this.update(cx, |_, cx| cx.emit(WorkspaceEvent::Failure { message }));
             }
         })
@@ -2600,24 +2592,21 @@ impl Workspace {
         // As written here, for the composer to have back if the machine doesn't take it.
         let back = (text.clone(), images.clone());
         // Files and pictures sent ahead (`files`): named by their copies there.
-        let host = split_id(id).map_or_else(String::new, |(host, _)| host.to_string());
-        let (text, files, inline) = self.machine_shaped(&host, &text, &images);
-        let (images, left_out) = uploads(&inline);
-        if !left_out.is_empty() {
-            let machine = split_id(id)
-                .and_then(|(host, _)| self.machines.get(host))
-                .map_or_else(|| "the other machine".to_string(), |m| m.entry.name.clone());
-            cx.emit(WorkspaceEvent::Toast {
-                message: not_sent(&left_out, &machine),
-                undo: None,
-            });
-        }
-        let Some((_, tid)) = split_id(id) else {
+        let Some((host, tid)) = split_id(id) else {
             return;
         };
+        let host = host.to_string();
         let Some((client, name)) = self.machine_client(&host) else {
             return;
         };
+        let (text, files, inline) = self.machine_shaped(&host, &text, &images);
+        let (images, left_out) = uploads(&inline);
+        if !left_out.is_empty() {
+            cx.emit(WorkspaceEvent::Toast {
+                message: not_sent(&left_out, &name),
+                undo: None,
+            });
+        }
         let req = tr::ClientMessage::Send(tr::SendRequest {
             thread_id: tid.to_string(),
             text,
@@ -2642,8 +2631,9 @@ impl Workspace {
                 // sent, so its words and pictures go back there rather than be lost (an edited
                 // message most of all: its thread has already been rewound for it).
                 Err(e) => {
+                    let why = turns::refused(&e, &name, &said!("machine-do-send"), None);
                     cx.emit(WorkspaceEvent::Failure {
-                        message: turns::refused(&e, &name, "send the message", None),
+                        message: why.shown().into_owned(),
                     });
                     let (text, images) = back;
                     cx.emit(WorkspaceEvent::InsertIntoComposer(text));
@@ -2674,7 +2664,7 @@ impl Workspace {
         }
         self.machine_request(
             id,
-            "stop it",
+            said!("machine-do-stop"),
             |thread_id| tr::ClientMessage::Interrupt { thread_id },
             cx,
         );
@@ -2690,7 +2680,7 @@ impl Workspace {
         };
         self.machine_request(
             id,
-            "send it now",
+            said!("machine-do-send-now"),
             |thread_id| {
                 tr::ClientMessage::QueueAction(tr::QueueActionRequest {
                     thread_id,
@@ -2723,7 +2713,7 @@ impl Workspace {
         let request_id = request_id.to_string();
         self.machine_request(
             id,
-            "answer",
+            said!("machine-do-answer"),
             move |thread_id| {
                 tr::ClientMessage::Answer(tr::AnswerRequest {
                     thread_id,
@@ -2827,7 +2817,7 @@ impl Workspace {
         if let Some(live) = self.live.get_mut(id) {
             live.plan = prefs.plan;
         }
-        self.machine_request(id, "change it", req, cx);
+        self.machine_request(id, said!("machine-do-change"), req, cx);
         cx.notify();
     }
 
@@ -2840,7 +2830,7 @@ impl Workspace {
     ) {
         self.machine_request(
             id,
-            "do that",
+            said!("machine-do-thread-action"),
             move |thread_id| {
                 tr::ClientMessage::ThreadAction(tr::ThreadActionRequest { thread_id, action })
             },
@@ -2948,9 +2938,10 @@ impl Workspace {
         let m = self.machines.get(host)?;
         let name = self.project_name(project);
         m.project_for(project, &name).is_none().then(|| {
-            format!(
-                "{name} isn't on {} yet. Choose “Add to another machine…” to clone it there.",
-                m.entry.name
+            t!(
+                "machine-lacks-project",
+                project = &name,
+                machine = &m.entry.name
             )
         })
     }
@@ -2997,17 +2988,11 @@ impl Workspace {
             let _ = ws;
         };
         let Some(m) = self.machines.get(host) else {
-            return give_back(
-                self,
-                "That machine isn't paired any more.".into(),
-                text,
-                images,
-                cx,
-            );
+            return give_back(self, t!("machine-not-paired"), text, images, cx);
         };
         let machine = m.entry.name.clone();
         if let Some(why) = self.machine_unavailable_why(host) {
-            return give_back(self, why, text, images, cx);
+            return give_back(self, why.shown().into_owned(), text, images, cx);
         }
         let Some(client) = m.client.clone() else {
             return;
@@ -3113,14 +3098,22 @@ impl Workspace {
                 }
                 Ok(other) => give_back(
                     ws,
-                    format!("{machine} didn't start the thread ({})", tr_kind(&other)),
+                    t!(
+                        "machine-start-unexpected",
+                        machine = &machine,
+                        reply = tr_kind(&other)
+                    ),
                     text,
                     images,
                     cx,
                 ),
                 Err(e) => give_back(
                     ws,
-                    format!("Couldn't start the thread on {machine}: {e}"),
+                    t!(
+                        "machine-start-failed",
+                        machine = &machine,
+                        why = e.said().shown()
+                    ),
                     text,
                     images,
                     cx,
@@ -3143,7 +3136,7 @@ impl Workspace {
         let client = match Client::connect(link.routes.clone(), &link.fingerprint, auth) {
             Ok(c) => c,
             Err(e) => {
-                self.machines.pairing = Some(Pairing::Failed(e.to_string()));
+                self.machines.pairing = Some(Pairing::Failed(e.said()));
                 cx.notify();
                 return;
             }
@@ -3179,7 +3172,7 @@ impl Workspace {
                     Ok(w) => w,
                     Err(e) => {
                         client.close();
-                        ws.machines.pairing = Some(Pairing::Failed(e.to_string()));
+                        ws.machines.pairing = Some(Pairing::Failed(e.to_string().into()));
                         cx.notify();
                         return;
                     }
@@ -3188,27 +3181,57 @@ impl Workspace {
                     Ok(Some(paired)) => {
                         let name = paired.host.name.clone();
                         // A machine paired again keeps the projects it was known to have.
-                        let projects = ws.machines.get(&paired.host.id).map(|m| m.entry.projects.clone()).unwrap_or_default();
-                        let sent = ws.machines.get(&paired.host.id).map(|m| m.entry.sent.clone()).unwrap_or_default();
+                        let projects = ws
+                            .machines
+                            .get(&paired.host.id)
+                            .map(|m| m.entry.projects.clone())
+                            .unwrap_or_default();
+                        let sent = ws
+                            .machines
+                            .get(&paired.host.id)
+                            .map(|m| m.entry.sent.clone())
+                            .unwrap_or_default();
                         // And the threads agents here started there, which they still follow.
-                        let started = ws.machines.get(&paired.host.id).map(|m| m.entry.started.clone()).unwrap_or_default();
-                        let wake = ws.machines.get(&paired.host.id).and_then(|m| m.entry.wake.clone());
-                        let entry = MachineEntry { paired, name: name.clone(), last_seen: Some(now_ms()), projects, sent, started, wake, power: None };
+                        let started = ws
+                            .machines
+                            .get(&paired.host.id)
+                            .map(|m| m.entry.started.clone())
+                            .unwrap_or_default();
+                        let wake = ws
+                            .machines
+                            .get(&paired.host.id)
+                            .and_then(|m| m.entry.wake.clone());
+                        let entry = MachineEntry {
+                            paired,
+                            name: name.clone(),
+                            last_seen: Some(now_ms()),
+                            projects,
+                            sent,
+                            started,
+                            wake,
+                            power: None,
+                        };
                         ws.add_machine(entry, Some((client, events)), cx);
                         ws.machines.save();
                         ws.machines.pairing = Some(Pairing::Done(name.clone()));
-                        cx.emit(WorkspaceEvent::Toast { message: format!("Paired with {name}"), undo: None });
+                        cx.emit(WorkspaceEvent::Toast {
+                            message: t!("machine-pair-done", name = name),
+                            undo: None,
+                        });
                     }
                     Ok(None) => {
                         let why = match state.borrow().clone() {
-                            State::Stopped(reason) => reason.to_string(),
-                            _ => "the connection closed".into(),
+                            State::Stopped(reason) => reason.said(),
+                            _ => said!("machine-pair-closed"),
                         };
                         ws.machines.pairing = Some(Pairing::Failed(why));
                     }
                     Err(_) => {
                         client.close();
-                        ws.machines.pairing = Some(Pairing::Failed(format!("No answer from {first}. Is Trek's phone server on there, and this {} on the same network or tailnet?", crate::words::words().computer)));
+                        ws.machines.pairing = Some(Pairing::Failed(said!(
+                            "machine-pair-no-answer",
+                            address = first
+                        )));
                     }
                 }
                 cx.notify();
@@ -3310,22 +3333,21 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             // Another clone may have taken the sheet's place by now: what this one does to the
             // run (`clone_run`) is only said while it's still the one shown.
-            let fail = |this: &gpui_kit::WeakEntity<Workspace>,
-                        cx: &mut gpui_kit::AsyncApp,
-                        why: String| {
-                let _ = this.update(cx, |ws, cx| {
-                    if let Some(run) = ws.machines.clone_run(&host, &run_folder) {
-                        run.stage = CloneStage::Failed(why);
-                    }
-                    cx.notify();
-                });
-            };
+            let fail =
+                |this: &gpui_kit::WeakEntity<Workspace>, cx: &mut gpui_kit::AsyncApp, why: Said| {
+                    let _ = this.update(cx, |ws, cx| {
+                        if let Some(run) = ws.machines.clone_run(&host, &run_folder) {
+                            run.stage = CloneStage::Failed(why);
+                        }
+                        cx.notify();
+                    });
+                };
             let project_id = match client
                 .clone_project(tr::CloneProjectRequest { url, folder, name })
                 .await
             {
                 Ok(id) => id,
-                Err(e) => return fail(&this, cx, e.to_string()),
+                Err(e) => return fail(&this, cx, e.said()),
             };
             if !files.is_empty() {
                 let _ = this.update(cx, |ws, cx| {
@@ -3345,25 +3367,19 @@ impl Workspace {
                         return fail(
                             &this,
                             cx,
-                            format!("Cloned, but the ignored files couldn't be read: {e}"),
+                            said!("machine-clone-unread", why = Said::of(e.as_ref())),
                         );
                     }
                 };
                 if let Err(e) = client.put_files(&project_id, &uploads).await {
-                    return fail(
-                        &this,
-                        cx,
-                        format!("Cloned, but copying the ignored files failed: {e}"),
-                    );
+                    return fail(&this, cx, said!("machine-clone-not-copied", why = e.said()));
                 }
             }
             let _ = this.update(cx, |ws, cx| {
                 let Some(m) = ws.machines.get_mut(&host) else {
                     // Forgotten while it cloned: nothing to start there.
                     if let Some(run) = ws.machines.clone_run(&host, &run_folder) {
-                        run.stage = CloneStage::Failed(
-                            "That machine was forgotten here before the clone finished.".into(),
-                        );
+                        run.stage = CloneStage::Failed(said!("machine-clone-forgotten"));
                     }
                     cx.notify();
                     return;
@@ -3473,8 +3489,12 @@ fn upload_of(path: &Path) -> Option<tr::ImageUpload> {
 /// "IMG_1.gif couldn't be sent to Studio."
 fn not_sent(names: &[String], machine: &str) -> String {
     match names {
-        [one] => format!("{one} couldn't be sent to {machine}."),
-        many => format!("{} pictures couldn't be sent to {machine}.", many.len()),
+        [one] => t!("machine-picture-not-sent", name = one, machine = machine),
+        many => t!(
+            "machine-pictures-not-sent",
+            count = many.len(),
+            machine = machine
+        ),
     }
 }
 

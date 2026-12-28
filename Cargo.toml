@@ -87,7 +87,8 @@ debug = false
 # text copies in the order it's drawn in, among documents too, can go on in the next run without a
 # line break, and says where a byte of it was laid out. See "Trek:" in selectable_text.rs. And bold
 # and italic words beside an image, a chip or inline code wrap by their own font's width. See
-# `push_text_wrap_fragments` in text/inline_flow.rs.
+# `push_text_wrap_fragments` in text/inline_flow.rs. And a text field's lines and caret are there for
+# screen readers to walk (input/base/spoken_text.rs), which gpui-component's Input gives them.
 [patch.crates-io]
 gpui-base = { path = "vendor/gpui-base" }
 # And to gpui-component: a Button's tooltip names it for a screen reader when it has no label
@@ -132,7 +133,9 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # `elements/{div,text}.rs`, `view.rs`): an element with a click handler is a button and one with
 # words for assistive technology a group, text is readable without an id (a node placed by where
 # it sits), a tooltip names what has no words of its own (`aria_tooltip`), a live region announces
-# its changes (`aria_live`), a cached view draws afresh while a screen reader reads, and tests can
+# its changes (`aria_live`) by its name as well as its value, a text field has the focus while the
+# editor in it has the keyboard, the window says where it is and how large, which Orca looks for
+# things by, a cached view draws afresh while a screen reader reads, and tests can
 # turn the tree on and read it (`Window::activate_a11y`, `last_a11y_tree`,
 # `dispatch_a11y_action`). Nothing is built until assistive technology asks. And an app can make
 # every clickable element a Tab stop that Enter and Space press, which a click doesn't focus
@@ -149,7 +152,10 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # (`Window::painted_polychrome_sprites`).
 # And an SVG can't end the app: one nested deep is
 # read on a stack made for it, one with impossible numbers or countless dashes is refused, a panic
-# reading one leaves no crash note, and none opens the files it names. See vendor/gpui-pre/src/svg_renderer/guard.rs.
+# reading one leaves no crash note, and none opens the files it names; a group that is nearly flat isn't
+# drawn on a picture far larger than its own. See vendor/gpui-pre/src/svg_renderer/guard.rs. And SVGs are
+# drawn with resvg and usvg 0.49 (upstream has 0.46), the version trek-app and gpui-component (0.45 upstream,
+# for Windows' menus) use too: raise all of them together, or two versions of `usvg::Tree` meet.
 gpui-pre = { path = "vendor/gpui-pre" }
 # And to gpui-pre-scheduler, which runs the tests' apps: an app shutting down as another thread woke
 # it could leave the two waiting for each other's lock, and the test never ended. See "Trek:" in
@@ -167,6 +173,7 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # in another app took the keys from them. See "Trek:" in vendor/lb-wry/src/wkwebview/mod.rs.
 # On Windows a request for a new window also says which frame asked and whether the user's click or
 # key led to it (`NewWindowOpener`'s `frame` and `user_initiated`, set in vendor/lb-wry/src/webview2/mod.rs).
+# On macOS its views use no camera and no microphone; the Browser's own delegate asks the user.
 lb-wry = { path = "vendor/lb-wry" }
 # And to whisper-rs-sys (dictation on Windows and Linux, through whisper-rs), whose build script compiles
 # whisper.cpp: it adds only the folders the libraries are installed in to the link path (upstream
@@ -209,3 +216,19 @@ vt100 = { path = "vendor/vt100" }
 # thing). minidumper-child's own look at whether Trek still runs, every 100 ms on macOS and Linux, is
 # as it was. See "Trek:" in vendor/minidumper/src/ipc/server.rs.
 minidumper = { path = "vendor/minidumper" }
+# And to accesskit_unix, accesskit_atspi_common and atspi-common, which carry the window's elements to
+# Linux's screen readers: moved from zbus 5 to 6.9 (RUSTSEC-2026-0724). No release of theirs is on
+# zbus 6 yet (AccessKit/accesskit #881, odilia-app/atspi #391): drop the three once one is that GPUI can
+# take. accesskit_unix declares the three interfaces it calls itself, in place of atspi-proxies. See
+# "Trek:" in vendor/accesskit_unix/src/{util.rs,atspi/bus.rs,atspi/proxies.rs}.
+# And in accesskit_atspi_common a part of the window that went and came back is told as there again.
+# Upstream leaves it told as gone, and Orca kept silent about it: the message box once another view had
+# been open, and "is working" in every thread but the first. Keep that when the three go. See "Trek:"
+# in vendor/accesskit_atspi_common/src/adapter.rs.
+accesskit_unix = { path = "vendor/accesskit_unix" }
+accesskit_atspi_common = { path = "vendor/accesskit_atspi_common" }
+atspi-common = { path = "vendor/atspi-common" }
+# And to keyring, where saved secrets are kept on Windows and Linux: only its Cargo.toml, without a store
+# Trek never built whose secret-service and zbus of 2024 stood in Cargo.lock (the same notice). Its code
+# is as published, so secrets keep their names, attributes and sealed way over the bus.
+keyring = { path = "vendor/keyring" }

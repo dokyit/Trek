@@ -387,7 +387,8 @@ define_class!(
             ask(v.tab, &v.tx, site, kind, Waiting::prompt(done));
         }
 
-        /// Camera and microphone: Trek's bar asks (wry grants every request without a word).
+        /// Camera and microphone: Trek's bar asks (Trek's other web views answer no by
+        /// themselves: "Trek:" in vendor/lb-wry's UI delegate).
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         fn media(
             &self,
@@ -753,6 +754,23 @@ fn failing_url(error: &NSError) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+/// An isolated capture run uses WebKit's stand-in camera and microphone in view `wv`: a check must
+/// not turn on the real ones, nor wait on macOS's own question.
+#[cfg(feature = "shots")]
+pub fn stand_in_devices(wv: &wry::WebView) {
+    if !trek_core::paths::isolated() {
+        return;
+    }
+    let sel = objc2::sel!(_setMockCaptureDevicesEnabled:);
+    // SAFETY: main thread, a live view's settings; WebKit's SPI, used only where it has it.
+    unsafe {
+        let settings = wv.webview().configuration().preferences();
+        if msg_send![&*settings, respondsToSelector: sel] {
+            let _: () = msg_send![&*settings, _setMockCaptureDevicesEnabled: true];
+        }
+    }
+}
+
 /// Wrap the delegates wry gave view `wv` (tab `tab`) in Trek's. `popup` makes the views its pages
 /// open; `None` refuses them.
 pub fn hook(wv: &wry::WebView, tab: u64, tx: async_channel::Sender<Msg>, popup: Option<MakePopup>) {
@@ -760,19 +778,8 @@ pub fn hook(wv: &wry::WebView, tab: u64, tx: async_channel::Sender<Msg>, popup: 
         return;
     };
     let view = wv.webview();
-    // An isolated capture run uses WebKit's stand-in camera and microphone: a check must not turn on
-    // the real ones, nor wait on macOS's own question.
     #[cfg(feature = "shots")]
-    if trek_core::paths::isolated() {
-        let sel = objc2::sel!(_setMockCaptureDevicesEnabled:);
-        // SAFETY: main thread, a live view's settings; WebKit's SPI, used only where it has it.
-        unsafe {
-            let settings = view.configuration().preferences();
-            if msg_send![&*settings, respondsToSelector: sel] {
-                let _: () = msg_send![&*settings, _setMockCaptureDevicesEnabled: true];
-            }
-        }
-    }
+    stand_in_devices(wv);
     let (Some(ui), Some(nav)) = (unsafe { view.UIDelegate() }, unsafe {
         view.navigationDelegate()
     }) else {

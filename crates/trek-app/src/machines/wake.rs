@@ -182,7 +182,7 @@ impl Workspace {
                         match tokio::time::timeout(ASK, waker.wake(&id)).await {
                             Ok(asked) => asked.map_err(|e| match e {
                                 tr::client::ClientError::Server { message, .. } => message.into(),
-                                e => Said::from(e.to_string()),
+                                e => e.said(),
                             }),
                             Err(_) => Err(said!("wake-why-no-word")),
                         }

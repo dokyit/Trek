@@ -407,12 +407,14 @@ mod tests {
             Some(Problem::ModelOffline)
         );
         assert_eq!(
-            Problem::fetching(&Fetch::Status(404)).map(|p| p.sentence()),
+            Problem::fetching(&Fetch::Status(404)).map(|p| p.sentence().to_string()),
             Some("The speech model's download stopped (the server answered 404). Try again: it carries on from where it stopped.".into())
         );
         assert_eq!(
             Problem::fetching(&Fetch::Interrupted),
-            Some(Problem::ModelDownload("the connection dropped".into()))
+            Some(Problem::ModelDownload(trek_i18n::said!(
+                "dictation-model-dropped"
+            )))
         );
         assert_eq!(
             Problem::fetching(&Fetch::Corrupt),

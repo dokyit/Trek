@@ -20,11 +20,14 @@ import subprocess
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SITE = ROOT / "site"
 HOST = "trekdesktop.com"
+AT_ONCE = 8      # pages looked at together
+LAST_LOOK = 5    # seconds a look gets, even with the wait nearly over
 
 
 def page_file(url):
@@ -71,20 +74,23 @@ def is_live(url, timeout):
 
 
 def wait_until_live(urls, seconds):
-    """The addresses still not live when the time is up."""
+    """The addresses still not live when the time is up.
+
+    Each round looks at every page, a few at once, so a slow page doesn't use up the others' look. A
+    look that starts with the time nearly up still gets LAST_LOOK seconds, so the last round can end
+    a little late."""
     end = time.monotonic() + seconds
-    while True:
-        late = []
-        for i, url in enumerate(urls):
+
+    def look(url):
+        return is_live(url, max(LAST_LOOK, min(20, end - time.monotonic())))
+
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        while True:
+            urls = [url for url, live in zip(urls, pool.map(look, urls)) if not live]
             left = end - time.monotonic()
-            if left <= 0:
-                return late + urls[i:]
-            if not is_live(url, min(20, left)):
-                late.append(url)
-        urls = late
-        if not urls:
-            return urls
-        time.sleep(min(20, max(0, end - time.monotonic())))
+            if not urls or left <= 0:
+                return urls
+            time.sleep(min(20, left))
 
 
 def main():

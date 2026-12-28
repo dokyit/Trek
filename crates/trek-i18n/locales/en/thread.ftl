@@ -45,6 +45,11 @@ diff-viewed = · { $viewed } of { $of } viewed
 
 answer-image-missing = Image not found
 answer-image-unreadable = Can't show this image here
-
 server-yes = Yes
 server-no = No
+
+## Which computer something is on, or from
+
+answer-on-machine = On { $machine }: { $path }
+hub-source-on = On { $machine }
+hub-source-image = Image { $number }

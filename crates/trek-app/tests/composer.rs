@@ -1101,7 +1101,7 @@ fn the_voice_toolbar_moves_through_its_states() {
         v.step(Event::Final("  ".into())),
         Effect {
             end: true,
-            toast: Some("Nothing heard.".into()),
+            toast: Some(trek_i18n::said!("composer-dictation-nothing")),
             ..Default::default()
         }
     );
@@ -2687,7 +2687,7 @@ fn a_refused_microphone_offers_the_privacy_pane() {
     use trek_app::workspace::UndoAction;
     run(async |cx| {
         let dictation = fake::install();
-        dictation.refuse(trek_app::dictate::MIC_REFUSED);
+        dictation.refuse(trek_app::dictate::mic_refused());
         let trek = open(cx);
         let toasts = toasts(&trek, cx);
         trek.click(cx, "dictate");
@@ -2704,7 +2704,7 @@ fn a_refused_microphone_offers_the_privacy_pane() {
         );
         // Speech Recognition has its own pane.
         let dictation = fake::install();
-        dictation.refuse(trek_app::dictate::SPEECH_REFUSED);
+        dictation.refuse(trek_app::dictate::speech_refused());
         trek.click(cx, "dictate");
         let (_, undo) = toasts.borrow().last().cloned().unwrap();
         assert!(matches!(

@@ -34,7 +34,7 @@ use trek_core::orchestrate::{Consult, Consultant, Style};
 use trek_core::settings::FollowUp;
 use trek_core::store::Item;
 use trek_core::{AgentId, Effort, HandHolding, RunState};
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 mod carry_bar;
 mod checks_bar;
@@ -150,6 +150,9 @@ pub struct Composer {
     placeholder: std::borrow::Cow<'static, str>,
     /// The prediction after the caret (`predict`).
     prediction: predict::Prediction,
+    /// Whether Plan mode was on when last shown, for the thread or draft of this key, and what a
+    /// screen reader was told of it since (`plan_announcer`).
+    plan_heard: (String, bool, Option<&'static str>),
     /// What was typed for the threads and drafts not on screen, by `draft_key`. A split's two
     /// composers share theirs: a thread's message is there for whichever pane it next opens in.
     drafts: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Draft>>>,
@@ -185,7 +188,7 @@ struct Editing {
     /// Put the files back as they were when it was first sent; `None` when there's no checkpoint.
     restore: Option<bool>,
     /// Why the files can't be put back, when they can't.
-    why_not: String,
+    why_not: Said,
     /// What putting the files back would change, once checked.
     files: EditFiles,
     /// What the composer held before (text, images): back on cancel, and once the edit is sent.
@@ -451,6 +454,14 @@ impl Composer {
                 // Another thread or draft on screen: what was typed stays with the one it was typed for.
                 this.follow_route(window, cx);
                 this.follow_machine_wake(window, cx);
+                // Off screen, its announcement goes: coming back is no switch of Plan mode.
+                let there = {
+                    let ws = ws.read(cx);
+                    ws.thread_id_in(&this.scope).is_some() || ws.is_draft_in(&this.scope)
+                };
+                if !there {
+                    this.plan_heard.2 = None;
+                }
                 this.end_take_when_closed(window, cx);
                 // Mid-turn the prompt says where a message goes; on Study, what to learn or
                 // practise; in a study session, that thinking out loud is welcome.
@@ -566,6 +577,7 @@ impl Composer {
             removed_quotes: vec![],
             placeholder: placeholder(None, Prompt::Plain),
             prediction: Default::default(),
+            plan_heard: Default::default(),
             drafts: Default::default(),
             machine_upload: None,
             machine_wake: None,
@@ -944,7 +956,7 @@ impl Composer {
                 thread: thread.to_string(),
                 item,
                 restore: check.is_some().then_some(true),
-                why_not: "Its machine isn't connected.".into(),
+                why_not: said!("composer-restore-machine-away"),
                 files: EditFiles::Checking,
                 draft,
                 replaced,
@@ -961,7 +973,8 @@ impl Composer {
         let why_not = ws
             .no_checkpoint(thread, &item)
             .unwrap_or(crate::workspace::NoCheckpoint::Missing)
-            .explain();
+            .explain()
+            .into();
         // Which files sending it would put back (those its turns changed), found off the main thread.
         let check = checkpoint.as_ref().map(|_| {
             let files = ws.rewind_files(thread, &item);
@@ -1452,7 +1465,7 @@ impl Composer {
                     }))
             }
             (None, _) => ui::check_row("edit-restore", "Restore files", false, true, cx)
-                .tooltip(tooltip(e.why_not.clone())),
+                .tooltip(tooltip(e.why_not.shown().into_owned())),
         };
         Some(
             h_flex()
@@ -2542,11 +2555,8 @@ impl Composer {
             self.submit(input, window, cx);
         }
         if let Some(message) = effect.toast {
-            let pane = match message.as_str() {
-                dictate::MIC_REFUSED => Some(crate::permissions::Permission::Microphone),
-                dictate::SPEECH_REFUSED => Some(crate::permissions::Permission::SpeechRecognition),
-                _ => None,
-            };
+            let pane = voice::privacy_pane(&message);
+            let message = message.shown().into_owned();
             match pane {
                 Some(permission) => self.workspace.update(cx, |_, cx| {
                     cx.emit(WorkspaceEvent::Toast {
@@ -2771,7 +2781,7 @@ impl Composer {
             let allowed = rx
                 .recv()
                 .await
-                .unwrap_or_else(|_| Err("Dictation ended.".into()));
+                .unwrap_or_else(|_| Err(trek_i18n::said!("composer-dictation-ended")));
             let opened = allowed.is_ok();
             let started = this.update_in(cx, |c, window, cx| {
                 // Still this take's ask (spinning, or showing what it got ready).
@@ -2898,7 +2908,7 @@ impl Composer {
                 self.begin_voice(false, results, window, cx);
                 self.voice_step(voice::Event::Confirm, window, cx);
             }
-            Err(e) => self.toast(e, cx),
+            Err(e) => self.toast(e.shown().into_owned(), cx),
         }
     }
 
@@ -2959,7 +2969,7 @@ impl Composer {
         let body = if text.trim().is_empty() {
             div()
                 .text_color(theme.muted_foreground)
-                .child("Listening…")
+                .child(t!("composer-listening"))
                 .into_any_element()
         } else {
             let style = HighlightStyle {
@@ -3583,6 +3593,31 @@ impl Composer {
             return;
         }
         pickers::picker_action(self, key, window, cx);
+    }
+
+    /// What a screen reader is told as Plan mode is switched, by whichever way: a live region with
+    /// nothing on screen. The pill shows it, but the keyboard stays in the prompt, where nothing
+    /// said so. Going to a thread where it's the other way round isn't a switch.
+    fn plan_announcer(&mut self, cx: &App) -> impl IntoElement + use<> {
+        let key = self.target(cx);
+        let plan = self.workspace.read(cx).prefs_in(&self.scope).plan;
+        if self.plan_heard.0 != key {
+            self.plan_heard = (key, plan, None);
+        } else if self.plan_heard.1 != plan {
+            self.plan_heard.1 = plan;
+            self.plan_heard.2 = Some(match plan {
+                true => "Plan mode on",
+                false => "Plan mode off",
+            });
+        }
+        div()
+            .id("plan-announcer")
+            .absolute()
+            .size_0()
+            .overflow_hidden()
+            .role(gpui_kit::Role::Status)
+            .aria_live(gpui_kit::accesskit::Live::Polite)
+            .when_some(self.plan_heard.2, |el, words| el.aria_value(words))
     }
 
     /// Enter reaches us before the textarea: it picks a row while a picker is open, and sends on
@@ -4826,7 +4861,7 @@ impl Composer {
         let project = ws.draft_project_in(&self.scope).filter(|_| main_draft);
         let chosen = (ws.draft_machine(project.as_deref())).filter(|_| main_draft);
         let elsewhere = chosen.is_some();
-        let on = |name: &str| wide(&format!("On {name}"));
+        let on = |name: &str| wide(&t!("hub-source-on", machine = name));
         let mut lead = Lead::default();
         if with_project {
             lead.name(wide(&self.project_label(cx)));
@@ -4834,12 +4869,12 @@ impl Composer {
         if main_draft && (project.is_some() || !ws.machines.list.is_empty()) {
             match chosen.as_deref().and_then(|id| ws.machines.get(id)) {
                 Some(m) => lead.name(on(&m.entry.name)),
-                None => lead.word(on(crate::words::words().this_computer)),
+                None => lead.word(wide(&t!("composer-on-this-computer"))),
             }
         }
         if let Some((name, _, doing)) = self.on_machine(cx) {
             lead.name(on(&name));
-            lead.fixed += doing.map_or(0., |d| space::S + wide(d));
+            lead.fixed += doing.map_or(0., |d| space::S + wide(&d));
         }
         let worktree = (ws.thread_in(&self.scope)).and_then(|t| t.worktree.as_ref());
         let draft_worktree = is_draft && ws.prefs_in(&self.scope).worktree;
@@ -6026,7 +6061,7 @@ impl Render for Composer {
             square("dictate-elsewhere")
                 .test_support()
                 .cursor_pointer()
-                .tip(tip)
+                .tip(tip.shown().into_owned())
                 .child(
                     Icon::new(crate::assets::Lucide::Mic)
                         .size(px(look::ICON))
@@ -6047,9 +6082,9 @@ impl Render for Composer {
                 .cursor_pointer()
                 .hover(|s| s.bg(look::chip_fill(cx)))
                 .tip(if asking {
-                    "Starting dictation…"
+                    t!("composer-dictation-starting")
                 } else {
-                    dictate::tip()
+                    dictate::tip().shown().into_owned()
                 })
                 .child(if asking {
                     gpui_kit::component::spinner::Spinner::new()
@@ -6094,12 +6129,12 @@ impl Render for Composer {
                 .test_support()
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .tip(crate::keys::shared(if sending {
-                    "Keep editing (esc)" // keys::shared
+                .tip(crate::keys::shared(&if sending {
+                    t!("composer-dictation-keep-tip")
                 } else if offering.is_some() {
-                    "Not now (esc)" // keys::shared
+                    t!("composer-dictation-not-now")
                 } else {
-                    "Discard (esc)" // keys::shared
+                    t!("composer-dictation-discard")
                 }))
                 // ✕ throws the words away; this keeps them, so it says so.
                 .map(|el| {
@@ -6109,7 +6144,7 @@ impl Render for Composer {
                                 .whitespace_nowrap()
                                 .text_size(px(look::LABEL))
                                 .text_color(theme.foreground)
-                                .child("Keep editing"),
+                                .child(t!("composer-dictation-keep")),
                         )
                     } else {
                         el.child(
@@ -6123,9 +6158,9 @@ impl Render for Composer {
                     this.voice_step(voice::Event::Cancel, window, cx)
                 }));
             let waiting = if preparing.is_some() {
-                "Getting ready…"
+                t!("composer-dictation-getting-ready")
             } else {
-                "Finishing…"
+                t!("composer-dictation-finishing")
             };
             // Ember is for what sends (docs/COLOUR.md); putting the words in is plain ink.
             let (fill, fill_hover, on_fill) = if sends {
@@ -6140,16 +6175,16 @@ impl Render for Composer {
             let confirm = square("voice-confirm")
                 .test_support()
                 .bg(fill)
-                .tip(crate::keys::shared(if finishing {
+                .tip(crate::keys::shared(&if finishing {
                     waiting
                 } else if download.is_some() {
-                    "Download it, then listen"
+                    t!("composer-dictation-download-tip")
                 } else if sending {
-                    "Send now (↩)" // keys::shared
+                    t!("composer-dictation-send-now") // keys::shared, above
                 } else if sends {
-                    "Insert the text and send (↩)" // keys::shared
+                    t!("composer-dictation-insert-send") // keys::shared, above
                 } else {
-                    "Insert the text (↩)" // keys::shared
+                    t!("composer-dictation-insert") // keys::shared, above
                 }))
                 .child(if finishing {
                     gpui_kit::component::spinner::Spinner::new()
@@ -6195,7 +6230,7 @@ impl Render for Composer {
                     if still {
                         self.voice.sending_in()
                     } else {
-                        "Sending…".to_string()
+                        t!("composer-dictation-sending")
                     }
                 })
             });
@@ -6491,6 +6526,7 @@ impl Render for Composer {
                     .when(self.voice.phase == voice::Phase::Sending, |el| {
                         el.pb(px(2.))
                     })
+                    .child(self.plan_announcer(cx))
                     .map(|el| {
                         if self.voice.active() {
                             el.child(self.voice_preview(window, cx))

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -663,13 +664,25 @@ impl RenderOnce for Input {
         let content_type = self.content_type;
         let disabled = self.disabled;
         let is_multi_line = presentation.is_multi_line();
-        let accessibility_role = accessibility_role(is_multi_line, content_type, self.role);
+        // Trek: a masked field is a password's to a screen reader too, which then doesn't say aloud
+        // what is typed.
+        let spoken_type = if presentation.is_masked() {
+            Some(InputContentType::Password)
+        } else {
+            content_type
+        };
+        let accessibility_role = accessibility_role(is_multi_line, spoken_type, self.role);
         let accessibility_state = state.clone();
         // Tests read the same accessibility value as assistive technology.
         // Avoid materializing the rope in normal builds without a client.
         let accessibility_value = ((window.is_a11y_active() || cfg!(feature = "test-support"))
             && exposes_accessibility_value(presentation.is_masked(), content_type))
         .then(|| state.text(cx).to_string());
+        // Trek: and with it where the caret is, so a screen reader can say what the arrow keys
+        // pass and what Backspace takes.
+        let accessibility_text = (accessibility_value.as_ref())
+            .filter(|text| text.len() <= gpui_base::input::SPOKEN_TEXT_MAX)
+            .map(|text| (text.clone(), state.spoken_caret(cx)));
         let input_focused =
             presentation.focus_handle().is_focused(window) && !presentation.is_disabled();
         if input_focused {
@@ -761,6 +774,23 @@ impl RenderOnce for Input {
                 this.aria_placeholder(placeholder)
             })
             .when_some(accessibility_value, |this, value| this.aria_value(value))
+            .when_some(accessibility_text, |this, (text, caret)| {
+                let spoken = Rc::new(RefCell::new(gpui_base::input::SpokenRuns::default()));
+                let given = spoken.clone();
+                let state = state.clone();
+                this.a11y_synthetic_children(move |builder| {
+                    given.replace(gpui_base::input::speak_text(builder, &text, &caret));
+                })
+                // Trek: and it can put the caret in it.
+                .when(!disabled, |this| {
+                    this.on_a11y_action(AccessibleAction::SetTextSelection, move |data, _, cx| {
+                        if let Some(gpui::accesskit::ActionData::SetTextSelection(selection)) = data
+                        {
+                            state.select_spoken(&spoken.borrow(), selection, cx);
+                        }
+                    })
+                })
+            })
             .on_a11y_action(AccessibleAction::Focus, {
                 let state = state.clone();
                 move |_, window, cx| Self::handle_accessibility_focus(&state, window, cx)

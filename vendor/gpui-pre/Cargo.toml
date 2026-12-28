@@ -427,13 +427,16 @@ package = "gpui-pre-refineable"
 [dependencies.regex]
 version = "1.5"
 
+# Trek: 0.49, as `usvg` below and trek-app's `resvg` are (upstream: 0.46). Reading a compressed SVG
+# is a feature of its own since 0.48.
 [dependencies.resvg]
-version = "0.46.0"
+version = "0.49.0"
 features = [
     "text",
     "system-fonts",
     "memmap-fonts",
     "raster-images",
+    "svgz",
 ]
 default-features = false
 
@@ -499,8 +502,9 @@ version = "0.25"
 [dependencies.url]
 version = "2.2"
 
+# Trek: the version `resvg` above draws with.
 [dependencies.usvg]
-version = "0.46.0"
+version = "0.49.0"
 default-features = false
 
 [dependencies.util_macros]

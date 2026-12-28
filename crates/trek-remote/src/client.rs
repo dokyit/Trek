@@ -54,6 +54,7 @@ use tokio_rustls::rustls::{DigitallySignedStruct, SignatureScheme};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use trek_i18n::{Said, said};
 
 use crate::protocol::{
     CarryAsk, CarryFile, CarryMove, CarryPack, CarryPiece, CarryTake, ClientEnvelope,
@@ -209,24 +210,42 @@ pub enum State {
 }
 
 /// Why a client stopped.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StopReason {
     /// The machine doesn't know the token (never paired, or revoked).
-    #[error("this machine isn't paired with it any more: {0}")]
     Unauthorized(String),
     /// The pairing code was refused.
-    #[error("pairing failed: {0}")]
     PairingFailed(String),
     /// Every route answered with a certificate other than the pinned one.
-    #[error("the machine's certificate changed (expected {expected}, got {seen})")]
     FingerprintMismatch { expected: String, seen: String },
     /// It speaks another protocol version.
-    #[error("the machines speak different protocol versions: {0}")]
-    ProtocolMismatch(String),
+    ProtocolMismatch(Said),
     /// [`Client::close`], or every [`Client`] dropped.
-    #[error("closed")]
     Closed,
 }
+
+impl StopReason {
+    /// The reason in words, to show in the user's language or send on in English.
+    pub fn said(&self) -> Said {
+        match self {
+            Self::Unauthorized(why) => said!("machine-stop-unpaired", why = why),
+            Self::PairingFailed(why) => said!("machine-stop-pairing", why = why),
+            Self::FingerprintMismatch { expected, seen } => {
+                said!("machine-stop-certificate", expected = expected, seen = seen)
+            }
+            Self::ProtocolMismatch(why) => said!("machine-stop-protocol", why = why),
+            Self::Closed => said!("machine-stop-closed"),
+        }
+    }
+}
+
+impl std::fmt::Display for StopReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.said().fmt(f)
+    }
+}
+
+impl std::error::Error for StopReason {}
 
 /// What comes out of [`Client::events`].
 #[derive(Debug, Clone)]
@@ -250,26 +269,45 @@ pub enum Event {
 }
 
 /// A request that didn't get its reply.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ClientError {
     /// The machine answered `error`.
-    #[error("{code}: {message}")]
-    Server { code: ErrorCode, message: String },
+    Server {
+        code: ErrorCode,
+        message: String,
+    },
     /// The connection dropped before the reply came (the request may or may not have been done).
-    #[error("the connection dropped before the reply came")]
     Disconnected,
-    #[error("the client stopped: {0}")]
     Stopped(StopReason),
     /// The message would be over [`MAX_OUTBOUND`] bytes: it wasn't sent.
-    #[error("{0} bytes is more than one message may carry")]
     TooLarge(usize),
     /// A reply of another kind than the request takes.
-    #[error("unexpected reply: {0}")]
-    Unexpected(String),
+    Unexpected(Said),
     /// A fingerprint that isn't a SHA-256, or no routes.
-    #[error("{0}")]
-    Invalid(String),
+    Invalid(Said),
 }
+
+impl ClientError {
+    /// The error in words, to show in the user's language or send on in English.
+    pub fn said(&self) -> Said {
+        match self {
+            Self::Server { code, message } => format!("{code}: {message}").into(),
+            Self::Disconnected => said!("machine-error-dropped"),
+            Self::Stopped(why) => said!("machine-error-stopped", why = why.said()),
+            Self::TooLarge(bytes) => said!("machine-error-too-large", bytes = *bytes),
+            Self::Unexpected(reply) => said!("machine-error-unexpected", reply = reply),
+            Self::Invalid(why) => why.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for ClientError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.said().fmt(f)
+    }
+}
+
+impl std::error::Error for ClientError {}
 
 /// Where a request's answer goes.
 enum Responder {
@@ -354,9 +392,7 @@ impl Client {
     ) -> Result<Self, ClientError> {
         let fingerprint = fingerprint.trim().to_ascii_lowercase();
         if fingerprint.len() != 64 || !fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(ClientError::Invalid(
-                "The fingerprint must be a SHA-256, 64 hex characters".into(),
-            ));
+            return Err(ClientError::Invalid(said!("machine-error-fingerprint")));
         }
         let mut clean: Vec<String> = Vec::new();
         for route in routes
@@ -369,7 +405,7 @@ impl Client {
             }
         }
         if clean.is_empty() {
-            return Err(ClientError::Invalid("No address to dial".into()));
+            return Err(ClientError::Invalid(said!("machine-error-no-address")));
         }
         // Each dial makes its own; one now says whether it can be made at all.
         connector(fingerprint.clone(), Arc::default())?;
@@ -613,8 +649,9 @@ impl Client {
         if total > crate::protocol::MAX_UPLOAD {
             return Err(ClientError::TooLarge(total as usize));
         }
-        let unwritten =
-            |e: std::io::Error| ClientError::Invalid(format!("Couldn't write it here: {e}"));
+        let unwritten = |e: std::io::Error| {
+            ClientError::Invalid(said!("machine-error-unwritten", why = e.to_string()))
+        };
         let mut out = trek_private::create_new(into).map_err(unwritten)?;
         let mut offset = 0u64;
         while offset < total {
@@ -630,11 +667,11 @@ impl Client {
             };
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&got.data)
-                .map_err(|e| ClientError::Unexpected(format!("a piece isn't base64: {e}")))?;
+                .map_err(|e| {
+                    ClientError::Unexpected(said!("machine-error-piece", why = e.to_string()))
+                })?;
             if bytes.is_empty() || bytes.len() as u64 > total - offset {
-                return Err(ClientError::Unexpected(
-                    "the machine sent another length than it said".into(),
-                ));
+                return Err(ClientError::Unexpected(said!("machine-error-length")));
             }
             out.write_all(&bytes).map_err(unwritten)?;
             offset += bytes.len() as u64;
@@ -715,7 +752,11 @@ impl Client {
         use crate::protocol::{MAX_UPLOAD, MAX_UPLOAD_PART, UploadPart, new_upload_id};
         use std::io::Read as _;
         let unreadable = |e: std::io::Error| {
-            ClientError::Invalid(format!("{} couldn't be read: {e}", path.display()))
+            ClientError::Invalid(said!(
+                "machine-error-unreadable",
+                path = path.display().to_string(),
+                why = e.to_string()
+            ))
         };
         let mut file = std::fs::File::open(path).map_err(unreadable)?;
         let total = file.metadata().map_err(unreadable)?.len();
@@ -732,9 +773,10 @@ impl Client {
         loop {
             let want = (total - offset).min(MAX_UPLOAD_PART) as usize;
             file.read_exact(&mut buf[..want]).map_err(|e| {
-                ClientError::Invalid(format!(
-                    "{} changed while it was being sent: {e}",
-                    path.display()
+                ClientError::Invalid(said!(
+                    "machine-error-changed",
+                    path = path.display().to_string(),
+                    why = e.to_string()
                 ))
             })?;
             let part =
@@ -751,15 +793,11 @@ impl Client {
                         upload_id: id,
                         path,
                     }),
-                    None => Err(ClientError::Unexpected(
-                        "the machine kept the file but didn't say where".into(),
-                    )),
+                    None => Err(ClientError::Unexpected(said!("machine-error-kept-nowhere"))),
                 };
             }
             if offset >= total {
-                return Err(ClientError::Unexpected(
-                    "the machine has every byte but didn't say the file is in".into(),
-                ));
+                return Err(ClientError::Unexpected(said!("machine-error-not-in")));
             }
         }
     }
@@ -797,7 +835,7 @@ fn unexpected(msg: &ServerMessage) -> ClientError {
         text.truncate(end);
         text.push('…');
     }
-    ClientError::Unexpected(text)
+    ClientError::Unexpected(text.into())
 }
 
 /// `host:port` without any scheme or trailing slash typed with it.
@@ -899,7 +937,7 @@ fn connector(
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
-        .map_err(|e| ClientError::Invalid(e.to_string()))?
+        .map_err(|e| ClientError::Invalid(e.to_string().into()))?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(Pinned {
             fingerprint,
@@ -1289,8 +1327,10 @@ impl Driver {
                 _ => unreachable!("authenticate returns paired or welcome"),
             };
             if protocol != PROTOCOL_VERSION {
-                return StopReason::ProtocolMismatch(format!(
-                    "this Trek speaks protocol {PROTOCOL_VERSION}, that one {protocol}"
+                return StopReason::ProtocolMismatch(said!(
+                    "machine-stop-protocol-versions",
+                    here = PROTOCOL_VERSION,
+                    there = protocol
                 ));
             }
             let newly_paired = token.is_some();
@@ -1634,7 +1674,7 @@ async fn authenticate(ws: &mut Ws, auth: &Auth, options: &ClientOptions) -> Auth
                                     Authed::Stop(StopReason::PairingFailed(message))
                                 }
                                 ErrorCode::UnsupportedProtocol => {
-                                    Authed::Stop(StopReason::ProtocolMismatch(message))
+                                    Authed::Stop(StopReason::ProtocolMismatch(message.into()))
                                 }
                                 // Rate limited, a device list the machine couldn't save…: again later.
                                 code => Authed::Retry(format!("{code}: {message}")),

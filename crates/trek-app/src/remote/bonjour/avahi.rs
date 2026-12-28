@@ -16,8 +16,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath};
-use zbus::{Connection, MatchRule, Message, MessageStream};
+use zbus::{Connection, MatchRule, Message, MessageStream, ObjectPath, OwnedObjectPath};
 
 const AVAHI: &str = "org.freedesktop.Avahi";
 const SERVER: &str = "org.freedesktop.Avahi.Server";
@@ -77,7 +76,7 @@ impl Registration {
         std::thread::Builder::new()
             .name("trek-mdns".into())
             .spawn(move || {
-                futures::executor::block_on(async move {
+                zbus::block_on(async move {
                     match system_bus(CALL_WITHIN).await {
                         Ok(bus) => announce(&bus, service, stopped, &says).await,
                         Err(e) => {
@@ -103,7 +102,7 @@ impl Registration {
 
 /// The system bus, each call on it answered `within` that long or failed.
 pub async fn system_bus(within: Duration) -> zbus::Result<Connection> {
-    zbus::connection::Builder::system()?
+    zbus::connection::Builder::system()
         .method_timeout(within)
         .build()
         .await
@@ -206,23 +205,21 @@ async fn announce(
 /// Avahi's signals, and the bus's when Avahi comes or goes.
 async fn signals(bus: &Connection) -> zbus::Result<futures::stream::SelectAll<MessageStream>> {
     let rule = |interface: &'static str, member: &'static str| {
-        Ok::<_, zbus::Error>(
-            MatchRule::builder()
-                .msg_type(zbus::message::Type::Signal)
-                .interface(interface)?
-                .member(member)?,
-        )
+        MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(interface)
+            .member(member)
     };
-    let owner = rule("org.freedesktop.DBus", "NameOwnerChanged")?
-        .sender("org.freedesktop.DBus")?
-        .add_arg(AVAHI)?;
+    let owner = rule("org.freedesktop.DBus", "NameOwnerChanged")
+        .sender("org.freedesktop.DBus")
+        .add_arg(AVAHI);
     let mut all = futures::stream::SelectAll::new();
     for rule in [
         owner,
-        rule(SERVER, "StateChanged")?,
-        rule(GROUP, "StateChanged")?,
+        rule(SERVER, "StateChanged"),
+        rule(GROUP, "StateChanged"),
     ] {
-        all.push(MessageStream::for_match_rule(rule.build(), bus, None).await?);
+        all.push(MessageStream::for_match_rule(rule.build()?, bus, None).await?);
     }
     Ok(all)
 }
@@ -458,13 +455,10 @@ mod tests {
         };
         let (ours, theirs) = zbus::connection::socket::Channel::pair();
         let avahi = zbus::connection::Builder::authenticated_socket(theirs, zbus::Guid::generate())
-            .expect("a socket")
             .p2p()
             .serve_at("/", server)
-            .expect("the server's path")
             .build();
         let client = zbus::connection::Builder::authenticated_socket(ours, zbus::Guid::generate())
-            .expect("a socket")
             .p2p()
             .method_timeout(Duration::from_secs(5))
             .build();
@@ -503,7 +497,7 @@ mod tests {
         let (stop, stopped) = async_channel::bounded(1);
         let thread = std::thread::spawn(move || {
             let unheard = AtomicBool::new(false);
-            futures::executor::block_on(announce(&client, studio(), stopped, &unheard));
+            zbus::block_on(announce(&client, studio(), stopped, &unheard));
             unheard.into_inner()
         });
         (stop, thread)
@@ -511,16 +505,14 @@ mod tests {
 
     #[test]
     fn a_computer_without_avahi_says_so() {
-        futures::executor::block_on(async {
+        zbus::block_on(async {
             let (ours, theirs) = zbus::connection::socket::Channel::pair();
             let bus =
                 zbus::connection::Builder::authenticated_socket(theirs, zbus::Guid::generate())
-                    .expect("a socket")
                     .p2p()
                     .build();
             let client =
                 zbus::connection::Builder::authenticated_socket(ours, zbus::Guid::generate())
-                    .expect("a socket")
                     .p2p()
                     .method_timeout(Duration::from_millis(200))
                     .build();
@@ -534,13 +526,13 @@ mod tests {
 
     #[test]
     fn the_record_is_announced_again_after_a_change_and_taken_back_at_the_end() {
-        let (avahi, client, log) = futures::executor::block_on(with_avahi(&[]));
+        let (avahi, client, log) = zbus::block_on(with_avahi(&[]));
         let (stop, thread) = announcing(client);
         let record = "add -1 -1 0 Studio|_trek._tcp|||7431 id=abc,name=Studio";
         assert_eq!(logged(&log, 2), [format!("1 {record}"), "1 commit".into()]);
 
         // Avahi gave the computer another name: the record goes back in, the old one out.
-        futures::executor::block_on(async {
+        zbus::block_on(async {
             let to = SignalEmitter::new(&avahi, "/").expect("a path");
             Server::state_changed(&to, SERVER_RUNNING, "")
                 .await
@@ -556,7 +548,7 @@ mod tests {
         );
 
         // The name turned out to be another computer's; the first group's news is old news.
-        futures::executor::block_on(async {
+        zbus::block_on(async {
             for group in ["/Client/EntryGroup1", "/Client/EntryGroup2"] {
                 let to = SignalEmitter::new(&avahi, group).expect("a path");
                 Group::state_changed(&to, GROUP_COLLISION, "")
@@ -581,7 +573,7 @@ mod tests {
 
     #[test]
     fn a_name_taken_on_this_computer_is_tried_again_then_changed() {
-        let (_avahi, client, log) = futures::executor::block_on(with_avahi(&["Studio"]));
+        let (_avahi, client, log) = zbus::block_on(with_avahi(&["Studio"]));
         let (stop, thread) = announcing(client);
         let lines = logged(&log, SAME_NAME_TRIES as usize + 2);
         assert_eq!(

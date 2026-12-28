@@ -59,6 +59,18 @@ mod suspend;
 mod webkit;
 #[cfg(target_os = "macos")]
 pub(crate) use webkit::{shown, shown_url};
+
+/// In an isolated capture run, a stand-in camera and microphone for a web view of Trek's.
+#[cfg(feature = "shots")]
+pub(crate) fn stand_in_devices(wv: &wry::WebView) {
+    #[cfg(target_os = "macos")]
+    webkit::stand_in_devices(wv);
+    #[cfg(target_os = "linux")]
+    webkitgtk::stand_in_devices(wv);
+    // WebView2 has them only for a whole browser, by its arguments.
+    #[cfg(windows)]
+    let _ = wv;
+}
 #[cfg(target_os = "linux")]
 mod webkitgtk;
 #[cfg(windows)]

@@ -6,7 +6,7 @@ use super::*;
 use common::{during_next_turn, make_repo, toasts};
 use std::path::{Path, PathBuf};
 use trek_app::machines::carry_sheet;
-use trek_app::workspace::carry::{CARRY_ON, CarryBar, CarryReady, Stage};
+use trek_app::workspace::carry::{CarryBar, CarryReady, Stage, carry_on};
 use trek_core::HandHolding;
 use trek_core::worktree::git;
 
@@ -118,7 +118,7 @@ fn a_thread_goes_to_another_computer_with_its_files_and_comes_back_with_what_was
             git(&theirs, &["rev-parse", "HEAD"]).unwrap(),
             git(&trek.project, &["rev-parse", "HEAD"]).unwrap()
         );
-        assert!(said(&trek.items(cx, &there), CARRY_ON));
+        assert!(said(&trek.items(cx, &there), &carry_on()));
 
         let rows = trek.items(cx, &id);
         let row = trek.read(cx, |ws, _| {
@@ -664,9 +664,9 @@ fn what_cant_go_says_why_and_an_older_trek_gets_the_words_alone() {
         let link = machine_d(folder(&trek), &older, Default::default());
         pair_scripted(&trek, cx, "machine-d", link).await;
         let ready = trek.read(cx, |ws, _| ws.carry_ready(&id, "machine-d"));
-        assert_eq!(
-            ready,
-            CarryReady::Not("Machine D needs a newer Trek for this.".into())
+        assert!(
+            matches!(&ready, CarryReady::Not(why) if *why == "Machine D needs a newer Trek for this."),
+            "{ready:?}"
         );
         let refused = trek.update(cx, |ws, cx| ws.carry_to(&id, "machine-d", "go", &[], cx));
         assert!(refused.is_err());
@@ -729,7 +729,7 @@ async fn refused(trek: &Trek, cx: &mut TestAppContext, id: &str) -> String {
     match bar(trek, cx, id) {
         Some(CarryBar::There {
             lost: Some(why), ..
-        }) => why,
+        }) => why.to_string(),
         other => panic!("{other:?}"),
     }
 }

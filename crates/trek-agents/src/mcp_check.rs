@@ -5,6 +5,7 @@
 use crate::{McpServer, McpTransport, ProtocolLines, StderrTail};
 use serde_json::{Value, json};
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// How long a command gets: `npx`/`uvx` may be fetching the package on a first run.
 pub const STDIO_TIMEOUT: Duration = Duration::from_secs(20);
@@ -16,12 +17,12 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 pub(crate) const MAX_PAGES: usize = 20;
 
 /// The names of the tools `server` offers, or why it couldn't be asked, in words for Settings.
-pub async fn list_tools(server: &McpServer) -> Result<Vec<String>, String> {
+pub async fn list_tools(server: &McpServer) -> Result<Vec<String>, Said> {
     list_tools_within(server, STDIO_TIMEOUT).await
 }
 
 /// The same, with `limit` for a command whose first start fetches more than most.
-pub async fn list_tools_within(server: &McpServer, limit: Duration) -> Result<Vec<String>, String> {
+pub async fn list_tools_within(server: &McpServer, limit: Duration) -> Result<Vec<String>, Said> {
     match &server.transport {
         McpTransport::Stdio { command, args, env } => stdio(command, args, env, limit).await,
         McpTransport::Http { url, headers } => http(url, headers).await,
@@ -38,9 +39,9 @@ const SAID_MAX: usize = 1_000;
 const BODY_MAX: usize = 64 * 1024;
 
 /// A JSON-RPC error's message, as the server put it.
-fn said(error: &Value, headers: &[(String, String)]) -> String {
+fn said(error: &Value, headers: &[(String, String)]) -> Said {
     let message = error["message"].as_str().unwrap_or("an error");
-    format!("It said: {}", tidy(message, headers))
+    said!("agent-update-it-said", words = tidy(message, headers))
 }
 
 /// A server's own words on one line, for a person and an agent to read: without what `headers`
@@ -127,7 +128,7 @@ async fn stdio(
     args: &[String],
     env: &[(String, String)],
     limit: Duration,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, Said> {
     use std::process::Stdio;
     // A name is looked up the way the PATH the server gets would (on Windows `npx` is `npx.cmd`),
     // a path used as written. A `.cmd` can't be given every argument, which they hear.
@@ -145,12 +146,16 @@ async fn stdio(
         .stderr(Stdio::piped());
     let mut child = crate::spawn_group(&mut cmd).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => {
-            format!("{command} isn't installed, or isn't on your PATH.")
+            said!("mcp-why-not-on-path", command = command)
         }
         std::io::ErrorKind::PermissionDenied => {
-            format!("{command} can't be run (permission denied).")
+            said!("mcp-why-denied", command = command)
         }
-        _ => format!("{command} couldn't start: {e}"),
+        _ => said!(
+            "mcp-why-not-started",
+            command = command,
+            error = e.to_string()
+        ),
     })?;
     let tail = StderrTail::capture(child.stderr.take().expect("piped"), "mcp-check");
     let (stdin, stdout) = (
@@ -168,18 +173,29 @@ async fn stdio(
         Ok(Ok(tools)) => Ok(tools),
         Ok(Err(Talk::Said(message))) => Err(message),
         Ok(Err(Talk::Ended)) => Err(match (hint, exit.and_then(|s| s.code())) {
-            (Some(line), _) => format!("It stopped: {line}"),
-            (None, Some(code)) => format!("It stopped before answering (exit code {code})."),
-            (None, None) => "It stopped before answering.".into(),
+            (Some(line), _) => said!("mcp-why-stopped-saying", line = line),
+            (None, Some(code)) => said!("mcp-why-stopped-code", code = code),
+            (None, None) => said!("mcp-why-stopped"),
         }),
         Err(_) => Err(match hint {
-            Some(line) => format!(
-                "No answer within {} seconds. Last it said: {line}",
-                limit.as_secs()
+            Some(line) => said!(
+                "mcp-why-silent-after",
+                seconds = limit.as_secs(),
+                line = line
             ),
-            None => format!("No answer within {} seconds.", limit.as_secs()),
+            None => silent(limit),
         }),
     }
+}
+
+/// A server that didn't answer in `limit`.
+pub(crate) fn silent(limit: Duration) -> Said {
+    said!("mcp-why-silent", seconds = limit.as_secs())
+}
+
+/// A server that answered something else than `method`.
+pub(crate) fn unanswered(method: &str) -> Said {
+    said!("mcp-why-unanswered", method = method)
 }
 
 /// What to start for `command`: a bare name found on the PATH the server is started with (the
@@ -205,7 +221,7 @@ enum Talk {
     /// Its output ended (it exited).
     Ended,
     /// It answered with an error.
-    Said(String),
+    Said(Said),
 }
 
 async fn stdio_talk(
@@ -336,7 +352,7 @@ pub(crate) fn client() -> reqwest::ClientBuilder {
     reqwest::Client::builder().user_agent(format!("Trek/{}", trek_core::VERSION))
 }
 
-async fn http(url: &str, headers: &[(String, String)]) -> Result<Vec<String>, String> {
+async fn http(url: &str, headers: &[(String, String)]) -> Result<Vec<String>, Said> {
     let client = client()
         .timeout(HTTP_TIMEOUT)
         .build()
@@ -351,7 +367,7 @@ async fn http(url: &str, headers: &[(String, String)]) -> Result<Vec<String>, St
             json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": initialize() }),
         )
         .await?;
-        init.ok_or("It didn't answer initialize.")?;
+        init.ok_or_else(|| unanswered("initialize"))?;
         post(
             &client,
             url,
@@ -377,7 +393,7 @@ async fn http(url: &str, headers: &[(String, String)]) -> Result<Vec<String>, St
                 json!({ "jsonrpc": "2.0", "id": id, "method": "tools/list", "params": params }),
             )
             .await?;
-            let (names, next) = page(&result.ok_or("It didn't answer tools/list.")?);
+            let (names, next) = page(&result.ok_or_else(|| unanswered("tools/list"))?);
             tools.extend(names);
             cursor = next;
             if cursor.is_none() {
@@ -392,16 +408,11 @@ async fn http(url: &str, headers: &[(String, String)]) -> Result<Vec<String>, St
             }
             let _ = req.send().await;
         }
-        Ok::<_, String>(tools)
+        Ok::<_, Said>(tools)
     };
     tokio::time::timeout(HTTP_TIMEOUT, talk)
         .await
-        .unwrap_or_else(|_| {
-            Err(format!(
-                "No answer within {} seconds.",
-                HTTP_TIMEOUT.as_secs()
-            ))
-        })
+        .unwrap_or_else(|_| Err(silent(HTTP_TIMEOUT)))
 }
 
 /// A session with a remote server, for callers that ask it more than its tool names: Trek's own
@@ -418,7 +429,7 @@ pub struct HttpSession {
 
 impl HttpSession {
     /// `initialize`, then `notifications/initialized`.
-    pub async fn open(url: &str, headers: &[(String, String)]) -> Result<Self, String> {
+    pub async fn open(url: &str, headers: &[(String, String)]) -> Result<Self, Said> {
         let client = client()
             .timeout(HTTP_TIMEOUT)
             .build()
@@ -432,7 +443,7 @@ impl HttpSession {
             json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": initialize() }),
         )
         .await?;
-        let hello = hello.ok_or("It didn't answer initialize.")?;
+        let hello = hello.ok_or_else(|| unanswered("initialize"))?;
         post(
             &client,
             url,
@@ -462,7 +473,7 @@ impl HttpSession {
     }
 
     /// One request's result.
-    pub async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    pub async fn request(&mut self, method: &str, params: Value) -> Result<Value, Said> {
         let id = self.next;
         self.next += 1;
         let (result, _) = post(
@@ -474,11 +485,11 @@ impl HttpSession {
             json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
         )
         .await?;
-        result.ok_or_else(|| format!("It didn't answer {method}."))
+        result.ok_or_else(|| unanswered(method))
     }
 
     /// Call a tool: its result's `content` parts, or what it said went wrong.
-    pub async fn call(&mut self, tool: &str, arguments: Value) -> Result<Vec<Value>, String> {
+    pub async fn call(&mut self, tool: &str, arguments: Value) -> Result<Vec<Value>, Said> {
         let result = self
             .request(
                 "tools/call",
@@ -492,7 +503,7 @@ impl HttpSession {
                 .filter_map(|c| c["text"].as_str())
                 .collect::<Vec<_>>()
                 .join(" ");
-            return Err(crate::clip(said.trim(), 200));
+            return Err(crate::clip(said.trim(), 200).into());
         }
         Ok(content)
     }
@@ -518,7 +529,7 @@ pub(crate) async fn post(
     session: Option<&str>,
     initialized: bool,
     msg: Value,
-) -> Result<(Option<Value>, Option<String>), String> {
+) -> Result<(Option<Value>, Option<String>), Said> {
     post_within(
         client,
         url,
@@ -537,15 +548,15 @@ pub(crate) async fn post(
 
 /// What a 401 is called: a server that wants a sign-in or a token (`mcp_remote` renews a
 /// sign-in on it; Settings offers one).
-pub const NEEDS_SIGN_IN: &str = "Needs sign-in or a token (401).";
-/// What a 404 is called (to a request that names a session: the server has dropped it).
-pub(crate) const NOT_FOUND: &str = "Nothing at that address (404).";
+pub fn needs_sign_in() -> Said {
+    said!("mcp-why-needs-sign-in")
+}
 
 /// Why a request came to nothing.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Failure {
     /// In words, for a person and an agent.
-    pub words: String,
+    pub words: Said,
     pub status: Option<u16>,
     /// The JSON-RPC error's code and details, when the server answered with one.
     pub code: Option<i64>,
@@ -555,18 +566,12 @@ pub(crate) struct Failure {
     pub unsure: bool,
 }
 
-impl From<String> for Failure {
-    fn from(words: String) -> Self {
+impl From<Said> for Failure {
+    fn from(words: Said) -> Self {
         Failure {
             words,
             ..Default::default()
         }
-    }
-}
-
-impl From<&str> for Failure {
-    fn from(words: &str) -> Self {
-        words.to_string().into()
     }
 }
 
@@ -623,11 +628,11 @@ pub(crate) async fn post_within(
         .await
         .map_err(|e| Failure {
             words: if e.is_timeout() && !e.is_connect() {
-                format!("No answer within {} seconds.", limit.as_secs())
+                silent(limit)
             } else if e.is_connect() {
-                "Couldn't reach it. Is it running, and is the address right?".to_string()
+                said!("mcp-why-unreached-running")
             } else {
-                format!("Couldn't reach it: {e}")
+                said!("bot-error-unreachable", why = e.to_string())
             },
             unsure: !e.is_connect() && !e.is_builder(),
             ..Default::default()
@@ -640,7 +645,7 @@ pub(crate) async fn post_within(
     if status == reqwest::StatusCode::UNAUTHORIZED {
         // Its body has nothing to add, and may never end.
         return Err(Failure {
-            words: NEEDS_SIGN_IN.into(),
+            words: needs_sign_in(),
             status: Some(401),
             ..Default::default()
         });
@@ -663,19 +668,22 @@ pub(crate) async fn post_within(
         );
         let status = status.as_u16();
         let words = match status {
-            403 if message.is_some() => "Turned away (403).".to_string(),
-            403 => "Turned away (403). Check its token.".to_string(),
-            404 => NOT_FOUND.to_string(),
-            405 => "That address doesn't take MCP requests (405).".to_string(),
-            code => format!(
-                "The server answered {code} {}.",
-                resp.status().canonical_reason().unwrap_or_default()
-            )
-            .replace(" .", "."),
+            403 if message.is_some() => said!("mcp-why-turned-away"),
+            403 => said!("mcp-why-turned-away-token"),
+            // To a request that names a session: the server has dropped it.
+            404 => said!("mcp-why-not-found"),
+            405 => said!("mcp-why-not-mcp"),
+            code => {
+                let reason = resp.status().canonical_reason().unwrap_or_default();
+                said!(
+                    "mcp-why-status",
+                    status = format!("{code} {reason}").trim_end().to_string()
+                )
+            }
         };
         return Err(Failure {
             words: match message {
-                Some(message) => format!("{words} It said: {message}"),
+                Some(message) => words.and(" ", said!("agent-update-it-said", words = message)),
                 None => words,
             },
             status: Some(status),
@@ -705,30 +713,25 @@ pub(crate) async fn post_within(
             None => Ok(v["result"].clone()),
         })
     };
-    let lost = |words: String| Failure {
+    let lost = |words: Said| Failure {
         words,
         unsure: true,
         ..Default::default()
     };
     if !sse {
-        let body =
-            (resp.bytes().await).map_err(|e| lost(format!("Its answer was cut off: {e}")))?;
-        let v: Value = serde_json::from_slice(&body)
-            .map_err(|_| lost("Its answer isn't MCP (not JSON).".to_string()))?;
+        let body = (resp.bytes().await).map_err(|e| lost(cut_off(e)))?;
+        let v: Value =
+            serde_json::from_slice(&body).map_err(|_| lost(said!("mcp-why-not-json")))?;
         return answer(v)
-            .unwrap_or_else(|| Err(lost("It answered something else.".into())))
+            .unwrap_or_else(|| Err(lost(said!("mcp-why-answered-else"))))
             .map(|r| (Some(r), sid));
     }
     // An event stream: read it until our reply's event comes, then stop (it may stay open).
     let mut buf = String::new();
     let mut data = String::new();
     loop {
-        let Some(chunk) = resp
-            .chunk()
-            .await
-            .map_err(|e| lost(format!("Its answer was cut off: {e}")))?
-        else {
-            return Err(lost("It closed the stream without answering.".into()));
+        let Some(chunk) = resp.chunk().await.map_err(|e| lost(cut_off(e)))? else {
+            return Err(lost(said!("mcp-why-stream-closed")));
         };
         buf.push_str(&String::from_utf8_lossy(&chunk));
         while let Some(end) = buf.find('\n') {
@@ -746,6 +749,10 @@ pub(crate) async fn post_within(
             }
         }
     }
+}
+
+fn cut_off(e: reqwest::Error) -> Said {
+    said!("mcp-why-cut-off", error = e.to_string())
 }
 
 /// `text` as a header's value: as it is when it's plain, or the way the protocol packs the rest.
@@ -793,10 +800,7 @@ mod tests {
         let failed = (tokio::time::timeout(Duration::from_secs(10), asked).await)
             .expect("it didn't wait for the rest")
             .unwrap_err();
-        assert_eq!(
-            (failed.status, failed.words.as_str()),
-            (Some(401), NEEDS_SIGN_IN)
-        );
+        assert_eq!((failed.status, failed.words), (Some(401), needs_sign_in()));
     }
 
     #[tokio::test]
@@ -1062,7 +1066,7 @@ mod tests {
                 "404 Not Found",
                 "application/json",
                 json!({ "error": "gone", "error_description": "No such place" }).to_string(),
-                format!("{NOT_FOUND} It said: No such place"),
+                "Nothing at that address (404). It said: No such place".into(),
             ),
             (
                 "429 Too Many Requests",
@@ -1099,7 +1103,7 @@ mod tests {
                 "401 Unauthorized",
                 "application/json",
                 refusal("Who are you?"),
-                NEEDS_SIGN_IN.into(),
+                needs_sign_in().into(),
             ),
         ] {
             let (url, _server) =

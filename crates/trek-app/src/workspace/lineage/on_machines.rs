@@ -240,7 +240,7 @@ fn connected(client: &tr::client::Client) -> bool {
 
 /// A request's task that ended without an answer.
 fn gone(e: tokio::task::JoinError) -> ClientError {
-    ClientError::Unexpected(e.to_string())
+    ClientError::Unexpected(e.to_string().into())
 }
 
 impl Workspace {

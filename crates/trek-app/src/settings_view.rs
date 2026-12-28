@@ -711,6 +711,22 @@ pub fn frost_of(tint: f32) -> f32 {
     crate::ui::frost(tint) * 100.
 }
 
+/// A row's title drawn with a logo and a status (`SettingsView::model_title`), and the name the
+/// row has for a screen reader.
+struct ModelTitle {
+    id: SharedString,
+    name: SharedString,
+    drawn: AnyElement,
+}
+
+impl IntoElement for ModelTitle {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        self.drawn
+    }
+}
+
 impl SettingsView {
     pub fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut key_inputs = HashMap::new();
@@ -1273,6 +1289,11 @@ impl SettingsView {
             .map(|t| t.to_string())
             .or_else(|| any.downcast_ref::<String>().cloned())
             .or_else(|| any.downcast_ref::<SharedString>().map(|t| t.to_string()));
+        // A title drawn with a logo brings its name, and an id: two endpoints may share a name.
+        let (name, key) = match any.downcast_ref::<ModelTitle>() {
+            Some(title) => (Some(title.name.to_string()), title.id.to_string()),
+            None => (name.clone(), name.unwrap_or_default()),
+        };
         let row = h_flex()
             .w_full()
             .min_h(px(52.))
@@ -1302,7 +1323,7 @@ impl SettingsView {
             .child(div().flex_none().max_w_full().child(control));
         match name {
             Some(name) => row
-                .id(SharedString::from(format!("setting-row-{name}")))
+                .id(SharedString::from(format!("setting-row-{key}")))
                 .test_support()
                 .role(Role::Group)
                 .aria_label(name)
@@ -3434,6 +3455,9 @@ impl SettingsView {
         ] {
             ui::keep_placeholder(input, text, window, cx);
         }
+        if let Some(inputs) = &self.endpoint_inputs {
+            inputs.keep_hints(window, cx);
+        }
     }
 }
 
@@ -3446,6 +3470,13 @@ impl Render for SettingsView {
         }
         if page == SettingsPage::Appearance {
             self.sync_sizes(window, cx);
+        }
+        if page == SettingsPage::Permissions {
+            self.rules.keep_hints(window, cx);
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if page == SettingsPage::Passwords {
+            ui::keep_placeholder(self.passwords.search(), t!("passwords-search"), window, cx);
         }
         // The firewall can have changed since the iPhone page was last open: read it again.
         if page == SettingsPage::Mobile && self.scrolled_page != Some(page) {

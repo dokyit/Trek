@@ -1063,6 +1063,13 @@ final class TranscriptCollectionView: UICollectionView {
         }
     }
 
+    /// Rows that measure shorter than guessed leave the list past its end, and UIKit brings it back
+    /// with an animation of its own. The list keeps its place itself, and took that animation's
+    /// steps for the reader's scrolling: it stopped following the latest. In one step, then.
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        super.setContentOffset(contentOffset, animated: animated && !layingOut)
+    }
+
     override func adjustedContentInsetDidChange() {
         super.adjustedContentInsetDidChange()
         insetsChanged()

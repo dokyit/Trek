@@ -26,6 +26,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use trek_i18n::{said, t};
 
 /// Where the toolbar row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +74,7 @@ pub enum Event {
     /// The recognizer is done; this is its text.
     Final(Said),
     /// Permission refused, no recognizer, the audio failed: why.
-    Failed(String),
+    Failed(trek_i18n::Said),
     /// ✓ or ↩.
     Confirm,
     /// ✕ or esc, or the composer moved to another thread's draft.
@@ -110,7 +111,19 @@ pub struct Effect {
     /// Send the message now.
     pub send: bool,
     /// A note for the user.
-    pub toast: Option<String>,
+    pub toast: Option<trek_i18n::Said>,
+}
+
+/// The privacy pane that turns on what a [toast](Effect::toast) says is off.
+pub fn privacy_pane(toast: &str) -> Option<crate::permissions::Permission> {
+    use crate::permissions::Permission;
+    if *toast == *crate::dictate::mic_refused() {
+        Some(Permission::Microphone)
+    } else if *toast == *crate::dictate::speech_refused() {
+        Some(Permission::SpeechRecognition)
+    } else {
+        None
+    }
 }
 
 /// How long ✓ waits for the recognizer's final text before it puts in what was on screen.
@@ -257,9 +270,12 @@ impl Voice {
     pub fn preparing(&self) -> Option<String> {
         let progress = self.progress.filter(|_| self.phase == Phase::Preparing)?;
         Some(if progress.done >= progress.total {
-            "Getting dictation ready…".to_string()
+            t!("composer-dictation-preparing")
         } else {
-            format!("Getting dictation ready: {}", progress.said())
+            t!(
+                "composer-dictation-downloading",
+                progress = progress.said().shown()
+            )
         })
     }
 
@@ -267,13 +283,10 @@ impl Voice {
     pub fn offering(&self) -> Option<(String, String)> {
         (self.phase == Phase::Offering).then(|| {
             (
-                format!(
-                    "Dictation needs a speech model on {}",
-                    trek_words::words().this_computer
-                ),
-                format!(
-                    "Download {} MB",
-                    crate::dictate::megabytes(self.offered, false)
+                t!("composer-dictation-offer"),
+                t!(
+                    "composer-dictation-download",
+                    size = crate::dictate::megabytes(self.offered, false)
                 ),
             )
         })
@@ -407,12 +420,11 @@ impl Voice {
             }
             // Not chosen by the user: what was heard stays, and a toast says why it stopped.
             (Listening, Event::Failed(why)) => {
-                self.close(Some(format!("Dictation stopped: {why}")), false)
+                self.close(Some(said!("composer-dictation-stopped", why = why)), false)
             }
-            (Listening, Event::Background) => self.close(
-                Some("Dictation stopped when the window went to the background.".into()),
-                false,
-            ),
+            (Listening, Event::Background) => {
+                self.close(Some(said!("composer-dictation-background")), false)
+            }
             (Sending, Event::Confirm | Event::SendingOver) => {
                 self.phase = Idle;
                 Effect {
@@ -431,7 +443,7 @@ impl Voice {
 
     /// End the take with what was heard going in, and the message sent where that was asked and
     /// `settled`. With nothing heard it says "Nothing heard." unless `toast` says something.
-    fn close(&mut self, toast: Option<String>, settled: bool) -> Effect {
+    fn close(&mut self, toast: Option<trek_i18n::Said>, settled: bool) -> Effect {
         let heard = self.said.text.trim().to_string();
         let text = self.interim.trim().to_string();
         // A take of only "send it" sends what's typed.
@@ -447,7 +459,11 @@ impl Voice {
         self.since = count_down.then(Instant::now);
         Effect {
             end: true,
-            toast: toast.or_else(|| heard.is_empty().then(|| "Nothing heard.".to_string())),
+            toast: toast.or_else(|| {
+                heard
+                    .is_empty()
+                    .then(|| said!("composer-dictation-nothing"))
+            }),
             heard: (commits && heard != text).then_some(heard),
             commit: commits.then_some(text),
             count_down,
@@ -479,7 +495,7 @@ impl Voice {
     /// The wait to send in words, for reduced motion: "Sending in 2…".
     pub fn sending_in(&self) -> String {
         let secs = (self.left() * SENDING.as_secs_f32()).ceil().max(1.);
-        format!("Sending in {secs}…")
+        t!("composer-dictation-sending-in", seconds = secs as u32)
     }
 
     /// The text area while listening: the composer's text with what's heard so far at the

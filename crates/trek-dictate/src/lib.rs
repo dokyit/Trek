@@ -31,6 +31,7 @@ pub use said::Said;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use trek_i18n::said;
 
 #[cfg(feature = "test-support")]
 pub mod fake;
@@ -80,12 +81,14 @@ pub fn available() -> bool {
 
 /// The mic button's tip: "Dictate", except where what's said goes online (a packaged Trek on
 /// Windows, whose dictation is Windows' online recognizer), which says so.
-pub fn tip() -> &'static str {
+pub fn tip() -> trek_i18n::Said {
     backend!(tip())
 }
 
 /// The tip where dictation runs on the computer itself.
-const DICTATE: &str = "Dictate";
+fn dictate() -> trek_i18n::Said {
+    said!("composer-dictate")
+}
 
 /// Where Trek keeps what it can download again (the app passes `trek_core::paths::local_data_dir`
 /// at launch: `%LOCALAPPDATA%`'s data folder on Windows, not the roaming one). Dictation that
@@ -106,8 +109,12 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
 /// What asking for dictation says when macOS has the microphone, or Speech Recognition, turned
 /// off for Trek, however it was refused (before, or at the system's prompt). The composer puts
 /// a button for the matching Privacy pane beside them.
-pub const MIC_REFUSED: &str = "Trek needs microphone access to dictate.";
-pub const SPEECH_REFUSED: &str = "Trek needs speech recognition to dictate.";
+pub fn mic_refused() -> trek_i18n::Said {
+    said!("dictation-microphone-refused")
+}
+pub fn speech_refused() -> trek_i18n::Said {
+    said!("dictation-speech-refused")
+}
 
 /// Dictation's one-time setup while it's under way (the on-device engine downloading its speech
 /// model, which the first ask waits for): how far it has got. `None` when there's nothing
@@ -135,11 +142,11 @@ impl Progress {
 
     /// "31 of 141 MB", in Windows Explorer's megabytes (1,048,576 bytes), the part done rounded
     /// down so it reads the total only once it's all there.
-    pub fn said(&self) -> String {
-        format!(
-            "{} of {} MB",
-            megabytes(self.done.min(self.total), true),
-            megabytes(self.total, false)
+    pub fn said(&self) -> trek_i18n::Said {
+        said!(
+            "dictation-progress",
+            done = megabytes(self.done.min(self.total), true),
+            total = megabytes(self.total, false)
         )
     }
 }
@@ -159,7 +166,7 @@ pub fn megabytes(bytes: u64, done: bool) -> u64 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Model {
     /// What it's called: "Whisper base (multilingual)".
-    pub name: &'static str,
+    pub name: trek_i18n::Said,
     pub bytes: u64,
     /// Downloaded and in place.
     pub on_disk: bool,
@@ -186,7 +193,7 @@ pub fn agree() {
 
 /// Delete the downloaded speech model (and any half-finished download of it); the next take
 /// downloads it again. A take under way keeps the copy it loaded.
-pub fn remove_model() -> Result<(), String> {
+pub fn remove_model() -> Result<(), trek_i18n::Said> {
     backend!(remove_model())
 }
 
@@ -249,7 +256,7 @@ pub fn transcribe_wav(models: &Path, wav: &Path) -> Result<Vec<Phrase>, String> 
 /// Where Trek can't take dictation but the system's own dictation can (Windows' Win+H): what a
 /// dimmed mic says instead; or that it can't here (a Linux computer whose processor is too old for
 /// the engine). `None` where Trek can, or where there's nothing to say.
-pub fn fallback() -> Option<&'static str> {
+pub fn fallback() -> Option<trek_i18n::Said> {
     backend!(fallback())
 }
 
@@ -262,7 +269,7 @@ pub fn open_system_dictation() -> bool {
 
 /// `reply` hears `Ok` once dictation may start (the system's permissions are in, and on Windows
 /// the mic is open and listening), or why it may not. It can answer a while after it's called.
-pub fn ensure_permission(reply: Sender<Result<(), String>>) {
+pub fn ensure_permission(reply: Sender<Result<(), trek_i18n::Said>>) {
     backend!(ensure_permission(reply))
 }
 
@@ -274,7 +281,7 @@ pub fn warm() {
 
 /// Open a take, once [`ensure_permission`] said yes: what it hears goes to `heard`. `names`: what
 /// the project calls things, for a recognizer that can listen for them.
-pub fn start(heard: Sender<Heard>, names: Arc<names::Names>) -> Result<Dictation, String> {
+pub fn start(heard: Sender<Heard>, names: Arc<names::Names>) -> Result<Dictation, trek_i18n::Said> {
     backend!(start(heard, names)).map(Dictation)
 }
 
@@ -319,11 +326,11 @@ pub fn ask_speech(done: impl Fn(bool) + Send + Sync + 'static) {
 pub fn transcribe_file(
     file: std::path::PathBuf,
     heard: Sender<Heard>,
-) -> Result<Dictation, String> {
+) -> Result<Dictation, trek_i18n::Said> {
     #[cfg(feature = "test-support")]
     let take = {
         let _ = (file, heard);
-        Err("No recordings in a test.".to_string())
+        Err("No recordings in a test.".into())
     };
     #[cfg(not(feature = "test-support"))]
     let take = imp::transcribe_file(file, heard);
@@ -370,7 +377,7 @@ pub enum Heard {
     /// The recognizer is done: the whole take's text, from the mic to ✓.
     Final(Said),
     /// Why it stopped.
-    Failed(String),
+    Failed(trek_i18n::Said),
 }
 
 /// Where one of dictation's privacy permissions stands (onboarding's permissions step).
@@ -430,6 +437,7 @@ mod imp {
     use std::ptr::NonNull;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use trek_i18n::Said as Why;
     /// Whether the mic button shows at all: both privacy keys must be in the bundle's
     /// Info.plist, or macOS ends the process when recording is asked for. `TREK_DICTATE=1`
     /// shows it anyway in unbundled builds (the button says so when it's tapped).
@@ -438,12 +446,12 @@ mod imp {
     }
 
     /// A build that can't ask hides the mic rather than pointing to macOS's own dictation.
-    pub fn fallback() -> Option<&'static str> {
+    pub fn fallback() -> Option<trek_i18n::Said> {
         None
     }
 
-    pub fn tip() -> &'static str {
-        crate::DICTATE
+    pub fn tip() -> Why {
+        crate::dictate()
     }
 
     pub fn open_system_dictation() -> bool {
@@ -465,7 +473,7 @@ mod imp {
 
     pub fn agree() {}
 
-    pub fn remove_model() -> Result<(), String> {
+    pub fn remove_model() -> Result<(), trek_i18n::Said> {
         Ok(())
     }
 
@@ -506,16 +514,16 @@ mod imp {
 
     /// `reply` hears `Ok` once the mic and Speech are both allowed, or why they aren't. The
     /// permission blocks run on other threads, so this can answer a while after it's called.
-    pub fn ensure_permission(reply: Sender<Result<(), String>>) {
+    pub fn ensure_permission(reply: Sender<Result<(), trek_i18n::Said>>) {
         if !packaged() {
-            let _ = reply.try_send(Err("Dictation needs a bundled Trek build.".into()));
+            let _ = reply.try_send(Err(said!("dictation-unbundled")));
             return;
         }
         unsafe {
             match AVAudioApplication::sharedInstance().recordPermission() {
                 p if p == AVAudioApplicationRecordPermission::Granted => speech_permission(reply),
                 p if p == AVAudioApplicationRecordPermission::Denied => {
-                    let _ = reply.try_send(Err(super::MIC_REFUSED.into()));
+                    let _ = reply.try_send(Err(super::mic_refused()));
                 }
                 _ => {
                     let again = reply.clone();
@@ -523,7 +531,7 @@ mod imp {
                         if granted.as_bool() {
                             speech_permission(again.clone());
                         } else {
-                            let _ = again.try_send(Err(super::MIC_REFUSED.into()));
+                            let _ = again.try_send(Err(super::mic_refused()));
                         }
                     });
                     AVAudioApplication::requestRecordPermissionWithCompletionHandler(&block);
@@ -577,7 +585,7 @@ mod imp {
         unsafe { SFSpeechRecognizer::requestAuthorization(&block) };
     }
 
-    fn speech_permission(reply: Sender<Result<(), String>>) {
+    fn speech_permission(reply: Sender<Result<(), trek_i18n::Said>>) {
         unsafe {
             match SFSpeechRecognizer::authorizationStatus() {
                 s if s == SFSpeechRecognizerAuthorizationStatus::Authorized => {
@@ -589,14 +597,14 @@ mod imp {
                             if status == SFSpeechRecognizerAuthorizationStatus::Authorized {
                                 Ok(())
                             } else {
-                                Err(super::SPEECH_REFUSED.into())
+                                Err(super::speech_refused())
                             },
                         );
                     });
                     SFSpeechRecognizer::requestAuthorization(&block);
                 }
                 _ => {
-                    let _ = reply.try_send(Err(super::SPEECH_REFUSED.into()));
+                    let _ = reply.try_send(Err(super::speech_refused()));
                 }
             }
         }
@@ -828,7 +836,7 @@ mod imp {
     /// shots harness drives this (`dictate-file`) to prove the transcription path without a
     /// clickable permission dialog.
     #[cfg(feature = "shots")]
-    pub fn transcribe_file(file: PathBuf, heard: Sender<Heard>) -> Result<Dictation, String> {
+    pub fn transcribe_file(file: PathBuf, heard: Sender<Heard>) -> Result<Dictation, Why> {
         let speech = Speech::new(heard, None, Arc::default());
         let task = transcribe_task(&file, &speech)?;
         speech.keep(task);
@@ -843,13 +851,8 @@ mod imp {
     }
 
     /// The recognizer for the user's language, if Speech has one ready.
-    fn recognizer() -> Result<Retained<SFSpeechRecognizer>, String> {
-        let missing = || {
-            format!(
-                "Speech recognition isn't available on {}.",
-                trek_words::words().this_computer
-            )
-        };
+    fn recognizer() -> Result<Retained<SFSpeechRecognizer>, Why> {
+        let missing = || said!("dictation-no-recognizer");
         unsafe {
             // `init` is failable (no supported locale); `new` would hand nil to Retained.
             let recognizer =
@@ -903,9 +906,9 @@ mod imp {
                         }
                         let _ = speech.heard.try_send(heard);
                     } else if !error.is_null() {
-                        let _ = speech
-                            .heard
-                            .try_send(Heard::Failed((*error).localizedDescription().to_string()));
+                        let _ = speech.heard.try_send(Heard::Failed(
+                            (*error).localizedDescription().to_string().into(),
+                        ));
                     }
                 },
             );
@@ -954,7 +957,7 @@ mod imp {
     fn transcribe_task(
         file: &std::path::Path,
         speech: &Arc<Speech>,
-    ) -> Result<Retained<SFSpeechRecognitionTask>, String> {
+    ) -> Result<Retained<SFSpeechRecognitionTask>, Why> {
         let recognizer = recognizer()?;
         unsafe {
             let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
@@ -969,7 +972,7 @@ mod imp {
 
     /// Open a take: live through the audio engine where it starts, else recording to a file.
     /// Both permissions must be granted first — see [`ensure_permission`].
-    pub fn start(heard: Sender<Heard>, names: Arc<Names>) -> Result<Dictation, String> {
+    pub fn start(heard: Sender<Heard>, names: Arc<Names>) -> Result<Dictation, Why> {
         match start_live(heard.clone(), names)? {
             Some(take) => Ok(take),
             None => start_file(heard),
@@ -1040,7 +1043,7 @@ mod imp {
     /// The live take: an input tap on the engine streams buffers into the recognizer and
     /// meters them. `None` when the machine can't (no buffer request, no input, the engine
     /// won't start), so the file path takes over.
-    fn start_live(heard: Sender<Heard>, names: Arc<Names>) -> Result<Option<Dictation>, String> {
+    fn start_live(heard: Sender<Heard>, names: Arc<Names>) -> Result<Option<Dictation>, Why> {
         let has = |class| objc2::runtime::AnyClass::get(class).is_some();
         if !has(c"SFSpeechAudioBufferRecognitionRequest") || !has(c"AVAudioEngine") {
             return Ok(None);
@@ -1128,7 +1131,7 @@ mod imp {
     }
 
     /// The fallback take: record to a temp `.caf`, metered for the waveform.
-    fn start_file(heard: Sender<Heard>) -> Result<Dictation, String> {
+    fn start_file(heard: Sender<Heard>) -> Result<Dictation, Why> {
         unsafe {
             let file =
                 std::env::temp_dir().join(format!("trek-dictate-{}.caf", std::process::id()));
@@ -1139,7 +1142,7 @@ mod imp {
                 1,
                 false,
             ) else {
-                return Err("Couldn't set up recording.".into());
+                return Err(said!("dictation-no-setup"));
             };
             let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
             let recorder =
@@ -1147,7 +1150,7 @@ mod imp {
                     .map_err(|e| e.localizedDescription().to_string())?;
             recorder.setMeteringEnabled(true);
             if !recorder.record() {
-                return Err("Couldn't start recording.".into());
+                return Err(said!("dictation-no-start"));
             }
             Ok(Dictation {
                 source: Source::File {
@@ -1263,7 +1266,7 @@ mod tests {
         assert_eq!(backend::engine(), engine);
         assert_eq!(backend::available(), ours);
         assert_eq!(
-            backend::fallback(),
+            backend::fallback().as_deref(),
             (!ours).then_some("Press Win+H to dictate")
         );
         assert_eq!(backend::tip(), "Dictate");

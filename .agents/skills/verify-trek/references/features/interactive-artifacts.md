@@ -14,7 +14,7 @@ Sandbox: the document is agent-written code, and an agent can be talked into thi
 
 A video from the web (an https link to a video file on a line of its own) is a card that says where it is and waits: **Load video** / **Always from this site**. Nothing is asked of its site before that (the address is the agent's, and may carry anything). A site on the "Always allow" list loads at once.
 
-A page that loads the bundled KaTeX (`/_trek/katex/…`, served by the app from `crates/trek-assets/assets/katex`: a Study question card does) gets the same policy with scripts, styles and fonts from its own origin and inline code only, and no `eval`. Downloads are refused. Website data isn't kept (a non-persistent store per view on macOS, InPrivate on Windows). No devtools outside debug builds. The page's only channel to Trek is the bootstrap script's messages (its height, that it took or gave back the keys, a load its policy stopped), tagged with a per-view secret the page's own scripts can't read.
+A page that loads the bundled KaTeX (`/_trek/katex/…`, served by the app from `crates/trek-assets/assets/katex`: a Study question card does) gets the same policy with scripts, styles and fonts from its own origin and inline code only, and no `eval`. Downloads are refused, and so are the camera and the microphone. Website data isn't kept (a non-persistent store per view on macOS, InPrivate on Windows). No devtools outside debug builds. The page's only channel to Trek is the bootstrap script's messages (its height, that it took or gave back the keys, a load its policy stopped), tagged with a per-view secret the page's own scripts can't read.
 
 Clicking into the page gives it the keyboard: its editing keys (⌘C, ⌘V, ⌘A, arrows, Esc…) are its own, while Trek's shortcuts (⌘K, ⌘W, ⌘N) still work and take the keys back; an Esc the page doesn't use, or a click anywhere else in Trek, gives them back too. A wheel the page has no use for (nothing in it scrolls that way) scrolls the answer around it.
 
@@ -45,6 +45,8 @@ Ask an agent for something you'd want to turn, play with or click through. The a
 The pages are native views, so `screenshot` (the `shots` frame) shows the card without them. To see the real thing on macOS, capture the window's region with `screencapture -R` (Screen Recording is granted to the terminal): `artifacts.json` has the window's frame on screen. Bring the dev window forward by its process (never by sending keys to whatever is in front), and hand focus back afterwards.
 
 `control artifacts click-page <x> <y>` (macOS) clicks at that point of the first live card's page, in CSS px from its top left, as the system delivers a click (an AppKit event through `sendEvent:`), so it counts as the user's own: for links. `artifacts.json` then has `opened` (the links that would have opened in the browser: an isolated run opens none) and `asking` (the hosts cards are asking about).
+
+`control artifacts tells <words>` waits up to 40 s for an error of the first live card's page (what **Details** shows) with those words, and logs it: how a check's page says what came of it.
 
 `control artifacts crash` ends the process the first live card's page runs in, as a crash would (by its own PID, so no other page's); `control artifacts says <words>` waits up to 20 s for the line under that page to hold those words, and `says nothing` for a loaded page with no line. On a Mac `control editor crash-preview` does the same to the file preview in front (a PDF, a video, a song), and `editor preview-runs` checks it has a process again.
 

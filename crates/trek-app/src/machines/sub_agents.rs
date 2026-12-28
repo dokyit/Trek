@@ -12,6 +12,7 @@ use super::split_id;
 use crate::workspace::{Workspace, WorkspaceEvent};
 use gpui_kit::Context;
 use trek_core::orchestrate as orch;
+use trek_i18n::{Said, said};
 use trek_remote as tr;
 
 impl Workspace {
@@ -21,8 +22,8 @@ impl Workspace {
         thread: &str,
         row: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let (host, _) = split_id(thread).ok_or("No such thread.")?;
+    ) -> Result<(), Said> {
+        let (host, _) = split_id(thread).ok_or_else(|| said!("sub-agent-no-thread"))?;
         let host = host.to_string();
         if let Some(why) = self.machine_unavailable_why(&host) {
             return Err(why);
@@ -43,16 +44,16 @@ impl Workspace {
         row: &str,
         text: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         if orch::task_of_row(row).is_some() {
-            return Err("Write to its thread instead.".into());
+            return Err(said!("sub-agent-write-in-thread"));
         }
         let agent = self
             .thread(thread)
             .map(|t| t.agent.clone())
-            .ok_or("No such thread.")?;
+            .ok_or_else(|| said!("sub-agent-no-thread"))?;
         if !trek_agents::SubAgentControl::of(&agent).message {
-            return Err(trek_agents::SubAgentControl::no_message(&agent));
+            return Err(trek_agents::SubAgentControl::no_message(&agent).into());
         }
         self.machine_sub_agent_action(
             thread,
@@ -72,17 +73,15 @@ impl Workspace {
         action: tr::SubAgentAction,
         text: Option<String>,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let (host, tid) = split_id(thread).ok_or("No such thread.")?;
-        let m = self.machines.get(host).ok_or("No such thread.")?;
+    ) -> Result<(), Said> {
+        let gone = || said!("sub-agent-no-thread");
+        let (host, tid) = split_id(thread).ok_or_else(gone)?;
+        let m = self.machines.get(host).ok_or_else(gone)?;
         if let Some(why) = self.machine_unavailable_why(host) {
             return Err(why);
         }
         if !m.entry.paired.serves(tr::feature::SUB_AGENT_VIEW) {
-            return Err(format!(
-                "{} needs a newer Trek to steer its sub-agents from here.",
-                m.entry.name
-            ));
+            return Err(said!("sub-agent-old-trek", machine = &m.entry.name));
         }
         if !self
             .live
@@ -90,11 +89,11 @@ impl Workspace {
             .and_then(|l| l.machine_subs.get(row))
             .is_some_and(|s| s.state == tr::SubAgentState::Running)
         {
-            return Err("It has already finished.".into());
+            return Err(said!("sub-agent-finished"));
         }
         let what = match action {
-            tr::SubAgentAction::Stop => "stop the sub-agent",
-            tr::SubAgentAction::Message => "send the sub-agent a message",
+            tr::SubAgentAction::Stop => said!("machine-do-stop-sub-agent"),
+            tr::SubAgentAction::Message => said!("machine-do-message-sub-agent"),
         };
         let req = tr::SubAgentActionRequest {
             thread_id: tid.to_string(),
@@ -170,7 +169,7 @@ impl Workspace {
     ) {
         self.machine_request(
             thread,
-            "stop it",
+            said!("machine-do-stop"),
             move |thread_id| tr::ClientMessage::StopBackground {
                 thread_id,
                 task_id: task,

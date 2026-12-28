@@ -4,6 +4,7 @@
 //! A Mac that serves these lists [`super::feature::MACHINES`] in `welcome`/`paired` `features`.
 
 use serde::{Deserialize, Serialize};
+use trek_i18n::{Said, said};
 
 /// The reply to `machine_info`: what A needs to name B and to default a clone's folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,16 +39,16 @@ pub struct CloneProjectRequest {
 impl CloneProjectRequest {
     /// Whether the server passes it to the host: a URL git only fetches from, a folder it can
     /// only take as a folder, a name.
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), Said> {
         if !clone_url_ok(&self.url) {
-            return Err("Clone from an https://, ssh://, git:// or user@host:path URL".into());
+            return Err(said!("machine-clone-url-refused"));
         }
         if !clone_folder_ok(&self.folder) {
-            return Err("The folder must be absolute or under ~/, without ..".into());
+            return Err(said!("machine-clone-folder-refused"));
         }
         let name = self.name.trim();
         if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
-            return Err("The project needs a name".into());
+            return Err(said!("machine-clone-unnamed"));
         }
         Ok(())
     }

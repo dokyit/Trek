@@ -4,6 +4,7 @@ old-copy-not-trek = { $folder } isn't a folder of Trek's any more, so Trek left 
 agent-update-lost = Trek lost track of this update.
 agent-updated = { $agent } updated to { $version }.
 agent-update-failed = Couldn't update { $agent }: { $why }
+
 ## Trek's own updates: the updater's line and its buttons, in the sidebar and in Settings › Updates
 
 updater-restart-update = Restart to update
@@ -45,6 +46,7 @@ updater-ready-restart = Trek { $version } is ready. Restart now, or it installs 
 updater-restarts-when-done = Trek restarts into { $version } when your agents finish their turns. Restart now stops them.
 updater-check-failed = Couldn't check for updates: { $error }
 updater-update-failed = Couldn't update to Trek { $version }: { $error }
+
 ## An update that waits for running work. { $work } is one of the updater-work messages; { $many } says whether it's plural
 
 updater-work-threads = { $count ->
@@ -87,6 +89,7 @@ updater-once-typed = Installs once you've stopped typing
 updater-version-once-typed = Trek { $version } installs once you've stopped typing.
 updater-in-a-moment = Installs in a moment
 updater-version-in-a-moment = Trek { $version } installs in a moment.
+
 ## Why this copy of Trek can't update itself, and what to do
 
 blocker-dev = This is a development build.
@@ -109,6 +112,7 @@ blocker-package-out = Trek { $version } is out. This copy came from a .deb, so d
 blocker-tarball = This copy of Trek doesn't update itself.
 blocker-tarball-do = It says here when a new version is out, for you to download; the AppImage updates itself.
 blocker-tarball-out = Trek { $version } is out. This copy doesn't update itself: download the new version, or use the AppImage, which does.
+
 ## Windows' own folders, as File Explorer names them
 
 folder-documents = Documents
@@ -117,6 +121,7 @@ folder-pictures = Pictures
 folder-videos = Videos
 folder-music = Music
 folder-favorites = Favorites
+
 ## Why a check, a download or an install failed: after "Couldn't …:"
 
 update-error-server = the update server
@@ -139,6 +144,7 @@ update-error-still-running = Trek was still running after a minute; nothing was 
 update-error-guarded = Windows's ransomware protection (Controlled folder access) wouldn't let Trek put the update next to { $install }. Move the Trek folder out of { $guarded } and update again; nothing was changed
 # { $place } is a folder and Windows' error, in parentheses.
 update-error-maybe-guarded = couldn't get the update next to { $place }. If Windows's ransomware protection (Controlled folder access) guards that folder, move the Trek folder to one of its own and update again; nothing was changed
+
 ## Trek's move to its own folder: what it says before and after, and why it failed
 
 move-will = Trek will move itself to { $folder } and start from there.
@@ -181,6 +187,7 @@ old-copy-gone = The old copy in { $folder } is gone already.
 old-copy-refused = Windows wouldn't let Trek remove it; delete { $folder } yourself when convenient.
 old-copy-unknown-here = Trek can't tell which folder it runs from, so it left the old copy alone.
 move-guarded = Trek is in { $guarded }, which Windows's ransomware protection guards, so it can't update itself there. It can move itself to { $folder } and start from there.
+
 ## Agents and tools Trek installs
 
 install-downloading = Downloading { $percent }%
@@ -236,3 +243,106 @@ worktree-merged-settled = Merged { $branch } into { $base } and settled the thre
 worktree-removed-branch = Removed the worktree and { $branch }
 worktree-removed-only = Removed the worktree; { $branch } is kept
 worktree-remove-failed = Couldn't remove the worktree: { $error }
+
+## The card for a change in App Store Connect: what it does, and why it's asked
+
+asc-card = App Store Connect: { $what }
+asc-tool = Tool: { $tool }
+asc-submit = Submit to App Review
+asc-submit-why = Apple reviews it, and once approved it can go live.
+asc-release = Release on the App Store
+asc-release-why = Customers get this version.
+asc-phased = Change the phased release
+asc-phased-why = This changes who gets the update, and when.
+asc-prices = Change prices or offers
+asc-prices-why = Customers pay the new price, or can redeem the offer.
+asc-availability = Change where it's on sale
+asc-availability-why = This can take it off sale in some or all countries.
+asc-family = Turn on Family Sharing
+asc-family-why = Once on, Apple doesn't let Family Sharing be turned off.
+asc-delete = Delete in App Store Connect
+asc-delete-why = This can't be undone.
+asc-expire = Expire a build
+asc-expire-why = Testers lose the build, and it can't be brought back.
+asc-cancel = Cancel in App Store Connect
+asc-cancel-why = This withdraws it; it goes back to the end of the queue.
+asc-reply = Reply publicly to a review
+asc-reply-why = Everyone who reads the review sees the reply.
+asc-mail = Email people from App Store Connect
+asc-mail-why = Apple emails these people; it can't be unsent.
+asc-team = Change your team's access
+asc-team-why = This changes who can do what in your team's account.
+asc-test = Change a product page test
+asc-test-why = Customers can see the product page test.
+asc-assets = Apply a store asset change
+asc-assets-why = This can upload, place, archive or delete store assets.
+asc-distribute = Give a build to testers
+asc-distribute-why = Testers get the build, and TestFlight tells them.
+asc-link = Open a public TestFlight link
+asc-link-why = Anyone with the link can join and install the build.
+asc-other = Change App Store Connect
+asc-other-why = This changes App Store Connect in a way that's hard to undo.
+
+## Connections: adding and changing a server. The ones without a capital end a sentence
+
+mcp-sign-in-not-moved = its sign-in couldn't be moved
+mcp-name-taken = there's already a server named { $server }
+mcp-removed-meanwhile = it was removed meanwhile
+mcp-gone-meanwhile = { $server } was removed meanwhile
+mcp-still-saving = { $server } is still being saved, so try again
+mcp-tokens-not-saved = its tokens couldn't be saved to { -credential-store } ({ $error })
+
+## Connections: signing in, and what a check found
+
+mcp-client-first = Add your { $vendor } OAuth client first: Connections › Browse › { $server }.
+mcp-account-client-first = Add your { $vendor } client first.
+mcp-enter-code = Enter { $code } to sign in
+mcp-sign-in-not-kept = Signed in, but it couldn't be kept.
+mcp-sign-in-not-kept-in = Signed in, but it couldn't be kept in { -credential-store }: { $error }.
+mcp-sign-in-locked = Its sign-in is locked: an earlier copy of Trek saved it. Allow access above, or sign in again.
+mcp-saved-locked = Its saved { $names } is locked: an earlier copy of Trek saved it. Allow access above, or edit the server and paste it again.
+mcp-no-address = It has no address.
+mcp-pick-app = Pick at least one app.
+mcp-asked-no-sign-in = It didn't ask for a sign-in.
+mcp-none-ticked = No app was ticked on { $family }'s page, so there's nothing to connect. Try again and tick the ones you want.
+mcp-other-account = You picked { $picked } in the browser, and this is { $account }. Try again and pick that one, or use Add account for { $picked }.
+mcp-page-closed = Its page was closed before you signed in.
+## Why Trek can't read some of a command line: a secret's card, and Settings › Permissions' tester
+
+shell-unread-bracket = A bracket never closes.
+shell-unread-quote = A quote never closes.
+shell-unread-backtick = A backtick never closes.
+shell-unread-backslash = A backslash has nothing after it.
+shell-unread-heredoc = A here-document never ends.
+shell-unread-heredoc-inside = A here-document in a substitution or arithmetic never ends in it.
+shell-unread-heredoc-past = A here-document's text runs on past its brackets.
+shell-unread-heredoc-shift = It opens a here-document in arithmetic, which bash and zsh may read as a shift.
+shell-unread-heredocs = It opens too many here-documents at once to follow.
+shell-unread-depth = It nests commands too deeply to follow.
+shell-unread-readings = bash and zsh read it in too many different ways to follow.
+shell-unread-arithmetic = It holds more arithmetic than Trek can follow.
+shell-unread-preprocessors = It names more preprocessors than Trek follows.
+shell-unread-redirect = A redirect has nowhere to go.
+shell-unread-glob = It runs code in a zsh glob qualifier.
+shell-unread-hash = It has a `#` in a test, which zsh reads as a pattern and bash as a comment.
+shell-unread-quote-inside = It holds a quote in a `$[…]`, which Trek can't tell the end of.
+shell-unread-brace = bash and zsh would end one of its `${ "{" }…{ "}" }` in different places.
+shell-unread-pattern = It may expand a pattern held in a variable, and zsh runs code in one.
+shell-unread-value = It evaluates a value that holds a quoted `$` or backtick, whose code Trek can't tell.
+shell-unread-at-run = It runs text only known when it runs.
+shell-unread-encoded = Its command is encoded.
+shell-unread-source = It reads its commands from somewhere Trek can't see.
+shell-unread-renamed = It makes a name run another program, which Trek can't follow.
+shell-unread-history = It runs a command from the shell's history, which Trek can't see.
+
+## Taking back and forking while a turn runs
+
+stop-turn-first = Stop the running turn first.
+fork-turn-running = Wait for the turn to finish, or fork from an earlier message.
+
+## Why a sub-agent can't be stopped or written to
+
+sub-agent-no-thread = No such thread.
+sub-agent-finished = It has already finished.
+sub-agent-write-in-thread = Write to its thread instead.
+sub-agent-old-trek = { $machine } needs a newer Trek to steer its sub-agents from here.

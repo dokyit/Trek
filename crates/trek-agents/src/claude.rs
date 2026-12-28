@@ -20,7 +20,7 @@ use trek_i18n::{Said, said};
 fn tool_title(name: &str, input: &Value) -> (String, String) {
     let s = |k: &str| input[k].as_str().unwrap_or_default().to_string();
     match name {
-        "Bash" => ("Run command".into(), s("command")),
+        "Bash" | "PowerShell" => ("Run command".into(), s("command")),
         "Read" => ("Read".into(), s("file_path")),
         "Edit" | "MultiEdit" => ("Edit".into(), s("file_path")),
         "Write" => ("Write".into(), s("file_path")),
@@ -3130,8 +3130,6 @@ mod tests {
         }})
     }
 
-    /// A Bash call's row is its command, which Trek's cards read (`pr_card::call`), not its
-    /// description (this one, from a real thread, made no card for other reasons).
     #[test]
     fn a_held_bots_tools_of_trek_without_a_card_ask() {
         let on = |tool: &str| asked_about(tool, &json!({}), Path::new("/tmp"));
@@ -3146,15 +3144,20 @@ mod tests {
         }
     }
 
+    /// A shell call's row is its command, which Trek's cards read (`pr_card::call`), not its
+    /// description (this one, from a real thread, made no card for other reasons).
     #[test]
-    fn a_bash_call_is_its_command() {
-        assert_eq!(
-            tool_title(
-                "Bash",
-                &json!({"command":"gh pr checks 43","description":"Show pull request 43's checks"})
-            ),
-            ("Run command".to_string(), "gh pr checks 43".to_string())
-        );
+    fn a_shell_call_is_its_command() {
+        for shell in ["Bash", "PowerShell"] {
+            assert_eq!(
+                tool_title(
+                    shell,
+                    &json!({"command":"gh pr checks 43","description":"Show pull request 43's checks"})
+                ),
+                ("Run command".to_string(), "gh pr checks 43".to_string()),
+                "{shell}"
+            );
+        }
     }
 
     #[test]
