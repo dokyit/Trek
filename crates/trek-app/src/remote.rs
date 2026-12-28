@@ -43,6 +43,7 @@ mod basecamp;
 pub mod bonjour;
 mod bot_chats;
 mod cards;
+mod catch_up;
 mod commands;
 mod designs;
 pub mod firewall;
@@ -1832,15 +1833,35 @@ impl Workspace {
             return Err(tr::HostError::not_found("No such thread"));
         }
         let scope = crate::workspace::Scope::Thread(req.thread_id.clone());
-        let mut prefs = self.prefs_in(&scope);
-        if let Some(key) = &req.agent {
-            let agent = AgentId::from_key(key);
+        // What its composer is on: a switch waiting for the next message, where there's one.
+        let chosen = self.chosen_prefs_in(&scope);
+        let moves = req.agent.is_some() || req.model.is_some();
+        let own = self.prefs_in(&scope);
+        // Held, a change goes on from a waiting switch, effort and account with it, unless it names
+        // another agent than the one waited for.
+        let agent = req.agent.as_deref().map(AgentId::from_key);
+        let mut prefs = match req.hold && agent.as_ref().is_none_or(|a| *a == chosen.agent) {
+            true => chosen.clone(),
+            false => own.clone(),
+        };
+        // Turned on for a model since left, it doesn't come back with another by itself. The thread
+        // goes on with its own model while a switch waits, so its own is asked as well.
+        let has =
+            |on: &crate::workspace::Prefs| self.has_fast(&on.agent, on.model.as_deref()).is_ok();
+        if moves && !has(&own) && !has(&chosen) {
+            prefs.fast = false;
+        }
+        if let Some(agent) = agent {
             if !self.ready_agents().contains(&agent) {
                 return Err(tr::HostError::not_found(format!(
                     "{} isn't set up on {}",
                     agent.display_name(),
                     crate::words::words().this_computer
                 )));
+            }
+            // A bot's thread that can't move there: nothing else of the change is made either.
+            if let Some(why) = self.held_from(&req.thread_id, &agent) {
+                return Err(tr::HostError::conflict(why));
             }
             if agent != prefs.agent {
                 // Another agent starts on its default model, as its model menu shows first.
@@ -1882,6 +1903,13 @@ impl Workspace {
         }
         if let Some(plan) = req.plan {
             prefs.plan = plan;
+        }
+        if let Some(fast) = req.fast {
+            if fast {
+                let on = if moves { &prefs } else { &chosen };
+                self.has_fast(&on.agent, on.model.as_deref())?;
+            }
+            prefs.fast = fast;
         }
         // Held, as the Mac's composer holds a pick of another agent: it moves with the next
         // message (with nothing said yet, it moves now). Unheld, as phones always moved it: now.
@@ -1954,8 +1982,6 @@ impl Workspace {
                 crate::words::words().this_computer
             )));
         }
-        let mut images = save_uploads(&req.images)?;
-        images.extend(sent_images);
         let hand_holding = req
             .access
             .map(|a| hand_holding(a, &self.settings))
@@ -1968,6 +1994,12 @@ impl Workspace {
                     .ok_or_else(|| tr::HostError::bad_request(format!("No effort called {e}")))
             })
             .transpose()?;
+        if req.fast {
+            self.has_fast(&agent, req.model.as_deref())?;
+        }
+        // Last of what may refuse it: a refused one leaves no pictures behind.
+        let mut images = save_uploads(&req.images)?;
+        images.extend(sent_images);
         // Started the way the Mac's composer starts one, without taking over the Mac's screen.
         // `draft_became` too: the Mac's own draft didn't become this thread, and the terminal dock
         // would give the draft's shells to it.
@@ -1988,6 +2020,8 @@ impl Workspace {
         self.draft_prefs.model = req.model.clone();
         self.draft_prefs.worktree = req.worktree;
         self.draft_prefs.plan = req.plan;
+        // Only what the phone said: it doesn't show what this computer's composer is on.
+        self.draft_prefs.fast = req.fast;
         if let Some(h) = hand_holding {
             self.draft_prefs.hand_holding = h;
         }
@@ -2032,8 +2066,6 @@ impl Workspace {
             .ok_or_else(|| tr::HostError::bad_request(format!("No study session called {kind}")))?;
         let (files, sent_images) = uploads::finished(&req.files)?;
         let text = uploads::mentioning(&req.text, &files);
-        let mut images = save_uploads(&req.images)?;
-        images.extend(sent_images);
         let mut prefs = self.study_prefs();
         let agent = AgentId::from_key(&req.agent);
         if !req.agent.is_empty() && agent != prefs.agent {
@@ -2055,9 +2087,19 @@ impl Workspace {
             prefs.effort = trek_core::Effort::parse(e)
                 .ok_or_else(|| tr::HostError::bad_request(format!("No effort called {e}")))?;
         }
+        if req.fast {
+            self.has_fast(&prefs.agent, prefs.model.as_deref())?;
+        }
+        prefs.fast = req.fast;
+        let saved = save_uploads(&req.images)?;
+        let images = saved.iter().cloned().chain(sent_images).collect();
         let started = self
             .begin_study(kind, &text, None, images, vec![], prefs, false, cx)
             .map_err(tr::HostError::other);
+        // Refused, it has no use for the pictures that came with it.
+        if started.is_err() {
+            forget_uploads(&saved);
+        }
         cx.notify();
         started
     }
@@ -2716,6 +2758,8 @@ impl Workspace {
                         matches!(l.known().next_back(), Some(Item::Notice { text }) if text == "Interrupted")
                     })),
             cut_left: t.run_state != RunState::Working && self.left_cut_off(&t.id),
+            fast: self.remote_fast(t),
+            sign_in: self.remote_turn_sign_in(t),
             // The bars over the Mac's composer (`bars.rs`).
             checks: self.remote_checks(t),
             compact_offer: self.remote_compact_offer(t),
@@ -2948,6 +2992,7 @@ impl Workspace {
                         id: m.id,
                         label: m.name,
                         efforts: m.efforts.iter().map(|e| e.as_str().to_string()).collect(),
+                        fast: m.fast.is_some(),
                     })
                     .collect();
                 tr::AgentOption {
@@ -4095,6 +4140,7 @@ fn request_cards(ws: &Workspace, id: &str) -> Vec<(String, tr::ItemBody)> {
                     ),
                     // "Always allow…": the rule it would add (`rules.rs`).
                     always_allow: rules::always_allow_draft(ws, id, p),
+                    about: catch_up::about(ws, id, p),
                 },
                 Some(trek_agents::Prompt::Questions(qs)) => tr::ItemBody::Question {
                     request_id: p.request_id.clone(),
@@ -4422,14 +4468,10 @@ fn save_uploads(images: &[tr::ImageUpload]) -> tr::HostResult<Vec<PathBuf>> {
     if images.is_empty() {
         return Ok(vec![]);
     }
-    let dir = trek_core::paths::data_dir().join("snapshots");
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| tr::HostError::other(format!("Couldn't keep the photo: {e}")))?;
-    let stamp = chrono::Local::now().format("%Y-%m-%d at %H.%M.%S");
-    images
+    // All of them are read before any is kept: one that can't be leaves none behind.
+    let read = images
         .iter()
-        .enumerate()
-        .map(|(i, img)| {
+        .map(|img| {
             let (bytes, ext) = img.decode().map_err(|e| {
                 tr::HostError::bad_request(format!("That photo couldn't be read: {e}"))
             })?;
@@ -4438,14 +4480,33 @@ fn save_uploads(images: &[tr::ImageUpload]) -> tr::HostResult<Vec<PathBuf>> {
                     "That photo is too big (10 MB at most)",
                 ));
             }
-            // The stamp is to the second, and two sends can land in one.
-            let n = UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let path = dir.join(format!("iPhone {stamp} {}-{n}.{ext}", i + 1));
-            std::fs::write(&path, bytes)
-                .map_err(|e| tr::HostError::other(format!("Couldn't keep the photo: {e}")))?;
-            Ok(path)
+            Ok((bytes, ext))
         })
-        .collect()
+        .collect::<tr::HostResult<Vec<_>>>()?;
+    let dir = trek_core::paths::data_dir().join("snapshots");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| tr::HostError::other(format!("Couldn't keep the photo: {e}")))?;
+    let stamp = chrono::Local::now().format("%Y-%m-%d at %H.%M.%S");
+    let mut kept = vec![];
+    for (i, (bytes, ext)) in read.into_iter().enumerate() {
+        // The stamp is to the second, and two sends can land in one.
+        let n = UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        kept.push(dir.join(format!("iPhone {stamp} {}-{n}.{ext}", i + 1)));
+        if let Err(e) = std::fs::write(&kept[i], bytes) {
+            forget_uploads(&kept);
+            return Err(tr::HostError::other(format!(
+                "Couldn't keep the photo: {e}"
+            )));
+        }
+    }
+    Ok(kept)
+}
+
+/// The photos of a message that came to nothing.
+fn forget_uploads(kept: &[PathBuf]) {
+    for photo in kept {
+        let _ = std::fs::remove_file(photo);
+    }
 }
 
 /// One of Trek's own slash commands, which only the Mac runs.

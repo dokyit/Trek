@@ -95,7 +95,7 @@ pub use node_setup::NodeSetup;
 pub use orchestrate::{TaskState, waiting_label};
 pub use setup::FreeList;
 pub(crate) use setup::{on_free_model, on_no_model};
-pub use sign_in::{SignedIn, offers_sign_in, signed_out, without_hint};
+pub use sign_in::{SignedIn, sign_in_hint, signed_out, without_hint};
 pub use turn_changes::{TurnRange, TurnSpans};
 
 use gpui_kit::{

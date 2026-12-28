@@ -71,6 +71,9 @@ fn settings() -> MacSettings {
         continue_on_other_account: None,
         phone_rules: None,
         send_failed_checks: None,
+        stay_reachable: None,
+        stay_refused: false,
+        last_selected: None,
     }
 }
 
@@ -114,6 +117,7 @@ fn long_transcript() -> Transcript {
         asked_by_trek: false,
         session_label: None,
         always_allow: None,
+        about: None,
     };
     items.push(Item {
         id: "rreq".into(),
@@ -311,6 +315,7 @@ impl RemoteHost for FakeHost {
             chart: None,
             projects: vec![],
             models: vec![],
+            waits: None,
         })
     }
 
@@ -2341,6 +2346,7 @@ async fn channel_host_round_trip() {
         effort: None,
         access: None,
         plan: false,
+        fast: false,
         images: vec![],
         files: vec![],
         study: None,

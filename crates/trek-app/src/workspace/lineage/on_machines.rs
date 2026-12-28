@@ -686,6 +686,7 @@ impl Workspace {
                 effort: Some(effort.as_str().to_string()),
                 access: Some(machines::access_of(access)),
                 plan,
+                fast: false,
                 images: vec![],
                 files: vec![],
                 study: None,

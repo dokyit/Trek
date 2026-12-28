@@ -11,6 +11,8 @@ use trek_remote as tr;
 
 /// How long a phone waits for the agents to answer before it gets what's known.
 const WAIT: Duration = Duration::from_secs(15);
+/// And for added accounts: `loading` says when one is still to come, and a phone asks again.
+const ACCOUNTS_WAIT: Duration = Duration::from_secs(3);
 
 impl Workspace {
     pub(super) fn remote_usage(&mut self, reply: tr::Reply<tr::Usage>, cx: &mut Context<Self>) {
@@ -22,7 +24,10 @@ impl Workspace {
             while started.elapsed() < WAIT {
                 let busy = this
                     .read_with(cx, |ws, _| {
-                        ws.usage_loading || ws.devin_loading || ws.grok_loading
+                        ws.usage_loading
+                            || ws.devin_loading
+                            || ws.grok_loading
+                            || (started.elapsed() < ACCOUNTS_WAIT && ws.usage_accounts_loading())
                     })
                     .unwrap_or(false);
                 if !busy {
@@ -64,19 +69,13 @@ impl Workspace {
                     }
                     None => None,
                 });
+                let account = self.usage_row_label(&u);
                 tr::ProviderUsage {
                     agent: agent_ref(&u.agent),
                     plan: u.plan,
-                    limits: u
-                        .limits
-                        .iter()
-                        .map(|l| tr::UsageLimit {
-                            label: l.label.clone(),
-                            percent: l.percent,
-                            resets_at: l.resets_at,
-                            window: l.window.clone(),
-                        })
-                        .collect(),
+                    limits: super::catch_up::usage_limits(&u.limits),
+                    account,
+                    accounts: self.remote_accounts(&u.agent),
                     note: u.note.map(String::from),
                     error: u.error.map(String::from),
                     no_limits: u.no_limits,
@@ -97,7 +96,10 @@ impl Workspace {
             .collect();
         tr::Usage {
             providers,
-            loading: self.usage_loading || self.devin_loading || self.grok_loading,
+            loading: self.usage_loading
+                || self.devin_loading
+                || self.grok_loading
+                || self.usage_accounts_loading(),
             picked: Some(self.usage_picked()),
         }
     }

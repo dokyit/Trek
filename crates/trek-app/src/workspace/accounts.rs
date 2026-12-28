@@ -17,6 +17,11 @@ use trek_core::accounts::Account;
 use trek_core::store::Thread;
 use trek_i18n::{Said, said, t};
 
+/// What an account's row says until it's signed in.
+pub fn not_signed_in() -> Said {
+    said!("settings-not-signed-in")
+}
+
 /// How long an account that met a limit with no reset known isn't offered to go on with.
 const LIMITED_FOR_MS: i64 = 60 * 60_000;
 
@@ -196,7 +201,7 @@ impl Workspace {
             detail: if self.account_signed_in(&a.id) {
                 who(self.accounts.status.get(&a.id))
             } else {
-                Some(said!("settings-not-signed-in"))
+                Some(not_signed_in())
             },
             label: a.label.into(),
             id: Some(a.id),
@@ -258,6 +263,14 @@ impl Workspace {
             Some(id) => self.accounts.status.insert(id.to_string(), status),
             None => self.agent_status.insert(agent.key(), status),
         };
+    }
+
+    /// An account of an agent on the Usage card is being read.
+    pub fn usage_accounts_loading(&self) -> bool {
+        !self.accounts.inflight.is_empty()
+            && (self.usage_shown().iter())
+                .flat_map(|agent| self.accounts_of(agent))
+                .any(|a| self.accounts.inflight.contains(&a.id))
     }
 
     /// Whether the account's sign-in is being checked.
@@ -521,9 +534,9 @@ impl Workspace {
     /// rather than that it has no limits.
     pub fn account_rows(&self, agent: &AgentId) -> Vec<UsageRow> {
         let now = self.now();
-        let not_signed_in = |mut row: UsageRow| {
+        let signed_out = |mut row: UsageRow| {
             row.no_limits = false;
-            row.error = Some(said!("settings-not-signed-in"));
+            row.error = Some(not_signed_in());
             row
         };
         self.accounts_of(agent)
@@ -535,12 +548,12 @@ impl Workspace {
                     (Some(st), _) if st.logged_in || st.account.is_some() => {
                         UsageRow::of_status(agent.clone(), st, None)
                     }
-                    (Some(st), _) => not_signed_in(UsageRow::of_status(agent.clone(), st, None)),
+                    (Some(st), _) => signed_out(UsageRow::of_status(agent.clone(), st, None)),
                     (None, Some(s)) => UsageRow::of_snapshot(agent.clone(), s, now, None),
                     (None, None) if self.account_checking(&a.id) => {
                         UsageRow::empty(agent.clone(), None)
                     }
-                    (None, None) => not_signed_in(UsageRow::empty(agent.clone(), None)),
+                    (None, None) => signed_out(UsageRow::empty(agent.clone(), None)),
                 };
                 row.account = Some(a.id);
                 row
