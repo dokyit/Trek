@@ -70,6 +70,12 @@ data class ComputerSettings(
     val phone_rules: Boolean? = null,
     /** The projects whose failing checks go back to their threads by themselves. */
     val send_failed_checks: List<String>? = null,
+    /** While it's plugged in the computer doesn't go to sleep by itself, so its phones reach it. */
+    val stay_reachable: Boolean? = null,
+    /** Its system wouldn't let Trek keep it awake when last asked. */
+    val stay_refused: Boolean = false,
+    /** New threads start with what was last selected; the defaults above say what that is now. */
+    val last_selected: Boolean? = null,
 ) {
     val access: Access get() = Access.of(default_access)
 }
@@ -98,6 +104,9 @@ data class SettingsChange(
     val resumeInterrupted: Boolean? = null,
     val continueOnOtherAccount: Boolean? = null,
     val sendFailedChecks: ProjectSwitch? = null,
+    val stayReachable: Boolean? = null,
+    /** Sent alone: the computer refuses it beside a default agent, model or effort. */
+    val lastSelected: Boolean? = null,
 ) {
     internal fun into(o: JsonObjectBuilder) = with(o) {
         defaultAgent?.let { put("default_agent", it) }
@@ -116,11 +125,15 @@ data class SettingsChange(
         resumeInterrupted?.let { put("resume_interrupted", it) }
         continueOnOtherAccount?.let { put("continue_on_other_account", it) }
         sendFailedChecks?.let { put("send_failed_checks", buildJsonObject { put("project_id", it.projectId); put("on", it.on) }) }
+        stayReachable?.let { put("stay_reachable", it) }
+        lastSelected?.let { put("last_selected", it) }
     }
 
     /** The settings with this change made, to show before the computer answers. */
     fun appliedTo(s: ComputerSettings): ComputerSettings {
         val agent = defaultAgent?.takeIf { it != s.default_agent }
+        // Picking a default is what ends "Last selected", even the agent it stands at now.
+        val picks = defaultAgent != null || defaultModel != null || defaultEffort != null
         return s.copy(
             default_agent = agent ?: s.default_agent,
             default_model = when {
@@ -139,6 +152,10 @@ data class SettingsChange(
             continue_on_other_account = continueOnOtherAccount ?: s.continue_on_other_account,
             send_failed_checks = sendFailedChecks?.let { p -> s.send_failed_checks?.let { on -> (on - p.projectId) + if (p.on) listOf(p.projectId) else emptyList() } }
                 ?: s.send_failed_checks,
+            stay_reachable = stayReachable ?: s.stay_reachable,
+            // Whether the computer lets it is for its answer to say.
+            stay_refused = s.stay_refused && stayReachable == null,
+            last_selected = s.last_selected?.let { was -> if (picks) false else lastSelected ?: was },
         )
     }
 }

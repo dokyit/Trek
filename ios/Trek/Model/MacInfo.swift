@@ -56,8 +56,12 @@ nonisolated struct AccountUsage: Codable, Hashable {
     var limits: [UsageLimit] = []
     var note: String? = nil
     var error: String? = nil
+    /// Said only when it's so: an account that says nothing hasn't been read yet.
     var noLimits: Bool? = nil
     var asOf: Int64? = nil
+
+    /// It has something to show.
+    var read: Bool { noLimits == true || !limits.isEmpty || note != nil || error != nil }
 }
 
 extension Usage {
