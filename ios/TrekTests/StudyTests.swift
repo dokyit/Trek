@@ -125,13 +125,15 @@ struct StudySessionTests {
     }
 
     /// What the Mac draws with a symbol of Trek's isn't drawn with Apple's lookalike. Siri's list and
-    /// the Live Activity may only show Apple's, and the demo draws no more than it's told.
+    /// the Live Activity may only show Apple's, and the demo draws no more than it's told. (`xmark.circle` isn't here: filled, it's
+    /// the button that clears a field, as on every iPhone.)
     @Test func noLookalikeStandsForATrekSymbol() throws {
         let retired = ["mountain.2", "note.text", "point.3.connected.trianglepath.dotted", "gearshape", "bubble.left",
                        "bubble.left.and.text.bubble.right", "hand.raised", "questionmark.bubble", "list.bullet.clipboard", "pin.slash",
                        "archivebox", "moon.zzz", "tray", "tray.and.arrow.down", "arrow.triangle.branch", "arrow.triangle.merge",
                        "arrow.uturn.backward", "apple.terminal", "doc.text", "person.2", "wrench.adjustable", "server.rack", "laptopcomputer",
-                       "checkmark.shield", "exclamationmark.triangle", "slider.horizontal.3", "paperplane", "square.and.pencil", "desktopcomputer", "square.3.layers.3d", "chart.pie"]
+                       "checkmark.shield", "exclamationmark.triangle", "slider.horizontal.3", "paperplane", "square.and.pencil", "desktopcomputer", "square.3.layers.3d", "chart.pie",
+                       "globe", "pencil", "arrow.clockwise", "info.circle", "person.crop.circle"]
         let trek = RepoFiles.ios.appendingPathComponent("Trek")
         let files = FileManager.default.enumerator(at: trek, includingPropertiesForKeys: nil)
         var read = 0, found: [String] = []

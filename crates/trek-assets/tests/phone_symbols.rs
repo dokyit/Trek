@@ -308,6 +308,65 @@ fn the_phones_drawings_are_made_from_the_desktops_icons() {
     assert!(problems.is_empty(), "{problems:#?}\n{FIX}");
 }
 
+/// What stands under a "From:" line is that icon, not another's or half of one: Android draws a
+/// path for each shape, Lucide's own word for word, and the iPhone has all 27 weights and sizes,
+/// whose outlines (stroked by the generator) no other icon has.
+#[test]
+fn the_phones_drawings_draw_what_they_were_made_from() {
+    let mut problems = vec![];
+    for drawing in android().into_values().collect::<BTreeSet<_>>() {
+        let file = format!("{ANDROID_DRAWINGS}/{drawing}.xml");
+        let text = read(&file);
+        let (from, body) = text
+            .split_once("<!-- From: ")
+            .and_then(|(_, rest)| rest.split_once(" -->"))
+            .unwrap_or_else(|| panic!("{file} has no From: line"));
+        let drawn: Vec<&str> = quoted(body, "android:pathData=\"").collect();
+        let made: Vec<&str> = from.split_inclusive('>').collect();
+        if drawn.len() != made.len() {
+            problems.push(format!(
+                "{file} draws {} shapes of {}",
+                drawn.len(),
+                made.len()
+            ));
+        }
+        for (shape, path) in made.iter().zip(&drawn) {
+            if shape.starts_with("<path") && quoted(shape, " d=\"").next() != Some(path) {
+                problems.push(format!("{file} draws {path} for {shape}"));
+            }
+        }
+    }
+    let mut seen = BTreeMap::new();
+    for drawing in iphone().into_values().collect::<BTreeSet<_>>() {
+        let file = format!("{IOS_DRAWINGS}/{drawing}.symbolset/{drawing}.svg");
+        let text = read(&file);
+        let symbols = text
+            .split_once("<g id=\"Symbols\">")
+            .unwrap_or_else(|| panic!("{file} has no symbols"))
+            .1;
+        let drawn: BTreeSet<&str> = quoted(symbols, " d=\"").filter(|d| !d.is_empty()).collect();
+        if drawn.len() != 27 {
+            problems.push(format!(
+                "{file} has {} of 27 weights and sizes",
+                drawn.len()
+            ));
+        }
+        for path in drawn {
+            if let Some(other) = seen.insert(path.to_string(), drawing.clone()) {
+                problems.push(format!("{file} draws {other}"));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}\n{FIX}");
+}
+
+/// The values of an attribute, `before` being its name up to the opening quote.
+fn quoted<'a>(text: &'a str, before: &'a str) -> impl Iterator<Item = &'a str> {
+    text.split(before)
+        .skip(1)
+        .map(|rest| rest.split('"').next().unwrap())
+}
+
 /// An SVG's shapes as written, spaces evened out, one after another: what the generators write down.
 fn shapes(svg: &str) -> String {
     let kinds = [
