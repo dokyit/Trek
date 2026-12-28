@@ -242,6 +242,16 @@ private struct ThreadScreen: View {
     @State private var sawRow = false
     @Environment(\.dismiss) private var dismiss
 
+    private func quotePicker(beside: Bool) -> some View {
+        QuotePicker(markdown: composer.quoting ?? "", quote: { quote in
+            guard composer.quote(quote) else {
+                return model.show("That's too long to quote. Pick a shorter part.", error: true)
+            }
+            composer.quoting = nil
+            composer.focusRequest += 1
+        }, close: { composer.quoting = nil }, beside: beside)
+    }
+
     private var threadID: String { store.id }
     private var thread: ThreadSummary? { store.summary }
     /// The machine this thread is on, once it can't be reached (not while it's still connecting:
@@ -298,6 +308,16 @@ private struct ThreadScreen: View {
             // Between the title bar and the keyboard (or the screen's foot): what the requests
             // over the composer may take, the strip under the title kept clear.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+            // Words of an answer to ask about: beside the thread on an iPad, a sheet on an iPhone. (An
+            // `inspector` here had the navigation bar lay itself out without end, open or not.)
+            .safeAreaInset(edge: .trailing, spacing: 0) {
+                if sizeClass == .regular, composer.quoting != nil {
+                    quotePicker(beside: true)
+                        .frame(width: 380)
+                        .transition(.move(edge: .trailing))
+                }
+            }
+            .animation(.smooth(duration: 0.25), value: composer.quoting != nil)
             // Not in the Mac's list any more (deleted or archived there): nothing here can be sent.
             .overlay {
                 if gone { MissingThread(machine: model.link(for: threadID)?.name) { leave() } }
@@ -340,16 +360,8 @@ private struct ThreadScreen: View {
             } message: {
                 Text("It leaves your threads on the Mac too.")
             }
-            // Words of an answer to ask about: beside the thread on an iPad, a sheet on an iPhone.
-            .inspector(isPresented: Binding(get: { composer.quoting != nil }, set: { if !$0 { composer.quoting = nil } })) {
-                QuotePicker(markdown: composer.quoting ?? "", quote: { quote in
-                    guard composer.quote(quote) else {
-                        return model.show("That's too long to quote. Pick a shorter part.", error: true)
-                    }
-                    composer.quoting = nil
-                    composer.focusRequest += 1
-                }, close: { composer.quoting = nil }, covers: sizeClass != .regular)
-                .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
+            .sheet(isPresented: Binding(get: { composer.quoting != nil && sizeClass != .regular }, set: { if !$0 { composer.quoting = nil } })) {
+                quotePicker(beside: false)
             }
             .sheet(isPresented: $showingGit) { GitSheet(threadID: threadID).grows(from: .git, in: growing) }
             .sheet(isPresented: $showingUsage) { UsageSheet(host: model.link(for: threadID)) }

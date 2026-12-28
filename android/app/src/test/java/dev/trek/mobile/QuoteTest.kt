@@ -127,7 +127,7 @@ class QuoteTest {
             | 1 |  |
         """.trimIndent()
         assertEquals(
-            "Plan\n\nRead the store.rs file.\n\n1. First\n    • inside\n2. Second\n\n[x] done\n\nfn main() {}\n\na\tb\n1\t",
+            "Plan\n\nRead the store.rs file.\n\n1. First\n    • inside\n2. Second\n\n[x] done\n\nfn main() {}\n\na  \tb\n1  \t",
             AnswerText.pieces(answer, SpanStyle(), SpanStyle()).single().text,
         )
     }
