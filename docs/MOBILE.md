@@ -1833,7 +1833,8 @@ item: {"id":"r1","seq":7,"at":null,"kind":"approval","request_id":"r1","title":"
 computer says nothing of what it costs or uses beyond its name, so a phone says "Fast" too. On a
 model without it, turning it on is a `bad_request` and nothing of the change is made. A `new_thread`
 that doesn't say `fast` starts without it, whatever the computer's own composer is on. A row says
-`fast` while it's on for a model that has it.
+`fast` while it's on for a model that has it. Another agent or model keeps it only while the one
+before had it.
 
 ```json
 {"type":"set_prefs","id":"1","thread_id":"t","fast":true}   → ack
@@ -1850,7 +1851,9 @@ row: "sign_in":{"agent":"claude-code","label":"Sign in to Claude Code","hint":"S
 
 **`usage_accounts`**: an agent keeps its one row, its normal login's (`account` says what that's
 called once there are others), and its other accounts are inside it, by the names the user gave them.
-Who an account is signed in as isn't sent.
+Who an account is signed in as isn't sent, nor an agent's own words for what went wrong: `error` is
+"Not signed in" or "Couldn't read its usage". An account with nothing beside its `label` hasn't been
+read yet (`loading` is true until it has): only `no_limits` says a plan has no limits.
 
 ```json
 {"agent":{"key":"claude-code",…},"plan":"Claude Max","limits":[…],"account":"Default",
