@@ -1180,7 +1180,6 @@ impl SettingsView {
     /// when it was last seen, and Forget; then "Add a machine…".
     fn machines_section(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
-        let this = &t!("hub-this-computer");
         let mut out = vec![Self::heading(&t!("mobile-machines"), cx)];
         let ws = self.workspace.read(cx);
         let machines: Vec<(String, String, bool, String)> = ws
@@ -1191,7 +1190,7 @@ impl SettingsView {
                 let route = m.entry.paired.routes.first().cloned().unwrap_or_default();
                 // Where it stands: connected on which address, or since when it isn't, and
                 // why and what to do when Trek can tell.
-                let seen = match crate::machines::offline_note(m, &ws.machines.here, this) {
+                let seen = match crate::machines::offline_note(m, &ws.machines.here) {
                     None => t!("mobile-machine-connected", route = route),
                     Some(note) => note,
                 };

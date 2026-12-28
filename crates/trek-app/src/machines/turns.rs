@@ -15,6 +15,7 @@ use std::pin::Pin;
 use std::time::Duration;
 use trek_core::checkpoint::{Change, FileChange};
 use trek_core::store::Item;
+use trek_i18n::{Said, said, t};
 use trek_remote as tr;
 use trek_remote::client::ClientError;
 
@@ -23,13 +24,14 @@ pub struct TurnPreview {
     /// Its agent can't take its own session back to there: it carries on from a recap.
     pub recap: bool,
     /// The files restoring would change, or why none can be put back.
-    pub files: Result<Vec<FileChange>, String>,
+    pub files: Result<Vec<FileChange>, Said>,
 }
 
 /// A machine's refusal as a toast says it. A machine on a Trek that doesn't know the request
 /// ("Unknown message type", or the "This Mac can't …" its host answers by default) is said to
-/// need a newer Trek, with the version when it's known (`since`), never "do it there".
-pub fn refused(e: &ClientError, name: &str, what: &str, since: Option<&str>) -> String {
+/// need a newer Trek, with the version when it's known (`since`), never "do it there". `what` was
+/// asked, as a `machine-do-…` message says it.
+pub fn refused(e: &ClientError, name: &str, what: &Said, since: Option<&str>) -> Said {
     match e {
         ClientError::Server { code, message }
             if *code == tr::ErrorCode::BadRequest
@@ -38,16 +40,28 @@ pub fn refused(e: &ClientError, name: &str, what: &str, since: Option<&str>) -> 
         {
             needs_newer(name, what, since)
         }
-        ClientError::Server { message, .. } => format!("Couldn't {what} on {name}: {message}"),
-        other => format!("Couldn't {what} on {name}: {other}"),
+        ClientError::Server { message, .. } => {
+            said!("machine-refused", what = what, name = name, why = message)
+        }
+        other => said!(
+            "machine-refused",
+            what = what,
+            name = name,
+            why = other.said()
+        ),
     }
 }
 
 /// "T-Book needs Trek 0.4.68 or later to rewind from here."
-pub fn needs_newer(name: &str, what: &str, since: Option<&str>) -> String {
+pub fn needs_newer(name: &str, what: &Said, since: Option<&str>) -> Said {
     match since {
-        Some(since) => format!("{name} needs Trek {since} or later to {what} from here."),
-        None => format!("{name} needs a newer Trek to {what} from here."),
+        Some(since) => said!(
+            "machine-needs-version",
+            name = name,
+            since = since,
+            what = what
+        ),
+        None => said!("machine-needs-newer", name = name, what = what),
     }
 }
 
@@ -104,9 +118,7 @@ impl Workspace {
             if !serves {
                 return TurnPreview {
                     recap: false,
-                    files: Err(format!(
-                        "{name} needs a newer Trek to say which files it would put back, so they stay as they are."
-                    )),
+                    files: Err(said!("machine-preview-needs-newer", name = name)),
                 };
             }
             match client.request(tr::ClientMessage::TurnPreview(req)).await {
@@ -120,15 +132,16 @@ impl Workspace {
                                 change: change_of(f.change),
                             })
                             .collect()),
-                        (None, Some(why)) => Err(why),
-                        (None, None) => Err(format!("{name} has no checkpoint of the files.")),
+                        (None, Some(why)) => Err(why.into()),
+                        (None, None) => Err(said!("machine-no-checkpoint", name = name)),
                     },
                 },
                 Ok(other) => TurnPreview {
                     recap: false,
-                    files: Err(format!(
-                        "Couldn't check the files on {name}: unexpected reply ({})",
-                        super::tr_kind(&other)
+                    files: Err(said!(
+                        "machine-preview-unexpected",
+                        name = name,
+                        reply = super::tr_kind(&other)
                     )),
                 },
                 // What the machine says stands in the way, in its own words ("Stop the running
@@ -138,11 +151,11 @@ impl Workspace {
                     message,
                 }) => TurnPreview {
                     recap: false,
-                    files: Err(message),
+                    files: Err(message.into()),
                 },
                 Err(e) => TurnPreview {
                     recap: false,
-                    files: Err(refused(&e, &name, "check the files", None)),
+                    files: Err(refused(&e, &name, &said!("machine-do-check-files"), None)),
                 },
             }
         }))
@@ -159,7 +172,7 @@ impl Workspace {
         action: tr::TurnAction,
         model: Option<String>,
         restore: bool,
-        what: &'static str,
+        what: Said,
         then: impl FnOnce(&mut Self, Result<Done, String>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -179,7 +192,7 @@ impl Workspace {
                     thread_id, text, ..
                 }) => Ok((thread_id, text)),
                 Ok(_) => Ok((None, None)),
-                Err(e) => Err(refused(&e, &name, what, None)),
+                Err(e) => Err(refused(&e, &name, &what, None).shown().into_owned()),
             };
             let _ = this.update(cx, |ws, cx| then(ws, done, cx));
         })
@@ -225,7 +238,7 @@ impl Workspace {
             return false;
         }
         cx.emit(WorkspaceEvent::Toast {
-            message: "Stop the running turn first.".into(),
+            message: t!("stop-turn-first"),
             undo: None,
         });
         true
@@ -253,9 +266,9 @@ impl Workspace {
         };
         let back = message.and_then(|m| self.machine_said(id, &m, cx));
         let (action, what) = if undo {
-            (tr::TurnAction::Undo, "undo the turn")
+            (tr::TurnAction::Undo, said!("machine-do-undo-turn"))
         } else {
-            (tr::TurnAction::Rewind, "rewind")
+            (tr::TurnAction::Rewind, said!("machine-do-rewind"))
         };
         let thread = id.to_string();
         self.machine_turn_action(
@@ -303,7 +316,7 @@ impl Workspace {
             tr::TurnAction::Retry,
             model,
             restore,
-            "retry",
+            said!("machine-do-retry"),
             |_, done, cx| {
                 if let Err(message) = done {
                     cx.emit(WorkspaceEvent::Failure { message });
@@ -338,7 +351,7 @@ impl Workspace {
             tr::TurnAction::Rewind,
             None,
             restore,
-            "send the edited message",
+            said!("machine-do-resend"),
             move |ws, done, cx| match done {
                 Ok(_) => ws.machine_send(&thread, text, images, None, cx),
                 Err(message) => {
@@ -367,8 +380,7 @@ impl Workspace {
             ForkAt::End => {
                 if self.turn_running(id) {
                     cx.emit(WorkspaceEvent::Toast {
-                        message: "Wait for the turn to finish, or fork from an earlier message."
-                            .into(),
+                        message: t!("fork-turn-running"),
                         undo: None,
                     });
                     return;
@@ -382,7 +394,7 @@ impl Workspace {
         };
         let Some(item) = item else {
             cx.emit(WorkspaceEvent::Toast {
-                message: "There's no finished turn to fork from yet. Open the thread and try again once it has answered.".into(),
+                message: t!("machine-fork-no-turn"),
                 undo: None,
             });
             return;
@@ -394,15 +406,14 @@ impl Workspace {
             tr::TurnAction::Fork,
             None,
             false,
-            "fork the thread",
+            said!("machine-do-fork"),
             move |ws, done, cx| match done {
                 Ok((Some(fork), text)) => {
                     let message = back.or(text.map(|t| (t, vec![])));
                     ws.open_machine_fork(&host, &fork, scope, message, cx);
                 }
                 Ok((None, _)) => cx.emit(WorkspaceEvent::Failure {
-                    message: "The fork was made, but its machine didn't say which thread it is."
-                        .into(),
+                    message: t!("machine-fork-unnamed"),
                 }),
                 Err(message) => cx.emit(WorkspaceEvent::Failure { message }),
             },
@@ -436,8 +447,7 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| {
                 if ws.thread(&local).is_none() {
                     cx.emit(WorkspaceEvent::Failure {
-                        message: "The fork was made, but hasn't shown up here yet. It's in the machine's list."
-                            .into(),
+                        message: t!("machine-fork-not-seen"),
                     });
                     return;
                 }
@@ -475,7 +485,9 @@ impl Workspace {
                 .get(host)
                 .map_or_else(String::new, |m| m.entry.name.clone());
             cx.emit(WorkspaceEvent::Toast {
-                message: needs_newer(&name, "snooze its threads", None),
+                message: needs_newer(&name, &said!("machine-do-snooze"), None)
+                    .shown()
+                    .into_owned(),
                 undo: None,
             });
             return;
@@ -506,7 +518,9 @@ pub fn confirm_delete(
         let (name, thread_id, client) = ws.machine_for(&id, cx)?;
         if !ws.machines.serves(&id, tr::feature::DELETE) {
             cx.emit(WorkspaceEvent::Toast {
-                message: needs_newer(&name, "delete its threads", None),
+                message: needs_newer(&name, &said!("machine-do-delete-threads"), None)
+                    .shown()
+                    .into_owned(),
                 undo: None,
             });
             return None;
@@ -530,7 +544,8 @@ pub fn confirm_delete(
             // Every Trek that runs threads for another asks first; one that didn't has deleted it.
             Ok(_) => return,
             Err(e) => {
-                let message = refused(&e, &name, "delete the thread", None);
+                let why = refused(&e, &name, &said!("machine-do-delete-thread"), None);
+                let message = why.shown().into_owned();
                 let _ = ws.update(cx, |_, cx| cx.emit(WorkspaceEvent::Failure { message }));
                 return;
             }
@@ -539,10 +554,10 @@ pub fn confirm_delete(
             window.open_alert_dialog(cx, move |alert, _, _| {
                 let (ws, id) = (ws.clone(), id.clone());
                 alert
-                    .title(format!("Delete “{title}” on {name}?"))
+                    .title(t!("machine-delete-title", title = &title, name = &name))
                     .description(words.clone())
                     .confirm()
-                    .ok_text("Delete")
+                    .ok_text(t!("connections-delete"))
                     .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
                     .on_ok(move |_, _, cx| {
                         ws.update(cx, |ws, cx| {
@@ -570,30 +585,33 @@ mod tests {
             code: tr::ErrorCode::BadRequest,
             message: "Unknown message type \"turn_preview\"".into(),
         };
+        let rewind = said!("machine-do-rewind");
         assert_eq!(
-            refused(&unknown, "T-Book", "rewind", Some("0.4.68")),
+            refused(&unknown, "T-Book", &rewind, Some("0.4.68")),
             "T-Book needs Trek 0.4.68 or later to rewind from here."
         );
         assert_eq!(
-            refused(&unknown, "T-Book", "rewind", None),
+            refused(&unknown, "T-Book", &rewind, None),
             "T-Book needs a newer Trek to rewind from here."
         );
         let default = ClientError::Server {
             code: tr::ErrorCode::BadRequest,
             message: "This Mac can't do that to a thread".into(),
         };
-        assert!(refused(&default, "T-Book", "fork the thread", None).contains("newer Trek"));
+        assert!(
+            refused(&default, "T-Book", &said!("machine-do-fork"), None).contains("newer Trek")
+        );
         // What the machine did say is passed on in its own words, without the code.
         let busy = ClientError::Server {
             code: tr::ErrorCode::BadRequest,
             message: "Stop the running turn to rewind".into(),
         };
         assert_eq!(
-            refused(&busy, "T-Book", "rewind", None),
+            refused(&busy, "T-Book", &rewind, None),
             "Couldn't rewind on T-Book: Stop the running turn to rewind"
         );
         assert!(
-            refused(&ClientError::Disconnected, "T-Book", "rewind", None)
+            refused(&ClientError::Disconnected, "T-Book", &rewind, None)
                 .starts_with("Couldn't rewind on T-Book: the connection dropped")
         );
     }

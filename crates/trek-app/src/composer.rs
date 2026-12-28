@@ -34,7 +34,7 @@ use trek_core::orchestrate::{Consult, Consultant, Style};
 use trek_core::settings::FollowUp;
 use trek_core::store::Item;
 use trek_core::{AgentId, Effort, HandHolding, RunState};
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 mod carry_bar;
 mod checks_bar;
@@ -149,6 +149,9 @@ pub struct Composer {
     placeholder: std::borrow::Cow<'static, str>,
     /// The prediction after the caret (`predict`).
     prediction: predict::Prediction,
+    /// Whether Plan mode was on when last shown, for the thread or draft of this key, and what a
+    /// screen reader was told of it since (`plan_announcer`).
+    plan_heard: (String, bool, Option<&'static str>),
     /// What was typed for the threads and drafts not on screen, by `draft_key`. A split's two
     /// composers share theirs: a thread's message is there for whichever pane it next opens in.
     drafts: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Draft>>>,
@@ -182,7 +185,7 @@ struct Editing {
     /// Put the files back as they were when it was first sent; `None` when there's no checkpoint.
     restore: Option<bool>,
     /// Why the files can't be put back, when they can't.
-    why_not: String,
+    why_not: Said,
     /// What putting the files back would change, once checked.
     files: EditFiles,
     /// What the composer held before (text, images): back on cancel, and once the edit is sent.
@@ -446,6 +449,14 @@ impl Composer {
                 }
                 // Another thread or draft on screen: what was typed stays with the one it was typed for.
                 this.follow_route(window, cx);
+                // Off screen, its announcement goes: coming back is no switch of Plan mode.
+                let there = {
+                    let ws = ws.read(cx);
+                    ws.thread_id_in(&this.scope).is_some() || ws.is_draft_in(&this.scope)
+                };
+                if !there {
+                    this.plan_heard.2 = None;
+                }
                 this.end_take_when_closed(window, cx);
                 // Mid-turn the prompt says where a message goes; on Study, what to learn or
                 // practise; in a study session, that thinking out loud is welcome.
@@ -561,6 +572,7 @@ impl Composer {
             removed_quotes: vec![],
             placeholder: placeholder(None, Prompt::Plain),
             prediction: Default::default(),
+            plan_heard: Default::default(),
             drafts: Default::default(),
             machine_upload: None,
             _subscriptions: subscriptions,
@@ -934,7 +946,7 @@ impl Composer {
                 thread: thread.to_string(),
                 item,
                 restore: check.is_some().then_some(true),
-                why_not: "Its machine isn't connected.".into(),
+                why_not: said!("composer-restore-machine-away"),
                 files: EditFiles::Checking,
                 draft,
                 replaced,
@@ -951,7 +963,8 @@ impl Composer {
         let why_not = ws
             .no_checkpoint(thread, &item)
             .unwrap_or(crate::workspace::NoCheckpoint::Missing)
-            .explain();
+            .explain()
+            .into();
         // Which files sending it would put back (those its turns changed), found off the main thread.
         let check = checkpoint.as_ref().map(|_| {
             let files = ws.rewind_files(thread, &item);
@@ -1442,7 +1455,7 @@ impl Composer {
                     }))
             }
             (None, _) => ui::check_row("edit-restore", "Restore files", false, true, cx)
-                .tooltip(tooltip(e.why_not.clone())),
+                .tooltip(tooltip(e.why_not.shown().into_owned())),
         };
         Some(
             h_flex()
@@ -3572,6 +3585,31 @@ impl Composer {
         pickers::picker_action(self, key, window, cx);
     }
 
+    /// What a screen reader is told as Plan mode is switched, by whichever way: a live region with
+    /// nothing on screen. The pill shows it, but the keyboard stays in the prompt, where nothing
+    /// said so. Going to a thread where it's the other way round isn't a switch.
+    fn plan_announcer(&mut self, cx: &App) -> impl IntoElement + use<> {
+        let key = self.target(cx);
+        let plan = self.workspace.read(cx).prefs_in(&self.scope).plan;
+        if self.plan_heard.0 != key {
+            self.plan_heard = (key, plan, None);
+        } else if self.plan_heard.1 != plan {
+            self.plan_heard.1 = plan;
+            self.plan_heard.2 = Some(match plan {
+                true => "Plan mode on",
+                false => "Plan mode off",
+            });
+        }
+        div()
+            .id("plan-announcer")
+            .absolute()
+            .size_0()
+            .overflow_hidden()
+            .role(gpui_kit::Role::Status)
+            .aria_live(gpui_kit::accesskit::Live::Polite)
+            .when_some(self.plan_heard.2, |el, words| el.aria_value(words))
+    }
+
     /// Enter reaches us before the textarea: it picks a row while a picker is open, and sends on
     /// ⌘↩ in "send with ⌘↩" mode (the textarea would otherwise insert a newline first).
     fn on_enter(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) {
@@ -4813,7 +4851,7 @@ impl Composer {
         let project = ws.draft_project_in(&self.scope).filter(|_| main_draft);
         let chosen = (ws.draft_machine(project.as_deref())).filter(|_| main_draft);
         let elsewhere = chosen.is_some();
-        let on = |name: &str| wide(&format!("On {name}"));
+        let on = |name: &str| wide(&t!("hub-source-on", machine = name));
         let mut lead = Lead::default();
         if with_project {
             lead.name(wide(&self.project_label(cx)));
@@ -4821,12 +4859,12 @@ impl Composer {
         if main_draft && (project.is_some() || !ws.machines.list.is_empty()) {
             match chosen.as_deref().and_then(|id| ws.machines.get(id)) {
                 Some(m) => lead.name(on(&m.entry.name)),
-                None => lead.word(on(crate::words::words().this_computer)),
+                None => lead.word(wide(&t!("composer-on-this-computer"))),
             }
         }
         if let Some((name, _, doing)) = self.on_machine(cx) {
             lead.name(on(&name));
-            lead.fixed += doing.map_or(0., |d| space::S + wide(d));
+            lead.fixed += doing.map_or(0., |d| space::S + wide(&d));
         }
         let worktree = (ws.thread_in(&self.scope)).and_then(|t| t.worktree.as_ref());
         let draft_worktree = is_draft && ws.prefs_in(&self.scope).worktree;
@@ -6477,6 +6515,7 @@ impl Render for Composer {
                     .when(self.voice.phase == voice::Phase::Sending, |el| {
                         el.pb(px(2.))
                     })
+                    .child(self.plan_announcer(cx))
                     .map(|el| {
                         if self.voice.active() {
                             el.child(self.voice_preview(window, cx))

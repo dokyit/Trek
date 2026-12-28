@@ -477,11 +477,11 @@ jobs:
 
       # Not workspace members either (see Windows above): what brings an input method's text to a
       # window under X11, where one it couldn't read once ended the app. No X server needed. And the
-      # crash reporter's socket, whose waits are Trek's own.
-      - name: Test (vendored X11 input method crates, minidumper)
+      # crash reporter's socket, whose waits are Trek's own. And what Orca is told of the window.
+      - name: Test (vendored X11 input method crates, minidumper, AT-SPI adapter)
         if: needs.plan.outputs.full == 'true'
         run: |
-          cargo test --config "$CI_PROFILE" --locked -p xim-ctext -p xim-parser -p zed-xim -p minidumper --lib
+          cargo test --config "$CI_PROFILE" --locked -p xim-ctext -p xim-parser -p zed-xim -p minidumper -p accesskit_atspi_common --lib
           cargo test --config "$CI_PROFILE" --locked -p gpui-pre-linux --lib -- x11::xim_handler
 
       # Nor is the text view and the controls every window is made of. Where Trek's copy differs from

@@ -1,6 +1,6 @@
 //! Where Trek's own blocker is built: in a process of its own, never in the app.
 //!
-//! Reading uBlock Origin's lists into WebKit's rules and the page engine takes hundreds of
+//! Reading uBlock Origin's lists into WebKit's rules and the engine takes hundreds of
 //! megabytes for a few seconds. Built in the app, the allocator kept most of that afterwards, a
 //! few hundred megabytes more with each build, though nothing used it (macOS: `Malloc Large
 //! (empty)` in `vmmap`; `malloc_zone_pressure_relief` gave none of it back). So the app starts
@@ -9,6 +9,9 @@
 //!
 //! What was made is kept in `adblock/built`, found again by what it was made from ([`Keys`]), so a
 //! look at the lists that finds them unchanged, and Trek's next start, build nothing.
+//!
+//! On Windows the engine answers WebView2's requests itself, so WebKit's rules aren't made
+//! ([`WEBKIT`]).
 
 use super::{engine, lists};
 use memmap2::Mmap;
@@ -19,6 +22,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+
+/// Whether the network filters are made into WebKit's rules here.
+pub const WEBKIT: bool = !cfg!(windows);
 
 /// Set in the helper process.
 const BUILDER_ENV: &str = "TREK_ADBLOCK_BUILDER";
@@ -33,9 +39,19 @@ const LONGEST: Duration = Duration::from_secs(300);
 /// and which file it was then.
 static HELPER: OnceLock<(PathBuf, FileId)> = OnceLock::new();
 
-/// A file's device, inode, size and time of change: another file in its place has others.
+/// A file's device, inode, size and time of change (on Windows the time it was made in place of
+/// the first two): another file in its place has others.
 type FileId = (u64, u64, u64, i64);
 
+#[cfg(windows)]
+fn file_id(path: &Path) -> Option<FileId> {
+    use std::os::windows::fs::MetadataExt as _;
+    let m = std::fs::metadata(path).ok()?;
+    let changed = i64::try_from(m.last_write_time()).ok()?;
+    Some((0, m.creation_time(), m.file_size(), changed))
+}
+
+#[cfg(not(windows))]
 fn file_id(path: &Path) -> Option<FileId> {
     use std::os::unix::fs::MetadataExt as _;
     let m = std::fs::metadata(path).ok()?;
@@ -179,7 +195,11 @@ pub fn make(job: &Job) -> Result<(), String> {
     std::fs::create_dir_all(dir(&job.base)).map_err(|e| e.to_string())?;
     let sources = engine::sources(&job.base);
     if job.rules {
-        let (rules, stats) = engine::content_rules(&sources, &job.user);
+        let (rules, stats) = if WEBKIT {
+            engine::content_rules(&sources, &job.user)
+        } else {
+            (vec![], engine::counted(&sources))
+        };
         for (i, json) in rules.iter().enumerate() {
             write(&rules_path(&job.base, job.keys, i), json.as_bytes())?;
         }
@@ -224,8 +244,9 @@ pub fn run_if_builder() {
 async fn ask(helper: &Path, job: &Job) -> Result<(), String> {
     use tokio::io::AsyncWriteExt as _;
     let mut command = trek_core::procs::async_command(helper);
+    #[cfg(not(windows))]
+    command.arg0("Trek Ad Blocker");
     command
-        .arg0("Trek Ad Blocker")
         .env(BUILDER_ENV, "1")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
@@ -373,14 +394,23 @@ mod tests {
                 ))
                 .unwrap()
         };
-        assert_eq!(prepared(false, Some("/usr/bin/true")).webkit_lists, 1);
-        assert!(rules_there(&base, keys, 1) && open(&base, keys).is_ok());
+        // A program that answers with nothing done.
+        let nothing = if cfg!(windows) {
+            r"C:\Windows\System32\whoami.exe"
+        } else {
+            "/usr/bin/true"
+        };
+        let made = prepared(false, Some(nothing));
+        assert_eq!(made.webkit_lists, usize::from(WEBKIT));
+        assert_eq!((made.lists, made.network), (1, 1));
+        assert_eq!(rules_there(&base, keys, 1), WEBKIT);
+        assert!(open(&base, keys).is_ok());
         // Compiled and tidied, then no longer in WebKit's store: the rules can be had again.
         tidy(&base, keys);
         assert_eq!(prepared(false, None).took, Duration::ZERO);
         assert!(!rules_there(&base, keys, 1));
         prepared(true, None);
-        assert!(rules_there(&base, keys, 1));
+        assert_eq!(rules_there(&base, keys, 1), WEBKIT);
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -415,10 +445,12 @@ mod tests {
             vec![".generic-ad".to_string()]
         );
         let stats = read_stats(&base, keys).unwrap();
-        assert_eq!((stats.lists, stats.webkit_lists), (1, 1));
+        assert_eq!((stats.lists, stats.webkit_lists), (1, usize::from(WEBKIT)));
         // Compiled: the rules go, what the next start needs stays.
         let rules = rules_path(&base, keys, 0);
-        assert!(std::fs::read_to_string(&rules).unwrap().contains("ads"));
+        if WEBKIT {
+            assert!(std::fs::read_to_string(&rules).unwrap().contains("ads"));
+        }
         tidy(&base, keys);
         assert!(!rules.exists());
         assert!(read_stats(&base, keys).is_some() && open(&base, keys).is_ok());

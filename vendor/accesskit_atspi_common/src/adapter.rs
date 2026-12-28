@@ -9,7 +9,7 @@
 // found in the LICENSE.chromium file.
 
 use crate::{
-    AdapterCallback, CacheEvent, Event, ObjectEvent, WindowEvent,
+    AdapterCallback, CacheEvent, Event, ObjectEvent, Property, WindowEvent,
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
     filters::filter,
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
@@ -22,7 +22,7 @@ use std::fmt::{Debug, Formatter};
 use std::{
     collections::HashSet,
     sync::{
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
         atomic::{AtomicUsize, Ordering},
     },
 };
@@ -59,6 +59,18 @@ impl<'a> AdapterChangeHandler<'a> {
         let interfaces = wrapper.interfaces();
         self.adapter.register_interfaces(node.id(), interfaces);
         self.adapter.emit_cache_added(node.id());
+        // Trek: a node that was here before. The client library keeps what it knew of one that
+        // went, by its path: that it's defunct, and the name it had. Orca leaves such a node out
+        // from then on, so a message box or an announcement was silent once its view had gone
+        // and come back.
+        if self.adapter.gone.lock().unwrap().remove(&node.id()) {
+            self.adapter
+                .emit_object_event(node.id(), ObjectEvent::StateChanged(State::Defunct, false));
+            self.adapter.emit_object_event(
+                node.id(),
+                ObjectEvent::PropertyChanged(Property::Name(wrapper.name().unwrap_or_default())),
+            );
+        }
         if is_root && role == Role::Window {
             let adapter_index = self
                 .adapter
@@ -94,6 +106,7 @@ impl<'a> AdapterChangeHandler<'a> {
             return;
         }
         self.removed_nodes.insert(id);
+        self.adapter.gone.lock().unwrap().insert(id);
 
         let role = node.role();
         let is_root = node.is_root();
@@ -361,6 +374,8 @@ pub struct Adapter {
     id: usize,
     callback: Box<dyn AdapterCallback + Send + Sync>,
     context: Arc<Context>,
+    /// Trek: the nodes told as defunct and not back since.
+    gone: Mutex<HashSet<NodeId>>,
 }
 
 impl Debug for Adapter {
@@ -433,6 +448,7 @@ impl Adapter {
             id,
             callback: Box::new(callback),
             context,
+            gone: Default::default(),
         };
         adapter.register_tree();
         if let Some(id) = focus_id {
@@ -630,6 +646,59 @@ mod tests {
 
     struct CapturingCallback {
         ops: Arc<Mutex<Vec<CacheOp>>>,
+    }
+
+    /// Trek: every event sent, in words.
+    struct Heard(Arc<Mutex<Vec<String>>>);
+
+    impl AdapterCallback for Heard {
+        fn register_interfaces(&self, _: &Adapter, _: NodeId, _: InterfaceSet) {}
+        fn unregister_interfaces(&self, _: &Adapter, _: NodeId, _: InterfaceSet) {}
+        fn emit_event(&self, _: &Adapter, event: Event) {
+            self.0.lock().unwrap().push(format!("{event:?}"));
+        }
+    }
+
+    /// Trek: a node that went and came back under its id is told as alive again and by the name
+    /// it has now, before it's announced; one that's new isn't.
+    #[test]
+    fn a_node_that_comes_back_is_no_longer_defunct() {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let mut adapter = Adapter::new(
+            &AppContext::new(None),
+            Heard(heard.clone()),
+            initial_tree(),
+            false,
+            WindowBounds::default(),
+            NoOpActionHandler,
+        );
+        let mut show = |words: Option<&str>| {
+            heard.lock().unwrap().clear();
+            let mut nodes = vec![];
+            let mut children = vec![LocalNodeId(1)];
+            if let Some(words) = words {
+                children.push(LocalNodeId(2));
+                let mut node = Node::new(Role::Status);
+                node.set_live(accesskit::Live::Polite);
+                node.set_label(words);
+                nodes.push((LocalNodeId(2), node));
+            }
+            nodes.push((LocalNodeId(0), with_children(Role::Window, &children)));
+            adapter.update(update(nodes));
+            let events = heard.lock().unwrap().clone();
+            let at = |what: &str| events.iter().position(|event| event.contains(what));
+            (
+                at("StateChanged(Defunct, false)"),
+                at("PropertyChanged(Name(\"needs you\"))"),
+                at("Announcement"),
+            )
+        };
+        let (alive, _, announced) = show(Some("is working"));
+        assert!(alive.is_none() && announced.is_some(), "new");
+        show(None);
+        let (alive, name, announced) = show(Some("needs you"));
+        assert!(alive.is_some(), "it's back");
+        assert!(alive < announced && name.is_some() && name < announced);
     }
 
     impl AdapterCallback for CapturingCallback {

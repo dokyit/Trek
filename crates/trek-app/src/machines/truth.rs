@@ -12,6 +12,7 @@ use gpui_kit::{AppContext as _, Context, Task};
 use std::collections::HashMap;
 use std::sync::Arc;
 use trek_core::store::{Item, ToolStatus};
+use trek_i18n::{Said, said};
 use trek_remote as tr;
 use trek_remote::client::{Client, ClientError};
 
@@ -25,7 +26,7 @@ pub enum Output {
         total: u64,
     },
     /// Why nothing did.
-    Failed(String),
+    Failed(Said),
 }
 
 /// Whether `output`, from a machine that doesn't say when it cuts one, is likely only its end:
@@ -62,7 +63,7 @@ impl Workspace {
         thread: &str,
         ix: usize,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
+    ) -> Option<Said> {
         let (host, _) = split_id(thread)?;
         let live = self.live.get(thread)?;
         let Item::Tool {
@@ -74,30 +75,39 @@ impl Workspace {
         let cut = *live.machine.cut.get(id)?;
         let m = self.machines.get(host)?;
         let name = m.entry.name.clone();
-        let end = format!("The last {}", file_size(output.len() as u64));
+        let size = file_size(output.len() as u64);
         let Some(total) = cut else {
-            let newer = needs_newer(&name, "show the rest", Some(tr::THREAD_TRUTH_SINCE));
-            return Some(format!("{end}. {newer}"));
+            let newer = needs_newer(
+                &name,
+                &said!("machine-do-show-rest"),
+                Some(tr::THREAD_TRUTH_SINCE),
+            );
+            return Some(said!("machine-output-end", size = size).and(" ", newer));
         };
-        let end = format!("{end} of {}", file_size(total));
+        let total_size = file_size(total);
         if *status == ToolStatus::Running {
-            return Some(format!("{end} so far."));
+            return Some(said!(
+                "machine-output-so-far",
+                size = size,
+                total = total_size
+            ));
         }
+        let end = said!("machine-output-end-of", size = size, total = total_size);
         match live.machine_outputs.get(id) {
             Some(Output::Got { text, .. }) => {
-                return (text.len() < total as usize).then(|| format!("{end}."));
+                return (text.len() < total as usize).then_some(end);
             }
-            Some(Output::Failed(why)) => return Some(format!("{end}. {why}")),
+            Some(Output::Failed(why)) => return Some(end.and(" ", why.clone())),
             Some(Output::Asking) => {}
             None => {
                 if let Some(why) = self.machine_unavailable_why(host) {
-                    return Some(format!("{end}. {why}"));
+                    return Some(end.and(" ", why));
                 }
                 let call = id.clone();
                 self.machine_read_output(thread, call, cx);
             }
         }
-        Some(format!("{end}. Getting the rest from {name}…"))
+        Some(end.and(" ", said!("machine-output-getting", name = name)))
     }
 
     fn machine_read_output(&mut self, thread: &str, call: String, cx: &mut Context<Self>) {
@@ -124,13 +134,13 @@ impl Workspace {
                 Ok(tr::ServerMessage::ToolOutput(o)) => Ok(o),
                 Ok(_) => Err(needs_newer(
                     &name,
-                    "show the rest",
+                    &said!("machine-do-show-rest"),
                     Some(tr::THREAD_TRUTH_SINCE),
                 )),
                 Err(e) => Err(refused(
                     &e,
                     &name,
-                    "read the rest",
+                    &said!("machine-do-read-rest"),
                     Some(tr::THREAD_TRUTH_SINCE),
                 )),
             };
@@ -181,7 +191,7 @@ impl Workspace {
         end: &str,
         path: String,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(String, bool), String>> {
+    ) -> Task<Result<(String, bool), Said>> {
         let asked = self.turn_diff_request(thread, end, path);
         cx.background_spawn(async move {
             let (client, msg, name) = asked?;
@@ -189,11 +199,11 @@ impl Workspace {
                 Ok(tr::ServerMessage::GitDiff(d)) => Ok((d.diff, d.truncated)),
                 Ok(_) => Err(needs_newer(
                     &name,
-                    "show what a turn changed",
+                    &said!("machine-do-show-turn"),
                     Some(tr::THREAD_TRUTH_SINCE),
                 )),
-                Err(ClientError::Server { message, .. }) => Err(message),
-                Err(e) => Err(format!("Couldn't read it from {name}: {e}")),
+                Err(ClientError::Server { message, .. }) => Err(message.into()),
+                Err(e) => Err(said!("machine-turn-unread", name = name, why = e.said())),
             }
         })
     }
@@ -204,22 +214,23 @@ impl Workspace {
         thread: &str,
         end: &str,
         path: String,
-    ) -> Result<(Arc<Client>, tr::ClientMessage, String), String> {
-        let (host, tid) = split_id(thread).ok_or("No such thread.")?;
+    ) -> Result<(Arc<Client>, tr::ClientMessage, String), Said> {
+        let gone = || said!("sub-agent-no-thread");
+        let (host, tid) = split_id(thread).ok_or_else(gone)?;
         if let Some(why) = self.machine_unavailable_why(host) {
             return Err(why);
         }
-        let m = self.machines.get(host).ok_or("No such thread.")?;
+        let m = self.machines.get(host).ok_or_else(gone)?;
         if !m.entry.paired.serves(tr::feature::TURN_DIFF) {
             return Err(needs_newer(
                 &m.entry.name,
-                "show what a turn changed",
+                &said!("machine-do-show-turn"),
                 Some(tr::THREAD_TRUTH_SINCE),
             ));
         }
-        let client = m.client.clone().ok_or("No such thread.")?;
+        let client = m.client.clone().ok_or_else(gone)?;
         // The turn's `changes` item (`c12`) is named after its end's (`i12`).
-        let n = end.strip_prefix('i').ok_or("No such turn.")?;
+        let n = (end.strip_prefix('i')).ok_or_else(|| said!("machine-turn-none"))?;
         let msg = tr::ClientMessage::TurnDiff(tr::TurnDiffRequest {
             thread_id: tid.to_string(),
             item_id: format!("c{n}"),

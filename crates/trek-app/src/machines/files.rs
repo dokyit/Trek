@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use trek_i18n::t;
 use trek_remote as tr;
 use trek_remote::client::Client;
 
@@ -106,21 +107,31 @@ pub enum PackError {
 impl PackError {
     pub fn words(&self, folder: &str, machine: &str) -> String {
         match self {
-            PackError::Empty => format!(
-                "{folder} has no files to send to {machine} (what git ignores stays behind)."
+            PackError::Empty => t!("machine-folder-empty", folder = folder, machine = machine),
+            PackError::TooBig(bytes) => t!(
+                "machine-folder-too-big",
+                folder = folder,
+                machine = machine,
+                size = crate::attachments::size_label(*bytes),
+                limit = tr::upload_size_words(tr::MAX_UPLOAD)
             ),
-            PackError::TooBig(bytes) => format!(
-                "{folder} is {}: folders of up to {} can go to {machine}.",
-                crate::attachments::size_label(*bytes),
-                tr::upload_size_words(tr::MAX_UPLOAD)
+            PackError::TooMany => t!(
+                "machine-folder-too-many",
+                folder = folder,
+                machine = machine,
+                count = FOLDER_FILES
             ),
-            PackError::TooMany => format!(
-                "{folder} has more than {FOLDER_FILES} files: too many to send to {machine} at once."
+            PackError::Unreadable(_) => t!(
+                "machine-folder-unreadable",
+                folder = folder,
+                machine = machine
             ),
-            PackError::Unreadable(_) => format!(
-                "Nothing in {folder} could be read, so it wasn't sent to {machine}. Check the folder's permissions."
+            PackError::Io(why) => t!(
+                "machine-folder-failed",
+                folder = folder,
+                machine = machine,
+                why = why
             ),
-            PackError::Io(why) => format!("Couldn't pack {folder} to send to {machine}: {why}"),
         }
     }
 }
@@ -147,10 +158,7 @@ pub struct Packed {
 
 /// What a toast says of what a folder's zip leaves out because it couldn't be read.
 pub fn skipped_words(skipped: usize, folder: &str) -> String {
-    match skipped {
-        1 => format!("1 file or folder in {folder} couldn't be read and was left out."),
-        n => format!("{n} files or folders in {folder} couldn't be read and were left out."),
-    }
+    t!("machine-folder-skipped", count = skipped, folder = folder)
 }
 
 /// Zip folder `dir` into a new folder under `into`, to go to a machine as one file: its files as
@@ -287,10 +295,10 @@ pub fn refusal(name: &str, serves: bool, items: &[Outgoing]) -> Option<String> {
             .unwrap_or_else(|| p.display().to_string())
     };
     if !serves && items.iter().any(|o| !o.image) {
-        return Some(format!(
-            "{name} needs Trek {} or later to receive files. Update Trek there, or start the thread on {}.",
-            tr::MACHINE_FILES_SINCE,
-            crate::words::words().this_computer
+        return Some(t!(
+            "machine-files-needs-version",
+            name = name,
+            since = tr::MACHINE_FILES_SINCE
         ));
     }
     for o in items {
@@ -298,17 +306,15 @@ pub fn refusal(name: &str, serves: bool, items: &[Outgoing]) -> Option<String> {
             // A folder is sized as it's packed (`pack_folder`), off the main thread.
             Ok(m) if m.is_dir() => {}
             Err(_) => {
-                return Some(format!(
-                    "{} isn't there any more. Take it off and attach it again.",
-                    label(&o.path)
-                ));
+                return Some(t!("machine-file-gone", file = label(&o.path)));
             }
             Ok(m) if m.len() > tr::MAX_UPLOAD => {
-                return Some(format!(
-                    "{} is {}: files of up to {} can go to {name}.",
-                    label(&o.path),
-                    crate::attachments::size_label(m.len()),
-                    tr::upload_size_words(tr::MAX_UPLOAD)
+                return Some(t!(
+                    "machine-file-too-big",
+                    file = label(&o.path),
+                    size = crate::attachments::size_label(m.len()),
+                    limit = tr::upload_size_words(tr::MAX_UPLOAD),
+                    machine = name
                 ));
             }
             Ok(_) => {}
@@ -414,7 +420,7 @@ impl Workspace {
             return Plan::Refuse(why);
         }
         let Some(m) = self.machines.get(host) else {
-            return Plan::Refuse("That machine isn't paired any more.".into());
+            return Plan::Refuse(t!("machine-not-paired"));
         };
         let items: Vec<Outgoing> = items
             .iter()
@@ -432,7 +438,7 @@ impl Workspace {
             return Plan::Inline;
         }
         if let Some(why) = self.machine_unavailable_why(host) {
-            return Plan::Refuse(why);
+            return Plan::Refuse(why.shown().into_owned());
         }
         Plan::Upload(items)
     }

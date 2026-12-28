@@ -123,8 +123,8 @@ pub fn stale(base: &Path, list: &List) -> bool {
 pub const MAX_LIST: usize = 96 << 20;
 
 /// What the first run downloads, about: these lists and uBlock Origin's package (`scriptlets`),
-/// as measured in December 2026. Linux says it before anything is fetched.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+/// as measured in December 2026. Linux and Windows say it before anything is fetched.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const FIRST_DOWNLOAD_MB: usize = 46;
 
 /// Read `response`'s body, at most `max` bytes: a body that runs past it is refused as it
@@ -191,15 +191,19 @@ pub async fn refresh(base: &Path, force: bool) -> (Vec<&'static str>, Vec<String
     (fetched, failed)
 }
 
-/// What Trek's WebKit is, in the words uBlock Origin's lists ask about (`!#if <token>`).
+/// The browser a page is in, in the lists' words: WebView2 is Chromium, the others WebKit.
+const BROWSER: &str = if cfg!(windows) {
+    "env_chromium"
+} else {
+    "env_safari"
+};
+
+/// What Trek's Browser is, in the words uBlock Origin's lists ask about (`!#if <token>`).
 pub fn env_token(token: &str) -> bool {
-    matches!(
-        token,
-        // A WebKit browser, as uBlock Origin is in Safari.
-        "env_safari" | "ext_ublock" | "cap_user_stylesheet"
-    )
-    // Everything else is false: env_chromium, env_firefox, env_mobile, env_mv3, ext_ubol,
-    // cap_html_filtering (WebKit gives no response body to filter), cap_ipaddress, adguard…
+    // As uBlock Origin is in that browser.
+    token == BROWSER || matches!(token, "ext_ublock" | "cap_user_stylesheet")
+    // Everything else is false: the other browsers, env_mobile, env_mv3, ext_ubol,
+    // cap_html_filtering (neither gives a response body to filter), cap_ipaddress, adguard…
 }
 
 /// A `!#if` condition: tokens with `!`, `&&`, `||` and parentheses.
@@ -316,19 +320,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn conditions_read_as_webkit() {
-        assert!(condition("env_safari"));
-        assert!(!condition("env_chromium"));
+    fn conditions_read_as_the_browser_they_run_in() {
+        assert_eq!(condition("env_safari"), !cfg!(windows));
+        assert_eq!(condition("env_chromium"), cfg!(windows));
+        assert!(!condition("env_firefox"));
         assert!(condition("!cap_html_filtering"));
         assert!(condition("(ext_ublock || adguard)"));
-        assert!(!condition("env_safari && env_mobile"));
+        assert!(!condition(&format!("{BROWSER} && env_mobile")));
         assert!(condition("!env_mv3"));
         assert!(!condition("ext_ubol"));
     }
 
     #[test]
     fn only_what_applies_is_kept() {
-        let list = "a\n!#if env_safari\nb\n!#if env_mobile\nc\n!#else\nd\n!#endif\n!#else\ne\n!#endif\n!#if cap_html_filtering\nf##^script\n!#endif\n!#include other.txt\ng\n";
+        let list = "a\n!#if ext_ublock\nb\n!#if env_mobile\nc\n!#else\nd\n!#endif\n!#else\ne\n!#endif\n!#if cap_html_filtering\nf##^script\n!#endif\n!#include other.txt\ng\n";
         assert_eq!(preprocess(list), "a\nb\nd\ng\n");
     }
 

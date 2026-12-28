@@ -334,3 +334,15 @@ shell-unread-encoded = Its command is encoded.
 shell-unread-source = It reads its commands from somewhere Trek can't see.
 shell-unread-renamed = It makes a name run another program, which Trek can't follow.
 shell-unread-history = It runs a command from the shell's history, which Trek can't see.
+
+## Taking back and forking while a turn runs
+
+stop-turn-first = Stop the running turn first.
+fork-turn-running = Wait for the turn to finish, or fork from an earlier message.
+
+## Why a sub-agent can't be stopped or written to
+
+sub-agent-no-thread = No such thread.
+sub-agent-finished = It has already finished.
+sub-agent-write-in-thread = Write to its thread instead.
+sub-agent-old-trek = { $machine } needs a newer Trek to steer its sub-agents from here.

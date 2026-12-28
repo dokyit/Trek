@@ -312,6 +312,7 @@ browser-blocker-building = Building the ad blocker…
 browser-blocker-no-lists = No filter list could be fetched.
 browser-blocker-compiling = Compiling the ad blocker's rules…
 browser-blocker-rules = { $lists } lists · { $filters } network filters → { $rules } WebKit rules
+browser-blocker-filters = { $lists } lists · { $filters } network filters
 browser-blocker-scriptlets = { $count } scriptlets (uBlock Origin { $version })
 browser-blocker-stale = { $count } lists not updated
 browser-adblock-import-button = Import

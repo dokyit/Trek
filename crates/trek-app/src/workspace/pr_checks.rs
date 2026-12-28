@@ -1121,7 +1121,7 @@ impl Workspace {
     fn machine_checks_do(
         &mut self,
         id: &str,
-        what: &'static str,
+        what: Said,
         action: tr::ThreadAction,
         cx: &mut Context<Self>,
     ) {
@@ -1166,7 +1166,8 @@ impl Workspace {
     pub fn pr_checks_send(&mut self, id: &str, cx: &mut Context<Self>) {
         if crate::machines::is_remote(id) {
             let send = tr::ThreadAction::SendFailedChecks;
-            return self.machine_checks_do(id, "send what failed", send, cx);
+            let what = said!("machine-do-send-failed-checks");
+            return self.machine_checks_do(id, what, send, cx);
         }
         let Some(offer) = self.pr_checks.offer(id) else {
             return;
@@ -1245,7 +1246,8 @@ impl Workspace {
     pub fn pr_checks_dismiss(&mut self, id: &str, cx: &mut Context<Self>) {
         if crate::machines::is_remote(id) {
             let dismiss = tr::ThreadAction::DismissFailedChecks;
-            return self.machine_checks_do(id, "dismiss it", dismiss, cx);
+            let what = said!("machine-do-dismiss-failed-checks");
+            return self.machine_checks_do(id, what, dismiss, cx);
         }
         let Some(offer) = self.pr_checks.offer(id) else {
             return;

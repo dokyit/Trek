@@ -78,6 +78,22 @@ impl TextInputState {
         dispatch!(self, |state| state.read(cx).text())
     }
 
+    /// Trek: where the caret is, for a screen reader.
+    pub(crate) fn spoken_caret(&self, cx: &App) -> gpui_base::input::SpokenCaret {
+        dispatch!(self, |state| state.read(cx).spoken_caret())
+    }
+
+    /// Trek: put the caret where a screen reader asks for it.
+    pub(crate) fn select_spoken(
+        &self,
+        spoken: &gpui_base::input::SpokenRuns,
+        selection: &gpui::accesskit::TextSelection,
+        cx: &mut App,
+    ) {
+        dispatch!(self, |state| state
+            .update(cx, |state, cx| state.select_spoken(spoken, selection, cx)))
+    }
+
     /// Trek: where a paste asked for now would go ([`Self::paste_late`]).
     pub(crate) fn paste_target(&self, cx: &App) -> gpui_base::input::PasteTarget {
         dispatch!(self, |state| state.read(cx).paste_target())
