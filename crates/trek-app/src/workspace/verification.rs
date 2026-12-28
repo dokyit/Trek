@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use trek_core::settings::Verification;
 use trek_core::store::{Item, Thread, ToolStatus, now_ms};
 use trek_core::{AgentId, RunState, skills, verification};
+use trek_i18n::t;
 
 /// A thread setting up (or maintaining) a project's verification skill.
 pub struct VerifyRun {
@@ -146,7 +147,7 @@ impl Workspace {
             Ok(g) => g,
             Err(e) => {
                 cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Couldn't write Trek's verification guide: {e}"),
+                    message: t!("verification-guide-failed", error = e.to_string()),
                 });
                 return;
             }
@@ -255,7 +256,10 @@ impl Workspace {
                 .find(|p| p.path == project)
                 .map(|p| p.name.clone())
                 .unwrap_or_default();
-            cx.emit(WorkspaceEvent::Toast { message: format!("{name} has a verification skill now: “{}”. Every agent working there will use it.", v.name), undo: None });
+            cx.emit(WorkspaceEvent::Toast {
+                message: t!("verification-found", project = name, skill = v.name),
+                undo: None,
+            });
         }
     }
 
@@ -315,11 +319,15 @@ impl Workspace {
                 },
                 cx,
             );
-            let when = at
-                .map(|at| format!(" was last maintained {}", ago(at, now)))
-                .unwrap_or_else(|| " hasn't been maintained yet".into());
             cx.emit(WorkspaceEvent::Toast {
-                message: format!("{name}'s verification skill{when}."),
+                message: match at {
+                    Some(at) => t!(
+                        "verification-due",
+                        project = name,
+                        days = days_since(at, now)
+                    ),
+                    None => t!("verification-never", project = name),
+                },
                 undo: Some(UndoAction::MaintainVerification(project)),
             });
         }
@@ -379,19 +387,14 @@ pub(super) fn notes_to_give(
     })
 }
 
-/// "3 days ago", "today": how long since `at`, for the reminder and Settings.
-pub fn ago(at: i64, now: i64) -> String {
-    let days = (now - at).max(0) / (24 * 60 * 60 * 1000);
-    match days {
-        0 => "today".into(),
-        1 => "yesterday".into(),
-        d => format!("{d} days ago"),
-    }
+/// The whole days since `at`, for the reminder.
+fn days_since(at: i64, now: i64) -> i64 {
+    (now - at).max(0) / (24 * 60 * 60 * 1000)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ago, notes_to_give};
+    use super::{days_since, notes_to_give};
     use trek_core::AgentId;
 
     #[test]
@@ -432,9 +435,9 @@ mod tests {
     #[test]
     fn ages_read_in_days() {
         let day = 24 * 60 * 60 * 1000;
-        assert_eq!(ago(10 * day, 10 * day + 5), "today");
-        assert_eq!(ago(10 * day, 11 * day + 5), "yesterday");
-        assert_eq!(ago(10 * day, 19 * day), "9 days ago");
-        assert_eq!(ago(10 * day, 9 * day), "today", "a clock that went back");
+        assert_eq!(days_since(10 * day, 10 * day + 5), 0);
+        assert_eq!(days_since(10 * day, 11 * day + 5), 1);
+        assert_eq!(days_since(10 * day, 19 * day), 9);
+        assert_eq!(days_since(10 * day, 9 * day), 0, "a clock that went back");
     }
 }

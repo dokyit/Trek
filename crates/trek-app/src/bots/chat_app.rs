@@ -393,6 +393,7 @@ impl BotsView {
                         Button::new(("bot-unpair", i))
                             .xsmall()
                             .outline()
+                            .destructive()
                             .label("Unpair")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.workspace

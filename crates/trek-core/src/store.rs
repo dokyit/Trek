@@ -185,6 +185,9 @@ pub struct Thread {
     /// tabs and history), never with the threads of Agents mode (the sidebar, inbox, Basecamp,
     /// search, phones). Threads made before there were editor chats stay Agents threads.
     pub editor_chat: bool,
+    /// A request of a board of designs, which is where it's listed: with the other threads only
+    /// while it waits for the user's answer. Whatever else comes of it is said on the board.
+    pub for_board: bool,
     /// Muse started it, or it was made from one Muse did (`bots::muse_control`): outside text
     /// is at work in it, so it keeps to the safest access, whatever becomes of Muse, until the
     /// person lets it have more ([`Self::muse_allowed`]).
@@ -241,11 +244,11 @@ impl Thread {
     /// it is acknowledging it; it stays Failed, so moving it back to the inbox brings it back).
     pub fn needs_you(&self) -> bool {
         self.run_state == RunState::NeedsYou
-            || (self.run_state == RunState::Failed && self.settled_at.is_none())
+            || (self.run_state == RunState::Failed && self.settled_at.is_none() && !self.for_board)
     }
 
     pub fn section(&self, now: i64) -> Option<Section> {
-        if self.parent_id.is_some() {
+        if self.parent_id.is_some() || (self.for_board && !self.needs_you()) {
             return None;
         }
         self.own_section(now)
@@ -623,6 +626,7 @@ const THREAD_COLUMNS_ADDED: &[(&str, &str)] = &[
     ("from_muse", "INTEGER NOT NULL DEFAULT 0"),
     ("kept_from_muse", "INTEGER NOT NULL DEFAULT 0"),
     ("muse_allowed", "INTEGER NOT NULL DEFAULT 0"),
+    ("for_board", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 /// Threads from before `kept_from_muse`: what each was made from, as far as it's recorded. A fork
@@ -986,7 +990,7 @@ impl Store {
 
     // ---- threads ----
 
-    const THREAD_COLS: &'static str = "id, project_id, title, agent, model, effort, hand_holding, source, native_id, cwd, branch, created_at, updated_at, last_seen_at, settled_at, pinned_at, snoozed_until, archived_at, run_state, additions, deletions, side_of, never_settle, imported_title, import_hidden, import_kept, worktree_path, worktree_branch, worktree_base, native_at, reopen, paused, parent_id, started_by, continued_from, notify_starter, editor_chat, account, from_muse, kept_from_muse, muse_allowed";
+    const THREAD_COLS: &'static str = "id, project_id, title, agent, model, effort, hand_holding, source, native_id, cwd, branch, created_at, updated_at, last_seen_at, settled_at, pinned_at, snoozed_until, archived_at, run_state, additions, deletions, side_of, never_settle, imported_title, import_hidden, import_kept, worktree_path, worktree_branch, worktree_base, native_at, reopen, paused, parent_id, started_by, continued_from, notify_starter, editor_chat, account, from_muse, kept_from_muse, muse_allowed, for_board";
 
     fn row_to_thread(r: &rusqlite::Row) -> rusqlite::Result<Thread> {
         let from_muse = r.get::<_, i64>(38)? != 0;
@@ -1050,6 +1054,7 @@ impl Store {
             from_muse,
             kept_from_muse: r.get::<_, i64>(39)? != 0,
             muse_allowed,
+            for_board: r.get::<_, i64>(41)? != 0,
         })
     }
 
@@ -1150,6 +1155,7 @@ impl Store {
             continued_from: None,
             notify_starter: false,
             editor_chat: false,
+            for_board: false,
             account: None,
             from_muse: false,
             kept_from_muse: false,
@@ -1197,7 +1203,7 @@ impl Store {
             }
         }
         // Kept prepared: every change to a thread saves it (a run's state, its title, its time),
-        // and an import saves each thread it finds, so the 41-column upsert isn't parsed and
+        // and an import saves each thread it finds, so the 42-column upsert isn't parsed and
         // planned again for each.
         c.prepare_cached(&SQL)?.execute(params![
             t.id,
@@ -1244,7 +1250,8 @@ impl Store {
             t.account,
             t.from_muse as i64,
             t.kept_from_muse as i64,
-            t.muse_allowed as i64
+            t.muse_allowed as i64,
+            t.for_board as i64
         ])?;
         Ok(())
     }
@@ -1658,6 +1665,7 @@ impl Store {
             continued_from: None,
             notify_starter: false,
             editor_chat: false,
+            for_board: false,
             account: None,
             from_muse: false,
             kept_from_muse: false,
@@ -2537,6 +2545,24 @@ mod tests {
         let kept = read(&other.id);
         assert_eq!(kept.account.as_deref(), Some("home"));
         assert_eq!(kept.native_id.as_deref(), Some("other"));
+    }
+
+    #[test]
+    fn a_boards_request_is_listed_only_while_it_waits_for_an_answer() {
+        let (s, now) = (Store::in_memory().unwrap(), now_ms());
+        let mut t = thread();
+        t.for_board = true;
+        s.save_thread(&t).unwrap();
+        let mut t = s.thread(&t.id).unwrap().unwrap();
+        assert!(t.for_board, "it's kept");
+        for state in [RunState::Idle, RunState::Working, RunState::Failed] {
+            t.run_state = state;
+            assert_eq!((t.section(now), t.needs_you()), (None, false));
+        }
+        assert!(t.own_section(now).is_some(), "a search finds it");
+        t.run_state = RunState::NeedsYou;
+        assert_eq!(t.section(now), Some(Section::Inbox));
+        assert!(t.needs_you());
     }
 
     #[test]

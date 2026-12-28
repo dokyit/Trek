@@ -23,6 +23,7 @@ pub mod composer;
 pub mod context_popover;
 pub mod cost;
 pub mod deep_link;
+pub mod designs;
 pub mod diff_review;
 pub mod fluent;
 mod quotes;
@@ -70,6 +71,7 @@ pub mod paper_card;
 pub mod permissions;
 pub mod photos;
 pub mod picture_size;
+pub mod picture_zoom;
 pub mod pictures;
 pub mod plugins;
 pub use trek_perf as perf;
@@ -185,7 +187,8 @@ actions!(
         TerminalBigger,
         TerminalSmaller,
         TerminalActualSize,
-        PreviewActualPixels,
+        PreviewZoomIn,
+        PreviewZoomOut,
         PreviewFit,
         AllowRequest,
         AllowRequestForSession,
@@ -336,6 +339,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     bindings.extend(
         artifact::key_bindings()
             .into_iter()
+            .chain(designs::key_bindings())
             .map(|b| b.with_meta(keys::TREK)),
     );
     bindings

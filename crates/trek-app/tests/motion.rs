@@ -1708,8 +1708,8 @@ fn a_click_on_a_toast_as_it_goes_opens_the_row_under_it() {
     run(async |cx| {
         let trek = open(cx);
         // Narrow and short: the toast, centred at the bottom, is over the sidebar's rows (below
-        // Basecamp, Notes, Study and Bots).
-        cx.simulate_window_resize(trek.window, size(px(600.), px(320.)));
+        // Basecamp, Notes, Study, Bots and Designs).
+        cx.simulate_window_resize(trek.window, size(px(600.), px(350.)));
         let ids: Vec<String> = (0..4)
             .map(|i| quiet(&trek, cx, &format!("Thread {i}"), 60_000 * (i + 1)))
             .collect();
@@ -2099,6 +2099,12 @@ fn every_animation_goes_through_the_motion_policy() {
         "composer.rs",
         // The Compact shimmer, still without motion.
         "context_popover.rs",
+        // What's laid out over the board, placed again once the pane has another size: not motion.
+        "designs/chrome.rs",
+        // The view's glide and the fade as a frame opens: motion::enabled, at the motion scale.
+        "designs/draw.rs",
+        // What covers a running page is looked at once more: not motion.
+        "designs/live.rs",
         // The toolbar re-measured: not motion.
         "notes.rs",
         // The welcome's entrance: Workspace::motion.

@@ -692,6 +692,7 @@ impl SettingsView {
                 Button::new(SharedString::from(format!("mobile-revoke-{}", d.device_id)))
                     .small()
                     .ghost()
+                    .destructive()
                     .label(t!("mobile-unpair"))
                     .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.revoke_device(&id, cx))),
                 cx,
@@ -1225,6 +1226,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("machine-forget-{id}")))
                             .small()
                             .ghost()
+                            .destructive()
                             .label(t!("mobile-machine-forget"))
                             .on_click(move |_, window, cx| {
                                 crate::bots::runs_on::forget(&ws, &host, window, cx)

@@ -149,6 +149,13 @@ pub fn classify(error: &str) -> Failure {
     Failure::Other
 }
 
+/// Whether `error` is whoever runs the model turning the request down, over the account, the key
+/// or the model: asked again as it was, it gets the same.
+pub fn refused(error: &str) -> bool {
+    let e = error.trim().to_lowercase();
+    NOT_NETWORK.iter().any(|s| e.contains(s)) || turned_down(&e)
+}
+
 /// Whether `e` (lower case) carries a 4xx status: after "status", or as Trek's own requests to
 /// a provider say it ("400 Bad Request: …", "Anthropic API 400 Bad Request: …"). Not 408,
 /// which is a timeout.

@@ -84,10 +84,7 @@ pub fn card(
         .child(
             crate::ui::card_heading()
                 .text_color(theme.foreground)
-                .child(format!(
-                    "Edited {n} {}",
-                    if n == 1 { "file" } else { "files" }
-                )),
+                .child(t!("changes-edited", count = n)),
         )
         .when(added > 0 || removed > 0, |el| {
             el.child(crate::line_breakdown::hover(
@@ -108,7 +105,7 @@ pub fn card(
                     .ghost()
                     .xsmall()
                     .icon(Icon::new(crate::assets::Lucide::Undo2).text_color(muted))
-                    .label("Undo")
+                    .label(t!("toast-undo"))
                     .on_click(move |_, window, cx| undo(window, cx)),
             )
         })
@@ -117,7 +114,7 @@ pub fn card(
                 Button::new(("changes-review", ix))
                     .small()
                     .outline()
-                    .label("Review")
+                    .label(t!("changes-review"))
                     .on_click(move |_, window, cx| view(None, window, cx)),
             )
         });
@@ -150,9 +147,9 @@ pub fn card(
                         .text_color(theme.foreground)
                 })
                 .child(if shown_all {
-                    "Show less".to_string()
+                    t!("sidebar-show-less")
                 } else {
-                    format!("Show {} more", n - SHOWN)
+                    t!("sidebar-show-count-more", count = n - SHOWN)
                 })
                 .on_click(move |_, _, cx| show_more(!shown_all, cx))
                 .into_any_element(),
@@ -167,7 +164,7 @@ pub fn card(
             .text_size(to_rems(text::META))
             .line_height(relative(1.45))
             .text_color(muted)
-            .child("Counted from the agent's edits (no git checkpoints for this turn), so changes made by commands aren't in it.")
+            .child(t!("changes-estimated"))
     });
     v_flex()
         .id(("turn-changes", ix))
@@ -212,7 +209,10 @@ fn file_row(ix: usize, i: usize, f: &FileChange, actions: &Actions, cx: &App) ->
     };
     let deleted = f.status == FileStatus::Deleted;
     let lines = if f.binary {
-        div().text_color(muted).child("binary").into_any_element()
+        div()
+            .text_color(muted)
+            .child(t!("changes-binary"))
+            .into_any_element()
     } else if f.lines_known {
         h_flex()
             .gap(px(6.))
@@ -241,13 +241,14 @@ fn file_row(ix: usize, i: usize, f: &FileChange, actions: &Actions, cx: &App) ->
     let clicks = actions.view_diff.is_some() || actions.reveal.is_some();
     let tip: SharedString = match (&f.status, actions.view_diff.is_some()) {
         (FileStatus::Renamed { from }, false) if !clicks => {
-            format!("{} · renamed from {from}", f.path).into()
+            t!("changes-renamed", path = &f.path, from = from).into()
         }
         _ if !clicks => f.path.clone().into(),
         (FileStatus::Renamed { from }, true) => {
-            format!("{} · renamed from {from}\nShow the diff", f.path).into()
+            let renamed = t!("changes-renamed", path = &f.path, from = from);
+            format!("{renamed}\n{}", t!("changes-show-diff")).into()
         }
-        (_, true) => format!("{}\nShow the diff", f.path).into(),
+        (_, true) => format!("{}\n{}", f.path, t!("changes-show-diff")).into(),
         (_, false) => format!("{}\n{}", f.path, t!("platform-show-in-file-manager")).into(),
     };
     let (view, reveal, file) = (actions.view_diff.clone(), actions.reveal.clone(), f.clone());

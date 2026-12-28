@@ -46,6 +46,7 @@ mod bot_setup;
 mod cards;
 mod catch_up;
 mod commands;
+mod designs;
 pub mod firewall;
 pub(crate) mod git;
 mod icons;
@@ -1738,6 +1739,12 @@ impl Workspace {
             tr::HostRequest::AgentSignIn { agent, reply } => {
                 self.remote_agent_sign_in(&agent, reply, cx)
             }
+            // Designs, to look at (`designs.rs`).
+            tr::HostRequest::Designs { reply } => self.remote_designs(reply, cx),
+            tr::HostRequest::Design { req, reply } => self.remote_design(req, reply, cx),
+            tr::HostRequest::DesignPicture { req, reply } => {
+                self.remote_design_picture(req, reply, cx)
+            }
         }
     }
 
@@ -1751,6 +1758,11 @@ impl Workspace {
         };
         if let Some(why) = self.carry_closed_why(&t.id) {
             return Err(tr::HostError::conflict(why));
+        }
+        if self.is_board_chat(&t) {
+            return Err(tr::HostError::conflict(
+                "Nobody reads this one: ask for a change on its board, in Designs.",
+            ));
         }
         // A secret's card is up: what was typed may be the secret, pasted in the wrong place. It
         // goes in the card on this computer, and nowhere from here (not even a queue).

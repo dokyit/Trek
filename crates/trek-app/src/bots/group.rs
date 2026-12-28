@@ -1087,6 +1087,7 @@ impl BotsView {
                         Button::new("group-remove")
                             .small()
                             .ghost()
+                            .destructive()
                             .label(if confirm {
                                 "Remove? Its bots' threads stay"
                             } else {

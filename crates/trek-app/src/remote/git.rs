@@ -666,7 +666,7 @@ impl Workspace {
                         crate::worktree_ui::losses(&wt, &r, req.delete_branch.then_some(true));
                     return Some(Err(lines
                         .into_iter()
-                        .map(|(l, _)| l)
+                        .map(|(l, _)| String::from(l))
                         .collect::<Vec<_>>()
                         .join(" ")));
                 }
