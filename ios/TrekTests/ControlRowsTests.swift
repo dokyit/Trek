@@ -34,7 +34,8 @@ struct ControlRowsTests {
         let spots = ControlRows.spots(box, width: 760)
         #expect(spots.allSatisfy { $0.row == 0 })
         #expect(spots.map(\.width) == box.map(\.full))
-        #expect(spots.last?.x == 760 - 36)
+        // Start ends the row.
+        #expect(spots[7].x == 724 && spots[7].width == 36)
     }
 
     @Test func aNarrowerRowDropsWordsOneByOneTheWorktreesFirst() {
