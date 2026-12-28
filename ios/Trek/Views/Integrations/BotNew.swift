@@ -48,6 +48,8 @@ struct NewBotView: View {
         .background(Trek.background)
         .navigationTitle(kind.map { $0.role.key == "own" ? "New bot" : $0.role.title } ?? "New bot")
         .navigationBarTitleDisplayMode(.inline)
+        // While the computer is asked: a refusal would find the words gone.
+        .navigationBarBackButtonHidden(busy)
         // The form has the screen, as a thread has: nothing of the tabs lies over its button.
         .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
         .onAppear {

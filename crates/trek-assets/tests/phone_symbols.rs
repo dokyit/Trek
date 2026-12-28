@@ -309,9 +309,9 @@ fn the_phones_drawings_are_made_from_the_desktops_icons() {
 }
 
 /// What stands under a "From:" line was drawn from it, as far as can be told without drawing it
-/// again: Android has a path for each shape, and Lucide's own paths word for word (its circles and
-/// lines are only counted); the iPhone has all 27 weights and sizes, none of them another icon's
-/// (that no shape is missing from them all isn't seen here).
+/// again: Android has a path for each shape, and Lucide's own paths number for number, its arcs'
+/// flags spaced out for Compose (circles and lines are only counted); the iPhone has all 27 weights
+/// and sizes, none of them another icon's (that no shape is missing from them all isn't seen here).
 #[test]
 fn the_phones_drawings_draw_what_they_were_made_from() {
     let mut problems = vec![];
@@ -332,7 +332,9 @@ fn the_phones_drawings_draw_what_they_were_made_from() {
             ));
         }
         for (shape, path) in made.iter().zip(&drawn) {
-            if shape.starts_with("<path") && quoted(shape, " d=\"").next() != Some(path) {
+            let close = |d: &str| d.split_whitespace().collect::<String>();
+            let of = quoted(shape, " d=\"").next().map(close);
+            if shape.starts_with("<path") && of != Some(close(path)) {
                 problems.push(format!("{file} draws {path} for {shape}"));
             }
         }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,12 @@ private fun BarSave(busy: Boolean, enabled: Boolean, tag: String, save: () -> Un
     else BotWord("Save", save, Modifier.testTag(tag), enabled)
 }
 
+/** The part of a bot's page its form starts from, kept with what was typed over it. */
+private val StartSaver = Saver<BotDetails, String>(
+    save = { wireJson.encodeToString(BotDetails.serializer(), it) },
+    restore = { runCatching { wireJson.decodeFromString(BotDetails.serializer(), it) }.getOrNull() },
+)
+
 /**
  * Changing one of Trek's own bots: its name, what it's for, what it should do, when it runs and on
  * which agent. Only what was changed is sent. What it may do isn't here: that's changed on the
@@ -71,9 +78,10 @@ internal fun BotEditPage(model: AppModel, host: HostUi, page: BotDetails, form: 
     val doing by state.doing.collectAsStateWithLifecycle()
     val agents = bots.value?.agents.orEmpty()
     val task = pageId()
-    // What it was when the form opened: that's what the user changes, though the page is read again under it.
-    val was = remember { page }
-    val began = remember { form }
+    // What it was when the form opened: that's what the user changes, though the page is read again
+    // under it, or the app comes back from the background with a newer one.
+    val was = rememberSaveable(saver = StartSaver) { page.copy(threads = emptyList(), did = emptyList(), memory = emptyList()) }
+    val began = remember { was.edit ?: form }
     var name by rememberSaveable { mutableStateOf(began.name) }
     var role by rememberSaveable { mutableStateOf(began.role) }
     var instructions by rememberSaveable { mutableStateOf(was.instructions) }
@@ -86,7 +94,7 @@ internal fun BotEditPage(model: AppModel, host: HostUi, page: BotDetails, form: 
     val other = was.schedule?.ifBlank { null } ?: began.schedule
     val asks = runs?.kind == BotRuns.Kind.ASKED
 
-    BotFormPage("Edit ${began.name}", back, action = {
+    BotFormPage("Edit ${began.name}", back, busy = busy, action = {
         BarSave(busy, !edit.isEmpty && name.isNotBlank(), "save-bot") {
             state.start(task) {
                 val after = state.edit(edit)
@@ -137,7 +145,7 @@ internal fun BotMemoryPage(model: AppModel, host: HostUi, bot: BotRow, page: Bot
     val now = System.currentTimeMillis()
     val c = Trek.colors
     fun send(note: NoteEdit) = state.start(task) { changed(state.edit(BotEdit(bot.id, memory = note))) }
-    BotFormPage("${bot.name} remembers", back, gap = 0.dp, action = {
+    BotFormPage("${bot.name} remembers", back, gap = 0.dp, busy = busy, action = {
         if (edits) IconButton({ write(null) }, Modifier.size(48.dp).testTag("add-note"), enabled = !busy) {
             Symbol(R.drawable.ic_plus, 17f, if (busy) c.muted else c.text, label = "Add a note")
         } else Spacer(Modifier.size(44.dp))
@@ -183,7 +191,7 @@ internal fun BotNotePage(model: AppModel, host: HostUi, bot: BotRow, note: BotMe
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (was == null) runCatching { focus.requestFocus() } }
     fun send(change: NoteEdit) = state.start(task) { changed(state.edit(BotEdit(bot.id, memory = change))) }
-    BotFormPage(if (was == null) "New note" else "Note", back, gap = 18.dp, action = {
+    BotFormPage(if (was == null) "New note" else "Note", back, gap = 18.dp, busy = busy, action = {
         BarSave(busy, words.isNotEmpty() && words != was?.text, "save-note") {
             send(if (noteId == null) NoteEdit.Add(words) else NoteEdit.Change(noteId, words))
         }
@@ -192,7 +200,8 @@ internal fun BotNotePage(model: AppModel, host: HostUi, bot: BotRow, note: BotMe
             BotCardField("What ${bot.name} should remember", text, 3..12, modifier = Modifier.focusRequester(focus)) { text = it }
         }
         if (was != null && noteId != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BotWord(if (was.pinned) "Unpin" else "Pin", { send(NoteEdit.Pin(noteId, !was.pinned)) }, enabled = !busy, weight = FontWeight.Medium)
+            // Pinning closes the note: not over words that aren't saved.
+            BotWord(if (was.pinned) "Unpin" else "Pin", { send(NoteEdit.Pin(noteId, !was.pinned)) }, enabled = !busy && words == was.text.trim(), weight = FontWeight.Medium)
             BotWord("Forget", { send(NoteEdit.Forget(noteId)) }, enabled = !busy, color = Trek.colors.failed, weight = FontWeight.Medium)
         }
         doing[task]?.error?.let { BotFormError(it) }
