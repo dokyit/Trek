@@ -3298,19 +3298,8 @@ impl SettingsView {
                     &ui::ProjectLook::of(&prefs),
                     cx,
                 )),
-                project
-                    .remote
-                    .clone()
-                    .unwrap_or_else(|| project.name.clone()),
-                projects
-                    .iter()
-                    .map(|p| {
-                        (
-                            p.id.clone(),
-                            p.remote.clone().unwrap_or_else(|| p.name.clone()),
-                        )
-                    })
-                    .collect(),
+                project.label(),
+                projects.iter().map(|p| (p.id.clone(), p.label())).collect(),
                 Some(project.id.clone()),
                 move |id: String, cx| {
                     w.update(cx, |ws, cx| {

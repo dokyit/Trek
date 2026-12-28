@@ -95,6 +95,14 @@ impl Project {
         }
     }
 
+    /// What a list of projects calls it: its name, then its `owner/repo` when it has one.
+    pub fn label(&self) -> String {
+        match &self.remote {
+            Some(remote) => format!("{}  ·  {remote}", self.name),
+            None => self.name.clone(),
+        }
+    }
+
     /// Folders that look like real work (a repo, or one the user opened), not scratch or home.
     pub fn is_workspace(&self, user_added: &[String]) -> bool {
         if user_added
@@ -2479,6 +2487,22 @@ mod tests {
             HandHolding::Auto,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_project_s_label_opens_with_the_name_the_user_gave_it() {
+        let mut p = Project {
+            id: "p".into(),
+            path: "/work/trek-api".into(),
+            name: "My API".into(),
+            updated_at: 0,
+            remote: None,
+            is_repo: true,
+            in_the_cloud: false,
+        };
+        assert_eq!(p.label(), "My API");
+        p.remote = Some("acme/trek-api".into());
+        assert_eq!(p.label(), "My API  ·  acme/trek-api");
     }
 
     /// The archived list is what the user archived, newest first: not what an import set aside,

@@ -38,6 +38,26 @@ fn drafts_stay_with_their_thread() {
     });
 }
 
+/// A new thread's project chip goes by the name the user gave the project, not its folder's.
+#[test]
+fn the_project_chip_shows_a_renamed_project_s_name() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.update(cx, |ws, cx| {
+            let id = ws.store.ensure_project(&trek.project).unwrap().id;
+            ws.reload(cx);
+            id
+        });
+        let mut width_as = |name: &str| {
+            trek.update(cx, |ws, cx| ws.rename_project(&id, name, cx));
+            trek.render(cx);
+            trek.bounds(cx, "project-picker").unwrap().size.width
+        };
+        let (short, long) = (width_as("ab"), width_as("a longer name"));
+        assert!(short < long, "{short:?} {long:?}");
+    });
+}
+
 /// Undo takes back what was typed for a thread across a visit to another.
 #[test]
 fn undo_takes_back_what_was_typed_before_a_thread_switch() {
