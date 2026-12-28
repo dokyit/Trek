@@ -164,7 +164,7 @@ private struct ProviderCard: View {
         .card(padding: 18)
     }
 
-    private var accounts: [AccountUsage] { link?.serves(.usageAccounts) == true ? provider.accounts ?? [] : [] }
+    private var accounts: [ProviderAccount] { link?.serves(.usageAccounts) == true ? provider.accounts ?? [] : [] }
 }
 
 /// An account's name in its agent's card, and its plan.

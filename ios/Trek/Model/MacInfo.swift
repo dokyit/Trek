@@ -36,7 +36,7 @@ nonisolated struct ProviderUsage: Codable, Hashable, Identifiable {
     /// What the agent's own login is called beside its other accounts ("Default").
     var account: String? = nil
     /// Its other accounts (`usage_accounts`), in the computer's order.
-    var accounts: [AccountUsage]? = nil
+    var accounts: [ProviderAccount]? = nil
     var id: String { agent.key }
 
     /// The limit closest to running out.
@@ -50,7 +50,7 @@ nonisolated struct ProviderUsage: Codable, Hashable, Identifiable {
 }
 
 /// One of an agent's accounts beside its own login: what the user calls it, and its plan.
-nonisolated struct AccountUsage: Codable, Hashable {
+nonisolated struct ProviderAccount: Codable, Hashable {
     var label: String
     var plan: String? = nil
     var limits: [UsageLimit] = []
