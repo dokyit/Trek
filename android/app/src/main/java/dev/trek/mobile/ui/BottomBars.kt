@@ -33,8 +33,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +67,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -449,21 +446,10 @@ fun BoxScope.NewThreadPill(bars: BottomBars, working: Int, waiting: List<HostThr
             }
         }
         Box(Modifier.align(Alignment.TopEnd)) {
-            DropdownMenu(choosing, onDismissRequest = { choosing = false }, containerColor = c.raised) {
-                Text(
-                    "Waiting on you", style = TrekType.footnote, color = c.muted,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).semantics { heading() },
-                )
+            TrekMenu(choosing, { choosing = false }) {
+                MenuSection("Waiting on you")
                 waiting.take(8).forEach { t ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                "${t.thread.title} · ${StatusLook.of(t.thread)?.label ?: "Needs you"}",
-                                style = TrekType.subheadline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        onClick = { choosing = false; onOpen(t.key) },
-                    )
+                    CheckRow(t.thread.title, null, about = StatusLook.of(t.thread)?.label ?: "Needs you") { choosing = false; onOpen(t.key) }
                 }
             }
         }

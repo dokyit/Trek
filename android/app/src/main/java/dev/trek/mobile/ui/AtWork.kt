@@ -5,8 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
@@ -251,12 +249,8 @@ private fun AtWorkRow(s: SubAgent, now: Long, onOpen: (() -> Unit)?, onStop: (()
             modifier = Modifier.align(Alignment.CenterVertically).size(sym(12f)),
         )
     }
-    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.raised, shape = RoundedCornerShape(14.dp)) {
-        DropdownMenuItem(
-            text = { Text("Stop sub-agent", style = TrekType.body, color = c.failed) },
-            leadingIcon = { Icon(painterResource(TrekSymbol.stop), null, tint = c.failed, modifier = Modifier.size(sym(15f))) },
-            onClick = { menu = false; onStop?.invoke() },
-        )
+    TrekMenu(menu, { menu = false }) {
+        MenuRow("Stop sub-agent", TrekSymbol.stop, danger = true) { menu = false; onStop?.invoke() }
     }
     }
 }
