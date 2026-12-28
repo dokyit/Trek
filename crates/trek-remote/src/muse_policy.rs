@@ -583,6 +583,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
                 agent: _,
                 schedule: _,
                 routine: _,
+                pal: _,
                 memory: _,
             } = req;
             trek(Tap.max(when(facts.muse, Never)))
