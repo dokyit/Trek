@@ -149,10 +149,10 @@ struct SettingsView: View {
             ForEach(model.pausedComputers, id: \.hostId) { paused in
                 Menu {
                     Button("Get Trek Plus", systemImage: "plus.circle") { model.askForPlus(.moreComputers) }
-                    Button("Connect This One Instead", systemImage: "arrow.left.arrow.right") { model.preferComputer(paused.hostId) }
+                    Button("Connect This One Instead", symbol: TrekSymbol.handoff) { model.preferComputer(paused.hostId) }
                     Button("Forget \(paused.hostName)", systemImage: "trash", role: .destructive) { model.forgetPaused(paused.hostId) }
                 } label: {
-                    SettingsLabel(title: paused.hostName, subtitle: "Paused: free Trek connects one computer", symbol: "pause.circle")
+                    SettingsLabel(title: paused.hostName, subtitle: "Paused: free Trek connects one computer", symbol: TrekSymbol.pause)
                 }
                 .accessibilityIdentifier("paused-\(paused.hostId)")
             }
@@ -244,7 +244,7 @@ struct SettingsView: View {
             Picker(selection: $model.followUpMode) {
                 ForEach(SendMode.allCases) { Text($0.label).tag($0) }
             } label: {
-                SettingsLabel(title: "While an agent works", symbol: "paperplane")
+                SettingsLabel(title: "While an agent works", symbol: TrekSymbol.send)
             }
             if let link = model.selected, !link.isPhone {
                 NavigationLink {
@@ -253,7 +253,7 @@ struct SettingsView: View {
                     SettingsValueRow {
                         Text(defaultModel(on: link) ?? "")
                     } label: {
-                        SettingsLabel(title: "New threads", subtitle: newThreadsLine(on: link), symbol: "square.and.pencil")
+                        SettingsLabel(title: "New threads", subtitle: newThreadsLine(on: link), symbol: TrekSymbol.newThread)
                     }
                 }
             }
@@ -295,7 +295,7 @@ struct SettingsView: View {
                     } label: {
                         SettingsLabel(title: computers.count > 1 ? "From \(MachineTag.short(link.name))" : "Push notifications",
                                       subtitle: link.macSettings?.push.summary ?? link.waitingWords,
-                                      symbol: "bell.badge")
+                                      symbol: TrekSymbol.notifications)
                     }
                 }
             }
@@ -318,7 +318,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("cloud-push")
                 // Held down: what this phone knows of iCloud, to compare with the Mac's.
                 .contextMenu {
-                    Button("iCloud Details", systemImage: "info.circle") { cloudDetails = true }
+                    Button("iCloud Details", symbol: TrekSymbol.about) { cloudDetails = true }
                 }
                 .sheet(isPresented: $cloudDetails) { CloudPushDetails() }
             }
@@ -353,7 +353,7 @@ struct SettingsView: View {
             SettingsValueRow {
                 connectionValue
             } label: {
-                SettingsLabel(title: "Connection", symbol: "lock")
+                SettingsLabel(title: "Connection", symbol: TrekSymbol.supervised)
             }
         } header: {
             Text("Approvals and security")
@@ -378,11 +378,11 @@ struct SettingsView: View {
         if model.mode == .demo {
             Text("Demo, on this \(ThisDevice.noun)")
         } else if plain == 0 {
-            Label("Encrypted · pinned", systemImage: "lock.fill")
+            Label("Encrypted · pinned", symbol: TrekSymbol.supervised)
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.done)
         } else {
-            Label(computers.count == 1 ? "Unencrypted" : "\(plain) unencrypted", systemImage: "lock.open.fill")
+            Label(computers.count == 1 ? "Unencrypted" : "\(plain) unencrypted", symbol: TrekSymbol.fullAccess)
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.caution)
         }
@@ -396,7 +396,7 @@ struct SettingsView: View {
                 SettingsValueRow {
                     Text(LookStore.shared.look.name)
                 } label: {
-                    SettingsLabel(title: "Appearance", subtitle: appearanceLine, symbol: "circle.lefthalf.filled")
+                    SettingsLabel(title: "Appearance", subtitle: appearanceLine, symbol: TrekSymbol.appearance)
                 }
             }
             NavigationLink(value: SettingsRoute.storage) {
@@ -435,11 +435,11 @@ struct SettingsView: View {
     private var privacy: some View {
         Section {
             NavigationLink(value: SettingsRoute.feedback) {
-                SettingsLabel(title: "Send feedback…", subtitle: "A bug, an idea or anything else, to Trek's developer", symbol: "bubble.left")
+                SettingsLabel(title: "Send feedback…", subtitle: "A bug, an idea or anything else, to Trek's developer", symbol: TrekSymbol.feedback)
             }
             Link(destination: SharingConsent.policy) {
                 HStack {
-                    SettingsLabel(title: "Privacy policy", subtitle: "What Trek sends, and what it never does", symbol: "hand.raised")
+                    SettingsLabel(title: "Privacy policy", subtitle: "What Trek sends, and what it never does", symbol: TrekSymbol.privacy)
                     Spacer()
                     Image(systemName: "arrow.up.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
                 }
@@ -448,13 +448,13 @@ struct SettingsView: View {
                 SettingsLabel(title: "Interactive pages", subtitle: PageSitesView.summary(LivePageSites.shared.always), symbol: TrekSymbol.artifact)
             }
             // The yes asked for before the first message (SharingSheet), and taking it back.
-            SettingsLabel(title: "Messages to AI agents", subtitle: model.sharingLine, symbol: "paperplane")
+            SettingsLabel(title: "Messages to AI agents", subtitle: model.sharingLine, symbol: TrekSymbol.send)
             if model.sharingConsent?.stands == true {
                 Button {
                     model.withdrawSharing()
                     model.show("Trek will ask before your next message")
                 } label: {
-                    SettingsLabel(title: "Withdraw permission", subtitle: "Nothing more is sent until you allow it again", symbol: "arrow.uturn.backward", tint: Trek.failed)
+                    SettingsLabel(title: "Withdraw permission", subtitle: "Nothing more is sent until you allow it again", symbol: TrekSymbol.undo, tint: Trek.failed)
                 }
             }
         } header: {
@@ -609,7 +609,7 @@ struct MachineView: View {
                 NavigationLink {
                     MacSettingsView(machine: link)
                 } label: {
-                    SettingsLabel(title: "Trek settings", subtitle: settingsLine, symbol: "slider.horizontal.3")
+                    SettingsLabel(title: "Trek settings", subtitle: settingsLine, symbol: TrekSymbol.general)
                 }
             } footer: {
                 Text("New threads, the composer, the inbox, hand-holding, and the \(word)'s own alerts and theme. Each change goes to the \(word) at once.")
@@ -663,7 +663,7 @@ struct MachineView: View {
                 NavigationLink {
                     UsageView(host: link)
                 } label: {
-                    SettingsLabel(title: "Plan usage", subtitle: "Each plan's limits, and when they reset", symbol: "gauge.with.dots.needle.33percent")
+                    SettingsLabel(title: "Plan usage", subtitle: "Each plan's limits, and when they reset", symbol: TrekSymbol.usage)
                 }
             } header: {
                 Text("Agents")
@@ -859,10 +859,10 @@ struct SecurityRow: View {
     var body: some View {
         LabeledContent("Connection") {
             if transport.isEncrypted {
-                Label("Encrypted · pinned", systemImage: "lock.fill")
+                Label("Encrypted · pinned", symbol: TrekSymbol.supervised)
                     .foregroundStyle(Trek.done)
             } else {
-                Label("Unencrypted", systemImage: "lock.open.fill")
+                Label("Unencrypted", symbol: TrekSymbol.fullAccess)
                     .foregroundStyle(Trek.caution)
             }
         }

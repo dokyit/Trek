@@ -86,7 +86,7 @@ struct BotMissing: View {
         Group {
             if asked {
                 ContentUnavailableView {
-                    Label("This bot is gone", systemImage: "tray")
+                    Label("This bot is gone", symbol: TrekSymbol.inbox)
                 } description: {
                     Text("\(link.name) doesn't have it any more. It was removed there.")
                 } actions: {
@@ -300,7 +300,7 @@ struct BotFirstWords: View {
                     .foregroundStyle(Trek.muted)
                     .multilineTextAlignment(.center)
                 if let why {
-                    Label(why, systemImage: "exclamationmark.circle")
+                    Label(why, symbol: TrekSymbol.alert)
                         .font(.ui(.footnote))
                         .foregroundStyle(Trek.failed)
                         .multilineTextAlignment(.center)

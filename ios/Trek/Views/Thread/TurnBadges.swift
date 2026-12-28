@@ -14,7 +14,7 @@ struct VerifiedBadge: View {
     var body: some View {
         Button { showing = true } label: {
             HStack(spacing: 4) {
-                Image(systemName: verification.passed ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                Image(symbol: verification.passed ? TrekSymbol.verified : TrekSymbol.warning)
                     .font(.system(size: 11, weight: .semibold))
                 if !compact { Text(verification.passed ? "Verified" : "Failed").font(.ui(.caption).weight(.medium)) }
             }
@@ -28,7 +28,7 @@ struct VerifiedBadge: View {
         .accessibilityHint("Says what ran")
         .popover(isPresented: $showing) {
             VStack(alignment: .leading, spacing: 8) {
-                Label(word, systemImage: verification.passed ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                Label(word, symbol: verification.passed ? TrekSymbol.verified : TrekSymbol.warning)
                     .font(.ui(.subheadline).weight(.semibold))
                     .foregroundStyle(color)
                 Text(verification.passed

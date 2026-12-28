@@ -109,7 +109,7 @@ struct SubAgentView: View {
                         if let log = watch.log {
                             content(log)
                         } else if let failure = watch.failure {
-                            Label(failure, systemImage: "exclamationmark.triangle")
+                            Label(failure, symbol: TrekSymbol.warning)
                                 .font(.ui(.subheadline)).foregroundStyle(Trek.muted)
                         } else {
                             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
@@ -130,7 +130,7 @@ struct SubAgentView: View {
                 }
                 if watch.log?.canStop == true {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Stop", systemImage: "stop.fill", role: .destructive) { confirmingStop = true }
+                        Button("Stop", symbol: TrekSymbol.stop, role: .destructive) { confirmingStop = true }
                             .labelStyle(.titleAndIcon)
                             .disabled(watch.sending)
                             .accessibilityIdentifier("sub-agent-stop")
@@ -212,7 +212,7 @@ struct SubAgentView: View {
                 .font(.ui(.footnote)).foregroundStyle(Trek.muted)
         }
         if log.gone {
-            Label("The Mac no longer has its steps: its session ended, or Trek restarted since.", systemImage: "clock.arrow.circlepath")
+            Label("The Mac no longer has its steps: its session ended, or Trek restarted since.", symbol: TrekSymbol.rewind)
                 .font(.ui(.footnote)).foregroundStyle(Trek.muted)
         } else if log.items.isEmpty, log.link.live {
             Text("Nothing yet: its steps show here as it takes them.").font(.ui(.footnote)).foregroundStyle(Trek.muted)
@@ -244,7 +244,7 @@ struct SubAgentView: View {
     /// Its parent's thread waits on the user: the request is there, under this sheet.
     private var asking: some View {
         HStack(spacing: 10) {
-            Image(systemName: "hand.raised.fill").foregroundStyle(Trek.ember)
+            Image(symbol: TrekSymbol.needsYou).foregroundStyle(Trek.ember)
             Text("A request waits on the thread it works for. Answer it there.")
                 .font(.ui(.footnote)).foregroundStyle(Trek.foreground)
             Spacer(minLength: 6)
@@ -291,7 +291,7 @@ struct SubAgentView: View {
                     .glassEffect(.regular, in: GlassLook.panel)
                     .glassRim(GlassLook.panel)
                 } else if let why = log.noMessage {
-                    Label(why, systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                    Label(why, symbol: TrekSymbol.alert)
                         .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)

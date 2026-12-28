@@ -176,7 +176,7 @@ fun SideChatSheet(model: AppModel, parent: String, question: String, onDismiss: 
                         Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                     ) {
-                        Icon(painterResource(R.drawable.lucide_message_square), null, tint = c.muted, modifier = Modifier.size(lucide(30f)))
+                        Icon(painterResource(TrekSymbol.sideChat), null, tint = c.muted, modifier = Modifier.size(sym(30f)))
                         Text("No side chat", style = TrekType.title3, color = c.text)
                         Text(p.why, style = TrekType.subheadline, color = c.muted, textAlign = TextAlign.Center)
                     }
@@ -225,8 +225,8 @@ private fun SideChatDraft(
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                painterResource(R.drawable.lucide_message_square), null, tint = c.muted,
-                modifier = Modifier.padding(bottom = 2.dp).size(lucide(30f)),
+                painterResource(TrekSymbol.sideChat), null, tint = c.muted,
+                modifier = Modifier.padding(bottom = 2.dp).size(sym(30f)),
             )
             Text("Ask beside the thread", style = TrekType.title3, color = c.text)
             Text(
@@ -243,7 +243,7 @@ private fun SideChatDraft(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_arrow_uturn_backward), null, tint = c.text,
+                        painterResource(TrekSymbol.undo), null, tint = c.text,
                         modifier = Modifier.padding(end = 8.dp).requiredSize(sym(13f)),
                     )
                     // A long title gives way at its end, and keeps its closing quote.

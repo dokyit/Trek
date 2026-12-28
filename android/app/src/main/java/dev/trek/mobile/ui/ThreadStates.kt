@@ -47,9 +47,9 @@ internal fun LinkedRow(model: AppModel, key: String, link: Item, onOpen: (String
     val opens = (t != null || link.open) && key != target
     val c = Trek.colors
     val icon = when (link.link) {
-        "started_by" -> R.drawable.ic_arrow_turn_down_right
-        "started" -> R.drawable.ic_plus_bubble
-        else -> R.drawable.ic_arrow_left_arrow_right
+        "started_by" -> TrekSymbol.from
+        "started" -> TrekSymbol.newThread
+        else -> TrekSymbol.handoff
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(Modifier.then(if (out) Modifier.fillMaxWidth() else Modifier)
@@ -153,12 +153,7 @@ internal fun PauseNotice(model: AppModel, row: HostThread) {
         .border(.75.dp, if (cut == null) c.glassRim else tint.copy(.6f), shape)
         .padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(when {
-                cut == null && pause?.wrapped == true -> R.drawable.ic_pause_circle_fill
-                cut == null -> R.drawable.ic_clock_badge_exclamationmark_fill
-                cut.state == "failed" -> R.drawable.ic_exclamationmark_triangle_fill
-                else -> R.drawable.ic_bolt_horizontal_circle
-            }), null, Modifier.size(19.dp), tint = tint)
+            Icon(painterResource(if (cut == null) TrekSymbol.usage else TrekSymbol.interrupted), null, Modifier.size(19.dp), tint = tint)
             Column {
                 Text(title, style = TrekType.subheadline, fontWeight = FontWeight.SemiBold, color = c.text)
                 Text(detail, style = TrekType.footnote, color = c.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)

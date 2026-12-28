@@ -146,10 +146,10 @@ struct BotsHome: View {
             }
         }
         .contextMenu {
-            Button("Open chat", systemImage: "bubble.left") { open = Opened(id: bot.id) }
-            Button("Its page", systemImage: "person.crop.square") { paging = Opened(id: bot.id) }
+            Button("Open chat", symbol: TrekSymbol.threads) { open = Opened(id: bot.id) }
+            Button("Its page", symbol: TrekSymbol.agents) { paging = Opened(id: bot.id) }
             if bot.canPause == true {
-                Button(bot.on ? "Pause" : "Resume", systemImage: bot.on ? "pause" : "play") { pause(bot) }
+                Button(bot.on ? "Pause" : "Resume", symbol: bot.on ? TrekSymbol.pause : TrekSymbol.play) { pause(bot) }
             }
             Divider()
             Button("Remove", systemImage: "trash", role: .destructive) { removing = bot }

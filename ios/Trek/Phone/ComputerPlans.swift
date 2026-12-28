@@ -147,7 +147,7 @@ struct SubscriptionsView: View {
                         Text(plan.name).font(.ui(.headline)).foregroundStyle(Trek.foreground)
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             if ready != nil {
-                                Image(systemName: "checkmark.circle.fill").font(.ui(.footnote)).foregroundStyle(Trek.done).accessibilityHidden(true)
+                                Image(symbol: TrekSymbol.done).font(.ui(.footnote)).foregroundStyle(Trek.done).accessibilityHidden(true)
                             }
                             Text(words(plan, ready: ready, there: there)).foregroundStyle(Trek.muted)
                         }
