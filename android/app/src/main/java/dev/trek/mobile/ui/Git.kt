@@ -144,7 +144,7 @@ fun GitSheet(model: AppModel, key: String, onDismiss: () -> Unit) {
             DiffCommenting(model, key, onSent = onDismiss) {
                 GitSheetBody(model, key, onDone = onDismiss)
             }
-            ShownToasts(model, remember(key) { model.git.shown(key) })
+            ShownToasts(remember(key) { model.git.shown(key) })
         }
     }
 }

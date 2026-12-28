@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performTextInput
 import dev.trek.mobile.demo.DemoHost
 import dev.trek.mobile.demo.DemoSwitches
 import dev.trek.mobile.model.AppModel
+import dev.trek.mobile.model.ComposerDraft
 import dev.trek.mobile.store.PairingStore
 import dev.trek.mobile.store.Sealer
 import dev.trek.mobile.ui.SideChatSheet
@@ -106,7 +107,13 @@ class SideChatSheetTest {
      * A new side chat is on its way when the computer says where the question goes: the question goes
      * after the new one's first message, not away with the draft.
      */
-    @Test fun aQuestionThatWaitedForANewSideChatGoesThere() {
+    @Test fun aQuestionThatWaitedForANewSideChatGoesThere() = waitsForANewOne(closing = false)
+
+    /** The same with the sheet closed by then: not to the side chat that was left. */
+    @Test fun closedItGoesThereToo() = waitsForANewOne(closing = true)
+
+    private fun waitsForANewOne(closing: Boolean) {
+        var question by mutableStateOf("Why this one?")
         val thread = "${DemoHost.ID}:t-tailscale"
         fun until(what: () -> Boolean) = compose.waitUntil(10_000) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
@@ -117,18 +124,24 @@ class SideChatSheetTest {
         val earlier = model.sideChats.getValue(thread)
         val (finding, starting) = CompletableDeferred<Unit>() to CompletableDeferred<Unit>()
         DemoSwitches.sideChatAfter = finding
-        compose.setContent { TrekTheme { SideChatSheet(model, thread, "Why this one?", onDismiss = {}) } }
+        compose.setContent { TrekTheme { if (shown) SideChatSheet(model, thread, question, onDismiss = {}) } }
         compose.onNodeWithTag("side-new").performClick()
         compose.onNodeWithTag("composer").performTextInput("And this?")
         Thread.sleep(400) // (the demo computer's own delay: it waits for `finding` now)
         DemoSwitches.sideChatAfter = starting
         compose.onNodeWithTag("send").performClick()
+        if (closing) {
+            compose.runOnIdle { shown = false }
+            compose.waitForIdle()
+        }
         model.sideChats.remove(thread)
         finding.complete(Unit)
         until { model.sideChats[thread] == earlier }
         repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10)); Thread.sleep(5) }
         starting.complete(Unit)
         until { model.sideChats[thread] != earlier }
+        // Opened again with nothing to ask: what's in the new one is what went there.
+        if (closing) compose.runOnIdle { question = ""; shown = true }
         until { compose.onAllNodesWithText("Why this one?", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("And this?", substring = true).assertExists()
     }
@@ -138,5 +151,24 @@ class SideChatSheetTest {
         askAndClose(thread)
         waitsInTheThread(thread)
         assertEquals("/side Why this one?", model.draft(thread))
+    }
+
+    /** With words typed there meanwhile, they stay apart: sent, the question goes without them. */
+    @Test fun wordsTypedInTheThreadMeanwhileAreNotTheQuestions() {
+        val thread = "${DemoHost.ID}:t-release"
+        val answer = CompletableDeferred<Unit>()
+        DemoSwitches.sideChatAfter = answer
+        compose.setContent { TrekTheme { if (shown) SideChatSheet(model, thread, "Why this one?", onDismiss = {}) } }
+        compose.runOnIdle { shown = false }
+        compose.waitForIdle()
+        model.keepDraft(thread, "Run the tests")
+        answer.complete(Unit)
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            model.draft(thread) != "Run the tests"
+        }
+        assertEquals("/side Why this one?\n\nRun the tests", model.draft(thread))
+        val aside = ComposerDraft.of(model.draft(thread)).aside(model.asides[thread])!!
+        assertEquals("Why this one?" to "Run the tests", aside.question to aside.left.unsent)
     }
 }

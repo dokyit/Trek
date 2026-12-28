@@ -104,13 +104,13 @@ struct RoomForQuotes: ViewModifier {
 struct QuotePicker: View {
     /// The answer, as written. Empty as the picker closes: what it showed stays till it has.
     var markdown: String
+    @Binding var picked: NSRange
     var quote: (Quote) -> Void
     var close: () -> Void
     /// It's a column beside the thread, under the thread's own bar. Else a sheet with a bar of its
     /// own, over the app's toasts.
     var beside: Bool
     @State private var pieces: [AnswerWords.Piece]?
-    @State private var picked = NSRange(location: 0, length: 0)
     /// VoiceOver goes to the column as it opens: nothing else says it's there.
     @AccessibilityFocusState private var heading: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -122,9 +122,10 @@ struct QuotePicker: View {
         .task(id: markdown) {
             guard !markdown.isEmpty else { return }
             let markdown = markdown
-            picked = NSRange(location: 0, length: 0)
             pieces = nil
-            pieces = await Task.detached(priority: .userInitiated) { AnswerWords.pieces(markdown) }.value
+            let read = await Task.detached(priority: .userInitiated) { AnswerWords.pieces(markdown) }.value
+            // Another answer's Quote was pressed meanwhile: this one's words aren't wanted any more.
+            if !Task.isCancelled { pieces = read }
         }
     }
 
@@ -238,10 +239,20 @@ private struct PickableText: UIViewRepresentable {
         c.parent = self
         let look = LookStore.shared.generation
         guard c.pieces != pieces || c.scale != scale || c.look != look else { return }
-        let kept = c.pieces == pieces ? view.selectedRange : NSRange(location: 0, length: 0)
+        // Drawn anew (an iPad turned upright), what was picked is where it was.
+        let new = c.pieces != pieces
+        let kept = new ? picked : view.selectedRange
         (c.pieces, c.scale, c.look) = (pieces, scale, look)
         view.attributedText = Self.set(pieces, scale: scale)
-        if kept.length > 0 { view.selectedRange = kept }
+        guard kept.length > 0, NSMaxRange(kept) <= view.textStorage.length else { return }
+        view.selectedRange = kept
+        // Once it's in its place, with its size. (A selection is drawn only where the focus is.)
+        if new {
+            DispatchQueue.main.async {
+                view.becomeFirstResponder()
+                view.scrollRangeToVisible(kept)
+            }
+        }
     }
 
     /// `pieces` in the conversation's face.

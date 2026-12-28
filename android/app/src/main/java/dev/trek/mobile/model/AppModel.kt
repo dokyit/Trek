@@ -586,6 +586,18 @@ class AppModel(
         _draftResets.tryEmit(key)
     }
 
+    /** Questions that came back to a thread with something in its composer, as `/side` typed there: see [ComposerDraft.aside]. */
+    val asides = java.util.concurrent.ConcurrentHashMap<String, ComposerDraft>()
+
+    /** [question] was for the thread's side chat and went nowhere: it waits in the thread, as it was typed there. */
+    fun putBackAside(key: String, question: String) {
+        val here = ComposerDraft.of(draft(key))
+        val back = ComposerDraft.of(SideCommand.typed(question))
+        if (here.words.isBlank() && here.quotes.isEmpty()) asides.remove(key) else asides[key] = back
+        keepDraft(key, here.restoring(back.unsent, between = "\n\n").unsent)
+        _draftResets.tryEmit(key)
+    }
+
     /**
      * Sends in the app's own scope, so a message that doesn't go is never lost with its screen: its
      * words and quotes go back in the draft, ahead of anything typed since (as on the iPhone), and

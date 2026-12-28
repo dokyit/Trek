@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.trek.mobile.R
-import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.Shown
 import dev.trek.mobile.model.Toast
 import dev.trek.mobile.ui.theme.Trek
@@ -127,13 +126,17 @@ fun CollectToasts(notices: Flow<Toast>, state: ToastState) {
     }
 }
 
-/**
- * The toasts over everything. [from]: a sheet's own, drawn over the sheet (a window of its own,
- * which covers the app's).
- */
+/** A sheet's own toasts, drawn over the sheet (a window of its own, which covers the app's). */
 @Composable
-fun BoxScope.ShownToasts(model: AppModel, from: Flow<Shown> = model.shown) {
+fun BoxScope.ShownToasts(from: Flow<Shown>) {
     val state = remember { ToastState() }
+    CollectShown(from, state)
+    Toasts(state, "shown")
+}
+
+/** Shows what [from] says in [state], whichever window draws it. */
+@Composable
+fun CollectShown(from: Flow<Shown>, state: ToastState) {
     val view = LocalView.current
     LaunchedEffect(Unit) {
         // What's only spoken leaves the toast that's up alone.
@@ -142,7 +145,6 @@ fun BoxScope.ShownToasts(model: AppModel, from: Flow<Shown> = model.shown) {
             state.show(Toast(it.text, it.error))
         }
     }
-    Toasts(state, "shown")
 }
 
 /**
@@ -157,7 +159,8 @@ fun BoxScope.Toasts(state: ToastState, tag: String = "toast") {
     val density = LocalDensity.current
     // How far the finger has it from its place, and how far in it is (0 gone, 1 in its place).
     val drag = remember { Animatable(0f) }
-    val shown = remember { Animatable(0f) }
+    // (One already up, in another window till now, is in its place.)
+    val shown = remember { Animatable(if (state.up) 1f else 0f) }
     // The way out after a flick: at the finger's speed.
     val flicked = remember { arrayOfNulls<Pair<AnimationSpec<Float>, Float>>(1) }
     LaunchedEffect(state.count) {

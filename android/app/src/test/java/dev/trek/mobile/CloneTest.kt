@@ -156,6 +156,13 @@ class CloneTest {
         answerNext()
         assertNull(clones.runs.value["studio"])
         assertTrue(said.isEmpty())
+        // Paired and asked again: the first one's answer doesn't end the second.
+        clones.start("studio", trail, trail.folder)
+        clones.forget("studio")
+        clones.start("studio", trail, "~/other")
+        answerNext()
+        assertTrue(clones.runs.value["studio"]!!.running)
+        assertTrue(said.isEmpty())
     }
 
     @Test fun theDemoComputersCloneIsInItsList() {

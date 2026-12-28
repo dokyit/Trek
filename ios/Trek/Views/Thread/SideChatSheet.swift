@@ -57,6 +57,8 @@ struct SideChatSheet: View {
         /// What came with `/side`, when a new side chat was already starting: it goes after its
         /// first message, or comes back with it.
         var held: SideChatAsk?
+        /// The new side chat's first message is on its way.
+        var starting = false
     }
 
     var body: some View {
@@ -76,7 +78,7 @@ struct SideChatSheet: View {
             life.open = false
             let left = composer.unsent.trimmingCharacters(in: .whitespacesAndNewlines)
             if life.owed, !left.isEmpty || !composer.photos.isEmpty {
-                model.composer(parent).restore(text: SideCommand.typed(left), photos: composer.photos)
+                model.composer(parent).restore(side: SideChatAsk(question: left, photos: composer.photos))
             }
             life.owed = false
         }
@@ -114,7 +116,11 @@ struct SideChatSheet: View {
         if let known = model.sideChats[parent] { phase = .chat(known) }
         let (life, model, parent, ask) = (self.life, self.model, self.parent, self.ask)
         model.findSideChat(of: parent) { result in
-            guard life.open else { return Self.late(ask, result, beside: parent, model) }
+            guard life.open else {
+                // The new side chat asked for before it closed is still on its way: there.
+                if life.starting { life.held = ask.isEmpty ? nil : ask } else { Self.late(ask, result, beside: parent, model) }
+                return
+            }
             switch result {
             case .success(let found):
                 phase = phase.found(found, fresh: fresh)
@@ -174,7 +180,7 @@ struct SideChatSheet: View {
     }
 
     private static func back(_ w: SideChatAsk, to parent: String, _ why: String, _ model: AppModel) {
-        model.composer(parent).restore(text: SideCommand.typed(w.question), photos: w.photos)
+        model.composer(parent).restore(side: w)
         model.show(why, error: true)
     }
 
@@ -190,7 +196,7 @@ struct SideChatSheet: View {
             composer.restore(text: w.question, photos: w.photos)
             life.owed = true
         case .finding, .unavailable:
-            model.composer(parent).restore(text: SideCommand.typed(w.question), photos: w.photos)
+            model.composer(parent).restore(side: w)
         }
     }
 
@@ -208,6 +214,7 @@ struct SideChatSheet: View {
         // Asked before anything goes (Sharing.swift); "Not now" leaves what was typed here.
         guard model.mayShare(with: model.sharingRecipient(thread: parent), on: model.link(for: parent), then: { start() }) else { return }
         starting = true
+        life.starting = true
         life.owed = false
         let words = text.isEmpty ? MessageFiles.caption(photos: uploads.count, videos: 0, files: 0) : text
         let (life, model, parent) = (self.life, self.model, self.parent)
@@ -215,6 +222,7 @@ struct SideChatSheet: View {
         model.startSideChat(beside: parent, text: words, images: uploads) { result in
             let held = life.held
             life.held = nil
+            life.starting = false
             guard life.open else {
                 let both = held.map { went.after($0) } ?? went
                 switch result {
