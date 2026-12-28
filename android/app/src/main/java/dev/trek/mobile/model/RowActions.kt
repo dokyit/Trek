@@ -9,6 +9,8 @@ import dev.trek.mobile.proto.Queued
 sealed interface RowAction {
     data class Copy(val text: String) : RowAction
     data class CopyResponse(val end: String) : RowAction
+    /** The turn's answer opened to select part of it. */
+    data class SelectResponse(val end: String) : RowAction
     data class Undo(val end: String) : RowAction
     data class Retry(val end: String, val model: ModelOption?) : RowAction
     data class Fork(val item: String) : RowAction

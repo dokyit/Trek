@@ -20,11 +20,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +52,7 @@ import dev.trek.mobile.net.RequestFailed
 import dev.trek.mobile.phone.ThisDevice
 import dev.trek.mobile.proto.AgentOption
 import dev.trek.mobile.proto.Provider
+import dev.trek.mobile.proto.SettingsChange
 import dev.trek.mobile.ui.AgentLogo
 import dev.trek.mobile.ui.HostMark
 import dev.trek.mobile.ui.Nav
@@ -78,6 +81,7 @@ import dev.trek.mobile.ui.theme.TrekType
 import dev.trek.mobile.ui.words
 import dev.trek.mobile.ui.TrekSymbol
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * One machine, the iPhone's `MachineView`: what it is and how it's doing, its agents and their
@@ -90,11 +94,19 @@ fun MachinePage(model: AppModel, nav: Nav, hostId: String) {
     var unpairing by rememberSaveable { mutableStateOf(false) }
     val used by model.usages.held.collectAsStateWithLifecycle()
     // Plans and what's left of them, for the agents' rows, and its settings: read when it's there.
+    var unheard by remember(hostId) { mutableStateOf<String?>(null) }
+    suspend fun askSettings() {
+        unheard = null
+        try { model.askSettings(hostId) } catch (e: RequestFailed) { unheard = e.message }
+    }
     LaunchedEffect(hostId, h.connected) {
         if (!h.connected) return@LaunchedEffect
         model.usages.load(hostId, quiet = true)
-        try { model.askSettings(hostId) } catch (_: RequestFailed) {}
+        askSettings()
     }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var newTopic by rememberSaveable { mutableStateOf(false) }
     val agents = ui.agents[hostId].orEmpty()
     val threads = remember(ui.threads, hostId) { ThreadSections.listed(ui.threads).filter { it.hostId == hostId } }
     // "Mac", "PC": how its own words name it.
@@ -124,11 +136,16 @@ fun MachinePage(model: AppModel, nav: Nav, hostId: String) {
             link("Trek settings", line, TrekSymbol.general, tag = "computer-settings") { nav.push(place(Places.COMPUTER, hostId)) }
         }
         if (IntegrationKind.entries.any { h.serves(it.feature) }) section("Bots and connections", key = "integrations") { integrationRows(h, open = nav::push) }
+        pushSections(model, context, h, unheard, retry = { scope.launch { askSettings() } }, onNewTopic = { newTopic = true })
         section(key = "leave") {
             if (h.isDemo) action("Pair with a Mac", tag = "leave-demo") { nav.pop(); model.endDemo() }
             else action("Unpair this ${ThisDevice.NOUN}", destructive = true, tag = "unpair") { unpairing = true }
         }
     }
+    if (newTopic) Confirm(
+        "Make a new topic?", "The old topic stops getting notifications. Subscribe to the new one in ntfy.",
+        "New topic", onDismiss = { newTopic = false },
+    ) { newTopic = false; model.changeSettings(hostId, SettingsChange(newPushTopic = true)) }
     if (unpairing) Confirm(
         "Unpair this ${ThisDevice.NOUN}?",
         "You'll need a new code from ${h.name} to connect again. Revoke the device on it too to be sure. Other machines stay paired.",

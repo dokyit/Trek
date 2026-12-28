@@ -2,6 +2,9 @@ package dev.trek.mobile.model
 
 import dev.trek.mobile.net.RequestFailed
 import dev.trek.mobile.proto.HomeMessage
+import dev.trek.mobile.proto.ProjectSwitch
+import dev.trek.mobile.proto.RunState
+import dev.trek.mobile.proto.SettingsChange
 import dev.trek.mobile.proto.SnoozePreset
 import dev.trek.mobile.proto.ThreadAction
 import java.time.Instant
@@ -54,6 +57,29 @@ class ThreadActions(private val model: AppModel) {
     fun wake(row: HostThread) = act(row, ThreadAction.Wake, "Back in the inbox")
     fun regenerateTitle(row: HostThread) = act(row, ThreadAction.RegenerateTitle, "Writing a new title…")
     fun compact(row: HostThread) = act(row, ThreadAction.Compact, "Compacting")
+
+    fun sendFailedChecks(row: HostThread) = act(row, ThreadAction.SendFailedChecks, "Sent to ${row.thread.agent.name.ifEmpty { "the agent" }}")
+
+    /** Dealt with: gone here at once, and on the computer. */
+    fun dismissFailedChecks(row: HostThread) {
+        model.patchRow(row.key) { t ->
+            t.copy(checks = null, needs = t.needs.takeUnless { it?.kind == "failed" && t.runState != RunState.FAILED })
+        }
+        act(row, ThreadAction.DismissFailedChecks)
+    }
+
+    /** Whether a project sends its failing checks by itself: every bar of the project says so at once. */
+    fun sendChecksByItself(hostId: String, project: String, on: Boolean) {
+        model.ui.value.threads.filter { it.hostId == hostId && it.thread.project?.id == project && it.thread.checks != null }
+            .forEach { r -> model.patchRow(r.key) { it.copy(checks = it.checks?.copy(auto = on)) } }
+        model.changeSettings(hostId, SettingsChange(sendFailedChecks = ProjectSwitch(project, on)))
+    }
+
+    /** Muse asks again before it messages the thread. */
+    fun endMuseHour(row: HostThread) {
+        model.patchRow(row.key) { it.copy(muse_until = null) }
+        act(row, ThreadAction.EndMuseHour)
+    }
 
     fun snooze(row: HostThread, preset: SnoozePreset) = act(row, ThreadAction.Snooze(preset = preset), snoozed(preset))
 

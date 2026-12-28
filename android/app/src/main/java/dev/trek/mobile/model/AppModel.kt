@@ -405,6 +405,9 @@ class AppModel(
     /** Of those, ones emptied by a send that hasn't settled: words that come back stay off the phone too. */
     private val offDiskSending = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
+    /** The threads with a message typed here and not sent, for the list. */
+    val unsent = Unsent(draftStore.kept)
+
     /** What a thread's composer holds besides its words: one per thread while the app runs, as its draft. */
     private val attached = java.util.concurrent.ConcurrentHashMap<String, ComposerAttachments>()
     fun attachments(key: String): ComposerAttachments = attached.getOrPut(key) { ComposerAttachments() }
@@ -468,6 +471,7 @@ class AppModel(
     ) {
         val composer = attachments(key)
         composer.uploading = true
+        unsent.began(key)
         scope.launch {
             var failed: Pair<String, Boolean>? = "The message didn't go." to false
             try {
@@ -500,6 +504,7 @@ class AppModel(
                         if (result.second) files.forEach { f -> composer.change(f.id) { it.copy(sent = null) } }
                         notice(result.first)
                     }
+                    unsent.ended(key)
                     done(result?.first)
                 }
             }
@@ -582,10 +587,15 @@ class AppModel(
      * says why. `done` gets the refusal, or null.
      */
     fun sendLater(key: String, text: String, mode: String?, consult: Consult? = null, photos: List<PickedPhoto> = emptyList(), done: (String?) -> Unit) {
+        unsent.began(key)
         scope.launch {
-            // Photos as they go: smaller JPEGs, made off the main thread.
-            val images = withContext(Dispatchers.Default) { photos.mapNotNull { it.upload() } }
-            val failed = send(key, text, mode, consult, images)
+            val failed = try {
+                // Photos as they go: smaller JPEGs, made off the main thread.
+                val images = withContext(Dispatchers.Default) { photos.mapNotNull { it.upload() } }
+                send(key, text, mode, consult, images)
+            } finally {
+                unsent.ended(key)
+            }
             // On the main thread, in step with the typing it merges with.
             withContext(Dispatchers.Main) {
                 val wasOffDisk = offDiskSending.remove(key)
@@ -842,6 +852,10 @@ class AppModel(
         val (hostId, threadId) = split(key) ?: throw RequestFailed("That thread isn't here any more.")
         return ask(hostId, dev.trek.mobile.proto.AskSwitchPreview(threadId)).read()
     }
+
+    /** What fills the thread's context window, as its computer estimates it now. */
+    suspend fun contextCard(row: HostThread): dev.trek.mobile.proto.ContextCard =
+        ask(row.hostId, dev.trek.mobile.proto.AskContextCard(row.thread.id)).read()
 
     /** Stops the thread's running turn. Null when the computer took it, else its words. */
     suspend fun interrupt(key: String): String? {

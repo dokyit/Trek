@@ -28,6 +28,9 @@ internal object DemoSwitches {
     /** The pictures: what would move on by itself holds still (the answer stays part-way). */
     @Volatile var still: Boolean = false
 
+    /** The bar over `t-wrap`'s composer: `offline`, its turn failed with the network, or `muse`, Muse may message it for a while. */
+    @Volatile var bar: String? = null
+
     /** The release the demo computer's updater found, newer than this app: its update shows. */
     @Volatile var release: String? = null
     /** The update doesn't go through, as when the phone is out of the computer's reach. */
@@ -45,6 +48,7 @@ internal object DemoSwitches {
         steers = emptyList()
         bots = null
         cut = null
+        bar = null
         release = null
         updateFails = false
         asksFail = false

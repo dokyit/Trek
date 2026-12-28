@@ -40,8 +40,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,12 +70,16 @@ private fun factor(icon: Int) = if (icon == R.drawable.ic_doc_on_doc) 1.26f else
 
 /** A small, muted icon button with a full-size tap target, for the rows under messages and turns. */
 @Composable
-fun RowIconButton(icon: Int, label: String, disabled: Boolean = false, width: Dp = 36.dp, tag: String? = null, onClick: () -> Unit) {
+fun RowIconButton(icon: Int, label: String, disabled: Boolean = false, width: Dp = 36.dp, tag: String? = null, other: Pair<String, () -> Unit>? = null, onClick: () -> Unit) {
     Box(
         // Drawn at 36 by 32, as the iPhone's; a tap anywhere in 48 by 48 still reaches it.
         Modifier.minimumInteractiveComponentSize().width(width).height(32.dp).alpha(if (disabled) 0.35f else 1f)
             .clickable(enabled = !disabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label }
+            .semantics {
+                contentDescription = label
+                // What a screen reader offers beside the tap.
+                other?.let { (words, act) -> customActions = listOf(CustomAccessibilityAction(words) { act(); true }) }
+            }
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         contentAlignment = Alignment.Center,
     ) { RowIcon(icon) }
@@ -134,7 +140,10 @@ fun TurnActions(
         }
     }
     val copy: @Composable () -> Unit = {
-        RowIconButton(R.drawable.ic_doc_on_doc, "Copy response", tag = "copy-response") { act(RowAction.CopyResponse(end)) }
+        RowIconButton(
+            R.drawable.ic_doc_on_doc, "Copy response", tag = "copy-response",
+            other = "Select text" to { act(RowAction.SelectResponse(end)) },
+        ) { act(RowAction.CopyResponse(end)) }
     }
     // At large type, when it finished goes on a line of its own: beside the buttons, it pushed them off the side.
     if (TrekType.scale >= 1.3f) {

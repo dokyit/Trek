@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -96,6 +97,9 @@ class ThreadShots(private val name: String, private val mode: String) {
             switched("streaming-answer", "t-chat", { stream = "t-chat"; still = true })
             switched("could-not-load", "t-chat", { noAnswer = "t-chat" })
             shot("crash-failed", "t-crash")
+            shot("long-message", "t-crash") { tap("show-all") }
+            switched("offline-bar", "t-wrap", { bar = "offline" })
+            switched("muse-bar", "t-wrap", { bar = "muse" })
             shot("docs-working", "t-docs")
             shot("failed", "t-vite")
             shot("limit", "t-limit")
@@ -151,6 +155,7 @@ class ThreadShots(private val name: String, private val mode: String) {
             shot("composer-focused", "t-ratelimit") { tap("composer") }
             shot("composer-draft", "t-ratelimit") { tap("composer"); onNodeWithTag("composer").performTextInput("Please use Postgres") }
             shot("context-sheet", "t-inbox") { tap("context-pill") }
+            shot("context-sheet-ready", "t-parity") { tap("context-pill") }
 
             // Cards that ask.
             shot("approval-destructive", "t-flaky")
@@ -171,6 +176,7 @@ class ThreadShots(private val name: String, private val mode: String) {
             shot("images", "t-markdown") { scrollTo("answer-image") }
             shot("image-viewer", "t-markdown") { scrollTo("answer-image"); first("answer-image") }
             shot("wrap-lists", "t-wrap")
+            shot("select-answer", "t-wrap") { onAllNodesWithTag("answer").onFirst().performTouchInput { longClick() } }
             shot("math", "t-math")
             shot("viz", "t-viz")
 

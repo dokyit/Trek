@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -535,13 +536,16 @@ fun ContextPill(context: ContextUse?, cost: Cost?, onClick: () -> Unit, modifier
     }
 }
 
-/** What the context pill opens: the tokens used of the window, then what the thread costs. */
+/** What the context pill opens: the tokens used of the window, what fills it ([parts]), then what the thread costs. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ContextSheet(context: ContextUse?, cost: Cost?, onDismiss: () -> Unit) {
+fun ContextSheet(context: ContextUse?, cost: Cost?, parts: (@Composable () -> Unit)? = null, onDismiss: () -> Unit) {
     val c = Trek.colors
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.raised) {
-        Column(Modifier.padding(start = 22.dp, end = 22.dp, bottom = 28.dp).testTag("context-sheet"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 28.dp).testTag("context-sheet"),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             if (context != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 ContextRing(context.percent, 34.dp, 3.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -552,6 +556,7 @@ fun ContextSheet(context: ContextUse?, cost: Cost?, onDismiss: () -> Unit) {
                     )
                 }
             }
+            if (context != null) parts?.invoke()
             if (context != null && cost != null) HorizontalDivider(thickness = 0.5.dp, color = c.border)
             if (cost != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(cost.label, style = TrekType.headline, color = c.text)

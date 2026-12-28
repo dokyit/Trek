@@ -7,9 +7,11 @@ import dev.trek.mobile.proto.CompactOffer
 import dev.trek.mobile.proto.ChangedFile
 import dev.trek.mobile.proto.ContextUse
 import dev.trek.mobile.proto.Cost
+import dev.trek.mobile.proto.FailingChecks
 import dev.trek.mobile.proto.Item
 import dev.trek.mobile.proto.ModelOption
 import dev.trek.mobile.proto.Needs
+import dev.trek.mobile.proto.OfflineWait
 import dev.trek.mobile.proto.ProjectRef
 import dev.trek.mobile.proto.ProjectSummary
 import dev.trek.mobile.proto.Question
@@ -285,6 +287,7 @@ internal class DemoData(val now: Long) {
                 branch = "remote/tailscale", worktree = true, ago = 22, add = 54, del = 3).copy(
                 context = ContextUse(104_000, 200_000, 52),
                 cost = Cost("≈ $3.10 at API prices", "plan", "Claude Max", "Included in your Claude Max plan"),
+                checks = FailingChecks("https://github.com/acme/trek/pull/212", 212, listOf("test (ios)", "lint"), bar = true),
             ),
             // On an agent added on the computer; its prompt cache has run out.
             t("t-worktree", "Explain the worktree cleanup job", "p-api", "acp:mistral-vibe", "devstral-2", "idle", section = "inbox",
@@ -341,12 +344,16 @@ internal class DemoData(val now: Long) {
             // What the computer's transcript draws besides plain messages and answers.
             t("t-parity", "Cache the session lookups", "p-trek", "claude-code", "claude-opus-5-5", "idle", section = "inbox",
                 branch = "perf/session-cache", worktree = true, ago = 3, add = 64, del = 12).copy(
-                context = ContextUse(132_000, 200_000, 66), cost = plan,
+                // Another thread works in the same folder: the composer says so.
+                context = ContextUse(132_000, 200_000, 66), cost = plan, shares_folder = true,
             ),
             // An answer written as agents write on the computer.
             t("t-markdown", "Keep the session cache across restarts", "p-trek", "claude-code", "claude-opus-5-5", "idle",
                 section = "inbox", branch = "perf/session-cache", worktree = true, ago = 6, add = 92, del = 14),
-            t("t-wrap", "Merge quick entry", "p-field", "claude-code", "claude-opus-5-5", "idle", section = "inbox", branch = "main", ago = 2),
+            t("t-wrap", "Merge quick entry", "p-field", "claude-code", "claude-opus-5-5", "idle", section = "inbox", branch = "main", ago = 2).copy(
+                offline_wait = OfflineWait(now + 95_000).takeIf { DemoSwitches.bar == "offline" },
+                muse_until = (now + 52 * m).takeIf { DemoSwitches.bar == "muse" },
+            ),
             // Stopped at its agent's usage limit, with a message waiting for the reset.
             t("t-limit", "Port the docs search to Rust", "p-atlas", "claude-code", "claude-opus-5-5", "idle", section = "inbox",
                 branch = "feat/search-rs", ago = 4).copy(

@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -187,6 +188,11 @@ private fun UsageBody(model: AppModel, hostId: String?, sheet: Boolean, inView: 
                     if (host != null) for (p in providers) key(host.hostId, p.agent.key) {
                         ProviderCard(p, if (Feature.USAGE_ACCOUNTS in host.features) p.accounts else emptyList(), if (Feature.USE_RESET in host.features) now.spending else null) { model.usages.use(host.hostId, it) }
                     }
+                    val shown = providers.flatMap { p -> p.limits + if (host != null && Feature.USAGE_ACCOUNTS in host.features) p.accounts.flatMap { it.limits } else emptyList<Limit>() }
+                    if (shown.any { it.pace(System.currentTimeMillis()) != null }) Text(
+                        "The mark on a bar is an even pace: where you'd be if you used that limit steadily.",
+                        style = TrekType.footnote, color = c.muted, modifier = Modifier.padding(horizontal = 6.dp).testTag("usage-pace"),
+                    )
                     if (providers.isNotEmpty()) Text(
                         if (now.reply?.picked == true) "The providers you picked for the Usage card on your computer. Change them there."
                         else "The providers on your computer's Usage card, picked by Trek. Choose others there.",
@@ -338,7 +344,11 @@ private fun PlanSays(error: String?, note: String?, noLimits: Boolean, limits: L
 @Composable
 private fun LimitRow(l: Limit) {
     val c = Trek.colors
-    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val pace = l.pace(System.currentTimeMillis())
+    Column(
+        Modifier.semantics(mergeDescendants = true) { if (pace != null) stateDescription = "At an even pace, ${(100 - pace * 100).roundToInt()} percent would be left" },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         BesideOrOver(8.dp, baseline = true, end = {
             Text("${l.left}% left", style = TrekType.subheadline.copy(fontFeatureSettings = TrekType.tabular), color = c.muted, maxLines = 1)
         }) {
@@ -352,7 +362,7 @@ private fun LimitRow(l: Limit) {
                 }
             }
         }
-        UsageBar(l.percent, height = 6.dp)
+        UsageBar(l.percent, height = 6.dp, pace = pace)
         l.resets_at?.let { Text("Resets ${untilReset(it)}", style = TrekType.caption, color = c.muted) }
     }
 }

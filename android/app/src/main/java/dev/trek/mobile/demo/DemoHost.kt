@@ -20,6 +20,7 @@ import dev.trek.mobile.proto.AddNoteImage
 import dev.trek.mobile.proto.NoteAssetRequest
 import dev.trek.mobile.proto.NoteFileRequest
 import dev.trek.mobile.proto.AnswerResponse
+import dev.trek.mobile.proto.AskContextCard
 import dev.trek.mobile.proto.BackgroundOutput
 import dev.trek.mobile.proto.PreviewFile
 import dev.trek.mobile.proto.TurnPreview
@@ -28,6 +29,7 @@ import dev.trek.mobile.proto.HomeMessage
 import dev.trek.mobile.proto.HostInfo
 import dev.trek.mobile.proto.AskSwitchPreview
 import dev.trek.mobile.proto.CommandsReply
+import dev.trek.mobile.proto.Feature
 import dev.trek.mobile.proto.Item
 import dev.trek.mobile.proto.ListCommands
 import dev.trek.mobile.proto.OpenSideChat
@@ -241,6 +243,11 @@ class DemoHost(
             val p = t.pending_switch ?: throw RequestFailed("No switch waits for its next message", "not_found")
             reads.reply("switch_preview", DemoComposer.preview(t, p))
         }
+        is AskContextCard -> {
+            val t = thread(m.threadId) ?: throw RequestFailed("No such thread", "not_found")
+            val c = t.context ?: throw RequestFailed("No context reported yet", "not_found")
+            reads.reply("context_card", demoContextCard(c, busy = t.runState == dev.trek.mobile.proto.RunState.WORKING || t.pause != null))
+        }
         is StayOnAgent -> {
             val t = thread(m.threadId) ?: throw RequestFailed("No such thread", "not_found")
             if (t.pending_switch == null) throw RequestFailed("No switch waits for its next message", "conflict")
@@ -251,7 +258,7 @@ class DemoHost(
             turns.remove(m.threadId)?.forEach { it.cancel() }
             vizRunning = false
             append(m.threadId, data.notice("Interrupted"))
-            update(m.threadId) { it.copy(run_state = "idle", activity = null, working_since = null) }
+            update(m.threadId) { it.copy(run_state = "idle", activity = null, working_since = null, offline_wait = null) }
             ack(m.threadId)
         }
         is ClientMessage.NewThread -> newThread(m)
@@ -538,6 +545,18 @@ class DemoHost(
                 update(tid) { it.copy(pause = it.pause?.copy(resume = action == ThreadAction.ResumeAtReset)) }
             ThreadAction.SnoozeUntilReset -> update(tid) { it.copy(snoozed_until = it.pause?.resets_at, section = "snoozed") }
             ThreadAction.TryAgain -> working(tid, "Continuing")
+            // Its log is read, then it goes as a message, after the running turn if there is one.
+            ThreadAction.SendFailedChecks -> {
+                val checks = t.checks ?: throw RequestFailed("Nothing is failing now", "conflict")
+                update(tid) { it.copy(checks = checks.copy(sending = true)) }
+                later(tid, 1_200) {
+                    update(tid) { it.copy(checks = null, needs = null) }
+                    val names = checks.failing.joinToString(", ") { "**$it**" }
+                    answer(ClientMessage.Send(tid, "CI failed on #${checks.number ?: 0}: $names. Fix it, and push again.", "queue"))
+                }
+            }
+            ThreadAction.DismissFailedChecks -> update(tid) { it.copy(checks = null, needs = null) }
+            ThreadAction.EndMuseHour -> update(tid) { it.copy(muse_until = null) }
             is ThreadAction.ContinueOnAccount -> {
                 val other = t.pause?.other_account ?: throw RequestFailed("No other account is available.", "conflict")
                 if (action.account != other.account) throw RequestFailed("That account is unavailable.", "conflict")
@@ -783,7 +802,7 @@ class DemoHost(
     private fun working(tid: String, activity: String) {
         update(tid) {
             it.copy(
-                run_state = "working", needs = null, cut_short = null, cut_left = false, pause = null, activity = activity, working_since = System.currentTimeMillis(),
+                run_state = "working", needs = null, cut_short = null, cut_left = false, pause = null, offline_wait = null, activity = activity, working_since = System.currentTimeMillis(),
                 section = if (it.pinned) "pinned" else "working",
             )
         }
@@ -846,6 +865,7 @@ class DemoHost(
             "diff_viewed", "secret_answer", "server_answer", "connections", "rules", "side_chat", "switch_preview",
             "queue_send", "turn_preview", "background", "compact_offer", AppUpdate.FEATURE,
             "approval_about", "usage_accounts", "stay_reachable", "turn_sign_in", "fast", "basecamp_waits", "last_selected",
+            Feature.FAILED_CHECKS, Feature.CONTEXT_CARD,
         )
 
         private val BETTER_TITLES = mapOf(

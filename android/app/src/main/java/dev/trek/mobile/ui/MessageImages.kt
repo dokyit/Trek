@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.trek.mobile.R
+import dev.trek.mobile.model.LongText
 import dev.trek.mobile.proto.Item
 import dev.trek.mobile.proto.MessageFiles
 import dev.trek.mobile.ui.theme.Trek
@@ -116,7 +117,10 @@ private fun UserBubble(text: String, images: Int, itemId: String) {
                     Text("$images image${if (images == 1) "" else "s"}", style = TrekType.caption, color = c.muted)
                 }
             }
-            if (text.isNotEmpty()) Text(text, color = c.text, style = TrekType.inter(16f, extraLine = 2f))
+            // A pasted log or crash report: its start, and the whole of it a tap away.
+            val start = remember(text) { LongText.preview(text) }
+            if (text.isNotEmpty()) Text(start ?: text, color = c.text, style = TrekType.inter(16f, extraLine = 2f))
+            if (start != null) ShowAll(text)
         }
     }
 }

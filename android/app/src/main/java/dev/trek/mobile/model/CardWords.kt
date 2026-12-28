@@ -14,6 +14,18 @@ import dev.trek.mobile.proto.ThreadSummary
 /** A run's name: its workflow's, once known. */
 val RemoteCard.runName: String get() = title.ifEmpty { "Workflow" }
 
+/**
+ * Checks were cancelled and none failed ("5 checks were cancelled"): the computer says it in the
+ * step, and the checks themselves come as skipped.
+ */
+val RemoteCard.checksCancelled: Boolean
+    get() = kind == CardKind.PR && phase == CardPhase.OPEN && !step.startsWith("Merge failed") &&
+        (step.endsWith("check was cancelled") || step.endsWith("checks were cancelled"))
+
+/** Under it: how many of them passed. */
+val RemoteCard.cancelledDetail: String
+    get() = checks.count { it.state == CheckState.PASS }.let { if (it == 0) "None passed" else "$it passed" }
+
 /** Something is still under way (a spinner, the state word in grey). */
 val RemoteCard.busy: Boolean
     get() = resolving || phase in BUSY || (kind == CardKind.RUN && !phase.terminal)
@@ -47,6 +59,7 @@ val RemoteCard.chipParts: Pair<String, String>
                 resolving -> "Resolving"
                 phase == CardPhase.CONFLICTED && conflicts.size == 1 -> "1 conflict"
                 phase == CardPhase.CONFLICTED && conflicts.size > 1 -> "${conflicts.size} conflicts"
+                checksCancelled -> "Checks cancelled"
                 else -> phase.label
             }
             else -> if ((phase == CardPhase.FAILED || phase == CardPhase.CLOSED) && has(CheckState.FAIL)) failedJobs else pipelineState

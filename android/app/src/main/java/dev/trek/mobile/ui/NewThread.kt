@@ -121,6 +121,8 @@ private const val LARGE_TEXT = 1.6f
 fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) -> Unit, onSetUp: () -> Unit, startStudy: StudyKind? = null, startOn: String? = null,
     /** Starts it on that one of the machine's agents (a plan picked in Settings). */
     startAgent: String? = null,
+    /** Starts it in that one of the machine's projects (its + in the list). */
+    startProject: String? = null,
 ) {
     val c = Trek.colors
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -141,7 +143,7 @@ fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) ->
     }
     FullSheet(sheet, ::closed, c.window, Modifier.testTag("new-thread-sheet")) {
         NewThreadBody(
-            model, focus, activity, startStudy, startOn, startAgent, onSetUp,
+            model, focus, activity, startStudy, startOn, startAgent, startProject, onSetUp,
             // Whatever cuts the slide short (a finger on the sheet), what follows it still happens.
             onClose = { scope.launch { try { sheet.hide() } finally { closed() } } },
             onStarted = { scope.launch { try { sheet.hide() } finally { onStarted(it) } } },
@@ -151,7 +153,7 @@ fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) ->
 
 @Composable
 private fun NewThreadBody(
-    model: AppModel, focus: FocusRequester, activity: FragmentActivity?, startStudy: StudyKind?, startOn: String?, startAgent: String?, onSetUp: () -> Unit, onClose: () -> Unit, onStarted: (String) -> Unit,
+    model: AppModel, focus: FocusRequester, activity: FragmentActivity?, startStudy: StudyKind?, startOn: String?, startAgent: String?, startProject: String?, onSetUp: () -> Unit, onClose: () -> Unit, onStarted: (String) -> Unit,
 ) {
     val ui by model.ui.collectAsStateWithLifecycle()
     val c = Trek.colors
@@ -173,7 +175,7 @@ private fun NewThreadBody(
     val needsModel = onPhone && agents.isEmpty()
 
     // Null: not picked here, so the first project. "": no project.
-    var projectId by rememberSaveable(host?.hostId) { mutableStateOf<String?>(null) }
+    var projectId by rememberSaveable(host?.hostId) { mutableStateOf(startProject.takeIf { host?.hostId == startOn }) }
     val project = if (projectId == "") null else projects.firstOrNull { it.id == projectId } ?: projects.firstOrNull()
     // The one it opened on stays: the computer sends its projects latest first, so another at work would take its place.
     LaunchedEffect(host?.hostId, projects.isEmpty()) { if (projectId == null) projectId = projects.firstOrNull()?.id }

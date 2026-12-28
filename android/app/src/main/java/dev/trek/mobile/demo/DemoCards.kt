@@ -24,7 +24,7 @@ internal object DemoCards {
 
     /** Every state, in the order the live demo plays them (each family from its start). */
     val states = listOf(
-        "pr-creating", "pr-checking", "pr-conflicted", "pr-resolving", "pr-ready", "pr-merging", "pr-merged",
+        "pr-creating", "pr-checking", "pr-cancelled", "pr-conflicted", "pr-resolving", "pr-ready", "pr-merging", "pr-merged",
         "run-running", "run-passed", "run-failed",
         "release-building", "release-publishing", "release-published", "release-failed",
     )
@@ -102,6 +102,14 @@ internal object DemoCards {
                     CardCheck("build (macos)", CheckState.PASS), CardCheck("build (windows)", CheckState.RUNNING),
                     CardCheck("clippy", CheckState.QUEUED),
                 ),
+            )
+            "pr-cancelled" -> pr.copy(
+                phase = CardPhase.OPEN,
+                checks = listOf(
+                    CardCheck("build (macos)", CheckState.PASS), CardCheck("build (windows)", CheckState.SKIPPED),
+                    CardCheck("clippy", CheckState.SKIPPED),
+                ),
+                step = "2 checks were cancelled", actions = listOf(CardAction.RERUN),
             )
             "pr-conflicted" -> pr.copy(
                 phase = CardPhase.CONFLICTED, checks = passed, conflicts = listOf("src/middleware.ts", "src/auth.ts"),
@@ -209,6 +217,7 @@ internal object DemoCards {
     fun after(action: CardAction, state: String): String? = when {
         action == CardAction.RESOLVE && state == "pr-conflicted" -> "pr-resolving"
         action == CardAction.MERGE && state == "pr-ready" -> "pr-merging"
+        action == CardAction.RERUN && state == "pr-cancelled" -> "pr-checking"
         action == CardAction.RERUN && state == "run-failed" -> "run-running"
         action == CardAction.RERUN && state == "release-failed" -> "release-building"
         else -> null
