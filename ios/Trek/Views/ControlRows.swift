@@ -15,20 +15,25 @@ struct ControlRows: Layout {
     nonisolated struct Place: Equatable, Sendable {
         /// In two rows it stands in the second.
         var second = false
-        /// It has a form without its words (`ViewThatFits`), and loses them before a control of
-        /// its row with a higher number. Nil: it has none, and its name is cut short where
-        /// nothing else helps.
+        /// It has a shorter form (`ViewThatFits`: its symbol alone, a model without its effort),
+        /// and takes it before a control of its row with a higher number. Nil: it has none.
         var sheds: Int? = nil
         /// It stands at the end of the last row (Start).
         var end = false
     }
 
-    /// What the layout knows of one control: its width with all it says, and the least it takes
-    /// (its symbol alone, or its name cut short).
+    /// What the layout knows of one control: its width with all it says, in its shorter form
+    /// (`full` where it has none), and the least it takes with its name cut short, which is the
+    /// last resort.
     nonisolated struct Part: Equatable {
         var full: CGFloat
+        var short: CGFloat
         var least: CGFloat
         var place = Place()
+
+        init(full: CGFloat, short: CGFloat? = nil, least: CGFloat, place: Place = Place()) {
+            (self.full, self.short, self.least, self.place) = (full, short ?? full, least, place)
+        }
     }
 
     nonisolated struct Spot: Equatable {
@@ -77,8 +82,8 @@ struct ControlRows: Layout {
         return spots
     }
 
-    /// The widths `ids` take in `room`, those of `shedding` losing their words in their order
-    /// until the row fits. Nil: it doesn't, even so.
+    /// The widths `ids` take in `room`, those of `shedding` taking their shorter form in their
+    /// order until the row fits. Nil: it doesn't, even so.
     private nonisolated static func fitted(_ ids: [Int], in room: CGFloat, shedding: [Int], _ parts: [Part], _ spacing: CGFloat) -> [CGFloat]? {
         var widths = Dictionary(uniqueKeysWithValues: ids.map { ($0, parts[$0].full) })
         func fits() -> Bool { run(ids.map { widths[$0] ?? 0 }, spacing) <= room + 0.5 }
@@ -86,18 +91,18 @@ struct ControlRows: Layout {
         let order = shedding.filter { parts[$0].place.sheds != nil }
             .sorted { (parts[$0].place.sheds ?? 0, $0) < (parts[$1].place.sheds ?? 0, $1) }
         for i in order {
-            widths[i] = parts[i].least
+            widths[i] = parts[i].short
             if fits() { return ids.map { widths[$0] ?? 0 } }
         }
         return nil
     }
 
-    /// The last resort: every control that can is its symbol alone, and the names share what the
-    /// row lacks, each by what it has to give.
+    /// The last resort: every control that has a shorter form is in it, and the names share what
+    /// the row still lacks, each by what it has to give.
     private nonisolated static func pressed(_ ids: [Int], in room: CGFloat, _ parts: [Part], _ spacing: CGFloat) -> [CGFloat] {
-        var widths = ids.map { parts[$0].place.sheds != nil ? parts[$0].least : parts[$0].full }
+        var widths = ids.map { parts[$0].place.sheds != nil ? parts[$0].short : parts[$0].full }
         let over = run(widths, spacing) - room
-        let give = ids.map { parts[$0].place.sheds != nil ? 0 : max(0, parts[$0].full - parts[$0].least) }
+        let give = zip(ids, widths).map { max(0, $1 - parts[$0].least) }
         let all = give.reduce(0, +)
         guard over > 0, all > 0 else { return widths }
         let share = min(1, over / all)
@@ -117,9 +122,16 @@ struct ControlRows: Layout {
     }
 
     private func made(width: CGFloat?, _ subviews: Subviews) -> (Made, CGFloat) {
-        let parts = subviews.map {
-            Part(full: $0.sizeThatFits(.unspecified).width, least: $0.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width,
-                 place: $0[ControlPlaceKey.self])
+        let parts = subviews.map { view in
+            let full = view.sizeThatFits(.unspecified).width
+            let place = view[ControlPlaceKey.self]
+            // Offered a little less than it wants, a control with two forms answers with its
+            // shorter one's width. One whose forms are the same (a model with no effort to lose)
+            // answers with its name cut by that little: it has no shorter form.
+            let offered = place.sheds == nil ? full : view.sizeThatFits(ProposedViewSize(width: full - 1, height: nil)).width
+            let short = offered < full - 1.5 ? offered : full
+            return Part(full: full, short: short, least: min(short, view.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width),
+                        place: place)
         }
         // Asked what it would like: one row, everything said.
         let ideal = Self.run(parts.map(\.full), spacing) + (parts.contains { $0.place.end } ? gap - spacing : 0)

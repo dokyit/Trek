@@ -385,7 +385,8 @@ struct NewThreadSheet: View {
 
     /// The box's controls after the attachments'. Study, Access, Plan and the worktree say what
     /// they are in words where their row has the room, and are their symbols alone where it
-    /// hasn't (VoiceOver reads the words either way); the others keep their names.
+    /// hasn't (VoiceOver reads the words either way); the model loses its effort. A name is cut
+    /// short only where all that isn't enough.
     @ViewBuilder private var controls: some View {
         // Without Plus the computers are over the composer, marked (`computers`).
         if model.links.count > 1, !onPlan { machineChip }
@@ -434,7 +435,8 @@ struct NewThreadSheet: View {
                 chip(menu: true) {
                     Image(symbol: level.icon).font(.system(size: 13, weight: .medium)).foregroundStyle(level.tint ?? Trek.muted)
                 } words: {
-                    Text(level.label)
+                    // (The short name: the row keeps it in more widths. The menu has the full ones.)
+                    Text(level.shortLabel)
                 }
             } else {
                 // The computer hasn't said its own yet: no level's symbol stands in for it.
@@ -465,7 +467,7 @@ struct NewThreadSheet: View {
             }
         }
         .accessibilityLabel(study.map { "Study: \($0.label)" } ?? "Study: off")
-        // Its word goes only where its own row is too narrow even in two rows.
+        // Its word goes only where its own row is too narrow even in two rows: the first to.
         .controlPlace(sheds: 0)
     }
 
@@ -578,9 +580,14 @@ struct NewThreadSheet: View {
     /// Logo, model and effort, like the thread's chip; opens the same picker.
     private var agentChip: some View {
         Button { choosingModel = true } label: {
-            chip { ModelChipLabel(agentKey: agent?.key ?? "", agentLogo: agent?.logo, model: modelLabel, account: agent?.account, effort: effort, logo: 17) }
+            // Its effort goes before any name in its row is cut short.
+            ViewThatFits(in: .horizontal) {
+                chip { ModelChipLabel(agentKey: agent?.key ?? "", agentLogo: agent?.logo, model: modelLabel, account: agent?.account, effort: effort, logo: 17) }
+                chip { ModelChipLabel(agentKey: agent?.key ?? "", agentLogo: agent?.logo, model: modelLabel, account: agent?.account, effort: nil, logo: 17) }
+            }
         }
         .buttonStyle(.press)
+        .controlPlace(sheds: 1)
         .accessibilityLabel("Model: \(modelLabel)\(agent?.account.map { ", account \($0)" } ?? "")")
     }
 

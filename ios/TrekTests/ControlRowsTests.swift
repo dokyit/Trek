@@ -10,12 +10,12 @@ struct ControlRowsTests {
     /// Attach, Study, a project, a model, Access, Plan, the worktree, Start: as the box has them.
     private let box: [Part] = [
         Part(full: 44, least: 44),
-        Part(full: 90, least: 44, place: Place(sheds: 0)),
+        Part(full: 90, short: 44, least: 44, place: Place(sheds: 0)),
         Part(full: 83, least: 60),
-        Part(full: 154, least: 70),
-        Part(full: 170, least: 44, place: Place(second: true, sheds: 1)),
-        Part(full: 65, least: 44, place: Place(second: true, sheds: 2)),
-        Part(full: 73, least: 44, place: Place(second: true, sheds: 0)),
+        Part(full: 154, short: 113, least: 70, place: Place(sheds: 1)),
+        Part(full: 170, short: 44, least: 44, place: Place(second: true, sheds: 1)),
+        Part(full: 65, short: 44, least: 44, place: Place(second: true, sheds: 2)),
+        Part(full: 73, short: 44, least: 44, place: Place(second: true, sheds: 0)),
         Part(full: 36, least: 36, place: Place(end: true)),
     ]
 
@@ -48,7 +48,7 @@ struct ControlRowsTests {
     }
 
     @Test func aPhoneHasTwoRowsAndNothingIsCut() {
-        for width in [350, 318, 398] as [CGFloat] {
+        for width in [350, 318, 398, 280] as [CGFloat] {
             let spots = ControlRows.spots(box, width: width)
             #expect(spots[0...3].allSatisfy { $0.row == 0 } && spots[4...].allSatisfy { $0.row == 1 })
             #expect(whole(spots, in: width))
@@ -60,13 +60,21 @@ struct ControlRowsTests {
     }
 
     @Test func inTwoRowsAWordGoesOnlyWhereItsOwnRowLacksTheRoom() {
-        // 350: the first row lacks room for Study's word; the second holds Plan's and the worktree's.
+        // 350: the first row lacks room for Study's word; the second holds Access's and Plan's.
         let spots = ControlRows.spots(box, width: 350)
         #expect(spots[1].width == 44 && spots[2].width == 83 && spots[3].width == 154)
         #expect(spots[6].width == 44 && spots[4].width == 170 && spots[5].width == 65)
-        // 318: even so the first row is too wide, and its names share what it lacks.
+        // 318: the model's effort goes next, and no name is cut.
         let small = ControlRows.spots(box, width: 318)
-        #expect(small[2].width < 83 && small[2].width >= 60 && small[3].width < 154 && small[3].width >= 70)
+        #expect(small[1].width == 44 && small[2].width == 83 && small[3].width == 113)
+    }
+
+    @Test func aNameIsCutOnlyWhereNothingElseHelps() {
+        // 280: Study's word and the effort are gone, and the first row is still 16 too wide:
+        // the project's name and the model's share it by what each has to give (23 and 43).
+        let spots = ControlRows.spots(box, width: 280)
+        #expect(abs(spots[2].width - (83 - 16 * 23 / 66)) < 0.01 && abs(spots[3].width - (113 - 16 * 43 / 66)) < 0.01)
+        #expect(whole(spots, in: 280))
     }
 
     @Test func withNoSecondGroupItStaysOneRow() {
