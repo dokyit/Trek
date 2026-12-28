@@ -73,10 +73,10 @@ fun LongTextSheet(title: String, text: String, onDismiss: () -> Unit) {
  * An answer to select part of. The transcript sets it in many texts, and Android copies a
  * selection over several run together, with the marks its chips stand on: here it's one text,
  * its paragraphs, lists and tables apart. What's selected can go with the next message: [onQuote]
- * says whether it still fits. [title]: what it was opened for.
+ * says whether it still fits. [quotes]: it was opened to quote from, and its bar has only that.
  */
 @Composable
-fun SelectAnswerSheet(text: String, title: String = "Select text", onQuote: (Quote) -> Boolean, onDismiss: () -> Unit) {
+fun SelectAnswerSheet(text: String, quotes: Boolean = false, onQuote: (Quote) -> Boolean, onDismiss: () -> Unit) {
     val c = Trek.colors
     val body = TrekType.conversation(16f, extraLine = 3f).copy(color = c.text)
     val code = SpanStyle(fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = body.fontSize * 0.86f)
@@ -84,7 +84,7 @@ fun SelectAnswerSheet(text: String, title: String = "Select text", onQuote: (Quo
     val pieces by produceState<List<AnnotatedString>?>(null, text, link) {
         value = withContext(Dispatchers.Default) { AnswerText.pieces(text, code, link) }
     }
-    SelectSheet(title, null, text, pieces, body, "select-answer", onDismiss, onQuote)
+    SelectSheet(if (quotes) "Quote" else "Select text", if (quotes) "Pick the words to ask about" else null, text, pieces, body, "select-answer", onDismiss, quotes, onQuote)
 }
 
 /** Held, an answer opens to select from. Its links, buttons and sideways scrolling take their own touches first. */
@@ -102,7 +102,7 @@ fun Modifier.holdToSelect(onSelect: () -> Unit): Modifier {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectSheet(title: String, detail: String?, copied: String, pieces: List<AnnotatedString>?, style: TextStyle, tag: String, onDismiss: () -> Unit, onQuote: ((Quote) -> Boolean)? = null) {
+private fun SelectSheet(title: String, detail: String?, copied: String, pieces: List<AnnotatedString>?, style: TextStyle, tag: String, onDismiss: () -> Unit, quotes: Boolean = false, onQuote: ((Quote) -> Boolean)? = null) {
     val c = Trek.colors
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -130,11 +130,13 @@ private fun SelectSheet(title: String, detail: String?, copied: String, pieces: 
     FullSheet(state, onDismiss, c.window, Modifier.testTag(tag)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp, end = 16.dp).padding(top = 16.dp, bottom = 8.dp)) {
-                GlassCircle(
+                fun close() { scope.launch { try { state.hide() } finally { onDismiss() } } }
+                if (quotes) GlassCircle(R.drawable.ic_xmark, "Close", ::close, Modifier.align(Alignment.CenterStart).testTag("close"))
+                else GlassCircle(
                     if (done) R.drawable.ic_checkmark else R.drawable.ic_doc_on_doc, if (done) "Copied" else "Copy",
                     { clipboard.setText(AnnotatedString(copied)); done = true }, Modifier.align(Alignment.CenterStart).testTag("copy-all"),
                 )
-                if (onQuote != null) GlassCircle(
+                if (onQuote != null && !quotes) GlassCircle(
                     TrekSymbol.quote, "Quote", ::quote, Modifier.align(Alignment.CenterStart).padding(start = 52.dp).testTag("quote-selection"),
                     enabled = picked.any,
                 )
@@ -142,7 +144,8 @@ private fun SelectSheet(title: String, detail: String?, copied: String, pieces: 
                     Text(title, style = TrekType.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                     detail?.let { Text(it, style = TrekType.caption, color = c.muted, maxLines = 1) }
                 }
-                GlassCircle(R.drawable.ic_checkmark, "Done", { scope.launch { state.hide(); onDismiss() } }, Modifier.align(Alignment.CenterEnd).testTag("done"))
+                if (quotes) BarWords("Quote", FontWeight.SemiBold, picked.any, Modifier.align(Alignment.CenterEnd).testTag("quote-selection"), ::quote)
+                else GlassCircle(R.drawable.ic_checkmark, "Done", ::close, Modifier.align(Alignment.CenterEnd).testTag("done"))
             }
             if (pieces == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
             else {

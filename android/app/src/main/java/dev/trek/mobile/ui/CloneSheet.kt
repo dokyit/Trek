@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -43,13 +44,12 @@ import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.CloneRun
 import dev.trek.mobile.model.CloneSource
 import dev.trek.mobile.model.HostUi
-import dev.trek.mobile.ui.form.FooterText
 import dev.trek.mobile.ui.form.FormField
-import dev.trek.mobile.ui.form.FormPage
-import dev.trek.mobile.ui.form.Prose
 import dev.trek.mobile.ui.form.Spinner
-import dev.trek.mobile.ui.form.formGround
-import dev.trek.mobile.ui.form.label
+import dev.trek.mobile.ui.integrations.BotFormCard
+import dev.trek.mobile.ui.integrations.BotFormError
+import dev.trek.mobile.ui.integrations.BotFormPage
+import dev.trek.mobile.ui.integrations.BotFormPart
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
 import kotlinx.coroutines.flow.first
@@ -116,57 +116,44 @@ fun CloneSheet(model: AppModel, host: HostUi, onCloned: (String) -> Unit, onDism
         if (!started && runCatching { focus.requestFocus() }.isSuccess) keyboard?.show()
     }
 
-    FullSheet(state, onDismiss, Trek.colors.formGround, Modifier.testTag("clone-sheet")) {
+    FullSheet(state, onDismiss, Trek.colors.window, Modifier.testTag("clone-sheet")) {
         CompositionLocalProvider(LocalInSheet provides true) {
-            FormPage(
-                "Clone a project", inset = true, tabs = false, onClose = ::close,
-                trailing = { BarWords("Clone", FontWeight.SemiBold, !running && typed.isNotEmpty(), Modifier.testTag("clone"), ::start) },
-            ) {
-                sectionOver(
-                    "Repository",
-                    footer = {
-                        if (asked && source == null) Prose("Type the repository as owner/repo, or paste its URL.", TrekType.footnote, Trek.colors.failed)
-                        else FooterText("${host.name} clones it with its own git, signed in as it is there.")
-                    },
-                    key = "repository",
-                ) {
-                    row {
+            BotFormPage("Clone a project", ::close, Modifier.padding(top = 10.dp).imePadding(), closes = true, action = {
+                BarWords("Clone", FontWeight.SemiBold, !running && typed.isNotEmpty(), Modifier.testTag("clone"), ::start)
+            }) {
+                val wrong = asked && source == null
+                BotFormPart("Repository", if (wrong) null else "${host.name} clones it with its own git, signed in as it is there.") {
+                    BotFormCard {
                         FormField(
-                            "owner/repo or URL", typed, { typed = it; asked = false }, Modifier.weight(1f).focusRequester(focus),
-                            url = true, tag = "clone-repository", onDone = ::start, enabled = !running, said = "Repository",
+                            "owner/repo or URL", typed, { typed = it; asked = false }, Modifier.focusRequester(focus).padding(horizontal = 14.dp, vertical = 15.dp),
+                            url = true, style = TrekType.subheadline, tag = "clone-repository", onDone = ::start, enabled = !running, said = "Repository",
+                        )
+                    }
+                    if (wrong) BotFormError("Type the repository as owner/repo, or paste its URL.")
+                }
+                BotFormPart("Folder on ${host.name}") {
+                    BotFormCard {
+                        FormField(
+                            source?.folder ?: "~/repo", folder ?: source?.folder.orEmpty(), { folder = it }, Modifier.padding(horizontal = 14.dp, vertical = 15.dp),
+                            plain = true, style = TrekType.mono(14f), tag = "clone-folder", enabled = !running, said = "Folder on ${host.name}",
                         )
                     }
                 }
-                section("Folder on ${host.name}", key = "folder") {
-                    row {
-                        FormField(
-                            source?.folder ?: "~/repo", folder ?: source?.folder.orEmpty(), { folder = it }, Modifier.weight(1f),
-                            plain = true, style = TrekType.mono(15f), tag = "clone-folder", enabled = !running, said = "Folder on ${host.name}",
-                        )
-                    }
-                }
-                if (run != null) section(key = "run") {
-                    if (run.error != null) row(tag = "clone-error") { CloneFailed(run.error) }
-                    else row(oneStop = true, tag = "clone-progress") { CloneProgress(run) }
-                }
+                if (run?.error != null) SelectionContainer(Modifier.testTag("clone-error")) { BotFormError(run.error) }
+                else if (run != null) CloneProgress(run)
             }
         }
     }
-}
-
-@Composable
-private fun CloneFailed(why: String) {
-    val c = Trek.colors
-    Symbol(TrekSymbol.warning, 17f, c.failed, Modifier.padding(end = 12.dp))
-    SelectionContainer { Text(why, style = TrekType.body, color = c.failed) }
 }
 
 /** How far it has come: git's own last line, and a bar where that says a percentage. */
 @Composable
 private fun CloneProgress(run: CloneRun) {
     val c = Trek.colors
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (run.project == null) "Cloning ${run.name} into ${run.folder}" else "Adding ${run.name}", style = TrekType.body, color = c.label)
+    Column(
+        Modifier.fillMaxWidth().testTag("clone-progress").semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(if (run.project == null) "Cloning ${run.name} into ${run.folder}" else "Adding ${run.name}", style = TrekType.subheadline, color = c.text)
         val fraction = run.fraction
         if (fraction == null) Spinner() else Box(
             Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.text.copy(alpha = 0.12f))
