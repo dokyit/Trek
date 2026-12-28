@@ -184,6 +184,8 @@ fn finds_the_calls_in_powershell() {
         "$id = 128 # the open one\ngh pr view $id",
         "<# first\ngh pr merge 9\n#>\ngh pr view 128",
         "gh pr view <# not 9; gh pr merge 9 #> 128",
+        "<#> gh pr merge 9 #>; gh pr view 128",
+        "gh pr view `\n 128; Write-Output foo`\n bar",
     ] {
         assert_eq!(calls(d), view("128"), "{d}");
     }
@@ -196,6 +198,9 @@ fn finds_the_calls_in_powershell() {
         // An escaped quote doesn't end the text it's in.
         "Write-Output \"`\"; gh pr merge 9\"",
         "Write-Output \"Done.`nSay `\"hi`\"; gh pr merge 9\"",
+        "Write-Output \"say `\"a`nb`\"; gh pr merge 9\"",
+        // Nor is a number set in a body that may not run known after it.
+        "$id = 128; if ($false) { $id = 9 }; gh pr view $id",
     ] {
         assert_eq!(calls(d), vec![], "{d}");
     }
@@ -256,6 +261,8 @@ fn powershells_marks_keep_their_posix_meaning() {
         "echo `\ngh pr view 128`; ls",
         "echo \"`gh pr view 128`\"",
         "echo \"it's `gh pr view 128`\"; ls",
+        "echo \"`printf x `\"; gh pr view 128",
+        "id=128; echo $(if true; then id=9; fi); gh pr view $id",
         "printf '\\n' @'\ntext\n'\ngh pr view 128",
     ] {
         assert_eq!(calls(d), [Call::PrView("128".into())], "{d}");
@@ -263,6 +270,18 @@ fn powershells_marks_keep_their_posix_meaning() {
     assert_eq!(
         calls("echo \"`git log -1`\"; gh pr view 128"),
         [Call::PrView("128".into())]
+    );
+    assert_eq!(
+        calls("id=128; if false; then id=9; fi; gh pr view $id"),
+        vec![]
+    );
+    assert_eq!(
+        calls("gh pr create --title \"say \\\"a b\\\" now\" --base main"),
+        [Call::PrCreate {
+            title: Some("say \"a b\" now".into()),
+            base: Some("main".into()),
+            head: None,
+        }]
     );
 }
 
