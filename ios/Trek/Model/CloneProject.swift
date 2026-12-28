@@ -110,7 +110,9 @@ extension AppModel {
                     ? "\(machine) didn't say how it ended. If it worked, \(source.name) turns up among its projects." : text
                 if !link.cloneShown { show("Couldn't clone \(source.name): \(link.cloning?.error ?? text)", error: true) }
             default:
-                link.cloning?.error = "\(machine) didn't say how it ended."
+                let why = "\(machine) didn't say how it ended."
+                link.cloning?.error = why
+                if !link.cloneShown { show("Couldn't clone \(source.name): \(why)", error: true) }
             }
         }
     }

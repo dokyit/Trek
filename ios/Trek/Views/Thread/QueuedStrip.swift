@@ -14,7 +14,6 @@ struct QueuedStrip: View {
     private struct Editing: Identifiable {
         var index: Int
         var message: QueuedMessage
-        var text: String
         var id: String { "\(index)-\(message.reset ?? false)" }
     }
 
@@ -28,8 +27,10 @@ struct QueuedStrip: View {
         .padding(.vertical, 4)
         .glassPanel()
         .sheet(item: $editing) { e in
-            EditQueued(text: e.text, reset: e.message.reset ?? false) { text in
-                model.queueAction(threadID, index: e.index, e.message, edit: text)
+            // What it quotes stays ahead of the words.
+            let (quotes, words) = Quote.split(e.message.text)
+            EditQueued(text: words, quotes: !quotes.isEmpty, reset: e.message.reset ?? false) { text in
+                model.queueAction(threadID, index: e.index, e.message, edit: Quote.prepend(quotes, text))
             }
         }
     }
@@ -66,7 +67,7 @@ struct QueuedStrip: View {
                     Button("Send now", symbol: TrekSymbol.send) { model.queueSend(threadID, index: index, q) }
                 }
                 if q.from == nil {
-                    Button("Edit", symbol: TrekSymbol.rename) { editing = Editing(index: index, message: q, text: q.text) }
+                    Button("Edit", symbol: TrekSymbol.rename) { editing = Editing(index: index, message: q) }
                 }
                 Button("Don't send", systemImage: "xmark") {
                     model.queueAction(threadID, index: index, q) { takeBack($0) }
@@ -93,14 +94,16 @@ struct QueuedStrip: View {
         return q.reset == true ? "From \(from) · \(when)" : "From \(from)"
     }
 
-    /// Its first line, or its photos when it has no words.
+    /// Its first line, or what it quotes, or its photos when it has no words.
     static func preview(_ q: QueuedMessage) -> String {
         preview(q.text, images: q.images)
     }
 
     static func preview(_ text: String, images: Int?) -> String {
-        let first = text.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
-        if !first.isEmpty { return first }
+        let (quotes, words) = Quote.split(text)
+        func first(_ s: String) -> String? { s.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) }
+        if let line = first(words) { return line }
+        if let line = quotes.first.flatMap({ first($0.text) }) { return "“\(line)”" }
         let n = images ?? 0
         return "\(n) image\(n == 1 ? "" : "s")"
     }
@@ -180,6 +183,8 @@ private struct PanelDivider: View {
 /// A queued message's words, changed before it goes.
 private struct EditQueued: View {
     @State var text: String
+    /// It quotes something, which goes without words too.
+    var quotes: Bool
     var reset: Bool
     var save: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -204,7 +209,7 @@ private struct EditQueued: View {
                             save(text)
                             dismiss()
                         }
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(!quotes && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
                 .onAppear { focused = true }

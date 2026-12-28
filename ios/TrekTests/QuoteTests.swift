@@ -117,6 +117,13 @@ struct QuoteTests {
         #expect(c.quotes.isEmpty && c.draft == "Only words")
     }
 
+    @Test func aQueuedMessageIsShownWithoutItsMarks() {
+        let quoted = Quote.prepend([Quote(text: "the cache\nis cold", from: "assistant")], "")
+        #expect(QueuedStrip.preview(quoted, images: nil) == "“the cache”")
+        #expect(QueuedStrip.preview(quoted + "\n\nWhy?", images: nil) == "Why?")
+        #expect(QueuedStrip.preview("", images: 2) == "2 images" && QueuedStrip.preview("One\nTwo", images: nil) == "One")
+    }
+
     @Test func thereIsAnEndToWhatOneMessageQuotes() {
         let c = ComposerState()
         #expect(c.quote(Quote(text: String(repeating: "a", count: Quote.longest))))
