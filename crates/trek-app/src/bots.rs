@@ -3433,6 +3433,7 @@ impl BotsView {
                 Button::new("bot-remove")
                     .small()
                     .outline()
+                    .destructive()
                     .when(asking, |b| b.danger())
                     .label(if asking { "Remove, sure?" } else { "Remove" })
                     .on_click(cx.listener(move |this, _, _, cx| {

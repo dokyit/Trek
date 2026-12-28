@@ -278,6 +278,7 @@ impl SettingsView {
                         Button::new(id("remove"))
                             .small()
                             .ghost()
+                            .destructive()
                             .label(t!("settings-remove"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.close_connection(window, cx);
@@ -711,6 +712,7 @@ impl SettingsView {
                     .small()
                     .ghost()
                     .icon(IconName::Delete)
+                    .destructive()
                     .label(t!("settings-remove"))
                     .on_click(cx.listener({
                         let name = named();

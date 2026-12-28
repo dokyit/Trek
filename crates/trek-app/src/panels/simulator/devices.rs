@@ -1660,6 +1660,7 @@ impl Render for ManageSheet {
                             .ghost()
                             .small()
                             .icon(Lucide::Trash)
+                            .destructive()
                             .label(t!("simulator-unavailable-delete", count = unavailable))
                             .disabled(unavailable == 0)
                             .tooltip(t!("simulator-unavailable-tip"))

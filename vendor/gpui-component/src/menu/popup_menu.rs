@@ -42,6 +42,8 @@ pub enum PopupMenuItem {
         disabled: bool,
         checked: bool,
         is_link: bool,
+        /// Trek: in red (`PopupMenuItem::danger`).
+        danger: bool,
         action: Option<Box<dyn Action>>,
         // For link item
         handler: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
@@ -51,6 +53,8 @@ pub enum PopupMenuItem {
         icon: Option<Icon>,
         disabled: bool,
         checked: bool,
+        /// Trek: in red (`PopupMenuItem::danger`).
+        danger: bool,
         action: Option<Box<dyn Action>>,
         render: Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>,
         handler: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
@@ -76,6 +80,7 @@ impl PopupMenuItem {
             checked: false,
             action: None,
             is_link: false,
+            danger: false,
             handler: None,
         }
     }
@@ -91,6 +96,7 @@ impl PopupMenuItem {
             icon: None,
             disabled: false,
             checked: false,
+            danger: false,
             action: None,
             render: Box::new(move |window, cx| builder(window, cx).into_any_element()),
             handler: None,
@@ -190,6 +196,20 @@ impl PopupMenuItem {
         self
     }
 
+    /// Trek: words and icon in the Danger button's red, hovered or not: an item that deletes or
+    /// removes.
+    ///
+    /// Only works for [`PopupMenuItem::Item`] and [`PopupMenuItem::ElementItem`].
+    pub fn danger(mut self) -> Self {
+        match &mut self {
+            PopupMenuItem::Item { danger, .. } | PopupMenuItem::ElementItem { danger, .. } => {
+                *danger = true;
+            }
+            _ => {}
+        }
+        self
+    }
+
     /// Add a click handler for the menu item.
     ///
     /// Only works for [`PopupMenuItem::Item`] and [`PopupMenuItem::ElementItem`].
@@ -220,6 +240,7 @@ impl PopupMenuItem {
             checked: false,
             action: None,
             is_link: true,
+            danger: false,
             handler: Some(Rc::new(move |_, _, cx| cx.open_url(&href))),
         }
     }
@@ -1154,6 +1175,7 @@ impl PopupMenu {
         has_icon: bool,
         checked: bool,
         icon: Option<Icon>,
+        danger: bool,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
@@ -1162,7 +1184,7 @@ impl PopupMenu {
         }
 
         // Trek: a menu's icons are 14 and grey beside its words, as in the menus Trek draws itself;
-        // a tick is ink.
+        // a tick is ink, and an item that deletes has its icon in its words' red.
         let own = icon.is_some();
         let icon = if let Some(icon) = icon {
             icon.clone()
@@ -1175,7 +1197,9 @@ impl PopupMenu {
         Some(
             div()
                 .flex_none()
-                .when(own, |this| this.text_color(cx.theme().muted_foreground))
+                .when(own && !danger, |this| {
+                    this.text_color(cx.theme().muted_foreground)
+                })
                 .child(icon.size(rems(1.))),
         )
     }
@@ -1266,15 +1290,24 @@ impl PopupMenu {
                     .cursor_default()
                     .items_center()
                     .gap_x_1p5()
-                    .children(Self::render_icon(has_left_icon, false, None, window, cx))
+                    .children(Self::render_icon(
+                        has_left_icon,
+                        false,
+                        None,
+                        false,
+                        window,
+                        cx,
+                    ))
                     .child(div().flex_1().child(label.clone())),
             ),
             PopupMenuItem::ElementItem {
                 render,
                 icon,
                 disabled,
+                danger,
                 ..
             } => this
+                .danger(*danger)
                 .when(!disabled, |this| {
                     this.on_click(
                         cx.listener(move |this, _, window, cx| this.on_click(ix, window, cx)),
@@ -1291,6 +1324,7 @@ impl PopupMenu {
                             has_left_icon,
                             is_left_check,
                             icon.clone(),
+                            *danger,
                             window,
                             cx,
                         ))
@@ -1303,13 +1337,14 @@ impl PopupMenu {
                 action,
                 disabled,
                 is_link,
+                danger,
                 ..
             } => {
                 let show_link_icon = *is_link && self.external_link_icon;
                 let action = action.as_ref().map(|action| action.boxed_clone());
                 let key = self.render_key_binding(action, window, cx);
 
-                this.when(!disabled, |this| {
+                this.danger(*danger).when(!disabled, |this| {
                     this.on_click(
                         cx.listener(move |this, _, window, cx| this.on_click(ix, window, cx)),
                     )
@@ -1321,6 +1356,7 @@ impl PopupMenu {
                     has_left_icon,
                     is_left_check,
                     icon.clone(),
+                    *danger,
                     window,
                     cx,
                 ))
@@ -1368,6 +1404,7 @@ impl PopupMenu {
                             has_left_icon,
                             false,
                             icon.clone(),
+                            false,
                             window,
                             cx,
                         ))

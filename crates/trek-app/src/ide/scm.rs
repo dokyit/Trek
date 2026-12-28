@@ -799,12 +799,15 @@ impl ScmView {
                             this.stage(vec![stage.rel.clone()], window, cx)
                         }),
                     ))
-                    .item(act(
-                        t!("scm-discard-changes"),
-                        Box::new(move |this, window, cx| {
-                            this.discard(vec![discard.clone()], window, cx)
-                        }),
-                    ))
+                    .item(
+                        act(
+                            t!("scm-discard-changes"),
+                            Box::new(move |this, window, cx| {
+                                this.discard(vec![discard.clone()], window, cx)
+                            }),
+                        )
+                        .danger(),
+                    )
                 };
                 menu.separator()
                     .item(

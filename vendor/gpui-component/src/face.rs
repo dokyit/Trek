@@ -157,13 +157,17 @@ pub fn solid(fill: Hsla, fill_hover: Hsla, fg: Hsla) -> Faces {
 /// How much of the ink is in the fill of what's chosen, on a light theme and on a dark one.
 pub const CHOSEN: (f32, f32) = (0.115, 0.17);
 
+/// How much of the ink is in a quiet button's fill under the pointer, on a light theme and on a
+/// dark one.
+pub const HOVERED: (f32, f32) = (0.055, 0.075);
+
 /// A quiet button (an icon in a toolbar, the composer's row, Cancel beside the main action):
 /// nothing but its words at rest, a soft fill under the pointer or while its menu is open, and a
 /// firmer one while it's on, so the two are told apart. `fg_hover`: its words then.
 pub fn quiet(fg: Hsla, fg_hover: Hsla, cx: &App) -> Faces {
     Faces {
         rest: ink(0., 0., fg, cx),
-        hover: ink(step(0.055, 0.075, cx), 0., fg_hover, cx),
+        hover: ink(step(HOVERED.0, HOVERED.1, cx), 0., fg_hover, cx),
         pressed: ink(step(0.13, 0.18, cx), 0., fg_hover, cx),
         chosen: ink(step(CHOSEN.0, CHOSEN.1, cx), 0., fg_hover, cx),
     }

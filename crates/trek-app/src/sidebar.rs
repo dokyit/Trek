@@ -1957,7 +1957,7 @@ impl Sidebar {
                 .item(PopupMenuItem::new(t!("sidebar-copy-path")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(p2.display().to_string()))))
                 .item(act(t!("sidebar-project-settings"), |ws, id, _, cx| ws.open_project_settings(Some(id.to_string()), cx)))
                 .separator()
-                .item(PopupMenuItem::new(t!("sidebar-remove-project-ask")).icon(crate::assets::Lucide::Trash).on_click(move |_, window, cx| {
+                .item(PopupMenuItem::new(t!("sidebar-remove-project-ask")).danger().icon(crate::assets::Lucide::Trash).on_click(move |_, window, cx| {
                     let (ws, id, name) = (ws2.clone(), id2.clone(), name2.clone());
                     window.open_alert_dialog(cx, move |alert, _, _| {
                         let (ws, id) = (ws.clone(), id.clone());

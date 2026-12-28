@@ -66,6 +66,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("artifact-site-remove-{i}")))
                             .small()
                             .outline()
+                            .destructive()
                             .label(t!("settings-remove"))
                             .on_click(move |_, window, cx| forget(gone.clone(), window, cx)),
                     )
@@ -418,6 +419,7 @@ impl SettingsView {
             Button::new("dictation-model-remove")
                 .small()
                 .outline()
+                .destructive()
                 .label(t!("settings-remove"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Err(message) = crate::dictate::remove_model() {
@@ -988,6 +990,7 @@ impl SettingsView {
                         Button::new("delete-all-data")
                             .small()
                             .outline()
+                            .destructive()
                             .label(t!("settings-general-delete-all-button"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 crate::wipe::confirm(this.workspace.clone(), window, cx)
@@ -1454,6 +1457,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("del-{id}")))
                             .small()
                             .ghost()
+                            .destructive()
                             .label(t!("settings-remove"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.remove_key(id, window, cx)
@@ -1519,6 +1523,7 @@ impl SettingsView {
                             Button::new("del-anthropic-workspace")
                                 .small()
                                 .ghost()
+                                .destructive()
                                 .label(t!("settings-remove"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.remove_anthropic_workspace(window, cx)
@@ -2088,6 +2093,9 @@ impl SettingsView {
                         .small()
                         .when(primary, |b| b.outline())
                         .when(!primary, |b| b.ghost())
+                        .when(matches!(action, UpdateAction::RemoveOldCopy), |b| {
+                            b.destructive()
+                        })
                         .label(action.label())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
@@ -2521,6 +2529,7 @@ impl SettingsView {
         let clear = Button::new("snap-clear")
             .small()
             .ghost()
+            .destructive()
             .label(t!("settings-snapshots-clear"))
             .disabled(count == 0)
             .on_click(cx.listener(move |_, _, window, cx| {
@@ -2958,6 +2967,7 @@ impl SettingsView {
                     let trash = t!("platform-trash");
                     menu = menu.separator().item(
                         PopupMenuItem::new(t!("settings-skills-move", trash = &trash))
+                            .danger()
                             .icon(IconName::Delete)
                             .on_click(move |_, window, cx| {
                                 let s3 = s2.clone();
@@ -3643,6 +3653,7 @@ impl SettingsView {
                         Button::new(SharedString::from(format!("action-del-{i}")))
                             .small()
                             .ghost()
+                            .destructive()
                             .label(t!("settings-remove"))
                             .on_click(move |_, _, cx| {
                                 w.update(cx, |ws, cx| {
@@ -3714,6 +3725,7 @@ impl SettingsView {
             .small()
             .outline()
             .icon(crate::assets::Lucide::Trash)
+            .destructive()
             .label(t!("sidebar-remove-project"))
             .on_click(move |_, window, cx| {
                 let (view, pid, name) = (view.clone(), pid.clone(), name.clone());

@@ -276,6 +276,7 @@ impl SettingsView {
                     Button::new("endpoint-remove-key")
                         .small()
                         .ghost()
+                        .destructive()
                         .label(t!("endpoint-remove-key"))
                         .on_click({
                             let id = id.clone();
@@ -290,6 +291,7 @@ impl SettingsView {
                     Button::new("endpoint-remove")
                         .small()
                         .ghost()
+                        .destructive()
                         .label(t!("endpoint-remove"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.confirm_remove_endpoint(&id, window, cx);

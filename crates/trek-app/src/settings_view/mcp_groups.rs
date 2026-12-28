@@ -596,6 +596,7 @@ impl SettingsView {
         let remove = never.then(|| {
             let lead = lead.clone();
             button("remove", t!("settings-remove"))
+                .destructive()
                 .ghost()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.close_connection(window, cx);
@@ -976,6 +977,7 @@ impl SettingsView {
                 Button::new(id("account-remove"))
                     .small()
                     .ghost()
+                    .destructive()
                     .label(t!("mcp-remove-account"))
                     .on_click(cx.listener({
                         let lead = lead.clone();
