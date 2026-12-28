@@ -1765,11 +1765,11 @@ mod tests {
         }
     }
 
-    /// The red words of what deletes or removes read on a page and in a menu or a dialog, at rest
-    /// and under the pointer.
+    /// The red words of what deletes or removes read on a page and in a menu or a dialog, at rest,
+    /// under the pointer and held down.
     #[test]
     fn the_red_words_of_what_deletes_read_in_every_look() {
-        use gpui_kit::component::face::HOVERED;
+        use gpui_kit::component::face::{HELD, HOVERED};
         for t in every_look() {
             for dark in [true, false] {
                 let c = super::theme_colours(&t, dark);
@@ -1783,7 +1783,8 @@ mod tests {
                     |under: u32, top: u32| mix(under, top | 0xFF, (top & 0xFF) as f32 / 255.);
                 let (page, menu) = (get("background") | 0xFF, get("popover.background") | 0xFF);
                 let ink = get("foreground") | 0xFF;
-                let hovered = if dark { HOVERED.1 } else { HOVERED.0 };
+                let step = |s: (f32, f32)| if dark { s.1 } else { s.0 };
+                let (hovered, held) = (step(HOVERED), step(HELD));
                 for (place, under) in [
                     ("the page", page),
                     ("a menu", menu),
@@ -1792,6 +1793,8 @@ mod tests {
                         "a dialog's button under the pointer",
                         mix(menu, ink, hovered),
                     ),
+                    ("a button held down", mix(page, ink, held)),
+                    ("a dialog's button held down", mix(menu, ink, held)),
                     (
                         "a menu's item under the pointer",
                         over(menu, get("accent.background")),

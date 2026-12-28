@@ -126,13 +126,17 @@ fn ink(fill: f32, edge: f32, fg: Hsla, cx: &App) -> Face {
     }
 }
 
+/// How much of the ink is in a plain button's fill while it's held down, on a light theme and on
+/// a dark one.
+pub const HELD: (f32, f32) = (0.10, 0.13);
+
 /// A plain button: the app's ordinary action. Its words inside one thin line.
 pub fn plain(fg: Hsla, cx: &App) -> Faces {
     let edge = step(0.16, 0.19, cx);
     Faces {
         rest: ink(0., edge, fg, cx),
         hover: ink(step(0.045, 0.07, cx), edge + 0.08, fg, cx),
-        pressed: ink(step(0.10, 0.13, cx), edge + 0.08, fg, cx),
+        pressed: ink(step(HELD.0, HELD.1, cx), edge + 0.08, fg, cx),
         chosen: ink(step(0.08, 0.11, cx), edge, fg, cx),
     }
 }

@@ -622,7 +622,8 @@ impl RenderOnce for Button {
         let children = self.children;
         let instance_style = base.style().clone();
         // Trek: a destructive button's words are red (`Button::destructive`).
-        let red = self.destructive.then(|| cx.theme().button_danger_foreground);
+        let red =
+            (self.destructive && !disabled).then(|| cx.theme().button_danger_foreground);
         let mut normal_style = style.normal(self.outline, cx);
         let mut selected_style = style.selected(self.outline, cx);
         if let Some(red) = red {
@@ -663,6 +664,10 @@ impl RenderOnce for Button {
                         &mut faces.chosen,
                     ] {
                         face.fg = red;
+                    }
+                    // Held down, a quiet button's fill is too firm for red words to read on.
+                    if matches!(style, ButtonVariant::Ghost) {
+                        faces.pressed.fill = crate::face::plain(red, cx).pressed.fill;
                     }
                 }
                 faces
