@@ -1148,6 +1148,19 @@ fn pr_arg(words: &[String], sub: &[&str]) -> Option<String> {
         .filter(|w| w.contains("/pull/") || is_number(w))
 }
 
+/// Whether the PR `gh <sub…>` is for is one the shell fills in (`$id`, `$(…)`), so not known here.
+/// A redirection (`2>$null`, `> $log`) isn't an argument.
+fn pr_unknown(words: &[String], sub: &[&str]) -> bool {
+    let mut to = false;
+    positional(after(words, sub))
+        .iter()
+        .find(|w| {
+            let file = std::mem::replace(&mut to, w.ends_with(['>', '<']));
+            !file && !w.contains(['>', '<'])
+        })
+        .is_some_and(|w| w.contains(['$', '`']))
+}
+
 /// The run `gh <sub…>` names, when it names one by its id.
 fn run_arg(words: &[String], sub: &[&str]) -> Option<String> {
     positional(after(words, sub))
@@ -1228,6 +1241,10 @@ fn positional(words: &[String]) -> Vec<String> {
         "--tag",
         "--target",
         "--subject",
+        "--body-file",
+        "--match-head-commit",
+        "--author-email",
+        "-A",
         // `gh`'s output and selection flags (`gh pr checks 49 --jq …`, `gh run view 9 --job 4`).
         "--jq",
         "-q",
@@ -1297,6 +1314,10 @@ fn call_in(words: &[String]) -> Option<Call> {
             base: flag(words, &["--base", "-B"]),
             head: flag(words, &["--head", "-H"]),
         });
+    }
+    // One of a PR the line doesn't spell out isn't of the branch's own: no card can say which.
+    if pr_unknown(words, &["pr", "merge"]) || pr_unknown(words, &["pr", "checks"]) {
+        return None;
     }
     if is_gh(words, &["pr", "merge"]) {
         return Some(Call::PrMerge(pr_arg(words, &["pr", "merge"])));
@@ -1461,6 +1482,9 @@ impl Ticks {
     }
 }
 
+/// The longest command line read for its commands, in bytes.
+const LONGEST: usize = 20_000;
+
 /// The command line cut into its commands: at `&`, `;`, `|`, a subshell's parentheses and line
 /// ends, but not inside quotes (`git commit -m "fix; gh pr merge 5"` is one command), a `$(…)` or
 /// backticks (whose commands [`substitutions`] gives), nor at a redirection's `&` (`2>&1`,
@@ -1468,8 +1492,11 @@ impl Ticks {
 /// and the body of a heredoc (`<<EOF` … `EOF`), of PowerShell's here-string (`@'` … `'@`) or of
 /// its block comment (`<#` … `#>`) is text, not commands. Which shell a line is for isn't said,
 /// so what both write is told apart by what's around it (`is_substitution`, `is_here_string`,
-/// [`Ticks`]).
+/// [`Ticks`]). A line longer than [`LONGEST`] has none.
 fn segments(text: &str) -> Vec<String> {
+    if text.len() > LONGEST {
+        return vec![];
+    }
     let mut out = vec![];
     let mut cur = String::new();
     let mut quote: Option<char> = None;
@@ -1520,7 +1547,17 @@ fn segments(text: &str) -> Vec<String> {
                 }
                 // A redirection, not a separator: `2>&1`, `>&2`, `&>/dev/null`.
                 '&' if cur.ends_with('>') || chars.peek() == Some(&'>') => cur.push(c),
-                '(' | ')' => out.push(std::mem::take(&mut cur)),
+                '(' | ')' => {
+                    // PowerShell's `gh pr merge (…)`: what it's given is worked out.
+                    if c == '(' {
+                        let words = posix_assignment(&cur);
+                        let words = command(&words);
+                        if is_gh(words, &["pr", "merge"]) || is_gh(words, &["pr", "checks"]) {
+                            cur.push_str("$(");
+                        }
+                    }
+                    out.push(std::mem::take(&mut cur));
+                }
                 '"' | '\''
                     if cur.ends_with('@')
                         && is_here_string(&chars.clone().collect::<String>(), c) =>
@@ -6997,6 +7034,39 @@ mod tests {
             assert!(loops(line), "{line}");
         }
         assert!(!loops("if ($?) { gh pr checks 5 }; echo while"));
+    }
+
+    /// A long script is read up to a length, past which it makes no cards.
+    #[test]
+    fn a_very_long_command_line_makes_no_cards() {
+        use super::{Call, calls, command_dir};
+        let here = Path::new("here");
+        let started = std::time::Instant::now();
+        for piece in [
+            "<#",
+            "`\n",
+            "@'",
+            "a'b ",
+            "\"\\\" ",
+            "gh pr view 5;",
+            "$(",
+            "(",
+        ] {
+            let line = format!(
+                "cd web; gh pr view 5; {}",
+                piece.repeat(200_000 / piece.len())
+            );
+            assert_eq!(calls("Run command", &line), vec![], "{piece:?}");
+            assert_eq!(command_dir(&line, here), here, "{piece:?}");
+            assert!(!loops(&line), "{piece:?}");
+        }
+        let took = started.elapsed();
+        assert!(took.as_secs() < 5, "{took:?}");
+        let script = format!("cat > f <<'EOF'\n{}\nEOF\n", "a line\n".repeat(2_000));
+        assert_eq!(
+            calls("Run command", &format!("{script}gh pr view 5")),
+            [Call::PrView("5".into())]
+        );
     }
 
     #[test]
