@@ -20,7 +20,9 @@ import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.model.Clock
 import dev.trek.mobile.model.HostUi
 import dev.trek.mobile.proto.*
+import dev.trek.mobile.ui.MenuRow
 import dev.trek.mobile.ui.Symbol
+import dev.trek.mobile.ui.TrekMenu
 import dev.trek.mobile.ui.TrekSymbol
 import dev.trek.mobile.ui.form.SmallSpinner
 import dev.trek.mobile.ui.form.Spinner
@@ -170,9 +172,9 @@ internal fun BotMemoryPage(model: AppModel, host: HostUi, bot: BotRow, page: Bot
                     }
                     if (note.pinned) Symbol(TrekSymbol.pin, 11f, c.muted, Modifier.padding(top = 3.dp), label = "Pinned")
                 }
-                if (noteId != null) DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(if (note.pinned) "Unpin" else "Pin") }, { menu = false; send(NoteEdit.Pin(noteId, !note.pinned)) })
-                    DropdownMenuItem({ Text("Forget", color = c.failed) }, { menu = false; send(NoteEdit.Forget(noteId)) })
+                if (noteId != null) TrekMenu(menu, { menu = false }) {
+                    MenuRow(if (note.pinned) "Unpin" else "Pin", TrekSymbol.pin) { menu = false; send(NoteEdit.Pin(noteId, !note.pinned)) }
+                    MenuRow("Forget", R.drawable.ic_trash, danger = true) { menu = false; send(NoteEdit.Forget(noteId)) }
                 }
             }
             BotDivider()

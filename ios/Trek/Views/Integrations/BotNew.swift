@@ -62,32 +62,42 @@ struct NewBotView: View {
     // MARK: Who it is
 
     private var who: some View {
-        VStack(spacing: 6) {
-            // The character the starter comes with, as the bot will stand in its chat.
-            if role?.key == "own" {
-                BotOutline(size: 96)
-            } else if let pal = role?.pal, let look = BotCast.of(pal: pal) {
-                BotFigure(character: look.character, dressed: look.dressed, size: 104, id: "new-\(pal)", lively: true)
-                    .background(alignment: .bottom) { BotGround(width: 114) }
-                    .id(pal)
-                    .accessibilityHidden(true)
+        VStack(spacing: 14) {
+            if kind != nil {
+                // The one it comes with, until another is picked.
+                BotLookPicker(pal: Binding { hire.pal } set: { (hire.pal, hire.picked) = ($0, $0 != nil) }, link: link)
             } else {
-                BotAvatar(hash: role.flatMap { list.pal($0.pal) }, pal: role?.pal, name: name, link: link, size: 96)
-                    .id(role?.pal)
+                starts
             }
-            TextField("Name", text: $hire.name)
-                .font(.ui(.title2).weight(.bold))
-                .multilineTextAlignment(.center)
-                .submitLabel(.done)
-                .padding(.top, 6)
-            TextField("What it’s for, in a few words", text: $hire.role, axis: .vertical)
-                .font(.ui(.subheadline))
-                .foregroundStyle(Trek.muted)
-                .multilineTextAlignment(.center)
-                .submitLabel(.done)
+            VStack(spacing: 6) {
+                TextField("Name", text: $hire.name)
+                    .font(.ui(.title2).weight(.bold))
+                    .multilineTextAlignment(.center)
+                    .submitLabel(.done)
+                TextField("What it’s for, in a few words", text: $hire.role, axis: .vertical)
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Trek.muted)
+                    .multilineTextAlignment(.center)
+                    .submitLabel(.done)
+            }
+            .padding(.horizontal, 24)
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 24)
+    }
+
+    /// The character the starter comes with, as the bot will stand in its chat.
+    @ViewBuilder private var starts: some View {
+        if role?.key == "own" {
+            BotOutline(size: 96)
+        } else if let pal = role?.pal, let look = BotCast.of(pal: pal) {
+            BotFigure(character: look.character, dressed: look.dressed, size: 104, id: "new-\(pal)", lively: true)
+                .background(alignment: .bottom) { BotGround(width: 114) }
+                .id(pal)
+                .accessibilityHidden(true)
+        } else {
+            BotAvatar(hash: role.flatMap { list.pal($0.pal) }, pal: role?.pal, name: name, link: link, size: 96)
+                .id(role?.pal)
+        }
     }
 
     private var roles: some View {
@@ -225,8 +235,9 @@ struct NewBotView: View {
         hire.name = r.name
         hire.role = r.key == "own" ? "" : r.blurb
         hire.instructions = r.instructions ?? ""
-        // Your own is given one no other bot has.
-        hire.pal = r.key == "own" ? nil : r.pal
+        // Your own is given one no other bot has, unless one is picked.
+        hire.pal = kind.map(\.stands) ?? (r.key == "own" ? nil : r.pal)
+        hire.picked = false
         if hire.agent == nil { hire.agent = list.agents.first?.key }
         if let kind {
             runs = BotRuns(kind.schedule) ?? BotRuns()

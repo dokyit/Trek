@@ -25,18 +25,20 @@ import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
 
 /**
- * Which of Trek's characters a bot is, as the computer's own settings of it have it: the bot as it
+ * Which of Trek's characters a bot is, as the computer's own form of it has it: the bot as it
  * will stand, the eight under it, and each plain or in its own thing. Another character keeps the
- * outfit of the one before. `pal` null: it has a picture of the user's own, picked on the computer.
+ * outfit of the one before. `pal` null: it has a picture of the user's own, picked
+ * on the computer, or it's a new one (`bot` null) and none was picked.
  */
 @Composable
-internal fun BotLookPicker(model: AppModel, host: String, bot: BotRow, pal: Int?, pick: (Int) -> Unit) {
+internal fun BotLookPicker(model: AppModel, host: String, bot: BotRow?, pal: Int?, pick: (Int) -> Unit) {
     val look = pal?.let(BotLook::forRole)
     val dressed = look?.dressed ?: true
-    fun row(id: String, look: BotLook?) = BotRow(id, bot.name, "trek", on = true, look = look)
+    fun row(id: String, look: BotLook?) = BotRow(id, bot?.name.orEmpty(), "trek", on = true, look = look)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.then(if (look != null) Modifier.botGround(106f) else Modifier).clearAndSetSemantics {}) {
-            Character(model, host, if (look == null) bot.copy(look = null) else row("look", look), 96, true)
+            if (look == null && bot == null) BotOutline(96)
+            else Character(model, host, if (look == null) bot!!.copy(look = null) else row("look", look), 96, true)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // All eight in a line where there's room, else in two.

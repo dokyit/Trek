@@ -23,6 +23,10 @@ pub struct BotKinds {
 pub struct BotKind {
     #[serde(flatten)]
     pub role: BotRole,
+    /// The character one made now gets, where another bot has the kind's own already: what its
+    /// form shows until another is picked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free: Option<u8>,
     /// The group it's listed in, by when it works: "On a schedule". None for Your own, which
     /// comes last with nothing over it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,6 +170,7 @@ mod tests {
     fn kinds() -> BotKinds {
         let plain = |role: BotRole, when: Option<&str>, runs: &str| BotKind {
             role,
+            free: None,
             when: when.map(str::to_string),
             runs: runs.into(),
             schedule: String::new(),
@@ -199,6 +204,7 @@ mod tests {
                     )
                 },
                 BotKind {
+                    free: Some(7),
                     needs: Some(BotNeeds::Mail),
                     gives: vec![give(
                         "gmail",
@@ -255,6 +261,8 @@ mod tests {
                 role_key: "inbox".into(),
                 name: "Briar".into(),
                 gives: vec!["gmail".into()],
+                pal: Some(4),
+                picked: true,
                 people: "ben@example.com".into(),
                 about: "invoice, contract".into(),
                 ..Default::default()
@@ -365,7 +373,7 @@ mod tests {
             panic!()
         };
         assert!(req.project_id.is_none() && req.gives.is_empty());
-        assert!(req.people.is_empty() && req.about.is_empty());
+        assert!(req.people.is_empty() && req.about.is_empty() && !req.picked);
         let page: BotPage =
             serde_json::from_str(r#"{"bot_id":"b1","memory":[{"text":"x","at":1}]}"#).unwrap();
         assert!(page.edit.is_none() && page.memory[0].id.is_none());

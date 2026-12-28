@@ -3,6 +3,8 @@ package dev.trek.mobile.viz
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.layout.layout
+import dev.trek.mobile.ui.MenuRow
+import dev.trek.mobile.ui.TrekMenu
 import kotlin.math.max
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
@@ -22,8 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -220,13 +220,9 @@ fun VizText(
 @Composable
 private fun WholeText(all: String, open: Boolean, close: () -> Unit) {
     val clipboard = LocalClipboardManager.current
-    DropdownMenu(open, onDismissRequest = close, containerColor = Trek.colors.raised) {
-        Text(all, style = vizStyle(14f, Trek.colors.text), modifier = Modifier.width(280.dp).padding(horizontal = 14.dp, vertical = 8.dp))
-        DropdownMenuItem(
-            text = { Text("Copy", style = vizStyle(15f, Trek.colors.text)) },
-            trailingIcon = { VizIcon(VizIcons.COPY, Trek.colors.text, 17f) },
-            onClick = { clipboard.setText(AnnotatedString(all)); close() },
-        )
+    TrekMenu(open, close) {
+        Text(all, style = vizStyle(14f, Trek.colors.text), modifier = Modifier.width(300.dp).padding(horizontal = 28.dp, vertical = 8.dp))
+        MenuRow("Copy", VizIcons.COPY.drawable) { clipboard.setText(AnnotatedString(all)); close() }
     }
 }
 

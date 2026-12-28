@@ -31,6 +31,8 @@ nonisolated struct BotGive: Decodable, Hashable, Identifiable {
 /// A kind of bot, as New bot on the computer lists it.
 nonisolated struct BotKind: Decodable, Hashable, Identifiable {
     var role: BotRole
+    /// The character one made now gets, where another bot has the kind's own already.
+    var free: Int? = nil
     /// The group it's in ("On a schedule"). None for Your own.
     var when: String?
     /// "Mondays at 09:00".
@@ -47,8 +49,10 @@ nonisolated struct BotKind: Decodable, Hashable, Identifiable {
     var id: String { role.key }
     /// Your own: nothing is filled in for it, nor a character that stands for another kind.
     var isOwn: Bool { role.key == "own" }
+    /// The character its form starts with: none for Your own, until one is picked.
+    var stands: Int? { isOwn ? nil : free ?? role.pal }
 
-    private enum CodingKeys: String, CodingKey { case when, runs, schedule, routine, needs, gives, missing, may, ends }
+    private enum CodingKeys: String, CodingKey { case free, when, runs, schedule, routine, needs, gives, missing, may, ends }
 
     init(role: BotRole, when: String? = nil, runs: String = "", schedule: String = "", routine: String = "", needs: BotNeeds? = nil,
          gives: [BotGive] = [], missing: String? = nil, may: BotMay? = nil, ends: String? = nil) {
@@ -59,6 +63,7 @@ nonisolated struct BotKind: Decodable, Hashable, Identifiable {
     init(from decoder: Decoder) throws {
         role = try BotRole(from: decoder)
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        free = try c.decodeIfPresent(Int.self, forKey: .free)
         when = try c.decodeIfPresent(String.self, forKey: .when)
         runs = try c.decodeIfPresent(String.self, forKey: .runs) ?? ""
         schedule = try c.decodeIfPresent(String.self, forKey: .schedule) ?? ""

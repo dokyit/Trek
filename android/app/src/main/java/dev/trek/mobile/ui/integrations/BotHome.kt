@@ -261,11 +261,12 @@ fun BotHome(model: AppModel, nav: Nav, host: HostUi, list: BotsList) {
                             }
                         }
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem({ Text("Open chat") }, { menu = false; open(b) })
-                        DropdownMenuItem({ Text("Its page") }, { menu = false; page = b.id })
-                        if (b.can_pause == true) DropdownMenuItem({ Text(pause) }, { menu = false; toggle(b) })
-                        DropdownMenuItem({ Text("Remove") }, { menu = false; removing = b })
+                    TrekMenu(menu, { menu = false }) {
+                        MenuRow("Open chat", TrekSymbol.threads) { menu = false; open(b) }
+                        MenuRow("Its page", TrekSymbol.agents) { menu = false; page = b.id }
+                        if (b.can_pause == true) MenuRow(pause, if (b.on) TrekSymbol.pause else TrekSymbol.play) { menu = false; toggle(b) }
+                        MenuDivider()
+                        MenuRow("Remove", R.drawable.ic_trash, danger = true) { menu = false; removing = b }
                     }
                 }
             }

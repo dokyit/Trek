@@ -626,9 +626,9 @@ impl Workspace {
             effort: None,
             schedule,
             routine,
-            // The companion sends the role's suggestion even without a user choice.
+            // A phone sends the role's suggestion even without a user choice, and says when it's one.
             avatar: pal.map(|n| {
-                if role.is_some_and(|r| r.pal == n) {
+                if !req.picked && role.is_some_and(|r| r.pal == n) {
                     Avatar::available(&self.bots.bots, n)
                 } else {
                     Avatar::pal(n)

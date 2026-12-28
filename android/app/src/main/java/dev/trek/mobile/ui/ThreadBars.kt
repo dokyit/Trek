@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,8 +35,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,22 +123,14 @@ private fun ChecksMenu(model: AppModel, row: HostThread, auto: Boolean) {
                 .semantics { contentDescription = "More for the failing checks" }.testTag("checks-menu"),
             contentAlignment = Alignment.Center,
         ) { Symbol(R.drawable.ic_ellipsis, 13f, c.muted) }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
-            DropdownMenuItem(
-                text = {
-                    Column(Modifier.padding(vertical = 2.dp)) {
-                        Text("Send by itself in ${project.name}", style = TrekType.body, color = c.text)
-                        Text("Up to ${ThreadBarWords.AUTO_TRIES} tries a pull request", style = TrekType.footnote, color = c.muted)
-                    }
-                },
-                leadingIcon = { Symbol(TrekSymbol.send, 15f, c.text) },
-                trailingIcon = { if (auto) Symbol(R.drawable.ic_checkmark, 15f, c.text) },
-                onClick = {
-                    open = false
-                    model.actions.sendChecksByItself(row.hostId, project.id, !auto)
-                },
-                modifier = Modifier.semantics { toggleableState = ToggleableState(auto) }.testTag("checks-auto"),
-            )
+        TrekMenu(open, { open = false }) {
+            CheckRow(
+                "Send by itself in ${project.name}", auto, TrekSymbol.send, Modifier.testTag("checks-auto"),
+                about = "Up to ${ThreadBarWords.AUTO_TRIES} tries a pull request",
+            ) {
+                open = false
+                model.actions.sendChecksByItself(row.hostId, project.id, !auto)
+            }
         }
     }
 }

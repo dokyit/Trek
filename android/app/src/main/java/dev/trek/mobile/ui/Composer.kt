@@ -51,13 +51,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -329,23 +326,10 @@ private fun ModeChip(mode: String, onMode: (String) -> Unit) {
             Text(ComposerRules.modeLabel(mode), color = c.muted, style = TrekType.inter(12f, FontWeight.SemiBold))
             Icon(painterResource(R.drawable.ic_chevron_down), null, tint = c.muted, modifier = Modifier.size(sym(8f)))
         }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
-            for (m in listOf("steer", "queue")) {
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(if (m == "steer") "Steer" else "Queue", style = TrekType.body, color = c.text)
-                            Text(ComposerRules.modeHelp(m), style = TrekType.footnote, color = c.muted)
-                        }
-                    },
-                    leadingIcon = { Icon(painterResource(modeIcon(m)), null, tint = c.text, modifier = Modifier.requiredSize(sym(15f, modeFactor(m)))) },
-                    trailingIcon = if (m == mode) {
-                        { Icon(painterResource(R.drawable.ic_checkmark), null, tint = c.text, modifier = Modifier.size(sym(15f))) }
-                    } else null,
-                    onClick = { onMode(m); open = false },
-                    modifier = Modifier.testTag("mode-$m"),
-                )
-            }
+        TrekMenu(open, { open = false }) {
+            for (m in listOf("steer", "queue")) CheckRow(
+                if (m == "steer") "Steer" else "Queue", m == mode, modeIcon(m), Modifier.testTag("mode-$m"), about = ComposerRules.modeHelp(m),
+            ) { onMode(m); open = false }
         }
     }
 }

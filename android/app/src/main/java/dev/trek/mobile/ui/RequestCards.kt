@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -283,36 +282,29 @@ private fun ApprovalCard(
             if (session || offersRule) {
                 Box {
                     val source = remember { MutableInteractionSource() }
+                    val pressed by source.collectIsPressedAsState()
+                    val shape = controlShape(50.dp)
                     Box(
-                        Modifier.size(width = 60.dp, height = 50.dp).pressable(source).glass(CircleShape, onCard = true)
+                        Modifier.size(width = 62.dp, height = 50.dp).pressable(source).clip(shape).controlLine(shape, pressed)
                             .clickable(source, indication = null, role = Role.Button) { menu = true }
                             .semantics { contentDescription = "More options" }
                             .testTag("approval-more"),
                         contentAlignment = Alignment.Center,
                     ) { Icon(painterResource(R.drawable.ic_ellipsis), null, tint = c.text, modifier = Modifier.size(sym(17f))) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.raised, shape = RoundedCornerShape(14.dp)) {
-                        if (session) DropdownMenuItem(
-                            text = { Text("Allow for this session…", style = TrekType.body, color = c.text) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_checkmark_seal), null, tint = c.text, modifier = Modifier.size(sym(15f))) },
-                            onClick = {
-                                menu = false
-                                // It stops the agent asking for this kind of action: the owner first.
-                                val a = activity ?: return@DropdownMenuItem
-                                scope.launch {
-                                    when (val r = DeviceOwner.confirm(a, "Let $agentName ${ApprovalWords.phrase(title)} without asking again this session.")) {
-                                        DeviceOwner.Result.Confirmed -> send(AnswerResponse.Approval("allow_for_session", read))
-                                        DeviceOwner.Result.Cancelled -> Unit
-                                        is DeviceOwner.Result.Refused -> onNotice(r.message)
-                                    }
+                    TrekMenu(menu, { menu = false }) {
+                        if (session) MenuRow("Allow for this session…", R.drawable.ic_checkmark_seal) {
+                            menu = false
+                            // It stops the agent asking for this kind of action: the owner first.
+                            val a = activity ?: return@MenuRow
+                            scope.launch {
+                                when (val r = DeviceOwner.confirm(a, "Let $agentName ${ApprovalWords.phrase(title)} without asking again this session.")) {
+                                    DeviceOwner.Result.Confirmed -> send(AnswerResponse.Approval("allow_for_session", read))
+                                    DeviceOwner.Result.Cancelled -> Unit
+                                    is DeviceOwner.Result.Refused -> onNotice(r.message)
                                 }
-                            },
-                        )
-                        if (offersRule) DropdownMenuItem(
-                            text = { Text("Always allow…", style = TrekType.body, color = c.text) },
-                            leadingIcon = { Icon(painterResource(TrekSymbol.permissions), null, tint = c.text, modifier = Modifier.size(sym(15f))) },
-                            onClick = { menu = false; writingRule = true },
-                            modifier = Modifier.testTag("always-allow"),
-                        )
+                            }
+                        }
+                        if (offersRule) MenuRow("Always allow…", TrekSymbol.permissions, modifier = Modifier.testTag("always-allow")) { menu = false; writingRule = true }
                     }
                 }
             }

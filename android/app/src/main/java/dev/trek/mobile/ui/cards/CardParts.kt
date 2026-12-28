@@ -29,8 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,6 +74,8 @@ import dev.trek.mobile.proto.CardKind
 import dev.trek.mobile.proto.CheckState
 import dev.trek.mobile.proto.RemoteCard
 import dev.trek.mobile.model.summary
+import dev.trek.mobile.ui.MenuRow
+import dev.trek.mobile.ui.TrekMenu
 import dev.trek.mobile.ui.pressable
 import dev.trek.mobile.ui.reduceMotion
 import dev.trek.mobile.ui.sym
@@ -414,7 +414,7 @@ private fun CardMenu(card: RemoteCard, open: Boolean, onDismiss: () -> Unit) {
     val c = Trek.colors
     val uri = LocalUriHandler.current
     val context = LocalContext.current
-    DropdownMenu(open, onDismiss, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
+    TrekMenu(open, onDismiss) {
         card.url?.let { url ->
             MenuRow("Open on GitHub", R.drawable.ic_safari) { onDismiss(); runCatching { uri.openUri(url) } }
             MenuRow("Copy link", R.drawable.ic_link) { onDismiss(); copyLink(context, url) }
@@ -423,17 +423,6 @@ private fun CardMenu(card: RemoteCard, open: Boolean, onDismiss: () -> Unit) {
             MenuRow("Release notes", TrekSymbol.read) { onDismiss(); runCatching { uri.openUri(notes) } }
         }
     }
-}
-
-@Composable
-private fun MenuRow(label: String, icon: Int, onClick: () -> Unit) {
-    val c = Trek.colors
-    DropdownMenuItem(
-        text = { Text(label, style = TrekType.body, color = c.text) },
-        // SF Symbols at the size of the row's text (17 points x 1.2).
-        leadingIcon = { Icon(painterResource(icon), null, tint = c.text, modifier = Modifier.size(sym(17f))) },
-        onClick = onClick,
-    )
 }
 
 /** What a header's meta line holds. */
