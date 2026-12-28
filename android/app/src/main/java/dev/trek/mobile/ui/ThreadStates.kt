@@ -148,7 +148,8 @@ internal fun PauseNotice(model: AppModel, row: HostThread) {
     var switch by remember(row.key) { mutableStateOf(false) }
     if (switch) ModelPickerSheet(model.ui.value.agents[row.hostId].orEmpty(), t.agent.key, t.model, t.effort,
         onModel = { a, m -> model.setPrefs(row.key, ClientMessage.SetPrefs("", agent = a.takeIf { it != t.agent.key }, model = m)) },
-        onEffort = { model.setPrefs(row.key, ClientMessage.SetPrefs("", effort = it)) }, onDismiss = { switch = false }, phone = model.phone.takeIf { phone })
+        onEffort = { model.setPrefs(row.key, ClientMessage.SetPrefs("", effort = it)) }, onDismiss = { switch = false }, phone = model.phone.takeIf { phone },
+        fast = t.fast, onFast = if (model.actions.serves(row, Feature.FAST) && t.pending_switch == null) { on -> model.setPrefs(row.key, ClientMessage.SetPrefs("", fast = on)) } else null)
     Column(Modifier.fillMaxWidth().controlShadow(21.dp).background(if (c.dark) c.glassTint else c.raised, shape)
         .border(.75.dp, if (cut == null) c.glassRim else tint.copy(.6f), shape)
         .padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {

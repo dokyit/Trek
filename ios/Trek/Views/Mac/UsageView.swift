@@ -157,7 +157,8 @@ private struct ProviderCard: View {
             ForEach(Array(accounts.enumerated()), id: \.offset) { _, a in
                 Rectangle().fill(Trek.border).frame(height: 0.75)
                 AccountHeading(name: a.label, plan: a.plan)
-                PlanSays(error: a.error, note: a.note, noLimits: a.noLimits, limits: a.limits, today: nil, asOf: a.asOf)
+                PlanSays(error: a.error, note: a.note, noLimits: a.noLimits ?? false, limits: a.limits,
+                         today: a.read ? nil : "Not read yet.", asOf: a.asOf)
             }
         }
         .card(padding: 18)

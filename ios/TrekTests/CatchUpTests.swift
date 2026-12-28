@@ -51,6 +51,8 @@ struct CatchUpTests {
         let claude = usage.providers[0]
         #expect(claude.account == "Default" && claude.accounts?.map(\.label) == ["Work", "Side projects"])
         #expect(claude.accounts?[0].limits.map(\.percent) == [91, 33] && claude.accounts?[1].error == "Not signed in")
+        // One that says nothing hasn't been read yet: that isn't a plan without limits.
+        #expect(!AccountUsage(label: "New").read && AccountUsage(label: "New", noLimits: true).read)
         // The toolbar's gauge is the login's own, as the card's figure is.
         #expect(usage.peak == 42)
 

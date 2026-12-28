@@ -90,6 +90,8 @@ fun ThreadChips(
     onNotice: (String) -> Unit,
     /** Threads on this phone have no folder, tools or plan mode of their own. */
     onPhone: Boolean = false,
+    /** The computer serves fast mode. */
+    servesFast: Boolean = false,
 ) {
     val c = Trek.colors
     var modelOpen by remember { mutableStateOf(false) }
@@ -148,6 +150,8 @@ fun ThreadChips(
         agents, thread.agent.key, thread.model, thread.effort,
         onModel = { a, m -> onPrefs(ClientMessage.SetPrefs("", agent = a.takeIf { it != thread.agent.key }, model = m)) },
         onEffort = { onPrefs(ClientMessage.SetPrefs("", effort = it)) }, onDismiss = { modelOpen = false },
+        // With a move to another agent waiting, the next message is that agent's.
+        fast = thread.fast, onFast = if (servesFast && thread.pending_switch == null) { on -> onPrefs(ClientMessage.SetPrefs("", fast = on)) } else null,
     )
     if (consultOpen) ConsultSheet(agents, consult, onConsult, onDismiss = { consultOpen = false })
 }
