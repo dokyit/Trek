@@ -231,3 +231,12 @@ trail-own-commits = { $count ->
 }
 trail-year = nell’ultimo anno
 trail-busiest = settimana più intensa { $day } · { $count }
+
+## Clone from GitHub
+
+clone-title = Clona da GitHub
+clone-repository = owner/repo o URL
+clone-wants = Scrivi il repository come owner/repo, o incolla il suo URL.
+clone-into = Clona in
+clone-login-note = Usa l’accesso della CLI di GitHub, se è installata.
+clone-submit = Clona

@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 use trek_core::store::{Item, ToolStatus};
+use trek_i18n::{Said, said, t};
 
 pub(crate) mod cancelled;
 
@@ -89,20 +90,20 @@ impl Phase {
     }
 
     /// The badge's words.
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Said {
         match self {
-            Phase::Creating => "Creating",
-            Phase::Open => "Open",
-            Phase::Checking => "Checking",
-            Phase::Conflicted => "Conflicts",
-            Phase::Ready => "Ready to merge",
-            Phase::Merging => "Merging",
-            Phase::Merged => "Merged",
-            Phase::Closed => "Closed",
-            Phase::Releasing => "Releasing",
-            Phase::Published => "Published",
-            Phase::Passed => "Passed",
-            Phase::Failed => "Failed",
+            Phase::Creating => said!("pr-creating"),
+            Phase::Open => said!("pr-open"),
+            Phase::Checking => said!("pr-checking"),
+            Phase::Conflicted => said!("pr-conflicts", count = 0),
+            Phase::Ready => said!("pr-ready"),
+            Phase::Merging => said!("pr-merging"),
+            Phase::Merged => said!("pr-merged"),
+            Phase::Closed => said!("pr-closed"),
+            Phase::Releasing => said!("pr-releasing"),
+            Phase::Published => said!("pr-published"),
+            Phase::Passed => said!("pr-passed"),
+            Phase::Failed => said!("pr-failed"),
         }
     }
 }
@@ -207,7 +208,8 @@ pub struct Card {
     pub merging: bool,
     /// The merge deleted the head branch (ours did, or the PR's says so).
     pub branch_deleted: bool,
-    /// The line over the card ("Checking it merges cleanly").
+    /// The line over the card ("Checking it merges cleanly"). In English, as phones and earlier
+    /// Treks read it: [`step_line`] is what this one shows.
     pub step: String,
     /// Release cards: version, channel and stages.
     pub version: String,
@@ -260,29 +262,27 @@ impl Card {
             // "v0.4.15" for v0.4.15-nightly.20261025: the card says the rest.
             Kind::Release => match self.version.split(['-', '+']).next() {
                 Some(v) if !v.is_empty() => format!("v{v}"),
-                _ => "Release".to_string(),
+                _ => t!("pr-release"),
             },
-            Kind::Run => run_name(self).to_string(),
+            Kind::Run => run_name(self).shown().into_owned(),
         };
         let state = match self.kind {
             // As the reference words it: how many conflicts, not just that there are some.
             Kind::Pr => match (self.resolving, self.phase, self.conflicts.len()) {
-                (true, ..) => "Resolving".to_string(),
-                (false, Phase::Conflicted, 1) => "1 conflict".to_string(),
-                (false, Phase::Conflicted, n) if n > 1 => format!("{n} conflicts"),
-                (false, Phase::Open, _) if !failing(self).is_empty() => match failing(self).len() {
-                    1 => "1 check failing".to_string(),
-                    n => format!("{n} checks failing"),
-                },
-                (false, Phase::Open, _) if checks_cancelled(self) => "Checks cancelled".to_string(),
-                (false, phase, _) => phase.label().to_string(),
+                (true, ..) => t!("pr-resolving"),
+                (false, Phase::Conflicted, n) => t!("pr-conflicts", count = n),
+                (false, Phase::Open, _) if !failing(self).is_empty() => {
+                    t!("pr-checks-failing", count = failing(self).len())
+                }
+                (false, Phase::Open, _) if checks_cancelled(self) => t!("pr-checks-cancelled"),
+                (false, phase, _) => phase.label().shown().into_owned(),
             },
             // What failed, by name; else how far it got ("Building 2 of 3", "2 of 3 passed").
             Kind::Release | Kind::Run => match self.phase {
                 Phase::Failed | Phase::Closed
                     if self.stages.iter().any(|s| s.state == CheckState::Fail) =>
                 {
-                    failed_jobs(self)
+                    failed_jobs(self).shown().into_owned()
                 }
                 _ => pipeline_state(self),
             },
@@ -328,12 +328,77 @@ pub fn checks_cancelled(card: &Card) -> bool {
 }
 
 /// A run card's name: its workflow's, once `gh` said it.
-fn run_name(card: &Card) -> &str {
+fn run_name(card: &Card) -> Said {
     if card.title.is_empty() {
-        "Workflow"
+        said!("pr-workflow")
     } else {
-        &card.title
+        Said::from(&card.title)
     }
+}
+
+/// `saved` as the message of `ours` it says. A card keeps Trek's words in English, as phones and
+/// earlier Treks read them; any others in it are GitHub's or git's.
+fn ours<const N: usize>(saved: &str, ours: [Said; N]) -> Said {
+    ours.into_iter()
+        .find(|message| *message == *saved)
+        .unwrap_or_else(|| saved.into())
+}
+
+/// What a run is for, as the card shows it.
+fn subject(card: &Card) -> Said {
+    match card
+        .subject
+        .strip_prefix(said!("pr-dry-run-of", version = "").as_str())
+    {
+        Some(version) => said!("pr-dry-run-of", version = version),
+        None => ours(&card.subject, [said!("pr-dry-run")]),
+    }
+}
+
+/// `card.step` as the card shows it, once something went wrong.
+fn step_line(card: &Card) -> Said {
+    let line = |saved: &str| {
+        ours(
+            saved,
+            [
+                said!("pr-cancelled"),
+                said!("pr-checks-cancelled-count", count = cancelled(card)),
+                said!("pr-lost-pull-request"),
+                said!("pr-lost-run"),
+                said!("pr-lost-release"),
+                said!("pr-not-created"),
+                said!("pr-run-not-started"),
+                said!("pr-release-failed"),
+                said!("pr-merge-failed"),
+                said!("pr-merge-refused"),
+                said!("pr-merge-unsure"),
+                said!("pr-gh-signed-out"),
+                said!("pr-gh-missing"),
+                said!("pr-gh-unavailable"),
+            ],
+        )
+    };
+    let step = card.step.trim();
+    if let Some(why) = step.strip_prefix(said!("pr-rerun-failed", why = "").as_str()) {
+        return said!("pr-rerun-failed", why = line(why));
+    }
+    let failing = said!(
+        "pr-checks-failing-of",
+        failing = failing(card).len(),
+        count = card.checks.len()
+    );
+    for what in [said!("pr-merge-failed"), failing] {
+        let why = step.strip_prefix(what.as_str());
+        if let Some(why) = why.and_then(|rest| rest.strip_prefix(": ")) {
+            return what.and(": ", line(why));
+        }
+    }
+    line(step)
+}
+
+/// `card`'s run or release ended because it was cancelled.
+fn was_cancelled(card: &Card) -> bool {
+    matches!(card.phase, Phase::Failed | Phase::Closed) && said!("pr-cancelled") == card.step
 }
 
 /// The colour a card's chip says its state in: a verdict's, or none (`None`: the ink's muted
@@ -578,12 +643,9 @@ pub fn may_merge(now: &Card) -> bool {
     }
 }
 
-/// The step of a card whose merge didn't go through.
-const MERGE_FAILED: &str = "Merge failed";
-
 /// The card says why its merge failed: a look that finds it still open leaves that to be read.
 pub fn says_merge_failed(card: &Card) -> bool {
-    card.phase == Phase::Open && card.step.starts_with(MERGE_FAILED)
+    card.phase == Phase::Open && card.step.starts_with(said!("pr-merge-failed").as_str())
 }
 
 /// Why `card`'s merge failed was said just now, and `next`, what GitHub says since, is only that it's
@@ -596,7 +658,7 @@ pub fn failure_stays(card: &Card, next: &Card, now_ms: i64) -> bool {
 pub fn merge_failed(card: &mut Card, why: &str) {
     card.merging = false;
     enter_phase(card, Phase::Open);
-    card.step = format!("{MERGE_FAILED}: {why}");
+    card.step = said!("pr-merge-failed").and(": ", why).into();
 }
 
 /// The thread's latest pull request card (not a release's or a run's): the title bar's hub
@@ -1770,9 +1832,9 @@ pub fn settle(card: &mut Card) -> bool {
         kind => {
             enter_phase(card, Phase::Failed);
             card.step = match kind {
-                Kind::Pr => "Lost track of this pull request",
-                Kind::Run => "Lost track of this run",
-                Kind::Release => "Lost track of this release",
+                Kind::Pr => said!("pr-lost-pull-request"),
+                Kind::Run => said!("pr-lost-run"),
+                Kind::Release => said!("pr-lost-release"),
             }
             .into();
             for s in &mut card.stages {
@@ -1914,7 +1976,7 @@ fn looked_at(kind: Kind, dir: &Path, repo: Option<String>, step: &str) -> Card {
     Card {
         kind,
         title: if kind == Kind::Pr {
-            "Pull request".into()
+            said!("pr-pull-request").into()
         } else {
             String::new()
         },
@@ -1940,7 +2002,7 @@ fn start_one(
             let key = format!("creating-{call_id}");
             let card = Card {
                 kind: Kind::Pr,
-                title: title.unwrap_or_else(|| "Pull request".into()),
+                title: title.unwrap_or_else(|| said!("pr-pull-request").into()),
                 base: base.unwrap_or_else(|| "main".into()),
                 head: head.unwrap_or_default(),
                 repo_dir: dir.to_string_lossy().into_owned(),
@@ -2065,8 +2127,8 @@ fn start_one(
             card.dispatch = workflow;
             card.event = "workflow_dispatch".into();
             card.subject = match dry_run.as_deref() {
-                Some("") => "Dry run".into(),
-                Some(v) => format!("Dry run of v{}", v.trim_start_matches('v')),
+                Some("") => said!("pr-dry-run").into(),
+                Some(v) => said!("pr-dry-run-of", version = v.trim_start_matches('v')).into(),
                 None => String::new(),
             };
             let row = push(live, &format!("dispatch-{call_id}"), &card, fx);
@@ -2379,7 +2441,7 @@ pub fn tool_finished(
                 .lines()
                 .find(|l| !l.trim().is_empty())
                 .map(|l| l.trim().chars().take(90).collect())
-                .unwrap_or_else(|| "Couldn't start the workflow".into());
+                .unwrap_or_else(|| said!("pr-run-not-started").into());
         }
         // `gh` says how the run went (the call's own status is its pipe's, `| tail`'s).
         Kind::Run => {
@@ -2413,7 +2475,7 @@ pub fn tool_finished(
                     .lines()
                     .find(|l| !l.trim().is_empty())
                     .map(|l| l.trim().chars().take(90).collect())
-                    .unwrap_or_else(|| "Couldn't create the pull request".into());
+                    .unwrap_or_else(|| said!("pr-not-created").into());
             }
         }
         Kind::Pr => {
@@ -2422,11 +2484,12 @@ pub fn tool_finished(
                 enter_phase(&mut card, Phase::Merging);
                 fx.watch.push(row);
             } else {
-                card.step = output
-                    .lines()
-                    .find(|l| !l.trim().is_empty())
-                    .map(|l| format!("Merge failed: {}", l.trim()))
-                    .unwrap_or_else(|| "Merge failed".into());
+                let failed = said!("pr-merge-failed");
+                card.step = match output.lines().find(|l| !l.trim().is_empty()) {
+                    Some(why) => failed.and(": ", why.trim()),
+                    None => failed,
+                }
+                .into();
                 enter_phase(&mut card, Phase::Open);
             }
         }
@@ -2445,7 +2508,7 @@ pub fn tool_finished(
                     .rev()
                     .find(|l| !l.trim().is_empty())
                     .map(|l| l.trim().chars().take(90).collect())
-                    .unwrap_or_else(|| "Release failed".into())
+                    .unwrap_or_else(|| said!("pr-release-failed").into())
             };
             let state = if ok {
                 CheckState::Pass
@@ -2558,12 +2621,10 @@ pub enum GhFailure {
 
 impl GhFailure {
     /// What to tell the user when watching can't go on for this reason, and what to do about it.
-    pub fn explain(self) -> Option<&'static str> {
+    pub fn explain(self) -> Option<Said> {
         match self {
-            GhFailure::SignedOut => {
-                Some("The GitHub CLI isn't signed in. Run gh auth login in a terminal.")
-            }
-            GhFailure::NoGh => Some("The GitHub CLI isn't installed (cli.github.com)."),
+            GhFailure::SignedOut => Some(said!("pr-gh-signed-out")),
+            GhFailure::NoGh => Some(said!("pr-gh-missing")),
             _ => None,
         }
     }
@@ -2776,7 +2837,7 @@ fn run_card(
         .collect();
     let (phase, step) = match (status, conclusion) {
         ("completed", "success" | "neutral" | "skipped") => (Phase::Passed, "Passed".into()),
-        ("completed", "cancelled") => (Phase::Failed, "Cancelled".into()),
+        ("completed", "cancelled") => (Phase::Failed, said!("pr-cancelled").into()),
         ("completed", _) if failed.is_empty() => (Phase::Failed, "Run failed".into()),
         ("completed", _) => (Phase::Failed, format!("Failed: {}", failed.join(", "))),
         _ => {
@@ -3051,14 +3112,16 @@ fn pr_from_view(card: &Card, view: PrView, run_cancelled: cancelled::RunCancelle
                 card.base
             ),
         },
-        Phase::Open if !failing.is_empty() => format!(
-            "{} of {} checks failing: {}",
-            failing.len(),
-            card.checks.len(),
-            failing.join(", ")
-        ),
-        Phase::Open if cancelled == 1 => "1 check was cancelled".into(),
-        Phase::Open if cancelled > 1 => format!("{cancelled} checks were cancelled"),
+        Phase::Open if !failing.is_empty() => said!(
+            "pr-checks-failing-of",
+            failing = failing.len(),
+            count = card.checks.len()
+        )
+        .and(": ", failing.join(", "))
+        .into(),
+        Phase::Open if cancelled > 0 => {
+            said!("pr-checks-cancelled-count", count = cancelled).into()
+        }
         Phase::Ready => "Ready to merge".into(),
         Phase::Merging => "Merging the pull request".into(),
         Phase::Merged if card.branch_deleted => {
@@ -3568,11 +3631,11 @@ fn pill_of(text: &str, ink: &Ink, cx: &App) -> Div {
 fn event_label(event: &str) -> String {
     match event {
         "" => String::new(),
-        "push" => "Push".into(),
-        "pull_request" | "pull_request_target" => "Pull request".into(),
-        "workflow_dispatch" => "Manual".into(),
-        "schedule" => "Scheduled".into(),
-        "release" => "Release".into(),
+        "push" => t!("pr-event-push"),
+        "pull_request" | "pull_request_target" => t!("pr-pull-request"),
+        "workflow_dispatch" => t!("pr-event-manual"),
+        "schedule" => t!("pr-event-scheduled"),
+        "release" => t!("pr-release"),
         other => {
             let mut words = other.replace('_', " ");
             if let Some(first) = words.get_mut(0..1) {
@@ -3592,8 +3655,8 @@ fn channel_label(channel: &str) -> String {
     c
 }
 
-/// "Mac + Windows" from a release's jobs; "3 jobs" when the names don't say.
-fn platforms(card: &Card) -> String {
+/// Mac, Windows and Linux, those a release's jobs name.
+fn platforms(card: &Card) -> Vec<&'static str> {
     let has = |w: &str| {
         card.stages
             .iter()
@@ -3609,18 +3672,13 @@ fn platforms(card: &Card) -> String {
     if has("linux") {
         names.push("Linux");
     }
-    if names.is_empty() {
-        jobs_count(card.stages.len())
-    } else {
-        names.join(" + ")
-    }
+    names
 }
 
 fn jobs_count(n: usize) -> String {
     match n {
         0 => String::new(),
-        1 => "1 job".into(),
-        n => format!("{n} jobs"),
+        n => t!("pr-jobs", count = n),
     }
 }
 
@@ -3676,14 +3734,20 @@ fn header(
 
     // The title's two halves: the strong name, then what it's about.
     let (name, rest): (String, Option<String>) = match card.kind {
-        Kind::Pr => (card.title.clone(), card.number.map(|n| format!("#{n}"))),
-        Kind::Release => match card.title.split_once(' ') {
-            Some((what, version)) => (what.to_string(), Some(version.to_string())),
-            None => (card.title.clone(), None),
-        },
+        Kind::Pr => (
+            ours(&card.title, [said!("pr-pull-request")])
+                .shown()
+                .into_owned(),
+            card.number.map(|n| format!("#{n}")),
+        ),
+        // "Release v0.4.15".
+        Kind::Release => (
+            t!("pr-release"),
+            card.title.split_once(' ').map(|(_, v)| v.to_string()),
+        ),
         Kind::Run => (
-            run_name(card).to_string(),
-            (!card.subject.is_empty()).then(|| card.subject.clone()),
+            run_name(card).shown().into_owned(),
+            (!card.subject.is_empty()).then(|| subject(card).shown().into_owned()),
         ),
     };
     let rest_muted = card.kind == Kind::Pr;
@@ -3725,7 +3789,6 @@ fn header(
         .text_size(px(text::BODY))
         .text_color(ink.muted)
         .overflow_hidden();
-    let count = |n: u32| format!("{n} {}", if n == 1 { "commit" } else { "commits" });
     match card.kind {
         Kind::Pr => {
             if !card.head.is_empty() {
@@ -3750,7 +3813,7 @@ fn header(
                         .min_w_0()
                         .truncate()
                         .flex_shrink(META_NEXT)
-                        .child(count(n)),
+                        .child(t!("pr-commits", count = n)),
                 );
             }
             let (a, r) = (card.added.unwrap_or(0), card.removed.unwrap_or(0));
@@ -3771,10 +3834,15 @@ fn header(
             if !card.head.is_empty() {
                 meta = meta.child(div().mr(px(8.)).child(mono_pill(&card.head, ink, cx)));
             }
-            let what = if card.kind == Kind::Release {
-                platforms(card)
-            } else {
+            // "Mac + Windows"; "3 jobs" when a release's don't say.
+            let named = match card.kind {
+                Kind::Release => platforms(card),
+                _ => vec![],
+            };
+            let what = if named.is_empty() {
                 jobs_count(card.stages.len())
+            } else {
+                named.join(" + ")
             };
             if !what.is_empty() {
                 meta = meta.child(div().mr(px(8.)).flex_none().child(what));
@@ -3800,11 +3868,11 @@ fn header(
                         .text_color(hue.purple.text)
                         .into_any_element(),
                 ),
-                "Merged".into(),
+                t!("pr-merged"),
                 hue.purple.text,
                 hue.purple.fill(),
             )),
-            Phase::Closed => Some((None, "Closed".into(), ink.muted, ink.pill)),
+            Phase::Closed => Some((None, t!("pr-closed"), ink.muted, ink.pill)),
             Phase::Creating | Phase::Failed => None,
             _ if card.number.is_some() => Some((
                 Some(
@@ -3813,7 +3881,7 @@ fn header(
                         .text_color(hue.green.text)
                         .into_any_element(),
                 ),
-                "Open".into(),
+                t!("pr-open"),
                 hue.green.text,
                 hue.green.fill(),
             )),
@@ -3844,7 +3912,7 @@ fn header(
         match actions.open.clone() {
             Some(open) => b
                 .cursor_pointer()
-                .tip("Open on GitHub")
+                .tip(t!("pr-open-on-github"))
                 .on_click(move |_, window, cx| open(window, cx))
                 .into_any_element(),
             None => b.into_any_element(),
@@ -4031,15 +4099,6 @@ fn styled(mut p: Prim, text_color: Hsla, fill_color: Hsla, border_color: Option<
         *border = border_color;
     }
     p
-}
-
-/// "3 conflicts", "1 conflict".
-fn conflicts_label(n: usize) -> String {
-    match n {
-        0 => "Conflicts".into(),
-        1 => "1 conflict".into(),
-        n => format!("{n} conflicts"),
-    }
 }
 
 /// The pull request's graph, as the reference draws it: the base's lane on top, the branch
@@ -4284,7 +4343,7 @@ fn pr_scene(card: &Card, w: f32, draw: f32, hue: &Hues, ink: &Ink) -> Scene {
         Phase::Open => {
             p.push(pending);
             if checks_cancelled(card) {
-                p.push(white_pill("Cancelled"));
+                p.push(white_pill(&t!("pr-checks-cancelled-mark")));
             }
         }
         Phase::Checking => {
@@ -4296,7 +4355,7 @@ fn pr_scene(card: &Card, w: f32, draw: f32, hue: &Hues, ink: &Ink) -> Scene {
                 r: 8.5,
                 color: ink.dot,
             });
-            p.push(white_pill("Checking"));
+            p.push(white_pill(&t!("pr-checking")));
             live = true;
         }
         Phase::Conflicted => {
@@ -4312,9 +4371,12 @@ fn pr_scene(card: &Card, w: f32, draw: f32, hue: &Hues, ink: &Ink) -> Scene {
                 glyph: Some(Glyph::Bang),
             });
             p.push(if resolved_all {
-                white_pill("Resolved")
+                white_pill(&t!("pr-resolved"))
             } else {
-                verdict_pill(&conflicts_label(card.conflicts.len()), hue.caution)
+                verdict_pill(
+                    &t!("pr-conflicts", count = card.conflicts.len()),
+                    hue.caution,
+                )
             });
         }
         Phase::Ready | Phase::Merging => {
@@ -4324,7 +4386,7 @@ fn pr_scene(card: &Card, w: f32, draw: f32, hue: &Hues, ink: &Ink) -> Scene {
                 color: hue.green.mark,
                 glyph: Some(Glyph::Check),
             });
-            p.push(verdict_pill("Ready to merge", hue.green));
+            p.push(verdict_pill(&t!("pr-ready"), hue.green));
         }
         Phase::Merged => {
             p.push(Prim::Dot {
@@ -4332,13 +4394,13 @@ fn pr_scene(card: &Card, w: f32, draw: f32, hue: &Hues, ink: &Ink) -> Scene {
                 r: 5.5,
                 color: hue.purple.mark,
             });
-            p.push(verdict_pill("Merged", hue.purple));
+            p.push(verdict_pill(&t!("pr-merged"), hue.purple));
         }
         Phase::Closed => {
             p.push(pending);
             p.push(styled(
                 label(
-                    "Closed",
+                    t!("pr-closed"),
                     end.0 + 7.,
                     end.1 - 25.,
                     Align::Right,
@@ -4410,8 +4472,8 @@ fn stage_label(stage: &Stage) -> String {
         stage.label.clone()
     };
     match stage.state {
-        CheckState::Fail => format!("{name} · failed"),
-        CheckState::Skipped => format!("{name} · skipped"),
+        CheckState::Fail => t!("pr-job-failed-mark", job = name),
+        CheckState::Skipped => t!("pr-job-skipped-mark", job = name),
         CheckState::Running if ms >= 60_000 => format!("{name} · {}m", ms / 60_000),
         CheckState::Running if ms > 0 => format!("{name} · {}s", ms / 1000),
         CheckState::Pass if ms > 0 => format!("{name} · {}", dur_label(ms)),
@@ -4434,26 +4496,32 @@ fn pipeline_state(card: &Card) -> String {
         .filter(|s| s.state == CheckState::Fail)
         .count();
     match (card.kind, card.phase) {
-        (_, Phase::Published) => "Published".into(),
-        (_, Phase::Passed) => "Passed".into(),
-        (_, Phase::Failed | Phase::Closed) if card.step == "Cancelled" => "Cancelled".into(),
-        (Kind::Release, Phase::Failed | Phase::Closed) => "Failed".into(),
-        (_, Phase::Failed | Phase::Closed) if failed > 0 => format!("{failed} failed"),
-        (_, Phase::Failed | Phase::Closed) => "Failed".into(),
+        (_, Phase::Published) => t!("pr-published"),
+        (_, Phase::Passed) => t!("pr-passed"),
+        _ if was_cancelled(card) => t!("pr-cancelled"),
+        (Kind::Release, Phase::Failed | Phase::Closed) => t!("pr-failed"),
+        (_, Phase::Failed | Phase::Closed) if failed > 0 => {
+            t!("pr-jobs-failed-count", count = failed)
+        }
+        (_, Phase::Failed | Phase::Closed) => t!("pr-failed"),
         (Kind::Release, _)
             if card
                 .stages
                 .iter()
                 .any(|s| is_publish(s) && s.state == CheckState::Running) =>
         {
-            "Publishing".into()
+            t!("pr-publishing")
         }
         (Kind::Release, _) if total > 1 => {
-            format!("Building {} of {total}", (passed + 1).min(total))
+            t!(
+                "pr-building",
+                number = (passed + 1).min(total),
+                count = total
+            )
         }
-        (Kind::Release, _) => "Releasing".into(),
-        (_, _) if total > 0 => format!("{passed} of {total} passed"),
-        _ => "Starting".into(),
+        (Kind::Release, _) => t!("pr-releasing"),
+        (_, _) if total > 0 => t!("pr-jobs-passed-of", passed = passed, count = total),
+        _ => t!("pr-starting"),
     }
 }
 
@@ -4699,7 +4767,7 @@ fn pipeline_scene(
         let (tc, fc) = label_colors(stage.state);
         let name = Stage {
             label: if stage.label.to_lowercase().contains("publish") {
-                "Publish".into()
+                t!("pr-job-publish")
             } else {
                 stage.label.clone()
             },
@@ -4784,7 +4852,7 @@ fn pipeline_scene(
             hue.green.fill(),
             Some(hue.green.border()),
         ));
-    } else if done && state == "Cancelled" {
+    } else if was_cancelled(card) {
         marks.push(Prim::Ring {
             at: end,
             r: 4.,
@@ -5190,9 +5258,9 @@ fn footer(
             Phase::Conflicted => {
                 let left = card.conflicts.len();
                 let title = if card.resolving && left == 0 && !card.resolved.is_empty() {
-                    "Conflicts resolved".to_string()
+                    t!("pr-conflicts-resolved")
                 } else {
-                    format!("{} with {base}", conflicts_label(left))
+                    t!("pr-conflicts-with", count = left, base = base)
                 };
                 for path in card.resolved.iter().take(4) {
                     chips.push(file_chip(path, Some(true), hue, ink, cx));
@@ -5206,40 +5274,35 @@ fn footer(
                         div()
                             .text_size(px(text::LABEL))
                             .text_color(ink.muted)
-                            .child(format!("+{more} more"))
+                            .child(t!("pr-files-more", count = more))
                             .into_any_element(),
                     );
                 }
                 if card.resolving {
-                    buttons.push(busy_line(("pr-resolve", ix), "Resolving", ink, cx));
+                    buttons.push(busy_line(("pr-resolve", ix), t!("pr-resolving"), ink, cx));
                 } else if let Some(f) = actions.resolve.clone() {
-                    buttons.push(main_button(
-                        ("pr-resolve", ix),
-                        None,
-                        "Resolve conflicts",
-                        f,
-                    ));
+                    buttons.push(main_button(("pr-resolve", ix), None, t!("pr-resolve"), f));
                 }
                 (
                     lead(warn(), hue.caution),
                     title,
-                    sub_text(format!("The same lines changed on {base}")),
+                    sub_text(t!("pr-conflicts-why", base = base)),
                 )
             }
             Phase::Ready | Phase::Merging => {
                 if card.phase == Phase::Merging {
-                    buttons.push(busy_line(("pr-merge", ix), "Merging", ink, cx));
+                    buttons.push(busy_line(("pr-merge", ix), t!("pr-merging"), ink, cx));
                 } else if let Some(f) = actions.merge.clone() {
                     buttons.push(main_button(
                         ("pr-merge", ix),
                         Some(crate::assets::Lucide::GitMerge),
-                        "Merge",
+                        t!("pr-merge"),
                         f,
                     ));
                 }
                 (
                     lead(Icon::new(IconName::Check), hue.green),
-                    "Ready to merge".into(),
+                    t!("pr-ready"),
                     sub_text(ready_detail(card)),
                 )
             }
@@ -5254,18 +5317,14 @@ fn footer(
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .child(format!("was deleted · {}", ago(when))),
+                                .child(t!("pr-branch-deleted", ago = ago(when))),
                         )
                         .into_any_element()
                 } else {
                     let n = card.commits.unwrap_or(0);
                     div()
                         .child(if n > 0 {
-                            format!(
-                                "{n} {} landed · {}",
-                                if n == 1 { "commit" } else { "commits" },
-                                ago(when)
-                            )
+                            t!("pr-landed", count = n, ago = ago(when))
                         } else {
                             ago(when)
                         })
@@ -5273,41 +5332,41 @@ fn footer(
                 };
                 (
                     lead(Icon::new(crate::assets::Lucide::GitMerge), hue.purple),
-                    format!("Merged into {base}"),
+                    t!("pr-merged-into", base = base),
                     Some(sub),
                 )
             }
             Phase::Closed => (
                 tile_neutral(Icon::new(IconName::CircleX), ink),
-                "Closed unmerged".into(),
+                t!("pr-closed-unmerged"),
                 sub_text(ago(when)),
             ),
             Phase::Failed => (
                 lead(warn(), hue.red),
-                "Couldn't open the pull request".into(),
-                sub_text(card.step.clone()),
+                t!("pr-not-opened"),
+                sub_text(step_line(card).shown().into_owned()),
             ),
             // A merge that failed, or checks that are red: what went wrong, and where to look.
-            Phase::Open
-                if card.step.starts_with("Merge failed") || card.step.contains("failing") =>
-            {
-                let (head, rest) = card
-                    .step
-                    .split_once(": ")
-                    .map(|(a, b)| (a.to_string(), b.to_string()))
-                    .unwrap_or((card.step.clone(), String::new()));
+            Phase::Open if says_merge_failed(card) || card.step.contains("failing") => {
+                let line = step_line(card);
+                let step = line.shown();
+                let (head, rest) = step.split_once(": ").unwrap_or((&step, ""));
                 if let Some(f) = actions.open.clone() {
-                    buttons.push(plain_button(("pr-view", ix), "View on GitHub", f));
+                    buttons.push(plain_button(("pr-view", ix), t!("composer-checks-open"), f));
                 }
                 if let Some(f) = actions.send_failure.clone() {
                     buttons.push(main_button(
                         ("pr-send-failure", ix),
                         None,
-                        "Send to agent",
+                        t!("sidebar-send-to-agent"),
                         f,
                     ));
                 }
-                (lead(warn(), hue.red), head, sub_text(rest))
+                (
+                    lead(warn(), hue.red),
+                    head.to_string(),
+                    sub_text(rest.to_string()),
+                )
             }
             // Nothing to fix: no "Send to agent".
             Phase::Open if checks_cancelled(card) => {
@@ -5317,18 +5376,15 @@ fn footer(
                     .filter(|c| c.state == CheckState::Pass)
                     .count();
                 if let Some(f) = actions.rerun.clone() {
-                    buttons.push(main_button(("pr-rerun", ix), None, "Run again", f));
+                    buttons.push(main_button(("pr-rerun", ix), None, t!("pr-run-again"), f));
                 }
                 if let Some(f) = actions.open.clone() {
-                    buttons.push(plain_button(("pr-view", ix), "View on GitHub", f));
+                    buttons.push(plain_button(("pr-view", ix), t!("composer-checks-open"), f));
                 }
                 (
                     tile_neutral(Icon::new(IconName::CircleX), ink),
-                    card.step.clone(),
-                    sub_text(match passed {
-                        0 => "None passed".into(),
-                        n => format!("{n} passed"),
-                    }),
+                    step_line(card).shown().into_owned(),
+                    sub_text(t!("pr-checks-passed", count = passed)),
                 )
             }
             _ => return None,
@@ -5340,9 +5396,9 @@ fn footer(
                     let took = dur_label(run_ms(card));
                     (
                         if names.is_empty() {
-                            "Passed".to_string()
+                            t!("pr-passed")
                         } else {
-                            "All checks passed".to_string()
+                            t!("pr-all-checks-passed")
                         },
                         if names.is_empty() {
                             took
@@ -5352,28 +5408,33 @@ fn footer(
                     )
                 } else {
                     let channel = card.channel.as_str();
+                    // "Mac and Windows".
+                    let platforms = platforms(card)
+                        .into_iter()
+                        .map(String::from)
+                        .reduce(|some, last| t!("workers-list", some = some, last = last));
                     (
                         if channel.is_empty() || channel == "stable" {
-                            "Published".to_string()
+                            t!("pr-published")
                         } else {
-                            format!("Published to {channel}")
+                            t!("pr-published-to", channel = channel)
                         },
-                        format!(
-                            "{} downloads are up · {}",
-                            platforms_for_sub(card),
-                            ago(when)
-                        ),
+                        match platforms {
+                            Some(platforms) => t!(
+                                "pr-downloads-up-for",
+                                platforms = platforms,
+                                ago = ago(when)
+                            ),
+                            None => t!("pr-downloads-up", ago = ago(when)),
+                        },
                     )
                 };
                 let link = if card.kind == Kind::Release {
-                    actions
-                        .notes
-                        .clone()
-                        .map(|f| ("Release notes", f))
-                        .or_else(|| actions.open.clone().map(|f| ("Open run", f)))
+                    actions.notes.clone().map(|f| (t!("pr-release-notes"), f))
                 } else {
-                    actions.open.clone().map(|f| ("Open run", f))
-                };
+                    None
+                }
+                .or_else(|| actions.open.clone().map(|f| (t!("pr-open-run"), f)));
                 if let Some((text, f)) = link {
                     buttons.push(plain_button(("pr-link", ix), text, f));
                 }
@@ -5395,14 +5456,14 @@ fn footer(
                     }
                 }
                 if let Some(f) = actions.rerun.clone() {
-                    buttons.push(plain_button(("pr-rerun", ix), "Re-run", f));
+                    buttons.push(plain_button(("pr-rerun", ix), t!("pr-rerun"), f));
                 }
                 if let Some(f) = actions.open.clone() {
-                    buttons.push(main_button(("pr-logs", ix), None, "View log", f));
+                    buttons.push(main_button(("pr-logs", ix), None, t!("pr-view-log"), f));
                 }
                 (
                     lead(warn(), hue.red),
-                    failure_title(card),
+                    failure_title(card).shown().into_owned(),
                     sub_text(failure_detail(card)),
                 )
             }
@@ -5492,19 +5553,7 @@ fn and_list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => one.to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
-/// "Mac and Windows" for a published release's line; "The" when its jobs don't say.
-fn platforms_for_sub(card: &Card) -> String {
-    let p = platforms(card);
-    if p.contains('+') {
-        p.replace(" + ", " and ")
-    } else if p.ends_with("job") || p.ends_with("jobs") || p.is_empty() {
-        "The".into()
-    } else {
-        p
+        [rest @ .., last] => t!("workers-list", some = rest.join(", "), last = *last),
     }
 }
 
@@ -5517,9 +5566,9 @@ fn ready_detail(card: &Card) -> String {
         .map(|c| c.name.as_str())
         .collect();
     match names.len() {
-        0 => "No conflicts".into(),
-        1..=3 => format!("No conflicts · {} passed", and_list(&names)),
-        n => format!("No conflicts · all {n} checks passed"),
+        0 => t!("pr-no-conflicts"),
+        1..=3 => t!("pr-no-conflicts-passed", checks = and_list(&names)),
+        n => t!("pr-no-conflicts-all-passed", count = n),
     }
 }
 
@@ -5572,7 +5621,11 @@ fn step_chip(stage: &Stage, hue: &Hues, ink: &Ink) -> AnyElement {
                 },
             )
         }
-        _ => ("–", ink.muted, format!("{} · skipped", stage.label)),
+        _ => (
+            "–",
+            ink.muted,
+            t!("pr-job-skipped-mark", job = &stage.label),
+        ),
     };
     h_flex()
         .flex_none()
@@ -5604,7 +5657,7 @@ fn lang_tag(path: &str) -> String {
 fn main_button(
     id: impl Into<ElementId>,
     icon: Option<crate::assets::Lucide>,
-    label: &'static str,
+    label: impl Into<SharedString>,
     on_click: Act,
 ) -> AnyElement {
     Button::new(id)
@@ -5617,7 +5670,11 @@ fn main_button(
 }
 
 /// A second, quieter action beside it (Re-run, View on GitHub).
-fn plain_button(id: impl Into<ElementId>, label: &'static str, on_click: Act) -> AnyElement {
+fn plain_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on_click: Act,
+) -> AnyElement {
     Button::new(id)
         .small()
         .outline()
@@ -5627,11 +5684,11 @@ fn plain_button(id: impl Into<ElementId>, label: &'static str, on_click: Act) ->
 }
 
 /// The same place once clicked: what's happening, with a small spinner and no shape.
-fn busy_line(id: impl Into<ElementId>, label: &'static str, ink: &Ink, cx: &App) -> AnyElement {
+fn busy_line(id: impl Into<ElementId>, label: String, ink: &Ink, cx: &App) -> AnyElement {
     h_flex()
         .id(id.into())
         .test_support()
-        .aria_label(label)
+        .aria_label(label.clone())
         .flex_none()
         .gap(px(6.))
         .items_center()
@@ -5669,15 +5726,13 @@ fn dur_label(ms: i64) -> String {
 /// "just now", "2m ago" — how long ago `ms` was.
 fn ago(ms: i64) -> String {
     let s = ((now_ms() - ms) / 1000).max(0);
-    if s < 60 {
-        "just now".to_string()
-    } else if s < 3600 {
-        format!("{}m ago", s / 60)
-    } else if s < 86400 {
-        format!("{}h ago", s / 3600)
-    } else {
-        format!("{}d ago", s / 86400)
-    }
+    let time = match s {
+        0..60 => return t!("time-when-now"),
+        60..3600 => t!("time-minutes", count = s / 60),
+        3600..86400 => t!("time-hours", count = s / 3600),
+        _ => t!("time-days", count = s / 86400),
+    };
+    t!("time-ago", time = time)
 }
 
 /// A watcher's step that only restates the failure ("Failed: Test (Windows)").
@@ -5692,8 +5747,8 @@ fn generic_failure(step: &str) -> bool {
 /// Under a failed run's or release's title: what the step line adds (the error), or how the
 /// other jobs did when it adds nothing.
 fn failure_detail(card: &Card) -> String {
-    if !generic_failure(&card.step) && card.step.trim() != failure_title(card) {
-        return card.step.trim().to_string();
+    if !generic_failure(&card.step) && failure_title(card) != *card.step.trim() {
+        return step_line(card).shown().into_owned();
     }
     let total = card.stages.len();
     let passed = card
@@ -5703,34 +5758,34 @@ fn failure_detail(card: &Card) -> String {
         .count();
     match (passed, total) {
         (_, 0) => String::new(),
-        (p, t) if p + 1 == t => "The other jobs passed".to_string(),
-        (0, _) => "No job passed".to_string(),
-        (p, t) => format!("{p} of {t} jobs passed"),
+        (p, all) if p + 1 == all => t!("pr-other-jobs-passed"),
+        (0, _) => t!("pr-no-job-passed"),
+        (p, all) => t!("pr-jobs-passed", passed = p, count = all),
     }
 }
 
 /// A failed run or release's title: the job that failed, or how many did.
-fn failed_jobs(card: &Card) -> String {
+fn failed_jobs(card: &Card) -> Said {
     let failed: Vec<&Stage> = card
         .stages
         .iter()
         .filter(|s| s.state == CheckState::Fail)
         .collect();
     match failed.as_slice() {
-        [] => "Something failed".to_string(),
-        [one] => format!("{} failed", one.label),
-        many => format!("{} jobs failed", many.len()),
+        [] => said!("pr-something-failed"),
+        [one] => said!("pr-job-failed", job = &one.label),
+        many => said!("pr-jobs-failed", count = many.len()),
     }
 }
 
 /// A failed run or release's title: the job that failed when one did ("Windows build failed",
 /// the error going under it); else the watcher's or command's own explanation ("Cancelled", a
 /// release script's error).
-fn failure_title(card: &Card) -> String {
+fn failure_title(card: &Card) -> Said {
     if card.stages.iter().any(|s| s.state == CheckState::Fail) || generic_failure(&card.step) {
         failed_jobs(card)
     } else {
-        card.step.trim().to_string()
+        step_line(card)
     }
 }
 
