@@ -787,6 +787,7 @@ fn the_warm_draft_session_is_dropped_once_idle() {
                 script: false,
                 transcript: None,
                 bot: None,
+                ignore_project_config: false,
             };
             let key = (
                 mock(),

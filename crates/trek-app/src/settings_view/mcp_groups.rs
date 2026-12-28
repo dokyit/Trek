@@ -976,6 +976,7 @@ impl SettingsView {
                 Button::new(id("account-remove"))
                     .small()
                     .ghost()
+                    .destructive()
                     .label(t!("mcp-remove-account"))
                     .on_click(cx.listener({
                         let lead = lead.clone();

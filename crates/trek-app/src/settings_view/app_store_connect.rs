@@ -598,6 +598,7 @@ impl AscSheet {
                         .small()
                         .ghost()
                         .loading(busy)
+                        .destructive()
                         .label(t!("settings-remove"))
                         .on_click(move |_, _, cx| {
                             settings.update(cx, |s, cx| s.remove_app_store_connect_key(cx))
