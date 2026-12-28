@@ -3,6 +3,7 @@
 //! on the board.
 
 use super::{DesignsView, live, pics};
+use crate::artifact::down;
 use crate::panels::browser::bring::Take;
 use crate::workspace::{Route, WorkspaceEvent};
 use gpui_kit::*;
@@ -82,7 +83,10 @@ impl DesignsView {
                             cx,
                         ),
                         Ok((frame, style, _)) => this.add_learned(frame, style, cx),
-                        Err(why) => this.tell(format!("That couldn’t be brought in: {why}"), cx),
+                        Err(why) => {
+                            let why = down::shown(&why.to_string());
+                            this.tell(format!("That couldn’t be brought in: {why}"), cx)
+                        }
                     });
                 }
             }));

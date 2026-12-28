@@ -793,7 +793,7 @@ impl DesignsView {
                     self.unsaid = None;
                 }
                 let why = why::what(Some(&why), &job.agent);
-                let words = format!("{}: {why}", job.ask.title(&name));
+                let words = format!("{}: {}", job.ask.title(&name), why.shown());
                 match self.one().is_some_and(|f| f.id == job.frame) {
                     true => self.say(words, cx),
                     false => self.tell(words, cx),
@@ -982,7 +982,7 @@ impl DesignsView {
             unsaid = false;
         }
         if unsaid {
-            self.unsaid = Some(why::what(Some(&why), ""));
+            self.unsaid = Some(why::what(Some(&why), "").shown().into_owned());
         }
     }
 
@@ -1670,7 +1670,7 @@ async fn drive(this: &WeakEntity<DesignsView>, id: &str, cx: &mut AsyncApp) -> R
         }
         if taken.iter().all(Option::is_none) {
             return Err(match failed {
-                Some(why) => Why::said(Fault::Unshown, why),
+                Some(why) => why::of_page(why),
                 None => Why::of(Fault::NoPage),
             });
         }

@@ -393,7 +393,9 @@ impl NodeWrapper<'_> {
 
     fn size_of_set(&self) -> Option<String> {
         self.0
-            .size_of_set_from_container(&filter)
+            // Trek: an element may say it of itself, as GPUI's do.
+            .size_of_set()
+            .or_else(|| self.0.size_of_set_from_container(&filter))
             .map(|s| s.to_string())
     }
 

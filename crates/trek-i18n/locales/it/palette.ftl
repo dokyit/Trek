@@ -12,6 +12,7 @@ palette-beside = Scegli un thread da affiancare
 palette-file-search = Vai al file o digita > per i comandi
 palette-off = Disattivato nelle impostazioni
 palette-searching = Ricerca in corso…
+palette-results = Risultati
 palette-empty = Nessun risultato
 palette-new-thread = Nuovo thread
 palette-switch-agents = Passa agli agenti

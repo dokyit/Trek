@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Trek, open, run};
+use gpui_kit::accesskit::Role;
 use gpui_kit::{Entity, SharedString, TestAppContext};
 use trek_app::designs::DesignsView;
 use trek_app::workspace::{Route, Scope};
@@ -847,10 +848,68 @@ fn a_page_that_came_is_ready_until_its_gone_on_from_or_opened() {
     }
 }
 
-/// What a screen reader was told last.
-fn heard(trek: &Trek, cx: &TestAppContext) -> String {
+/// What a screen reader is at, by its role and name, and what the board tells it besides.
+fn heard(trek: &Trek, cx: &mut TestAppContext) -> (Role, String, String) {
+    let tree = trek.a11y_tree(cx);
+    let at = tree.state().focus().expect("something has the focus");
     let view = view(trek, cx);
-    cx.read(|cx| view.read(cx).said().to_string())
+    let said = cx.read(|cx| view.read(cx).said().to_string());
+    (at.role(), at.label().unwrap_or_default(), said)
+}
+
+/// The board keeps the keyboard, and the screen it's on is what a screen reader is at: it's said
+/// once, and not by the board again.
+#[test]
+fn arriving_on_a_screen_is_said_once() {
+    run(async |cx| {
+        a_board();
+        let trek = show(cx);
+        trek.press(cx, "right");
+        let (role, at, said) = heard(&trek, cx);
+        assert_eq!(role, Role::ListBoxOption);
+        assert!(at.starts_with("Tickets, "), "{at}");
+        assert_eq!(said, "", "it's been said");
+        // Where there's nothing to arrive on, that's said, and the screen isn't again.
+        trek.press(cx, "right");
+        trek.press(cx, "right");
+        let (_, at, said) = heard(&trek, cx);
+        assert!(at.starts_with("Visit, "), "{at}");
+        assert!(!said.is_empty() && !said.contains("Visit"), "{said}");
+        // While words are written the field has the reader, so the board tells it.
+        trek.press(cx, "secondary-f");
+        trek.render(cx);
+        trek.type_text(cx, "home");
+        let (role, _, said) = heard(&trek, cx);
+        assert_ne!(role, Role::ListBoxOption);
+        assert!(said.starts_with("Home, "), "{said}");
+        trek.press(cx, "enter");
+        let (_, at, said) = heard(&trek, cx);
+        assert!(at.starts_with("Home, "), "{at}");
+        assert_eq!(said, "");
+    });
+}
+
+/// The board's own menus: opening one reads the row it opens on, and the arrows the next.
+#[test]
+fn the_boards_menus_are_read() {
+    run(async |cx| {
+        a_board();
+        let trek = show(cx);
+        for keys in [".", "n", "g"] {
+            trek.press(cx, keys);
+            let (role, first, _) = heard(&trek, cx);
+            assert_eq!(role, Role::MenuItem, "{keys}");
+            assert!(!first.is_empty(), "{keys}");
+            trek.press(cx, "down");
+            let (role, next, _) = heard(&trek, cx);
+            assert_eq!(role, Role::MenuItem, "{keys}");
+            assert!(keys == "g" || next != first, "{keys}: {next}");
+            trek.press(cx, "escape");
+            let (role, at, _) = heard(&trek, cx);
+            assert_eq!(role, Role::ListBoxOption, "back on its screen");
+            assert!(at.starts_with("Home, "), "{at}");
+        }
+    });
 }
 
 #[test]
@@ -862,17 +921,17 @@ fn a_screen_reader_hears_how_a_screen_stands() {
         });
         let trek = show(cx);
         trek.press(cx, "right");
-        let words = heard(&trek, cx);
+        let (_, words, _) = heard(&trek, cx);
         assert!(words.contains(", Ready, "), "{words}");
         trek.press(cx, "left");
         trek.press(cx, "right");
-        let words = heard(&trek, cx);
+        let (_, words, _) = heard(&trek, cx);
         assert!(!words.contains("Ready"), "it was seen: {words}");
         // A version says its idea.
         trek.press(cx, "down");
         trek.press(cx, "enter");
         trek.press(cx, "right");
-        let words = heard(&trek, cx);
+        let (_, words, _) = heard(&trek, cx);
         assert!(words.starts_with("The red label, "), "{words}");
         assert!(words.ends_with(". One line of it."), "{words}");
     });

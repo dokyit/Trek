@@ -95,7 +95,8 @@ gpui-base = { path = "vendor/gpui-base" }
 # (an icon button), and is its help otherwise. See "Trek:" in vendor/gpui-component/src/button/
 # button.rs, and gpui-pre's accessibility patch below. And a MessageScrollerState gives out its list,
 # which says where its rows are, its new rows can have a height until they're drawn, and it scrolls
-# to a place within a row. See "Trek:" in vendor/gpui-component/src/message_scroller.rs.
+# to a place within a row. See "Trek:" in vendor/gpui-component/src/message_scroller.rs. And the row
+# a menu is on has a screen reader's focus (menu/menu_item.rs).
 gpui-component = { path = "vendor/gpui-component" }
 # And to gpui-pre-macos: an app that set the Accessory activation policy before launching keeps
 # it, so capture and test runs (TREK_SHOT_DIR, TREK_BACKGROUND) never put a Trek tile in the
@@ -129,6 +130,8 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # hold the clamp: the cut layout answered the same text asked for unclamped a frame later (a long
 # message opened with "Show more" stayed cut). See "Trek:" in vendor/gpui-pre/src/text_system/
 # line_layout.rs. And a word after a space that didn't fit its line isn't split (line_wrapper.rs).
+# And a row of a list beside a text field that has the keyboard may have a screen reader's focus
+# (`window/a11y.rs`), and an element's place in a list isn't told one too high (`elements/div.rs`).
 # And screen readers can read the window (`window/a11y.rs`, `element.rs`,
 # `elements/{div,text}.rs`, `view.rs`): an element with a click handler is a button and one with
 # words for assistive technology a group, text is readable without an id (a node placed by where
@@ -165,7 +168,9 @@ gpui-pre-scheduler = { path = "vendor/gpui-pre-scheduler" }
 # child windows Trek lays over its frame show above it instead of under it. See "Trek:" in
 # vendor/gpui-pre-windows/src/directx_renderer.rs. And a cursor position Windows won't give (the lock
 # screen or a UAC prompt has the input) is the last one read, not an error report: see
-# `cursor_position_or_last` in vendor/gpui-pre-windows/src/util.rs.
+# `cursor_position_or_last` in vendor/gpui-pre-windows/src/util.rs. And a graphics card that gives a
+# device and then not what a window is drawn with (one shared with a virtual machine) is passed over
+# for the next, Windows' own software drawing last. See "Trek:" in directx_devices.rs there.
 gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # And to lb-wry (the Browser's tabs, a plugin's page, the editor's preview are its web views): one
 # built inside a window that's already there no longer brings Trek to the front on macOS. Upstream
@@ -228,6 +233,12 @@ minidumper = { path = "vendor/minidumper" }
 accesskit_unix = { path = "vendor/accesskit_unix" }
 accesskit_atspi_common = { path = "vendor/accesskit_atspi_common" }
 atspi-common = { path = "vendor/atspi-common" }
+# And to accesskit_windows, which carries them to Windows' screen readers: each element says which
+# process it's in, without which NVDA said every typed letter twice, and a field for a secret has a
+# value to ask for, always empty, without which Narrator didn't say it was a field. And here and in
+# accesskit_atspi_common an element may say itself how many are in its list. See "Trek:" in
+# vendor/accesskit_windows/src/node.rs. Its tests are there without winit's, and run in CI.
+accesskit_windows = { path = "vendor/accesskit_windows" }
 # And to keyring, where saved secrets are kept on Windows and Linux: only its Cargo.toml, without a store
 # Trek never built whose secret-service and zbus of 2024 stood in Cargo.lock (the same notice). Its code
 # is as published, so secrets keep their names, attributes and sealed way over the bus.

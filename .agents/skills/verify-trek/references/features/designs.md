@@ -33,9 +33,10 @@ Choose **Designs** in the sidebar.
 - **While an agent works:** X stops it, F shows its thread in the panel. The label says when it needs you. Of several new pages one can be archived as the others are drawn: they still come. A letter or Backspace typed on just after ↩ does nothing on the board.
 - **The board's thread:** ⌘J (the tools panel) has it as its first tool, only on a board. What was asked and what came of it are there, with Undo under the last change and the versions small under theirs. The message box is there instead of at the board's foot, with all that's in it: there's never a second one. The other tools are beside it as anywhere. Whether the panel is open is remembered for boards apart from everywhere else.
 - **When it can't:** an agent that's signed out or not installed is said before anything is sent, and the words stay in the box. One that stops says why in its own words.
-- **With a screen reader:** arriving on a screen says its name, how it stands (*Drawing*, *Ready*, *Not done*), its size and its place among the others, then why it isn't done and what ↩ does, or a version's idea. The actions at a label aren't Tab stops, as Tab goes from screen to screen: "." has them all as a menu.
+- **With a screen reader:** arriving on a screen says its name, how it stands (*Drawing*, *Ready*, *Not done*), its size and its place among the others, then why it isn't done and what ↩ does, or a version's idea. It says it once: the board keeps the keyboard, and the screen it's on has the reader's focus. While words are written (Find), the board tells it instead. The actions at a label aren't Tab stops, as Tab goes from screen to screen: "." has them all as a menu.
 - **On a phone** (`designs` in the protocol, docs/MOBILE.md): the computer serves the boards as pictures, with what's under way and what isn't done. No page, address or path goes out. The phone apps don't show it yet.
-- G is the boards' menu, ? the shortcuts.
+- G is the boards' menu, ? the shortcuts. A reader says the row a menu opens on and each one the arrows go to, with how it stands ("open", "picked").
+- **Without the system's web view** (WebView2 on Windows, WebKitGTK on Linux) no page can be pictured or run. What isn't done says so in words, with how to mend it; the system's own error is in the log. Its agent isn't told, as it can't help.
 
 ## Reach it with the CLI
 

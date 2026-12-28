@@ -272,6 +272,19 @@ fn part_of_glide(gone: Duration) -> f32 {
     }
 }
 
+/// Windows' screen readers say an element's place among the others themselves. The Mac's isn't told
+/// it, and Linux' leaves it out: there it's among the words.
+const PLACE_IS_SAID: bool = cfg!(windows);
+
+/// The screen the keyboard came to, for a screen reader.
+struct Came {
+    id: String,
+    /// What was to be said of it then.
+    words: String,
+    /// And once it was come to and seen.
+    since: String,
+}
+
 pub struct DesignsView {
     workspace: Entity<Workspace>,
     focus: FocusHandle,
@@ -324,6 +337,11 @@ pub struct DesignsView {
     taking: Option<(crate::panels::browser::bring::Take, Task<()>)>,
     /// What a screen reader is told of.
     said: SharedString,
+    /// What was said last is which screen the keyboard came to. With the keyboard on the board, the
+    /// screen has a screen reader's focus and says so itself (`here`), and once is enough.
+    arrived: bool,
+    /// How the screen the keyboard came to last was then.
+    came: Option<Came>,
     /// Pictures and pages on their way in, the one being read first.
     coming: VecDeque<bring::Coming>,
     /// Pages to be pictured, each for the board in `.1`, and the one that's running for it.
@@ -466,6 +484,8 @@ impl DesignsView {
             from_browser: false,
             taking: None,
             said: SharedString::default(),
+            arrived: false,
+            came: None,
             coming: VecDeque::new(),
             html: VecDeque::new(),
             picturing: None,
@@ -799,6 +819,7 @@ impl DesignsView {
 
     fn say(&mut self, words: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.said = words.into();
+        self.arrived = false;
         cx.notify();
     }
 
@@ -1249,11 +1270,20 @@ impl DesignsView {
     /// The keyboard is on another frame: its neighbours, and its name said.
     fn arrived(&mut self, cx: &mut Context<Self>) {
         self.changed(cx);
-        if let Some(words) = self.at().map(|f| self.spoken(f)) {
-            let more = self.spoken_under(cx);
-            self.say(format!("{words}.{more}"), cx);
+        let own = |(all, words, _)| if PLACE_IS_SAID { words } else { all };
+        let on_the_way_in = self.spoken_here(cx);
+        if let Some((all, ..)) = &on_the_way_in {
+            self.say(all.clone(), cx);
+            self.arrived = true;
         }
         self.looked(cx);
+        self.came = self.at().map(|f| f.id.clone()).and_then(|id| {
+            Some(Came {
+                id,
+                words: own(on_the_way_in?),
+                since: own(self.spoken_here(cx)?),
+            })
+        });
     }
 
     /// The frame the keyboard is on has been seen, but for new takes, which are to be looked at.
@@ -1268,20 +1298,20 @@ impl DesignsView {
 
     /// A frame for a screen reader: its name and how it stands, as its label has them, and which
     /// of the board's it is.
-    fn spoken(&self, f: &Frame) -> String {
+    fn spoken(&self, f: &Frame) -> (String, (usize, usize)) {
         let order = walk::reading(self.frames());
         let n = order.iter().position(|id| *id == f.id).unwrap_or(0) + 1;
         let kind = draw::kind_name(&f.kind);
         let stands = self.status(f).map(|s| format!(", {}", s.words()));
-        format!(
-            "{}{}, {}, {} by {}, {n} of {}",
+        let how = format!(
+            "{}{}, {}, {} by {}",
             f.name,
             stands.unwrap_or_default(),
             kind.to_lowercase(),
             f.w.round(),
             f.h.round(),
-            order.len()
-        )
+        );
+        (how, (n, order.len()))
     }
 
     /// What's written under it: why it isn't done and what Return does then, or a version's idea.
@@ -1295,6 +1325,15 @@ impl DesignsView {
             Some(moment::Under::Choosing { idea, .. }) if !idea.is_empty() => format!(" {idea}"),
             _ => String::new(),
         }
+    }
+
+    /// The screen the keyboard is on, with what's written under it, and its place among the
+    /// others: which, and of how many.
+    pub(super) fn spoken_here(&self, cx: &App) -> Option<(String, String, (usize, usize))> {
+        let (how, (n, of)) = self.spoken(self.at()?);
+        let under = self.spoken_under(cx);
+        let all = format!("{how}, {n} of {of}.{under}");
+        Some((all, format!("{how}.{under}"), (n, of)))
     }
 
     /// What a screen reader was told last.

@@ -340,7 +340,7 @@ impl DesignsView {
             },
             How::Failed => Item::Notice {
                 text: match why {
-                    Some(_) => why::what(why, &job.agent).into(),
+                    Some(_) => why::what(why, &job.agent),
                     None => "Nothing came of it.".into(),
                 },
             },

@@ -1680,6 +1680,37 @@ pub fn menu_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Di
         .children(fluent::selection_bar(active, cx))
 }
 
+/// A row of a list the arrow keys go through while a text field keeps the keyboard.
+pub trait FieldList: Sized {
+    /// Row `at` of `of`, by what it's called. `on`: an arrow key has moved to it, and nothing was
+    /// typed since. A screen reader then says the row, which it can't tell from the field; while
+    /// it does, it doesn't say what's typed in the field, so a list that has just come up beside
+    /// it isn't enough.
+    fn row_beside_field(
+        self,
+        called: impl Into<SharedString>,
+        at: usize,
+        of: usize,
+        on: bool,
+    ) -> Self;
+}
+
+impl<E: StatefulInteractiveElement + gpui_kit::prelude::FluentBuilder> FieldList for E {
+    fn row_beside_field(
+        self,
+        called: impl Into<SharedString>,
+        at: usize,
+        of: usize,
+        on: bool,
+    ) -> Self {
+        self.role(Role::ListBoxOption)
+            .aria_label(called)
+            .aria_position_in_set(at + 1)
+            .aria_size_of_set(of)
+            .when(on, |el| el.aria_active_descendant())
+    }
+}
+
 /// Text with the parts a search matched brought forward: matches in the foreground colour at
 /// medium weight, the rest left to the caller's (muted) colour.
 pub fn match_text(text: &str, ranges: &[std::ops::Range<usize>], cx: &App) -> StyledText {

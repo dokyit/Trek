@@ -399,10 +399,16 @@ jobs:
 
       # The vendored GPUI Windows platform isn't a workspace member, so the suite above leaves its
       # tests out; a full run (any change under vendor/ is one) runs Trek's own ones there, which
-      # need no window or desktop: the cursor's stand-in position, the double click.
+      # need no window or desktop: the cursor's stand-in position, the double click, which graphics card
+      # is taken.
       - name: Test (vendored GPUI Windows platform)
         if: needs.plan.outputs.full == 'true'
-        run: cargo test --config $env:CI_PROFILE --locked -p gpui-pre-windows --lib -- util::tests window::tests
+        run: cargo test --config $env:CI_PROFILE --locked -p gpui-pre-windows --lib -- util::tests window::tests directx_devices::tests
+
+      # What NVDA and Narrator ask of a text field, asked through Windows as they do.
+      - name: Test (vendored Windows accessibility adapter)
+        if: needs.plan.outputs.full == 'true'
+        run: cargo test --config $env:CI_PROFILE --locked -p accesskit_windows --lib -- tests::readers
 
   test-windows-app:
     name: Test (Windows, trek-app ${{ matrix.shard }}/9)

@@ -8,6 +8,7 @@
 use super::live::{self, Asks};
 use super::work::{Came, GONE, Job, keep, tall, turn_over};
 use super::{Area, DesignsView};
+use crate::artifact::down;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -184,6 +185,7 @@ impl DesignsView {
                     }
                     Err(why) => {
                         this.leave_pointing(cx);
+                        let why = down::shown(&why);
                         this.tell(format!("Its parts can’t be read: {why}"), cx);
                     }
                 }
@@ -582,7 +584,8 @@ async fn put(
             said: Some(part::around_js(&is)),
             ..Asks::default()
         };
-        let still = live::still(files.clone(), size, asks, window, cx).await?;
+        let still = (live::still(files.clone(), size, asks, window, cx).await)
+            .map_err(super::why::of_part)?;
         let around = still.said.as_deref().and_then(Around::read);
         shots.push((
             files,

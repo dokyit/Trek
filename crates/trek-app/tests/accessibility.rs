@@ -85,14 +85,7 @@ fn shown<'a>(node: Node<'a>, out: &mut Vec<Node<'a>>) {
 
 /// The window's tree on the next frame, assistive technology attached.
 fn tree(trek: &Trek, cx: &mut TestAppContext) -> Tree {
-    trek.window(cx, |window, _| window.activate_a11y());
-    trek.render(cx);
-    // Twice: the first frame after activation can't be told apart from a frame with nothing new.
-    trek.render(cx);
-    let update = trek
-        .window(cx, |window, _| window.last_a11y_tree())
-        .expect("a tree once assistive technology asks for one");
-    Tree::new(update, true)
+    trek.a11y_tree(cx)
 }
 
 struct Reading {
@@ -789,6 +782,107 @@ fn a_screen_reader_puts_the_caret() {
                 "{anchor} to {focus}"
             );
         }
+    });
+}
+
+/// What a screen reader is at: its role and its name.
+fn focused(trek: &Trek, cx: &mut TestAppContext) -> (Role, String) {
+    let tree = tree(trek, cx);
+    let at = tree.state().focus().expect("something has the focus");
+    (at.role(), at.label().unwrap_or_default())
+}
+
+/// A menu keeps the keyboard and marks one of its rows: that's the one a screen reader is at.
+#[test]
+fn the_row_a_menu_marks_is_the_one_read() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.render(cx);
+        trek.click(cx, "attach");
+        trek.press(cx, "down");
+        let (role, first) = focused(&trek, cx);
+        assert_eq!(role, Role::MenuItem);
+        assert!(!first.is_empty());
+        trek.press(cx, "down");
+        let (role, second) = focused(&trek, cx);
+        assert_eq!(role, Role::MenuItem);
+        assert!(!second.is_empty() && second != first, "{second}");
+    });
+}
+
+/// A list beside a field that keeps the keyboard: typing is heard from the field, and once an
+/// arrow key moves in the list, its rows are.
+#[test]
+fn the_rows_of_a_list_beside_a_field_are_read_once_an_arrow_is_pressed() {
+    run(async |cx| {
+        let trek = open(cx);
+        for (keys, open) in [("the palette", true), ("commands", false)] {
+            match open {
+                true => trek.press(cx, "secondary-k"),
+                false => trek.type_text(cx, "/"),
+            }
+            let (role, _) = focused(&trek, cx);
+            assert!(is_control(role), "{keys}: the field at first, not {role:?}");
+            trek.press(cx, "down");
+            let (role, row) = focused(&trek, cx);
+            assert_eq!(role, Role::ListBoxOption, "{keys}");
+            assert!(!row.is_empty(), "{keys}");
+            let read = tree(&trek, cx);
+            let at = read.state().focus().unwrap();
+            // From 0, as AccessKit has it: the second.
+            assert_eq!(at.position_in_set(), Some(1), "{keys}");
+            assert!(at.size_of_set() > Some(1), "{keys}");
+            trek.press(cx, "down");
+            assert_ne!(focused(&trek, cx).1, row, "{keys}");
+            trek.type_text(cx, "a");
+            let (role, _) = focused(&trek, cx);
+            assert!(is_control(role), "{keys}: the field again, not {role:?}");
+            trek.press(cx, "escape");
+        }
+    });
+}
+
+/// Another field that takes the keyboard is what's read then, not the row of a list left open
+/// beside the first.
+#[test]
+fn a_list_left_open_beside_a_field_isnt_read_from_another_one() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.render(cx);
+        for models in [false, true] {
+            if models {
+                trek.click(cx, "model-pill");
+                trek.render(cx);
+                trek.click(cx, "mm-model");
+            } else {
+                trek.type_text(cx, "/");
+            }
+            trek.press(cx, "down");
+            assert_eq!(focused(&trek, cx).0, Role::ListBoxOption);
+            trek.press(cx, "secondary-k");
+            let (role, name) = focused(&trek, cx);
+            assert!(is_control(role), "the palette's field, not {role:?} {name}");
+            trek.press(cx, "escape");
+            trek.press(cx, "escape");
+        }
+    });
+}
+
+/// The models are a list beside its search field.
+#[test]
+fn the_models_are_read_as_the_arrows_go_through_them() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.render(cx);
+        trek.click(cx, "model-pill");
+        trek.render(cx);
+        trek.click(cx, "mm-model");
+        trek.press(cx, "down");
+        let (role, first) = focused(&trek, cx);
+        assert_eq!(role, Role::ListBoxOption);
+        assert!(!first.is_empty());
+        trek.press(cx, "down");
+        assert_ne!(focused(&trek, cx).1, first);
     });
 }
 

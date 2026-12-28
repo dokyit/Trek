@@ -6822,7 +6822,7 @@ impl Render for Composer {
             .as_ref()
             .and_then(|t| self.queue_bar(&t.id, compact, cx));
         let status_chips = self.chip_row(running, window, cx);
-        let picker = pickers::picker(self, cx);
+        let picker = pickers::picker(self, window, cx);
         let drop_tint = palette::accent(cx);
         // Another of the user's computers has the thread: where it is, in place of the prompt.
         let carried = thread

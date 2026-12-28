@@ -344,15 +344,45 @@ pub fn tell(why: &str) {
     tracing::error!("single instance: {why}");
     eprintln!("{why}");
     #[cfg(windows)]
+    in_a_box(&format!(
+        "{why}\n\nClose it (from Task Manager if need be: it's “Trek”, under Background processes while it has no window, and trek.exe on the Details tab) and open Trek again."
+    ));
+}
+
+/// The main window couldn't be opened, and there's no Trek without one: say so, and what may help,
+/// instead of a crash.
+pub fn no_window(why: &anyhow::Error) -> ! {
+    tracing::error!("the main window didn't open: {why:#}");
+    let words = no_window_words();
+    eprintln!("{words}");
+    #[cfg(windows)]
+    {
+        in_a_box(words);
+        std::process::exit(1)
+    }
+    // With no box to say it in, the next launch does, as after any crash.
+    #[cfg(not(windows))]
+    panic!("the main window didn't open: {why:#}")
+}
+
+fn no_window_words() -> &'static str {
+    match cfg!(windows) {
+        true => {
+            "Trek couldn’t open its window: neither this PC’s graphics card nor Windows’ own software drawing gave it what it needs.\n\nClose other apps or restart the PC, update the graphics driver, then open Trek again."
+        }
+        false => {
+            "Trek couldn’t open its window. Update this computer’s graphics driver, then open Trek again."
+        }
+    }
+}
+
+/// `text` in a message box; not for a launch in the background.
+#[cfg(windows)]
+fn in_a_box(text: &str) {
     if !background() {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        let (text, title) = (
-            wide(&format!(
-                "{why}\n\nClose it (from Task Manager if need be: it's “Trek”, under Background processes while it has no window, and trek.exe on the Details tab) and open Trek again."
-            )),
-            wide("Trek"),
-        );
+        let (text, title) = (wide(text), wide("Trek"));
         // SAFETY: NUL-terminated strings that outlive the call; no owner window.
         unsafe {
             MessageBoxW(

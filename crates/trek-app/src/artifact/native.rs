@@ -305,7 +305,8 @@ impl NativeSurface {
         use trek_core::designs::page;
         #[cfg(target_os = "linux")]
         platform::sandbox_starts()?;
-        let clip = platform::Clip::new(handle).ok_or("Couldn't make the web view's container.")?;
+        let clip = platform::Clip::new(handle)
+            .ok_or_else(|| said!("artifact-no-container").to_string())?;
         let parent = clip.handle();
         let PageSpec {
             origin,
@@ -2217,32 +2218,35 @@ mod platform {
         Ok(())
     }
 
-    /// Whether WebKitGTK can run a page in its sandbox here: looked at once, as WebKitGTK looks
-    /// for it, because it ends the whole app when it can't. Without it a page's process would have
-    /// the user's own rights, so none is run.
+    /// Whether WebKitGTK can run a page in its sandbox here: looked at as WebKitGTK looks for it,
+    /// because it ends the whole app when it can't, and once it can not again. Without it a page's
+    /// process would have the user's own rights, so none is run.
     pub fn sandbox_starts() -> Result<(), String> {
-        static STARTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let starts = *STARTS.get_or_init(|| {
-            // In these WebKitGTK leaves its own sandbox off.
-            let boxed = ["/.dockerenv", "/run/.containerenv", "/.flatpak-info"]
-                .iter()
-                .any(|p| std::path::Path::new(p).exists());
-            let there = std::path::Path::new("/usr/bin/xdg-dbus-proxy").exists();
-            let made = std::process::Command::new("/usr/bin/bwrap")
-                .args(["--unshare-all", "--ro-bind", "/", "/", "--proc", "/proc"])
-                .args(["--dev", "/dev", "/usr/bin/true"])
-                .stdin(std::process::Stdio::null())
-                .output();
-            let made = made.is_ok_and(|o| o.status.success());
-            tracing::info!("frame page: sandbox boxed={boxed} proxy={there} made={made}");
-            !boxed && there && made
-        });
-        match starts {
-            true => Ok(()),
-            false => {
-                Err("pages need the system’s sandbox (bubblewrap), which didn’t start.".into())
-            }
+        use super::super::down;
+        static STARTS: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        if STARTS.get().is_some() {
+            return Ok(());
         }
+        // In these WebKitGTK leaves its own sandbox off.
+        let boxed = ["/.dockerenv", "/run/.containerenv", "/.flatpak-info"]
+            .iter()
+            .any(|p| std::path::Path::new(p).exists());
+        let there = std::path::Path::new("/usr/bin/xdg-dbus-proxy").exists();
+        let made = std::process::Command::new("/usr/bin/bwrap")
+            .args(["--unshare-all", "--ro-bind", "/", "/", "--proc", "/proc"])
+            .args(["--dev", "/dev", "/usr/bin/true"])
+            .stdin(std::process::Stdio::null())
+            .output();
+        let made = made.is_ok_and(|o| o.status.success());
+        tracing::info!("frame page: sandbox boxed={boxed} proxy={there} made={made}");
+        if boxed {
+            return Err(down::BOXED.into());
+        }
+        if !(there && made) {
+            return Err(down::NO_SANDBOX.into());
+        }
+        let _ = STARTS.set(());
+        Ok(())
     }
 
     /// Esc is Trek's: GTK asks here before the page is handed the key.
