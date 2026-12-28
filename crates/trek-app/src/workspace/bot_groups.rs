@@ -11,6 +11,7 @@ use trek_core::bots::group::{self, Group, Member};
 use trek_core::bots::{Platform, TrekBot};
 use trek_core::settings::FollowUp;
 use trek_core::store::Item;
+use trek_i18n::{Said, said};
 
 impl Workspace {
     pub(super) fn groups_save(&self) {
@@ -75,19 +76,18 @@ impl Workspace {
         members: Vec<String>,
         lead: Option<String>,
         cx: &mut Context<Self>,
-    ) -> Result<String, String> {
+    ) -> Result<String, Said> {
         self.bots_ensure(cx);
         if members
             .iter()
             .any(|m| self.bot(m).is_none_or(|b| b.platform != Platform::Trek))
         {
-            return Err("Only Trek's own bots can be in a group.".into());
+            return Err(said!("bot-group-only-trek"));
         }
-        if let Some(why) = members
-            .iter()
-            .filter_map(|m| self.bot(m))
-            .find_map(|b| self.bot_cant_join(b).map(|w| format!("{}: {w}", b.name)))
-        {
+        if let Some(why) = members.iter().filter_map(|m| self.bot(m)).find_map(|b| {
+            self.bot_cant_join(b)
+                .map(|w| Said::from(&b.name).and(": ", w))
+        }) {
             return Err(why);
         }
         let g = Group::new(name, members, lead.clone())?;
@@ -110,13 +110,13 @@ impl Workspace {
         members: Vec<String>,
         lead: Option<String>,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         group::check_members(&members, lead.as_deref())?;
         if let Some(l) = &lead {
             self.bot_mark_lead(l, true, cx);
         }
         let Some(g) = self.group_mut(id) else {
-            return Err("That group is gone.".into());
+            return Err(said!("bot-group-gone"));
         };
         let gone: Vec<String> = g
             .members
@@ -166,7 +166,7 @@ impl Workspace {
 
     /// Why Trek bot `bot` can't join a group: it runs on a Google agent on a personal plan,
     /// which no bot may drive (`trek_core::google`). `None`: it can.
-    pub fn bot_cant_join(&self, bot: &trek_core::bots::Bot) -> Option<String> {
+    pub fn bot_cant_join(&self, bot: &trek_core::bots::Bot) -> Option<Said> {
         let t = bot.trek.as_ref()?;
         Self::bot_refusal(&self.bot_agent(t), t.project.as_deref())
     }
@@ -204,7 +204,7 @@ impl Workspace {
             };
             // Held with the staff (paused, or at its day's limit): the group goes on without it.
             if let Some(why) = self.staff_halted(&out.bot) {
-                self.group_failed(id, &out.bot, &why, cx);
+                self.group_failed(id, &out.bot, why, cx);
                 continue;
             }
             let trek = bot.trek.clone().unwrap_or_default();
@@ -223,9 +223,8 @@ impl Workspace {
                             trek_core::google::Driver::Bot,
                         )
                         .err()
-                        .map(String::from)
                     }) {
-                        self.group_failed(id, &out.bot, &why, cx);
+                        self.group_failed(id, &out.bot, why, cx);
                         continue;
                     }
                     self.send_as(&thread, out.text.clone(), vec![], Some(FollowUp::Queue), cx);
@@ -240,8 +239,8 @@ impl Workspace {
                             .errors
                             .get(&out.bot)
                             .cloned()
-                            .unwrap_or_else(|| "it can't run here.".into());
-                        self.group_failed(id, &out.bot, &why, cx);
+                            .unwrap_or_else(|| said!("bot-group-cannot-run"));
+                        self.group_failed(id, &out.bot, why, cx);
                         continue;
                     };
                     let ask = format!("{}\n\n{}", group::intro(&g, &out.bot, &members), out.text);
@@ -264,16 +263,16 @@ impl Workspace {
                             if let Some(g) = self.group_mut(id) {
                                 g.threads.insert(out.bot.clone(), thread.clone());
                             }
-                            self.bot_note(&out.bot, format!("Joined the group {}", g.name), false);
+                            self.bot_note(
+                                &out.bot,
+                                said!("bot-log-joined-group", group = g.name),
+                                false,
+                            );
                             self.send_to(&thread, first, vec![], cx);
                         }
                         Err(e) => {
-                            self.group_failed(
-                                id,
-                                &out.bot,
-                                &format!("its thread didn't start: {e}"),
-                                cx,
-                            );
+                            let why = said!("bot-group-no-thread", error = e.to_string());
+                            self.group_failed(id, &out.bot, why, cx);
                             continue;
                         }
                     }
@@ -285,10 +284,10 @@ impl Workspace {
 
     /// The user goes on without bot `bot`'s answer (its thread stopped before it answered).
     pub fn group_skip(&mut self, id: &str, bot: &str, cx: &mut Context<Self>) {
-        self.group_failed(id, bot, "it stopped before answering.", cx);
+        self.group_failed(id, bot, said!("bot-group-skipped"), cx);
     }
 
-    fn group_failed(&mut self, id: &str, bot: &str, why: &str, cx: &mut Context<Self>) {
+    fn group_failed(&mut self, id: &str, bot: &str, why: Said, cx: &mut Context<Self>) {
         let members = self.group_members();
         if let Some(g) = self.group_mut(id) {
             g.failed(bot, why, &members);
@@ -332,9 +331,9 @@ impl Workspace {
             .is_some_and(|t| t.run_state == trek_core::RunState::Failed);
         if interrupted || failed {
             let why = if interrupted {
-                "it was stopped."
+                said!("bot-group-was-stopped")
             } else {
-                "its thread failed."
+                said!("bot-group-thread-failed")
             };
             self.group_failed(&gid, &bot, why, cx);
             return;

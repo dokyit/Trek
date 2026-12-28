@@ -25,6 +25,7 @@ pub mod feeds;
 pub mod file_kind;
 pub mod git;
 pub mod google;
+pub mod grok_build;
 pub mod ground;
 pub mod handover;
 pub mod hunks;

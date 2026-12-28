@@ -25,6 +25,7 @@ use trek_core::bots::access::{Access, Conn};
 use trek_core::ground::{self, CALENDAR, CONTACTS, MESSAGES, REMINDERS, SCHOOL, feeds};
 use trek_core::settings::McpServerConfig;
 use trek_core::staff::bus::{LeadStage, Member};
+use trek_i18n::Said;
 
 /// The stand-ins are one for the whole process: a test has them to itself, and leaves none.
 struct StandIn(#[allow(dead_code)] MutexGuard<'static, ()>);
@@ -679,7 +680,7 @@ fn a_school_calendar_is_read_quoted_and_reminds_once() {
             .unwrap_err();
         assert!(why.contains("No calendar is set up"), "{why}");
 
-        let told: Arc<Mutex<Vec<Result<(), String>>>> = Default::default();
+        let told: Arc<Mutex<Vec<Result<(), Said>>>> = Default::default();
         let add = |trek: &Trek, cx: &mut TestAppContext, address: &str| {
             let told = told.clone();
             trek.update(cx, |ws, cx| {

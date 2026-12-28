@@ -1244,7 +1244,7 @@ pub async fn grok_status() -> Result<AgentStatus> {
         .unwrap_or_default();
     let bin = detect::which("grok").context(said!(
         "error-not-installed-hint",
-        agent = "Grok",
+        agent = "Grok Build",
         command = hint
     ))?;
     let home = grok_config_dir();
@@ -1287,9 +1287,9 @@ pub async fn grok_status() -> Result<AgentStatus> {
                 status.add_error(
                     if screen.contains("Couldn't load usage") || screen.contains("No billing data")
                     {
-                        said!("usage-quota-failed", agent = "Grok")
+                        said!("usage-quota-failed", agent = "Grok Build")
                     } else {
-                        said!("usage-quota-none", agent = "Grok")
+                        said!("usage-quota-none", agent = "Grok Build")
                     },
                 );
             }

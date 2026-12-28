@@ -246,7 +246,7 @@ impl Workspace {
             })
         }) {
             if let Some(o) = self.interrupted.get_mut(id) {
-                o.state = ResumeState::Failed(why.into());
+                o.state = ResumeState::Failed(why);
             }
             cx.notify();
             return;

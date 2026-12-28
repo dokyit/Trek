@@ -108,9 +108,8 @@ drive, so a plan that works only in its maker's own app is used through a paired
 | Ollama Cloud | Yes: key | The hosted API, with a key from the account. |
 | Claude | On a computer | Claude Code's legal page: "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users." An API key works on the phone. |
 | Google AI plans (Gemini, Antigravity) | On a computer | Only the apps Google lists; another can cost the user their access (docs/google-agents.md). An AI Studio key works on the phone. |
-| Grok (SuperGrok, X Premium) | On a computer | The plan is for xAI's own apps. An API key works on the phone. |
+| Grok Build (The X Subscription, Cursor plans) | On a computer | The plan is for its maker's own apps; sign-in is for select partners. An xAI API key works on the phone. |
 | GitHub Copilot | On a computer | Its SDK drives the Copilot CLI, which iOS can't run. |
-| Cursor | On a computer | Sign-in is for select partners. |
 
 Plans that don't let any app in (Z.ai's, Alibaba's, Xiaomi's), or that no API draws on
 (Perplexity's, Microsoft Copilot's), aren't in the app at all.
@@ -207,8 +206,8 @@ account**, **Rename**, **Use for New Threads**, **Sign in again**, **Remove…**
 
 ### On a computer
 
-`ComputerPlans.swift`, in **Add a subscription** (Settings › This iPhone): Claude, Gemini, Grok,
-GitHub Copilot and Cursor, each through its maker's own app on a paired computer. One signed in there
+`ComputerPlans.swift`, in **Add a subscription** (Settings › This iPhone): Claude, Gemini, Grok Build
+and GitHub Copilot, each through its maker's own app on a paired computer. One signed in there
 opens a new thread on it. Otherwise **Sign in** asks the computer (which one, where several can) to open that app's own sign-in
 (`agent_sign_in`, docs/MOBILE.md), which the user finishes there; the row turns to ready by itself.
 With no computer paired it opens the scanner,

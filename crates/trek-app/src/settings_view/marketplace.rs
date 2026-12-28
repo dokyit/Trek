@@ -588,7 +588,11 @@ fn manager_card(
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let key = provider.key();
-    let line = super::password_managers::about(provider);
+    // What sets it apart from its namesake, else what agents do with it.
+    let line = match super::password_managers::line(provider) {
+        line if line.is_empty() => super::password_managers::about(provider),
+        line => line,
+    };
     #[cfg(any(test, feature = "test-support"))]
     {
         super::shown::text(provider.name());

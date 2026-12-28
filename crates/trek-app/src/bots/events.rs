@@ -18,6 +18,7 @@ use trek_core::bots::Bot;
 use trek_core::bots::events::{self, MOSTS, OVERS, On, Rule, Watch};
 use trek_core::staff::digest::Pick;
 use trek_core::store::now_ms;
+use trek_i18n::{Said, said, t};
 
 /// The field with what the owner wants done for `on`.
 fn at(on: On) -> usize {
@@ -29,37 +30,36 @@ fn at(on: On) -> usize {
     }
 }
 
-pub(super) fn title(on: On) -> &'static str {
+pub(super) fn title(on: On) -> Said {
     match on {
-        On::Error => "An error happens too often",
-        On::Email => "An email you're waiting for",
-        On::Deadline => "Something is due within 48 hours",
-        On::Clash => "Two things are at the same time",
+        On::Error => said!("bot-event-error"),
+        On::Email => said!("bot-event-email"),
+        On::Deadline => said!("bot-event-deadline"),
+        On::Clash => said!("bot-event-clash"),
     }
 }
 
 /// What Trek reads for `on`, under its name.
-fn reads(on: On, places: &[&str]) -> String {
+fn reads(on: On, places: &[String]) -> String {
     let places = match places {
-        [] => "its calendars".to_string(),
-        [one] => one.to_string(),
-        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+        [] => t!("bot-event-own-calendars"),
+        names => super::group::and_list(names),
     };
     match on {
-        On::Error => "Trek counts the open errors of one Sentry project.".into(),
-        On::Email => "Every 15 minutes Trek looks in one inbox by itself and reads who wrote, the subject and when. It doesn't open the emails, and changes nothing.".into(),
-        On::Deadline => format!("Trek reads {places}."),
-        On::Clash => format!("Trek reads the next 7 days in {places}."),
+        On::Error => t!("bot-event-error-note"),
+        On::Email => t!("bot-event-email-note"),
+        On::Deadline => t!("bot-event-deadline-note", places = places),
+        On::Clash => t!("bot-event-clash-note", places = places),
     }
 }
 
 /// Which emails count, as the end of "Starts on an email…".
-fn which(rule: Rule) -> &'static str {
+fn which(rule: Rule) -> String {
     match rule {
-        Rule::Named => "from someone or about something I name",
-        Rule::Bill => "that looks like a bill",
-        Rule::Invitation => "that looks like an invitation",
-        Rule::Recruiter => "that looks like a recruiter's",
+        Rule::Named => t!("bot-event-which-named"),
+        Rule::Bill => t!("bot-event-which-bill"),
+        Rule::Invitation => t!("bot-event-which-invitation"),
+        Rule::Recruiter => t!("bot-event-which-recruiter"),
     }
 }
 
@@ -103,14 +103,8 @@ impl BotsView {
             .map(|(i, on)| self.event_row(bot, i, *on, events.watch(*on), cx))
             .collect();
         let mut out = vec![
-            section("Starts by itself", cx),
-            caption(
-                format!(
-                    "When one of these happens, {} starts a thread of its own and does what you wrote here. There it asks you about every edit and command. What happened before you turn one on doesn't count.",
-                    bot.name
-                ),
-                cx,
-            ),
+            section(t!("bot-events"), cx),
+            caption(t!("bot-events-note", bot = &bot.name), cx),
             v_flex()
                 .id("bot-events")
                 .test_support()
@@ -129,7 +123,7 @@ impl BotsView {
             h_flex()
                 .flex_wrap()
                 .gap(px(8.))
-                .child(word("Starts at most", cx))
+                .child(word(t!("bot-events-most"), cx))
                 .child(
                     Button::new("bot-events-most")
                         .xsmall()
@@ -152,32 +146,41 @@ impl BotsView {
                             menu
                         }),
                 )
-                .child(word("a day, an hour apart.", cx))
+                .child(word(t!("bot-events-a-day"), cx))
                 .into_any_element(),
         );
-        out.push(caption("What comes in between is one piece of work.", cx));
+        out.push(caption(t!("bot-events-between"), cx));
         if let Some(why) = halted {
             out.push(
                 div()
                     .id("bot-events-halted")
                     .test_support()
-                    .child(caption(why, cx))
+                    .child(caption(why.shown().into_owned(), cx))
                     .into_any_element(),
             );
         }
         let now = now_ms();
         let next = match (at_work, events.held_until(now)) {
-            (true, _) => " The next one waits until that's done.".to_string(),
-            (_, Some(at)) => format!(" It can start again {}.", next_words(at)),
-            _ => String::new(),
+            (true, _) => Some(t!("bot-event-next-waits")),
+            (_, Some(at)) => Some(t!("bot-event-next", when = next_words(at))),
+            _ => None,
         };
         if let Some(last) = events.started.last().filter(|_| !events.last.is_empty()) {
+            let last = t!(
+                "bot-event-last",
+                when = next_words(*last),
+                what = events.last.shown()
+            );
             out.push(
                 div()
                     .id("bot-events-last")
                     .test_support()
                     .child(caption(
-                        format!("Last: {}. {}.{next}", next_words(*last), events.last),
+                        [Some(last), next]
+                            .into_iter()
+                            .flatten()
+                            .collect::<Vec<_>>()
+                            .join(" "),
                         cx,
                     ))
                     .into_any_element(),
@@ -207,7 +210,7 @@ impl BotsView {
                 el.border_t_1().border_color(theme.foreground.opacity(0.06))
             })
             .child(control_row(
-                title(on),
+                title(on).shown().into_owned(),
                 reads(on, &places),
                 Switch::new(("bot-event-on", at(on)))
                     .checked(w.on)
@@ -229,16 +232,19 @@ impl BotsView {
                 .child(self.event_ask(bot, on, &w, cx))
             })
             // Off, it says why, when Trek turned it off.
-            .when_some(w.failed.clone(), |el, why| {
-                el.child(
-                    div()
-                        .id(("bot-event-failed", at(on)))
-                        .test_support()
-                        .text_size(px(text::LABEL))
-                        .text_color(crate::palette::failed(cx))
-                        .child(why),
-                )
-            })
+            .when_some(
+                w.failed.as_ref().map(|w| w.shown().into_owned()),
+                |el, why| {
+                    el.child(
+                        div()
+                            .id(("bot-event-failed", at(on)))
+                            .test_support()
+                            .text_size(px(text::LABEL))
+                            .text_color(crate::palette::failed(cx))
+                            .child(why),
+                    )
+                },
+            )
             .into_any_element()
     }
 
@@ -251,15 +257,15 @@ impl BotsView {
             .id(("bot-event-ask", at(on)))
             .test_support()
             .gap(px(6.))
-            .child(word(format!("Then {} does this:", bot.name), cx))
-            .child(field.view("What the bot does"))
+            .child(word(t!("bot-event-then", bot = &bot.name), cx))
+            .child(field.view(t!("bot-event-ask")))
             .when(typed != w.asked(on), |el| {
                 el.child(
                     h_flex().child(
                         Button::new(("bot-event-save", at(on)))
                             .xsmall()
                             .outline()
-                            .label("Save")
+                            .label(t!("connections-save"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 let typed = this.fields.events[at(on)].value(cx);
                                 this.workspace
@@ -286,7 +292,9 @@ impl BotsView {
         let (id, ws) = (bot.id.clone(), self.workspace.downgrade());
         let over = w.over();
         let failed = match &options {
-            Some(Options::Failed(why)) => Some(format!("Your projects couldn't be listed: {why}")),
+            Some(Options::Failed(why)) => {
+                Some(t!("bot-event-projects-unlisted", why = why.shown()))
+            }
             _ => None,
         };
         v_flex()
@@ -295,9 +303,9 @@ impl BotsView {
                 h_flex()
                     .flex_wrap()
                     .gap(px(8.))
-                    .child(word("An error in", cx))
+                    .child(word(t!("bot-event-error-in"), cx))
                     .child(self.event_project(bot, w.pick.clone(), options, cx))
-                    .child(word("has happened more than", cx))
+                    .child(word(t!("bot-event-more-than"), cx))
                     .child(
                         Button::new("bot-event-over")
                             .xsmall()
@@ -320,7 +328,7 @@ impl BotsView {
                                 menu
                             }),
                     )
-                    .child(word("times.", cx)),
+                    .child(word(t!("bot-event-over"), cx)),
             )
             .when_some(failed, |el, why| {
                 el.child(
@@ -346,9 +354,9 @@ impl BotsView {
         };
         let label = match (&now, &options) {
             (Some(p), _) => one_line(&p.label, 40),
-            (None, Some(Options::Listing)) => "Looking…".into(),
-            (None, Some(Options::Listed(l))) if l.is_empty() => "No project found".into(),
-            (None, _) => "Choose the project".into(),
+            (None, Some(Options::Listing)) => t!("bot-looking").into(),
+            (None, Some(Options::Listed(l))) if l.is_empty() => t!("bot-event-no-project").into(),
+            (None, _) => t!("bot-event-choose-project").into(),
         };
         let button = Button::new("bot-event-project")
             .xsmall()
@@ -359,7 +367,7 @@ impl BotsView {
         if listed.is_empty() {
             return button
                 .disabled(matches!(options, Some(Options::Listing)))
-                .tooltip("Look for your projects")
+                .tooltip(t!("bot-event-look-projects"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.workspace
                         .update(cx, |ws, cx| ws.bot_events_list(&bid, cx));
@@ -389,9 +397,11 @@ impl BotsView {
                 }
                 let (ws, id) = (ws.clone(), bid.clone());
                 menu.separator()
-                    .item(PopupMenuItem::new("Look again").on_click(move |_, _, cx| {
-                        let _ = ws.update(cx, |ws, cx| ws.bot_events_list(&id, cx));
-                    }))
+                    .item(
+                        PopupMenuItem::new(t!("bot-look-again")).on_click(move |_, _, cx| {
+                            let _ = ws.update(cx, |ws, cx| ws.bot_events_list(&id, cx));
+                        }),
+                    )
                     .scrollable(true)
                     .max_h(px(320.))
             })
@@ -410,7 +420,7 @@ impl BotsView {
                 h_flex()
                     .flex_wrap()
                     .gap(px(8.))
-                    .child(word("An email", cx))
+                    .child(word(t!("bot-event-an-email"), cx))
                     .child(
                         Button::new("bot-event-rule")
                             .xsmall()
@@ -474,7 +484,7 @@ impl BotsView {
                         Button::new("bot-event-names-save")
                             .xsmall()
                             .outline()
-                            .label("Save")
+                            .label(t!("connections-save"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 let people = this.fields.people.value(cx);
                                 let about = this.fields.about.value(cx);
@@ -489,10 +499,7 @@ impl BotsView {
                 )
             })
             .when(!changed && w.unnamed(), |el| {
-                el.child(word(
-                    "Fill in one of them, and the bot starts on those.",
-                    cx,
-                ))
+                el.child(word(t!("bot-event-names-empty"), cx))
             })
             .into_any_element()
     }
@@ -500,13 +507,13 @@ impl BotsView {
     /// The two fields, here and in New bot.
     pub(super) fn event_name_rows(&self, cx: &App) -> [AnyElement; 2] {
         [
-            ("From", "event-people", &self.fields.people),
-            ("Or about", "event-about", &self.fields.about),
+            (t!("bot-event-from"), "event-people", &self.fields.people),
+            (t!("bot-event-about"), "event-about", &self.fields.about),
         ]
         .map(|(label, id, field)| {
             h_flex()
                 .gap(px(8.))
-                .child(word(label, cx).w(px(58.)).flex_none())
+                .child(word(label.clone(), cx).w(px(58.)).flex_none())
                 .child(
                     div()
                         .id(id)
@@ -528,14 +535,14 @@ impl BotsView {
         let now = w.mailbox.clone();
         let label = (boxes.iter())
             .find(|(m, _)| Some(m) == now.as_ref())
-            .map_or("Choose the inbox".to_string(), |(_, shown)| {
+            .map_or(t!("bot-event-choose-inbox"), |(_, shown)| {
                 one_line(shown, 48)
             });
         let (id, ws) = (bot.id.clone(), self.workspace.downgrade());
         h_flex()
             .flex_wrap()
             .gap(px(8.))
-            .child(word("The inbox of", cx))
+            .child(word(t!("bot-event-inbox-of"), cx))
             .child(
                 Button::new("bot-event-mailbox")
                     .xsmall()
@@ -563,11 +570,7 @@ impl BotsView {
 }
 
 fn times(n: u32) -> String {
-    match n {
-        1 => "once".into(),
-        2 => "twice".into(),
-        n => format!("{n} times"),
-    }
+    t!("bot-event-times", count = n)
 }
 
 /// The account of connection `mailbox`, else what the owner called it.
@@ -585,7 +588,7 @@ mod tests {
 
     #[test]
     fn what_is_read_is_said_in_plain_words() {
-        let places = ["its calendar feeds", "Apple's Calendar", "Reminders"];
+        let places = ["its calendar feeds", "Apple's Calendar", "Reminders"].map(String::from);
         assert_eq!(
             reads(On::Deadline, &places),
             "Trek reads its calendar feeds, Apple's Calendar and Reminders."

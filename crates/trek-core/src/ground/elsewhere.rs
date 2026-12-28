@@ -11,6 +11,7 @@ use crate::staff::bus::quote_outside;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_json::{Value, json};
 use trek_apple::{Event, Guest};
+use trek_i18n::{Said, said};
 
 /// The call that reads the event another call changes.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,9 +29,6 @@ pub const UNSEEN: &str = "Trek couldn't read that event to show the owner what w
 
 /// What it's refused with when the event isn't what the card showed any more.
 pub const CHANGED: &str = "The event changed while the owner was being asked, so nothing was done. Read it again, then ask again.";
-
-/// What the card starts with for an event Trek has only as its connection wrote it.
-const UNREAD: &str = "Trek can't tell who else is on this event, or whether it's one time of it or every time. Others may be told of this.";
 
 /// How to read the event that a call of `tool` of connection `server` with `arguments` would
 /// change.
@@ -141,9 +139,9 @@ const EVENT: &[&str] = &["event", "events"];
 #[derive(Debug, Clone, PartialEq)]
 pub struct Now {
     /// What the card starts with: which event, who hears of it, one time of it or all.
-    pub head: String,
+    pub head: Said,
     /// The card's lines about it.
-    pub lines: String,
+    pub lines: Said,
     /// Other people are on it, so a change can reach them.
     pub others: bool,
     /// All of what came back: the same again after the yes, or nothing happens.
@@ -189,7 +187,7 @@ pub fn now(answer: &Value) -> Option<Now> {
             let others = super::reaches_others(&e);
             Now {
                 head: event_head(&e, series),
-                lines: event_lines(&e).join("\n"),
+                lines: event_lines(&e),
                 others,
                 raw,
             }
@@ -197,11 +195,11 @@ pub fn now(answer: &Value) -> Option<Now> {
         // Not as it's known to write them: as it came, then, and as if others were on it.
         None => {
             let lines = match raw.char_indices().nth(2000) {
-                Some((at, _)) => format!("{}… (cut short here)", shown(&raw[..at])),
-                None => shown(&raw),
+                Some((at, _)) => said!("bot-card-cut-short", text = shown(&raw[..at])),
+                None => shown(&raw).into(),
             };
             Now {
-                head: UNREAD.into(),
+                head: said!("bot-card-unread"),
                 lines,
                 others: true,
                 raw,

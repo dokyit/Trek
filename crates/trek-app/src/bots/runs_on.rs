@@ -3,8 +3,7 @@
 //! stands. Also the question on the computer that's asked to run one, and the one before a
 //! computer that runs some is forgotten. `crate::workspace::schedules` does the work.
 
-use super::{BotsView, caption, field_row, next_words};
-use crate::machines::sheets::capitalized;
+use super::{BotsView, caption, field_row, first_up, next_words};
 use crate::scale::text;
 use crate::ui;
 use crate::workspace::Workspace;
@@ -17,12 +16,9 @@ use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use trek_core::bots::Bot;
+use trek_core::bots::access::level_name;
 use trek_core::store::now_ms;
-
-/// "This Mac", to start a line.
-fn here() -> String {
-    capitalized(crate::words::words().this_computer)
-}
+use trek_i18n::t;
 
 /// What the row says under a schedule that runs on another computer.
 fn there_words(t: &There, now: i64) -> String {
@@ -31,27 +27,17 @@ fn there_words(t: &There, now: i64) -> String {
         return format!("{name}: {why}");
     }
     match (t.telling, t.paused, t.reachable, t.next) {
-        (true, _, true, _) => format!("Telling {name}…"),
-        (true, true, false, _) => {
-            format!("{name} isn't reachable. It pauses there once it's back.")
-        }
-        (true, false, false, _) => {
-            format!("{name} isn't reachable. It resumes there once it's back.")
-        }
-        (_, true, ..) if t.held => format!("Paused on {name}. Resume it there."),
-        (_, true, ..) => format!("Paused on {name}."),
+        (true, _, true, _) => t!("bot-there-telling", computer = name),
+        (true, true, false, _) => t!("bot-there-will-pause", computer = name),
+        (true, false, false, _) => t!("bot-there-will-resume", computer = name),
+        (_, true, ..) if t.held => t!("bot-there-held", computer = name),
+        (_, true, ..) => t!("bot-there-paused", computer = name),
         (_, _, false, Some(next)) if next <= now => {
-            format!(
-                "The run {} waits for {name}, and happens once when it's back.",
-                next_words(next)
-            )
+            t!("bot-there-due", when = next_words(next), computer = name)
         }
-        (_, _, true, Some(next)) if next <= now => format!("Starting on {name}…"),
-        (_, _, _, Some(next)) => format!(
-            "Next run {}. If {name} is off, it waits and runs there later.",
-            next_words(next)
-        ),
-        (_, _, _, None) => format!("Runs {}.", t.when),
+        (_, _, true, Some(next)) if next <= now => t!("bot-there-starting", computer = name),
+        (_, _, _, Some(next)) => t!("bot-there-next", when = next_words(next), computer = name),
+        (_, _, _, None) => t!("bot-there-runs", when = t.when.shown()),
     }
 }
 
@@ -59,12 +45,10 @@ fn there_words(t: &There, now: i64) -> String {
 fn words(on: &RunsOn, now: i64) -> Option<String> {
     Some(match on {
         RunsOn::Here => return None,
-        RunsOn::Asking { name } => {
-            format!("Waiting for a yes on {name}. Until then it runs here.")
-        }
+        RunsOn::Asking { name } => t!("bot-move-asking", computer = name),
         RunsOn::Going { name, stuck } => match stuck {
-            false => format!("Moving to {name}…"),
-            true => format!("{name} hasn't answered yet. Nothing runs until it does."),
+            false => t!("bot-move-going", computer = name),
+            true => t!("bot-move-going-stuck", computer = name),
         },
         RunsOn::There(t) => there_words(t, now),
         RunsOn::Returning {
@@ -73,20 +57,12 @@ fn words(on: &RunsOn, now: i64) -> Option<String> {
             problem,
         } => match (problem, stuck) {
             (Some(why), _) => format!("{name}: {why}"),
-            (None, false) => format!("Coming back from {name}…"),
-            (None, true) => {
-                format!("It comes back once {name} answers. Nothing runs here until then.")
-            }
+            (None, false) => t!("bot-move-returning", computer = name),
+            (None, true) => t!("bot-move-returning-stuck", computer = name),
         },
         RunsOn::Lost { name, may_run } => match may_run {
-            true => format!(
-                "This computer can't connect to {name} any more, which may still run it. Pick {} to run it here.",
-                here()
-            ),
-            false => format!(
-                "{name} doesn't run it any more, so nothing does. Pick {} to run it here.",
-                here()
-            ),
+            true => t!("bot-move-shut-out", computer = name),
+            false => t!("bot-move-lost", computer = name),
         },
         RunsOn::From {
             name,
@@ -95,12 +71,12 @@ fn words(on: &RunsOn, now: i64) -> Option<String> {
             next,
             when,
         } => match (going, next) {
-            _ if *ending => "It goes once its last run is over.".into(),
-            (true, _) => format!("Going back to {name}."),
-            (_, Some(next)) => format!("From {name}. Next run {}.", next_words(*next)),
-            _ => format!("From {name}. Runs {when}."),
+            _ if *ending => t!("bot-from-ending"),
+            (true, _) => t!("bot-from-going", computer = name),
+            (_, Some(next)) => t!("bot-from-next", computer = name, when = next_words(*next)),
+            _ => t!("bot-from-runs", computer = name, when = when.shown()),
         },
-        RunsOn::Unknown { .. } => "Trek can't read where this runs, so nothing runs it.".into(),
+        RunsOn::Unknown { .. } => t!("bot-runs-on-unread"),
     })
 }
 
@@ -115,11 +91,15 @@ impl BotsView {
         // Said once here rather than after each computer in the list.
         if let Some(why) = ws.schedule_stays(bot) {
             return vec![
-                field_row("Runs on", plain(here()), cx),
-                said("bot-runs-on-stays", why, cx),
+                field_row(t!("bot-runs-on"), plain(t!("machine-this-computer")), cx),
+                said("bot-runs-on-stays", why.shown().into_owned(), cx),
             ];
         }
-        vec![field_row("Runs on", self.runs_on_picker(bot, cx), cx)]
+        vec![field_row(
+            t!("bot-runs-on"),
+            self.runs_on_picker(bot, cx),
+            cx,
+        )]
     }
 
     /// The whole of "Schedule" but what it does each time, for one that isn't simply here.
@@ -132,16 +112,17 @@ impl BotsView {
         let when = ws.schedule_times(bot).0;
         let picker = match on {
             // Another computer's: that one says where it runs.
-            RunsOn::From { .. } => Some(plain(here())),
+            RunsOn::From { .. } => Some(plain(t!("machine-this-computer"))),
             // Nothing can be picked until Trek can read more.
             RunsOn::Unknown { mine: false } => None,
             _ => Some(self.runs_on_picker(bot, cx)),
         };
         let mut rows = vec![];
         if let Some(when) = when {
-            rows.push(field_row("When", plain(capitalized(&when)), cx));
+            let when = plain(first_up(&when.shown()));
+            rows.push(field_row(t!("bot-digest-when"), when, cx));
         }
-        rows.extend(picker.map(|p| field_row("Runs on", p, cx)));
+        rows.extend(picker.map(|p| field_row(t!("bot-runs-on"), p, cx)));
         rows.push(said("bot-runs-on-note", line, cx));
         let without = match &on {
             RunsOn::Going { name, stuck } | RunsOn::Returning { name, stuck, .. } if *stuck => {
@@ -158,7 +139,7 @@ impl BotsView {
                         Button::new("bot-runs-on-without")
                             .small()
                             .outline()
-                            .label("Run it here now")
+                            .label(t!("bot-here-now"))
                             .on_click(move |_, window, cx| {
                                 without_it(&ws, &id, name.as_deref(), window, cx)
                             }),
@@ -175,7 +156,7 @@ impl BotsView {
         let now = match &on {
             // Until the other one says yes, it's this one.
             RunsOn::Here | RunsOn::Asking { .. } => None,
-            RunsOn::Unknown { .. } | RunsOn::Lost { .. } => Some("Pick a computer".to_string()),
+            RunsOn::Unknown { .. } | RunsOn::Lost { .. } => Some(t!("bot-runs-on-pick")),
             on => on.name().map(str::to_string),
         };
         let picked = ws.schedule_host(&bot.id);
@@ -185,7 +166,7 @@ impl BotsView {
         Button::new("bot-runs-on")
             .small()
             .outline()
-            .label(now.unwrap_or_else(here))
+            .label(now.unwrap_or_else(|| t!("machine-this-computer")))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let home = {
@@ -199,7 +180,7 @@ impl BotsView {
                         } => Some(Some(name.clone())),
                         _ => None,
                     };
-                    PopupMenuItem::new(here())
+                    PopupMenuItem::new(t!("machine-this-computer"))
                         .checked(simply)
                         .on_click(move |_, window, cx| match &without {
                             Some(name) => without_it(&ws, &id, name.as_deref(), window, cx),
@@ -213,8 +194,8 @@ impl BotsView {
                             !matches!(on, RunsOn::Lost { .. }) && picked.as_ref() == Some(host);
                         let why = match (on_it, simply) {
                             (true, _) => None,
-                            (_, false) => Some("Bring it back first".to_string()),
-                            (_, true) => why.clone(),
+                            (_, false) => Some(t!("bot-runs-on-back-first")),
+                            (_, true) => why.as_ref().map(|why| why.shown().into_owned()),
                         };
                         let label = match &why {
                             Some(why) => format!("{name}: {why}"),
@@ -268,15 +249,14 @@ fn send(
     window.open_alert_dialog(cx, move |alert, _, _| {
         let (ws, id, host) = (ws.clone(), id.clone(), host.clone());
         alert
-            .title(format!("Run it on {name}?"))
-            .description(format!(
-                "Its instructions, notes and permission rules go along, and its runs are threads on {name}. If {name} is off, a run waits and happens there later."
-            ))
+            .title(t!("bot-send-title", computer = &name))
+            .description(t!("bot-send-note", computer = &name))
             .confirm()
-            .ok_text(format!("Run on {name}"))
+            .ok_text(t!("bot-send-run", computer = &name))
             .on_ok(move |_, _, cx| {
                 ws.update(cx, |ws, cx| {
-                    if let Err(message) = ws.schedule_send(&id, &host, cx) {
+                    if let Err(e) = ws.schedule_send(&id, &host, cx) {
+                        let message = e.shown().into_owned();
                         cx.emit(crate::workspace::WorkspaceEvent::Failure { message });
                     }
                 });
@@ -295,16 +275,17 @@ fn without_it(
     cx: &mut App,
 ) {
     let (ws, id) = (ws.clone(), id.to_string());
-    let name = name.unwrap_or("Another computer").to_string();
+    let name = name.map(str::to_string);
     window.open_alert_dialog(cx, move |alert, _, _| {
         let (ws, id) = (ws.clone(), id.clone());
         alert
-            .title("Run it here now?")
-            .description(format!(
-                "{name} may still run it too, until it hears that it's here."
-            ))
+            .title(t!("bot-here-title"))
+            .description(match &name {
+                Some(name) => t!("bot-here-note", computer = name),
+                None => t!("bot-here-note-unknown"),
+            })
             .confirm()
-            .ok_text("Run it here")
+            .ok_text(t!("bot-here-run"))
             .on_ok(move |_, _, cx| {
                 ws.update(cx, |ws, cx| ws.schedule_home_now(&id, cx));
                 true
@@ -326,12 +307,10 @@ pub(crate) fn forget(ws: &Entity<Workspace>, host: &str, window: &mut Window, cx
     window.open_alert_dialog(cx, move |alert, _, _| {
         let (ws, host) = (ws.clone(), host.clone());
         alert
-            .title(format!("Forget {name}?"))
-            .description(format!(
-                "It runs the schedule of {bots}, and goes on until this computer is removed there. Bring it back first to run it here."
-            ))
+            .title(t!("bot-forget-title", computer = &name))
+            .description(t!("bot-forget-note", bots = bots.shown()))
             .confirm()
-            .ok_text("Forget")
+            .ok_text(t!("mobile-machine-forget"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 ws.update(cx, |ws, cx| ws.forget_machine(&host, cx));
@@ -389,15 +368,15 @@ pub fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window, cx: &m
             (ws.clone(), q.clone()),
         );
         alert
-            .title(format!("Run schedules from {} here?", q.computer))
-            .description(format!(
-                "“{}” would run {} in {} with {}. Access: {}. A yes holds for every schedule {} sends with that access or less.",
-                q.bot,
-                q.when,
-                q.project,
-                q.agent,
-                q.access.label(),
-                q.computer
+            .title(t!("bot-ask-title", computer = &q.computer))
+            .description(t!(
+                "bot-ask-note",
+                bot = &q.bot,
+                when = q.when.shown(),
+                project = &q.project,
+                agent = &q.agent,
+                access = level_name(q.access).shown(),
+                computer = &q.computer
             ))
             .on_ok(|_, _, _| false)
             .footer(
@@ -406,7 +385,7 @@ pub fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window, cx: &m
                         Button::new("schedules-not-now")
                             .small()
                             .ghost()
-                            .label("Not now")
+                            .label(t!("toast-not-now"))
                             .on_click(move |_, window, cx| {
                                 if !settled(cx) {
                                     return;
@@ -420,7 +399,7 @@ pub fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window, cx: &m
                         Button::new("schedules-allow")
                             .small()
                             .primary()
-                            .label("Allow")
+                            .label(t!("rules-allow"))
                             .on_click(move |_, window, cx| {
                                 if !settled(cx) {
                                     return;

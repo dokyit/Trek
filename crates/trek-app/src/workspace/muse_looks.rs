@@ -22,6 +22,7 @@ use trek_core::bots::muse_tools::{Call, Show, Topic};
 use trek_core::orchestrate::final_answer;
 use trek_core::store::{Item, Thread, now_ms};
 use trek_core::{AgentId, ThreadSource};
+use trek_i18n::said;
 use trek_remote as tr;
 use trek_remote::muse_policy::Class;
 
@@ -343,7 +344,12 @@ impl Workspace {
 
     /// Answer a call that only looks: now where Trek has it at hand, else once it's been read.
     /// `label` is what the Activity calls it.
-    pub(super) fn muse_look(&mut self, call: &Call, label: &str, cx: &mut Context<Self>) -> Said {
+    pub(super) fn muse_look(
+        &mut self,
+        call: &Call,
+        label: &trek_i18n::Said,
+        cx: &mut Context<Self>,
+    ) -> Said {
         Said::Now(match call {
             Call::ListProjects => {
                 let computer = self.muse_place(false).computer;
@@ -368,7 +374,7 @@ impl Workspace {
             Call::LookAt {
                 what: Topic::Notes, ..
             } if let Err(why) = self.muse_may_see_notes() => Err(why),
-            _ => return self.muse_look_into(call.clone(), label.to_string(), cx),
+            _ => return self.muse_look_into(call.clone(), label.clone(), cx),
         })
     }
 
@@ -386,7 +392,12 @@ impl Workspace {
         }
     }
 
-    fn muse_look_into(&mut self, call: Call, label: String, cx: &mut Context<Self>) -> Said {
+    fn muse_look_into(
+        &mut self,
+        call: Call,
+        label: trek_i18n::Said,
+        cx: &mut Context<Self>,
+    ) -> Said {
         let (tx, rx) = async_channel::bounded(1);
         cx.spawn(async move |this, cx| {
             let mut said = look(&this, cx, &call).await;
@@ -1011,8 +1022,8 @@ fn target(thread: &str) -> tr::GitTarget {
 }
 
 /// "- “src/a.rs”, changed, +3 −1", for each of `files`.
-pub(super) fn file_lines(files: &[tr::ChangedFile], most: usize) -> String {
-    let mut lines: Vec<String> = (files.iter().take(most))
+pub(super) fn file_lines(files: &[tr::ChangedFile], most: usize) -> trek_i18n::Said {
+    let mut lines: Vec<trek_i18n::Said> = (files.iter().take(most))
         .map(|f| {
             let is = match f.status {
                 tr::FileStatus::Added | tr::FileStatus::Untracked => "new",
@@ -1020,18 +1031,24 @@ pub(super) fn file_lines(files: &[tr::ChangedFile], most: usize) -> String {
                 tr::FileStatus::Deleted => "deleted",
                 tr::FileStatus::Renamed => "renamed",
             };
-            format!(
-                "- {}, {is}, +{} −{}",
-                quoted(&f.path, 400),
-                f.added,
-                f.removed
+            said!(
+                "bot-muse-card-file",
+                path = said!("rules-quoted", part = one_line(&f.path, 400)),
+                is = is,
+                added = f.added,
+                removed = f.removed
             )
         })
         .collect();
     if files.len() > most {
-        lines.push(format!("- and {} more", files.len() - most));
+        lines.push(said!(
+            "bot-muse-card-files-more",
+            count = files.len() - most
+        ));
     }
-    lines.join("\n")
+    (lines.into_iter())
+        .reduce(|all, line| all.and("\n", line))
+        .unwrap_or_default()
 }
 
 async fn changes(this: &WeakEntity<Workspace>, cx: &mut AsyncApp, thread: &str) -> Answer {

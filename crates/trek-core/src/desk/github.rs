@@ -9,6 +9,7 @@
 use crate::approval_text::shown;
 use base64::Engine as _;
 use serde_json::{Value, json};
+use trek_i18n::{Said, said};
 
 /// The longest README, old or new.
 pub const LONGEST: usize = 60_000;
@@ -161,7 +162,7 @@ pub struct Change {
     title: String,
     why: String,
     /// All of it, for the owner.
-    pub card: String,
+    pub card: Said,
 }
 
 /// What changing `was` to `readme` comes to.
@@ -184,19 +185,20 @@ pub fn change(was: Profile, readme: &str, title: &str, why: &str) -> Result<Chan
         w => w,
     };
     let lines = diff(&was.text, &readme).ok_or(TOO_LONG)?;
-    let mixed = match windows > 0 && windows != ends {
-        true => "\nIts line endings become all the same, too.",
-        false => "",
+    let whole = match windows > 0 && windows != ends {
+        true => Said::from(shown(&lines)).and("\n", said!("bot-card-profile-endings")),
+        false => shown(&lines).into(),
     };
     // The bot's own words come last, so nothing they imitate stands before the change itself.
-    let card = format!(
-        "Opens a pull request on github.com/{}. Anyone can see it, and nothing changes on your profile until you merge it.\n\n{} (− goes, + comes):\n{}{mixed}\n\nTitle: {}\nDescription: {}",
-        was.repository(),
-        was.path,
-        shown(&lines),
-        shown(title),
-        shown(why),
-    );
+    let repository = format!("github.com/{}", was.repository());
+    let card = said!("bot-card-profile-pr", repository = repository)
+        .and("\n\n", said!("bot-card-profile-file", file = &was.path))
+        .and("\n", whole)
+        .and("\n\n", said!("bot-card-title", title = shown(title)))
+        .and(
+            "\n",
+            said!("bot-card-description", description = shown(why)),
+        );
     if card.chars().count() > CARD {
         return Err(TOO_LONG.into());
     }

@@ -544,8 +544,8 @@ impl SettingsView {
 
     pub(super) fn general_page(&mut self, s: &Settings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let ws = self.workspace.read(cx);
-        let agents = ws.ready_agents();
-        let current = AgentId::from_key(&s.general.default_agent);
+        let agents = ws.offered_agents();
+        let current = ws.shown_agent(&AgentId::from_key(&s.general.default_agent));
         let models = ws.models_for(&current);
         let model_id = s
             .general
@@ -3264,13 +3264,14 @@ impl SettingsView {
             .clone()
             .and_then(|spec| self.icon_file_exists(&spec, cx));
         let ws = self.workspace.read(cx);
-        let agents = ws.ready_agents();
+        let agents = ws.offered_agents();
         let unlocked = ws.settings.permissions.full_access_unlocked;
         let agent = prefs
             .agent
             .as_deref()
             .map(AgentId::from_key)
-            .filter(|a| agents.contains(a));
+            .filter(|a| ws.ready_agents().contains(a))
+            .map(|a| ws.shown_agent(&a));
         let effective_agent = agent
             .clone()
             .unwrap_or_else(|| AgentId::from_key(&general.default_agent));

@@ -12,6 +12,7 @@ use crate::HandHolding;
 use crate::permission_rules::{PermissionRule, RuleAction, RuleKind};
 use crate::worktree;
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// What every job does before and after its own work.
 macro_rules! job {
@@ -100,15 +101,15 @@ pub fn access() -> Access {
 
 /// The top folder of the repository `dir` is in, if a job can work there: its worktree starts
 /// from a branch with a commit on it. Else why not. A few quick local reads of git.
-pub fn works_in(dir: &Path) -> Result<PathBuf, String> {
+pub fn works_in(dir: &Path) -> Result<PathBuf, Said> {
     let root = worktree::checkout_root(dir);
     if !root.join(".git").exists() {
-        return Err(format!(
-            "{} isn't a git repository. Choose a project that is one.",
-            crate::paths::tildify(dir)
+        return Err(said!(
+            "bot-not-a-repository",
+            folder = crate::paths::tildify(dir)
         ));
     }
-    worktree::current_branch(&root).map_err(|e| e.to_string())?;
+    worktree::current_branch(&root).map_err(|e| Said::of(e.as_ref()))?;
     Ok(root)
 }
 
@@ -127,7 +128,7 @@ mod tests {
     fn every_job_is_weekly_and_works_in_a_project() {
         let jobs: Vec<_> = ROLES.iter().filter(|r| r.uses == Uses::Project).collect();
         assert_eq!(
-            jobs.iter().map(|r| r.title).collect::<Vec<_>>(),
+            jobs.iter().map(|r| r.title()).collect::<Vec<_>>(),
             ["Fix flaky tests", "Remove dead code", "Update docs"]
         );
         for r in jobs {

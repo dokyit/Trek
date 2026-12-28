@@ -182,7 +182,7 @@ fn activity(trek: &Trek, cx: &TestAppContext, bot: &str) -> Vec<String> {
     trek.read(cx, |ws, _| {
         ws.bots
             .log(bot)
-            .map(|l| l.activity.iter().map(|a| a.text.clone()).collect())
+            .map(|l| l.activity.iter().map(|a| a.text.to_string()).collect())
             .unwrap_or_default()
     })
 }
@@ -2756,7 +2756,7 @@ fn the_phone_sees_how_it_stands_and_never_the_way_in() {
             (State::Connecting, tr::MuseState::Connecting, "Connecting…"),
             (State::Connected, tr::MuseState::Connected, "Connected"),
             (
-                State::Unreachable(format!("no answer from {WORKER}")),
+                State::Unreachable(format!("no answer from {WORKER}").into()),
                 tr::MuseState::CantReach,
                 "Can't reach the Worker",
             ),

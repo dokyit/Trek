@@ -213,7 +213,10 @@ fn known_agents(detected: &[DetectedAgent]) -> Vec<(AgentId, String, Option<Dete
             ids.push(a.agent.clone());
         }
     }
+    // Grok Build is one row, whichever of its two ids is here.
+    let hidden = trek_core::grok_build::hidden(detected);
     ids.into_iter()
+        .filter(|id| Some(id) != hidden.as_ref())
         .map(|id| {
             let found = detected.iter().find(|a| a.agent == id).cloned();
             let name = found

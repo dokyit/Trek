@@ -5698,7 +5698,7 @@ impl ThreadView {
                                             Button::new("allow-session")
                                                 .small()
                                                 .map(|b| chip_button(b, cx))
-                                                .label(more)
+                                                .label(more.shown().into_owned())
                                                 .children(hint(
                                                     crate::keys::Id::AllowRequestForSession,
                                                     cx,

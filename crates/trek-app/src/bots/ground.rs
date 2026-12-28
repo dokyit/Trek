@@ -15,6 +15,7 @@ use trek_apple::{Failure, Part, Permission, Permissions};
 use trek_core::bots::Bot;
 use trek_core::bots::access::{self, Access, Conn};
 use trek_core::ground;
+use trek_i18n::{Said, t};
 
 /// A school calendar being added in a bot's settings.
 pub(super) struct AddFeed {
@@ -24,7 +25,7 @@ pub(super) struct AddFeed {
     pub due: bool,
     /// It's being fetched.
     pub busy: bool,
-    pub error: Option<String>,
+    pub error: Option<Said>,
 }
 
 impl Default for AddFeed {
@@ -39,31 +40,31 @@ impl Default for AddFeed {
 }
 
 /// What each one does, under its name.
-fn what(server: &str) -> &'static str {
+fn what(server: &str) -> String {
     match server {
         ground::CONTACTS => {
-            "Finds someone by name, number or email. It can't change your contacts."
+            t!("bot-day-contacts")
         }
         ground::CALENDAR => {
-            "Reads the calendars in Apple's Calendar, iCloud included. Each change asks you."
+            t!("bot-day-calendar")
         }
-        ground::REMINDERS => "Reads Apple's Reminders. Each change asks you.",
+        ground::REMINDERS => t!("bot-day-reminders"),
         ground::MESSAGES => {
-            "Sends a text from Messages to one person. You see who it goes to and all of it first, every time. It can't read your messages."
+            t!("bot-day-texts")
         }
         _ => {
-            "Reads calendars by their address, a class's or a club's say, and reminds you of what's due. It can't change them."
+            t!("bot-day-school")
         }
     }
 }
 
 /// What macOS calls `part`, and where the owner turns it on.
-fn place(part: Part) -> (&'static str, &'static str) {
+fn place(part: Part) -> (String, String) {
     match part {
-        Part::Contacts => ("Contacts", "Privacy & Security › Contacts"),
-        Part::Calendar => ("Calendar", "Privacy & Security › Calendars"),
-        Part::Reminders => ("Reminders", "Privacy & Security › Reminders"),
-        Part::Messages => ("Messages", "Privacy & Security › Automation"),
+        Part::Contacts => (t!("bot-tool-contacts"), t!("bot-day-page-contacts")),
+        Part::Calendar => (t!("bot-tool-calendar"), t!("bot-day-page-calendars")),
+        Part::Reminders => (t!("bot-tool-reminders"), t!("bot-day-page-reminders")),
+        Part::Messages => (t!("bot-day-messages"), t!("bot-day-page-automation")),
     }
 }
 
@@ -85,31 +86,25 @@ pub fn needs(part: Part, now: Option<&Result<Permissions, Failure>>) -> Needs {
     let shown = trek_apple::SHOWN;
     let permission = match now {
         None | Some(Err(Failure::NotTrek)) => return Needs::Nothing,
-        Some(Err(f)) => return Needs::Stuck(ground::failed(f)),
+        Some(Err(f)) => return Needs::Stuck(ground::failed(f).shown().into_owned()),
         Some(Ok(p)) => p.of(part),
     };
     match permission {
         Permission::Allowed => Needs::Nothing,
         Permission::NotAsked | Permission::Unknown => Needs::Ask(match part {
             Part::Messages => {
-                format!("macOS asks you once whether “{shown}” may control Messages.")
+                t!("bot-day-ask-messages", trek = shown)
             }
-            _ => format!("macOS asks you once whether “{shown}” may use {name}."),
+            _ => t!("bot-day-ask", trek = shown, app = name),
         }),
         Permission::Denied => Needs::Settings(match part {
-            Part::Messages => format!(
-                "macOS was told no before and won't ask again. In {page}, turn on Messages under {shown}."
-            ),
-            Part::Calendar => format!(
-                "macOS was told no before and won't ask again. In {page}, give {shown} full access."
-            ),
+            Part::Messages => t!("bot-day-denied-messages", page = page, trek = shown),
+            Part::Calendar => t!("bot-day-denied-calendar", page = page, trek = shown),
             _ => {
-                format!("macOS was told no before and won't ask again. In {page}, turn on {shown}.")
+                t!("bot-day-denied", page = page, trek = shown)
             }
         }),
-        Permission::Restricted => Needs::Stuck(format!(
-            "This Mac doesn't let any app use {name}: a profile from a school or company stops it."
-        )),
+        Permission::Restricted => Needs::Stuck(t!("bot-day-restricted", app = name)),
     }
 }
 
@@ -145,7 +140,7 @@ impl BotsView {
                 .child(
                     div()
                         .text_size(px(text::BODY))
-                        .child(access::shown_name(server)),
+                        .child(access::shown_name(server).shown().into_owned()),
                 )
                 .child(
                     div()
@@ -158,17 +153,16 @@ impl BotsView {
             }
             if server == ground::CALENDAR && on {
                 let others = self.workspace.read(cx).bot_calendar_connections(&bot.id);
-                if !others.is_empty() {
+                let others = (others.into_iter())
+                    .reduce(|some, last| t!("workers-list", some = some, last = last));
+                if let Some(others) = others {
                     body = body.child(
                         div()
                             .id("bot-day-routes")
                             .test_support()
                             .text_size(px(text::LABEL))
                             .text_color(theme.muted_foreground)
-                            .child(format!(
-                                "The accounts it reaches through {} are left out here, so no event is there twice.",
-                                others.join(" and ")
-                            )),
+                            .child(t!("bot-day-routes", connections = others)),
                     );
                 }
             }
@@ -200,7 +194,7 @@ impl BotsView {
             );
         }
         let mut out = vec![
-            section("Your day", cx),
+            section(t!("bot-day"), cx),
             v_flex()
                 .id("bot-day-list")
                 .test_support()
@@ -215,10 +209,7 @@ impl BotsView {
                 div()
                     .id("bot-day-unsigned")
                     .test_support()
-                    .child(caption(
-                        "This copy of Trek isn't signed, so macOS can't let it use Contacts, Calendar, Reminders or Messages. The Trek you download can.",
-                        cx,
-                    ))
+                    .child(caption(t!("bot-day-unsigned"), cx))
                     .into_any_element(),
             );
         }
@@ -242,7 +233,11 @@ impl BotsView {
                     Button::new(("bot-day-allow", i))
                         .xsmall()
                         .primary()
-                        .label(if asking { "Asking…" } else { "Allow" })
+                        .label(if asking {
+                            t!("bot-day-asking")
+                        } else {
+                            t!("rules-allow")
+                        })
                         .disabled(asking)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace.update(cx, |ws, cx| ws.apple_allow(part, cx));
@@ -255,7 +250,7 @@ impl BotsView {
                     Button::new(("bot-day-settings", i))
                         .xsmall()
                         .outline()
-                        .label("Open System Settings")
+                        .label(t!("bot-day-open-settings"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.workspace
                                 .update(cx, |ws, cx| ws.apple_open_settings(part, cx));
@@ -289,9 +284,9 @@ impl BotsView {
             let problem = self.workspace.read(cx).feed_problem(&f.id);
             let bad = problem.is_some();
             let line = match problem {
-                Some(why) => why.to_string(),
-                None if f.deadlines => "Things that are due".into(),
-                None => "Events".into(),
+                Some(why) => why.shown().into_owned(),
+                None if f.deadlines => t!("bot-feed-deadlines"),
+                None => t!("bot-feed-events"),
             };
             let (bid, fid) = (bot.id.clone(), f.id.clone());
             out = out.child(
@@ -319,7 +314,7 @@ impl BotsView {
                             .xsmall()
                             .ghost()
                             .destructive()
-                            .label("Remove")
+                            .label(t!("settings-remove"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.workspace
                                     .update(cx, |ws, cx| ws.bot_remove_feed(&bid, &fid, cx));
@@ -332,9 +327,13 @@ impl BotsView {
             out = out.child(
                 h_flex()
                     .gap(px(12.))
-                    .child(div().flex_1().min_w_0().text_size(px(text::LABEL)).child(
-                        "Remind me a week, two days and the evening before something is due",
-                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(text::LABEL))
+                            .child(t!("bot-feed-remind")),
+                    )
                     .child(
                         Switch::new("bot-school-remind")
                             .checked(school.remind)
@@ -355,7 +354,7 @@ impl BotsView {
                         Button::new("bot-feed-open")
                             .xsmall()
                             .outline()
-                            .label("Add another calendar")
+                            .label(t!("bot-feed-another"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.feed = AddFeed {
                                     open: true,
@@ -370,7 +369,10 @@ impl BotsView {
         let me = cx.entity().downgrade();
         let kinds = h_flex().child(crate::ui::segmented(
             "bot-feed-kind",
-            vec![(true, "Things that are due"), (false, "Events")],
+            vec![
+                (true, t!("bot-feed-deadlines")),
+                (false, t!("bot-feed-events")),
+            ],
             self.feed.due,
             move |due, _, cx| {
                 let _ = me.update(cx, |this, cx| {
@@ -381,46 +383,47 @@ impl BotsView {
             cx,
         ));
         let bid = bot.id.clone();
-        out.child(caption(
-            format!("Where the calendar is shown, look for “Calendar feed”, “Subscribe” or “iCal” and copy the address. It stays in {} and the bot never sees it.", crate::words::words().your_credential_store),
-            cx,
-        ))
-        .child(
-            div()
-                .id("bot-feed-name")
-                .test_support()
-                .child(Input::new(&self.fields.feed_name).small()),
-        )
-        .child(
-            div()
-                .id("bot-feed-address")
-                .test_support()
-                .child(Input::new(&self.fields.feed_address).small()),
-        )
-        .child(kinds)
-        .when_some(self.feed.error.clone(), |el, e| {
-            el.child(
+        out.child(caption(t!("bot-feed-note"), cx))
+            .child(
                 div()
-                    .id("bot-feed-error")
+                    .id("bot-feed-name")
                     .test_support()
-                    .text_size(px(text::LABEL))
-                    .text_color(crate::palette::failed(cx))
-                    .child(e),
+                    .child(Input::new(&self.fields.feed_name).small()),
             )
-        })
-        .child(
-            h_flex().child(
-                Button::new("bot-feed-add")
-                    .xsmall()
-                    .primary()
-                    .label(if self.feed.busy { "Reading…" } else { "Add calendar" })
-                    .disabled(self.feed.busy)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.add_feed(&bid, window, cx);
-                    })),
-            ),
-        )
-        .into_any_element()
+            .child(
+                div()
+                    .id("bot-feed-address")
+                    .test_support()
+                    .child(Input::new(&self.fields.feed_address).small()),
+            )
+            .child(kinds)
+            .when_some(self.feed.error.clone(), |el, e| {
+                el.child(
+                    div()
+                        .id("bot-feed-error")
+                        .test_support()
+                        .text_size(px(text::LABEL))
+                        .text_color(crate::palette::failed(cx))
+                        .child(e.shown().into_owned()),
+                )
+            })
+            .child(
+                h_flex().child(
+                    Button::new("bot-feed-add")
+                        .xsmall()
+                        .primary()
+                        .label(if self.feed.busy {
+                            t!("connections-reading")
+                        } else {
+                            t!("bot-feed-add")
+                        })
+                        .disabled(self.feed.busy)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.add_feed(&bid, window, cx);
+                        })),
+                ),
+            )
+            .into_any_element()
     }
 
     fn add_feed(&mut self, bot: &str, window: &mut Window, cx: &mut Context<Self>) {

@@ -20,6 +20,7 @@ use tokio_tungstenite::tungstenite::handshake::client::generate_key;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
+use trek_i18n::said;
 
 /// How long connecting, and the Worker's `ready`, may take.
 const CONNECT_WITHIN: Duration = Duration::from_secs(15);
@@ -52,7 +53,7 @@ pub enum State {
     /// What's at that address isn't Trek's Worker.
     NotThere,
     /// It can't be reached: why.
-    Unreachable(String),
+    Unreachable(trek_i18n::Said),
     /// Another Trek connected with the same keys.
     Replaced,
 }
@@ -208,7 +209,7 @@ async fn once(worker: &str, keys: &mut Keys, events: &async_channel::Sender<Even
         "muse": digest(&keys.muse),
     });
     if line.send(Message::text(hello.to_string())).await.is_err() {
-        return State::Unreachable("the line dropped".into());
+        return State::Unreachable(said!("bot-line-dropped"));
     }
     match tokio::time::timeout(CONNECT_WITHIN, line.next()).await {
         Ok(Some(Ok(Message::Text(t)))) if matches!(frame(&t), Some(Frame::Ready { v: 1 })) => {}
@@ -297,14 +298,14 @@ async fn serve(line: Line, events: &async_channel::Sender<Event>) -> State {
                     Some(Ok(Message::Close(c))) => return closed(c.map(|c| c.code.into())),
                     Some(Ok(_)) => None,
                     Some(Err(WsError::ConnectionClosed)) | None => return closed(None),
-                    Some(Err(_)) => return State::Unreachable("the line dropped".into()),
+                    Some(Err(_)) => return State::Unreachable(said!("bot-line-dropped")),
                 }
             }
             Ok(said) = answers.recv() => Some(said.frame()),
             _ = tick.tick() => {
                 // Awake again: the line may look open with nobody at the other end.
                 if clock.slept() || asked.is_some_and(|at| at.elapsed() > PONG_WITHIN) {
-                    return State::Unreachable("the line went quiet".into());
+                    return State::Unreachable(said!("bot-line-quiet"));
                 }
                 (asked.is_none() && heard.elapsed() >= PING_EVERY).then(|| {
                     asked = Some(Instant::now());
@@ -315,7 +316,7 @@ async fn serve(line: Line, events: &async_channel::Sender<Event>) -> State {
         if let Some(m) = send {
             let sent = tokio::time::timeout(PONG_WITHIN, out.send(m)).await;
             if !matches!(sent, Ok(Ok(()))) {
-                return State::Unreachable("the line dropped".into());
+                return State::Unreachable(said!("bot-line-dropped"));
             }
         }
     }
@@ -325,7 +326,7 @@ fn closed(code: Option<u16>) -> State {
     match code {
         Some(4000) => State::Replaced,
         Some(1008) => State::NotThere,
-        _ => State::Unreachable("the Worker closed the line".into()),
+        _ => State::Unreachable(said!("bot-line-closed")),
     }
 }
 
@@ -351,14 +352,14 @@ async fn connect(worker: &str, key: &str) -> Result<Line, State> {
             .await
     };
     let response = match tokio::time::timeout(CONNECT_WITHIN, request).await {
-        Err(_) => return Err(State::Unreachable("it took too long to answer".into())),
+        Err(_) => return Err(State::Unreachable(said!("bot-error-too-slow"))),
         Ok(Err(e)) => return Err(State::Unreachable(super::http::words(e).0)),
         Ok(Ok(r)) => r,
     };
     match response.status().as_u16() {
         101 => {}
         401 | 403 => return Err(State::Refused),
-        s if s >= 500 && s != 500 => return Err(State::Unreachable(format!("HTTP {s}"))),
+        s if s >= 500 && s != 500 => return Err(State::Unreachable(format!("HTTP {s}").into())),
         429 => return Err(State::Unreachable("HTTP 429".into())),
         _ => return Err(State::NotThere),
     }
@@ -369,7 +370,7 @@ async fn connect(worker: &str, key: &str) -> Result<Line, State> {
     let upgraded = response
         .upgrade()
         .await
-        .map_err(|_| State::Unreachable("the line dropped".into()))?;
+        .map_err(|_| State::Unreachable(said!("bot-line-dropped")))?;
     let limits = WebSocketConfig::default()
         .max_message_size(Some(MAX_FRAME))
         .max_frame_size(Some(MAX_FRAME));
@@ -395,7 +396,11 @@ pub async fn turn_off(http: Arc<dyn Transport>, worker: &str, keys: &Keys) -> bo
 
 /// Call Trek as Muse does, with Muse's key through the Worker and back: whether the whole way
 /// works, and how long one call took. What's wrong, in words for the person.
-pub async fn test(http: Arc<dyn Transport>, worker: &str, key: &str) -> Result<Duration, String> {
+pub async fn test(
+    http: Arc<dyn Transport>,
+    worker: &str,
+    key: &str,
+) -> Result<Duration, trek_i18n::Said> {
     let post = async |body: Value| {
         let request = Request::post_json(format!("{worker}/mcp"), &body)
             .bearer(key)
@@ -404,12 +409,12 @@ pub async fn test(http: Arc<dyn Transport>, worker: &str, key: &str) -> Result<D
         let r = http.send(request).await.map_err(|e| e.0)?;
         match r.status {
             200 | 202 => Ok(r.json()),
-            401 => Err("The Worker doesn't take Muse's key yet.".to_string()),
-            s => Err(format!("The Worker answered HTTP {s}.")),
+            401 => Err(said!("bot-muse-worker-refused")),
+            s => Err(said!("bot-muse-worker-status", status = s)),
         }
     };
     let call = |id: u32, method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let odd = || "The Worker's answer isn't what Trek's Worker says.".to_string();
+    let odd = || said!("bot-muse-worker-odd");
     let hello = json!({
         "protocolVersion": "2025-11-25",
         "capabilities": {},
@@ -435,11 +440,10 @@ pub async fn test(http: Arc<dyn Transport>, worker: &str, key: &str) -> Result<D
     let said = &answer["result"];
     match said["isError"].as_bool() {
         Some(false) => Ok(began.elapsed()),
-        _ => Err(super::clip(
-            said["content"][0]["text"]
-                .as_str()
-                .unwrap_or("It didn't answer."),
-        )),
+        _ => Err(match said["content"][0]["text"].as_str() {
+            Some(why) => super::clip(why).into(),
+            None => said!("bot-muse-worker-silent"),
+        }),
     }
 }
 

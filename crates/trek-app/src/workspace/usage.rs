@@ -327,7 +327,7 @@ impl Workspace {
     /// use, then any others something is known of (kept from an earlier run, or used today),
     /// Claude Code and Codex first. Agents turned off in Settings aren't offered.
     pub fn usage_providers(&self) -> Vec<AgentId> {
-        let mut out = self.ready_agents();
+        let mut out = self.offered_agents();
         let mut known: Vec<&String> = self
             .agent_status
             .keys()
@@ -342,7 +342,7 @@ impl Workspace {
         known.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.cmp(b)));
         for key in known {
             let agent = AgentId::from_key(key);
-            if !out.contains(&agent) {
+            if !out.contains(&agent) && !self.second_grok_build(&agent) {
                 out.push(agent);
             }
         }
@@ -839,6 +839,7 @@ impl Workspace {
         }
         self.usage_today_reading = true;
         let store = self.store.clone();
+        let one_grok_build = self.one_grok_build();
         let since = Range::Today.window(&chrono::Local::now()).start;
         let work = cx.background_executor().spawn(async move {
             let rows = store.usage_since_by_agent(since).unwrap_or_else(|e| {
@@ -847,7 +848,11 @@ impl Workspace {
             });
             let mut by: HashMap<String, (u64, Spend)> = HashMap::new();
             for r in &rows {
-                let (n, spend) = by.entry(r.agent.key()).or_default();
+                let key = match r.agent.key() {
+                    k if one_grok_build && k == super::renamed::OLD => super::grok_agent().key(),
+                    k => k,
+                };
+                let (n, spend) = by.entry(key).or_default();
                 *n += r.tokens.total();
                 spend.add(&r.agent, r.model.as_deref(), &r.tokens, r.cost, r.at);
             }

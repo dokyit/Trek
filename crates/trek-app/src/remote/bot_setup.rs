@@ -7,7 +7,7 @@
 
 use super::bot_chats::TEXT;
 use super::integrations::bad;
-use crate::bots::{ENDS, NO_MAIL};
+use crate::bots::first_up;
 use crate::workspace::Workspace;
 use crate::workspace::bot_access::{role_access, upkeep_in};
 use gpui_kit::Context;
@@ -17,6 +17,7 @@ use trek_core::bots::access::Access;
 use trek_core::bots::{
     Avatar, Bot, PALS, Role, Schedule, TrekBot, Uses, When, events, memory, partner, roles_when,
 };
+use trek_i18n::said;
 use trek_remote as tr;
 
 /// The longest name, role or note a phone may give, in characters.
@@ -57,8 +58,8 @@ impl Workspace {
             .map(|g| tr::BotGive {
                 on: access.has(self.conn(&g.name)),
                 key: g.name,
-                title: g.title,
-                note: g.note,
+                title: g.title.into(),
+                note: g.note.into(),
             })
             .collect();
         let free = match Avatar::available(&self.bots.bots, r.pal) {
@@ -69,14 +70,14 @@ impl Workspace {
             free,
             role: tr::BotRole {
                 key: r.key.into(),
-                title: r.title.into(),
-                blurb: r.blurb.into(),
+                title: r.title().into(),
+                blurb: r.blurb().into(),
                 name: r.name.into(),
                 pal: r.pal,
                 instructions: r.instructions.into(),
             },
-            when: r.when().label().map(str::to_string),
-            runs: r.runs(),
+            when: r.when().label().map(String::from),
+            runs: first_up(&r.runs()),
             schedule,
             routine: routine.into(),
             needs: match r.uses {
@@ -85,14 +86,15 @@ impl Workspace {
                 Uses::Career => Some(tr::BotNeeds::Career),
                 Uses::Project => Some(tr::BotNeeds::Project),
             },
-            missing: (r.uses == Uses::Mail && gives.is_empty()).then(|| NO_MAIL.to_string()),
+            missing: (r.uses == Uses::Mail && gives.is_empty())
+                .then(|| said!("bot-mail-none").into()),
             gives,
             may: Some(tr::BotMay {
                 level: level.label().into(),
                 words: level.description().into(),
                 ..Default::default()
             }),
-            ends: (r.uses == Uses::Project).then(|| ENDS.to_string()),
+            ends: (r.uses == Uses::Project).then(|| said!("bot-upkeep-ends").into()),
         }
     }
 
@@ -160,7 +162,7 @@ impl Workspace {
                 .filter(|(_, text)| text.len() > TEXT)
                 .map(|(what, _)| what.to_string())
                 .collect(),
-            fixed: self.schedule_fixed(&b.id),
+            fixed: self.schedule_fixed(&b.id).map(String::from),
         }
     }
 

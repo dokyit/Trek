@@ -6,6 +6,7 @@
 use super::Workspace;
 use gpui_kit::Context;
 use trek_core::bots::memory::{self, Memory};
+use trek_i18n::said;
 
 impl Workspace {
     /// Bot `id`'s memory (empty for one that remembers nothing yet).
@@ -129,7 +130,7 @@ impl Workspace {
             }
         });
         for n in kept {
-            self.bot_note(&bot, format!("Remembered: {n}"), false);
+            self.bot_note(&bot, said!("bot-log-remembered", note = n), false);
         }
     }
 

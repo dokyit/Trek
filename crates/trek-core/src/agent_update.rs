@@ -216,8 +216,10 @@ pub enum Feed {
     /// Its stable channel, a little behind latest, for those who chose it
     /// (`autoUpdatesChannel: "stable"`): `claude update` keeps them on it.
     ClaudeStable,
-    /// Grok's stable channel (`x.ai/cli/stable`, a bare version).
+    /// The stable channel of Grok's own CLI, 1.x (`x.ai/cli/stable`, a bare version).
     GrokStable,
+    /// That of the unified CLI (2.x), where `grok update` gets it (`x.ai/cli/unified/latest`).
+    GrokUnified,
     /// Devin's release manifest (`{"version": …}`).
     DevinManifest,
     /// Cursor's install script, which names the build it installs.
@@ -337,7 +339,7 @@ pub const HARNESSES: &[Harness] = &[
         self_update: Some(&["update"]),
         installer: None,
         feed: Feed::GrokStable,
-        brew: &[],
+        brew: &["grok-build"],
         adapter: false,
     },
     Harness {
@@ -1008,8 +1010,22 @@ pub fn source(h: &Harness, install: &Install, installed: Option<&str>) -> Option
 fn vendor_source(h: &Harness, installed: Option<&str>) -> Option<Source> {
     match h.feed {
         Feed::Npm => h.npm_for(installed).map(|p| Source::Npm(p.into())),
+        // Grok Build's 1.x and 2.x are two lines: an install stays on its own until its user moves
+        // it (`grok update --channel unified`), so it's compared with its own. Cursor's CLI, whose
+        // versions are dates, may have become the 2.x too.
+        Feed::GrokStable if on_unified(installed) => Some(Source::Feed(Feed::GrokUnified)),
+        Feed::CursorInstaller if installed.is_some_and(crate::grok_build::is_unified) => {
+            Some(Source::Feed(Feed::GrokUnified))
+        }
         feed => Some(Source::Feed(feed)),
     }
+}
+
+/// `installed`, a version of `grok`, is the unified CLI's.
+fn on_unified(installed: Option<&str>) -> bool {
+    installed
+        .and_then(numbers)
+        .is_some_and(|(n, _)| n.first().is_some_and(|major| *major >= 2))
 }
 
 /// The URLs to try for `source`, in order.
@@ -1053,6 +1069,7 @@ pub fn urls(source: &Source) -> Vec<String> {
                 vec!["https://downloads.claude.ai/claude-code-releases/stable".into()]
             }
             Feed::GrokStable => vec!["https://x.ai/cli/stable".into()],
+            Feed::GrokUnified => vec!["https://x.ai/cli/unified/latest".into()],
             Feed::DevinManifest => vec!["https://static.devin.ai/cli/current/manifest.json".into()],
             Feed::CursorInstaller => vec![
                 "https://cursor.com/install".into(),
@@ -1145,7 +1162,7 @@ pub fn parse_latest(source: &Source, body: &str) -> Option<Latest> {
         ),
         Source::Feed(feed) => match feed {
             Feed::Npm => None,
-            Feed::ClaudeReleases | Feed::ClaudeStable | Feed::GrokStable => {
+            Feed::ClaudeReleases | Feed::ClaudeStable | Feed::GrokStable | Feed::GrokUnified => {
                 plain(body.lines().next().map(|l| l.trim().to_string()))
             }
             Feed::DevinManifest => plain(json()?["version"].as_str().map(String::from)),
@@ -1712,6 +1729,16 @@ pub fn carry_over(fresh: &mut [AgentVersion], before: &[AgentVersion]) {
     }
 }
 
+/// Give each CLI's row the name its agent has now: it may have been renamed since the row was
+/// kept (Cursor, now Grok Build), or told apart from another since (`grok_build::note`).
+pub fn name_again(rows: &mut [AgentVersion]) {
+    for v in rows {
+        if let Some(h) = harness(&v.id) {
+            v.name = h.name();
+        }
+    }
+}
+
 /// The last check's results, as cached between launches.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -1737,6 +1764,7 @@ impl Snapshot {
             }
         }
         snap.agents.retain(|v| !v.id.is_empty());
+        name_again(&mut snap.agents);
         // Commands an older Trek left to the user: this one runs them, as an administrator or
         // unattended, and the next check works out how. Until then there's none to run (nor to
         // carry over to a check that can't reach the feed).
@@ -1870,6 +1898,18 @@ pub async fn check(h: &Harness, feeds: &Feeds) -> Option<AgentVersion> {
         return None;
     }
     let installed = installed_version(h, &binary).await;
+    // Grok Build under the old name: where `grok` is it too, that row has it.
+    if h.agent == "acp:cursor"
+        && installed
+            .as_deref()
+            .is_some_and(crate::grok_build::is_unified)
+        && let Some(grok) = harness("grok")
+        && let Some(path) = which(grok.binary)
+        && (std::fs::canonicalize(&path).is_ok_and(|p| p == resolved)
+            || on_unified(installed_version(grok, &path).await.as_deref()))
+    {
+        return None;
+    }
     let source = source(h, &install, installed.as_deref()).map(|s| match s {
         Source::Feed(Feed::ClaudeReleases) if claude_channel_stable() => {
             Source::Feed(Feed::ClaudeStable)
@@ -3522,6 +3562,32 @@ mod tests {
             source(h("acp:grok"), &Install::Native, None),
             Some(Source::Feed(Feed::GrokStable))
         );
+        // Grok's own 1.x and the unified 2.x are two lines, each compared with its own.
+        for (installed, feed) in [
+            ("1.0.116", Feed::GrokStable),
+            ("2.0.25", Feed::GrokUnified),
+            ("10.1.0", Feed::GrokUnified),
+        ] {
+            assert_eq!(
+                source(h("acp:grok"), &Install::Native, Some(installed)),
+                Some(Source::Feed(feed)),
+                "{installed}"
+            );
+        }
+        for (installed, feed) in [
+            ("2026.10.01-e373342", Feed::CursorInstaller),
+            ("2.0.25", Feed::GrokUnified),
+        ] {
+            assert_eq!(
+                source(h("acp:cursor"), &Install::Native, Some(installed)),
+                Some(Source::Feed(feed)),
+                "{installed}"
+            );
+        }
+        assert!(h("acp:grok").owns(&Install::Cask {
+            cask: "grok-build".into(),
+            prefix: "/opt/homebrew".into(),
+        }));
         assert_eq!(
             source(h("acp:devin"), &Install::Native, None),
             Some(Source::Feed(Feed::DevinManifest))
@@ -6440,6 +6506,20 @@ mod tests {
                 h.binary
             );
         }
+    }
+
+    /// A check kept from before Cursor was renamed says its old name until the next one.
+    #[test]
+    fn kept_rows_take_the_names_agents_have_now() {
+        let mut rows = mock_versions();
+        for v in &mut rows {
+            v.name = "Cursor".into();
+        }
+        name_again(&mut rows);
+        assert!(rows.iter().all(|v| v.name != "Cursor"));
+        rows[0].id = "cursor-agent".into();
+        name_again(&mut rows);
+        assert!(rows[0].name.starts_with("Grok Build"), "{}", rows[0].name);
     }
 
     #[test]
