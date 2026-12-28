@@ -3,6 +3,7 @@
 
 use super::{BotsView, caption, field_row};
 use crate::workspace::Workspace;
+use crate::workspace::bot_access::upkeep_in;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
@@ -23,7 +24,7 @@ const DAYS: [&str; 7] = [
 ];
 
 /// What a job does with its work, whatever its level.
-const ENDS: &str = "Has its own copy of the project, and opens one draft pull request at most. Never merges, releases or comments.";
+pub(crate) const ENDS: &str = "Has its own copy of the project, and opens one draft pull request at most. Never merges, releases or comments.";
 
 /// The projects a job can work in: a worktree needs a repository.
 fn repositories(ws: &Workspace) -> Vec<(String, PathBuf)> {
@@ -37,13 +38,7 @@ fn repositories(ws: &Workspace) -> Vec<(String, PathBuf)> {
 impl BotsView {
     /// Pick the project the job being made works in.
     fn hire_in(&mut self, project: PathBuf, cx: &mut Context<Self>) {
-        let picked =
-            upkeep::works_in(&project).and_then(
-                |root| match crate::study_partner::is_study_folder(&root) {
-                    true => Err("That's your study folder. Choose a code project.".to_string()),
-                    false => Ok(root),
-                },
-            );
+        let picked = upkeep_in(&project);
         // The folder dialog can answer after another kind was picked.
         if let Some(h) =
             (self.hiring.as_mut()).filter(|h| h.role.is_some_and(|r| r.uses == Uses::Project))

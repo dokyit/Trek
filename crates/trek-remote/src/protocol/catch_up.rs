@@ -214,15 +214,16 @@ mod tests {
     }
 
     fn basecamp() -> ServerMessage {
-        let waited = |id: &str, title: &str, sub_agent, waited: &str, longest: &str| WaitedThread {
-            thread_id: id.into(),
-            title: title.into(),
-            agent: claude(),
-            project: (!sub_agent).then(project),
-            sub_agent,
-            waited: waited.into(),
-            longest: longest.into(),
-        };
+        let waited =
+            |id: &str, title: &str, sub_agent: bool, waited: &str, longest: &str| WaitedThread {
+                thread_id: id.into(),
+                title: title.into(),
+                agent: claude(),
+                project: (!sub_agent).then(project),
+                sub_agent,
+                waited: waited.into(),
+                longest: longest.into(),
+            };
         ServerMessage::Basecamp(Basecamp {
             range: BasecampRange::Week,
             greeting: "Good evening, Sunday 27 December".into(),

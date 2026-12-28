@@ -579,6 +579,9 @@ impl Workspace {
             req.routine.trim().to_string(),
             None,
         );
+        // A kind that has to be given something is given what was picked, and nothing else.
+        let given = role.map_or(Ok(Default::default()), |r| self.phone_gives(r, &req))?;
+        project = given.project.or(project);
         // A Study partner starts from its guide and the study folder, with its daily nudge, as
         // New bot fills them in; what the phone wrote instead wins.
         if role.is_some_and(|r| r.key == bots::partner::KEY) {
@@ -631,11 +634,14 @@ impl Workspace {
                 }
             }),
             project,
-            worktree: false,
-            access: None,
-            career: false,
+            worktree: role.is_some_and(|r| r.uses == bots::Uses::Project),
+            access: given.access,
+            career: role.is_some_and(|r| r.uses == bots::Uses::Career),
         };
-        self.bot_add_trek(new, cx).map_err(bad)?;
+        let id = self.bot_add_trek(new, cx).map_err(bad)?;
+        if role.is_some_and(|r| r.uses == bots::Uses::Mail) {
+            self.bot_starts_on_mail(&id, &req.people, &req.about, cx);
+        }
         Ok(self.remote_bots(cx))
     }
 

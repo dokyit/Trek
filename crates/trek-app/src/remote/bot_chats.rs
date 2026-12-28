@@ -23,7 +23,7 @@ use trek_remote as tr;
 const PAGE: u32 = 50;
 const PAGE_MOST: u32 = 100;
 /// The most of one text, and of a page's texts together, in bytes.
-const TEXT: usize = 16 << 10;
+pub(super) const TEXT: usize = 16 << 10;
 const TEXTS: usize = 256 << 10;
 /// The longest message a phone sends to a bot, in bytes.
 const MESSAGE: usize = 32 << 10;
@@ -149,7 +149,7 @@ impl Workspace {
     }
 
     /// Bot `id`, which a phone may read and write to (Muse has a page of its own).
-    fn phone_bot(&mut self, id: &str, cx: &mut Context<Self>) -> tr::HostResult<Bot> {
+    pub(super) fn phone_bot(&mut self, id: &str, cx: &mut Context<Self>) -> tr::HostResult<Bot> {
         self.bots_ensure(cx);
         match self.bot(id) {
             None => Err(tr::HostError::not_found("That bot isn't here any more.")),
@@ -477,11 +477,13 @@ impl Workspace {
         out.memory = (self.bot_memory(id).ordered().into_iter())
             .take(NOTES)
             .map(|n| tr::BotNote {
+                id: Some(n.id.clone()),
                 text: cut(&n.text, 1 << 10).0,
                 at: n.at,
                 pinned: n.pinned,
             })
             .collect();
+        out.edit = Some(self.bot_editable(&b, t));
         Ok(out)
     }
 }

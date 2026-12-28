@@ -167,6 +167,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
         | HostRequest::Search { req: _, reply: _ }
         | HostRequest::MachineInfo { reply: _ }
         | HostRequest::Bots { reply: _ }
+        | HostRequest::BotKinds { reply: _ }
         | HostRequest::Staff { reply: _ }
         | HostRequest::Connections { reply: _ }
         | HostRequest::ConnectionCatalog { reply: _ } => trek(Look),
@@ -548,7 +549,8 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             bot_id: _,
             reply: _,
         }
-        | HostRequest::BotSeen { req: _, reply: _ } => trek(Tap.max(when(facts.muse, Never))),
+        | HostRequest::BotSeen { req: _, reply: _ }
+        | HostRequest::BotEdit { req: _, reply: _ } => trek(Tap.max(when(facts.muse, Never))),
         HostRequest::BotSend { req: _, reply: _ } => trek(message_to_bot(facts)),
         HostRequest::StaffAction { req, reply: _ } => {
             let class = match req {

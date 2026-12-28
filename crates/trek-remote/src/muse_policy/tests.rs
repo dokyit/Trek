@@ -782,7 +782,9 @@ fn bots_and_connections_are_turned_off_freely_and_on_by_the_person() {
     assert_eq!(message_to_bot(MUSE), Class::Never);
     let seen = BotSeenRequest::default();
     let chat = BotChatRequest::default();
+    let edit = BotEditRequest::default();
     for req in [
+        ask!(BotEdit { req: edit }),
         ask!(BotChat { req: chat }),
         ask!(BotSeen { req: seen }),
         ask!(BotPage {
