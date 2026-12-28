@@ -233,12 +233,6 @@ fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
  */
 fun sym(points: Float, factor: Float = 1.2f): Dp = (points * factor).dp
 
-/**
- * A Lucide icon's box at an iPhone point size: the iPhone's custom symbols (`TrekSymbol`) draw a
- * Lucide unit at 4.5% of the size, so the 24-unit drawable is 1.08 times the size across.
- */
-fun lucide(points: Float): Dp = (points * 1.08f).dp
-
 /** A bar button's symbol: 17 points at iOS's large image scale, as its toolbars draw them. */
 const val BarSymbol = 17f * 1.27f
 
@@ -364,12 +358,12 @@ fun AgentLogo(key: String, size: Dp = 18.dp, modifier: Modifier = Modifier, labe
             modifier.size(size).clip(RoundedCornerShape(size * 0.22f)),
         )
         key.startsWith("direct:" + CustomServers.PREFIX) -> Icon(
-            painterResource(R.drawable.ic_server_rack), label, modifier.size(size).padding(size * 0.1f), tint = Trek.colors.text,
+            painterResource(TrekSymbol.server), label, modifier.size(size).padding(size * 0.05f), tint = Trek.colors.text,
         )
         hash != null -> AddedAgentIcon(key, hash, size, modifier, label)
         else -> Icon(
-            painterResource(if (key.startsWith("direct:")) R.drawable.lucide_box else R.drawable.lucide_circle_user_round), label,
-            modifier.size(size).padding(size * 0.06f), tint = Trek.colors.muted,
+            painterResource(if (key.startsWith("direct:")) TrekSymbol.models else TrekSymbol.agents), label,
+            modifier.size(size), tint = Trek.colors.muted,
         )
     }
 }
@@ -483,8 +477,8 @@ fun StatusDot(kind: StatusKind, modifier: Modifier = Modifier) {
         StatusKind.DoneUnseen -> Box(m.clip(CircleShape).background(c.done))
         StatusKind.Background -> Box(m.clip(CircleShape).background(c.working))
         StatusKind.Paused -> Box(m.clip(CircleShape).background(c.text))
-        StatusKind.Pinned -> Icon(painterResource(R.drawable.ic_pin_fill), kind.label, modifier.size(sym(10f)), tint = c.muted.copy(alpha = 0.8f))
-        StatusKind.Snoozed -> Icon(painterResource(R.drawable.ic_moon_zzz), kind.label, modifier.size(sym(11f)), tint = c.muted)
+        StatusKind.Pinned -> Icon(painterResource(TrekSymbol.pin), kind.label, modifier.size(sym(10f)), tint = c.muted.copy(alpha = 0.8f))
+        StatusKind.Snoozed -> Icon(painterResource(TrekSymbol.snooze), kind.label, modifier.size(sym(11f)), tint = c.muted)
         StatusKind.Idle -> Box(m)
     }
 }

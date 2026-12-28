@@ -71,7 +71,7 @@ struct RulesView: View {
             } else if list != nil {
                 Section {
                     Label("Adding and removing rules from this \(ThisDevice.noun) is off on your Mac. Turn it on there in Settings › Phone, or change them on the Mac.",
-                          systemImage: "lock")
+                          symbol: TrekSymbol.supervised)
                         .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                 }

@@ -116,7 +116,7 @@ private fun FollowUpRow(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
-            Icon(painterResource(if (read) R.drawable.ic_checkmark else R.drawable.ic_clock), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
+            Icon(painterResource(if (read) R.drawable.ic_checkmark else TrekSymbol.paused), null, tint = c.muted, modifier = Modifier.size(sym(13f)))
         }
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(preview, style = TrekType.subheadline, color = c.text.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -170,9 +170,9 @@ private fun QueuedMenu(q: Queued, canSendNow: Boolean, sendNow: () -> Unit, edit
             contentAlignment = Alignment.Center,
         ) { Icon(painterResource(R.drawable.ic_ellipsis), null, tint = c.muted, modifier = Modifier.size(sym(14f))) }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
-            QueuedLine("Don't send", R.drawable.ic_arrow_uturn_backward, "queued-dont-send") { open = false; dontSend() }
-            if (q.from == null) QueuedLine("Edit", R.drawable.ic_pencil, "queued-edit") { open = false; edit() }
-            if (!q.reset && canSendNow) QueuedLine("Send now", R.drawable.ic_paperplane, "queued-send-now") { open = false; sendNow() }
+            QueuedLine("Don't send", R.drawable.ic_xmark, "queued-dont-send") { open = false; dontSend() }
+            if (q.from == null) QueuedLine("Edit", TrekSymbol.rename, "queued-edit") { open = false; edit() }
+            if (!q.reset && canSendNow) QueuedLine("Send now", TrekSymbol.send, "queued-send-now") { open = false; sendNow() }
         }
     }
 }
@@ -340,7 +340,7 @@ private fun BackgroundRow(
             ) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(c.text.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
                     Icon(
-                        painterResource(R.drawable.ic_stop_fill), null,
+                        painterResource(TrekSymbol.stop), null,
                         tint = if (stopping) c.muted.copy(alpha = 0.5f) else c.text.copy(alpha = 0.75f), modifier = Modifier.size(sym(10f)),
                     )
                 }
@@ -378,7 +378,7 @@ private fun BackgroundOutputSheet(task: BackgroundTask?, agentName: String, onDi
                     modifier = Modifier.align(Alignment.Center),
                 )
                 if (task?.stoppable == true) GlassCircle(
-                    R.drawable.ic_stop_fill, if (task.stopping) "Stopping" else "Stop", onStop,
+                    TrekSymbol.stop, if (task.stopping) "Stopping" else "Stop", onStop,
                     Modifier.align(Alignment.CenterEnd).testTag("background-output-stop"), enabled = !task.stopping,
                 )
             }
@@ -416,9 +416,9 @@ private fun BackgroundOutputSheet(task: BackgroundTask?, agentName: String, onDi
 
 /** A background task's symbol by its kind, as the iPhone's. */
 private fun kindIcon(kind: String?) = when (kind) {
-    "shell" -> R.drawable.ic_apple_terminal
-    "monitor" -> R.drawable.ic_dot_radiowaves_left_and_right
-    else -> R.drawable.ic_waveform_path_ecg
+    "shell" -> TrekSymbol.shell
+    "monitor" -> TrekSymbol.monitor
+    else -> TrekSymbol.background
 }
 
 /** A thin ring turning, as the iPhone's `RingSpinner`: three quarters of a circle over a faint whole one. */

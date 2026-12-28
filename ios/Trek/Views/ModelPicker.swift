@@ -298,7 +298,7 @@ struct ModelPickerSheet: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "person.crop.circle").foregroundStyle(Trek.muted)
+                Image(symbol: TrekSymbol.agents).foregroundStyle(Trek.muted)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(shown.account ?? shown.name).lineLimit(1).truncationMode(.middle)
                     if out.contains(shown.key) { Text("Limit reached").font(.ui(.caption)).foregroundStyle(Trek.caution) }
@@ -344,7 +344,7 @@ struct ModelPickerSheet: View {
                             if let machine = o.machine {
                                 MachineMark(kind: machine, size: 15)
                             } else {
-                                Image(systemName: o.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Trek.muted)
+                                Image(symbol: o.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Trek.muted)
                             }
                         }
                         .frame(width: 22)
@@ -472,7 +472,7 @@ extension AppModel {
         var offers: [PlusOffer] = []
         if !allows(.deviceModels) {
             offers.append(PlusOffer(id: "providers", name: "Claude, GPT, Gemini and more", words: "With your own plan or API key",
-                                    symbol: "key", feature: .deviceModels))
+                                    symbol: TrekSymbol.key, feature: .deviceModels))
             offers.append(PlusOffer(id: "local", name: "Models from Hugging Face", words: "They run on this \(ThisDevice.noun), offline",
                                     symbol: "arrow.down.circle", feature: .deviceModels))
         }

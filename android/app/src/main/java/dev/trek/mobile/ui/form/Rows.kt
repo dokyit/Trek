@@ -114,15 +114,12 @@ fun LabelSymbol(icon: Int, tint: Color) {
     }
 }
 
-/** Drawn wider than the others: a little smaller, to look as they do on the iPhone. */
-private val WideInTile = setOf(R.drawable.lucide_graduation_cap, R.drawable.trek_bots)
-
 /** A row's symbol on a neutral tile: colour is kept for status, never for decoration. */
 @Composable
 fun SettingsTile(icon: Int, tint: Color? = null) {
     val c = Trek.colors
     Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(c.text.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), null, tint = tint ?: c.text, modifier = Modifier.size(if (icon in WideInTile) 16.5.dp else 18.dp))
+        Icon(painterResource(icon), null, tint = tint ?: c.text, modifier = Modifier.size(18.dp))
     }
 }
 

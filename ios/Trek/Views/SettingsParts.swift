@@ -154,11 +154,11 @@ struct SettingsHeader: View {
                 Label("Threads run here; add a computer for coding agents", systemImage: ThisDevice.isPad ? "ipad" : "iphone")
                     .foregroundStyle(Trek.muted)
             } else if plain == 0 {
-                Label("Encrypted and pinned", systemImage: "lock.fill")
+                Label("Encrypted and pinned", symbol: TrekSymbol.supervised)
                     .foregroundStyle(Trek.done)
             } else {
                 Label(glances.count == 1 ? "Unencrypted connection" : "\(plain) of \(glances.count) unencrypted",
-                      systemImage: "lock.open.fill")
+                      symbol: TrekSymbol.fullAccess)
                     .foregroundStyle(Trek.caution)
             }
         }
@@ -283,7 +283,7 @@ struct StorageView: View {
                 SettingsValueRow {
                     Text(usage.map { PhoneStorage.count($0.threads, $0.threadBytes) } ?? "…")
                 } label: {
-                    SettingsLabel(title: "Threads", subtitle: "The last \(TranscriptCache.keepThreads) you opened, so they show at once", symbol: "text.bubble")
+                    SettingsLabel(title: "Threads", subtitle: "The last \(TranscriptCache.keepThreads) you opened, so they show at once", symbol: TrekSymbol.threads)
                 }
                 SettingsValueRow {
                     Text(usage.map { PhoneStorage.count($0.files, $0.fileBytes) } ?? "…")

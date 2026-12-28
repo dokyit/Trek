@@ -61,7 +61,7 @@ struct MuseView: View {
                             Text("None yet").foregroundStyle(Trek.muted)
                         }
                         ForEach(Array(muse.projects.enumerated()), id: \.offset) { _, project in
-                            SettingsLabel(title: project.name, symbol: "folder")
+                            SettingsLabel(title: project.name, symbol: TrekSymbol.folder)
                         }
                     }
                 }

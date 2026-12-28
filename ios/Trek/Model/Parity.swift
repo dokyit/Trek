@@ -42,9 +42,9 @@ nonisolated enum BackgroundKind: String, LenientEnum {
 
     var symbol: String {
         switch self {
-        case .shell: "apple.terminal"
-        case .monitor: "dot.radiowaves.left.and.right"
-        case .other: "waveform.path.ecg"
+        case .shell: TrekSymbol.shell
+        case .monitor: TrekSymbol.monitor
+        case .other: TrekSymbol.background
         }
     }
 
@@ -119,9 +119,9 @@ nonisolated enum ThreadLinkKind: String, LenientEnum {
 
     var symbol: String {
         switch self {
-        case .started: "plus.bubble"
-        case .startedBy: "arrow.turn.down.right"
-        case .continuedIn, .continuedFrom: "arrow.left.arrow.right"
+        case .started: TrekSymbol.newThread
+        case .startedBy: TrekSymbol.from
+        case .continuedIn, .continuedFrom: TrekSymbol.handoff
         }
     }
 }

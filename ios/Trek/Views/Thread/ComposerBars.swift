@@ -18,7 +18,7 @@ struct ChecksBar: View {
                 if checks.sending {
                     RingSpinner(size: 13)
                 } else {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Trek.failed)
+                    Image(symbol: TrekSymbol.failed).foregroundStyle(Trek.failed)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(checks.title)
@@ -63,7 +63,7 @@ struct ChecksBar: View {
         if let project {
             Menu {
                 Toggle(isOn: Binding(get: { checks.auto }, set: { model.setSendsFailedChecks(project, $0) })) {
-                    Label("Send by itself in \(projectName)", systemImage: "arrow.uturn.left.circle")
+                    Label("Send by itself in \(projectName)", symbol: TrekSymbol.send)
                     Text("Up to \(FailingChecks.autoTries) tries a pull request")
                 }
             } label: {
@@ -93,7 +93,7 @@ struct SwitchBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "arrow.left.arrow.right").foregroundStyle(Trek.muted)
+                Image(symbol: TrekSymbol.handoff).foregroundStyle(Trek.muted)
                 // The whole sentence, wrapped: the phone's bar has the room the Mac's narrow one lacks.
                 sentence(compact: false)
                 Spacer(minLength: 0)
@@ -230,7 +230,7 @@ struct CompactChip: View {
             .accessibilityLabel("Compact the conversation")
             .accessibilityHint(offer.why)
             Button { why = true } label: {
-                Image(systemName: "info.circle").font(.system(size: 12)).foregroundStyle(Trek.muted)
+                Image(symbol: TrekSymbol.about).font(.system(size: 12)).foregroundStyle(Trek.muted)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Why compact")

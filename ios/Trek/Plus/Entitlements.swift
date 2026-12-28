@@ -232,10 +232,10 @@ extension PlusFeature {
 
     var symbol: String {
         switch self {
-        case .moreComputers: "laptopcomputer.and.iphone"
+        case .moreComputers: TrekSymbol.computer
         case .liveActivityRows: "list.bullet.rectangle"
         case .widgets: "square.grid.2x2"
-        case .newThreads: "square.and.pencil"
+        case .newThreads: TrekSymbol.newThread
         case .deviceModels: TrekSymbol.models
         case .webPages: "link"
         case .voice: "waveform"

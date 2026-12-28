@@ -37,7 +37,7 @@ struct CutShortBar: View {
                 if cut.state == .resuming {
                     RingSpinner(size: 13)
                 } else {
-                    Image(systemName: cut.state == .failed ? "exclamationmark.triangle.fill" : "bolt.horizontal.circle")
+                    Image(symbol: TrekSymbol.interrupted)
                         .foregroundStyle(tint)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -89,7 +89,7 @@ struct LimitBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: pause.wrapped ? "pause.circle.fill" : "clock.badge.exclamationmark.fill")
+                Image(symbol: TrekSymbol.usage)
                     .foregroundStyle(Trek.caution)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Self.title(pause))
@@ -289,7 +289,7 @@ struct OfflineBar: View {
 struct FolderSharedLine: View {
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(symbol: TrekSymbol.warning)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Trek.caution)
             Text("Another thread is also editing this folder")

@@ -258,7 +258,7 @@ struct ThreadsView: View {
                     .listRowBackground(yieldedGround)
                     .listRowSeparator(.hidden)
             } else {
-                ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.text.bubble.right",
+                ContentUnavailableView("No threads yet", symbol: TrekSymbol.threads,
                                        description: Text("Start one here or on your Mac."))
                     .listRowBackground(yieldedGround)
                     .listRowSeparator(.hidden)
@@ -322,7 +322,7 @@ struct ThreadsView: View {
         if splitting, place != nil {
             ToolbarItem(placement: .bottomBar) {
                 Button { showingSettings = true } label: {
-                    Label("Settings", systemImage: "gearshape").labelStyle(.titleAndIcon)
+                    Label("Settings", symbol: TrekSymbol.settings).labelStyle(.titleAndIcon)
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
@@ -345,7 +345,7 @@ struct ThreadsView: View {
         // open thread's composer there, so the sidebar has the compose button Mail has instead.
         if splitting {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New thread", systemImage: "square.and.pencil") { showNew = true }
+                Button("New thread", symbol: TrekSymbol.newThread) { showNew = true }
                     .keyboardShortcut("n", modifiers: .command)
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -355,7 +355,7 @@ struct ThreadsView: View {
                 Section("Group by") {
                     Picker("Group by", selection: $groupingRaw) {
                         ForEach(ThreadGrouping.allCases) { g in
-                            Label(g.label, systemImage: g == .project ? "folder" : "circle.grid.2x1").tag(g.rawValue)
+                            Label(g.label, symbol: g == .project ? TrekSymbol.folder : "circle.grid.2x1").tag(g.rawValue)
                         }
                     }
                 }
@@ -378,10 +378,10 @@ struct ThreadsView: View {
                     }
                 }
                 Section {
-                    Button("Mark all read", systemImage: "checkmark.circle") {
+                    Button("Mark all read", symbol: TrekSymbol.done) {
                         for t in model.threads where t.unseen { model.markSeen(t.id) }
                     }
-                    Button("New thread", systemImage: "plus") { showNew = true }
+                    Button("New thread", symbol: TrekSymbol.newThread) { showNew = true }
                 }
             } label: {
                 // In an iPad's sidebar, beside the open thread's own "…": the filter's glyph.
@@ -450,7 +450,7 @@ struct ThreadsView: View {
         if groups.isEmpty, active.isEmpty, pinned.isEmpty, filtered(model.needsYou).isEmpty, !model.threads.isEmpty, !list.isEmpty || !filtering,
            model.connection == .connected || model.mode == .demo {
             // The Mac's words for an empty inbox.
-            ContentUnavailableView("Inbox zero", systemImage: "checkmark.circle",
+            ContentUnavailableView("Inbox zero", symbol: TrekSymbol.done,
                                    description: Text("Running agents and anything that needs you will show up here."))
                 .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
@@ -593,7 +593,7 @@ struct ThreadsView: View {
             if t.unseen {
                 Button("Read", systemImage: "checkmark") { model.markSeen(t.id) }.tint(Trek.done)
             } else if model.serves(.markUnread, on: t.id) {
-                Button("Unread", systemImage: "circlebadge.fill") { model.markUnread(t.id) }.tint(Trek.sky)
+                Button("Unread", symbol: TrekSymbol.unread) { model.markUnread(t.id) }.tint(Trek.sky)
             }
         }
         .swipeActions(edge: .trailing) {
@@ -601,30 +601,30 @@ struct ThreadsView: View {
                 if t.section == .snoozed {
                     Button("Wake", systemImage: "sun.max") { model.wake(t.id) }.tint(Trek.teal)
                 } else {
-                    Button("Snooze", systemImage: "moon.zzz") { snoozeChoice = t }.tint(.indigo)
+                    Button("Snooze", symbol: TrekSymbol.snooze) { snoozeChoice = t }.tint(.indigo)
                 }
             }
         }
         .contextMenu {
             Button("Copy title", systemImage: "doc.on.doc") { UIPasteboard.general.string = t.title }
             if t.runState == .working {
-                Button("Stop", systemImage: "stop.fill", role: .destructive) { model.interrupt(t.id) }
+                Button("Stop", symbol: TrekSymbol.stop, role: .destructive) { model.interrupt(t.id) }
             }
             if t.section == .settled {
-                Button("Back to the inbox", systemImage: "tray.and.arrow.down") { model.threadAction(t.id, .unsettle) }
+                Button("Back to the inbox", symbol: TrekSymbol.inbox) { model.threadAction(t.id, .unsettle) }
             } else if t.section != .pinned {
-                Button("Settle", systemImage: "checkmark.circle") { model.threadAction(t.id, .settle, done: "Settled") }
+                Button("Settle", symbol: TrekSymbol.settle) { model.threadAction(t.id, .settle, done: "Settled") }
             }
             if model.serves(.snooze, on: t.id) {
                 SnoozeMenu(thread: t) { snoozePicking = t }
             }
             if t.unseen {
-                Button("Mark read", systemImage: "checkmark.circle") { model.markSeen(t.id) }
+                Button("Mark read", symbol: TrekSymbol.done) { model.markSeen(t.id) }
             } else if model.serves(.markUnread, on: t.id) {
-                Button("Mark unread", systemImage: "circlebadge") { model.markUnread(t.id) }
+                Button("Mark unread", symbol: TrekSymbol.unread) { model.markUnread(t.id) }
             }
             if model.serves(.regenerateTitle, on: t.id) {
-                Button("Regenerate title", systemImage: "text.badge.star") { model.regenerateTitle(t.id) }
+                Button("Regenerate title", symbol: TrekSymbol.retry) { model.regenerateTitle(t.id) }
             }
             if model.serves(.delete, on: t.id) {
                 Divider()
@@ -676,11 +676,11 @@ struct NoThreadPicked: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Pick a thread", systemImage: "bubble.left.and.text.bubble.right")
+            Label("Pick a thread", symbol: TrekSymbol.threads)
         } description: {
             Text(summary)
         } actions: {
-            Button("New thread", systemImage: "plus", action: start)
+            Button("New thread", symbol: TrekSymbol.newThread, action: start)
                 .buttonStyle(.content)
         }
         .background(ColumnGround())
@@ -800,7 +800,7 @@ private struct ProjectHeader: View {
                 if let p = group.project {
                     ProjectBadge(project: p, size: 18)
                 } else {
-                    Image(systemName: "bubble.left")
+                    Image(symbol: TrekSymbol.threads)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Trek.muted)
                         .frame(width: 22, height: 18)
@@ -938,9 +938,9 @@ struct StateColumn: View {
             case .dot: Circle().fill(state.dot ?? state.color).frame(width: 8, height: 8)
             case .ring: FailedRing(color: state.dot ?? state.color, size: 8)
             case .pin:
-                Image(systemName: "pin.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(Trek.muted.opacity(0.8))
+                Image(symbol: TrekSymbol.pin, label: state.spoken ?? "").font(.system(size: 10, weight: .semibold)).foregroundStyle(Trek.muted.opacity(0.8))
             case .snoozed:
-                Image(systemName: "moon.zzz").font(.system(size: 11, weight: .medium)).foregroundStyle(Trek.muted)
+                Image(symbol: TrekSymbol.snooze, label: state.spoken ?? "").font(.system(size: 11, weight: .medium)).foregroundStyle(Trek.muted)
             case .none: Color.clear.frame(width: 8, height: 8)
             }
         }
@@ -1312,7 +1312,7 @@ struct ConnectionBanner: View {
         if state == .connecting {
             ProgressView().controlSize(.small)
         } else {
-            Image(systemName: notLetIn ? "exclamationmark.bubble" : "wifi.exclamationmark").foregroundStyle(Trek.caution)
+            Image(symbol: notLetIn ? TrekSymbol.alert : "wifi.exclamationmark").foregroundStyle(Trek.caution)
         }
     }
 
@@ -1518,10 +1518,10 @@ private struct PlaceRows: View {
     var body: some View {
         VStack(spacing: 0) {
             if hasComputer {
-                row(.basecamp, "Basecamp", "mountain.2", count: waiting)
+                row(.basecamp, "Basecamp", TrekSymbol.basecamp, count: waiting)
                     .keyboardShortcut("1", modifiers: .command)
             }
-            row(.notes, "Notes", "note.text")
+            row(.notes, "Notes", TrekSymbol.notes)
                 .keyboardShortcut("2", modifiers: .command)
             // A computer's, as on the Mac's sidebar; with none serving them, their pages say how
             // to get them (pair one, or update Trek on it). Connections are in Settings.
@@ -1529,7 +1529,7 @@ private struct PlaceRows: View {
                 .keyboardShortcut("3", modifiers: .command)
             row(.bots, IntegrationKind.bots.title, IntegrationKind.bots.symbol)
                 .keyboardShortcut("4", modifiers: .command)
-            row(.search, "Search", "magnifyingglass")
+            row(.search, "Search", TrekSymbol.search)
                 .keyboardShortcut("f", modifiers: .command)
         }
     }
@@ -1579,7 +1579,7 @@ private struct FirstLaunchEmpty: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "bubble.left.and.text.bubble.right")
+            Image(symbol: TrekSymbol.threads)
                 .font(.system(size: 44, weight: .regular))
                 .foregroundStyle(Trek.muted)
                 .padding(.bottom, 4)

@@ -352,14 +352,14 @@ internal fun ReviewLine(row: ReviewRow, showsAgent: Boolean, onClick: () -> Unit
     val c = Trek.colors
     val (icon, tint) = when (row.status) {
         "needs_you" -> when (row.label) {
-            "Question" -> R.drawable.ic_questionmark_bubble
-            "Plan to review" -> R.drawable.ic_list_bullet_clipboard
-            "Approval", "Sub-agent needs you" -> R.drawable.ic_checkmark_shield
-            else -> R.drawable.ic_exclamationmark_circle
+            "Question" -> TrekSymbol.threads
+            "Plan to review" -> TrekSymbol.plan
+            "Approval", "Sub-agent needs you" -> TrekSymbol.permissions
+            else -> TrekSymbol.alert
         } to c.emberInk
-        "failed" -> R.drawable.ic_xmark_circle to c.failed
-        "paused" -> R.drawable.ic_clock to c.caution
-        else -> R.drawable.ic_checkmark_circle to c.done
+        "failed" -> TrekSymbol.failed to c.failed
+        "paused" -> TrekSymbol.paused to c.caution
+        else -> TrekSymbol.done to c.done
     }
     val large = TrekType.scale >= LARGE_TEXT
     val state = @Composable { modifier: Modifier ->
@@ -561,7 +561,7 @@ private fun UseTable(title: String, rows: List<UseRow>) {
                         when {
                             row.agent != null -> AgentLogo(row.agent.logo ?: row.agent.key, 18.dp)
                             row.project != null && !row.project.isNone -> ProjectBadge(row.project, 18.dp)
-                            else -> Symbol(R.drawable.ic_tray, 13f, c.muted)
+                            else -> Symbol(TrekSymbol.threads, 13f, c.muted)
                         }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -608,7 +608,7 @@ private fun NoActivity(range: String, onNewThread: () -> Unit) {
                     .padding(horizontal = 12.dp, vertical = 7.dp).testTag("basecamp-new-thread"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Symbol(R.drawable.ic_square_and_pencil, 17f, c.label)
+                Symbol(TrekSymbol.newThread, 17f, c.label)
                 Text("New thread", style = TrekType.inter(17f, FontWeight.SemiBold), color = c.label, maxLines = 1)
             }
         }

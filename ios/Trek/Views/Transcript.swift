@@ -218,8 +218,8 @@ struct ToolRow: View {
     @ViewBuilder
     private var icon: some View {
         switch item.body {
-        case .reasoning: Image(systemName: "text.bubble")
-        case .tool(let c): Image(systemName: Self.symbol(c.tool))
+        case .reasoning: Image(symbol: TrekSymbol.thought)
+        case .tool(let c): Image(symbol: Self.symbol(c.tool))
         default: Image(systemName: "circle")
         }
     }
@@ -233,8 +233,8 @@ struct ToolRow: View {
                 switch c.mark {
                 case .running: ProgressView().controlSize(.mini).tint(Trek.working)
                 case .done: Image(systemName: "checkmark").foregroundStyle(Trek.muted.opacity(0.7))
-                case .failed, .denied: Image(systemName: "xmark.circle").foregroundStyle(Trek.failed)
-                case .interrupted: Image(systemName: "xmark.circle").foregroundStyle(Trek.muted)
+                case .failed, .denied: Image(symbol: TrekSymbol.failed, label: c.mark.rawValue).foregroundStyle(Trek.failed)
+                case .interrupted: Image(symbol: TrekSymbol.failed, label: c.mark.rawValue).foregroundStyle(Trek.muted)
                 }
             }
             .font(.system(size: 11, weight: .semibold))
@@ -245,13 +245,13 @@ struct ToolRow: View {
 
     static func symbol(_ kind: ToolKind) -> String {
         switch kind {
-        case .command: "apple.terminal"
-        case .read: "doc.text"
-        case .edit: "square.and.pencil"
-        case .search: "magnifyingglass"
-        case .web: "globe"
-        case .agent: "person.2"
-        case .other: "wrench.adjustable"
+        case .command: TrekSymbol.command
+        case .read: TrekSymbol.read
+        case .edit: TrekSymbol.edit
+        case .search: TrekSymbol.search
+        case .web: TrekSymbol.web
+        case .agent: TrekSymbol.subAgents
+        case .other: TrekSymbol.tool
         }
     }
 
@@ -390,9 +390,9 @@ struct ResolvedRequestRow: View {
 
     private var symbol: String {
         switch item.body {
-        case .approval(let a): a.state == .denied ? "xmark.circle" : "checkmark.circle"
-        case .question: "questionmark.bubble"
-        case .plan(let p): p.state == .rejected ? "arrow.uturn.left.circle" : TrekSymbol.plan
+        case .approval(let a): a.state == .denied ? TrekSymbol.failed : TrekSymbol.done
+        case .question: TrekSymbol.question
+        case .plan(let p): p.state == .rejected ? TrekSymbol.undo : TrekSymbol.plan
         default: "circle"
         }
     }
@@ -456,7 +456,7 @@ struct WorkingLine: View {
                     }
                     if subAgents.total > 0 {
                         if model != nil { Text("·").foregroundStyle(Trek.muted.opacity(0.6)) }
-                        Image(systemName: "person.2.fill").font(.system(size: 10, weight: .semibold))
+                        Image(symbol: TrekSymbol.subAgents).font(.system(size: 10, weight: .semibold))
                         Text("\(subAgents.running)/\(subAgents.total) sub-agents").monospacedDigit()
                     }
                 }

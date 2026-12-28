@@ -58,11 +58,11 @@ struct NotesView: View {
                             .environment(\.leaveDetail) { if path.first == id { path = [] } }
                     } else {
                         ContentUnavailableView {
-                            Label("Pick a note", systemImage: "note.text")
+                            Label("Pick a note", symbol: TrekSymbol.notes)
                         } description: {
                             Text("It opens here, to read or write.")
                         } actions: {
-                            Button("New note", systemImage: "square.and.pencil", action: newNote)
+                            Button("New note", systemImage: "plus", action: newNote)
                                 .buttonStyle(.content)
                                 .disabled(link?.connection != .connected)
                         }
@@ -126,11 +126,11 @@ struct NotesView: View {
                         }
                     } else if query.isEmpty {
                         ContentUnavailableView {
-                            Label("No notes yet", systemImage: "note.text")
+                            Label("No notes yet", symbol: TrekSymbol.notes)
                         } description: {
                             Text("Jot something down here or in Notes on your Mac.")
                         } actions: {
-                            Button("New note", systemImage: "square.and.pencil", action: newNote)
+                            Button("New note", systemImage: "plus", action: newNote)
                                 .buttonStyle(.content)
                         }
                     } else {
@@ -144,7 +144,7 @@ struct NotesView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { MachinePicker() }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("New note", systemImage: "square.and.pencil", action: newNote)
+                    Button("New note", systemImage: "plus", action: newNote)
                         .disabled(link?.connection != .connected)
                 }
             }
@@ -288,7 +288,7 @@ struct NoteEditor: View {
                         .buttonStyle(.glassProminent)
                         .tint(Trek.foreground)
                 } else {
-                    Button("Edit", systemImage: "pencil") { startWriting() }
+                    Button("Edit", symbol: TrekSymbol.rename) { startWriting() }
                         .disabled(!loaded)
                 }
             }

@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.trek.mobile.R
 import dev.trek.mobile.model.Clock
 import dev.trek.mobile.proto.BasecampReply
 import dev.trek.mobile.proto.RecapSpan
@@ -76,7 +75,7 @@ internal fun OlderRecap(r: BasecampReply, loading: Boolean, onOpen: (String) -> 
     if (r.review.isEmpty()) Row(
         Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Symbol(R.drawable.ic_checkmark_circle, 15f, c.muted)
+        Symbol(TrekSymbol.done, 15f, c.muted)
         Text("Nothing waiting on you. Every thread is read.", style = TrekType.subheadline, color = c.muted)
     }
 }
@@ -169,7 +168,7 @@ private fun EmptyTrekCard(r: BasecampReply, onNewThread: () -> Unit) {
     Panel(18.dp, Modifier.testTag("trek-empty"), gap = 16.dp) {
         ElevationChart(r.profile?.copy(buckets = emptyList(), summit = null), Modifier.fillMaxWidth().height(70.dp))
         Text(r.invitation ?: "Nothing on the trail yet — start a thread.", style = TrekType.body, color = c.text.copy(alpha = 0.85f))
-        InkButton("New thread", onNewThread, icon = R.drawable.ic_plus)
+        InkButton("New thread", onNewThread, icon = TrekSymbol.newThread)
     }
 }
 

@@ -239,7 +239,7 @@ private fun ApprovalCard(
     // "Always allow…": the rule being written (its sheet is up).
     var writingRule by remember(item.id) { mutableStateOf(false) }
 
-    CardChrome(R.drawable.ic_checkmark_shield, ApprovalWords.heading(agentName, item.request_id.orEmpty(), title), "approval-card", strong = true) {
+    CardChrome(TrekSymbol.permissions, ApprovalWords.heading(agentName, item.request_id.orEmpty(), title), "approval-card", strong = true) {
         // The command or file in full: wrapped, monospaced. A long one folds at about seven lines.
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(Trek.corner(8f))).background(c.text.copy(alpha = 0.05f))
@@ -253,7 +253,7 @@ private fun ApprovalCard(
         if (long) CardLink(if (expanded) "Show less" else "Show all ${ApprovalWords.estimatedLines(detail)} lines") { expanded = !expanded }
         warning?.let {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(painterResource(R.drawable.ic_exclamationmark_triangle_fill), null, tint = c.failed, modifier = Modifier.padding(top = 1.dp).size(sym(13f)))
+                Icon(painterResource(TrekSymbol.warning), null, tint = c.failed, modifier = Modifier.padding(top = 1.dp).size(sym(13f)))
                 Text(
                     "Looks destructive: $it. Read it all before allowing.", color = c.failed,
                     style = TrekType.inter(13f, FontWeight.Medium), modifier = Modifier.testTag("destructive"),
@@ -305,7 +305,7 @@ private fun ApprovalCard(
                         )
                         if (offersRule) DropdownMenuItem(
                             text = { Text("Always allow…", style = TrekType.body, color = c.text) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_checkmark_shield), null, tint = c.text, modifier = Modifier.size(sym(15f))) },
+                            leadingIcon = { Icon(painterResource(TrekSymbol.permissions), null, tint = c.text, modifier = Modifier.size(sym(15f))) },
                             onClick = { menu = false; writingRule = true },
                             modifier = Modifier.testTag("always-allow"),
                         )
@@ -342,7 +342,7 @@ private fun QuestionCard(item: Item, agentName: String, busy: Boolean, send: (An
         val value = own.ifEmpty { chosen.joinToString(", ") }
         if (value.isEmpty()) null else QA(q.question, value)
     }
-    CardChrome(R.drawable.ic_bubble_left, "$agentName has a question", "question-card") {
+    CardChrome(TrekSymbol.question, "$agentName has a question", "question-card") {
         questions.forEachIndexed { qi, q ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(q.question, style = TrekType.inter(17f, FontWeight.Medium), color = c.text)
@@ -411,7 +411,7 @@ private fun PlanCard(item: Item, agentName: String, busy: Boolean, send: (Answer
     var all by rememberSaveable(item.id) { mutableStateOf(false) }
     var revising by rememberSaveable(item.id) { mutableStateOf(false) }
     var feedback by rememberSaveable(item.id) { mutableStateOf("") }
-    CardChrome(R.drawable.lucide_list_checks, "$agentName's plan", "plan-card") {
+    CardChrome(TrekSymbol.plan, "$agentName's plan", "plan-card") {
         val scroll = rememberScrollState()
         val folds = all || scroll.maxValue > 0
         Box(
