@@ -2953,6 +2953,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         Session::new(
             thread.into(),
@@ -3283,6 +3284,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         }
     }
 
@@ -3624,6 +3626,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let opened = json!({"model":"gpt-5.6-luna","collaborationMode":{"mode":"plan","settings":{"model":"gpt-5.6-luna"}}});
         let mut s = Session::new("t".into(), &config, &opened, 2);
@@ -5123,6 +5126,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let opened = json!({"model":"gpt-5.6-luna"});
         let mut s = Session::new("t".into(), &config, &opened, 2);
@@ -5913,6 +5917,7 @@ mod live {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         });
         let events = trek_core::runtime().block_on(async {
             let prompt = |text: &str| Command::Prompt {

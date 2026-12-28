@@ -346,3 +346,70 @@ sub-agent-no-thread = No such thread.
 sub-agent-finished = It has already finished.
 sub-agent-write-in-thread = Write to its thread instead.
 sub-agent-old-trek = { $machine } needs a newer Trek to steer its sub-agents from here.
+
+## The checks of a thread's pull request
+
+ci-stopped-sending = { $checks }. Trek stopped sending it after { $tries } tries.
+ci-none-failing = None of those checks is failing now.
+ci-not-watching = Not watching your pull request's checks. { $why }
+
+## Keeping and undoing what a chat changed
+
+review-keep-failed = Couldn't keep the changes: { $error }
+review-turn-running = Stop the running turn to undo its changes.
+review-undo-all-again = { $count ->
+    [one] Undo all again to put back the 1 file this chat changed.
+   *[other] Undo all again to put back all { $count } files this chat changed.
+}
+review-undid = { $count ->
+    [1] Undid { $first }
+    [2] Undid { $first } and { $second }
+   *[other] Undid { $count } files
+}
+review-undo-kept = { $count ->
+    [1] { $first } was changed since the turn ended, so it stayed: undo it a change at a time, or keep it
+    [2] { $first } and { $second } were changed since the turn ended, so they stayed: undo them a change at a time, or keep them
+   *[other] { $count } files were changed since the turn ended, so they stayed: undo them a change at a time, or keep them
+}
+review-undo-some-failed = Couldn't undo { $what }{ $more ->
+    [0] { "" }
+   *[other] { " " }and { $more } more
+}
+review-undo-failed = Couldn't undo the changes: { $error }
+review-keep-hunk-failed = Couldn't keep that change to { $file }: { $error }
+review-undid-hunk = Undid a change to { $file }
+review-undo-hunk-failed = Couldn't undo that change to { $file }: { $error }
+
+## A project's verification skill
+
+verification-guide-failed = Couldn't write Trek's verification guide: { $error }
+verification-found = { $project } has a verification skill now: “{ $skill }”. Every agent working there will use it.
+verification-due = { $days ->
+    [0] { $project }'s verification skill was last maintained today.
+    [1] { $project }'s verification skill was last maintained yesterday.
+   *[other] { $project }'s verification skill was last maintained { $days } days ago.
+}
+verification-never = { $project }'s verification skill hasn't been maintained yet.
+
+## Worktrees
+
+worktrees-adopted = From { $app }: { $projects ->
+    [one] 1 project
+   *[other] { $projects } projects
+}, { $worktrees ->
+    [one] 1 worktree
+   *[other] { $worktrees } worktrees
+}, { $threads ->
+    [one] 1 thread
+   *[other] { $threads } threads
+}. The worktrees stay where they are.
+worktrees-adopt-failed = Couldn't bring them over from { $app }: { $error }
+
+## Cloning from GitHub
+
+clone-already-there = { $name } is already in { $folder }. Opened it.
+clone-folder-taken = { $folder } is already there and isn't a Git folder.
+clone-started = Cloning { $repository } into { $folder }. It opens when it's done.
+clone-done = Cloned { $name }
+clone-failed = Couldn't clone { $repository }: { $why }
+clone-not-seen = check the name, and that you can see it (for a private one, sign in with gh auth login)

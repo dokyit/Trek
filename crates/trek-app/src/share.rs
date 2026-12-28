@@ -638,7 +638,7 @@ impl ShareSheet {
                                         .ghost()
                                         .small()
                                         .label("Delete link")
-                                        .text_color(crate::palette::red(cx))
+                                        .destructive()
                                         .disabled(busy)
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.delete_link(cx)),

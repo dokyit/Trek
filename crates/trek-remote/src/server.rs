@@ -2188,6 +2188,12 @@ async fn call<H: RemoteHost>(
             Err(why) => Err(HostError::bad_request(why)),
         },
         ClientMessage::AgentSignIn { agent } => host.agent_sign_in(agent).await.map(|()| ack(None)),
+        ClientMessage::Designs => host.designs().await.map(ServerMessage::Designs),
+        ClientMessage::Design(req) => host.design(req).await.map(ServerMessage::Design),
+        ClientMessage::DesignPicture(req) => host
+            .design_picture(req)
+            .await
+            .map(ServerMessage::DesignPicture),
         other => Err(HostError::bad_request(format!(
             "Unexpected \"{}\"",
             other.kind()

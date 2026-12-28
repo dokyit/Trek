@@ -711,6 +711,7 @@ impl SettingsView {
                     .small()
                     .ghost()
                     .icon(IconName::Delete)
+                    .destructive()
                     .label(t!("settings-remove"))
                     .on_click(cx.listener({
                         let name = named();

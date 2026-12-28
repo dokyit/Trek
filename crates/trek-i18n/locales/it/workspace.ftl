@@ -238,8 +238,8 @@ git-named-files = { $what } { $files }{ $more ->
 git-commit-first = Prima esegui un commit o uno stash.
 comments-wait-secret = L’agente aspetta un segreto. Inseriscilo nella sua scheda o rifiutala, poi invia i commenti.
 comments-wait-question = L’agente aspetta una risposta alla sua domanda. Prima rispondi, poi invia i commenti.
-worktree-merged = { $branch } unito a { $base }
-worktree-merged-settled = { $branch } unito a { $base } e thread segnato come concluso
+worktree-merged = Merge di { $branch } in { $base } eseguito
+worktree-merged-settled = Merge di { $branch } in { $base } eseguito e thread segnato come concluso
 worktree-removed-branch = Worktree e branch { $branch } rimossi
 worktree-removed-only = Worktree rimosso, branch { $branch } mantenuto
 worktree-remove-failed = Impossibile rimuovere il worktree: { $error }
@@ -346,3 +346,65 @@ sub-agent-no-thread = Il thread non esiste.
 sub-agent-finished = Ha già finito.
 sub-agent-write-in-thread = Scrivi invece nel suo thread.
 sub-agent-old-trek = Per guidare i suoi subagenti da qui, { $machine } richiede un Trek più recente.
+
+## The checks of a thread's pull request
+
+ci-stopped-sending = { $checks }. Trek ha smesso di inviarli dopo { $tries } tentativi.
+ci-none-failing = Ora nessuno di quei controlli fallisce.
+ci-not-watching = Trek non segue i controlli della tua pull request. { $why }
+
+## Keeping and undoing what a chat changed
+
+review-keep-failed = Impossibile mantenere le modifiche: { $error }
+review-turn-running = Ferma il turno in corso per annullarne le modifiche.
+review-undo-all-again = { $count ->
+    [one] Fai clic di nuovo per annullare le modifiche di questa chat a 1 file.
+   *[other] Fai clic di nuovo per annullare le modifiche di questa chat a tutti i { $count } file.
+}
+review-undid = { $count ->
+    [1] Modifiche a { $first } annullate
+    [2] Modifiche a { $first } e { $second } annullate
+   *[other] Modifiche a { $count } file annullate
+}
+review-undo-kept = { $count ->
+    [1] { $first } è cambiato dopo la fine del turno e resta com’è: annulla o mantieni le modifiche una alla volta
+    [2] { $first } e { $second } sono cambiati dopo la fine del turno e restano come sono: annulla o mantieni le modifiche una alla volta
+   *[other] { $count } file sono cambiati dopo la fine del turno e restano come sono: annulla o mantieni le modifiche una alla volta
+}
+review-undo-some-failed = Impossibile annullare { $what }{ $more ->
+    [0] { "" }
+    [one] { " " }e un altro file
+   *[other] { " " }e altri { $more }
+}
+review-undo-failed = Impossibile annullare le modifiche: { $error }
+review-keep-hunk-failed = Impossibile mantenere la modifica a { $file }: { $error }
+review-undid-hunk = Modifica a { $file } annullata
+review-undo-hunk-failed = Impossibile annullare la modifica a { $file }: { $error }
+
+## A project's verification skill
+
+verification-guide-failed = Impossibile scrivere la guida di verifica di Trek: { $error }
+verification-found = { $project } ora ha una skill di verifica: «{ $skill }». La useranno tutti gli agenti che ci lavorano.
+verification-due = { $days ->
+    [0] L’ultima manutenzione della skill di verifica di { $project } è di oggi.
+    [1] L’ultima manutenzione della skill di verifica di { $project } è di ieri.
+   *[other] L’ultima manutenzione della skill di verifica di { $project } è di { $days } giorni fa.
+}
+verification-never = La skill di verifica di { $project } non ha ancora avuto manutenzione.
+
+## Worktrees
+
+worktrees-adopted = Da { $app }: { $projects ->
+    [one] 1 progetto
+   *[other] { $projects } progetti
+}, { $worktrees } worktree, { $threads } thread. I worktree restano dove sono.
+worktrees-adopt-failed = Impossibile importarli da { $app }: { $error }
+
+## Cloning from GitHub
+
+clone-already-there = { $name } era già in { $folder } ed è stato aperto.
+clone-folder-taken = { $folder } esiste già e non è una cartella Git.
+clone-started = Clonazione di { $repository } in { $folder } in corso. Alla fine si apre.
+clone-done = { $name } clonato
+clone-failed = Impossibile clonare { $repository }: { $why }
+clone-not-seen = controlla il nome e di avervi accesso (per uno privato, accedi con gh auth login)

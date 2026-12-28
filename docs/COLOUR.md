@@ -28,7 +28,9 @@ included (the tests check it), and the motion says it as well.
 
 **Red is what broke, and it's a ring.** A failed turn or failing checks show a red ring where the
 other states show a dot. Ember and red are close for blue-blind (tritan) readers, so the shape
-tells them apart too. Emerald is for what's done and unseen.
+tells them apart too. Emerald is for what's done and unseen. A button's or a menu item's words are
+red as well when what it removes is gone for good, out of reach of Trek and of the system's Trash;
+what can be undone stays plain. Those words say what goes, and are never a ring or a dot.
 
 **There is no amber.** A warning that doesn't need the user yet (a context window three quarters
 full, usage past 80%, a missing worktree folder, conflicts on a pull request, a paused turn at a

@@ -456,7 +456,9 @@ impl Workspace {
                     _ => Scope::Main,
                 };
                 match &scope {
-                    Scope::Main | Scope::Beside => ws.navigate(Route::Thread(local.clone()), cx),
+                    Scope::Main | Scope::Beside | Scope::Design => {
+                        ws.navigate(Route::Thread(local.clone()), cx)
+                    }
                     Scope::Thread(_) => ws.show_in_main(Route::Thread(local.clone()), cx),
                     Scope::Ide | Scope::Side => ws.open_chat_in(&scope, &local, cx),
                 }

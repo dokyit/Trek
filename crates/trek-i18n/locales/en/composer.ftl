@@ -120,3 +120,22 @@ composer-upload-sending = Sending { $count ->
 composer-upload-too-big = { $name } is too big to send to { $machine }: files of up to { $limit } can go.
 composer-upload-failed = Couldn't send { $name } to { $machine }: { $why }
 composer-upload-dropped = Couldn't send { $name } to { $machine }: the connection dropped. Send again when it's back.
+
+## No connection
+
+composer-offline = Offline
+
+## A thread's branch
+
+composer-detached-head = detached HEAD
+composer-branch-new = New branch…
+
+## The checks of a thread's pull request
+
+composer-checks-failed = CI failed
+composer-checks-open = View on GitHub
+
+## Counts of tokens
+
+composer-switch-tokens = { $tokens } tokens
+composer-switch-size = { $tokens } of { $budget } tokens

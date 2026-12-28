@@ -83,10 +83,7 @@ keys-terminal-usual = Testo a dimensione normale
 ## An image shown large
 
 keys-preview = Anteprima immagine
-keys-preview-actual = Pixel effettivi
-keys-preview-actual-shift = Pixel effettivi, con Shift
 keys-preview-fit = Adatta alla finestra
-keys-preview-fit-minus = Adatta alla finestra, con il meno
 
 ## Notes
 

@@ -64,6 +64,10 @@ impl Workspace {
     /// a new session, ending a turn under way. Everything else applies now, as `set_prefs_in`
     /// does. The rest of `prefs` (access, plan, fast) belongs to the thread and applies now too.
     pub fn choose_prefs_in(&mut self, scope: &Scope, prefs: Prefs, cx: &mut Context<Self>) {
+        // A board's are for what's asked next, each in a thread of its own: nothing to switch.
+        if *scope == Scope::Design {
+            return self.set_prefs_in(scope, prefs, cx);
+        }
         // What waits is kept across a restart with the unsent messages (`unsent`).
         self.unsent_changed();
         let mut prefs = prefs;

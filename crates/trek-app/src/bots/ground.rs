@@ -318,6 +318,7 @@ impl BotsView {
                         Button::new(("bot-feed-remove", i))
                             .xsmall()
                             .ghost()
+                            .destructive()
                             .label("Remove")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.workspace

@@ -1765,6 +1765,53 @@ mod tests {
         }
     }
 
+    /// The red words of what deletes for good read on a page, in a menu or a dialog and on a diff's
+    /// comment, at rest, under the pointer and held down.
+    #[test]
+    fn the_red_words_of_what_deletes_read_in_every_look() {
+        use gpui_kit::component::face::{HELD, HOVERED};
+        for t in every_look() {
+            for dark in [true, false] {
+                let c = super::theme_colours(&t, dark);
+                let get = |k: &str| c.get(k).and_then(rgba).unwrap_or_else(|| panic!("{k}"));
+                // The kit's own fallback, for a theme with a red of its own.
+                let red = c
+                    .get("button.danger.foreground")
+                    .and_then(rgba)
+                    .unwrap_or_else(|| get("danger.background"));
+                let over =
+                    |under: u32, top: u32| mix(under, top | 0xFF, (top & 0xFF) as f32 / 255.);
+                let (page, menu) = (get("background") | 0xFF, get("popover.background") | 0xFF);
+                let ink = get("foreground") | 0xFF;
+                let step = |s: (f32, f32)| if dark { s.1 } else { s.0 };
+                let (hovered, held) = (step(HOVERED), step(HELD));
+                for (place, under) in [
+                    ("the page", page),
+                    ("a menu", menu),
+                    ("a button under the pointer", mix(page, ink, hovered)),
+                    (
+                        "a dialog's button under the pointer",
+                        mix(menu, ink, hovered),
+                    ),
+                    ("a button held down", mix(page, ink, held)),
+                    // `diff_review`: the card's fill, and its small control's over it.
+                    (
+                        "a comment's button under the pointer",
+                        mix(mix(page, ink, 0.045), ink, 0.08),
+                    ),
+                    ("a dialog's button held down", mix(menu, ink, held)),
+                    (
+                        "a menu's item under the pointer",
+                        over(menu, get("accent.background")),
+                    ),
+                ] {
+                    let ratio = contrast(red, under);
+                    assert!(ratio >= 4.5, "{} dark {dark}, {place}: {ratio:.2}", t.id);
+                }
+            }
+        }
+    }
+
     /// A row's name and what's beside it (a time, a count) read on the fill of the chosen row.
     #[test]
     fn a_chosen_row_s_words_read_in_every_look() {

@@ -28,6 +28,7 @@ palette-previous = Back to where you last sent a prompt
 palette-hide-background = Hide background use
 palette-show-background = Show background use
 palette-notes = Notes
+palette-designs = Designs
 palette-study = Study
 palette-bots = Bots
 palette-no-project = New thread without a project

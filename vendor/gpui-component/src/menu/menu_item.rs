@@ -15,6 +15,7 @@ pub(crate) struct MenuItemElement {
     style: StyleRefinement,
     disabled: bool,
     selected: bool,
+    danger: bool,
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
     on_hover: Option<Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
     children: SmallVec<[AnyElement; 2]>,
@@ -31,6 +32,7 @@ impl MenuItemElement {
             style: StyleRefinement::default(),
             disabled: false,
             selected: false,
+            danger: false,
             on_click: None,
             on_hover: None,
             children: SmallVec::new(),
@@ -40,6 +42,12 @@ impl MenuItemElement {
     /// Set ListItem as the selected item style.
     pub(crate) fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Trek: words in the Danger button's red, hovered or selected too (`PopupMenuItem::danger`).
+    pub(crate) fn danger(mut self, danger: bool) -> Self {
+        self.danger = danger;
         self
     }
 
@@ -93,6 +101,15 @@ impl ParentElement for MenuItemElement {
 
 impl RenderOnce for MenuItemElement {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let (fg, fg_on) = if self.danger {
+            (
+                theme.button_danger_foreground,
+                theme.button_danger_foreground,
+            )
+        } else {
+            (theme.foreground, theme.accent_foreground)
+        };
         h_flex()
             .id(self.id)
             .test_support()
@@ -104,7 +121,7 @@ impl RenderOnce for MenuItemElement {
             .py_1()
             .px_2()
             .text_base()
-            .text_color(cx.theme().foreground)
+            .text_color(fg)
             .relative()
             .items_center()
             .justify_between()
@@ -114,12 +131,10 @@ impl RenderOnce for MenuItemElement {
             })
             .when(!self.disabled, |this| {
                 this.group_hover(self.group_name, |this| {
-                    this.bg(cx.theme().tokens.accent)
-                        .text_color(cx.theme().accent_foreground)
+                    this.bg(cx.theme().tokens.accent).text_color(fg_on)
                 })
                 .when(self.selected, |this| {
-                    this.bg(cx.theme().tokens.accent)
-                        .text_color(cx.theme().accent_foreground)
+                    this.bg(cx.theme().tokens.accent).text_color(fg_on)
                 })
                 .when_some(self.on_click, |this, on_click| {
                     this.on_mouse_down(MouseButton::Left, move |_, _, cx| {

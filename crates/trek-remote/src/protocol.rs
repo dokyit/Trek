@@ -13,6 +13,7 @@ mod cards;
 mod carry;
 mod catch_up;
 mod composer_bars;
+mod designs;
 mod from_here;
 mod integrations;
 mod look;
@@ -35,6 +36,7 @@ pub use cards::*;
 pub use carry::*;
 pub use catch_up::*;
 pub use composer_bars::*;
+pub use designs::*;
 pub use from_here::*;
 pub use integrations::*;
 pub use look::*;
@@ -382,6 +384,13 @@ pub enum ClientMessage {
         /// The agent's key (`claude-code`, `acp:cursor`…).
         agent: String,
     },
+    // Designs, to look at (`designs.rs`; feature `designs`).
+    /// Every board (answered with `designs`).
+    Designs,
+    /// One board (answered with `design`).
+    Design(DesignRequest),
+    /// A picture on a board (answered with `design_picture`).
+    DesignPicture(DesignPictureRequest),
 }
 
 /// `web_push`. Neither field: only what's set now.
@@ -499,6 +508,9 @@ impl ClientMessage {
             Self::CarryApart(_) => "carry_apart",
             Self::Schedule(_) => "schedule",
             Self::AgentSignIn { .. } => "agent_sign_in",
+            Self::Designs => "designs",
+            Self::Design(_) => "design",
+            Self::DesignPicture(_) => "design_picture",
         }
     }
 }
@@ -540,6 +552,9 @@ impl ClientMessage {
                 | Self::ConnectionCatalog
                 | Self::CarryAsk(_)
                 | Self::CarryPiece(_)
+                | Self::Designs
+                | Self::Design(_)
+                | Self::DesignPicture(_)
         )
     }
 }
@@ -957,6 +972,8 @@ pub mod feature {
     pub const BASECAMP_WAITS: &str = "basecamp_waits";
     /// `settings.last_selected`, and changing it: new threads start with what was last selected.
     pub const LAST_SELECTED: &str = "last_selected";
+    /// `designs`, `design` and `design_picture`: the boards of designs, to look at (`designs.rs`).
+    pub const DESIGNS: &str = "designs";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -1015,6 +1032,7 @@ pub mod feature {
         FAST,
         BASECAMP_WAITS,
         LAST_SELECTED,
+        DESIGNS,
     ];
 }
 
@@ -1476,6 +1494,12 @@ pub enum ServerMessage {
     CarryBytes(CarryBytes),
     /// The reply to `schedule`.
     Schedule(ScheduleReply),
+    /// The reply to `designs`.
+    Designs(DesignBoards),
+    /// The reply to `design`.
+    Design(DesignBoard),
+    /// The reply to `design_picture`.
+    DesignPicture(DesignPicture),
 }
 
 /// The reply to `search`: title matches first (best first), then message matches.

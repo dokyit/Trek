@@ -727,6 +727,23 @@ pub fn capture_png(built: &wry::WebView) -> async_channel::Receiver<Result<Vec<u
     rx
 }
 
+/// The same as pixels.
+pub fn capture_pixels(
+    built: &wry::WebView,
+) -> async_channel::Receiver<Result<image::RgbaImage, String>> {
+    use wry::WebViewExtUnix as _;
+    let (tx, rx) = async_channel::bounded(1);
+    built.webview().snapshot(
+        webkit2gtk::SnapshotRegion::Visible,
+        webkit2gtk::SnapshotOptions::NONE,
+        None::<&gtk::gio::Cancellable>,
+        move |drawn| {
+            let _ = tx.try_send(drawn.map_err(|e| e.to_string()).and_then(pixels));
+        },
+    );
+    rx
+}
+
 /// A cairo surface's pixels.
 fn pixels(surface: gtk::cairo::Surface) -> Result<image::RgbaImage, String> {
     let surface = gtk::cairo::ImageSurface::try_from(surface)
