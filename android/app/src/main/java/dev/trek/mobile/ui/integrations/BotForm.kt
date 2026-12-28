@@ -137,7 +137,7 @@ internal fun BotWhoField(label: String, value: String, name: Boolean, set: (Stri
 
 /** What's picked from a menu, on a card of its own (`bare`: a line of the card it's in): with its `label` at the start, or by itself. */
 @Composable
-internal fun BotChoice(title: String, options: List<String>, label: String? = null, high: Dp = 48.dp, shape: Shape = formShape(), bare: Boolean = false, pick: (Int) -> Unit) {
+internal fun BotChoice(title: String, options: List<String>, label: String? = null, high: Dp = 48.dp, shape: Shape = formShape(), bare: Boolean = false, on: Int = options.indexOf(title), pick: (Int) -> Unit) {
     val c = Trek.colors
     var open by remember { mutableStateOf(false) }
     Box {
@@ -150,7 +150,7 @@ internal fun BotChoice(title: String, options: List<String>, label: String? = nu
             Icon(painterResource(R.drawable.ic_chevron_up_chevron_down), null, Modifier.size(14.dp), tint = c.text)
         }
         TrekMenu(open, { open = false }) {
-            options.forEachIndexed { i, option -> CheckRow(option, option == title) { open = false; pick(i) } }
+            options.forEachIndexed { i, option -> CheckRow(option, i == on) { open = false; pick(i) } }
         }
     }
 }
