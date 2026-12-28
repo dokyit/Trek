@@ -7,7 +7,6 @@
 
 use super::chrome::Act;
 use super::draw::LABEL_LINE;
-use super::moment::Do;
 use super::work::{is_waiting, tall};
 use super::{Area, Cam, DesignsView};
 use crate::assets::Lucide;
@@ -393,6 +392,7 @@ impl DesignsView {
     /// Whether what's to be done about what isn't done is `what`, for tests and pictures.
     #[cfg(any(test, feature = "test-support", feature = "shots"))]
     pub fn left_offers(&self, cx: &App) -> Vec<&'static str> {
+        use super::moment::Do;
         let under = self.under(cx);
         let ways: Vec<Do> = match under {
             Some(super::moment::Under::Left { ways, .. }) => ways,
