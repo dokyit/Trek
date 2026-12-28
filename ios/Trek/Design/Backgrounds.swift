@@ -1,7 +1,8 @@
 import SwiftUI
 
 // The Mac's background art on the phone (crates/trek-app/src/backgrounds.rs): the same four
-// collections, cut to a phone's shape in Backgrounds.xcassets (ios/scripts/backgrounds.py), and
+// collections, cut to a phone's shape in Backgrounds.xcassets with the whole piece beside it for
+// an iPad (ios/scripts/backgrounds.py), and
 // the same scrim: the theme's ground laid over the art just strongly enough that text keeps 4.5:1
 // and grey text 3:1 against the art's most demanding pixel, with the user's Dim on top.
 //
@@ -257,9 +258,11 @@ struct ArtBackdrop: View {
                 GeometryReader { g in
                     let frame = g.frame(in: .global)
                     let window = Self.window
+                    // An iPad draws the whole piece, a phone its tall cut (the image set holds both).
+                    // Pixel art is drawn as it is; only Light's glows are smoothed.
                     Image(art.piece.asset)
                         .resizable()
-                        .interpolation(.medium)
+                        .interpolation(art.piece.collection == .light ? .medium : .none)
                         .scaledToFill()
                         .frame(width: window.width, height: window.height)
                         .clipped()
