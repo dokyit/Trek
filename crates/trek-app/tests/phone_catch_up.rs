@@ -242,10 +242,11 @@ fn a_phone_turns_fast_mode_on_only_where_the_model_has_it() {
 
         // Fast on its own model, it stays so while a switch to one without it waits, and when
         // that switch is called off again.
-        trek.update(cx, |ws, _| {
-            let live = ws.live.get_mut(&id).unwrap();
-            live.model = Some("quick".into());
-            live.fast = true;
+        trek.update(cx, |ws, cx| {
+            let mut own = ws.prefs_in(&scope);
+            (own.model, own.fast) = (Some("quick".into()), true);
+            ws.set_prefs_in(&scope, own, cx);
+            assert!(ws.pending_switch(&id).is_some());
         });
         let back = tr::PrefsRequest {
             agent: Some(mock().key()),
