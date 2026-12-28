@@ -19,8 +19,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -38,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -60,6 +60,7 @@ import dev.trek.mobile.ui.cards.CardInk
 import dev.trek.mobile.ui.form.Spinner
 import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
+import kotlin.math.roundToInt
 
 /** "2:10 AM" and "2:36 AM · 5m 18s": the rows' times, in tabular figures. */
 private val RowTime = TrekType.caption.copy(fontFeatureSettings = TrekType.tabular)
@@ -94,28 +95,30 @@ private fun RowIcon(icon: Int) {
     Icon(painterResource(icon), null, tint = Trek.colors.muted, modifier = Modifier.size(sym(13f, factor(icon))))
 }
 
-/** One line of a row's menu. */
-data class MenuLine(val label: String, val icon: Int?, val enabled: Boolean = true, val header: Boolean = false, val action: () -> Unit = {})
+/** One line of a row's menu. One with [lines] opens a menu of those, as an iPhone's does. */
+data class MenuLine(val label: String, val icon: Int, val enabled: Boolean = true, val lines: List<Pair<String, () -> Unit>> = emptyList(), val action: () -> Unit = {})
 
 /** A row icon that opens a menu, as the iPhone's `Menu` under a message. */
 @Composable
 fun RowMenu(icon: Int, label: String, lines: List<MenuLine>, disabled: Boolean = false, tag: String? = null) {
     val c = Trek.colors
     var open by remember { mutableStateOf(false) }
+    // The line whose own menu is open, and where in this one it stands.
+    var within by remember { mutableStateOf<MenuLine?>(null) }
+    val from = remember { intArrayOf(0) }
     Box {
-        RowIconButton(icon, label, disabled, tag) { open = true }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = c.raised) {
-            for (l in lines) {
-                if (l.header) {
-                    Text(l.label, style = TrekType.footnote, color = c.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                    continue
-                }
-                DropdownMenuItem(
-                    text = { Text(l.label, style = TrekType.body, color = if (l.enabled) c.text else c.muted) },
-                    leadingIcon = if (l.icon != null) { { Icon(painterResource(l.icon), null, tint = if (l.enabled) c.text else c.muted, modifier = Modifier.size(sym(17f, factor(l.icon)))) } } else null,
-                    enabled = l.enabled,
-                    onClick = { open = false; l.action() },
-                )
+        RowIconButton(icon, label, disabled, tag) { within = null; open = true }
+        AnchoredMenu(open, { open = false }) {
+            NestedMenu(within != null, { from[0] }, onBack = { within = null }, sub = {
+                // Kept while it folds away.
+                val shown = remember { within } ?: return@NestedMenu
+                MenuHeading(shown.label, shown.icon) { within = null }
+                for ((words, run) in shown.lines) MenuRow(words) { open = false; run() }
+            }) {
+                for (l in lines) MenuRow(
+                    l.label, l.icon, ahead = l.lines.isNotEmpty(), enabled = l.enabled,
+                    modifier = if (l.lines.isEmpty()) Modifier else Modifier.testTag("menu-models").onPlaced { from[0] = it.positionInParent().y.roundToInt() },
+                ) { if (l.lines.isEmpty()) { open = false; l.action() } else within = l }
             }
         }
     }
@@ -183,11 +186,9 @@ private fun TurnButtons(end: String, latest: Boolean, busy: Boolean, models: Lis
     val undo = MenuLine("Undo this turn", TrekSymbol.undo, !busy) { act(RowAction.Undo(end)) }
     val retry = MenuLine("Retry", TrekSymbol.retry, !busy) { act(RowAction.Retry(end, null)) }
     val fork = MenuLine("Fork from here", TrekSymbol.fork) { act(RowAction.Fork(end)) }
-    val retryWith = if (models.isEmpty()) emptyList() else
-        listOf(MenuLine("Retry with", null, header = true)) + models.map { m -> MenuLine(m.label.ifEmpty { m.id }, null, !busy) { act(RowAction.Retry(end, m)) } }
+    val retryWith = MenuLine("Retry with", TrekSymbol.models, !busy, models.map { m -> m.label.ifEmpty { m.id } to { act(RowAction.Retry(end, m)) } })
     if (latest) RowIconButton(TrekSymbol.retry, "Retry", busy, tag = "retry") { act(RowAction.Retry(end, null)) }
-    // The models last: they're a list under a heading of their own.
-    RowMenu(R.drawable.ic_ellipsis, "Turn actions", listOfNotNull(undo, retry.takeUnless { latest }, fork) + retryWith, tag = "turn-menu")
+    RowMenu(R.drawable.ic_ellipsis, "Turn actions", listOfNotNull(undo, retry.takeUnless { latest }, fork, retryWith.takeIf { models.isNotEmpty() }), tag = "turn-menu")
 }
 
 /** Under a turn that restated what it was asked: "Is that what you meant?" with its two answers. */

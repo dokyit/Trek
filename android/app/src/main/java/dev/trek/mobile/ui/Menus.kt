@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
@@ -287,11 +288,11 @@ private fun Modifier.layoutAt(y: () -> Int) = layout { measurable, constraints -
     layout(card.width, card.height + down) { card.place(0, down) }
 }
 
-/** A row of a menu: its symbol, then its words; the words red for what stops or deletes. [ahead]: it opens a menu of its own. */
+/** A row of a menu: its symbol, then its words; the words red for what stops or deletes. [ahead]: it opens a menu of its own. Not [enabled]: it's there, and can't be used now. */
 @Composable
-internal fun MenuRow(text: String, icon: Int? = null, danger: Boolean = false, ahead: Boolean = false, modifier: Modifier = Modifier, tint: Color? = null, onClick: () -> Unit) {
+internal fun MenuRow(text: String, icon: Int? = null, danger: Boolean = false, ahead: Boolean = false, modifier: Modifier = Modifier, tint: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Trek.colors
-    Line(modifier, onClick) {
+    Line(modifier.alpha(if (enabled) 1f else 0.35f), onClick, enabled) {
         if (icon != null) Glyph(icon, 27.dp, tint ?: c.label)
         Text(
             text, style = TrekType.body, color = if (danger) c.destructive else c.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -330,8 +331,8 @@ internal fun CheckRow(text: String, on: Boolean?, icon: Int? = null, modifier: M
 }
 
 @Composable
-private fun Line(modifier: Modifier, onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
-    Row(modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(enabled = LocalOpen.current, role = Role.Button, onClick = onClick), verticalAlignment = Alignment.CenterVertically, content = content)
+private fun Line(modifier: Modifier, onClick: () -> Unit, enabled: Boolean = true, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+    Row(modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(enabled = enabled && LocalOpen.current, role = Role.Button, onClick = onClick), verticalAlignment = Alignment.CenterVertically, content = content)
 
 @Composable
 private fun Glyph(icon: Int, start: androidx.compose.ui.unit.Dp, tint: Color = Trek.colors.label) = Box(Modifier.padding(start = start).width(24.dp), contentAlignment = Alignment.Center) {
