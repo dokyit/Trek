@@ -171,6 +171,7 @@ mod tests {
             found("acp:grok", "Grok Build", Availability::Ready),
             found("acp:cursor", "Grok Build", Availability::NotInstalled),
         ];
+        new[0].path = Some("/usr/local/bin/grok".into());
         trek_core::grok_build::settle(&mut new);
         for key in ["acp:grok", "acp:cursor"] {
             assert_eq!(meant(&old, key).unwrap().agent.key(), "acp:cursor");

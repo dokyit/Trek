@@ -60,12 +60,16 @@ fn onboarding_lists_every_agent_with_the_command_that_sets_it_up() {
             );
         }
         assert!(
-            !trek.visible(cx, "ob-agent-acp-cursor"),
+            !trek.visible(cx, "ob-agent-acp-grok"),
             "the rest wait behind Show more"
         );
         trek.click(cx, "ob-agents-more");
         trek.render(cx);
-        assert!(trek.visible(cx, "ob-agent-acp-cursor"));
+        assert!(trek.visible(cx, "ob-agent-acp-grok"));
+        assert!(
+            !trek.visible(cx, "ob-agent-acp-cursor"),
+            "Grok Build is listed once"
+        );
         trek.click(cx, "ob-copy-claude-code");
         let install = trek_core::catalog::install_hint("claude-code")
             .unwrap()
