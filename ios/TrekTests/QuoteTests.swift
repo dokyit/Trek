@@ -165,4 +165,15 @@ struct QuoteTests {
         #expect(c.quote(Quote(text: String(repeating: "a", count: Quote.longest))))
         #expect(!c.quote(Quote(text: "b")) && c.quotes.count == 1)
     }
+
+    /// The picker is beside the thread wherever the thread stays readable: an iPad on its side as
+    /// it is, one held upright once the sidebar is away. Only a narrow window gets a sheet.
+    @Test func thePickerStandsBesideTheThread() {
+        #expect(QuotePlace.of(regular: true, width: 840, whole: 1180) == .beside)
+        #expect(QuotePlace.of(regular: true, width: 692, whole: 1032) == .besideWithoutSidebar)
+        #expect(QuotePlace.of(regular: true, width: 1032, whole: 1032) == .beside)
+        #expect(QuotePlace.of(regular: true, width: 744, whole: 744) == .sheet)
+        #expect(QuotePlace.of(regular: true, width: 600, whole: nil) == .sheet)
+        #expect(QuotePlace.of(regular: false, width: 1032, whole: 1032) == .sheet)
+    }
 }

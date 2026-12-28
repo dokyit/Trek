@@ -250,9 +250,31 @@ private struct ThreadScreen: View {
     @State private var sawRow = false
     @Environment(\.dismiss) private var dismiss
 
-    /// Room for the quote picker's column with the thread still wide enough to read: an iPad on its
-    /// side, or upright without the sidebar.
-    private var quotesBeside: Bool { sizeClass == .regular && width >= 780 }
+    @Environment(\.sidebar) private var sidebar
+    /// The sidebar went away for the quote picker's column.
+    @State private var madeRoom = false
+
+    private var quotePlace: QuotePlace {
+        // (A side chat is a sheet: hiding what's under it gives it nothing.)
+        .of(regular: sizeClass == .regular, width: width, whole: side == nil ? sidebar?.whole : nil)
+    }
+
+    /// The column has its room, or gets it from the sidebar; and gives it back.
+    private func makeRoomForQuotes() {
+        guard composer.quoting != nil else {
+            if madeRoom { sidebar?.yield(false) }
+            madeRoom = false
+            return
+        }
+        guard quotePlace == .besideWithoutSidebar else { return }
+        if madeRoom {
+            // The reader brought the sidebar back: they're done picking.
+            composer.quoting = nil
+        } else {
+            madeRoom = true
+            sidebar?.yield(true)
+        }
+    }
 
     private func quotePicker(beside: Bool) -> some View {
         QuotePicker(markdown: composer.quoting ?? "", quote: { quote in
@@ -323,13 +345,15 @@ private struct ThreadScreen: View {
             // Words of an answer to ask about: beside the thread where both fit, else a sheet. (An
             // `inspector` here had the navigation bar lay itself out without end, open or not.)
             .safeAreaInset(edge: .trailing, spacing: 0) {
-                if quotesBeside, composer.quoting != nil {
+                if quotePlace == .beside, composer.quoting != nil {
                     quotePicker(beside: true)
                         .frame(width: 380)
                         .transition(.move(edge: .trailing))
                 }
             }
             .animation(.smooth(duration: 0.25), value: composer.quoting != nil)
+            .onChange(of: composer.quoting != nil) { makeRoomForQuotes() }
+            .onChange(of: quotePlace) { makeRoomForQuotes() }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // Not in the Mac's list any more (deleted or archived there): nothing here can be sent.
             .overlay {
@@ -373,7 +397,7 @@ private struct ThreadScreen: View {
             } message: {
                 Text("It leaves your threads on the Mac too.")
             }
-            .sheet(isPresented: Binding(get: { composer.quoting != nil && !quotesBeside }, set: { if !$0 { composer.quoting = nil } })) {
+            .sheet(isPresented: Binding(get: { composer.quoting != nil && quotePlace == .sheet }, set: { if !$0 { composer.quoting = nil } })) {
                 quotePicker(beside: false)
             }
             .sheet(isPresented: $showingGit) { GitSheet(threadID: threadID).grows(from: .git, in: growing) }
