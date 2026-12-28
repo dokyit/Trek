@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -335,7 +336,10 @@ class ScreenShots(private val name: String, private val mode: String) {
                 // The computer answers with the code in its own time.
                 waitUntil(5_000) { onAllNodesWithTag("allow-code").fetchSemanticsNodes().isNotEmpty() }
             },
-            "turn-confirm" to { onNodeWithTag("undo").performClick() },
+            "turn-confirm" to {
+                onAllNodesWithTag("turn-menu").onLast().performClick()
+                onNodeWithText("Undo this turn").performClick()
+            },
             "queued-menu" to { onAllNodesWithTag("queued-menu")[0].performClick() },
             "background-output" to { onNodeWithTag("background-task").performClick() },
         )

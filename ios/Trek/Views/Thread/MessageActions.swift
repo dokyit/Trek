@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A small, muted icon button with a full-size tap target, for the rows under messages and turns.
+/// A small, muted icon button with a full-size tap target (44 by 44), for the rows under messages
+/// and turns. The rows are 32 high as before: the target reaches 6 over and under them.
 struct RowIconButton: View {
     var symbol: String
     var label: String
@@ -20,7 +21,6 @@ struct RowIconButton: View {
 
 private struct RowIcon: View {
     var symbol: String
-    var width: CGFloat = 36
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -28,14 +28,15 @@ private struct RowIcon: View {
         Image(symbol: symbol)
             .font(.system(size: big ? 19 : 13, weight: .medium))
             .foregroundStyle(Trek.muted)
-            .frame(width: big ? width * 1.25 : width, height: big ? 44 : 32)
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
+            .padding(.vertical, big ? 0 : -6)
     }
 }
 
-/// Under each turn, as on the Mac: copy the response, quote words of it, when it finished and how long it took, then
-/// undo, retry (or retry with another model) and fork. The latest turn's are out; earlier turns
-/// keep theirs in a menu, so the transcript stays quiet.
+/// Under each turn: copy the response, quote words of it, when it finished and how long it took,
+/// then retry, and a menu with undo, fork and retry with another model. An earlier turn keeps retry
+/// in the menu too, so the transcript stays quiet.
 struct TurnActions: View {
     /// The turn's `turn_end` item.
     var end: String
@@ -70,11 +71,14 @@ struct TurnActions: View {
         } else {
             HStack(spacing: 0) {
                 copy
-                finished
-                Rectangle().fill(Trek.border).frame(height: 0.5).padding(.horizontal, 10)
+                // All the room there is, before the line's: a long date is cut short, never a button.
+                finished.layoutPriority(1)
+                Rectangle().fill(Trek.border).frame(height: 0.5).padding(.horizontal, 8)
                 actions
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The icons stand where they stood: only their targets are wider.
+            .padding(.horizontal, -4)
         }
     }
 
@@ -116,7 +120,8 @@ struct TurnActions: View {
                     .font(.ui(.caption).monospacedDigit())
                     .foregroundStyle(Trek.muted.opacity(0.85))
                     // On a line of its own at the accessibility sizes, where an older turn's date can need two.
-                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Finished\(at.map { " at \(When.clock($0))" } ?? "")\(secs.map { ", worked for \(When.duration($0))" } ?? "")")
             }
             if let verified {
@@ -126,35 +131,28 @@ struct TurnActions: View {
         }
     }
 
-    @ViewBuilder
+    /// Retry stays out under the latest turn; the rest, and all of an earlier turn's, are in the menu.
     private var actions: some View {
+        HStack(spacing: 0) {
             if latest {
-                RowIconButton(symbol: TrekSymbol.undo, label: "Undo this turn", disabled: busy) { act(.undo(end: end)) }
                 RowIconButton(symbol: TrekSymbol.retry, label: "Retry", disabled: busy) { act(.retry(end: end, model: nil)) }
-                if !models.isEmpty {
-                    Menu {
-                        retryWith
-                    } label: {
-                        RowIcon(symbol: "chevron.down", width: 24)
-                    }
-                    .disabled(busy)
-                    .opacity(busy ? 0.35 : 1)
-                    .accessibilityLabel("Retry with another model")
-                }
-                RowIconButton(symbol: TrekSymbol.fork, label: "Fork from here") { act(.fork(item: end)) }
-            } else {
-                Menu {
-                    Button("Undo this turn", symbol: TrekSymbol.undo) { act(.undo(end: end)) }.disabled(busy)
-                    Button("Retry", symbol: TrekSymbol.retry) { act(.retry(end: end, model: nil)) }.disabled(busy)
-                    if !models.isEmpty {
-                        Menu { retryWith } label: { Label("Retry with", symbol: TrekSymbol.models) }.disabled(busy)
-                    }
-                    Button("Fork from here", symbol: TrekSymbol.fork) { act(.fork(item: end)) }
-                } label: {
-                    RowIcon(symbol: "ellipsis")
-                }
-                .accessibilityLabel("Turn actions")
             }
+            Menu {
+                Button("Undo this turn", symbol: TrekSymbol.undo) { act(.undo(end: end)) }.disabled(busy)
+                if !latest {
+                    Button("Retry", symbol: TrekSymbol.retry) { act(.retry(end: end, model: nil)) }.disabled(busy)
+                }
+                Button("Fork from here", symbol: TrekSymbol.fork) { act(.fork(item: end)) }
+                if !models.isEmpty {
+                    Menu { retryWith } label: { Label("Retry with", symbol: TrekSymbol.models) }.disabled(busy)
+                }
+            } label: {
+                RowIcon(symbol: "ellipsis")
+            }
+            // As written also when it opens upward, so it reads the same on every phone.
+            .menuOrder(.fixed)
+            .accessibilityLabel("Turn actions")
+        }
     }
 
     @ViewBuilder
@@ -209,7 +207,7 @@ struct MessageActions: View {
             }
             buttons
         }
-        .padding(.trailing, -8)
+        .padding(.trailing, -12)
     }
 
     private var buttons: some View {

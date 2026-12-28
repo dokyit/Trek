@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -125,7 +126,7 @@ class ThreadShots(private val name: String, private val mode: String) {
             shot("message-edit", "t-release") { first("edit") }
             shot("message-rewind", "t-release") { first("rewind") }
             shot("turn-retry-model", "t-release") { first("retry") }
-            shot("retry-models-menu", "t-release") { said("Retry with another model") }
+            shot("retry-models-menu", "t-release") { onAllNodesWithTag("turn-menu").onLast().performClick() }
             shot("queued-message-menu", "t-inbox") { first("queued-menu") }
             shot("actions-menu", "t-inbox") { said("Thread actions") }
             shot("snooze-sheet", "t-tailscale") { said("Thread actions"); settle(); words("Snooze"); settle(); words("Pick a time") }
