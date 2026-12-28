@@ -70,6 +70,7 @@ pub mod paper_card;
 pub mod permissions;
 pub mod photos;
 pub mod picture_size;
+pub mod picture_zoom;
 pub mod pictures;
 pub mod plugins;
 pub use trek_perf as perf;
@@ -185,7 +186,8 @@ actions!(
         TerminalBigger,
         TerminalSmaller,
         TerminalActualSize,
-        PreviewActualPixels,
+        PreviewZoomIn,
+        PreviewZoomOut,
         PreviewFit,
         AllowRequest,
         AllowRequestForSession,
