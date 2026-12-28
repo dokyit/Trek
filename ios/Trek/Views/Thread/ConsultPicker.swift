@@ -17,7 +17,7 @@ struct ConsultSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            CardList {
                 Section {
                     Picker("How", selection: $style) {
                         Text("Advise").tag(MessageParts.Style.advise)
@@ -48,6 +48,8 @@ struct ConsultSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Trek.grouped)
             .navigationTitle("Consult")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
