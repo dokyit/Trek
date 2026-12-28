@@ -45,6 +45,8 @@ nonisolated struct BotKind: Decodable, Hashable, Identifiable {
     /// What it does with its work, whatever it may do.
     var ends: String?
     var id: String { role.key }
+    /// Your own: nothing is filled in for it, nor a character that stands for another kind.
+    var isOwn: Bool { role.key == "own" }
 
     private enum CodingKeys: String, CodingKey { case when, runs, schedule, routine, needs, gives, missing, may, ends }
 
@@ -99,6 +101,8 @@ nonisolated struct BotEditable: Decodable, Hashable {
     var role: String?
     /// The agent it runs on; none: the default one.
     var agent: String?
+    /// Its character's number (`BotCast.of`); none: it has a picture of the user's own.
+    var pal: Int?
     /// As `BotRuns` writes it; none: it has no schedule.
     var schedule: String?
     /// The page has only the start of these ("instructions", "routine"): they're changed on the computer.
@@ -134,6 +138,8 @@ nonisolated struct BotEdit: Hashable {
     /// Empty: no schedule.
     var schedule: String? = nil
     var routine: String? = nil
+    /// Another character, by its number (`BotCast.of`).
+    var pal: Int? = nil
     var memory: Memory? = nil
 
     var json: [String: Any] {
@@ -144,6 +150,7 @@ nonisolated struct BotEdit: Hashable {
         if let agent { o["agent"] = agent }
         if let schedule { o["schedule"] = schedule }
         if let routine { o["routine"] = routine }
+        if let pal { o["pal"] = pal }
         if let memory { o["memory"] = memory.json }
         return o
     }

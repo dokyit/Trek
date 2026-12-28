@@ -46,7 +46,7 @@ struct NewBotView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Trek.background)
-        .navigationTitle(kind.map { $0.role.key == "own" ? "New bot" : $0.role.title } ?? "New bot")
+        .navigationTitle(kind.map { $0.isOwn ? "New bot" : $0.role.title } ?? "New bot")
         .navigationBarTitleDisplayMode(.inline)
         // While the computer is asked: a refusal would find the words gone.
         .navigationBarBackButtonHidden(busy)
@@ -64,7 +64,9 @@ struct NewBotView: View {
     private var who: some View {
         VStack(spacing: 6) {
             // The character the starter comes with, as the bot will stand in its chat.
-            if let pal = role?.pal, let look = BotCast.of(pal: pal) {
+            if role?.key == "own" {
+                BotOutline(size: 96)
+            } else if let pal = role?.pal, let look = BotCast.of(pal: pal) {
                 BotFigure(character: look.character, dressed: look.dressed, size: 104, id: "new-\(pal)", lively: true)
                     .background(alignment: .bottom) { BotGround(width: 114) }
                     .id(pal)
@@ -223,7 +225,8 @@ struct NewBotView: View {
         hire.name = r.name
         hire.role = r.key == "own" ? "" : r.blurb
         hire.instructions = r.instructions ?? ""
-        hire.pal = r.pal
+        // Your own is given one no other bot has.
+        hire.pal = r.key == "own" ? nil : r.pal
         if hire.agent == nil { hire.agent = list.agents.first?.key }
         if let kind {
             runs = BotRuns(kind.schedule) ?? BotRuns()

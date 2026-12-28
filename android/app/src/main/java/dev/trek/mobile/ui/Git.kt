@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import dev.trek.mobile.ui.form.rowGround
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberCoroutineScope
@@ -123,9 +124,6 @@ fun GitButton(changed: Int, onClick: () -> Unit, modifier: Modifier = Modifier) 
         )
     }
 }
-
-/** A row's own fill in a sheet: white, or the system's raised grey in the dark, as the iPhone's sheets have it. */
-internal val TrekColors.sheetRow: Color get() = if (dark) Color(0xFF2C2C2E) else Color.White
 
 /**
  * The thread's Git sheet. A diff opens over it, in the sheet; what's written on a diff's lines
@@ -646,7 +644,7 @@ internal fun Section(
     Column(Modifier.fillMaxWidth().padding(top = top)) {
         header?.let { Box(Modifier.padding(start = 32.dp, end = 36.dp, bottom = 10.dp)) { it() } }
         if (bare) Column(content = rows)
-        else Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Trek.colors.sheetRow), content = rows)
+        else Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Trek.colors.rowGround), content = rows)
         footer?.let {
             // Lines broken as the iPhone's are: no word left alone on the last.
             Text(

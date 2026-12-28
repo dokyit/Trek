@@ -86,6 +86,9 @@ pub struct BotEditable {
     /// The key of the agent it runs on; none: the default agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// Its character's number, as [`BotRole::pal`]. None: it has a picture of the user's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pal: Option<u8>,
     /// As `bot_edit` takes it ("daily 09:00"); empty: none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub schedule: String,
@@ -118,6 +121,9 @@ pub struct BotEditRequest {
     pub schedule: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine: Option<String>,
+    /// Another character: 1 to 8, or 9 to 16 for the same ones plain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pal: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<BotMemoryEdit>,
 }
@@ -261,6 +267,7 @@ mod tests {
                 agent: Some("codex".into()),
                 schedule: Some("daily 09:00".into()),
                 routine: Some("Look for what changed.".into()),
+                pal: Some(14),
                 memory: None,
             }),
             // Empty isn't missing: the default agent, and no schedule.
@@ -303,6 +310,7 @@ mod tests {
                 name: "Quill".into(),
                 role: "Docs and notes".into(),
                 agent: Some("codex".into()),
+                pal: Some(6),
                 schedule: "daily 09:00".into(),
                 cut: vec!["routine".into()],
                 fixed: Some("It runs on Studio. Bring it back to change it.".into()),

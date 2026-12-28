@@ -159,7 +159,7 @@ struct ConnectionAccountView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             if let account, let group {
                 Section {
                     if let words = account.words, !words.isEmpty {
@@ -343,7 +343,7 @@ struct CatalogGroupView: View {
     private var family: String { entry.access.vendorName ?? "Google" }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 HStack(spacing: 14) {
                     IntegrationLogo(hash: entry.logo, entry: entry.id, name: entry.name, link: link, size: 44)

@@ -262,7 +262,7 @@ enum Launch {
 /// to: `-TrekCanvas 1376x1032` lays the app out at that size (a 13-inch iPad on its side) and
 /// scales it to fit the screen's width.
 struct DebugCanvas: ViewModifier {
-    private static let size: CGSize? = {
+    static let size: CGSize? = {
         let parts = (UserDefaults.standard.string(forKey: "TrekCanvas") ?? "").split(separator: "x").compactMap { Double($0) }
         return parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : nil
     }()

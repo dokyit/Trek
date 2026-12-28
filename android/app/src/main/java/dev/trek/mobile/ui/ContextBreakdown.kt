@@ -119,14 +119,9 @@ private fun PartRow(label: String, tokens: Long, color: Color?) {
 @Composable
 private fun CompactNow(busy: Boolean, running: Boolean, onClick: () -> Unit) {
     val c = Trek.colors
-    val source = remember { MutableInteractionSource() }
-    val on = !busy && !running
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).alpha(if (on) 1f else 0.5f).pressable(source).clip(RoundedCornerShape(10.dp))
-            .background(c.text.copy(alpha = 0.06f))
-            .clickable(source, indication = null, enabled = on, onClickLabel = "Ask the agent to summarise the conversation so far", role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp).testTag("compact-now"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+    CalmButton(
+        onClick, Modifier.fillMaxWidth().testTag("compact-now"), enabled = !busy && !running,
+        onClickLabel = "Ask the agent to summarise the conversation so far",
     ) {
         if (running) Spinner(14.dp) else Symbol(TrekSymbol.compact, 15f, c.text)
         Text(if (running) "Compacting…" else "Compact now", style = TrekType.inter(15f, FontWeight.Medium), color = c.text)

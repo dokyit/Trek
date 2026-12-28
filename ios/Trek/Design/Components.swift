@@ -252,6 +252,25 @@ struct FileChip: View {
     }
 }
 
+/// A form (Settings and what it opens) whose rows are cards in the look's own colour: the system's
+/// are a plain grey, which is no colour of a dark theme's.
+struct CardForm<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View { Form { Group { content }.cardRows() } }
+}
+
+/// The same for a grouped list.
+struct CardList<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View { List { Group { content }.cardRows() } }
+}
+
+private extension View {
+    func cardRows() -> some View { listRowBackground(Trek.row).listRowSeparatorTint(Trek.border) }
+}
+
 /// The ground behind a screen, with the background art Settings › Appearance (or the Mac) has
 /// there (`ArtBackdrop`): edge to edge under its scrim, or at the top fading into the ground.
 /// `always` is the welcome screen's ridge, there whatever the setting. Otherwise the plain

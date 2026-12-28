@@ -63,6 +63,8 @@ enum Trek {
     static var background: Color { paint.background }
     /// Behind grouped lists (Settings): the Mac's sidebar, so the rows' cards stand out.
     static var grouped: Color { paint.grouped }
+    /// A row's card in a grouped list (`CardForm`, `CardList`).
+    static var row: Color { paint.row }
     /// Cards, code and tool blocks (`muted.background`).
     static var surface: Color { paint.surface }
     /// Popovers and cards that float over content (`popover.background`).

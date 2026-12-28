@@ -110,7 +110,9 @@ private struct BotKindRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            if !typeSize.isAccessibilitySize, let look = BotCast.of(pal: kind.role.pal) {
+            if !typeSize.isAccessibilitySize, kind.isOwn {
+                BotOutline(size: 44, plus: true)
+            } else if !typeSize.isAccessibilitySize, let look = BotCast.of(pal: kind.role.pal) {
                 BotFigure(character: look.character, dressed: look.dressed, size: 44, id: "kind-\(kind.id)")
                     .accessibilityHidden(true)
             }

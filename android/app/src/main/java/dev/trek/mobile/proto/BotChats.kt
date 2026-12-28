@@ -11,6 +11,19 @@ import java.util.Locale
 
 @Serializable data class BotLast(val text: String, val at: Long, val mine: Boolean = false, val name: String? = null)
 @Serializable data class BotLook(val character: String, val dressed: Boolean = false, val mood: String = "idle") {
+    /** Its number, as [forRole] reads it. Null: a character this app doesn't know. */
+    val number: Int? get() = characters.indexOf(character).takeIf { it >= 0 }?.let { it + 1 + if (dressed) 0 else characters.size }
+
+    /** What it wears when dressed, as the computer says it. */
+    val wears: String get() = when (character) {
+        "bunny" -> "Bow"
+        "axolotl" -> "Headphones"
+        "frog", "bear" -> "Glasses"
+        "dragon" -> "Bow tie"
+        "fox" -> "Beanie"
+        else -> "Scarf"
+    }
+
     companion object {
         val characters = listOf("kitten", "bunny", "axolotl", "yeti", "frog", "bear", "dragon", "fox")
 
