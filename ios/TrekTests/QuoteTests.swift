@@ -141,6 +141,9 @@ struct QuoteTests {
         #expect(c.draft == "/side why?\nLook at this")
         c.cleared(after: "Look at this", quoted: [], carried: [])
         #expect(c.draft == "/side why?" && c.photos == [kept])
+        // Only files were sent: none of the words here went with them.
+        c.cleared(after: "", quoted: [], carried: [])
+        #expect(c.draft == "/side why?" && c.photos == [kept])
     }
 
     @Test func aSideQuestionGoesBackAsItWasTyped() {

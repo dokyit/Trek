@@ -115,7 +115,13 @@ final class ComposerState {
     func cleared(after text: String, quoted: [Quote]? = nil, carried: [PickedPhoto]? = nil, at time: Date? = nil) {
         KeyboardEcho.after(sending: text)
         sent = (text, time ?? now())
-        draft = quoted != nil && !text.isEmpty && draft.hasSuffix("\n" + text) ? String(draft.dropLast(text.count + 1)) : ""
+        if quoted != nil, draft != text, text.allSatisfy(\.isWhitespace) {
+            // Only files went: whatever is here now came since.
+        } else if quoted != nil, draft.hasSuffix("\n" + text) {
+            draft = String(draft.dropLast(text.count + 1))
+        } else {
+            draft = ""
+        }
         quotes = quoted.map { went in quotes.filter { q in !went.contains { $0.id == q.id } } } ?? []
         photos = carried.map { went in photos.filter { !went.contains($0) } } ?? []
         for f in files { f.discard() }
@@ -236,11 +242,17 @@ private struct ThreadScreen: View {
     @State private var deleteAsk: DeleteAsk?
     @State private var room: CGFloat = 0
     @State private var stripHeight: CGFloat = 0
+    /// The thread's, with what stands beside it.
+    @State private var width: CGFloat = 0
     /// The Mac has said its list and this thread isn't in it any more.
     @State private var gone = false
     /// Its row has been in the Mac's list while this screen was up.
     @State private var sawRow = false
     @Environment(\.dismiss) private var dismiss
+
+    /// Room for the quote picker's column with the thread still wide enough to read: an iPad on its
+    /// side, or upright without the sidebar.
+    private var quotesBeside: Bool { sizeClass == .regular && width >= 780 }
 
     private func quotePicker(beside: Bool) -> some View {
         QuotePicker(markdown: composer.quoting ?? "", quote: { quote in
@@ -308,16 +320,17 @@ private struct ThreadScreen: View {
             // Between the title bar and the keyboard (or the screen's foot): what the requests
             // over the composer may take, the strip under the title kept clear.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
-            // Words of an answer to ask about: beside the thread on an iPad, a sheet on an iPhone. (An
+            // Words of an answer to ask about: beside the thread where both fit, else a sheet. (An
             // `inspector` here had the navigation bar lay itself out without end, open or not.)
             .safeAreaInset(edge: .trailing, spacing: 0) {
-                if sizeClass == .regular, composer.quoting != nil {
+                if quotesBeside, composer.quoting != nil {
                     quotePicker(beside: true)
                         .frame(width: 380)
                         .transition(.move(edge: .trailing))
                 }
             }
             .animation(.smooth(duration: 0.25), value: composer.quoting != nil)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // Not in the Mac's list any more (deleted or archived there): nothing here can be sent.
             .overlay {
                 if gone { MissingThread(machine: model.link(for: threadID)?.name) { leave() } }
@@ -360,7 +373,7 @@ private struct ThreadScreen: View {
             } message: {
                 Text("It leaves your threads on the Mac too.")
             }
-            .sheet(isPresented: Binding(get: { composer.quoting != nil && sizeClass != .regular }, set: { if !$0 { composer.quoting = nil } })) {
+            .sheet(isPresented: Binding(get: { composer.quoting != nil && !quotesBeside }, set: { if !$0 { composer.quoting = nil } })) {
                 quotePicker(beside: false)
             }
             .sheet(isPresented: $showingGit) { GitSheet(threadID: threadID).grows(from: .git, in: growing) }
