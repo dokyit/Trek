@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Picking words of an answer to ask about: the answer as one text, and Quote. Beside the thread
-/// on an iPad, a sheet over it on an iPhone.
+/// on an iPad with room for both, else a sheet over it.
 struct QuotePicker: View {
     /// The answer, as written. Empty as the picker closes: what it showed stays till it has.
     var markdown: String
@@ -13,6 +13,8 @@ struct QuotePicker: View {
     var beside: Bool
     @State private var pieces: [AnswerWords.Piece]?
     @State private var picked = NSRange(location: 0, length: 0)
+    /// VoiceOver goes to the column as it opens: nothing else says it's there.
+    @AccessibilityFocusState private var heading: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -53,6 +55,7 @@ struct QuotePicker: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($heading)
                 Spacer(minLength: 0)
                 Button(action: take) {
                     Text("Quote")
@@ -73,6 +76,13 @@ struct QuotePicker: View {
         }
         .background(Trek.background)
         .overlay(alignment: .leading) { Trek.border.frame(width: 1).ignoresSafeArea() }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape, close)
+        .task {
+            // Once it has slid in: focus asked for on the way goes nowhere.
+            try? await Task.sleep(for: .milliseconds(400))
+            heading = true
+        }
     }
 
     private var sheet: some View {
