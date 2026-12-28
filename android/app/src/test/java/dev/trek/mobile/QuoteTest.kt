@@ -185,6 +185,14 @@ class QuoteTest {
         assertEquals(ComposerDraft("", listOf(Quote("two"))), went.quoting(Quote("two"))!!.without(went.unsent))
     }
 
+    @Test fun wordsPutBackWhileFilesGoUpStayForTheNext() {
+        val went = ComposerDraft("Look at this", listOf(Quote("one")))
+        val back = went.restoring("/side why?")
+        assertEquals("/side why?\nLook at this", back.words)
+        assertEquals(ComposerDraft("/side why?"), back.without(went.unsent))
+        assertEquals(ComposerDraft("Look at this too"), ComposerDraft("Look at this too").without("this too"))
+    }
+
     @Test fun aSideQuestionGoesBackAsItWasTyped() {
         val quotes = listOf(Quote("the cache", from = "assistant"))
         assertEquals(Quote.prepend(quotes, "/side why?"), SideCommand.typed(Quote.prepend(quotes, "why?")))

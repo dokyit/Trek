@@ -15,11 +15,13 @@ import dev.trek.mobile.ui.theme.TrekTheme
 import java.io.File
 import java.nio.file.Files
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,6 +76,24 @@ class SideChatSheetTest {
         val thread = "${DemoHost.ID}:t-tailscale"
         askAndClose(thread)
         waitsInTheThread(thread)
+        assertEquals("/side Why this one?", model.draft(thread))
+    }
+
+    /** Refused with the sheet still up, the question shows there; closing it then leaves it in the thread. */
+    @Test fun refusedThenClosedTheQuestionWaitsInTheThread() {
+        DemoSwitches.startsNoSideChat = true
+        val thread = "${DemoHost.ID}:t-release"
+        val said = CopyOnWriteArrayList<String>()
+        scope.launch { model.notices.collect { said += it.text } }
+        compose.setContent { TrekTheme { if (shown) SideChatSheet(model, thread, "Why this one?", onDismiss = {}) } }
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            said.isNotEmpty()
+        }
+        assertEquals(listOf("${DemoHost.NAME} is busy."), said)
+        assertEquals("", model.draft(thread))
+        compose.runOnIdle { shown = false }
+        compose.waitForIdle()
         assertEquals("/side Why this one?", model.draft(thread))
     }
 

@@ -161,6 +161,7 @@ class DemoHost(
             if (DemoSwitches.asksFail && (message is GetBots || message is GetRules || message is ClientMessage.Basecamp || message is ClientMessage.Settings)) {
                 throw RequestFailed("$name didn't answer.", "timed_out")
             }
+            if (DemoSwitches.startsNoSideChat && message is OpenSideChat && message.text != null) throw RequestFailed("$name is busy.", "conflict")
             if (DemoSwitches.refuses && (message is HomeMessage.Act || message is SetSettings || message is StayOnAgent || message is OpenSideChat)) throw RequestFailed("$name is busy.", "conflict")
             if (message is GetBots && integrations.showsBotChats) {
                 data.seedBotChats().forEach { deliver(ServerMessage.Thread(it)) }

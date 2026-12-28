@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Trek
 
 /// Words of an answer quoted in the next message: the computer's own format, what's picked, and
@@ -128,6 +129,16 @@ struct QuoteTests {
         #expect(c.quote(Quote(text: "two")))
         c.cleared(after: c.draft, quoted: went)
         #expect(c.draft.isEmpty && c.quotes.map(\.text) == ["two"])
+    }
+
+    @Test func wordsPutBackWhileFilesGoUpStayForTheNext() {
+        let c = ComposerState()
+        c.draft = "Look at this"
+        let kept = PickedPhoto(image: UIImage())
+        c.restore(text: "/side why?", photos: [kept])
+        #expect(c.draft == "/side why?\nLook at this")
+        c.cleared(after: "Look at this", quoted: [], carried: [])
+        #expect(c.draft == "/side why?" && c.photos == [kept])
     }
 
     @Test func aSideQuestionGoesBackAsItWasTyped() {

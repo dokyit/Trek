@@ -110,13 +110,14 @@ final class ComposerState {
     static let echoWindow: TimeInterval = 8
 
     /// A message went: the composer starts empty. `quoted`: what it quoted, where another quote
-    /// could be picked while its files went up; that one stays for the next.
-    func cleared(after text: String, quoted: [Quote]? = nil, at time: Date? = nil) {
+    /// could be picked while its files went up; that one stays for the next, and so does what was
+    /// put back ahead of `text` meanwhile (`restore`), with its photos: `carried` are those that went.
+    func cleared(after text: String, quoted: [Quote]? = nil, carried: [PickedPhoto]? = nil, at time: Date? = nil) {
         KeyboardEcho.after(sending: text)
         sent = (text, time ?? now())
-        draft = ""
+        draft = quoted != nil && !text.isEmpty && draft.hasSuffix("\n" + text) ? String(draft.dropLast(text.count + 1)) : ""
         quotes = quoted.map { went in quotes.filter { q in !went.contains { $0.id == q.id } } } ?? []
-        photos = []
+        photos = carried.map { went in photos.filter { !went.contains($0) } } ?? []
         for f in files { f.discard() }
         files = []
     }
@@ -1758,7 +1759,7 @@ private struct ComposerArea: View {
         // Videos and files go up first, a piece at a time; the message waits as it is (and stays
         // in the composer if they, or it, don't go).
         let composer = composer, model = model, threadID = threadID, newPromptSent = newPromptSent
-        let quoted = composer.quotes
+        let (typed, quoted, carried) = (composer.draft, composer.quotes, composer.photos)
         composer.uploading = true
         Task {
             do {
@@ -1771,7 +1772,7 @@ private struct ComposerArea: View {
                 }, sent: {
                     composer.uploading = false
                     composer.consult = nil
-                    composer.cleared(after: composer.draft, quoted: quoted)
+                    composer.cleared(after: typed, quoted: quoted, carried: carried)
                 })
             } catch {
                 composer.uploading = false
