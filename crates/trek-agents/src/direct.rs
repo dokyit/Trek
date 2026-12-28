@@ -7622,6 +7622,7 @@ mod tests {
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let (_commands, commands_rx) = async_channel::unbounded();
         let (events_tx, _events) = async_channel::unbounded();
@@ -8584,6 +8585,7 @@ mod tests {
                 script: false,
                 transcript: None,
                 bot: None,
+                ignore_project_config: false,
             };
             tweak(&mut config);
             let (commands, commands_rx) = async_channel::unbounded();
@@ -12537,6 +12539,7 @@ print(`line 2: ${text}; lines: ${stdout.trim()}; exit ${exit_code}`);
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let error = run(config, commands_rx, events_tx).await.unwrap_err();
         assert!(
@@ -15613,6 +15616,7 @@ print(`line 2: ${text}; lines: ${stdout.trim()}; exit ${exit_code}`);
             script: false,
             transcript: None,
             bot: None,
+            ignore_project_config: false,
         };
         let (tx, commands) = async_channel::unbounded();
         let (events, rx) = async_channel::unbounded();

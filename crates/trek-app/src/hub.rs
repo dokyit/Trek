@@ -221,7 +221,7 @@ fn subject(ws: &Workspace, scope: &Scope) -> Option<Subject> {
         },
         Scope::Thread(id) => of_thread(id),
         Scope::Beside => ws.thread_id_in(scope).and_then(of_thread),
-        Scope::Ide | Scope::Side => None,
+        Scope::Ide | Scope::Side | Scope::Design => None,
     }
 }
 

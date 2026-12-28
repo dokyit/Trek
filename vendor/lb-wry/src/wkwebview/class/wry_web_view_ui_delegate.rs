@@ -150,12 +150,16 @@ define_class!(
       action: &objc2_web_kit::WKNavigationAction,
       window_features: &objc2_web_kit::WKWindowFeatures,
     ) -> Option<Retained<objc2_web_kit::WKWebView>> {
-      if let Some(new_window_req_handler) = &self.ivars().new_window_req_handler {
-        let request = action.request();
-        let url = request.URL().unwrap().absoluteString().unwrap();
-
-        let current_window = webview.window().unwrap();
-        let screen = current_window.screen().unwrap();
+      // Trek: a page asks for windows whenever it likes, also while its own is on no screen.
+      let asked = || {
+        let url = action.request().URL()?.absoluteString()?;
+        let current_window = webview.window()?;
+        let screen = current_window.screen()?;
+        Some((url, current_window, screen))
+      };
+      if let (Some(new_window_req_handler), Some((url, current_window, screen))) =
+        (&self.ivars().new_window_req_handler, asked())
+      {
         let screen_frame = screen.frame();
 
         match new_window_req_handler(

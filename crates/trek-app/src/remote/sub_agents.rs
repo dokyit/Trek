@@ -47,9 +47,11 @@ impl Workspace {
             if listed.contains(id.as_str()) || seen.contains(id.as_str()) {
                 continue;
             }
-            // A side chat sits in no section, and is followed all the same while it's open.
+            // A side chat and a board's chat sit in no section, and are followed all the same
+            // while they're open.
             let shown = |t: &&Thread| {
-                t.own_section(now).is_some() || (t.side_of.is_some() && t.archived_at.is_none())
+                let beside = t.side_of.is_some() || self.is_board_chat(t);
+                t.own_section(now).is_some() || (beside && t.archived_at.is_none())
             };
             if let Some(t) = self.thread(id).filter(shown) {
                 out.push(self.remote_summary(t, now));

@@ -654,6 +654,10 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
         HostRequest::Schedule { req: _, reply: _ } => trek(Never),
         // Whose account the computer's agents run on is the person's to say.
         HostRequest::AgentSignIn { agent: _, reply: _ } => trek(Never),
+        // What the person has drawn, before they've shown it to anyone.
+        HostRequest::Designs { reply: _ }
+        | HostRequest::Design { req: _, reply: _ }
+        | HostRequest::DesignPicture { req: _, reply: _ } => trek(Never),
     }
 }
 

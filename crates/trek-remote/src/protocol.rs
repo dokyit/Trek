@@ -12,6 +12,7 @@ mod bot_chats;
 mod cards;
 mod carry;
 mod composer_bars;
+mod designs;
 mod from_here;
 mod integrations;
 mod look;
@@ -33,6 +34,7 @@ pub use bot_chats::*;
 pub use cards::*;
 pub use carry::*;
 pub use composer_bars::*;
+pub use designs::*;
 pub use from_here::*;
 pub use integrations::*;
 pub use look::*;
@@ -380,6 +382,13 @@ pub enum ClientMessage {
         /// The agent's key (`claude-code`, `acp:cursor`…).
         agent: String,
     },
+    // Designs, to look at (`designs.rs`; feature `designs`).
+    /// Every board (answered with `designs`).
+    Designs,
+    /// One board (answered with `design`).
+    Design(DesignRequest),
+    /// A picture on a board (answered with `design_picture`).
+    DesignPicture(DesignPictureRequest),
 }
 
 /// `web_push`. Neither field: only what's set now.
@@ -497,6 +506,9 @@ impl ClientMessage {
             Self::CarryApart(_) => "carry_apart",
             Self::Schedule(_) => "schedule",
             Self::AgentSignIn { .. } => "agent_sign_in",
+            Self::Designs => "designs",
+            Self::Design(_) => "design",
+            Self::DesignPicture(_) => "design_picture",
         }
     }
 }
@@ -538,6 +550,9 @@ impl ClientMessage {
                 | Self::ConnectionCatalog
                 | Self::CarryAsk(_)
                 | Self::CarryPiece(_)
+                | Self::Designs
+                | Self::Design(_)
+                | Self::DesignPicture(_)
         )
     }
 }
@@ -934,6 +949,8 @@ pub mod feature {
     pub const CARRY: &str = "carry";
     /// `schedule`: another Trek's bot runs on its schedule here (`schedules.rs`).
     pub const SCHEDULES: &str = "schedules";
+    /// `designs`, `design` and `design_picture`: the boards of designs, to look at (`designs.rs`).
+    pub const DESIGNS: &str = "designs";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -985,6 +1002,7 @@ pub mod feature {
         TOOL_OUTPUT,
         CARRY,
         SCHEDULES,
+        DESIGNS,
     ];
 }
 
@@ -1434,6 +1452,12 @@ pub enum ServerMessage {
     CarryBytes(CarryBytes),
     /// The reply to `schedule`.
     Schedule(ScheduleReply),
+    /// The reply to `designs`.
+    Designs(DesignBoards),
+    /// The reply to `design`.
+    Design(DesignBoard),
+    /// The reply to `design_picture`.
+    DesignPicture(DesignPicture),
 }
 
 /// The reply to `search`: title matches first (best first), then message matches.

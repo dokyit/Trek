@@ -942,6 +942,19 @@ fn an_agents_sign_in_is_never_muses() {
     assert_eq!(class(ask, HELD), Class::Never);
 }
 
+/// Nor is it shown what the person has drawn: not that there is any, and no picture.
+#[test]
+fn designs_are_never_muses() {
+    let (board, picture) = (DesignRequest::default(), DesignPictureRequest::default());
+    for ask in [
+        ask!(Designs {}),
+        ask!(Design { req: board }),
+        ask!(DesignPicture { req: picture }),
+    ] {
+        assert_eq!(class(ask, HELD), Class::Never);
+    }
+}
+
 #[test]
 fn the_staff_is_paused_freely_and_let_do_more_by_the_person() {
     use StaffActionRequest as S;

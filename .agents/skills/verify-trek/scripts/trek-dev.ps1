@@ -28,7 +28,7 @@ $Settings = @(
     '[mobile]', 'port = 7431'
 ) -join "`n"
 $Tools = @('git', 'explorer', 'terminal', 'browser', 'sidechat', 'simulator', 'iphone')
-$BasicRoutes = @('draft', 'no-project', 'basecamp', 'notes', 'study', 'bots', 'appearance', 'first', 'onboarding')
+$BasicRoutes = @('draft', 'no-project', 'basecamp', 'notes', 'designs', 'study', 'bots', 'appearance', 'first', 'onboarding')
 # The one list, in the driver next to this script: Trek itself answers for a verb a platform lacks.
 $ControlVerbs = [regex]::Matches((Select-String -LiteralPath "$PSScriptRoot/trek-dev" -Pattern '^CONTROL_VERBS = ').Line, '"([^"]+)"').ForEach({ $_.Groups[1].Value })
 $ValueFlags = @('--size', '--timeout', '--output', '--lines', '--grep')

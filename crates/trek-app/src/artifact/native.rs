@@ -44,6 +44,9 @@ pub enum Event {
     /// The process the page runs in ended (it crashed, or ran out of memory): nothing is drawn
     /// until it's loaded again.
     Ended,
+    /// Esc was pressed in a frame's page (Windows, Linux): it's Trek's, and the page never saw it.
+    /// On a Mac the key itself goes to Trek (`give_escape_back`).
+    Escape,
 }
 
 /// What a view is made with.
@@ -119,6 +122,10 @@ pub struct NativeSurface {
     /// What hears the page's process end: the view holds it weakly.
     #[cfg(target_os = "macos")]
     _ending: Option<objc2::rc::Retained<platform::Ending>>,
+    /// Linux: the zoom that was asked for, and how much larger the window's scale is than GTK's,
+    /// which is a whole number: a page in a window at 125 % is zoomed by that much more.
+    #[cfg(target_os = "linux")]
+    zoomed: std::cell::Cell<(f32, f32)>,
     /// Linux: when GTK last handed the view a button or a key.
     #[cfg(target_os = "linux")]
     clicked: Rc<std::cell::Cell<Option<std::time::Instant>>>,
@@ -238,8 +245,273 @@ impl NativeSurface {
             #[cfg(target_os = "macos")]
             _ending,
             #[cfg(target_os = "linux")]
+            zoomed: std::cell::Cell::new((1., 1.)),
+            #[cfg(target_os = "linux")]
             clicked,
         })
+    }
+}
+
+/// `width` by `height` points, from the corner of what holds it.
+fn rect(width: f32, height: f32) -> wry::Rect {
+    wry::Rect {
+        position: wry::dpi::LogicalPosition::new(0., 0.).into(),
+        size: wry::dpi::LogicalSize::new(width as f64, height as f64).into(),
+    }
+}
+
+/// What a frame's page is run with (`crate::designs`): an artifact's sandbox, held closer.
+pub struct PageSpec {
+    /// Made up for this one run (`trek_core::artifact::origin`): what a page stores under it is
+    /// nobody's afterwards, and no two frames share one.
+    pub origin: String,
+    /// The page and its files, read already: the view is served from here and never from the disk.
+    pub files: Rc<trek_core::designs::page::Files>,
+    /// The hosts the user allowed it.
+    pub hosts: Vec<String>,
+    /// How large it's laid out, in points: its scripts ask as they begin.
+    pub size: (f32, f32),
+    /// The capture build's control run: no policy and nothing switched off, so a way out that
+    /// is stopped is seen to be one that works.
+    #[cfg(feature = "shots")]
+    pub loose: bool,
+    pub events: async_channel::Sender<Event>,
+}
+
+impl NativeSurface {
+    /// What finds this page's process, to weigh it.
+    pub fn scales(&self) -> super::weight::Scales {
+        super::weight::Scales::of(&self.web)
+    }
+
+    /// A view for a frame's page. It has no channel to Trek at all: no message handler is made,
+    /// so nothing the page says is heard. What Trek wants to know of it, it asks in a script
+    /// world of its own (`ask`).
+    pub fn page(
+        spec: PageSpec,
+        handle: raw_window_handle::RawWindowHandle,
+    ) -> Result<Self, String> {
+        use trek_core::designs::page;
+        #[cfg(target_os = "linux")]
+        platform::sandbox_starts()?;
+        let clip = platform::Clip::new(handle).ok_or("Couldn't make the web view's container.")?;
+        let parent = clip.handle();
+        let PageSpec {
+            origin,
+            files,
+            hosts,
+            size: (width, height),
+            events,
+            ..
+        } = spec;
+        #[cfg(feature = "shots")]
+        let loose = spec.loose;
+        #[cfg(not(feature = "shots"))]
+        let loose = false;
+        let (policy, connections) = (page::policy(&hosts), page::connections(&hosts));
+        // WebView2 has no event to refuse printing with: a sandboxed page has no dialogs at all,
+        // whichever way it asks for one.
+        #[cfg(windows)]
+        let policy = format!("{policy}; sandbox allow-scripts allow-same-origin");
+        let home = format!("{origin}/");
+        let (nav_origin, theirs) = (origin, files.clone());
+        let ended = events.clone();
+        // Its files are handed over on Trek's own thread: a page that asks for them without end
+        // is stopped, and gets nothing more until it is.
+        let stopped = events.clone();
+        #[cfg(any(windows, target_os = "linux"))]
+        let escaped = events.clone();
+        let left = std::cell::Cell::new((page::ASKS, page::SERVED));
+        // With no host allowed the engine itself has no way to the network, whatever a policy
+        // leaves open.
+        #[cfg(any(windows, target_os = "linux"))]
+        let shut = hosts.is_empty() && !loose;
+        // WebView2 takes its arguments once for each data folder: those that are shut have one that
+        // nothing else uses. Asked for a folder that runs with other arguments, it never answers.
+        #[cfg(windows)]
+        let mut context = wry::WebContext::new(Some(
+            crate::panels::browser::webview_data_dir().with_file_name(match shut {
+                true => "WebView2-frames",
+                false => "WebView2-pages-open",
+            }),
+        ));
+        #[cfg(windows)]
+        let builder = {
+            use wry::WebViewBuilderExtWindows as _;
+            // It goes to its address once what it may do is settled (`harden_page`). Printing
+            // would put up a dialog of the system's own, over whatever is in front.
+            let builder = wry::WebViewBuilder::new_with_web_context(&mut context)
+                .with_url("about:blank")
+                // Over the page, as on a Mac: beside it, it would be laid out narrower than in its
+                // picture.
+                .with_scroll_bar_style(wry::ScrollBarStyle::FluentOverlay)
+                .with_initialization_script("window.print = () => {};")
+                // Nor is a link that leads out begun: refused, WebView2 would put an error page
+                // of its own in the design's place.
+                .with_initialization_script(
+                    "addEventListener('click', e => { \
+                       const a = e.target.closest?.('a[href]'); \
+                       if (a?.origin && a.origin !== location.origin) e.preventDefault(); \
+                     }, true);",
+                );
+            match shut {
+                true => builder.with_additional_browser_args(platform::SHUT),
+                false => builder,
+            }
+        };
+        #[cfg(target_os = "linux")]
+        let builder = {
+            use wry::WebViewBuilderExtUnix as _;
+            let builder = wry::WebViewBuilder::new()
+                .with_url(&home)
+                .with_sandbox(true);
+            match shut {
+                // Nothing listens there.
+                true => builder.with_proxy_config(wry::ProxyConfig::Http(wry::ProxyEndpoint {
+                    host: "127.0.0.1".into(),
+                    port: "9".into(),
+                })),
+                false => builder,
+            }
+        };
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let builder = wry::WebViewBuilder::new().with_url(&home);
+        let web = builder
+            // Else it begins at a size of wry's own, and hears of this one a moment later.
+            .with_bounds(rect(width, height))
+            .with_visible(true)
+            .with_focused(false)
+            .with_background_color((255, 255, 255, 255))
+            .with_devtools(cfg!(debug_assertions))
+            .with_incognito(true)
+            .with_accept_first_mouse(true)
+            .with_back_forward_navigation_gestures(false)
+            .with_autoplay(false)
+            .with_hotkeys_zoom(false)
+            // Its picture is made while nobody looks at it.
+            .with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled)
+            .with_custom_protocol(trek_core::artifact::SCHEME.into(), move |_, request| {
+                let base = wry::http::Response::builder()
+                    .header("Cache-Control", "no-store")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Referrer-Policy", "no-referrer")
+                    .header("Permissions-Policy", page::PERMISSIONS);
+                let base = match loose {
+                    true => base,
+                    false => base
+                        .header("Content-Security-Policy", &policy)
+                        .header("Connection-Allowlist", &connections),
+                };
+                let found = files.at(request.uri().path());
+                let (asks, bytes) = left.get();
+                let weighs = found.map_or(0, |(_, bytes)| bytes.len() as u64);
+                let next = asks.checked_sub(1).zip(bytes.checked_sub(weighs));
+                if next.is_none() && asks > 0 {
+                    let _ = stopped.try_send(Event::Ended);
+                }
+                left.set(next.unwrap_or((0, 0)));
+                match found.filter(|_| next.is_some()) {
+                    Some((kind, bytes)) => base
+                        .header("Content-Type", kind)
+                        .body(Cow::Owned(bytes.to_vec())),
+                    None => base.status(404).body(Cow::Borrowed(&[][..])),
+                }
+                .unwrap_or_default()
+            })
+            .with_navigation_handler(move |url| loose || theirs.goes(&url, &nav_origin))
+            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+            .with_download_started_handler(|_, _| false)
+            .with_on_page_load_handler(move |event, url| {
+                if matches!(event, wry::PageLoadEvent::Finished) && url != "about:blank" {
+                    let _ = events.try_send(Event::Loaded);
+                }
+            })
+            .build_as_child(&parent)
+            .map_err(|e| e.to_string())?;
+        if !loose {
+            platform::harden_page(&web)?;
+        }
+        #[cfg(windows)]
+        web.load_url(&home).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        let _ending = platform::watch_end(&web, ended);
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            platform::watch_end(&web, ended);
+            platform::watch_escape(&web, escaped);
+        }
+        #[cfg(target_os = "macos")]
+        clip.give_escape_back();
+        Ok(Self {
+            web,
+            clip,
+            shown: None,
+            home,
+            #[cfg(target_os = "macos")]
+            _ending,
+            #[cfg(target_os = "linux")]
+            zoomed: std::cell::Cell::new((1., 1.)),
+            #[cfg(target_os = "linux")]
+            clicked: Rc::new(std::cell::Cell::new(None)),
+        })
+    }
+
+    /// Lay the page out `width` by `height` points large, out of the window: it's drawn, and
+    /// nobody sees or touches it.
+    pub fn aside(&mut self, width: f32, height: f32) {
+        let body = Bounds {
+            origin: point(px(-20_000.), px(0.)),
+            size: size(px(width), px(height)),
+        };
+        self.clip.place(
+            &Placement {
+                body,
+                clip: body,
+                round_bottom: false,
+            },
+            1.,
+        );
+        self.shown = None;
+        #[cfg(all(windows, feature = "shots"))]
+        if platform::aside_at_test_scale(&self.web, width, height) {
+            return;
+        }
+        let _ = self.web.set_bounds(rect(width, height));
+    }
+
+    /// Everything of the page this much larger or smaller, as the engine's own zoom does it.
+    pub fn zoom(&self, k: f32) {
+        #[cfg(target_os = "linux")]
+        let k = {
+            let (_, more) = self.zoomed.get();
+            self.zoomed.set((k, more));
+            k * more
+        };
+        let _ = self.web.zoom(k as f64);
+    }
+
+    /// Run `js` in Trek's own script world of the page, where nothing of the page's stands in
+    /// for what it calls, and hear its answer, a string.
+    pub fn ask(&self, js: &str) -> async_channel::Receiver<String> {
+        let (tx, rx) = async_channel::bounded(1);
+        let done = Box::new(move |answer| {
+            let _ = tx.try_send(answer);
+        });
+        if let Err(why) = crate::panels::browser::ask_page(&self.web, js, done) {
+            tracing::warn!("frame page: {why}");
+        }
+        rx
+    }
+
+    /// The page's whole view as a picture, at the display's sharpness.
+    pub fn picture(&self) -> Option<async_channel::Receiver<Result<image::RgbaImage, String>>> {
+        platform::picture(&self.web)
+    }
+
+    /// The page has its keys itself: tests of what comes back from it.
+    #[cfg(feature = "shots")]
+    pub fn web(&self) -> &wry::WebView {
+        &self.web
     }
 }
 
@@ -260,8 +532,17 @@ impl Surface for NativeSurface {
                 };
                 let s = window.scale_factor() / z;
                 self.clip.place(&p, s);
+                #[cfg(target_os = "linux")]
+                {
+                    let (k, before) = self.zoomed.get();
+                    let more = s / platform::engine_scale(&self.web);
+                    if more != before {
+                        self.zoomed.set((k, more));
+                        self.zoom(k);
+                    }
+                }
                 let inner = p.body.origin - p.clip.origin;
-                let rect = if cfg!(windows) {
+                let rect = if cfg!(any(windows, target_os = "linux")) {
                     wry::Rect {
                         position: wry::dpi::Position::Physical(wry::dpi::PhysicalPosition::new(
                             (f32::from(inner.x) * s).round() as i32,
@@ -562,25 +843,6 @@ mod platform {
             ours.then_some(press.when)
         }
 
-        /// Whether a view inside the container is the window's first responder.
-        fn holds_keys(&self, window: &objc2_app_kit::NSWindow) -> bool {
-            // SAFETY: plain AppKit getters on the main thread; the responder is the window's
-            // own, alive for the call.
-            unsafe {
-                let responder: *mut AnyObject = msg_send![window, firstResponder];
-                match responder.as_ref() {
-                    Some(r) => {
-                        let is_view: bool = msg_send![r, isKindOfClass: objc2::class!(NSView)];
-                        is_view && {
-                            let inside: bool = msg_send![r, isDescendantOf: &*self.view];
-                            inside
-                        }
-                    }
-                    None => false,
-                }
-            }
-        }
-
         /// Make GPUI's view the window's first responder again.
         pub fn release_keys(&self) {
             if let Some(window) = self.host.window() {
@@ -596,7 +858,7 @@ mod platform {
             let Some(window) = self.host.window() else {
                 return;
             };
-            if self.holds_keys(&window) {
+            if holds_keys(&self.view, &window) {
                 window.makeFirstResponder(Some(&self.host));
             }
         }
@@ -605,7 +867,82 @@ mod platform {
     impl Drop for Clip {
         fn drop(&mut self) {
             self.give_back_held_keys();
+            let _ = ESCAPES.try_with(|e| e.borrow_mut().retain(|(view, _)| *view != self.view));
             self.view.removeFromSuperview();
+        }
+    }
+
+    thread_local! {
+        /// The containers whose page gives the keys back at Esc: each view and GPUI's own.
+        static ESCAPES: std::cell::RefCell<Vec<(Retained<NSView>, Retained<NSView>)>> =
+            const { std::cell::RefCell::new(vec![]) };
+    }
+
+    impl Clip {
+        /// Esc in this one's page is Trek's: before AppKit hands the key on, GPUI's view has the
+        /// keys again, so it goes there. The page can neither see it nor keep it.
+        pub fn give_escape_back(&self) {
+            const KEY_DOWN: u64 = 1 << 10;
+            const ESCAPE: u16 = 53;
+            let ours = (self.view.clone(), self.host.clone());
+            let first = ESCAPES.with_borrow_mut(|e| {
+                e.push(ours);
+                e.len() == 1
+            });
+            thread_local! {
+                static HEARS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+            }
+            if !first || HEARS.replace(true) {
+                return;
+            }
+            let hear = block2::RcBlock::new(
+                |event: NonNull<objc2_app_kit::NSEvent>| -> *mut objc2_app_kit::NSEvent {
+                    // SAFETY: AppKit's own event, valid for the call.
+                    if unsafe { event.as_ref() }.keyCode() == ESCAPE {
+                        let here = ESCAPES.with_borrow(|e| e.clone());
+                        for (view, host) in here {
+                            let clip = Holds { view, host };
+                            clip.give_back();
+                        }
+                    }
+                    event.as_ptr()
+                },
+            );
+            // SAFETY: AppKit copies the block and keeps the monitor until it's removed (never).
+            unsafe {
+                let _: *mut AnyObject = msg_send![objc2::class!(NSEvent), addLocalMonitorForEventsMatchingMask: KEY_DOWN, handler: &*hear];
+            }
+        }
+    }
+
+    /// A container and GPUI's view beside it, without being the one that takes it away.
+    struct Holds {
+        view: Retained<NSView>,
+        host: Retained<NSView>,
+    }
+
+    impl Holds {
+        fn give_back(&self) {
+            let Some(window) = self.host.window() else {
+                return;
+            };
+            if holds_keys(&self.view, &window) {
+                window.makeFirstResponder(Some(&self.host));
+            }
+        }
+    }
+
+    /// Whether `view`, or a view inside it, is the window's first responder.
+    fn holds_keys(view: &NSView, window: &objc2_app_kit::NSWindow) -> bool {
+        // SAFETY: plain AppKit getters on the main thread; the responder is the window's own,
+        // alive for the call.
+        unsafe {
+            let responder: *mut AnyObject = msg_send![window, firstResponder];
+            let Some(r) = responder.as_ref() else {
+                return false;
+            };
+            let is_view: bool = msg_send![r, isKindOfClass: objc2::class!(NSView)];
+            is_view && msg_send![r, isDescendantOf: view]
         }
     }
 
@@ -670,7 +1007,8 @@ mod platform {
     /// The capture build's `artifacts lose-keys`: the window takes the keys itself, as AppKit
     /// leaves them when a view that had them goes; `artifacts press-trek`: a press on GPUI's own
     /// view where the composer is, delivered as AppKit delivers one (`mouseDown:`, `mouseUp:`);
-    /// `type-native`: a key (`a`) handed to the window as AppKit hands one.
+    /// `type-native`: a key (`a`) handed to the window as AppKit hands one; `designs escape`: Esc,
+    /// handed to the app.
     #[cfg(feature = "shots")]
     pub fn shots_keys(window: &gpui_kit::Window, what: &str) -> Result<(), String> {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -710,6 +1048,22 @@ mod platform {
                         }
                     }
                 }
+                "escape" => {
+                    // Esc, to the app as AppKit hands it one: past its event monitors first.
+                    let chars = objc2_foundation::NSString::from_str("\u{1b}");
+                    let number: isize = msg_send![ns_window, windowNumber];
+                    let none: *mut AnyObject = std::ptr::null_mut();
+                    let class = objc2::class!(NSEvent);
+                    let app: *mut AnyObject =
+                        msg_send![objc2::class!(NSApplication), sharedApplication];
+                    for kind in [10usize, 11] {
+                        let event: *mut AnyObject = msg_send![class, keyEventWithType: kind, location: NSPoint::new(0., 0.), modifierFlags: 0usize, timestamp: 0f64, windowNumber: number, context: none, characters: &*chars, charactersIgnoringModifiers: &*chars, isARepeat: false, keyCode: 53u16];
+                        if event.is_null() {
+                            return Err("AppKit made no event".into());
+                        }
+                        let _: () = msg_send![app, sendEvent: event];
+                    }
+                }
                 "type-native" => {
                     // `a`, down and up, to the window as AppKit hands it a key: to its first
                     // responder, or the window itself when no view has the keys.
@@ -745,6 +1099,22 @@ mod platform {
         "SpeculationRulesPrefetchEnabled",
         "LinkDNSPrefetchEnabled",
         "DNSPrefetchingEnabled",
+    ];
+    const PAGE_OFF: &[&str] = &[
+        "MediaDevicesEnabled",
+        "ScreenCaptureEnabled",
+        "SpeechRecognitionEnabled",
+        "GeolocationAPIEnabled",
+        "NotificationsEnabled",
+        "WebAuthenticationEnabled",
+        "WebShareEnabled",
+        "ServiceWorkersEnabled",
+        "StorageAccessAPIEnabled",
+        "ScreenWakeLockAPIEnabled",
+        // A picture on the page is drawn when its place is, never a moment later: later is too
+        // late for the page's own picture, which is then taken with an empty place in it.
+        "LargeImageAsyncDecodingEnabled",
+        "AnimatedImageAsyncDecodingEnabled",
     ];
 
     /// What `Ending` answers with, and what it stands in front of.
@@ -823,6 +1193,154 @@ mod platform {
     /// if this WebKit has it; one it lacks is logged, and for WebRTC the bootstrap's removal of
     /// the constructors still stands.
     pub fn harden(web: &wry::WebView) {
+        switch_off(web, OFF);
+    }
+
+    /// What a frame's page has no use for, off as well, and all it could ask for refused.
+    pub fn harden_page(web: &wry::WebView) -> Result<(), String> {
+        switch_off(web, OFF);
+        switch_off(web, PAGE_OFF);
+        shut(web);
+        holds(&still_on(web))
+    }
+
+    /// Whether a page can be held by a WebKit that still has `on` on after all that: one with a
+    /// way out no policy covers, or to a camera, runs no page.
+    fn holds(on: &[&str]) -> Result<(), String> {
+        match on {
+            [] => Ok(()),
+            _ => Err(format!(
+                "WebKit can’t hold a page here ({}).",
+                on.join(", ")
+            )),
+        }
+    }
+
+    /// Which of the two that matter most a page of this view would have, as WebKit itself says.
+    /// Not to be asked is to be on.
+    fn still_on(web: &wry::WebView) -> Vec<&'static str> {
+        use wry::WebViewExtMacOS as _;
+        let view = web.webview();
+        let mut on = vec!["PeerConnectionEnabled", "MediaDevicesEnabled"];
+        // SAFETY: as `switch_off`; both getters give a BOOL.
+        unsafe {
+            let config: *mut AnyObject = msg_send![&*view, configuration];
+            let prefs: *mut AnyObject = match config.is_null() {
+                true => return on,
+                false => msg_send![config, preferences],
+            };
+            let Some(prefs) = prefs.as_ref() else {
+                return on;
+            };
+            let asks: bool =
+                msg_send![prefs, respondsToSelector: objc2::sel!(_peerConnectionEnabled)];
+            if asks && !msg_send![prefs, _peerConnectionEnabled] {
+                on.retain(|n| *n != "PeerConnectionEnabled");
+            }
+            let asks: bool =
+                msg_send![prefs, respondsToSelector: objc2::sel!(_mediaDevicesEnabled)];
+            if asks && !msg_send![prefs, _mediaDevicesEnabled] {
+                on.retain(|n| *n != "MediaDevicesEnabled");
+            }
+        }
+        on
+    }
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements, and there are no ivars.
+        #[unsafe(super(NSObject))]
+        #[name = "TrekPageUIDelegate"]
+        /// What a frame's page asks the system for is refused here, in the place of wry's
+        /// delegate: a file to choose (whose panel would stand over all of Trek until it's
+        /// answered), a camera or a microphone. What this doesn't answer, WebKit takes for a no:
+        /// another window, and a dialog.
+        pub struct Shut;
+
+        impl Shut {
+            #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+            fn open_panel(
+                &self,
+                _view: *mut AnyObject,
+                _asked: *mut AnyObject,
+                _frame: *mut AnyObject,
+                done: &block2::Block<dyn Fn(*mut AnyObject)>,
+            ) {
+                done.call((std::ptr::null_mut(),));
+            }
+
+            #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+            fn capture(
+                &self,
+                _view: *mut AnyObject,
+                _origin: *mut AnyObject,
+                _frame: *mut AnyObject,
+                _kind: isize,
+                done: &block2::Block<dyn Fn(isize)>,
+            ) {
+                /// `WKPermissionDecisionDeny`.
+                const DENY: isize = 2;
+                done.call((DENY,));
+            }
+        }
+
+        unsafe impl NSObjectProtocol for Shut {}
+    );
+
+    impl Shut {
+        fn new() -> Retained<Self> {
+            // SAFETY: NSObject's `init`.
+            unsafe { msg_send![super(Self::alloc().set_ivars(())), init] }
+        }
+    }
+
+    /// The view's page asks `Shut` from now on. WebKit holds a delegate weakly, so the view keeps
+    /// it itself.
+    fn shut(web: &wry::WebView) {
+        use wry::WebViewExtMacOS as _;
+        static KEPT: u8 = 0;
+        let view = web.webview();
+        let shut = Shut::new();
+        // SAFETY: the live view, on the main thread; the key is a place of this module's own.
+        unsafe {
+            let of: *const AnyObject = Retained::as_ptr(&view).cast();
+            objc2::ffi::objc_setAssociatedObject(
+                of.cast_mut(),
+                (&raw const KEPT).cast(),
+                Retained::as_ptr(&shut).cast_mut().cast(),
+                objc2::ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC,
+            );
+            let _: () = msg_send![&*view, setUIDelegate: &*shut];
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_page_that_asks_for_a_file_gets_none_and_no_panel() {
+            let got = std::rc::Rc::new(std::cell::Cell::new(None));
+            let hears = got.clone();
+            let done = block2::RcBlock::new(move |urls: *mut AnyObject| {
+                hears.set(Some(urls.is_null()));
+            });
+            let none: *mut AnyObject = std::ptr::null_mut();
+            let shut = Shut::new();
+            // SAFETY: `Shut`'s own method, which looks at none of what it's given but the block.
+            unsafe {
+                let _: () = msg_send![&*shut, webView: none, runOpenPanelWithParameters: none, initiatedByFrame: none, completionHandler: &*done];
+            }
+            assert_eq!(got.get(), Some(true));
+        }
+
+        #[test]
+        fn a_webkit_that_cant_be_told_runs_no_page() {
+            assert!(holds(&[]).is_ok());
+            assert!(holds(&["PeerConnectionEnabled"]).is_err());
+        }
+    }
+
+    fn switch_off(web: &wry::WebView, names: &[&str]) {
         use wry::WebViewExtMacOS as _;
         let view = web.webview();
         let mut off: Vec<String> = Vec::new();
@@ -839,9 +1357,15 @@ mod platform {
             };
             let has: bool =
                 msg_send![prefs, respondsToSelector: objc2::sel!(_setPeerConnectionEnabled:)];
-            if has {
+            if has && names.contains(&"PeerConnectionEnabled") {
                 let _: () = msg_send![prefs, _setPeerConnectionEnabled: false];
-                off.push(OFF[0].to_string());
+                off.push("PeerConnectionEnabled".to_string());
+            }
+            let has: bool =
+                msg_send![prefs, respondsToSelector: objc2::sel!(_setMediaDevicesEnabled:)];
+            if has && names.contains(&"MediaDevicesEnabled") {
+                let _: () = msg_send![prefs, _setMediaDevicesEnabled: false];
+                off.push("MediaDevicesEnabled".to_string());
             }
             let class = objc2::class!(WKPreferences);
             let lists: bool = msg_send![class, respondsToSelector: objc2::sel!(_features)];
@@ -860,7 +1384,7 @@ mod platform {
                     let Some(key) = key.as_ref().map(|k| k.to_string()) else {
                         continue;
                     };
-                    if OFF.contains(&key.as_str()) {
+                    if names.contains(&key.as_str()) {
                         let _: () = msg_send![prefs, _setEnabled: false, forFeature: feature];
                         if !off.contains(&key) {
                             off.push(key);
@@ -869,7 +1393,7 @@ mod platform {
                 }
             }
         }
-        for name in OFF.iter().filter(|n| !off.iter().any(|o| o == *n)) {
+        for name in names.iter().filter(|n| !off.iter().any(|o| o == *n)) {
             tracing::warn!("artifact: this WebKit has no switch named {name}");
         }
     }
@@ -926,6 +1450,109 @@ mod platform {
         unsafe { view.takeSnapshotWithConfiguration_completionHandler(None, &done) };
         Some(rx)
     }
+
+    /// A picture of the engine's, on its way to another thread.
+    struct Taken(core_graphics::image::CGImage);
+    // SAFETY: a CGImage never changes once made, and Core Graphics reads one on any thread.
+    unsafe impl Send for Taken {}
+
+    /// The view as pixels (RGBA, sRGB). They're copied out on a thread of their own: a long
+    /// page's are a hundred megabytes, which on the main thread is a visible stop.
+    pub fn picture(
+        web: &wry::WebView,
+    ) -> Option<async_channel::Receiver<Result<image::RgbaImage, String>>> {
+        use core_graphics::image::CGImage;
+        use foreign_types::ForeignType as _;
+        use objc2_app_kit::NSImage;
+        use objc2_foundation::NSError;
+        use wry::WebViewExtMacOS as _;
+        let (tx, rx) = async_channel::bounded(1);
+        let done = block2::RcBlock::new(move |image: *mut NSImage, _: *mut NSError| {
+            let none = std::ptr::null_mut::<AnyObject>();
+            // SAFETY: WebKit hands a valid image or nil; the CGImage it answers with is the
+            // image's own, so it's retained before it's kept.
+            let taken = unsafe {
+                image.as_ref().and_then(|image| {
+                    let cg: *mut std::ffi::c_void = msg_send![image, CGImageForProposedRect: std::ptr::null_mut::<NSRect>(), context: none, hints: none];
+                    (!cg.is_null()).then(|| {
+                        core_foundation::base::CFRetain(cg);
+                        Taken(CGImage::from_ptr(cg.cast()))
+                    })
+                })
+            };
+            let tx = tx.clone();
+            let copy = move || {
+                let pixels = taken.ok_or("WebKit took no picture").and_then(pixels);
+                let _ = tx.try_send(pixels.map_err(str::to_string));
+            };
+            if let Err(why) = std::thread::Builder::new()
+                .name("frame-picture".into())
+                .spawn(copy)
+            {
+                tracing::warn!("frame page: {why}");
+            }
+        });
+        let view = web.webview();
+        // SAFETY: called on the main thread with a live view; WebKit copies the block.
+        unsafe { view.takeSnapshotWithConfiguration_completionHandler(None, &done) };
+        Some(rx)
+    }
+
+    fn pixels(taken: Taken) -> Result<image::RgbaImage, &'static str> {
+        use core_graphics::base::kCGImageAlphaPremultipliedLast;
+        use core_graphics::color_space::{CGColorSpace, kCGColorSpaceSRGB};
+        use core_graphics::context::CGContext;
+        use core_graphics::geometry::{CGPoint, CGRect, CGSize};
+        use foreign_types::ForeignType as _;
+        let Taken(image) = taken;
+        let (w, h) = (image.width(), image.height());
+        if w == 0 || h == 0 || (w * h) as u64 > trek_core::designs::PIXEL_CAP {
+            return Err("the page is too large.");
+        }
+        // SAFETY: a constant of the system's.
+        let space = CGColorSpace::create_with_name(unsafe { kCGColorSpaceSRGB })
+            .ok_or("no colour space")?;
+        unsafe extern "C" {
+            fn CGImageGetBitmapInfo(image: *mut std::ffi::c_void) -> u32;
+        }
+        /// Blue, green, red, alpha, a byte each (`kCGBitmapByteOrder32Little`, alpha first).
+        const BGRA: u32 = 2 << 12 | 2;
+        // SAFETY: both live as long as `image` and `space` do.
+        let plain = unsafe {
+            CGImageGetBitmapInfo(image.as_ptr().cast()) == BGRA
+                && core_foundation::base::CFEqual(
+                    image.color_space().as_ptr().cast(),
+                    space.as_ptr().cast(),
+                ) != 0
+        };
+        // Its bytes as they are: Core Graphics keeps a copy of every picture it draws, hundreds
+        // of megabytes for a board of pages, and no longer needed by anyone.
+        if plain && image.bits_per_pixel() == 32 {
+            let (row, data) = (image.bytes_per_row(), image.data());
+            let mut out = Vec::with_capacity(w * h * 4);
+            for line in data.bytes().chunks(row).take(h) {
+                let line = line.get(..w * 4).ok_or("the picture is cut short.")?;
+                for px in line.as_chunks::<4>().0 {
+                    out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+                }
+            }
+            return image::RgbaImage::from_raw(w as u32, h as u32, out).ok_or("no picture");
+        }
+        let mut out = vec![0u8; w * h * 4];
+        let context = CGContext::create_bitmap_context(
+            Some(out.as_mut_ptr().cast()),
+            w,
+            h,
+            8,
+            w * 4,
+            &space,
+            kCGImageAlphaPremultipliedLast,
+        );
+        let all = CGRect::new(&CGPoint::new(0., 0.), &CGSize::new(w as f64, h as f64));
+        context.draw_image(all, &image);
+        drop(context);
+        image::RgbaImage::from_raw(w as u32, h as u32, out).ok_or("no picture")
+    }
 }
 
 /// `keys` pressed in web view `web`, as the system delivers them (the capture build's `browser
@@ -933,6 +1560,13 @@ mod platform {
 #[cfg(all(feature = "shots", target_os = "linux"))]
 pub fn press_in_web_view(web: &wry::WebView, keys: &str) -> Result<(), String> {
     platform::press(web, keys)
+}
+
+/// Pages out of sight are laid out at `scale` per cent from now on, whatever the display's is (the
+/// capture build's `designs scale`); 0: the display's again.
+#[cfg(all(feature = "shots", windows))]
+pub fn test_scale(scale: u32) {
+    platform::TEST_SCALE.store(scale, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// A click of the user's own at (`x`, `y`) of web view `web`, as the system delivers one (the
@@ -1113,6 +1747,157 @@ mod platform {
     /// directive and the bootstrap's removal of the constructors are what stand.
     pub fn harden(_: &wry::WebView) {}
 
+    /// The scale pages out of sight are laid out at in a capture run, in per cent (`designs scale`);
+    /// 0: the display's.
+    #[cfg(feature = "shots")]
+    pub static TEST_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    /// `web` at `TEST_SCALE`, as WebView2 has it on a display of that scale. False: there's none.
+    #[cfg(feature = "shots")]
+    pub fn aside_at_test_scale(web: &wry::WebView, width: f32, height: f32) -> bool {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller3;
+        use windows_61::core::Interface as _;
+        use wry::WebViewExtWindows as _;
+        let scale = TEST_SCALE.load(std::sync::atomic::Ordering::Relaxed);
+        if scale == 0 {
+            return false;
+        }
+        let k = f64::from(scale) / 100.;
+        let Ok(controller) = web.controller().cast::<ICoreWebView2Controller3>() else {
+            return false;
+        };
+        // SAFETY: COM calls on the view's own thread.
+        let set = unsafe {
+            controller
+                .SetShouldDetectMonitorScaleChanges(false)
+                .and_then(|()| controller.SetRasterizationScale(k))
+        };
+        set.is_ok()
+            && web
+                .set_bounds(wry::Rect {
+                    position: wry::dpi::PhysicalPosition::new(0, 0).into(),
+                    size: wry::dpi::PhysicalSize::new(
+                        (f64::from(width) * k).round() as u32,
+                        (f64::from(height) * k).round() as u32,
+                    )
+                    .into(),
+                })
+                .is_ok()
+    }
+
+    /// The arguments of the engine that runs frames' pages with no host allowed: no name or
+    /// address leads anywhere, what is sent goes to a proxy that isn't there (this computer's own
+    /// servers too), and WebRTC has no way of its own past it. The first is wry's own default,
+    /// which arguments of ours replace.
+    pub const SHUT: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+        --host-resolver-rules=\"MAP * ~NOTFOUND\" --proxy-server=http://127.0.0.1:9 \
+        --proxy-bypass-list=<-loopback> --dns-prefetch-disable --disable-background-networking \
+        --force-webrtc-ip-handling-policy=disable_non_proxied_udp \
+        --webrtc-ip-handling-policy=disable_non_proxied_udp";
+
+    /// A frame's page has no word with Trek (no messages, no objects of Trek's), puts up no
+    /// dialogs, opens no apps, is offered nothing the user typed elsewhere, and is refused whatever
+    /// it asks for. A WebView2 that can't do all of it runs no page.
+    pub fn harden_page(web: &wry::WebView) -> Result<(), String> {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PERMISSION_STATE_DENY, ICoreWebView2_18, ICoreWebView2Settings4,
+        };
+        use webview2_com::{
+            LaunchingExternalUriSchemeEventHandler, PermissionRequestedEventHandler,
+        };
+        use windows_61::core::{Interface as _, Result as Done};
+        use wry::WebViewExtWindows as _;
+        let webview = web.webview();
+        let mut token = 0;
+        // SAFETY: COM calls on the view's own thread, which WebView2 calls the handlers back on.
+        let mut shut = || -> Done<()> {
+            unsafe {
+                let settings = webview.Settings()?;
+                settings.SetIsWebMessageEnabled(false)?;
+                settings.SetAreHostObjectsAllowed(false)?;
+                settings.SetAreDefaultScriptDialogsEnabled(false)?;
+                let filling = settings.cast::<ICoreWebView2Settings4>()?;
+                filling.SetIsGeneralAutofillEnabled(false)?;
+                filling.SetIsPasswordAutosaveEnabled(false)?;
+                webview.add_PermissionRequested(
+                    &PermissionRequestedEventHandler::create(Box::new(|_, args| match args {
+                        Some(args) => args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY),
+                        None => Ok(()),
+                    })),
+                    &mut token,
+                )?;
+                (webview.cast::<ICoreWebView2_18>()?).add_LaunchingExternalUriScheme(
+                    &LaunchingExternalUriSchemeEventHandler::create(Box::new(
+                        |_, args| match args {
+                            Some(args) => args.SetCancel(true),
+                            None => Ok(()),
+                        },
+                    )),
+                    &mut token,
+                )
+            }
+        };
+        shut().map_err(|why| format!("WebView2 can’t hold a page here: {why}"))
+    }
+
+    /// Report the page's process ending.
+    pub fn watch_end(web: &wry::WebView, events: async_channel::Sender<super::Event>) {
+        use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND;
+        use webview2_com::ProcessFailedEventHandler;
+        use wry::WebViewExtWindows as _;
+        let mut token = 0;
+        // SAFETY: as `harden_page`.
+        unsafe {
+            let _ = web.webview().add_ProcessFailed(
+                &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else {
+                        return Ok(());
+                    };
+                    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                    args.ProcessFailedKind(&mut kind)?;
+                    // The browser's process (0) takes the page with it; the page's own is 1.
+                    if kind.0 <= 1 {
+                        let _ = events.try_send(super::Event::Ended);
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
+        }
+    }
+
+    /// Esc is Trek's: WebView2 asks here before it hands the page the key.
+    pub fn watch_escape(web: &wry::WebView, events: async_channel::Sender<super::Event>) {
+        use webview2_com::AcceleratorKeyPressedEventHandler;
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+        };
+        use wry::WebViewExtWindows as _;
+        const ESCAPE: u32 = 0x1B;
+        let mut token = 0;
+        // SAFETY: as `harden_page`.
+        unsafe {
+            let _ = web.controller().add_AcceleratorKeyPressed(
+                &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else {
+                        return Ok(());
+                    };
+                    let (mut key, mut kind) = (0, COREWEBVIEW2_KEY_EVENT_KIND::default());
+                    args.VirtualKey(&mut key)?;
+                    args.KeyEventKind(&mut kind)?;
+                    if key == ESCAPE {
+                        args.SetHandled(true)?;
+                        if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN {
+                            let _ = events.try_send(super::Event::Escape);
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
+        }
+    }
+
     /// Report what the page asks to open, with what WebView2 says of a user gesture: a new
     /// window (`NewWindowRequested`; never made, whoever else hears the event) and a navigation
     /// away from the document at `origin` (`NavigationStarting`; cancelled here as wry's own
@@ -1224,6 +2009,22 @@ mod platform {
         web: &wry::WebView,
     ) -> Option<async_channel::Receiver<Result<Vec<u8>, String>>> {
         Some(crate::panels::browser::capture_png(web))
+    }
+
+    /// The view as pixels.
+    pub fn picture(
+        web: &wry::WebView,
+    ) -> Option<async_channel::Receiver<Result<image::RgbaImage, String>>> {
+        let (tx, rx) = async_channel::bounded(1);
+        let taken = snapshot(web)?;
+        std::thread::spawn(move || {
+            let png = taken.recv_blocking().unwrap_or_else(|e| Err(e.to_string()));
+            let _ = tx.try_send(png.and_then(|png| {
+                let picture = image::load_from_memory(&png).map_err(|e| e.to_string())?;
+                Ok(picture.into_rgba8())
+            }));
+        });
+        Some(rx)
     }
 }
 
@@ -1338,6 +2139,12 @@ mod platform {
         false
     }
 
+    /// How many of the display's pixels GTK takes for one of the view's points.
+    pub fn engine_scale(web: &wry::WebView) -> f32 {
+        use gtk::prelude::WidgetExt as _;
+        wry::WebViewExtUnix::webview(web).scale_factor().max(1) as f32
+    }
+
     /// What a page's view does without that no policy directive stops in WebKit, by WebKit's own
     /// name for each switch (as on the Mac): WebRTC, and `<link rel="preconnect">` and its kin.
     const OFF: &[&str] = &[
@@ -1347,6 +2154,99 @@ mod platform {
         "LinkPrefetchEnabled",
         "SpeculationRulesPrefetchEnabled",
     ];
+
+    /// What a frame's page is without besides, as on the Mac.
+    const PAGE_OFF: &[&str] = &[
+        "MediaDevicesEnabled",
+        "ScreenCaptureEnabled",
+        "SpeechRecognitionEnabled",
+        "GeolocationAPIEnabled",
+        "NotificationsEnabled",
+        "WebAuthenticationEnabled",
+        "WebShareEnabled",
+        "ServiceWorkersEnabled",
+        "StorageAccessAPIEnabled",
+        "ScreenWakeLockAPIEnabled",
+        "LargeImageAsyncDecodingEnabled",
+        "AnimatedImageAsyncDecodingEnabled",
+    ];
+
+    /// A frame's page is without all that, has no word with Trek (wry hears every page's
+    /// messages, whether or not anyone wants them), puts up no windows of the system's (a dialog,
+    /// a file to choose, paper, a note), and is refused whatever it asks for.
+    pub fn harden_page(web: &wry::WebView) -> Result<(), String> {
+        use webkit2gtk::{
+            FileChooserRequestExt as _, PermissionRequestExt as _, SettingsExt as _,
+            UserContentManagerExt as _, WebViewExt as _,
+        };
+        harden(web);
+        let view = wry::WebViewExtUnix::webview(web);
+        let (Some(settings), Some(manager)) = (view.settings(), view.user_content_manager()) else {
+            return Err("WebKitGTK can’t hold a page here.".into());
+        };
+        settings.set_enable_media_stream(false);
+        settings.set_enable_fullscreen(false);
+        settings.set_javascript_can_access_clipboard(false);
+        let off = features_off(&settings, PAGE_OFF);
+        for name in PAGE_OFF.iter().filter(|n| !off.iter().any(|o| o == *n)) {
+            tracing::info!("frame page: this WebKitGTK has no switch named {name}");
+        }
+        manager.unregister_script_message_handler("ipc");
+        view.connect_permission_request(|_, request| {
+            request.deny();
+            true
+        });
+        view.connect_script_dialog(|_, _| true);
+        view.connect_print(|_, _| true);
+        view.connect_show_notification(|_, _| true);
+        view.connect_run_file_chooser(|_, request| {
+            request.cancel();
+            true
+        });
+        Ok(())
+    }
+
+    /// Whether WebKitGTK can run a page in its sandbox here: looked at once, as WebKitGTK looks
+    /// for it, because it ends the whole app when it can't. Without it a page's process would have
+    /// the user's own rights, so none is run.
+    pub fn sandbox_starts() -> Result<(), String> {
+        static STARTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let starts = *STARTS.get_or_init(|| {
+            // In these WebKitGTK leaves its own sandbox off.
+            let boxed = ["/.dockerenv", "/run/.containerenv", "/.flatpak-info"]
+                .iter()
+                .any(|p| std::path::Path::new(p).exists());
+            let there = std::path::Path::new("/usr/bin/xdg-dbus-proxy").exists();
+            let made = std::process::Command::new("/usr/bin/bwrap")
+                .args(["--unshare-all", "--ro-bind", "/", "/", "--proc", "/proc"])
+                .args(["--dev", "/dev", "/usr/bin/true"])
+                .stdin(std::process::Stdio::null())
+                .output();
+            let made = made.is_ok_and(|o| o.status.success());
+            tracing::info!("frame page: sandbox boxed={boxed} proxy={there} made={made}");
+            !boxed && there && made
+        });
+        match starts {
+            true => Ok(()),
+            false => {
+                Err("pages need the system’s sandbox (bubblewrap), which didn’t start.".into())
+            }
+        }
+    }
+
+    /// Esc is Trek's: GTK asks here before the page is handed the key.
+    pub fn watch_escape(web: &wry::WebView, events: async_channel::Sender<super::Event>) {
+        use gtk::prelude::WidgetExt as _;
+        use wry::WebViewExtUnix as _;
+        let view = web.webview();
+        view.connect_key_press_event(move |_, key| {
+            if key.keyval() != gtk::gdk::keys::constants::Escape {
+                return gtk::glib::Propagation::Proceed;
+            }
+            let _ = events.try_send(super::Event::Escape);
+            gtk::glib::Propagation::Stop
+        });
+    }
 
     /// No WebRTC in a page's view, no window a script opens by itself (both WebKitGTK's
     /// defaults, set here so they don't depend on it), no DNS prefetching, and `OFF` switched
@@ -1360,17 +2260,17 @@ mod platform {
         settings.set_enable_webrtc(false);
         settings.set_javascript_can_open_windows_automatically(false);
         settings.set_enable_dns_prefetching(false);
-        let off = features_off(&settings);
+        let off = features_off(&settings, OFF);
         for name in OFF.iter().skip(1).filter(|n| !off.iter().any(|o| o == *n)) {
             tracing::warn!("artifact: this WebKitGTK has no switch named {name}");
         }
     }
 
-    /// Switch `OFF` off in `settings` through WebKitGTK's feature list (2.42 and later), and
+    /// Switch `names` off in `settings` through WebKitGTK's feature list (2.42 and later), and
     /// say which were found. The bindings Trek builds with stop at 2.40, so the six functions
     /// are looked up in the running library by name: an older WebKitGTK has none of them, and
     /// nothing is called.
-    fn features_off(settings: &webkit2gtk::Settings) -> Vec<String> {
+    fn features_off(settings: &webkit2gtk::Settings, names: &[&str]) -> Vec<String> {
         use gtk::glib::object::ObjectType as _;
         use std::ffi::{CStr, c_char, c_int, c_void};
         /// The function named `name` in the running process, as a pointer to cast.
@@ -1425,7 +2325,7 @@ mod platform {
                     continue;
                 }
                 let name = CStr::from_ptr(name).to_string_lossy().into_owned();
-                if OFF.contains(&name.as_str()) {
+                if names.contains(&name.as_str()) {
                     set(settings.as_ptr().cast(), feature, 0);
                     off.push(name);
                 }
@@ -1563,6 +2463,13 @@ mod platform {
     pub fn snapshot(_: &wry::WebView) -> Option<async_channel::Receiver<Result<Vec<u8>, String>>> {
         None
     }
+
+    /// The view as pixels.
+    pub fn picture(
+        web: &wry::WebView,
+    ) -> Option<async_channel::Receiver<Result<image::RgbaImage, String>>> {
+        Some(crate::panels::browser::capture_pixels(web))
+    }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
@@ -1588,6 +2495,10 @@ mod platform {
     }
 
     pub fn harden(_: &wry::WebView) {}
+
+    pub fn harden_page(_: &wry::WebView) -> Result<(), String> {
+        Err("pages can’t be run here.".into())
+    }
 
     #[cfg(feature = "shots")]
     pub fn click_at(_: &wry::WebView, _: f64, _: f64) -> Result<(), String> {

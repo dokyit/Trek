@@ -23,6 +23,7 @@ pub mod composer;
 pub mod context_popover;
 pub mod cost;
 pub mod deep_link;
+pub mod designs;
 pub mod diff_review;
 pub mod fluent;
 mod quotes;
@@ -336,6 +337,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     bindings.extend(
         artifact::key_bindings()
             .into_iter()
+            .chain(designs::key_bindings())
             .map(|b| b.with_meta(keys::TREK)),
     );
     bindings
