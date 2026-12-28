@@ -199,9 +199,10 @@ class QuoteTest {
         assertEquals(ComposerDraft("/side why?\n\nAnd run"), ComposerDraft("/side why?\nLook at this\n\nAnd run").without("Look at this"))
         assertEquals(ComposerDraft("Draw a map"), ComposerDraft("Draw a map").without("Look at this"))
         assertEquals(ComposerDraft("Here"), ComposerDraft("Here").without(""))
-        // A keyboard leaves a space at the end.
-        assertEquals(ComposerDraft("And run"), ComposerDraft("Look at this ").adding("And run").without("Look at this "))
-        assertEquals(ComposerDraft("/side why?"), ComposerDraft("Look at this ").restoring("/side why?").without("Look at this "))
+        // A keyboard leaves a space at the end, and the message goes without it.
+        assertEquals(ComposerDraft("And run"), ComposerDraft("Look at this ").adding("And run").without("Look at this"))
+        assertEquals(ComposerDraft("/side why?"), ComposerDraft("Look at this ").restoring("/side why?").without("Look at this"))
+        assertEquals(ComposerDraft("Look at this"), ComposerDraft("Look at this").adding("Look at this").without("Look at this"))
     }
 
     @Test fun aSideQuestionGoesBackAsItWasTyped() {
