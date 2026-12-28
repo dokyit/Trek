@@ -7,6 +7,7 @@ use gpui_kit::Context;
 use std::path::{Path, PathBuf};
 use trek_core::designs::chat::{Left, Note};
 use trek_core::store::{Item, Thread};
+use trek_i18n::said;
 
 /// A request an agent is at, for whoever isn't looking at its board.
 #[derive(Debug, Clone, PartialEq)]
@@ -149,8 +150,8 @@ impl Workspace {
         };
         cx.emit(WorkspaceEvent::Attention {
             message: match failed {
-                true => format!("Failed: {title}"),
-                false => format!("Finished: {title}"),
+                true => said!("alert-failed", title = &title),
+                false => said!("alert-finished", title = &title),
             },
             thread: id.to_string(),
             button: None,

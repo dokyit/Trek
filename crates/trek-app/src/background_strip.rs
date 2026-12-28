@@ -21,6 +21,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
 use trek_agents::BackgroundKind;
+use trek_i18n::t;
 
 const ROW: f32 = 28.;
 /// The slim line the strip folds to when put away.
@@ -304,11 +305,11 @@ impl BackgroundStrip {
                     .text_color(theme.foreground)
             })
             .child(Icon::new(crate::assets::Lucide::Activity).size(px(14.)))
-            .child("Background")
+            .child(t!("background-strip"))
             .child(
                 div()
                     .text_size(to_rems(text::META))
-                    .child(format!("· {n} running")),
+                    .child(t!("background-strip-count", count = n)),
             )
             .child(div().flex_1())
             .child(Icon::new(IconName::ChevronUp).xsmall())
@@ -360,7 +361,11 @@ impl BackgroundStrip {
                 .ghost()
                 .xsmall()
                 .icon(Icon::new(crate::assets::Lucide::Square).text_color(muted))
-                .tooltip(if r.stopping { "Stopping…" } else { "Stop it" })
+                .tooltip(if r.stopping {
+                    t!("background-strip-stopping")
+                } else {
+                    t!("background-strip-stop-tip")
+                })
                 .disabled(r.stopping)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -405,7 +410,7 @@ impl BackgroundStrip {
                 .ghost()
                 .xsmall()
                 .icon(Icon::new(crate::assets::Lucide::ChevronsDownUp).text_color(muted))
-                .tooltip("Put away")
+                .tooltip(t!("background-strip-hide"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
                     this.set_hidden(true, cx);
@@ -415,7 +420,7 @@ impl BackgroundStrip {
             if r.readable {
                 String::new()
             } else {
-                "running".into()
+                t!("background-strip-running")
             }
         });
         let trigger = Trigger {
@@ -523,7 +528,11 @@ impl BackgroundStrip {
                 .small()
                 .outline()
                 .icon(Icon::new(crate::assets::Lucide::Square))
-                .label(if r.stopping { "Stopping…" } else { "Stop" })
+                .label(if r.stopping {
+                    t!("background-strip-stopping")
+                } else {
+                    t!("composer-stop")
+                })
                 .disabled(r.stopping)
                 .on_click(cx.listener(move |this, _, _, cx| this.stop(&id, cx)))
         });
@@ -533,21 +542,18 @@ impl BackgroundStrip {
                 .small()
                 .ghost()
                 .icon(Icon::new(IconName::ExternalLink))
-                .label("Full output")
+                .label(t!("background-strip-full-output"))
                 .tooltip(file.display().to_string())
                 .on_click(move |_, _, _| open_in_text_editor(&file))
         });
         let note = if !r.readable {
-            format!(
-                "{} doesn't share this task's output while it runs.",
-                agent.display_name()
-            )
+            t!("background-strip-not-shared", agent = agent.display_name())
         } else if text.as_deref().is_some_and(|t| !t.trim().is_empty()) {
-            "The end of its output, read every few seconds.".to_string()
+            t!("background-strip-output-note")
         } else if text.is_some() {
-            "Nothing printed yet.".to_string()
+            t!("background-strip-no-output")
         } else {
-            "Reading its output…".to_string()
+            t!("background-strip-reading")
         };
         crate::ui::menu_surface(cx)
             .id("bg-output-card")
@@ -722,12 +728,12 @@ pub fn kind_icon(kind: BackgroundKind) -> Icon {
     }
 }
 
-fn kind_label(kind: BackgroundKind) -> &'static str {
+fn kind_label(kind: BackgroundKind) -> String {
     match kind {
-        BackgroundKind::Shell => "Command",
-        BackgroundKind::Monitor => "Watching",
-        BackgroundKind::Agent => "Sub-agent",
-        BackgroundKind::Other => "Task",
+        BackgroundKind::Shell => t!("rules-kind-command"),
+        BackgroundKind::Monitor => t!("background-strip-watching"),
+        BackgroundKind::Agent => t!("workers-one"),
+        BackgroundKind::Other => t!("background-strip-task"),
     }
 }
 

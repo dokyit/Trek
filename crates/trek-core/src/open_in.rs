@@ -158,11 +158,15 @@ pub const MAC_APPS: &[(&str, &str)] = &[
 ];
 
 /// Those of `MAC_APPS` this Mac has: Terminal always (it comes with macOS), the rest when installed.
-/// As last found (`Kept`).
+/// As last found (`Kept`); Terminal alone until the first look is done.
 pub fn mac_apps() -> Vec<(&'static str, &'static str)> {
-    static KEPT: Kept<Vec<(&'static str, &'static str)>> = Kept::new();
-    KEPT.get(find_mac_apps)
+    MAC_KEPT.get(find_mac_apps).unwrap_or_else(|| {
+        let terminal = MAC_APPS.iter().copied().filter(|(_, a)| *a == "Terminal");
+        terminal.collect()
+    })
 }
+
+static MAC_KEPT: Kept<Vec<(&'static str, &'static str)>> = Kept::new();
 
 fn find_mac_apps() -> Vec<(&'static str, &'static str)> {
     looked();
@@ -173,19 +177,18 @@ fn find_mac_apps() -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// Find this machine's Open in programs now, on the caller's thread, so the first menu or hub drawn
-/// has them without waiting (Trek does it at launch, off the UI thread, once the login PATH is in).
+/// Find this machine's Open in programs now, on the caller's thread, and keep them for the menus
+/// and the hub (Trek does it at launch, off the UI thread). Linux's are the app's to find.
 pub fn warm() {
     if cfg!(windows) {
-        let _ = windows_targets();
+        WINDOWS_KEPT.look(find_windows_targets);
     } else if cfg!(target_os = "macos") {
-        let _ = mac_apps();
+        MAC_KEPT.look(find_mac_apps);
     }
 }
 
-/// How many times this thread has looked for the Open in programs (`warm`, an ask before the first
-/// answer): a test holds a window's frames to none. A look again once an answer is old happens on
-/// a thread of its own.
+/// How many times this thread has looked for the Open in programs (`warm`): a test holds a window's
+/// frames to none. A look again once an answer is old happens on a thread of its own.
 pub fn lookups_on_this_thread() -> usize {
     LOOKED.with(std::cell::Cell::get)
 }
@@ -194,7 +197,8 @@ thread_local! {
     static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn looked() {
+/// Count a look for the Open in programs on this thread (`lookups_on_this_thread`).
+pub fn looked() {
     LOOKED.with(|n| n.set(n.get() + 1));
 }
 
@@ -204,32 +208,38 @@ const KEEP_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 /// A lookup's answer, kept. The Open in menus are drawn with their window, the hub's on every frame
 /// while it's pinned open, and finding the programs reads the registry and searches the PATH for a
 /// dozen of them on Windows, thousands of file checks with a long PATH (it was most of each frame's
-/// time, and typing and scrolling waited on it), or looks for each app's bundle on a Mac. An answer
-/// older than `KEEP_FOR` is used while it's looked for again on a thread of its own, so a program
-/// installed meanwhile shows within a minute; only an ask before the first answer waits for one.
-struct Kept<T> {
+/// time, and typing and scrolling waited on it), looks for each app's bundle on a Mac, or searches
+/// the PATH on Linux, where one slow folder (a network's, Windows' own under WSL) held the window
+/// still for seconds. So an ask never looks and never waits: before the first look is done (`look`)
+/// it has no answer. One older than `KEEP_FOR` is used while it's looked for again on a thread of
+/// its own, so a program installed meanwhile shows within a minute.
+pub struct Kept<T> {
     found: std::sync::Mutex<Option<(std::time::Instant, T)>>,
     looking: std::sync::atomic::AtomicBool,
 }
 
 impl<T: Clone + Send + 'static> Kept<T> {
-    const fn new() -> Self {
+    #[allow(clippy::new_without_default)]
+    pub const fn new() -> Self {
         Self {
             found: std::sync::Mutex::new(None),
             looking: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
-    fn get(&'static self, find: fn() -> T) -> T {
-        if let Some((at, value)) = &*self.found.lock().unwrap_or_else(|e| e.into_inner()) {
-            if at.elapsed() > KEEP_FOR {
-                self.look_again(find);
-            }
-            return value.clone();
+    /// What was last found; `None` before the first `look` is done.
+    pub fn get(&'static self, find: fn() -> T) -> Option<T> {
+        let found = self.found.lock().unwrap_or_else(|e| e.into_inner());
+        let (at, value) = found.as_ref()?;
+        if at.elapsed() > KEEP_FOR {
+            self.look_again(find);
         }
-        let value = find();
-        self.keep(value.clone());
-        value
+        Some(value.clone())
+    }
+
+    /// `find` now, on the caller's thread, and keep what it says.
+    pub fn look(&self, find: fn() -> T) {
+        self.keep(find());
     }
 
     /// `find` on a thread of its own, unless it's already being looked for.
@@ -270,11 +280,12 @@ pub fn mac_app_installed_in(name: &str, home: &Path, exists: impl Fn(&Path) -> b
 
 /// The menu's rows for this machine (after the file manager's): each program found, as
 /// `windows_targets_with` answers them from the machine's registry and PATH. As last found
-/// (`Kept`).
+/// (`Kept`); none until the first look is done.
 pub fn windows_targets() -> Vec<Target> {
-    static KEPT: Kept<Vec<Target>> = Kept::new();
-    KEPT.get(find_windows_targets)
+    WINDOWS_KEPT.get(find_windows_targets).unwrap_or_default()
 }
+
+static WINDOWS_KEPT: Kept<Vec<Target>> = Kept::new();
 
 fn find_windows_targets() -> Vec<Target> {
     looked();
@@ -411,6 +422,36 @@ mod tests {
     use super::*;
     use std::collections::{HashMap, HashSet};
 
+    /// An ask before the first look is done has no answer and doesn't look itself: a window drawn
+    /// then never waits for a slow PATH.
+    #[test]
+    fn an_ask_before_the_first_answer_neither_looks_nor_waits() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        fn find() -> usize {
+            CALLS.fetch_add(1, Ordering::SeqCst) + 1
+        }
+        static KEPT: Kept<usize> = Kept::new();
+        for _ in 0..3 {
+            assert_eq!(KEPT.get(find), None);
+        }
+        assert_eq!(CALLS.load(Ordering::SeqCst), 0, "no ask looked");
+        // The first look, slow and on a thread of its own: an ask meanwhile isn't held by it.
+        static LET_GO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let held = LET_GO.lock().unwrap();
+        let look = std::thread::spawn(|| {
+            KEPT.look(|| {
+                drop(LET_GO.lock());
+                find()
+            })
+        });
+        assert_eq!(KEPT.get(find), None, "still looking");
+        drop(held);
+        look.join().unwrap();
+        assert_eq!(KEPT.get(find), Some(1));
+        assert_eq!(CALLS.load(Ordering::SeqCst), 1);
+    }
+
     /// The programs are looked for once, and the answer used from then on; once it's old it's still
     /// used while they're looked for again off the caller's thread, once.
     #[test]
@@ -422,8 +463,9 @@ mod tests {
             CALLS.fetch_add(1, Ordering::SeqCst) + 1
         }
         static KEPT: Kept<usize> = Kept::new();
-        assert_eq!(KEPT.get(find), 1);
-        assert_eq!(KEPT.get(find), 1, "kept");
+        KEPT.look(find);
+        assert_eq!(KEPT.get(find), Some(1));
+        assert_eq!(KEPT.get(find), Some(1), "kept");
         assert_eq!(CALLS.load(Ordering::SeqCst), 1);
         let Some(long_ago) = Instant::now().checked_sub(KEEP_FOR * 2) else {
             return;
@@ -431,11 +473,11 @@ mod tests {
         *KEPT.found.lock().unwrap() = Some((long_ago, 1));
         assert_eq!(
             KEPT.get(find),
-            1,
+            Some(1),
             "the old answer, while it's looked for again"
         );
         let deadline = Instant::now() + Duration::from_secs(10);
-        while KEPT.get(find) != 2 {
+        while KEPT.get(find) != Some(2) {
             assert!(Instant::now() < deadline, "looked for again");
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -715,6 +757,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn this_machines_rows_are_each_listed_once() {
+        warm();
         let targets = windows_targets();
         let mut seen = HashSet::new();
         assert!(

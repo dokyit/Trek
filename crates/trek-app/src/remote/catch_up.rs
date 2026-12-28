@@ -5,7 +5,7 @@
 
 use super::agent_ref;
 use crate::basecamp::{thread_waited, waited};
-use crate::workspace::accounts::NOT_SIGNED_IN;
+use crate::workspace::accounts::not_signed_in;
 use crate::workspace::permission_requests::about_line_in_english;
 use crate::workspace::usage::UsageRow;
 use crate::workspace::{PendingPermission, Scope, Workspace};
@@ -72,11 +72,11 @@ impl Workspace {
                 label: self.usage_row_label(&u)?,
                 limits: usage_limits(&u.limits),
                 plan: u.plan,
-                note: u.note,
+                note: u.note.map(String::from),
                 // An agent's own words may quote its config folder, which is named by the
                 // account's id: they stay here.
-                error: u.error.map(|e| match e == NOT_SIGNED_IN {
-                    true => e,
+                error: u.error.map(|e| match e == not_signed_in() {
+                    true => e.into(),
                     false => "Couldn't read its usage".to_string(),
                 }),
                 no_limits: u.no_limits,

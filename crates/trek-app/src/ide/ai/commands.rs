@@ -79,7 +79,7 @@ pub fn consult_command(
             )));
         };
         if let Some(why) = crate::composer::consult_refusal(&agent) {
-            return Some(Err(why));
+            return Some(Err(why.shown().into_owned()));
         }
         picked.push(consultant(agent, &model, effort));
     }
@@ -143,7 +143,7 @@ pub fn consult_prompt(
         );
     }
     if let Some(why) = trek_core::orchestrate::arena_problem(&consult) {
-        return Err(format!("{why}."));
+        return Err(why.shown().into_owned());
     }
     Ok(trek_core::orchestrate::consult_prompt(
         text,

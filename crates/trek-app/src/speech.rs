@@ -5,6 +5,7 @@
 use gpui_kit::{App, Global, Task, Window};
 use std::time::Duration;
 use trek_core::speech::{Reading, Voice, speakable, speaker};
+use trek_i18n::said;
 
 /// How often a reading is checked for having finished.
 const POLL: Duration = Duration::from_millis(250);
@@ -52,7 +53,7 @@ pub fn toggle(thread: &str, ix: usize, markdown: &str, window: &mut Window, cx: 
     let started = if stand_in {
         let said = speakable(markdown);
         match said.trim().is_empty() {
-            true => Err("There's nothing to read aloud.".to_string()),
+            true => Err(said!("speech-nothing")),
             false => {
                 if let Some(s) = cx.global_mut::<Speech>().stand_in.as_mut() {
                     s.push(said);
@@ -65,7 +66,7 @@ pub fn toggle(thread: &str, ix: usize, markdown: &str, window: &mut Window, cx: 
     };
     if let Err(e) = started {
         stop(cx);
-        crate::toast::push(window, e, cx);
+        crate::toast::push(window, e.shown().into_owned(), cx);
         return;
     }
     // What was being read stops now; this one starts on a thread, once that has gone quiet.
@@ -85,7 +86,7 @@ pub fn toggle(thread: &str, ix: usize, markdown: &str, window: &mut Window, cx: 
         .background_executor()
         .spawn(async move { speaker().speak(turn, &markdown, &Voice::default()) });
     let watch = cx.spawn(async move |cx| {
-        let mut started = started.await.err().map(|e| Reading::Failed(e.to_string()));
+        let mut started = started.await.err().map(Reading::Failed);
         loop {
             let reading = match started.take() {
                 Some(failed) => failed,
@@ -103,7 +104,11 @@ pub fn toggle(thread: &str, ix: usize, markdown: &str, window: &mut Window, cx: 
                 }
                 if let Reading::Failed(why) = reading {
                     let _ = handle.update(cx, |_, window, cx| {
-                        crate::toast::push(window, crate::toast::Toast::error(why), cx)
+                        crate::toast::push(
+                            window,
+                            crate::toast::Toast::error(why.shown().into_owned()),
+                            cx,
+                        )
                     });
                 }
                 let s = cx.global_mut::<Speech>();

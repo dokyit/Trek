@@ -15,12 +15,12 @@ use trek_agents::{AgentStatus, LimitScope, UsageLimit};
 use trek_core::AgentId;
 use trek_core::accounts::Account;
 use trek_core::store::Thread;
-
-/// What the picker and the limit bar call the user's normal login once there are others.
-pub const DEFAULT_LABEL: &str = "Default";
+use trek_i18n::{Said, said, t};
 
 /// What an account's row says until it's signed in.
-pub const NOT_SIGNED_IN: &str = "Not signed in";
+pub fn not_signed_in() -> Said {
+    said!("settings-not-signed-in")
+}
 
 /// How long an account that met a limit with no reset known isn't offered to go on with.
 const LIMITED_FOR_MS: i64 = 60 * 60_000;
@@ -74,9 +74,9 @@ fn snapshots_file() -> PathBuf {
 pub struct AccountChoice {
     /// `None`: the user's normal login.
     pub id: Option<String>,
-    pub label: String,
+    pub label: Said,
     /// Who it's signed in as, when that's known.
-    pub detail: Option<String>,
+    pub detail: Option<Said>,
 }
 
 /// An account's own report, read on Trek's tokio runtime with its folder set.
@@ -151,26 +151,26 @@ impl Workspace {
 
     /// What a thread on `account` of `agent` says it runs on. Nothing while the agent has only
     /// the user's normal login, which is what nearly everyone has.
-    pub fn account_label(&self, agent: &AgentId, account: Option<&str>) -> Option<String> {
+    pub fn account_label(&self, agent: &AgentId, account: Option<&str>) -> Option<Said> {
         if !self.has_accounts(agent) {
             return None;
         }
         Some(
             account
                 .and_then(|id| self.account(id))
-                .map_or_else(|| DEFAULT_LABEL.to_string(), |a| a.label.clone()),
+                .map_or_else(|| said!("account-default"), |a| Said::from(&a.label)),
         )
     }
 
     /// `account_label` for the agent and account `scope` runs: nothing for a thread on another
     /// machine, whose accounts are its own.
-    pub fn account_label_in(&self, scope: &Scope) -> Option<String> {
+    pub fn account_label_in(&self, scope: &Scope) -> Option<Said> {
         self.account_label_for(scope, &self.prefs_in(scope))
     }
 
     /// `account_label_in` for `prefs` as `scope`'s menus show them: a switch waiting for the next
     /// message names the account it goes to (`chosen_prefs_in`).
-    pub fn account_label_for(&self, scope: &Scope, prefs: &super::Prefs) -> Option<String> {
+    pub fn account_label_for(&self, scope: &Scope, prefs: &super::Prefs) -> Option<Said> {
         if self.on_other_machine(scope) {
             return None;
         }
@@ -189,10 +189,11 @@ impl Workspace {
         if others.is_empty() {
             return vec![];
         }
-        let who = |status: Option<&AgentStatus>| status.and_then(|s| s.account.clone());
+        let who =
+            |status: Option<&AgentStatus>| status.and_then(|s| s.account.as_ref()).map(Said::from);
         let mut out = vec![AccountChoice {
             id: None,
-            label: DEFAULT_LABEL.to_string(),
+            label: said!("account-default"),
             detail: who(self.agent_status.get(&agent.key())),
         }];
         out.extend(others.into_iter().map(|a| AccountChoice {
@@ -200,9 +201,9 @@ impl Workspace {
             detail: if self.account_signed_in(&a.id) {
                 who(self.accounts.status.get(&a.id))
             } else {
-                Some(NOT_SIGNED_IN.to_string())
+                Some(not_signed_in())
             },
-            label: a.label,
+            label: a.label.into(),
             id: Some(a.id),
         }));
         out
@@ -316,7 +317,7 @@ impl Workspace {
         // The agent wants its folder to be there (Codex refuses a `CODEX_HOME` that isn't).
         if account.open().is_none() {
             cx.emit(WorkspaceEvent::Failure {
-                message: "Couldn't make this account's folder".into(),
+                message: t!("account-folder-failed"),
             });
             return;
         }
@@ -506,7 +507,7 @@ impl Workspace {
                     .status
                     .entry(id.to_string())
                     .or_default()
-                    .error = Some(e);
+                    .error = Some(e.into());
             }
         }
         self.fill_unknown_resets(cx);
@@ -533,9 +534,9 @@ impl Workspace {
     /// rather than that it has no limits.
     pub fn account_rows(&self, agent: &AgentId) -> Vec<UsageRow> {
         let now = self.now();
-        let not_signed_in = |mut row: UsageRow| {
+        let signed_out = |mut row: UsageRow| {
             row.no_limits = false;
-            row.error = Some(NOT_SIGNED_IN.to_string());
+            row.error = Some(not_signed_in());
             row
         };
         self.accounts_of(agent)
@@ -547,12 +548,12 @@ impl Workspace {
                     (Some(st), _) if st.logged_in || st.account.is_some() => {
                         UsageRow::of_status(agent.clone(), st, None)
                     }
-                    (Some(st), _) => not_signed_in(UsageRow::of_status(agent.clone(), st, None)),
+                    (Some(st), _) => signed_out(UsageRow::of_status(agent.clone(), st, None)),
                     (None, Some(s)) => UsageRow::of_snapshot(agent.clone(), s, now, None),
                     (None, None) if self.account_checking(&a.id) => {
                         UsageRow::empty(agent.clone(), None)
                     }
-                    (None, None) => not_signed_in(UsageRow::empty(agent.clone(), None)),
+                    (None, None) => signed_out(UsageRow::empty(agent.clone(), None)),
                 };
                 row.account = Some(a.id);
                 row
@@ -562,7 +563,8 @@ impl Workspace {
 
     /// What the Usage card calls a row of `agent` once it has accounts ("Default", "Work").
     pub fn usage_row_label(&self, row: &UsageRow) -> Option<String> {
-        self.account_label(&row.agent, row.account.as_deref())
+        let label = self.account_label(&row.agent, row.account.as_deref())?;
+        Some(label.shown().into_owned())
     }
 
     /// The account to carry `id` on with, when a limit stops it: the one with most room of those

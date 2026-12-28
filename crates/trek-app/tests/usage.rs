@@ -231,9 +231,10 @@ fn each_agent_is_read_on_its_own_off_the_main_thread_and_again_after_a_turn() {
         assert_eq!(
             trek.read(cx, |ws, _| ws.agent_status[&AgentId::ClaudeCode.key()]
                 .error
-                .clone()),
+                .clone())
+                .as_deref(),
             // The card says it in a sentence; the error itself goes to the log.
-            Some("Couldn't read its plan usage just now. Trek will try again shortly.".into())
+            Some("Couldn't read its plan usage just now. Trek will try again shortly.")
         );
         // Asked again within 30 seconds: nothing is read.
         let before = asked.borrow().len();
@@ -840,7 +841,7 @@ fn a_usage_read_that_runs_late_keeps_the_last_reading() {
             Ok(AgentStatus {
                 plan: Some("Claude Max".into()),
                 logged_in: true,
-                error: Some(trek_agents::USAGE_LATE.to_string()),
+                error: Some(trek_agents::USAGE_LATE.into()),
                 ..Default::default()
             }),
         ]));

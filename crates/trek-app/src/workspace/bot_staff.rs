@@ -898,9 +898,9 @@ impl Workspace {
             return;
         }
         cx.emit(WorkspaceEvent::Attention {
-            message,
+            message: message.into(),
             thread: format!("{ALERT_PREFIX}{ALERT}"),
-            button: Some("Open Staff"),
+            button: Some("Open Staff".into()),
         });
     }
 

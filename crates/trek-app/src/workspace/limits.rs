@@ -14,7 +14,7 @@ use trek_core::limit::{Pause, Queued};
 use trek_core::settings::OnUsageLimit;
 use trek_core::store::{Item, Thread, now_ms};
 use trek_core::{AgentId, RunState};
-use trek_i18n::said;
+use trek_i18n::{Said, said, t};
 
 /// Wall-clock time (unix ms) for usage limits. Tests run on a clock of their own.
 #[derive(Clone)]
@@ -236,17 +236,17 @@ impl Workspace {
         };
         pause.resume |= !pause.queued.is_empty();
         let notice = match pause.resets_at {
-            Some(at) if pause.resume => format!(
-                "Paused until {}: {}",
-                crate::time::reset_clock(at, now),
-                thread.title
+            Some(at) if pause.resume => said!(
+                "limit-paused-until",
+                time = crate::time::reset_clock(at, now),
+                title = &thread.title
             ),
-            Some(at) => format!(
-                "Usage limit reached, resets {}: {}",
-                crate::time::reset_clock(at, now),
-                thread.title
+            Some(at) => said!(
+                "limit-reached-resets",
+                time = crate::time::reset_clock(at, now),
+                title = &thread.title
             ),
-            None => format!("Usage limit reached: {}", thread.title),
+            None => said!("limit-reached", title = &thread.title),
         };
         let unknown = pause.resets_at.is_none();
         let news_from = pause.news_from();
@@ -282,7 +282,11 @@ impl Workspace {
         {
             self.continue_on_account(id, next.id, cx);
             cx.emit(WorkspaceEvent::Attention {
-                message: format!("Continued on {}: {}", next.label, thread.title),
+                message: said!(
+                    "limit-continued",
+                    account = next.label,
+                    title = &thread.title
+                ),
                 thread: id.to_string(),
                 button: None,
             });
@@ -733,7 +737,7 @@ impl Workspace {
     pub fn resume_at_reset(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(why) = self.schedule_refusal(id) {
             cx.emit(WorkspaceEvent::Toast {
-                message: why,
+                message: why.shown().into_owned(),
                 undo: None,
             });
             return;
@@ -751,7 +755,7 @@ impl Workspace {
     }
 
     /// Why no schedule may run `id` (`trek_core::google`): `None` when one may.
-    fn schedule_refusal(&self, id: &str) -> Option<String> {
+    fn schedule_refusal(&self, id: &str) -> Option<Said> {
         let t = self.thread(id)?;
         trek_core::google::check(&t.agent, t.cwd.as_deref(), Driver::Schedule).err()
     }
@@ -808,14 +812,14 @@ impl Workspace {
         let Some(at) = self.pause(id).and_then(|p| p.resets_at) else {
             return;
         };
-        let label = crate::time::reset_clock(at, self.now());
+        let time = crate::time::reset_clock(at, self.now());
         self.mutate_thread(id, cx, |t| {
             t.snoozed_until = Some(at);
             t.settled_at = None;
             t.branch = None;
         });
         cx.emit(WorkspaceEvent::Toast {
-            message: format!("Snoozed until {label}"),
+            message: t!("thread-snoozed-until-time", time = time.shown()),
             undo: None,
         });
     }
@@ -1059,7 +1063,7 @@ impl Workspace {
                 .is_some_and(|t| t.side_of.is_none() && t.parent_id.is_none())
         {
             cx.emit(WorkspaceEvent::Attention {
-                message: format!("Resumed: {title}"),
+                message: said!("limit-resumed", title = title),
                 thread: id.to_string(),
                 button: None,
             });
@@ -1106,14 +1110,7 @@ impl Workspace {
             .count();
         if overdue > 0 {
             self.resumes_from = now + LAUNCH_DELAY_MS;
-            let message = if overdue == 1 {
-                "A usage limit reset while Trek was closed: its thread resumes in a moment."
-                    .to_string()
-            } else {
-                format!(
-                    "Usage limits reset while Trek was closed: {overdue} threads resume in a moment."
-                )
-            };
+            let message = t!("limit-overdue", count = overdue);
             // Spawned so it lands after the window has subscribed to workspace events.
             cx.spawn(async move |this, cx| {
                 let _ = this.update(cx, |_, cx| {

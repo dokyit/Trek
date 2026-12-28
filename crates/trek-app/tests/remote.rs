@@ -2634,8 +2634,8 @@ fn clipped_secret_questions_are_restored_before_they_are_answered() {
             live.permissions
                 .push(trek_app::workspace::PendingPermission {
                     request_id: "secret".into(),
-                    title: String::new(),
-                    detail: String::new(),
+                    title: Default::default(),
+                    detail: Default::default(),
                     prompt: Some(trek_agents::Prompt::Questions(vec![
                         trek_agents::Question {
                             question: question.clone(),
@@ -6456,8 +6456,8 @@ fn ask_a_question(ws: &mut trek_app::workspace::Workspace, id: &str, request_id:
     live.permissions
         .push(trek_app::workspace::PendingPermission {
             request_id: request_id.into(),
-            title: String::new(),
-            detail: String::new(),
+            title: Default::default(),
+            detail: Default::default(),
             prompt: Some(trek_agents::Prompt::Questions(vec![
                 trek_agents::Question {
                     question: "Skip postings for other graduation windows?".into(),
@@ -7837,8 +7837,8 @@ fn a_secret_answer_is_not_in_the_card_another_device_reads() {
             live.permissions
                 .push(trek_app::workspace::PendingPermission {
                     request_id: "q".into(),
-                    title: String::new(),
-                    detail: String::new(),
+                    title: Default::default(),
+                    detail: Default::default(),
                     prompt: Some(asked),
                     after_turn: false,
                     call: None,

@@ -109,7 +109,10 @@ pub(crate) struct Away {
     pub at: i64,
 }
 
-fn in_english<S: serde::Serializer>(lost: &Option<Said>, to: S) -> Result<S::Ok, S::Error> {
+pub(super) fn in_english<S: serde::Serializer>(
+    lost: &Option<Said>,
+    to: S,
+) -> Result<S::Ok, S::Error> {
     lost.as_deref().serialize(to)
 }
 
@@ -376,6 +379,43 @@ pub(crate) fn named(paths: &[String], most: usize) -> Said {
         Some(more) => names.and(", ", said!("carry-more", count = more)),
         None => names,
     }
+}
+
+/// The words of the row that says a thread is back, saved in English (`carry_is_home`).
+const WORKED_ON: &str = "Worked on ";
+const FOLDER_CHANGED: &str = ", as the folder here changed meanwhile";
+const STAYED_THERE: &str = "Stayed there: ";
+const KEY_LEFT_OUT: &str = "A key in a waiting message was left out";
+
+/// That row's title and detail in the user's language. The list of what stayed there is as it
+/// was saved.
+pub(crate) fn home_words(title: &str, detail: &str) -> (Said, Said) {
+    let title = match title.strip_prefix(WORKED_ON) {
+        Some(name) => said!("carry-worked-on", machine = name),
+        None => title.into(),
+    };
+    let mut words: Vec<Said> = vec![];
+    let mut rest = detail;
+    if let Some((branch, more)) =
+        (rest.strip_prefix("in ")).and_then(|moved| moved.split_once(FOLDER_CHANGED))
+    {
+        words.push(said!("carry-home-in", branch = branch));
+        rest = more.strip_prefix(". ").unwrap_or(more);
+    }
+    let (left, key) = match rest.strip_suffix(KEY_LEFT_OUT) {
+        Some(left) => (left.strip_suffix(". ").unwrap_or(left), true),
+        None => (rest, false),
+    };
+    match left.strip_prefix(STAYED_THERE) {
+        Some(left) => words.push(said!("carry-stayed-there", left = left)),
+        None if left.is_empty() => {}
+        None => words.push(left.into()),
+    }
+    if key {
+        words.push(said!("carry-home-key-left-out"));
+    }
+    let detail = words.into_iter().reduce(|all, more| all.and(". ", more));
+    (title, detail.unwrap_or_default())
 }
 
 /// What didn't come along with `pack`, `most` of its files by name: for its agent, and the row
@@ -1710,19 +1750,18 @@ impl Workspace {
     ) {
         let mut detail = vec![];
         if let Place::Worktree(wt) = &place {
-            let moved = format!("in {}, as the folder here changed meanwhile", wt.branch);
-            detail.push(moved);
+            detail.push(format!("in {}{FOLDER_CHANGED}", wt.branch));
         }
         let left = left_there(&pack, 3);
         if !left.is_empty() {
-            detail.push(format!("Stayed there: {left}"));
+            detail.push(format!("{STAYED_THERE}{left}"));
         }
         if pack.keys {
-            detail.push("A key in a waiting message was left out".into());
+            detail.push(KEY_LEFT_OUT.into());
         }
         let row = Item::Tool {
             id: format!("{ROW}{}", away.move_id),
-            title: format!("Worked on {}", away.name),
+            title: format!("{WORKED_ON}{}", away.name),
             detail: detail.join(". "),
             output: talk,
             status: ToolStatus::Done,
@@ -2448,6 +2487,25 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_saved_when_a_thread_came_back_reads_as_it_was_saved() {
+        for detail in [
+            "",
+            "in trek/tides",
+            "in trek/tides, as the folder here changed meanwhile",
+            "Stayed there: a.pem, 1 stash",
+            "A key in a waiting message was left out",
+            "in trek/tides, as the folder here changed meanwhile. Stayed there: a. b, 2 stashes. \
+             A key in a waiting message was left out",
+        ] {
+            let (title, words) = home_words("Worked on Studio", detail);
+            assert_eq!(
+                (title.as_str(), words.as_str()),
+                ("Worked on Studio", detail)
+            );
+        }
+    }
 
     #[test]
     fn a_long_story_keeps_its_end_from_the_start_of_a_line() {
