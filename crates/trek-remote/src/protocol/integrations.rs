@@ -351,6 +351,10 @@ pub struct BotHireRequest {
     pub routine: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pal: Option<u8>,
+    /// The user chose `pal`: it's that one, though another bot has it too. Else a kind's own
+    /// character gives way to one no bot has (feature `bot_setup`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picked: bool,
     /// The project it works in, for a kind that needs one (feature `bot_setup`, as the rest).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,

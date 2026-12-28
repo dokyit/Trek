@@ -553,6 +553,7 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
                 schedule: _,
                 routine: _,
                 pal: _,
+                picked: _,
                 project_id,
                 gives,
                 people,
