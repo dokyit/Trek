@@ -105,9 +105,8 @@ What `ios/Trek/Net/TrekClient.swift` does:
 - **What is pinned.** From a QR code or link, the full `fp`. From typed pairing, the 16 hex
   characters the user entered (`ABCD-1234-EF56-7890`, case, spaces and dashes ignored) match any
   certificate whose fingerprint starts with them; the full fingerprint seen during that handshake is
-  what gets kept. 16 characters are 64 bits: the fingerprint isn't secret (anyone on the network can
-  fetch the certificate), but making a certificate whose fingerprint starts the same takes about 2^63
-  tries, far beyond the ten minutes a code lasts.
+  what gets kept. Scan the code when you can; when you type it, compare every character with the
+  Mac's screen.
 - **Storage.** The pin is stored with the paired Mac (where it answered last, its routes and the
   addresses it answered at before, device token, host name and id) as one Keychain item (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and every later `hello`
   connection is pinned to it.
@@ -921,7 +920,7 @@ whole change):
 ```
 
 - `default_model: ""` goes back to the agent's default; `default_access: "full-access"` needs the
-  Mac's unlock. `full_access` and `session_approvals` are read-only: the Mac alone decides whether threads may run with Full access, and whether a phone may answer a request with `allow_for_session` (off by default; refused then with `bad_request`, and the phone hides the option). Trek can't check from the Mac who is holding the phone, so anything that outlasts one request is the Mac's to grant. Turning `push` on makes a topic the first time.
+  Mac's unlock. `full_access` and `session_approvals` are read-only: the Mac alone decides whether threads may run with Full access, and whether a phone may answer a request with `allow_for_session` (off by default; refused then with `bad_request`, and the phone hides the option). Anything that outlasts one request is the Mac's to grant. Turning `push` on makes a topic the first time.
 - With the Mac's default agent on Last selected, `default_agent`, `default_model` and
   `default_effort` are what was last picked in its composer, or on a phone or another
   computer for one of its threads (`set_prefs`; a `new_thread` doesn't say whether what it names
