@@ -652,10 +652,9 @@ the login password or Touch ID. Since macOS 15 the old right-click › Open shor
 this. The disk image's background and the release body's install block both give that path. macOS
 asks only once per installed copy; updates Trek installs itself aren't quarantined and don't ask.
 
-**What it takes (all in place since 2026-12-07; the steps, for a new certificate or key):**
+**What it takes:**
 
-1. **Apple Developer Program**: US$99 a year (individual; an organization also needs a D-U-N-S
-   number). Enrollment takes a day or two to be approved.
+1. **Apple Developer Program**: a membership.
 2. **Developer ID Application certificate** (the Account Holder makes it): Xcode › Settings › Accounts ›
    Manage Certificates › + › Developer ID Application, or a CSR at developer.apple.com › Certificates.
    Export it with its private key from Keychain Access as a `.p12` with a password.
@@ -877,11 +876,11 @@ was; the others are where a call returns to, so one less names the line of the c
 
 ## Sentry
 
-Crash and error reports users say yes to also go to Sentry (`toby-dok/trek-desktop`; what is sent: docs/PRIVACY.md, "Crash and error reports: Sentry"). Each release's reports arrive grouped by release (`0.4.79`, `0.4.80-beta.1`: the version without its `v`) and environment (the channel, compiled in from `TREK_SENTRY_ENVIRONMENT`, which the workflow sets to `inputs.channel`; any other build says `dev`).
+Crash and error reports users say yes to also go to Sentry (`<org>/trek-desktop`; what is sent: docs/PRIVACY.md, "Crash and error reports: Sentry"). Each release's reports arrive grouped by release (`0.4.79`, `0.4.80-beta.1`: the version without its `v`) and environment (the channel, compiled in from `TREK_SENTRY_ENVIRONMENT`, which the workflow sets to `inputs.channel`; any other build says `dev`).
 
-**In the workflow.** The job "Symbols and release to Sentry" runs after the publish jobs. It downloads the `trek-symbols-<version>-*` artifacts (the dSYMs, the PDBs and the Linux `.debug` files of "Symbols" above), unpacks them and uploads them with `sentry-cli debug-files upload` (`@sentry/cli` pinned to 3.8.2 from npm), then creates the release, sets its commits from the tag's history (`set-commits --local`), finalizes it and records a deploy to the channel. It needs the repository secret `SENTRY_AUTH_TOKEN`, an organization token of `toby-dok` (Settings › Developer Settings › Organization Tokens; its `org:ci` scope covers releases and debug files). Without the secret the job says so in its summary and does nothing else. Nothing needs the job, so a failure there never holds an update back: re-run it with `gh run rerun <run> --job <id>`.
+**In the workflow.** The job "Symbols and release to Sentry" runs after the publish jobs. It downloads the `trek-symbols-<version>-*` artifacts (the dSYMs, the PDBs and the Linux `.debug` files of "Symbols" above), unpacks them and uploads them with `sentry-cli debug-files upload` (`@sentry/cli` pinned to 3.8.2 from npm), then creates the release, sets its commits from the tag's history (`set-commits --local`), finalizes it and records a deploy to the channel. It needs the repository secret `SENTRY_AUTH_TOKEN`, an organization token (Settings › Developer Settings › Organization Tokens; its `org:ci` scope covers releases and debug files). Without the secret the job says so in its summary and does nothing else. Nothing needs the job, so a failure there never holds an update back: re-run it with `gh run rerun <run> --job <id>`.
 
-**A build of your own.** Sentry names a crash's frames from the debug file whose UUID is the binary's. For a build you made: `sentry-cli debug-files upload --org toby-dok --project trek-desktop --wait target/release/trek.dSYM` (with `SENTRY_AUTH_TOKEN` in the environment) before it crashes; a report that arrives first stays unnamed.
+**A build of your own.** Sentry names a crash's frames from the debug file whose UUID is the binary's. For a build you made: `sentry-cli debug-files upload --org <org> --project trek-desktop --wait target/release/trek.dSYM` (with `SENTRY_AUTH_TOKEN` in the environment) before it crashes; a report that arrives first stays unnamed.
 
 **Proving it end to end** (macOS):
 

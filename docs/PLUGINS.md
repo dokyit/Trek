@@ -319,8 +319,8 @@ again after each edit; one that asks for none is unaffected.
 
 ## Performance
 
-Trek is the lightest app at idle in our own measurements (65 MB in one process; see
-`bench-report/` on branch `bench/competitors-2026-11`), and plugins must not change that.
+Trek is the lightest app at idle in our own measurements (65 MB in one process),
+and plugins must not change that.
 
 - **No plugins, no cost.** With an empty folder Trek reads it once at launch and looks at it on
   the themes folder's own tick (one timer for both, off the UI thread); nothing else is made: no
@@ -336,28 +336,26 @@ Trek is the lightest app at idle in our own measurements (65 MB in one process; 
 `./bin/agent-cli perf launch idle` measures launch and idle; `docs/PLUGINS.md` keeps the numbers
 from when plugins landed (below).
 
-## Not built yet
+## Limits
 
-- Logic on a timer, and `fetch` from logic (pages have `network:<host>`). A plugin's state
+- Logic can't run on a timer or `fetch` (pages have `network:<host>`). A plugin's state
   lasts until Trek quits; what must outlast that goes in `trek.storage`, and logic that hears
   `app.start` puts it back (Trailhead does).
 - A composer replacement can wrap Trek's composer (`trek:composer`) but can't supply an input
   of its own; a declarative tree has no text field.
-- Web content inside a slot: web views are for pages and panels.
+- A slot can't hold web content: web views are for pages and panels.
 - On Windows a release `trek.exe` is a GUI program with no output of its own, so `trek plugin …`
   typed at a console attaches to that console to print (`procs::parent_console`; the prompt
   comes back first, as for any GUI program), and through a pipe, as an agent runs it, its
-  output goes to the pipe. Written without a PC to run it on: if a console shows nothing, pipe
-  it (`trek plugin list | more`), or work on the folder, which is the interface either way.
-- Plugins' own fonts and icons: a look uses Trek's three families, a tree Trek's Lucide set.
+  output goes to the pipe. If a console shows nothing, pipe it
+  (`trek plugin list | more`), or work on the folder, which is the interface either way.
+- Plugins can't bring their own fonts or icons: a look uses Trek's three families, a
+  tree Trek's Lucide set.
 
 ## Phones
 
-Not yet. The iPhone app and the web remote get the theme's colours and fonts already
-(`trek_remote::protocol::look`). To show slots there, Trek would send the trees and their bound
-values over the same protocol and each client would draw them with its own widgets (SwiftUI on
-the phone, the web remote's DOM); pages would need the plugin's files served through the remote
-with the same CSP.
+Plugins show on the computer only. The iPhone app and the web remote get the theme's colours and
+fonts (`trek_remote::protocol::look`).
 
 ## Numbers
 

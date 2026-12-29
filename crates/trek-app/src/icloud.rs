@@ -24,9 +24,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
-/// The container is Trek's, not the notes': other zones go beside `TrekNotes` in the same private
-/// database (docs/PHONE_STANDALONE.md plans `PhoneThreads`), through the same entitlement and the
-/// zone-taking helpers in `ck` (`zone_id`, `record_id`, `make_zone`).
+/// The container is Trek's, not the notes': the notes have a zone of their own in its private
+/// database (`TrekNotes`), reached through the zone-taking helpers in `ck` (`zone_id`,
+/// `record_id`, `make_zone`).
 pub const CONTAINER: &str = "iCloud.dev.trek.Trek";
 /// The zone the notes go in: the phone's subscription watches it alone.
 pub const ZONE: &str = "TrekNotes";

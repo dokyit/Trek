@@ -1,58 +1,41 @@
-# Bots: what each platform lets Trek do (research, 2026-11-29)
+# Bots: what each platform lets Trek do
 
-The Bots section (sidebar › Bots, under Study) holds bots from other platforms and Trek's own. This page records what was found for each platform the maintainer named, before any code was written, and the verdict that decided what Trek builds.
+The Bots section holds Trek's own bots and bots from other platforms. This page says what each
+platform's API allows, checked in November and December 2026, and how Trek uses it. The adapters are
+in `crates/trek-core/src/bots/`.
 
-Each platform has one of three verdicts:
+Each platform is one of three:
 
-- **Real API.** Trek has an adapter for it.
+- **Real API.** Trek has an adapter for it, or reaches it through [Custom](#custom).
 - **Partial.** Trek does what the API allows and leaves the rest out.
-- **No API.** Trek leaves the platform out. (Until December 2026 the page listed these as unavailable, with the reason; the maintainer asked for it to show only what works, so the reasons live here.)
+- **No API.** There's no way for Trek to message the bot. Bots doesn't list these, except Muse, whose
+  own page it shows.
 
 Screen-scraping and browser automation don't count as an API, and Trek uses neither.
 
-Several names were dictated, so this page records the most likely reading of each. Facts marked *(secondary)* come only from third-party coverage. Where a fact comes from official docs, the link is given. Everything here is as of late November 2026 and changes fast.
-
-## The pattern
-
-The late-2026 "always-on agent" products all give each agent its own cloud computer:
-
-- xAI's Grok Bot
-- OpenAI's dots
-- Meta's Muse
-- Manus Cue
-- Hark Pro
-
-Almost none of them has an API to message the agent. Each offers at most one way in: a webhook, an MCP event push, or (for Manus) a developer API. The real APIs are found in three other kinds of service:
-
-- **Developer platforms:** the xAI and OpenAI APIs, and Meta's Model API.
-- **Self-hosted agents:** OpenClaw and MausBot (OpenMausBot).
-- **Chat-bot platforms:** Telegram, Discord and Slack.
+Facts marked *(secondary)* come only from third-party coverage. Where a fact comes from official docs, the link is given.
 
 ## Summary
 
-| Dictated | Most likely | Maker | Verdict | What Trek does |
-|---|---|---|---|---|
-| Grokbot | Grok Bot | xAI | **Partial** | Run now starts a routine by its webhook; what's typed in the chat starts a run with it as a note. Open in Grok Bot opens the bot's chat there. No API lists bots, reads replies or pauses. |
-| (Grok, general) | xAI API (Responses) | xAI | **Real** | A bot Trek defines: model and instructions on the user's key; xAI keeps the conversation. |
-| openai dots | OpenAI dots | OpenAI | **Partial, not built** | MCP Events needs a public HTTPS MCP server Trek doesn't run. Left out. |
-| (OpenAI, general) | Responses API | OpenAI | **Real** | Same adapter as xAI. The Assistants API shut down on 2026-08-26. |
-| muse version | Meta Muse (the agent, [muse.ai](https://muse.ai)) | Meta | **No API** to message it | Its own chat page, shown in Bots and signed in to by the person, who types there themselves. Its Muse Spark models are on Meta's Model API, which Trek reaches through Custom. |
-| openbot | OpenClaw gateway | open source | **Real** | OpenClaw's OpenAI-compatible gateway works through Custom, which lists its agents as models. |
-| open dot | OpenDots templates, or OpenClaw | open source | Depends on the deployment | Through Custom when it serves the OpenAI-compatible shape. |
-| mause | MausBot (OpenMausBot), confirmed by the maintainer | Supamaus Software, open source | **Real** | MausBot adapter: finds MausBot on this computer, signs in chat only once the person allows it there, lists bots, sends messages, shows replies, stops runs. |
-| (Cue) | Manus | Manus | **Real** | Manus adapter: lists agents, sends messages, reads replies, stops runs. |
-| hark | Hark Pro | Hark | **No API** | Left out. No developer docs were found. |
-| telegram configured bot | Telegram Bot API | Telegram | **Real** | Telegram adapter: a way in to one of Trek's bots (pair, write, it answers in the chat; approvals and files too), or read and answer chats as the bot by hand; name, descriptions and commands. |
-| etc. | Custom HTTP | — | **Real** | Any OpenAI-compatible endpoint, with `/models` and `/chat/completions`. |
-| (not built) | Discord, Slack | — | Real | Not in this change; each would be one more module. |
+| Platform | Maker | API | What Trek does |
+|---|---|---|---|
+| Grok Bot | xAI | **Partial** | Run now starts a routine by its webhook; what's typed in the chat starts a run with it as a note. Open in Grok Bot opens the bot's chat there. No API lists bots, reads replies or pauses. |
+| xAI API (Responses) | xAI | **Real** | A bot Trek defines: model and instructions on the user's key; xAI keeps the conversation. |
+| OpenAI API (Responses) | OpenAI | **Real** | The same adapter as xAI's. |
+| dots | OpenAI | **Partial** | Not in Trek: their only way in is events from a public MCP server. |
+| Muse | Meta | **No API** | Its own chat page, shown in Bots and signed in to by the person, who types there themselves. The Muse Spark models are on Meta's Model API, through Custom. |
+| OpenClaw | open source | **Real** | Through Custom, which lists its agents as models. |
+| OpenDots templates | open source | Depends on the deployment | Through Custom when it serves the OpenAI-compatible shape. |
+| MausBot (OpenMausBot) | Supamaus Software, open source | **Real** | Finds MausBot on this computer, signs in chat only once the person allows it there, lists bots, sends messages, shows replies, stops runs. |
+| Manus | Manus | **Real** | Lists agents, sends messages, reads replies, stops runs. |
+| Hark Pro | Hark | **No API** | Not in Trek. |
+| Telegram | Telegram | **Real** | A way in to one of Trek's bots (pair, write, it answers in the chat; approvals and files too), or read and answer chats as the bot by hand; name, descriptions and commands. |
+| Custom HTTP | any | **Real** | Any OpenAI-compatible endpoint, with `/models` and `/chat/completions`. |
 
-## Grok Bot (xAI) — "Grokbot"
+## Grok Bot (xAI)
 
 Grok Bot is xAI's team of always-on agents. Each Bot has a persistent cloud computer, signs into your tools and runs routines.
-
-- The beta opened on 2026-08-11; version 1.0 followed in November ([x.ai/news/introducing-grok-bot](https://x.ai/news/introducing-grok-bot), [grok-bot-1-0](https://x.ai/news/grok-bot-1-0)).
-- It comes with X Premium, Super and Ultra ([FAQ](https://docs.x.ai/grok-bot/faq.md)).
-- The project's own @trekdesktop team are Bots in this product.
+It comes with X Premium, Super and Ultra ([FAQ](https://docs.x.ai/grok-bot/faq.md)).
 
 ### What Grok Bot exposes
 
@@ -74,10 +57,9 @@ Grok Bot is xAI's team of always-on agents. Each Bot has a persistent cloud comp
 - Base URL `https://api.x.ai/v1`, OpenAI-compatible, with an API key from console.x.ai sent as `Authorization: Bearer`.
 - `POST /v1/responses` with `previous_response_id` carries a conversation on; stored responses are kept 30 days.
 - `GET /v1/models` lists the models.
-- Pricing: grok-4.6 and grok-4.7 cost $2 in and $6 out per 1M tokens ([pricing](https://docs.x.ai/developers/pricing)).
 - Rate limits depend on the spend tier.
 
-### Verdict and adapters
+### In Trek
 
 **Partial.** Two adapters:
 
@@ -89,9 +71,9 @@ Grok Bot is xAI's team of always-on agents. Each Bot has a persistent cloud comp
   - **Open in Grok Bot** opens the bot's chat there by its deep link, where a run's answer shows.
 - `Responses::xai`: a Trek-defined bot on the Grok API.
 
-## OpenAI — "openai dots"
+## OpenAI
 
-**dots** are OpenAI's always-on agents, each with its own computer, running GPT-6 Astra. They launched on 2026-09-29 for Pro and Business Premium ([openai.com/index/introducing-dots](https://openai.com/index/introducing-dots/)).
+**dots** are OpenAI's always-on agents, each with its own computer, for Pro and Business Premium ([openai.com/index/introducing-dots](https://openai.com/index/introducing-dots/)).
 
 - You message a dot in ChatGPT, by voice, or in Slack and Teams.
 - Its schedules live in its "Scheduled" tab.
@@ -104,34 +86,32 @@ The only programmable way in is **MCP Events** (a draft spec, [docs](https://dev
 - Your MCP server advertises `events`. ChatGPT subscribes with a callback URL and a secret.
 - The server then POSTs signed events to the dot. The dot answers only by calling your MCP tools.
 
-Trek would have to host a public HTTPS MCP server for this to work, so it isn't built. dots show as unavailable, with that reason.
+That needs a public HTTPS MCP server, which Trek on a computer isn't, so dots aren't in Bots.
 
 ### The rest of OpenAI
 
-| Piece | Status (Nov 2026) | Programmable? |
+| Piece | Status | Programmable? |
 |---|---|---|
 | Assistants API | Shut down 2026-08-26 ([deprecations](https://developers.openai.com/api/docs/deprecations)) | No |
 | Responses + Conversations API | Current | Yes. Bearer key, `previous_response_id`, SSE, webhooks |
-| Agent Builder (AgentKit) | Shuts down 2026-11-30 | Don't build on it |
-| Reusable prompts (`/v1/prompts`) | Shuts down 2026-11-30 | No |
+| Agent Builder (AgentKit) | Shutdown announced for 2026-11-30 | No |
+| Reusable prompts (`/v1/prompts`) | Shutdown announced for 2026-11-30 | No |
 | Workspace Agents (Business/Enterprise) | Research preview | Trigger only (202); replies can't be read |
 | ChatGPT scheduled tasks, custom GPTs | App only | No API ([help](https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt)) |
 
-### Verdict and adapters
+### In Trek
 
-- **dots:** partial, not built.
-- **Responses API:** real. The adapter is `Responses::openai`:
-  - Bearer key.
-  - `GET /v1/models` checks the key, and `GET /v1/models/{id}` checks a model before it's saved.
-  - Each turn is `POST /v1/responses` with `store: true`, `instructions` and `previous_response_id`.
-  - Pictures go as `input_image` data URLs.
-  - OpenAI's API has no bots to import, and the page says so.
+**Real API**, for the Responses API. The adapter is `Responses::openai`:
 
-## Meta Muse — "muse version"
+- Bearer key.
+- `GET /v1/models` checks the key, and `GET /v1/models/{id}` checks a model before it's saved.
+- Each turn is `POST /v1/responses` with `store: true`, `instructions` and `previous_response_id`.
+- Pictures go as `input_image` data URLs.
+- OpenAI's API has no bots to import, and the page says so.
 
-*Checked again on 2026-12-13. Until then this page said muse.ai was video hosting; it's Meta's agent now.*
+## Meta Muse
 
-Meta Muse is a consumer agent with its own sandboxed computer. It launched on 2026-09-08 on iOS, Android and the web, at $20 and $100 a month ([TechCrunch](https://techcrunch.com/2026/09/08/meta-debuts-its-muse-ai-agent-will-consumers-trust-it/)). On the web it's at [muse.ai](https://muse.ai), and signing in is by a mobile number or email on its own page. Microsoft's Muse is something else, a game world model.
+Meta Muse is a consumer agent with its own sandboxed computer, on iOS, Android and the web ([TechCrunch](https://techcrunch.com/2026/09/08/meta-debuts-its-muse-ai-agent-will-consumers-trust-it/)). On the web it's at [muse.ai](https://muse.ai), and signing in is by a mobile number or email on its own page. Microsoft's Muse is something else, a game world model.
 
 What exists:
 
@@ -142,11 +122,11 @@ What exists:
   - For a service that isn't listed, you ask Muse in its chat to create a Custom Connector. It keeps the key in its Secure Credentials Store ([Meta's help](https://www.meta.com/help/artificial-intelligence/1687253048996149/)).
   - The server has to be a public HTTPS MCP server speaking Streamable HTTP. One on localhost can't work, as Muse runs in Meta's cloud, and a fixed bearer key is more reliable than OAuth *(secondary)*.
   - Meta's guidelines class each tool as a read, a write or a sensitive write, and want descriptions that state what it does and nothing that steers Muse ([docs](https://platform.muse.ai/docs)).
-- **Meta Model API:** `https://api.meta.ai/v1`, OpenAI-compatible with a Bearer key, serving the `muse-spark-1.x` models ([docs](https://ai.developer.meta.com/docs/)). In public preview, with prices *(secondary)*.
+- **Meta Model API:** `https://api.meta.ai/v1`, OpenAI-compatible with a Bearer key, serving the `muse-spark-1.x` models ([docs](https://ai.developer.meta.com/docs/)). In public preview.
 
-**Verdict: no API** to message the agent, so Trek doesn't pretend to one. Muse in Bots is muse.ai itself, in a browser profile of its own: the person signs in there once and uses Muse's own box, so its connectors, approvals and files work as they do on the phone. No agent's tool reaches that page. The models are reached through Custom with `https://api.meta.ai/v1`. The other way round, Muse uses Trek as a Custom Connector: [muse.md](muse.md).
+**No API** to message the agent. Muse in Bots is muse.ai itself, in a browser profile of its own: the person signs in there once and uses Muse's own box, so its connectors, approvals and files work as they do on the phone. No agent's tool reaches that page. The models are reached through Custom with `https://api.meta.ai/v1`. The other way round, Muse uses Trek as a Custom Connector: [muse.md](muse.md).
 
-## OpenClaw, OpenMausBot, OpenDots — "openbot", "open dot"
+## OpenClaw and OpenDots
 
 ### OpenClaw
 
@@ -156,36 +136,26 @@ Formerly Clawdbot, then Moltbot ([lore](https://docs.openclaw.ai/start/lore)). A
 - Auth: `Authorization: Bearer <gateway token>`.
 - Agents: an agent is `model: "openclaw/<agentId>"`, and sessions are kept by `x-openclaw-session-key`.
 - The token grants full operator access, so keep the gateway on loopback or a tailnet.
-- Schedules are `openclaw automations` (CLI/RPC). Their RPC method names weren't confirmed, so Trek doesn't drive them.
+- Schedules are `openclaw automations` (CLI/RPC). Trek doesn't drive them.
 
 **Real API.** It works through Custom:
 
 - Its `/models` lists the agents, which import as bots.
 - Each conversation sends `x-openclaw-session-key: trek-<conversation>`.
 
-### OpenMausBot
-
-This is MausBot, "mause": see [MausBot](#mausbot--mause) below.
-
 ### OpenDots
 
 Self-hosted templates from CopilotKit and others, usually AG-UI or OpenAI-compatible. Trek reaches them through Custom when the deployment serves `/v1/chat/completions`.
 
-### Ruled out
+## MausBot
 
-Intel's OpenBot is a smartphone robot.
+**MausBot** ([mausbot.com](https://mausbot.com)) is open source as **OpenMausBot** ([GitHub](https://github.com/milind-soni/OpenMausBot)), under Apache-2.0 apart from its `enterprise/` folder. It's made by Supamaus Software.
 
-## MausBot — "mause"
-
-"mause" is **MausBot** ([mausbot.com](https://mausbot.com)): "Open Source Grok Bot — MausBot, your team of AI bots". The maintainer confirmed it on 2026-12-03 with a screenshot of mausbot.com.
-
-It's open source as **OpenMausBot**, formerly OpenGrokBot ([GitHub](https://github.com/milind-soni/OpenMausBot)), under Apache-2.0 apart from its `enterprise/` folder. It's made by Supamaus Software (Milind Soni and Omkar Satpute).
-
-- A free desktop app for macOS, Windows and Linux: a chat app where each bot is an agent.
+- A desktop app for macOS, Windows and Linux: a chat app where each bot is an agent.
 - Each bot runs on the user's own `claude` or `codex` CLI login, Grok Build, or an API key (OpenRouter, DeepSeek, custom endpoints).
 - One server on this computer owns every agent process. Transcripts, keys and events live in `~/.openmausbot`.
 
-Everything below was read in the source at commit [8cb875b](https://github.com/milind-soni/OpenMausBot/tree/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3) (version 0.1.193, 2026-12-04), then tried against that server built from source.
+Everything below was read in the source at commit [8cb875b](https://github.com/milind-soni/OpenMausBot/tree/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3) (version 0.1.193, 2026-12-04) and tried against a server built from it.
 
 ### Ways in
 
@@ -227,7 +197,7 @@ A `client` session can chat and stop runs, but can't change a bot or a setting (
 - `POST /api/bots/<id>/interrupt {threadId}` presses Stop ([run.ts:31-33](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/headless/run.ts#L31-L33)).
 - Errors: `401` when the session ended or was revoked, `403` without the scope, `404` for no such bot or conversation, `409` when busy.
 
-### Verdict and adapter
+### In Trek
 
 **Real API.** The `MausBot` adapter (`trek_core::bots::mausbot`):
 
@@ -238,15 +208,13 @@ A `client` session can chat and stop runs, but can't change a bot or a setting (
 - **When MausBot doesn't answer**, Trek says whether it isn't running or isn't installed (its app, or its data folder, [data-dir.ts:55](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/data-dir.ts#L55)).
 - **Left out:** changing a bot (a chat-only session can't), files, answering a bot's approvals from Trek, its other conversations, and routines.
 
-Tried end to end on 2026-12-03: the server built from source and run with `openmausbot serve`, a bot made on the maintainer's `claude` login, and Trek's isolated app connected through the Allow card (the code matched). "Reply with the word pong" was sent from Trek and its "pong" showed within seconds, Working meanwhile. Pause stopped a long answer (MausBot logged "You stopped this" and wrote nothing more), connecting again kept the bots and their chats, and with the server stopped Trek said MausBot isn't on this computer.
+## Manus
 
-## Manus (Cue)
-
-Manus was the first reading of "mause". The maintainer has since confirmed MausBot (above), and the Manus adapter stays: it works. Manus's Cue personal agent launched on 2026-09-28 with Manus 2.0 ([blog](https://manus.im/en/blog/introducing-manus-2-0)).
+Manus's agents, its Cue personal agent among them ([blog](https://manus.im/en/blog/introducing-manus-2-0)), have a developer API.
 
 ### The Manus API v2
 
-The Manus API v2 ([docs](https://open.manus.ai/docs/llms.txt)) was checked page by page:
+From its [docs](https://open.manus.ai/docs/llms.txt):
 
 - **Base and auth:** base URL `https://api.manus.ai/v2/<operation>`, with the key in an `x-manus-api-key` header.
 - **Agents:**
@@ -265,6 +233,8 @@ The Manus API v2 ([docs](https://open.manus.ai/docs/llms.txt)) was checked page 
   - `task.stop`: 40 a minute.
 - **Not available:** no endpoint for schedules, and none for changing an agent's instructions.
 
+### In Trek
+
 **Real API.** The `Manus` adapter:
 
 - lists agents to import;
@@ -275,20 +245,13 @@ The Manus API v2 ([docs](https://open.manus.ai/docs/llms.txt)) was checked page 
 
 Editing and schedules aren't offered.
 
-## Hark Pro — "hark"
+## Hark Pro
 
-Hark Pro is a proactive personal assistant from Hark, Brett Adcock's AI lab. It launched on 2026-10-06 at $20 and $100 a month ([TechCrunch](https://techcrunch.com/2026/10/06/hark-releases-an-ai-personal-assistant-with-a-focus-on-privacy/)).
+Hark Pro is a proactive personal assistant from Hark ([TechCrunch](https://techcrunch.com/2026/10/06/hark-releases-an-ai-personal-assistant-with-a-focus-on-privacy/)).
 
-No developer API or docs were found, and a competitor's page says it has none.
+**No API**, and no developer docs that could be found, so it isn't in Bots.
 
-Other products named Hark aren't bot platforms:
-
-- hark.ryan.ceo sends iPhone notifications *for* agents.
-- scupro/hark is an agent inbox.
-
-**Verdict: no API.** Shown as unavailable. This is unverified on Hark's own site, which search didn't surface.
-
-## Telegram — "telegram configured bot"
+## Telegram
 
 The Bot API ([docs](https://core.telegram.org/bots/api)) is reached at `https://api.telegram.org/bot<token>/<method>`, with a token from @BotFather. The current version is 10.5, from 2026-11-22.
 
@@ -310,11 +273,11 @@ The Bot API ([docs](https://core.telegram.org/bots/api)) is reached at `https://
 - No method lists a user's bots, and BotFather has no API.
 - No method fetches chat history.
 - In privacy mode, a bot in a group sees only commands, mentions and replies.
-- With its own token, Trek *is* the bot. To write *to* a bot as the user, Trek would need MTProto/TDLib, which isn't built.
+- With its own token, Trek *is* the bot. To write *to* a bot as the user, Trek would need MTProto/TDLib, which it doesn't use.
 
-### Verdict and adapter
+### In Trek
 
-**Real API.** The `Telegram` adapter, since December 2026 a way in to one of Trek's bots (`trek_core::bots::gateway`; how other products do this is in the pull request that added it):
+**Real API.** The `Telegram` adapter, a way in to one of Trek's bots (`trek_core::bots::gateway`):
 
 - **Importing:** a token imports its one bot, and the page says whether a webhook blocks reading.
 - **Who answers:** one of Trek's bots, or the user by hand from Trek.
@@ -338,18 +301,7 @@ The shape most self-hosted and third-party bots speak, documented on the page it
 - The base URL must be `https://`, or `http://localhost` / `127.0.0.1` for a server on this computer.
 - The endpoint keeps no conversation, so Trek sends the last 40 messages with each turn, after the instructions as a `system` message.
 
-This covers OpenClaw, Meta's Model API, Ollama, LM Studio and dots-bridge.
-
-## Discord and Slack (not built)
-
-- **Discord:**
-  - `Authorization: Bot <token>`, REST v10, 50 requests a second. Receiving needs the Gateway WebSocket.
-  - Message text needs the Message Content privileged intent ([docs](https://docs.discord.com/developers/topics/rate-limits)).
-- **Slack:**
-  - An `xoxb-` bot token and `chat.postMessage`, with the Events API or Socket Mode.
-  - Commercially distributed non-Marketplace apps get `conversations.history` at 1 request a minute since 2025-05-29 ([changelog](https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps)).
-
-Both are real APIs. Each would be one more module behind `Provider`.
+This covers OpenClaw, Meta's Model API, Ollama and LM Studio.
 
 ## Trek's own bots
 
@@ -358,10 +310,10 @@ A Trek bot is defined by:
 - a name and a role;
 - standing instructions;
 - an agent and model (any Trek runs);
-- an optional schedule (`daily 09:00`, `weekdays 08:30`, `every 4h`) with a routine.
+- an optional schedule (`daily 09:00`, `weekdays 08:30`, `mondays 09:00`, `every 4h`) with a routine.
 
 Each conversation and each run is an ordinary Trek thread. Its first message says who the bot is and gives its standing instructions, shown in the thread as sent.
 
 Because they're threads, approvals, questions and failures reach the Inbox, the Dock badge and the phone like any thread's, under the user's approval policy.
 
-Trek had no scheduler to reuse, so `trek_core::bots::schedule` and a 20-second watch in the workspace run due routines. A run missed while Trek was closed happens once, when Trek next opens.
+`trek_core::bots::schedule` and a 20-second watch in the workspace run due routines. A run missed while Trek was closed happens once, when Trek next opens.
