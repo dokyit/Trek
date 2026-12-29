@@ -34,7 +34,7 @@ UPDATED = "2026-12-16"  # the home page and the hubs, when their words last chan
 
 # The captures a body may place: width, height, class, alt.
 PICS = {
-    "approval": (802, 239, "crop-wide", "Trek's Inbox with Add discounts to orders on top, waiting to run cargo run --bin migrate, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow."),
+    "approval": (802, 207, "crop-wide", "Trek's Inbox with Add discounts to orders on top, waiting to run cargo run --bin migrate, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow."),
     "subagents": (809, 344, "crop-sub", "A Codex thread in Trek. It has sent two sub-agents ahead, GPT-6.3 Astra to map the HTTP routes and Haiku 5.5 to check error handling, and both show as running in the thread."),
     "worktree": (270, 131, "crop-menu", "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own."),
     "pr": (618, 255, "crop-pr", "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button."),

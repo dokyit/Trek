@@ -13,9 +13,10 @@
 #   inner.sh stop           quit the test app and the pages' servers
 : ${TREK_SITE_SIZE:=1360x850}
 HOME_LIB=1
-source ${0:A:h}/home.sh
-INNER=${0:A:h}/scenes/inner
-ASKED=${TREK_SITE_OUT:-${0:A:h:h:h}/site/assets/img/ask}
+SELF=${0:A:h}   # before home.sh moves to the checkout that runs the app
+source $SELF/home.sh
+INNER=$SELF/scenes/inner
+ASKED=${TREK_SITE_OUT:-${SELF:h:h}/site/assets/img/ask}
 API=8765   # the port of the demo's API page
 export TREK_ACP_REGISTRY=$S/registry/registry.json
 # The app offers Consult only with its tool server beside it, which its test build leaves out. The
@@ -293,7 +294,7 @@ web_inner() {
   small g-git-narrow g-git $((x + 1)) 36 $((x + 432)) 842
   small g-browser-narrow g-browser $((x + 1)) 36 $((x + 432)) 558
 
-  small approval approval 0 $(($(at approval inbox y) - 44)) 802 $(($(at approval section-projects b) + 27))
+  small approval approval 0 $(($(at approval inbox y) - 12)) 802 $(($(at approval section-projects b) + 27))
   small subagents subagents 273 76 1082 $(($(at subagents working-bar b) + 12))
   small pr pr $(($(at pr "pr-card#[0-9]+" x) - 9)) $(($(at pr "pr-card#[0-9]+" y) - 9)) \
     $(($(at pr "pr-card#[0-9]+" r) + 9)) $(($(at pr "pr-card#[0-9]+" b) + 9))

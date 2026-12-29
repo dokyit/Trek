@@ -222,7 +222,7 @@ web() {
   rm -rf $S/web $S/lit; mkdir -p $S/web $OUT
   local theme png size
   for theme in paper night; do
-    ${=PY} $HERE/lights.py $W/site/assets/img/ask/w-b-working-$theme.webp $S/lit $S/home-*-$theme.png $S/w-ask-$theme.png || return 1
+    ${=PY} $HERE/lights.py $HERE/scenes/inner/lights-$theme.png $S/lit $S/home-*-$theme.png $S/w-ask-$theme.png || return 1
   done
   local name
   for png in $S/n-*-paper.png; do   # a thin capture that is not thin would give a phone a cut-off picture

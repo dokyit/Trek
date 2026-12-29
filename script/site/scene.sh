@@ -217,7 +217,7 @@ web() {
   # The one retouch: the window's three buttons, which macOS draws grey in a window that isn't in
   # front, come from a capture of an active Trek window in the same theme (lights.py).
   for theme in paper night; do
-    ${=PY} $HERE/lights.py $W/site/assets/img/ask/w-b-working-$theme.webp $S/lit $S/job-*-$theme.png(N) || return 1
+    ${=PY} $HERE/lights.py $HERE/scenes/inner/lights-$theme.png $S/lit $S/job-*-$theme.png(N) || return 1
   done
   for png in $S/lit/job-*.png(N); do
     cwebp -quiet -q 92 -m 6 -sharp_yuv $png -o $S/web/${png:t:r}.webp
