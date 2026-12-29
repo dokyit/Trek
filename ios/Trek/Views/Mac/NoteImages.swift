@@ -148,7 +148,7 @@ struct NoteImageView: View {
         .foregroundStyle(Trek.muted)
         .frame(maxWidth: .infinity)
         .frame(height: 140)
-        .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
     }
 }
 

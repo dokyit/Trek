@@ -27,7 +27,7 @@ struct SharingSheet: View {
                     .padding(.top, 30)
                     .accessibilityHidden(true)
                 Text(words.title)
-                    .font(.ui(.title2).weight(.semibold))
+                    .font(.ui(.title3).weight(.semibold))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -39,7 +39,7 @@ struct SharingSheet: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
 
                 VStack(spacing: 10) {
                     Button {
@@ -70,7 +70,7 @@ struct SharingSheet: View {
                     } label: {
                         HStack(spacing: 4) {
                             Text("Privacy policy")
-                            Image(systemName: "arrow.up.right").font(.ui(.caption).weight(.semibold))
+                            Image(systemName: "arrow.up.right").font(.ui(.footnote).weight(.semibold))
                         }
                         .foregroundStyle(Trek.link)
                         .frame(minHeight: 32)

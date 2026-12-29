@@ -336,7 +336,7 @@ extension ThreadEntity {
     @MainActor
     init(_ t: ThreadSummary) {
         let status: String
-        if let needs = t.needs, t.waitsOnYou { status = needs.text }
+        if let needs = t.needs, t.waitsOnYou || t.pausedAtLimit { status = needs.text }
         else if t.runState == .failed { status = "Stopped with an error" }
         else if t.runState == .working { status = t.activity.map { $0.isEmpty ? "Working" : $0 } ?? "Working" }
         else if t.waitsInBackground { status = "Waiting on background work" }

@@ -88,6 +88,46 @@ nonisolated struct UsageLimit: Codable, Hashable, Identifiable {
         return 1 - Double(left) / Double(length)
     }
 
+    /// The window to show beside the label, where it adds something: nil where the label says it
+    /// already ("5-hour limit" beside "5h", "Weekly · Opus" beside "7d"), so nothing is said twice.
+    var chip: String? {
+        let words = label.lowercased()
+        // "5-hour" isn't said by "15-hour limit".
+        func says(_ forms: String...) -> Bool {
+            forms.contains { form in
+                words.ranges(of: form).contains { hit in
+                    guard form.first?.isNumber == true, hit.lowerBound > words.startIndex else { return true }
+                    return !words[words.index(before: hit.lowerBound)].isNumber
+                }
+            }
+        }
+        guard let window, let unit = window.last, let n = Int(window.dropLast()), n > 0 else {
+            // One it can't read is shown as sent, unless it is a word of the name.
+            return window.flatMap { $0.isEmpty || says($0.lowercased()) ? nil : $0 }
+        }
+        let said = switch (unit, n) {
+        case ("h", 24), ("d", 1): says("daily", "24-hour", "24 hour", "1-day", "per day")
+        case ("d", 7): says("week", "7-day", "7 day")
+        case ("d", 28...31): says("month", "\(n)-day", "\(n) day")
+        case ("h", _): says("\(n)-hour", "\(n) hour", "\(n)h")
+        case ("d", _): says("\(n)-day", "\(n) day", "\(n)d")
+        case ("m", _): says("\(n)-minute", "\(n) minute", "\(n)m")
+        default: false
+        }
+        return said ? nil : window
+    }
+
+    /// Which of a plan's limits, in order, have a reset to say that the limit right above them
+    /// didn't: two that reset within a minute of each other ("Weekly limit", "Weekly · Opus")
+    /// say it once. Only the one right above: a line further up reads as that limit's alone.
+    static func freshResets(_ limits: [UsageLimit]) -> [Bool] {
+        limits.indices.map { i in
+            guard let at = limits[i].resetsAt else { return false }
+            guard i > 0, let above = limits[i - 1].resetsAt else { return true }
+            return abs(at - above) >= 60_000
+        }
+    }
+
     /// "5h", "7d" or "90m", in milliseconds.
     static func length(_ window: String?) -> Int64? {
         guard let window, let unit = window.last, let n = Int64(window.dropLast()), n > 0, n < 100_000 else { return nil }
@@ -230,6 +270,26 @@ nonisolated struct BasecampRow: Codable, Hashable, Identifiable {
 nonisolated enum ReviewStatus: String, LenientEnum {
     case needsYou = "needs_you", failed, paused, done
     static var fallback: ReviewStatus { .done }
+}
+
+extension Basecamp {
+    /// The rows Basecamp lists as waiting, from what was read of a computer. One that sends one
+    /// list for every range (`together`) has it right in its newest read, whichever range that
+    /// was; an older one in the range's own. Basecamp's page and the count beside "Basecamp"
+    /// both read this, so they can't say different things.
+    nonisolated static func waiting(in read: [BasecampRange: Basecamp], range: BasecampRange, together: Bool) -> [ReviewRow] {
+        let from = together ? read.values.max { $0.updatedAt < $1.updatedAt } : read[range]
+        return from?.review ?? []
+    }
+
+    /// The number beside "Basecamp" in an iPad's sidebar: how many of its waiting `rows` need the
+    /// person, which is what the page counts under "Needs you" (what only waits for a review isn't
+    /// counted: 11 beside the page's 10 read as a mistake). None while Basecamp is the open page:
+    /// the page says it, and the sidebar's own "Needs you" line beside it. A computer from before
+    /// the two lists doesn't say which rows need the person: there the row's own state does.
+    nonisolated static func beside(_ rows: [ReviewRow], open: Bool) -> Int {
+        open ? 0 : rows.count { $0.needsYou ?? ($0.status == .needsYou) }
+    }
 }
 
 nonisolated struct ReviewRow: Codable, Hashable, Identifiable {

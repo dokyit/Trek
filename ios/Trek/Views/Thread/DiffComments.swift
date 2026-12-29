@@ -165,7 +165,7 @@ private struct LineCommentSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
                     .background((comment.removed ? Trek.deletions : Trek.foreground).opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                 TextField(typeSize.isAccessibilitySize ? "Your comment" : "What should change here?", text: $comment.text, axis: .vertical)
                     .font(.ui(.body))
                     .lineLimit(2...6)

@@ -322,7 +322,7 @@ struct PhoneNotificationsSection: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                 }
                 .padding(.vertical, 2)
                 Button("Copy topic", systemImage: "doc.on.doc") {

@@ -170,6 +170,9 @@ enum Launch {
     /// With `-TrekTab bots`, for a picture: `page` brings up the page of the bot whose chat
     /// opens (`-TrekBot`, or the one bot), `new` opens New bot.
     static var botShows: String? { UserDefaults.standard.string(forKey: "TrekBotShows") }
+    /// With `-TrekTab basecamp`, for a picture: `quiet` leaves out what needs the user, `idle`
+    /// what's to review and what's at work as well.
+    static var basecampShows: String? { UserDefaults.standard.string(forKey: "TrekBasecampShows") }
     /// With `-TrekBotShows new`: the kind whose form opens (`-TrekBotKind flaky`).
     static var botKind: String? { UserDefaults.standard.string(forKey: "TrekBotKind") }
     /// With `-TrekSheet side`: what's asked in the side chat, as if `/side <this>` had been sent.
@@ -621,7 +624,7 @@ struct MainView: View {
         case .notes: NotesView(path: $notesPath, stacked: true)
         case .settings: SettingsView()
         case .search: SearchView(path: $searchPath)
-        case .bots: NavigationStack { IntegrationPlace(kind: .bots).bringsSidebarBack() }
+        case .bots: BotsPane()
         case .study: NavigationStack {
             StudyPlace { tid in
                 tab = .threads
@@ -676,6 +679,8 @@ struct NewThreadButton: View {
     static let foot: CGFloat = 12
     /// What a list under it leaves free at its end, so its last row scrolls out from under it.
     static var room: CGFloat { size + foot + 8 }
+    /// How far the page's ground reaches around it before it has faded out.
+    static let halo: CGFloat = 18
 
     var body: some View {
         Button(action: action) {
@@ -689,6 +694,20 @@ struct NewThreadButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.pressRound)
+        // The page's own ground around it, fading out: a row's last words fade as they near it,
+        // where its edge cut them at full strength, and it doesn't merge with a card of its colour.
+        .background {
+            let reach = Self.size / 2 + Self.halo
+            PageGround()
+                .frame(width: reach * 2, height: reach * 2)
+                .mask {
+                    RadialGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black, location: (Self.size / 2 + 2) / reach),
+                                           .init(color: .clear, location: 1)],
+                                   center: .center, startRadius: 0, endRadius: reach)
+                }
+                .allowsHitTesting(false)
+        }
         .accessibilityLabel("New thread")
         // It doesn't grow with the text: held, it shows large.
         .accessibilityShowsLargeContentViewer { Label("New thread", symbol: TrekSymbol.newThread) }

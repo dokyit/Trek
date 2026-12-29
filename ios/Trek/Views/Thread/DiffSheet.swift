@@ -113,7 +113,7 @@ struct ChangedFileRow: View {
                 let dir = (file.path as NSString).deletingLastPathComponent
                 if !dir.isEmpty {
                     Text(dir)
-                        .font(.ui(.caption))
+                        .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                         .lineLimit(big ? 2 : 1)
                         .truncationMode(.middle)

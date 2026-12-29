@@ -196,7 +196,7 @@ struct LocalModelsView: View {
     /// A model whose owner asks who downloads it: what to do about that.
     @ViewBuilder private func gate(_ m: LocalModel) -> some View {
         Text(connected ? "Its owner asks you to agree to its terms first." : "Its owner asks who downloads it. Connect your Hugging Face account, then agree to its terms.")
-            .font(.ui(.caption)).foregroundStyle(Trek.muted)
+            .font(.ui(.footnote)).foregroundStyle(Trek.muted)
             .fixedSize(horizontal: false, vertical: true)
         BesideOrOver(spacing: 16) {
             if !connected, let hub = PhoneCatalog.provider(HuggingFace.id) {
@@ -205,7 +205,7 @@ struct LocalModelsView: View {
             }
             Link("Open its page", destination: m.page)
         }
-        .font(.ui(.caption).weight(.semibold))
+        .font(.ui(.footnote).weight(.semibold))
         .buttonStyle(.borderless)
     }
 
@@ -225,11 +225,11 @@ struct LocalModelsView: View {
                 HStack(spacing: 6) { facts(m, state) }
                 VStack(alignment: .leading, spacing: 6) { facts(m, state) }
             }
-            .font(.ui(.caption))
+            .font(.ui(.footnote))
             .foregroundStyle(Trek.muted)
             if !fits {
                 Text("Needs \(LocalModels.memory(m.memoryNeeded)) of memory. This \(ThisDevice.noun) gives an app up to \(LocalModels.memory(budget)).")
-                    .font(.ui(.caption)).foregroundStyle(Trek.muted)
+                    .font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
             if m.gated, fits, state != .ready, !state.isActive { gate(m) }
             switch state {
@@ -237,21 +237,21 @@ struct LocalModelsView: View {
                 ProgressView(value: Double(done), total: Double(max(total, 1))) {
                     EmptyView()
                 } currentValueLabel: {
-                    Text("\(LocalModels.size(done)) of \(LocalModels.size(total))").font(.ui(.caption)).monospacedDigit()
+                    Text("\(LocalModels.size(done)) of \(LocalModels.size(total))").font(.ui(.footnote)).monospacedDigit()
                 }
                 .tint(Trek.working)
             case .waiting:
                 Label(store.allowCellular ? "Waiting for a connection" : "Waiting for Wi-Fi", systemImage: "wifi")
-                    .font(.ui(.caption)).foregroundStyle(Trek.muted)
+                    .font(.ui(.footnote)).foregroundStyle(Trek.muted)
             case .failed(let why):
                 Label(why, symbol: TrekSymbol.warning)
-                    .font(.ui(.caption)).foregroundStyle(Trek.failed)
+                    .font(.ui(.footnote)).foregroundStyle(Trek.failed)
             default:
                 EmptyView()
             }
             if let url = URL(string: m.licenseURL) {
                 Link(destination: url) {
-                    Text("\(m.license) · \(m.id)").font(.ui(.caption2)).foregroundStyle(Trek.muted).lineLimit(1).truncationMode(.middle)
+                    Text("\(m.license) · \(m.id)").font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1).truncationMode(.middle)
                 }
             }
         }
@@ -269,7 +269,7 @@ struct LocalModelsView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(symbol: TrekSymbol.done).foregroundStyle(Trek.done)
-                    Text(LocalModels.size(store.sizes[m.id] ?? m.bytes)).font(.ui(.caption)).foregroundStyle(Trek.muted)
+                    Text(LocalModels.size(store.sizes[m.id] ?? m.bytes)).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                 }
             }
             .accessibilityLabel("Downloaded. Delete \(m.name)")
@@ -289,7 +289,7 @@ struct LocalModelsView: View {
                 EmptyView()
             case .tooBig:
                 Text("Too big for this \(ThisDevice.noun)")
-                    .font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
+                    .font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
                     .multilineTextAlignment(.trailing)
                     .accessibilityIdentifier("too-big")
             case .get:

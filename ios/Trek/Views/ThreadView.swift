@@ -293,6 +293,8 @@ private struct ThreadScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.leaveDetail) private var leaveDetail
+    /// A bot's chat beside the list of bots: its bar names the bot, and nothing under it does.
+    @Environment(\.botBeside) private var botBeside
     /// The thread's composer, kept by the model: leaving this screen doesn't lose what's in it.
     let composer: ComposerState
     /// This view of it (`AppModel.subscribe`).
@@ -358,11 +360,13 @@ private struct ThreadScreen: View {
             .clearsColumn()
             .safeAreaBar(edge: .top, spacing: 0) {
                 let link = unreachable
-                if t != nil || link != nil || bot != nil {
+                // A bot's name under the bar: not beside the list of bots, whose bar has it.
+                let named = bot != nil && botBeside == 0
+                if (bot == nil && t != nil) || link != nil || named {
                     VStack(spacing: bot == nil ? 6 : 8) {
                         // A bot's chat has the bot's name where a thread says how it stands, and
                         // first: the bot in the bar stands on it.
-                        if let bot { BotNameplate(seat: bot) }
+                        if let bot, named { BotNameplate(seat: bot) }
                         // The machine's own banner, as the list has it: what's wrong, and Try now.
                         if let link {
                             ConnectionBanner(state: link.connection, detail: link.connectionText, host: link.name,
@@ -372,7 +376,7 @@ private struct ThreadScreen: View {
                         if bot == nil, let t { ThreadStatusStrip(thread: t, hasMenu: side == nil) }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.top, bot == nil ? 6 : -BotChatBar.lift)
+                    .padding(.top, named ? -BotChatBar.lift : 6)
                     .padding(.bottom, 6)
                     .readableWidth(extra: 40)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stripHeight = $0 }
@@ -429,6 +433,8 @@ private struct ThreadScreen: View {
             .navigationTitle(bot?.bot?.name ?? t?.title ?? "Thread")
             .navigationSubtitle(bot == nil ? subtitle : "")
             .navigationBarTitleDisplayMode(.inline)
+            // Beside the list of bots, the bar's own words say whose chat it is.
+            .toolbar(removing: bot != nil && botBeside > 0 ? .title : nil)
             // On an iPhone the thread has the screen; beside a sidebar (an iPad) the tabs stay in reach.
             .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
             .toolbar { toolbar }
@@ -549,7 +555,7 @@ private struct ThreadScreen: View {
             }
             .plainInBar()
         } else if let bot {
-            BotChatBar(seat: bot)
+            BotChatBar(seat: bot, beside: botBeside)
         } else {
             threadToolbar
         }
@@ -1181,7 +1187,7 @@ struct EarlierMarker: View {
             if loading {
                 ProgressView().controlSize(.small)
             } else {
-                Text("Earlier messages").font(.ui(.caption)).foregroundStyle(Trek.muted.opacity(0.7))
+                Text("Earlier messages").font(.ui(.footnote)).foregroundStyle(Trek.muted.opacity(0.7))
             }
             Spacer()
         }
@@ -1300,7 +1306,7 @@ struct BlockRow: View, nonisolated Equatable {
                         }
                         .font(.ui(.footnote))
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Trek.border, lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control)).strokeBorder(Trek.border, lineWidth: 0.5))
                     }
                     if !attached.text.isEmpty || images > 0 || (attached.files.isEmpty && parts.quotes.isEmpty) {
                         UserBubble(text: attached.text, images: images, threadID: threadID, itemID: block.itemID)
@@ -1374,13 +1380,13 @@ struct BlockRow: View, nonisolated Equatable {
             .foregroundStyle(Trek.failed)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
         case .limit(let text, let resets):
             Label {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(text)
                     if let resets {
-                        Text("Resets \(Date(timeIntervalSince1970: Double(resets) / 1000), style: .relative)").font(.ui(.caption))
+                        Text("Resets \(Date(timeIntervalSince1970: Double(resets) / 1000), style: .relative)").font(.ui(.footnote))
                     }
                 }
             } icon: {

@@ -35,7 +35,7 @@ struct CodeBlockView: View {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11, weight: .medium))
                         Text(copied ? "Copied" : "Copy")
                     }
-                    .font(.ui(.caption).weight(.medium))
+                    .font(.ui(.footnote).weight(.medium))
                     .foregroundStyle(copied ? Trek.done : Trek.muted)
                     .padding(.horizontal, 6)
                     .frame(minHeight: 30)

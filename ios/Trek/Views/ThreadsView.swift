@@ -24,6 +24,9 @@ struct ThreadsView: View {
     /// Groups showing all their threads, not just the first few: a project's id, "settled:" and
     /// one, or the Needs you block's key.
     @State private var showingAll: Set<String> = []
+    /// Beside Basecamp in an iPad's sidebar "Needs you" is one line, the page having its rows:
+    /// whether a tap has unfolded it. Folded again each time Basecamp is opened.
+    @State private var needsUnfolded = false
     @State private var settledOpen = Launch.folded.contains("-Settled")
     @State private var projectFilter: String?
     @State private var pickedMachine: String?
@@ -69,6 +72,9 @@ struct ThreadsView: View {
     private var splitting: Bool { sizeClass == .regular }
     /// The place open beside the sidebar (Threads when this list isn't one).
     private var current: MainTab { place?.wrappedValue ?? .threads }
+    /// The range Basecamp's page shows (its pick, kept): a computer from before `basecamp_v2`
+    /// lists what waits range by range, and the count beside "Basecamp" is of the page's list.
+    @AppStorage("basecampRange") private var basecampRange = BasecampRange.today
     /// Whether the sidebar shows: hidden only with something open beside it, so the list is never
     /// gone behind an empty pane.
     @State private var sidebar = SidebarRoom(columns: Launch.sidebarHidden ? .detailOnly : .all)
@@ -134,7 +140,7 @@ struct ThreadsView: View {
             list
                 // Inside the column's width, which the split view reads off the column's root.
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { sidebarEdge = $0 }
-                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 400)
+                .navigationSplitViewColumnWidth(min: 300, ideal: SidebarRoom.width, max: 400)
         } detail: {
             if current == .threads {
                 NavigationStack(path: Binding(get: { Array(path.dropFirst()) }, set: { path = Array(path.prefix(1)) + $0 })) {
@@ -190,6 +196,21 @@ struct ThreadsView: View {
             open(.threads)
             newCaret = true
         }
+        // A place that took the sidebar's room (Bots, side by side) was left for another: the
+        // sidebar is back. (Not for Settings, which opens over the place and leaves it there.)
+        // (Nor on the way to Bots: its page takes the room in the same pass, and this would undo it.)
+        .onChange(of: current) { old, new in
+            if old != .settings, new != .settings, new != .bots { sidebar.bringBack() }
+            // Basecamp opens with the sidebar's "Needs you" as one line again.
+            if new == .basecamp, old != .settings { needsUnfolded = false }
+        }
+        // The count beside "Basecamp" while another place is open (its page reads for itself): a
+        // thread began or stopped waiting, so the computer's list is read again.
+        .onChange(of: model.waitingThreads) {
+            guard splitting, place != nil, current != .basecamp, let link = model.computer,
+                  link.connection == .connected, !link.basecamp.isEmpty else { return }
+            model.loadBasecamp(basecampRange, on: link)
+        }
         // Settings is a sheet over what's open, not a place: the thread being read stays.
         .onChange(of: current, initial: true) { old, new in
             guard new == .settings else { return }
@@ -240,7 +261,7 @@ struct ThreadsView: View {
         if splitting, place != nil {
             // The Mac sidebar's places, above its threads: each opens beside the list.
             PlaceRows(current: current, hasComputer: model.links.contains { !$0.isPhone },
-                      waiting: model.computer?.basecamp[.today]?.review.count ?? 0) { open($0) }
+                      waiting: Basecamp.beside(model.computer?.waiting(basecampRange) ?? [], open: current == .basecamp)) { open($0) }
                 .reportsListHead($head)
                 .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
@@ -266,9 +287,9 @@ struct ThreadsView: View {
         if filtering, filtered(model.threads).isEmpty, !model.threads.isEmpty {
             // The filter, not the inbox, is why nothing shows.
             ContentUnavailableView {
-                Label("No threads here", systemImage: "line.3.horizontal.decrease")
+                Label { Text("No threads here").emptyTitle() } icon: { Image(systemName: "line.3.horizontal.decrease") }
             } description: {
-                Text("Nothing matches the project or machine you picked.")
+                Text("Nothing matches the project or machine you picked.").emptyWords()
             } actions: {
                 Button("Show every thread") { projectFilter = nil; pickedMachine = nil }
                     .buttonStyle(.content)
@@ -440,14 +461,19 @@ struct ThreadsView: View {
     private var needsBlock: some View {
         let needs = filtered(model.needsYou)
         if !needs.isEmpty {
+            // Beside Basecamp, whose page lists them: one line, "Needs you 10 ›", until it's tapped.
+            let beside = splitting && place != nil && current == .basecamp
+            let folded = beside && !needsUnfolded
             let all = showingAll.contains(Self.needsKey)
-            let shown = all ? needs : Array(needs.prefix(Self.needsShown))
-            let more = needs.count > Self.needsShown
+            let shown = folded ? [] : all ? needs : Array(needs.prefix(Self.needsShown))
+            let more = !folded && needs.count > Self.needsShown
             Section {
-                NeedsHeader(count: needs.count)
-                    .listRowBackground(yieldedGround)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 18))
+                NeedsHeader(count: needs.count, folded: beside ? folded : nil) {
+                    withAnimation(.snappy) { needsUnfolded.toggle() }
+                }
+                .listRowBackground(yieldedGround)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 18))
                 ForEach(shown) { t in
                     row(t, showsProject: true)
                 }
@@ -481,8 +507,10 @@ struct ThreadsView: View {
                 projectSection(group)
             }
         }
+        // Beside Basecamp in an iPad's sidebar the page says that nothing waits: the list doesn't
+        // say it a second time, and shows what it has.
         if groups.isEmpty, active.isEmpty, pinned.isEmpty, filtered(model.needsYou).isEmpty, !model.threads.isEmpty, !list.isEmpty || !filtering,
-           model.connection == .connected || model.mode == .demo {
+           model.connection == .connected || model.mode == .demo, !(splitting && place != nil && current == .basecamp) {
             // The Mac's words for an empty inbox.
             ContentUnavailableView("Inbox zero", symbol: TrekSymbol.done,
                                    description: Text("Running agents and anything that needs you will show up here."))
@@ -719,9 +747,9 @@ struct NoThreadPicked: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Pick a thread", symbol: TrekSymbol.threads)
+            Label { Text("Pick a thread").emptyTitle() } icon: { Image(symbol: TrekSymbol.threads) }
         } description: {
-            Text(summary)
+            Text(summary).emptyWords()
         } actions: {
             Button("New thread", symbol: TrekSymbol.newThread, action: start)
                 .buttonStyle(.content)
@@ -746,8 +774,34 @@ struct NoThreadPicked: View {
 /// ink (the other sections' are muted), how many in ember's ink.
 private struct NeedsHeader: View {
     var count: Int
+    /// Beside Basecamp the block folds to this line: whether it is folded now. Nil where it
+    /// doesn't fold (every other page, and a phone).
+    var folded: Bool? = nil
+    var toggle: () -> Void = {}
 
     var body: some View {
+        if let folded {
+            Button(action: toggle) {
+                words(folded: folded)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 6)
+            .accessibilityLabel("Needs you, \(count)")
+            .accessibilityHint(folded ? "Shows them" : "Folds them away")
+            .accessibilityAddTraits(.isHeader)
+        } else {
+            words(folded: nil)
+                .padding(.top, 14)
+                .padding(.bottom, 2)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Needs you, \(count)")
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func words(folded: Bool?) -> some View {
         HStack(spacing: 7) {
             Text("Needs you").font(.ui(.subheadline).weight(.semibold)).foregroundStyle(Trek.foreground)
             Text("\(count)")
@@ -756,12 +810,8 @@ private struct NeedsHeader: View {
                 // One more or one fewer rolls to it, as a row comes in or goes.
                 .contentTransition(.numericText(value: Double(count)))
             Spacer()
+            if let folded { FoldChevron(folded: folded) }
         }
-        .padding(.top, 14)
-        .padding(.bottom, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Needs you, \(count)")
-        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -850,7 +900,7 @@ private struct ProjectHeader: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Trek.muted)
                         .frame(width: 22, height: 18)
-                        .background(Trek.foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: Trek.corner(4.5)))
+                        .background(Trek.foreground.opacity(0.08), in: SoftCorners(.small))
                 }
                 Text(group.name)
                     .font(.ui(.subheadline).weight(.semibold))
@@ -914,7 +964,7 @@ private struct FoldChevron: View {
 
     var body: some View {
         Image(systemName: "chevron.down")
-            .font(.ui(.caption).weight(.semibold))
+            .font(.ui(.footnote).weight(.semibold))
             .foregroundStyle(Trek.muted.opacity(0.8))
             .rotationEffect(.degrees(folded ? -90 : 0))
     }
@@ -1282,7 +1332,7 @@ struct SubAgentsPill: View {
                     }
                 }
                 Text("\(agents.count)")
-                    .font(.ui(.caption).weight(.semibold).monospacedDigit())
+                    .font(.ui(.footnote).weight(.semibold).monospacedDigit())
                     .foregroundStyle(Trek.working)
             }
             .fixedSize()
@@ -1371,7 +1421,7 @@ struct ConnectionBanner: View {
             Text(host ?? "Your Mac").font(.ui(.subheadline).weight(.semibold))
             // Changes in place: a cross-fade drew the old words and the new ones over each
             // other (seen on iOS 27.2, the row resizing under it), and they change often.
-            Text(detail ?? state.label).font(.ui(.caption)).foregroundStyle(Trek.muted)
+            Text(detail ?? state.label).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.identity)
                 .transaction { $0.animation = nil }
@@ -1436,8 +1486,8 @@ struct IdentityChangedCard: View {
             .padding(.top, 2)
         }
         .padding(16)
-        .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: Trek.corner(20), style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Trek.corner(20), style: .continuous).strokeBorder(Trek.failed.opacity(0.4), lineWidth: 1))
+        .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous).strokeBorder(Trek.failed.opacity(0.4), lineWidth: 1))
     }
 }
 
@@ -1561,7 +1611,7 @@ private struct PlaceRows: View {
     var current: MainTab
     /// Basecamp is a computer's: there with one paired.
     var hasComputer: Bool
-    /// Ready for review today, Basecamp's count.
+    /// How many of Basecamp's rows need the person, while another place is open (`Basecamp.beside`).
     var waiting: Int
     var open: (MainTab) -> Void
 

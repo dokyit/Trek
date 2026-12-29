@@ -740,3 +740,117 @@ struct BotChatsTests {
         #expect(feed.taken.isEmpty)
     }
 }
+
+/// Whose chat is open on the Bots page: pushed over the list, or beside it.
+struct BotsOpenTests {
+    private let bots = ["hazel", "fern", "moss"]
+
+    /// The launch that fell back, as its log has it: the bots arrive, the page goes side by
+    /// side, and in the same pass a chat is picked. The list's stack is being taken down in that
+    /// pass. The pick was a push onto it, and the stack stayed up with the chat pushed. (One
+    /// build opened 40 times each way in turns: 13 fell back with the pick written to what the
+    /// stack is bound to, none without.)
+    @Test func thePickMadeAsSideBySideBeginsIsNoPushOntoTheListsStack() {
+        var open = BotsOpen()
+        open.settle(first: "hazel") { bots.contains($0) }
+        #expect(open.beside == "hazel")
+        #expect(open.pushed == nil, "what the list's stack is bound to must not change as the stack goes")
+    }
+
+    @Test func aChatThatWasPushedStandsBesideTheListWhenThePaneWidens() {
+        var open = BotsOpen()
+        open.pick("fern", sideBySide: false)
+        #expect(open.pushed == "fern")
+        open.settle(first: "hazel") { bots.contains($0) }
+        #expect(open.beside == "fern")
+        #expect(open.pushed == "fern", "left as it was: the stack is on its way out")
+    }
+
+    /// Side by side with Moss, then upright: Moss is pushed. Back, and Fern is opened. On its
+    /// side again, Fern stands beside the list, not the chat that stood there before.
+    @Test func theChatOpenedInOneColumnIsTheOneBesideTheListNext() {
+        var open = BotsOpen()
+        open.pick("moss", sideBySide: true)
+        open.settle(first: "hazel") { bots.contains($0) }
+        open.narrowed(picks: 3)
+        #expect(open.pushed == "moss")
+        open.pushed = nil
+        open.pick("fern", sideBySide: false)
+        open.settle(first: "hazel") { bots.contains($0) }
+        #expect(open.beside == "fern")
+    }
+
+    /// Opened in one column, then back at the list: wider, that chat stands beside the list, not
+    /// the first bot's.
+    @Test func theChatOpenedAndLeftInOneColumnStandsBesideTheListNext() {
+        var open = BotsOpen()
+        open.pick("fern", sideBySide: false)
+        open.pushed = nil
+        open.settle(first: "hazel") { bots.contains($0) }
+        #expect(open.beside == "fern")
+    }
+
+    /// Back at the list in one column, with no chat open: the last one stands beside it again.
+    @Test func theLastChatStandsBesideTheListAgainAfterTheListAlone() {
+        var open = BotsOpen()
+        open.pick("moss", sideBySide: true)
+        open.narrowed(picks: 3)
+        open.pushed = nil
+        open.settle(first: "hazel") { bots.contains($0) }
+        #expect(open.beside == "moss")
+    }
+
+    /// The list is sorted again as bots ask and finish: the chat beside it stays.
+    @Test func thePickStaysWhileTheComputerHasIt() {
+        var open = BotsOpen()
+        open.pick("moss", sideBySide: true)
+        open.settle(first: "hazel") { bots.contains($0) }
+        #expect(open.beside == "moss")
+        open.settle(first: "fern") { $0 != "moss" }
+        #expect(open.beside == "fern", "removed on the computer: who needs the user most")
+    }
+
+    @Test func aPickBesideTheListIsPushedWhenThePaneNarrows() {
+        var open = BotsOpen()
+        open.pick("fern", sideBySide: false)
+        open.settle(first: "hazel") { bots.contains($0) }
+        open.pick("moss", sideBySide: true)
+        #expect(open.pushed == nil, "the old stack's chat isn't what comes back with the stack")
+        open.narrowed(picks: 3)
+        #expect(open.pushed == "moss")
+        // One chat is the screen itself.
+        open.narrowed(picks: 1)
+        #expect(open.pushed == nil)
+    }
+}
+
+/// Bots as a list beside a chat on an iPad, and the sidebar's room it takes.
+struct BotsRoomTests {
+    /// The window decides, with its sidebar counted in: an iPad on its side has the room, an
+    /// upright one doesn't, and one chat is never a list beside a chat.
+    @Test func theWindowDecides() {
+        #expect(BotsRoom.sideBySide(whole: 1180, sidebar: 340, picks: 8))
+        #expect(!BotsRoom.sideBySide(whole: 820, sidebar: 340, picks: 8))
+        #expect(BotsRoom.sideBySide(whole: 980, sidebar: 340, picks: 2))
+        #expect(!BotsRoom.sideBySide(whole: 979, sidebar: 340, picks: 2))
+        #expect(!BotsRoom.sideBySide(whole: 1180, sidebar: 340, picks: 1))
+        #expect(!BotsRoom.sideBySide(whole: 0, sidebar: 340, picks: 8), "not measured yet")
+    }
+
+    @Test func sideBySideTakesTheSidebarsRoomOnceAndGivesItBackOnce() {
+        var room = BotsRoom()
+        #expect(room.found(sideBySide: true) == .putAway)
+        #expect(room.found(sideBySide: true) == nil)
+        #expect(room.found(sideBySide: false) == .bringBack)
+        #expect(room.found(sideBySide: false) == nil)
+    }
+
+    /// A split view makes a second copy of the page beside its sidebar and drops one of them.
+    /// A copy that comes up before the bots are known, or goes without having had side by side,
+    /// has nothing to give back: the other copy's two columns keep the sidebar's room.
+    @Test func aCopyThatNeverHadSideBySideGivesNothingBack() {
+        var late = BotsRoom()
+        #expect(late.found(sideBySide: false) == nil)
+        #expect(late.found(sideBySide: true) == .putAway)
+    }
+}

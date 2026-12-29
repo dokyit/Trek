@@ -411,7 +411,7 @@ struct AtWorkSheet: View {
             Button { open(kid) } label: {
                 HStack(spacing: 8) {
                     SubAgentRow(sub: s, now: now)
-                    Image(systemName: "chevron.right").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted.opacity(0.7))
+                    Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted.opacity(0.7))
                 }
                 .contentShape(Rectangle())
             }
@@ -432,7 +432,7 @@ struct AtWorkSheet: View {
             // The chevron's room, kept: its state lines up with the rows that open.
             HStack(spacing: 8) {
                 SubAgentRow(sub: s, now: now)
-                Image(systemName: "chevron.right").font(.ui(.caption).weight(.semibold)).hidden()
+                Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).hidden()
             }
         }
     }

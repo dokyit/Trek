@@ -77,7 +77,7 @@ struct HireBotView: View {
                         pick(r)
                     } label: {
                         HStack(spacing: 12) {
-                            BotAvatar(hash: list.pal(r.pal), pal: r.pal, name: r.title, link: link, size: 38)
+                            BotAvatar(hash: list.pal(r.pal), pal: r.pal, link: link, size: 38)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(r.title).foregroundStyle(Trek.foreground)
                                 Text(r.blurb).font(.ui(.footnote)).foregroundStyle(Trek.muted)
