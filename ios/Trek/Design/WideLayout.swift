@@ -74,7 +74,7 @@ struct SharedGround: View {
         ZStack(alignment: .top) {
             Trek.background
             ArtBackdrop(surface: .thread)
-            if sidebar, LookStore.shared.art.flatMap({ $0.shows(on: .thread) }) == nil {
+            if sidebar, !ArtBackdrop.fills(.thread) {
                 ArtBackdrop(surface: .threadList, height: 300)
             }
         }
@@ -114,9 +114,54 @@ final class SidebarRoom {
         yielded = true
     }
 
+    /// The reader's own button: away, or back.
+    func toggle() { columns = columns == .detailOnly ? .all : .detailOnly }
+
     /// Brings it back, if it was put away for a page and not by the reader.
     func bringBack() {
         if yielded { columns = .all }
+    }
+}
+
+/// The sidebar's own button, in place of the split view's (which comes on glass): in the sidebar's
+/// bar it puts the sidebar away, and in the bar of the page beside it, it brings it back.
+struct SidebarButton: ToolbarContent {
+    var room: SidebarRoom
+    /// Read where a view's body is: the bar is drawn again when the sidebar comes or goes.
+    var hidden: Bool
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button(hidden ? "Show sidebar" : "Hide sidebar", systemImage: "sidebar.left") {
+                withAnimation { room.toggle() }
+            }
+            .keyboardShortcut("s", modifiers: [.control, .command])
+        }
+        .plainInBar()
+    }
+}
+
+extension View {
+    /// A page beside an iPad's sidebar, at the root of its stack or pushed there: while the
+    /// sidebar is away, its bar has the button that brings it back. Nothing where there is no
+    /// sidebar (an iPhone). `on`: false where the page is in a sheet, which stands over both.
+    func bringsSidebarBack(_ on: Bool = true) -> some View { modifier(BringsSidebarBack(on: on)) }
+}
+
+private struct BringsSidebarBack: ViewModifier {
+    var on: Bool
+    @Environment(\.sidebar) private var sidebar
+
+    func body(content: Content) -> some View {
+        if on, let sidebar {
+            content
+                .toolbar(removing: .sidebarToggle)
+                .toolbar {
+                    if sidebar.columns == .detailOnly { SidebarButton(room: sidebar, hidden: true) }
+                }
+        } else {
+            content
+        }
     }
 }
 
@@ -158,8 +203,11 @@ struct PickedGround: View {
 
     var body: some View {
         if picked {
+            // Over art the tint stands on the look's ground: a lighter row would take the grey
+            // words on it under their contrast.
             RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous)
                 .fill(Trek.foreground.opacity(0.08))
+                .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
                 .accessibilityHidden(true)

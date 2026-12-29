@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// Under the thread's title: how full its context is and what it cost, and who's at work for it
-/// (sub-agents and background tasks). Glass chips, each opening the details; nothing when the Mac
-/// hasn't said yet.
+/// Under the thread's title: how full its context is, and who's at work for it (sub-agents and
+/// background tasks). Each is its words and opens the details; nothing when the Mac hasn't said
+/// yet. What the thread cost is not here: it's in the details the ring opens, and in the thread's
+/// menu (`ThreadMenu`).
 struct ThreadStatusStrip: View {
     var thread: ThreadSummary
+    /// A side chat has no menu to hold its cost: there the cost stands here when no ring opens it.
+    var hasMenu = true
     @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showingCost = false
     @State private var showingWork = false
     @Namespace private var growing
@@ -23,44 +25,45 @@ struct ThreadStatusStrip: View {
     var body: some View {
         let earlier = earlier
         let waiting = thread.waitsInBackground
-        if thread.context != nil || thread.cost != nil || !agents.isEmpty || !background.isEmpty || earlier > 0 || waiting {
-            GlassEffectContainer(spacing: GlassLook.gap) {
-                HStack(spacing: GlassLook.gap) {
-                    if thread.context != nil || thread.cost != nil {
-                        Button { showingCost = true } label: {
-                            ContextCostLabel(context: thread.context, cost: thread.cost)
-                        }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                        .glassRim(Capsule())
-                        .popover(isPresented: $showingCost) {
-                            ContextCostDetail(context: thread.context, cost: thread.cost, threadID: thread.id)
-                                // Solid: over a busy transcript, its muted lines read against what
-                                // showed through. At the accessibility sizes it needs the width.
-                                .presentationBackground(Trek.elevated)
-                                .presentationDragIndicator(.visible)
-                                .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
-                        }
-                        .accessibilityLabel(ContextCostLabel.spoken(thread.context, thread.cost))
-                        .accessibilityHint("Shows context and cost")
+        if Self.shows(thread, earlier: earlier, menu: hasMenu) {
+            HStack(spacing: 4) {
+                if let context = thread.context {
+                    Button { showingCost = true } label: {
+                        ContextLabel(context: context)
                     }
-                    if !agents.isEmpty || !background.isEmpty || earlier > 0 || waiting {
-                        Button { showingWork = true } label: {
-                            AtWorkLabel(agents: agents, background: background.count, earlier: earlier, waiting: waiting)
-                        }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                        .glassRim(Capsule())
-                        .growsSheet(.work, in: growing)
-                        .sheet(isPresented: $showingWork) {
-                            AtWorkSheet(threadID: thread.id).grows(from: .work, in: growing)
-                        }
-                        .accessibilityLabel(AtWorkLabel.spoken(agents, background.count, earlier: earlier, waiting: waiting))
-                        .accessibilityHint("Lists them")
+                    .buttonStyle(QuietButton())
+                    .popover(isPresented: $showingCost) { costDetail }
+                    .accessibilityLabel(ContextLabel.spoken(context, thread.cost))
+                    .accessibilityHint(thread.cost == nil ? "Shows what fills it" : "Shows what fills it, and the cost")
+                } else if !hasMenu, let cost = thread.cost {
+                    Button { showingCost = true } label: {
+                        Text(cost.label)
+                            .font(.ui(.footnote).weight(.medium))
+                            .foregroundStyle(Trek.muted)
+                            .lineLimit(1)
+                            .barText()
                     }
-                    Spacer(minLength: 0)
+                    .buttonStyle(QuietButton())
+                    .popover(isPresented: $showingCost) { costDetail }
+                    .accessibilityLabel(ContextLabel.spoken(nil, cost))
+                    .accessibilityHint("Shows how it's billed")
                 }
+                if !agents.isEmpty || !background.isEmpty || earlier > 0 || waiting {
+                    Button { showingWork = true } label: {
+                        AtWorkLabel(agents: agents, background: background.count, earlier: earlier, waiting: waiting)
+                    }
+                    .buttonStyle(QuietButton())
+                    .growsSheet(.work, in: growing)
+                    .sheet(isPresented: $showingWork) {
+                        AtWorkSheet(threadID: thread.id).grows(from: .work, in: growing)
+                    }
+                    .accessibilityLabel(AtWorkLabel.spoken(agents, background.count, earlier: earlier, waiting: waiting))
+                    .accessibilityHint("Lists them")
+                }
+                Spacer(minLength: 0)
             }
+            // Its first mark stands on the text's edge, as the controls in the message box do.
+            .padding(.horizontal, -8)
             .onAppear {
                 switch Launch.sheet {
                 case "context": showingCost = true
@@ -69,6 +72,35 @@ struct ThreadStatusStrip: View {
                 }
             }
         }
+    }
+
+    /// Whether there's anything to say under the title. A cost alone isn't, where the thread has
+    /// a menu (`menu`): it's there.
+    static func shows(_ thread: ThreadSummary, earlier: Int, menu: Bool = true) -> Bool {
+        thread.context != nil || (!menu && thread.cost != nil) || !(thread.subAgents ?? []).isEmpty
+            || !(thread.background ?? []).isEmpty || earlier > 0 || thread.waitsInBackground
+    }
+
+    private var costDetail: some View {
+        ContextCostDetail(context: thread.context, cost: thread.cost, threadID: thread.id).asCostPopover()
+    }
+}
+
+extension View {
+    /// How the context's and the cost's details come up, from the ring or from the thread's menu.
+    func asCostPopover() -> some View { modifier(CostPopover()) }
+}
+
+private struct CostPopover: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        content
+            // Solid: over a busy transcript, its muted lines read against what showed through.
+            // At the accessibility sizes it needs the width.
+            .presentationBackground(Trek.elevated)
+            .presentationDragIndicator(.visible)
+            .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
     }
 }
 
@@ -110,43 +142,19 @@ struct ContextRing: View {
     }
 }
 
-/// The chip: the ring and its percent, then the cost worded as the Mac words it.
-struct ContextCostLabel: View {
-    var context: ContextUse?
-    var cost: Cost?
+/// Under the title: the ring and its percent. What the thread cost is in what this opens.
+struct ContextLabel: View {
+    var context: ContextUse
 
     var body: some View {
-        // The cache's share too, where there's room for it (it's in the details either way).
-        ViewThatFits(in: .horizontal) {
-            line(cached: true)
-            line(cached: false)
+        HStack(spacing: 6) {
+            ContextRing(percent: context.percent, size: 14, line: 2)
+            Text("\(context.percent)%")
+                .monospacedDigit()
+                .foregroundStyle(context.percent >= 75 ? ContextRing.color(context.percent) : Trek.foreground)
         }
         .font(.ui(.footnote).weight(.medium))
-        .padding(.horizontal, 11)
-        .frame(height: 30)
-        .contentShape(Capsule())
         .barText()
-    }
-
-    private func line(cached: Bool) -> some View {
-        HStack(spacing: 6) {
-            if let context {
-                ContextRing(percent: context.percent, size: 14, line: 2)
-                Text("\(context.percent)%")
-                    .monospacedDigit()
-                    .foregroundStyle(context.percent >= 75 ? ContextRing.color(context.percent) : Trek.foreground)
-            }
-            if context != nil, cost != nil {
-                Text("·").foregroundStyle(Trek.muted.opacity(0.7))
-            }
-            if let cost {
-                Text(cost.label).foregroundStyle(Trek.muted).lineLimit(1).truncationMode(.tail)
-            }
-            if cached, let text = cost?.cached {
-                Text("·").foregroundStyle(Trek.muted.opacity(0.7))
-                Text(text).foregroundStyle(Trek.muted).lineLimit(1).fixedSize()
-            }
-        }
     }
 
     static func spoken(_ context: ContextUse?, _ cost: Cost?) -> String {
@@ -154,7 +162,8 @@ struct ContextCostLabel: View {
     }
 }
 
-/// What the chip opens: tokens used of the window, and the cost with how it's billed.
+/// What the ring opens, and the menu's Cost row: tokens used of the window, and the cost with how
+/// it's billed.
 struct ContextCostDetail: View {
     var context: ContextUse?
     var cost: Cost?
@@ -244,8 +253,8 @@ struct ContextCostDetail: View {
 
 // MARK: Sub-agents and background tasks
 
-/// The at-work pill, as the Mac's: one logo per agent with how many it runs, then the background
-/// tasks.
+/// Who's at work, as the Mac says it: one logo per agent with how many it runs, then the
+/// background tasks.
 struct AtWorkLabel: View {
     var agents: [SubAgent]
     var background: Int
@@ -294,9 +303,6 @@ struct AtWorkLabel: View {
         }
         .font(.ui(.footnote).weight(.semibold))
         .foregroundStyle(Trek.foreground)
-        .padding(.horizontal, 11)
-        .frame(height: 30)
-        .contentShape(Capsule())
         .barText()
     }
 
@@ -380,7 +386,7 @@ struct AtWorkSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("At work")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { BackgroundTaskView(threadID: threadID, taskID: $0) }
@@ -390,6 +396,7 @@ struct AtWorkSheet: View {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.medium, .large])

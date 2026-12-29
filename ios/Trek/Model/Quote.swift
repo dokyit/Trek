@@ -23,8 +23,9 @@ nonisolated struct Quote: Equatable, Identifiable, Sendable {
     static let open = "<conversation-quote>\n"
     static let close = "\n</conversation-quote>"
 
-    /// All that may be quoted in one message. A draft is kept to `DraftBook.maxLength` characters,
-    /// and the quotes come first: past this they'd push out what was typed.
+    /// All that may be quoted in one message, as it goes (`prepend`: each line has its "> "). A
+    /// draft is kept to `DraftBook.maxLength` characters, and the quotes come first: past this
+    /// they'd push out what was typed.
     static let longest = 10_000
 
     /// The message: `quotes`, then `words`.

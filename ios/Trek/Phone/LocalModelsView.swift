@@ -29,7 +29,7 @@ struct LocalModelsView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Models from Hugging Face")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find more models")

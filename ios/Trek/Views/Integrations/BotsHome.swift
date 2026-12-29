@@ -86,7 +86,7 @@ struct BotsHome: View {
             MachineAsk(link: link, asking: "Asking \(link.name)…", ask: .bots) { feed.ask(model) }
                 .padding(.horizontal, 32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Trek.background.ignoresSafeArea())
+                .background(PageGround())
                 .navigationTitle("Bots")
                 .navigationSubtitle(link.name)
                 .navigationBarTitleDisplayMode(.inline)
@@ -113,7 +113,7 @@ struct BotsHome: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Trek.background)
+        .background(PageGround())
         .readableMargins()
         .fadesUnderBottomBars()
         // The computer went out of reach: the bots stay as they were last read, under its banner.
@@ -132,6 +132,7 @@ struct BotsHome: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = .new } label: { NewBotLabel() }
             }
+            .plainInBar()
         }
     }
 
@@ -406,18 +407,17 @@ struct BotsEmpty: View {
                     .frame(maxWidth: 380)
                     .padding(.horizontal, 34)
                 Button(action: new) {
-                    // Ember's own ink, as on Allow.
+                    // The ink: it starts something new. Ember is for what waits on the user
+                    // (docs/COLOUR.md).
                     HStack(spacing: 7) {
                         Image(systemName: "plus").font(.system(size: 15, weight: .bold))
                         Text("New bot").fontWeight(.semibold)
                     }
-                    .foregroundStyle(Trek.onEmber)
                     .frame(minWidth: 170)
                     .accessibilityElement(children: .combine)
                 }
                 .buttonStyle(.contentProminent)
                 .controlSize(.large)
-                .tint(Trek.ember)
                 .padding(.top, 28)
                 Button("Add one you already have", action: elsewhere)
                     .font(.ui(.subheadline).weight(.medium))
@@ -431,7 +431,7 @@ struct BotsEmpty: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle("Bots")
         .navigationSubtitle(link.name)
         .navigationBarTitleDisplayMode(.inline)

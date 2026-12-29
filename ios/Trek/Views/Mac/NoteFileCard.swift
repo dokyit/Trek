@@ -341,9 +341,11 @@ private struct PDFSheet: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done", systemImage: "xmark") { dismiss() }
                     }
+                    .plainInBar()
                     ToolbarItem(placement: .topBarTrailing) {
                         ShareLink(item: url)
                     }
+                    .plainInBar()
                 }
         }
     }
@@ -382,9 +384,11 @@ struct VideoSheet: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done", systemImage: "xmark") { dismiss() }
                     }
+                    .plainInBar()
                     ToolbarItem(placement: .topBarTrailing) {
                         ShareLink(item: url)
                     }
+                    .plainInBar()
                 }
         }
         .onAppear {

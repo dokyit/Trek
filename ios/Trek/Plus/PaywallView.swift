@@ -78,6 +78,7 @@ struct PaywallView: View {
                         .accessibilityLabel("Close")
                         .accessibilityIdentifier("plus-close")
                 }
+                .plainInBar()
             }
         }
         .task {

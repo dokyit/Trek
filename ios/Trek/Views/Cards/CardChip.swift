@@ -25,7 +25,7 @@ struct CardChip: View {
         .foregroundStyle(CardInk.onButton)
         .padding(.horizontal, 12)
         .frame(minHeight: 32)
-        .background(CardInk.button, in: Capsule())
+        .background(CardInk.button, in: ControlLook.shape(height: 32))
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows the card")
     }
@@ -121,7 +121,7 @@ struct CardChipRow: View {
                             .foregroundStyle(CardInk.onButton)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 32)
-                            .background(CardInk.button, in: Capsule())
+                            .background(CardInk.button, in: ControlLook.shape(height: 32))
                     }
                     .buttonStyle(CardPress())
                     .accessibilityHint("Asks \(store.summary?.agent.name ?? "the agent") to open a pull request")

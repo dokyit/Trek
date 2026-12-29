@@ -40,7 +40,7 @@ struct AddBotView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(own ? "Add a bot" : "Add one you have")
         .navigationBarTitleDisplayMode(.inline)
         // Added from a page further in: back to the list once that page has closed.
@@ -151,7 +151,7 @@ struct HireBotView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("New bot")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -341,7 +341,7 @@ struct ConnectBotView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(platform.name)
         .navigationBarTitleDisplayMode(.inline)
         // MausBot: ask how its Allow stands until it's pressed, it fails, or the wait ends.

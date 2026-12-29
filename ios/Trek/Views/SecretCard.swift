@@ -32,7 +32,7 @@ struct SecretCard: View {
         case .given, .declined:
             outcome
         case .typing, .sending:
-            CardChrome(tint: Trek.ember, symbol: TrekSymbol.key, title: "\(agentName) needs a secret") {
+            CardChrome(tint: Trek.ember, title: "A secret is needed", who: agentName) {
                 asked
                 if !served {
                     line("\(machine) needs Trek \(SecretAsk.since) or later to take it from here.")

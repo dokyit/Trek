@@ -74,7 +74,7 @@ struct ServiceView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(provider.name)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(AccountRename(asked: $renaming) { book.rename($0, $1) })

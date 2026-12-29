@@ -52,7 +52,7 @@ struct PlusRow: View {
             }
             .font(.ui(.footnote))
             .foregroundStyle(Trek.muted)
-            .frame(minHeight: 32)
+            .frame(minHeight: ControlLook.touch)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

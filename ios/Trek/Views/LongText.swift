@@ -91,7 +91,7 @@ struct LongTextSheet: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .background(Trek.background)
+            .background(PageGround())
             .navigationTitle(title)
             .navigationSubtitle(LongText.size(text))
             .navigationBarTitleDisplayMode(.inline)
@@ -102,10 +102,12 @@ struct LongTextSheet: View {
                         model.show("Copied")
                     }
                 }
+                .plainInBar()
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .plainInBar()
             }
         }
         .task {

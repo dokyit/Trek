@@ -42,13 +42,11 @@ struct BotChatScreen: View {
                 if thread != nil { started = nil }
             }
             .onAppear {
-                model.botFoots.insert("chat")
                 if Launch.botShows == "page", !Self.shown {
                     Self.shown = true
                     showsPage = true
                 }
             }
-            .onDisappear { model.botFoots.remove("chat") }
             .sheet(isPresented: $showsPage) {
                 // Removed there: its chat goes too (where this chat is the whole screen, the
                 // screen turns to what's left by itself).
@@ -98,7 +96,7 @@ struct BotMissing: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Trek.background.ignoresSafeArea())
+        .background(PageGround())
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -122,11 +120,12 @@ struct BotChatBar: ToolbarContent {
                 .accessibilityHint("Opens its page")
             }
         }
-        .sharedBackgroundVisibility(.hidden)
+        .plainInBar()
         if let add = seat.add {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: add) { NewBotLabel() }
             }
+            .plainInBar()
         }
     }
 
@@ -313,7 +312,7 @@ struct BotFirstWords: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .glassFoot {
             Composer(text: $c.draft, mode: .constant(.steer), photos: .constant([]), files: .constant([]),
                      placeholder: "Ask \(bot.name)", working: false, attaches: false, uploading: sending,

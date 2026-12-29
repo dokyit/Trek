@@ -54,6 +54,7 @@ struct SubAgentCallRow: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Trek.underCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
@@ -120,7 +121,7 @@ struct SubAgentView: View {
                 }
                 .onChange(of: watch.log?.items.count) { withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) } }
             }
-            .background(Trek.background)
+            .background(PageGround())
             .glassFoot { steering }
             .navigationTitle("Sub-agent")
             .navigationBarTitleDisplayMode(.inline)
@@ -128,6 +129,7 @@ struct SubAgentView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") { dismiss() }
                 }
+                .plainInBar()
                 if watch.log?.canStop == true {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Stop", symbol: TrekSymbol.stop, role: .destructive) { confirmingStop = true }
@@ -135,6 +137,7 @@ struct SubAgentView: View {
                             .disabled(watch.sending)
                             .accessibilityIdentifier("sub-agent-stop")
                     }
+                    .plainInBar()
                 }
             }
             .confirmationDialog("Stop this sub-agent?", isPresented: $confirmingStop, titleVisibility: .visible) {
@@ -193,7 +196,7 @@ struct SubAgentView: View {
     private func content(_ log: SubAgentLog) -> some View {
         if let prompt = log.prompt, !prompt.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Told to").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted).textCase(.uppercase)
+                Text("Told to").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
                 Text(prompt)
                     .font(.ui(.subheadline))
                     .foregroundStyle(Trek.foreground)
@@ -234,7 +237,7 @@ struct SubAgentView: View {
         }
         if let answer = log.answer, !answer.isEmpty, !log.link.live {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Its answer").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted).textCase(.uppercase)
+                Text("Its answer").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
                 MarkdownText(text: answer, size: 15).equatable().textSelection(.enabled)
             }
             .padding(.top, 4)
@@ -290,6 +293,7 @@ struct SubAgentView: View {
                     }
                     .glassEffect(.regular, in: GlassLook.panel)
                     .glassRim(GlassLook.panel)
+                    .groundsGlass(GlassLook.panel)
                 } else if let why = log.noMessage {
                     Label(why, symbol: TrekSymbol.alert)
                         .font(.ui(.footnote))

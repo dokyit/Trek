@@ -70,12 +70,15 @@ extension DemoMac {
         let size = CGSize(width: (full.width * scale).rounded(), height: (full.height * scale).rounded())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let seed = abs(path.hashValue % 360)
+        // The same picture at every launch (a string's own hash changes with each), so two
+        // screenshots differ only in what was changed between them.
+        let seed = path.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 360 }
         let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             let hue = CGFloat(seed) / 360
-            UIColor(hue: hue, saturation: 0.35, brightness: 0.95, alpha: 1).setFill()
+            // A quiet page: a picture louder than the app round it would be the first thing seen.
+            UIColor(hue: hue, saturation: 0.08, brightness: 0.82, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
-            UIColor(hue: hue, saturation: 0.55, brightness: 0.7, alpha: 1).setFill()
+            UIColor(hue: hue, saturation: 0.14, brightness: 0.6, alpha: 1).setFill()
             for i in 0..<6 {
                 let y = size.height * (0.12 + CGFloat(i) * 0.13)
                 ctx.fill(CGRect(x: size.width * 0.08, y: y, width: size.width * (0.84 - CGFloat(i % 3) * 0.18), height: size.height * 0.06))

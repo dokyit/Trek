@@ -150,7 +150,7 @@ fun DiffSheet(model: AppModel, key: String, files: List<ChangedFile>, opening: S
                     )
                 }
             }
-            ShownToasts(model, remember(key) { model.git.shown(key) })
+            ShownToasts(remember(key) { model.git.shown(key) })
         }
     }
 }

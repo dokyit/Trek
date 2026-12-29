@@ -185,6 +185,8 @@ class QuoteTest {
         val went = ComposerDraft("Look at this", listOf(Quote("one")))
         assertEquals(ComposerDraft(), went.without(went.unsent))
         assertEquals(ComposerDraft("", listOf(Quote("two"))), went.quoting(Quote("two"))!!.without(went.unsent))
+        // The same words picked again are another quote.
+        assertEquals(ComposerDraft("", listOf(Quote("one"))), went.quoting(Quote("one"))!!.without(went.unsent))
     }
 
     @Test fun wordsPutBackWhileFilesGoUpStayForTheNext() {
@@ -231,8 +233,27 @@ class QuoteTest {
     }
 
     @Test fun thereIsAnEndToWhatOneMessageQuotes() {
-        val full = ComposerDraft().quoting(Quote("a".repeat(Quote.LONGEST)))
+        val tags = Quote.prepend(listOf(Quote("")), "").length
+        val full = ComposerDraft().quoting(Quote("a".repeat(Quote.LONGEST - tags)))
         assertNotNull(full)
         assertNull(full!!.quoting(Quote("b")))
+        // Counted as it goes: every line of a long list has a "> " of its own.
+        assertNull(ComposerDraft().quoting(Quote(List(4_000) { "a" }.joinToString("\n"))))
+    }
+
+    /** Put back ahead of words typed since, a side question goes by itself. */
+    @Test fun aSideQuestionThatCameBackLeavesWhatWasTypedSince() {
+        val back = ComposerDraft.of(SideCommand.typed(Quote.prepend(listOf(Quote("one")), "why?\n\nand when?")))
+        val here = ComposerDraft("run the tests", listOf(Quote("two"))).restoring(back.unsent, between = "\n\n")
+        assertEquals("/side why?\n\nand when?\n\nrun the tests", here.words)
+        val aside = here.aside(back)!!
+        assertEquals(Quote.prepend(listOf(Quote("one")), "why?\n\nand when?"), aside.question)
+        assertEquals(ComposerDraft("run the tests", listOf(Quote("two"))), aside.left)
+        // Changed since, or typed here: all of it is the question.
+        assertEquals("why not?\n\nrun the tests", ComposerDraft("/side why not?\n\nrun the tests").aside(back)!!.question)
+        assertEquals(ComposerDraft(), ComposerDraft("/side why?").aside(null)!!.left)
+        assertNull(ComposerDraft("run the tests").aside(back))
+        // What it stood ahead of went with its files: the question stays, as it was.
+        assertEquals(back, here.without(ComposerDraft("run the tests", listOf(Quote("two"))).unsent))
     }
 }
