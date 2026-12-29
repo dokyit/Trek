@@ -107,7 +107,7 @@ Also supports Antigravity CLI and other agents that speak ACP.
 
 ## Trek for iPhone and iPad
 
-Your agents keep running on your computer. Your phone is your inbox and remote. Read a thread, send a follow-up or answer a question away from your desk.
+Your agents keep running on your computer. Read a thread, answer a question or approve a command from your iPhone or iPad.
 
 (https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022)
 

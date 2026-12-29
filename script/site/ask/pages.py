@@ -63,7 +63,7 @@ PICS = {
 NARROW = {"g-git": (431, 806), "g-browser": (431, 522), "g-consult": (343, 334), "g-undo": (348, 260), "g-undo-button": (360, 187),
           "g-place": (372, 139), "g-discard": (260, 250), "g-account-pick": (536, 176)}
 
-# The iPhone screens, which the home page shows too (site/assets/img/home): NAME here, its file there.
+# The guides share the home page’s screen assets and track them for build.py --prune.
 PHONES = {
     "iphone-threads": ("iphone-list", "Trek on an iPhone. Ten threads sit under Needs you, each with its reason: a question, an approval such as Run ./migrate, a plan to read, or a failure."),
     "iphone-approval": ("iphone-approval", "The thread Migrate the schema in Trek on an iPhone, from its request down. A card says Claude Code wants to run a command, ./migrate, with Deny, Allow and a menu."),
@@ -74,9 +74,7 @@ def figure(name, caption=""):
     cap = f"<figcaption>{caption}</figcaption>" if caption else ""
     if name in PHONES:
         file, alt = PHONES[name]
-        src = f"/assets/img/home/{file}"
-        return (f'<figure class="crop fig crop-phone"><picture class="handset"><source media="(prefers-color-scheme: dark)" srcset="{src}-dark.webp" width="660" height="1434">'
-                f'<img src="{src}-light.webp" width="660" height="1434" alt="{html.escape(alt)}" loading="lazy" decoding="async"></picture>{cap}</figure>')
+        return f'<figure class="crop fig crop-phone">{b.valley.handset(file, alt)}{cap}</figure>'
     w, h, cls, alt = PICS[name]
     pic = b.pic(name, w, h, alt)
     if name in NARROW:

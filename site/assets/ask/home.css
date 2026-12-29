@@ -185,7 +185,7 @@ html:not(.js) .copy { display: none; }
 }
 
 /* ---- three smaller parts before the closing section: the agents by name, the phone app, the questions.
-   Each is a row under a rule, its name at the left, so they read as one quiet list after the pictures. ---- */
+   The devices take the full row between the two lists. ---- */
 .also { width: var(--page); margin: 96px auto 0; }
 .row { display: grid; grid-template-columns: 503fr 617fr; align-items: start; padding-block: 56px; border-top: 1px solid var(--bd); }
 .row:last-child { padding-bottom: 0; }
@@ -213,15 +213,19 @@ html:not(.js) .copy { display: none; }
 .t-goose, .t-pi { --tile: #b9eadb; color: #113d39; }
 .t-amp { --tile: #ffcf72; color: #362616; }
 .names-also { margin-top: 24px; font-size: 15px; line-height: 22px; color: var(--ink-2); }
-.row-say .store { display: block; width: fit-content; margin-top: 22px; border-radius: 7px; }
+.mobile { grid-template-columns: 1fr; gap: 40px; }
+.mobile .row-say { max-width: 600px; padding: 0; margin-inline: auto; text-align: center; }
+.mobile .row-say p { text-wrap: balance; }
+.mobile .store { display: block; width: fit-content; margin: 20px auto 0; border-radius: 7px; }
 .store img { display: block; }
-.row-say .other { margin-top: 18px; font-size: 15px; line-height: 22px; }
-/* Two phones and a tablet in one row, at one scale, standing on one line. A phone is --hw wide and the
-   tablet 1.864 times that (820 to 440 points), so the three fill the column exactly. */
-.handsets { container-type: inline-size; display: flex; align-items: flex-end; gap: 22px; --hw: calc((100cqw - 44px) / 3.864); }
-.tablet { width: calc(var(--hw) * 1.864); padding: calc(var(--hw) * .05); border-radius: calc(var(--hw) * .13); }
-.tablet img { border-radius: calc(var(--hw) * .085); }
+.mobile .other { margin-top: 14px; font-size: 15px; line-height: 22px; }
+/* The phone screen is about 32% of the landscape iPad screen's width.
+   Overlap only the right bezel and let the phone stand a little lower. */
+.handsets { container-type: inline-size; display: flex; align-items: flex-start; --hw: 24.5cqw; }
+.handsets .tablet { width: 78%; padding: 2.5%; border-radius: 4cqw; }
+.tablet img { border-radius: 1.6cqw; }
 .tablet::after { content: none; }
+.handsets .tablet + .handset { margin: 10% 0 0 -2.5%; }
 .asked details { border-bottom: 1px solid var(--bd); }
 .asked summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 0; cursor: pointer; list-style: none; }
 .asked summary::-webkit-details-marker { display: none; }
@@ -253,10 +257,13 @@ details[open] > summary .pm::after { transform: none; }
   .row-say p { font-size: 16px; line-height: 25px; }
   .names { grid-template-columns: 1fr 1fr; justify-content: stretch; gap: 14px 16px; padding-top: 0; font-size: 15px; }
   .names-also { margin-top: 18px; }
-  /* One phone, large enough to read: the one the words are about. */
-  .handsets { --hw: min(232px, 64vw); justify-content: center; }
-  .handset:first-child, .tablet { display: none; }
   .asked h3 { font-size: 17px; line-height: 24px; }
   .asked p { font-size: 16px; line-height: 25px; }
   .asked details:first-child summary { padding-top: 0; }
+}
+@media (max-width: 760px) {
+  /* At this scale the pair would make the approval unreadable. */
+  .handsets { --hw: min(288px, 74vw); justify-content: center; }
+  .handsets .tablet { display: none; }
+  .handsets .tablet + .handset { margin: 0; }
 }

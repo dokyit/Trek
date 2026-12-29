@@ -39,7 +39,7 @@ test('the phone app is one link away on every page, and a phone gets it on the f
   const phone = readFileSync(new URL('docs/phone/index.html', site), 'utf8');
   assert.ok(phone.includes('href="' + store + '"'));
   assert.match(phone, /href="\/remote\/"/);
-  // The guides show the phone with the home page's pictures, a light and a dark one each.
+  // The guides still use both the thread list and the approval.
   const shown = ['guides/approve-coding-agent-from-phone/index.html', 'guides/conductor-alternatives/index.html']
     .map(path => readFileSync(new URL(path, site), 'utf8')).join('');
   for (const view of ['list', 'approval']) {
@@ -49,6 +49,20 @@ test('the phone app is one link away on every page, and a phone gets it on the f
       assert.ok(readFileSync(new URL(name, site)).length > 10000, name);
     }
   }
+});
+
+test('the home page pairs a landscape iPad thread with a different iPhone approval in both themes', () => {
+  const devices = home.match(/<div class="handsets">(.*?)<\/div>/s)[1];
+  assert.equal(devices.match(/<picture/g).length, 2);
+  for (const theme of ['light', 'dark']) {
+    for (const name of ['ipad-login', 'iphone-approval']) {
+      const path = `assets/img/home/${name}-${theme}.webp`;
+      assert.ok(devices.includes('/' + path), path);
+      assert.ok(readFileSync(new URL(path, site)).length > 10000, path);
+    }
+  }
+  const [, width, height] = devices.match(/<img [^>]*ipad-login-light[^>]*width="(\d+)" height="(\d+)"/);
+  assert.ok(Number(width) > Number(height));
 });
 
 test('the site links to companion details without quoting prices', () => {

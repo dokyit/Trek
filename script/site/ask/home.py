@@ -317,17 +317,16 @@ def also(app_store):
           <p class="names-also">{html.escape(AGENTS["also"])}</p>
         </div>
       </div>
-      <div class="row" id="mobile">
+      <div class="row mobile" id="mobile">
         <div class="row-say">
           <h2>Trek for iPhone and iPad</h2>
-          <p>Your agents keep running on your computer. Your phone is your inbox and remote. Read a thread, send a follow-up or answer a question away from your desk.</p>
+          <p>Your agents keep running on your computer. Read a thread, answer a question or approve a command from your iPhone or iPad.</p>
           <a class="store" href="{app_store}"><img src="/assets/img/ask/app-store.svg" width="120" height="40" alt="Download on the App Store" loading="lazy" decoding="async"></a>
           <p class="other">On Android or another phone, open <a href="/remote/">Trek’s web remote</a> in your browser.</p>
         </div>
         <div class="handsets">
-          {handset("iphone-list", "Trek on an iPhone. The list of threads shows the ten that need you: questions, approvals, a plan to read and two that failed.")}
-          {handset("iphone-approval", "A thread on an iPhone, from its request down. Claude Code asks to run a migration command, with Deny and Allow below it.")}
-          {handset("ipad-approval", "Trek on an iPad. The list of threads is at the left, and the open thread asks to run a migration command, with Deny and Allow.", tablet=True)}
+          {handset("ipad-login", "Trek on an iPad with the thread list beside a conversation about limiting login attempts. Codex asks where to store the counters.", tablet=True)}
+          {handset("iphone-approval", "On an iPhone, Claude Code asks to run a migration command, with Deny and Allow below it.")}
         </div>
       </div>
       <div class="row" id="questions">
