@@ -52,6 +52,11 @@ nonisolated enum CardAction: String, LenientEnum {
 nonisolated struct CardCheck: Codable, Hashable {
     var name: String
     var state: CheckState
+    /// It was cancelled; its `state` is then `skipped`. Left out when it wasn't, and by an older Mac.
+    var cancelled: Bool? = nil
+
+    /// It counts in "26 of 36 passed": all but the skipped, which were never going to run here.
+    var counts: Bool { state != .skipped || cancelled == true }
 }
 
 /// A run's or release's job.
@@ -162,6 +167,16 @@ nonisolated extension RemoteCard {
     var checksCancelled: Bool {
         kind == .pr && phase == .open && !step.hasPrefix("Merge failed")
             && (step.hasSuffix("check was cancelled") || step.hasSuffix("checks were cancelled"))
+    }
+
+    /// How many of its checks count (`pr_card::Tally`).
+    var checksCounted: Int { checks.filter(\.counts).count }
+
+    /// Beside "Checks": "26 of 36 passed", or how many failed.
+    var checksState: String {
+        let failed = checks.filter { $0.state == .fail }.count
+        if failed > 0 { return "\(failed) failed" }
+        return "\(checks.filter { $0.state == .pass }.count) of \(checksCounted) passed"
     }
 
     /// Something is still under way (a spinner, the state word in grey).

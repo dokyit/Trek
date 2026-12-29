@@ -80,6 +80,24 @@ struct CardDecodingTests {
 }
 
 struct CardWordsTests {
+    /// The same count as the computer's card: skipped checks aren't in it, cancelled ones are.
+    @Test func skippedChecksArentCounted() throws {
+        var item = prCard
+        var card = try #require(item["card"] as? [String: Any])
+        card["checks"] = [
+            ["name": "a", "state": "pass"], ["name": "b", "state": "running"], ["name": "c", "state": "queued"],
+            ["name": "d", "state": "skipped"], ["name": "e", "state": "skipped", "cancelled": true],
+        ] as [[String: Any]]
+        item["card"] = card
+        guard case .card(var c) = try transcript([item]).first?.body else { Issue.record("no card"); return }
+        #expect(c.checksCounted == 4)
+        #expect(c.checksState == "1 of 4 passed")
+        c.checks.append(CardCheck(name: "f", state: .fail))
+        #expect(c.checksState == "1 failed")
+        c.checks = [CardCheck(name: "d", state: .skipped)]
+        #expect(c.checksCounted == 0)
+    }
+
     @Test func aPullRequestSaysWhereItStands() {
         #expect(DemoMac.card("pr-creating").chipParts == ("PR", "Creating"))
         #expect(DemoMac.card("pr-checking").chipParts == ("#128", "Checking"))

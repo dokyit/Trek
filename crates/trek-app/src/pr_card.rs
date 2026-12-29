@@ -6075,6 +6075,79 @@ fn spin_arc(at: Point<Pixels>, radius: f32, clock: f32, color: Hsla, window: &mu
     }
 }
 
+/// The checks of [`demo`]'s `checks-…` states: a workspace's CI on three systems, some of it in
+/// parts, 40 in all with the two that were skipped.
+#[cfg(any(test, feature = "shots"))]
+fn demo_checks(state: &str) -> Vec<Check> {
+    use CheckState::{Fail, Pass, Queued, Running, Skipped};
+    let check = |name: &str, state| Check {
+        name: name.into(),
+        state,
+        ..Default::default()
+    };
+    if state == "checks-one" {
+        return vec![check("test", Running)];
+    }
+    let mut all: Vec<Check> = [
+        "Plan",
+        "Clippy",
+        "Clippy (Linux)",
+        "Clippy (Windows)",
+        "Check (Linux, Arm)",
+        "Doc tests (Linux)",
+        "Scripts (Linux)",
+        "Scripts (Windows)",
+        "Scripts (macOS)",
+        "Test (Linux)",
+        "Test (Linux, app 1/4)",
+        "Test (Linux, app 2/4)",
+        "Test (Linux, app 3/4)",
+        "Test (Linux, app 4/4)",
+        "Test (Windows)",
+        "Test (Windows, app 1/9)",
+        "Test (Windows, app 2/9)",
+        "Test (Windows, app 3/9)",
+        "Test (Windows, app 4/9)",
+        "Test (Windows, app 5/9)",
+        "Test (Windows, app 6/9)",
+        "Test (Windows, app 7/9)",
+        "Test (Windows, app 8/9)",
+        "Test (Windows, app 9/9)",
+        "Test (macOS)",
+        "Live plan",
+        "Review",
+    ]
+    .into_iter()
+    .map(|n| check(n, Pass))
+    .collect();
+    let (running, queued) = match state {
+        "checks-passed" => (Pass, Pass),
+        "checks-waiting" => (Queued, Queued),
+        _ => (Running, Queued),
+    };
+    all.extend(
+        [
+            "Test (macOS, app 1/3)",
+            "Test (macOS, app 2/3)",
+            "Test (macOS, app 3/3)",
+            "Live (Linux)",
+            "Live (Windows)",
+            "Live (macOS)",
+            "iPhone app (build, tests)",
+        ]
+        .map(|n| check(n, running)),
+    );
+    all.extend(["Packages (Linux)", "CI result"].map(|n| check(n, queued)));
+    all.extend(["Android (tests, debug build)", "Dependency audit"].map(|n| check(n, Skipped)));
+    all.extend(["Format", "Spelling"].map(|n| check(n, Pass)));
+    if state == "checks-failed"
+        && let Some(c) = all.iter_mut().find(|c| c.name == "Clippy (Windows)")
+    {
+        c.state = Fail;
+    }
+    all
+}
+
 /// A card in `state` with made-up contents, for design review (`shots`' `pr-demo`).
 /// Nothing here is fetched: it's drawn as given.
 #[cfg(any(test, feature = "shots"))]
@@ -6167,6 +6240,19 @@ pub fn demo(state: &str) -> Card {
             checks,
             ..base
         },
+        "checks-running" | "checks-failed" | "checks-passed" | "checks-one" | "checks-waiting" => {
+            let checks = demo_checks(state);
+            let pending = checks.iter().filter(|c| c.state.pending()).count();
+            Card {
+                phase: match pending {
+                    0 => Phase::Ready,
+                    _ => Phase::Checking,
+                },
+                step: format!("Watching {pending} checks"),
+                checks,
+                ..base
+            }
+        }
         "conflicted" => Card {
             phase: Phase::Conflicted,
             step: "2 conflicts with main".into(),
