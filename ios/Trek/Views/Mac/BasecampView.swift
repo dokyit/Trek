@@ -38,6 +38,7 @@ struct BasecampView: View {
     /// The picked range has been asked for longer than a moment.
     @State private var slow = false
     /// The pane's width.
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -75,7 +76,8 @@ struct BasecampView: View {
         return (model.working + model.inBackground).filter { $0.parentId == nil && model.link(for: $0.id) === link }
     }
     /// Two columns: an iPad's pane, wide enough for both.
-    private var wide: Bool { sizeClass == .regular && width >= Self.twoColumns && v2 }
+    /// (At the accessibility text sizes the column of figures is too narrow for its words.)
+    private var wide: Bool { sizeClass == .regular && width >= Self.twoColumns && v2 && !typeSize.isAccessibilitySize }
     /// Nothing waits and nothing runs, in a wide pane with art behind it: the art comes up.
     private var idle: Bool {
         wide && loaded != nil && review.isEmpty && working.isEmpty && ArtBackdrop.fills(.pane)
@@ -160,7 +162,10 @@ struct BasecampView: View {
             }
             // A thread began or stopped waiting (answered here, or anywhere): the list of what
             // needs the user is read again.
-            .onChange(of: model.needsYouCount) { if loaded != nil { model.loadBasecamp(range, on: link) } }
+            .onChange(of: model.needsYouCount) {
+                // (The count is every computer's: only one that can answer is asked.)
+                if loaded != nil, link?.connection == .connected { model.loadBasecamp(range, on: link) }
+            }
             .asksAgainOnConnect(link) { if recap == nil { model.loadBasecamp(range, on: link) } }
             .onAppear { if Launch.sheet == "usage", path.isEmpty { path.append(.usage) } }
             .navigationDestination(for: BasecampRoute.self) { route in

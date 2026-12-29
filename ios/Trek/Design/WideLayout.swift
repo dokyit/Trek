@@ -193,7 +193,8 @@ private struct PaneTitle: ViewModifier {
                 if on {
                     ToolbarItem(placement: .topBarLeading) {
                         Text(title)
-                            .font(.ui(.title3).weight(.semibold))
+                            .font(.ui(.title3))
+                            .fontWeight(.semibold)
                             .foregroundStyle(Trek.foreground)
                             .lineLimit(1)
                             .fixedSize()

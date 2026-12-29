@@ -43,8 +43,15 @@ struct BotsHome: View {
 
     /// The list and a chat side by side: several to pick from, in a pane with room for both.
     private var columns: Bool {
-        guard beside, width >= Self.twoColumns, let list = feed.list else { return false }
+        guard beside, room >= Self.twoColumns, let list = feed.list else { return false }
         return feed.order.sorted.count + (list.muse == nil ? 0 : 1) > 1
+    }
+
+    /// The room the pane has: the window's while the sidebar is away (as side by side puts it),
+    /// which doesn't change as the columns are laid out again around the sidebar going.
+    private var room: CGFloat {
+        if let sidebar, sidebar.columns == .detailOnly, sidebar.whole > 0 { return sidebar.whole }
+        return width
     }
 
     var body: some View {
@@ -57,7 +64,10 @@ struct BotsHome: View {
                 NavigationStack { leads(content, pushes: true).bringsSidebarBack() }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            Perf.report("bots pane \(Int($0)) wide")
+            if $0 > 0 { width = $0 }
+        }
         .task { await feed.run(model) }
         .asksAgainOnConnect(link) { feed.ask(model) }
         .sheet(item: $paging) { BotPageSheet(link: link, feed: feed, botId: $0.id) }
@@ -79,8 +89,12 @@ struct BotsHome: View {
         }
         // Two columns of its own take the sidebar's room; it comes back with the next place.
         .onChange(of: columns, initial: true) { _, now in
+            Perf.report("bots side by side \(now): pane \(Int(width)), window \(Int(sidebar?.whole ?? 0)), \(feed.list == nil ? "no list" : "\(feed.order.sorted.count) bots")")
             withAnimation(.smooth(duration: 0.25)) { if now { sidebar?.putAway() } else { sidebar?.bringBack() } }
+            settlePick()
         }
+        .onChange(of: feed.order.sorted.map(\.id)) { settlePick() }
+        .onChange(of: feed.list?.muse == nil) { settlePick() }
         .onDisappear { if beside { sidebar?.bringBack() } }
     }
 
@@ -104,7 +118,7 @@ struct BotsHome: View {
             }
         if pushes {
             more
-                .navigationDestination(item: $open) { BotChatScreen(link: link, feed: feed, botId: $0.id) }
+                .navigationDestination(item: $open) { chat($0.id) }
                 .navigationDestination(isPresented: $museOpen) { muse }
         } else {
             more
@@ -146,6 +160,20 @@ struct BotsHome: View {
     private func picked(_ list: BotsList, _ order: BotsOrder) -> String? {
         if let id = open?.id, id == Self.museID ? list.muse != nil : order.sorted.contains(where: { $0.id == id }) { return id }
         return order.sorted.first?.id ?? (list.muse == nil ? nil : Self.museID)
+    }
+
+    /// Beside the list, the chat that stands there is a pick that stays: the list is sorted again
+    /// as bots ask and finish, and the chat must not change under what is being written in it.
+    /// Another is picked only once the computer no longer has this one.
+    private func settlePick() {
+        guard beside, let list = feed.list else { return }
+        guard columns else {
+            // One chat is the screen now (or none is): the pick isn't pushed over it.
+            if feed.order.sorted.count + (list.muse == nil ? 0 : 1) <= 1 { open = nil }
+            return
+        }
+        let id = picked(list, feed.order)
+        if open?.id != id { open = id.map { Opened(id: $0) } }
     }
 
     private func sideBySide(_ list: BotsList, _ order: BotsOrder) -> some View {
@@ -202,7 +230,8 @@ struct BotsHome: View {
             }
             if let muse = list.muse {
                 Button {
-                    if columns { pick(Self.museID) } else { museOpen = true }
+                    // In a pane that can widen it is a pick as a bot is, so it stays the chat.
+                    if beside { pick(Self.museID) } else { museOpen = true }
                 } label: {
                     MuseRowLabel(muse: muse, link: link, small: columns)
                         .frame(maxWidth: .infinity, alignment: .leading)

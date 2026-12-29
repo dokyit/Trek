@@ -17,10 +17,11 @@ nonisolated enum AnswerInPlace {
     static let mostLetters = 240
 
     /// The request a row of `thread` answers: an approval of its own (a sub-agent's is answered in
-    /// that agent's thread), which the computer sent whole.
+    /// that agent's thread), which the computer sent whole, and whose words stand whole in the row.
     static func ask(of thread: ThreadSummary?) -> RowAsk? {
         guard let thread, thread.needs?.kind == .approval, thread.needsThread == nil, let ask = thread.ask,
               fits(ask.detail) else { return nil }
+        if let words = words(of: thread), !short(words) { return nil }
         return ask
     }
 
@@ -28,9 +29,50 @@ nonisolated enum AnswerInPlace {
     /// of it, so what's longer, or is to be read twice, is read in its thread, under its warning.
     static func fits(_ detail: String) -> Bool {
         let whole = detail.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !whole.isEmpty, whole.count <= mostLetters,
-              whole.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count <= mostLines else { return false }
-        return CommandRisk.warning(for: whole) == nil
+        return short(whole) && CommandRisk.warning(for: whole) == nil
+    }
+
+    /// Counted in code points: marks stacked on one letter each take their room.
+    private static func short(_ text: String) -> Bool {
+        !text.isEmpty && text.unicodeScalars.count <= mostLetters
+            && text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count <= mostLines
+    }
+
+    /// What the computer says the request is ("Read file …", "Fetch …"), for a row to show with
+    /// what it's about: the same file read or written is two requests. Nil for a command its agent
+    /// runs, which the row's "$" says. (The computer words those "Run …"; in words this doesn't
+    /// know, a command is shown with them too.)
+    static func words(of thread: ThreadSummary) -> String? {
+        guard let said = thread.needs?.text.replacingOccurrences(of: "`", with: "").trimmingCharacters(in: .whitespacesAndNewlines),
+              !said.isEmpty else { return nil }
+        // The computer says a command as "Run pnpm test?": without a `cd` before it, its first
+        // line only, cut with "…" when long. What it says is then part of the command.
+        if said.hasPrefix("Run ") {
+            let command = thread.ask?.detail.replacingOccurrences(of: "`", with: "") ?? ""
+            let rest = said.dropFirst(4).trimmingCharacters(in: CharacterSet(charactersIn: "?…").union(.whitespacesAndNewlines))
+            if !rest.isEmpty, command.contains(rest) { return nil }
+        }
+        return said
+    }
+
+    /// A request answered from its row, and the row as the list had it then.
+    nonisolated struct Answered: Equatable {
+        var requestId: String
+        var row: ReviewRow
+    }
+
+    /// The answered rows that stay out when the computer's list is read again: those the new list
+    /// still has exactly as they were (it was read before the answer reached the computer). A row
+    /// that changed, or left, is the computer's word on it.
+    static func kept(_ gone: [String: Answered], in rows: [ReviewRow]) -> [String: Answered] {
+        gone.filter { rows.contains($0.value.row) }
+    }
+
+    /// A row whose request `answered` was answered here stays out of the list until the computer's
+    /// list is read again, unless its thread asks for something else by then: that is a new row.
+    static func stillAnswered(_ answered: String, thread: ThreadSummary?) -> Bool {
+        guard let thread, thread.needs != nil else { return true }
+        return thread.ask?.requestId == answered
     }
 }
 
@@ -117,17 +159,32 @@ struct BasecampNow: View {
     var working: [ThreadSummary]
     /// A request was answered here: the lists are read again.
     var answered: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.basecampWide) private var wide
     @State private var allNeeds = false
     @State private var allReview = false
-    /// Threads whose request was answered here, until the computer's list is read again.
-    @State private var gone: Set<String> = []
+    /// Threads whose request was answered here, and which request, until the computer's list is
+    /// read again.
+    @State private var gone: [String: AnswerInPlace.Answered] = [:]
+    /// The rows have just moved (one left, or the list was read again): for a moment no row takes
+    /// an answer, so a second tap meant for the row that left can't allow the one that took its place.
+    @State private var settling = 0
+    /// A request was answered here a moment ago: nothing on the page takes a tap, so a second tap
+    /// in the same place doesn't open the row that moved up either.
+    @State private var answering = 0
 
     private var mostNeeds: Int { wide ? 5 : 3 }
     private var mostReview: Int { wide ? 5 : 8 }
 
     var body: some View {
-        let needs = rows.filter { $0.needsYou == true && !gone.contains($0.threadId) }
+        let needs = rows.filter { row in
+            guard row.needsYou == true else { return false }
+            guard let answered = gone[row.threadId] else { return true }
+            return !AnswerInPlace.stillAnswered(answered.requestId, thread: model.thread(row.threadId))
+        }
+        // What stands where: a row's request comes and goes with its thread, between two reads
+        // of the list, and the rows under it move.
+        let drawn = needs.map { "\($0.threadId)\u{0}\(AnswerInPlace.ask(of: model.thread($0.threadId))?.requestId ?? "")" }
         let review = rows.filter { $0.needsYou != true }
         let quiet = BasecampQuiet.of(needs: needs.count, review: review.count, working: working.count, listsWork: wide)
         VStack(alignment: .leading, spacing: 28) {
@@ -135,7 +192,9 @@ struct BasecampNow: View {
                 // Alone on the page it's the page's line; over other lists it only says why the
                 // first one is missing.
                 Text(words)
-                    .font(quiet == .nothingNeedsYou ? .ui(.subheadline) : (wide ? Font.ui(.headline) : .ui(.title3)).weight(.semibold))
+                    .font(quiet == .nothingNeedsYou ? .ui(.subheadline) : wide ? .ui(.headline) : .ui(.title3))
+                    // On the text, not the font: a look's own face keeps its weight otherwise.
+                    .fontWeight(quiet == .nothingNeedsYou ? .regular : .semibold)
                     .foregroundStyle(quiet == .nothingNeedsYou ? Trek.muted : Trek.foreground)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
@@ -144,8 +203,14 @@ struct BasecampNow: View {
                 section("Needs you", needs.count) {
                     ForEach(Array((allNeeds ? needs : Array(needs.prefix(mostNeeds))).enumerated()), id: \.element.id) { i, row in
                         if i > 0 { BasecampHairline() }
-                        NeedRow(row: row) {
-                            withAnimation(.snappy) { _ = gone.insert(row.threadId) }
+                        NeedRow(row: row, held: settling > 0) { requestId in
+                            settle()
+                            answering += 1
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(800))
+                                answering -= 1
+                            }
+                            withAnimation(.snappy) { gone[row.threadId] = .init(requestId: requestId, row: row) }
                             answered()
                         }
                     }
@@ -159,7 +224,7 @@ struct BasecampNow: View {
                 section("Needs review", review.count) {
                     ForEach(Array((allReview ? review : Array(review.prefix(mostReview))).enumerated()), id: \.element.id) { i, row in
                         if i > 0 { BasecampHairline() }
-                        NeedRow(row: row) {}
+                        NeedRow(row: row, held: settling > 0) { _ in }
                     }
                     if review.count > mostReview {
                         BasecampHairline()
@@ -184,7 +249,20 @@ struct BasecampNow: View {
             }
         }
         // The computer's list was read again, after the answer: it says what waits now.
-        .onChange(of: rows) { gone = [] }
+        .onChange(of: rows) {
+            gone = AnswerInPlace.kept(gone, in: rows)
+            settle()
+        }
+        .onChange(of: drawn) { settle() }
+        .allowsHitTesting(answering == 0)
+    }
+
+    private func settle() {
+        settling += 1
+        Task {
+            try? await Task.sleep(for: .milliseconds(800))
+            settling -= 1
+        }
     }
 
     private func section(_ title: String, _ count: Int, @ViewBuilder rows: () -> some View) -> some View {
@@ -200,13 +278,17 @@ struct BasecampNow: View {
 /// Deny and Allow.
 struct NeedRow: View {
     var row: ReviewRow
-    /// Its request was answered from this row.
-    var answered: () -> Void
+    /// The rows around it have just moved: it takes no answer for a moment.
+    var held = false
+    /// Its request (this id) was answered from this row.
+    var answered: (String) -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.basecampWide) private var wide
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The answer on its way: true for Allow.
     @State private var sending: Bool?
+    /// When the request in this row last became another one.
+    @State private var changed = Date.distantPast
     /// One line of the title, for the mark beside it.
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 22
 
@@ -258,6 +340,7 @@ struct NeedRow: View {
             }
         }
         .padding(.vertical, 12)
+        .onChange(of: ask?.requestId) { changed = Date() }
     }
 
     /// The row itself: a tap opens its thread.
@@ -272,7 +355,9 @@ struct NeedRow: View {
                             .font(.ui(.body).weight(row.unseen == true ? .semibold : .regular))
                             .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                             .multilineTextAlignment(.leading)
-                        if row.label != nil, !typeSize.isAccessibilitySize {
+                        // In a wide pane the time follows the project, so every row's stands in
+                        // one place, with buttons at its end or without.
+                        if row.label != nil, !wide, !typeSize.isAccessibilitySize {
                             Text(When.short(row.updatedAt)).font(.ui(.footnote)).monospacedDigit().foregroundStyle(Trek.muted).fixedSize()
                         }
                     }
@@ -288,18 +373,35 @@ struct NeedRow: View {
                             Text(verbatim: "·")
                             DiffStat(additions: row.additions, deletions: row.deletions)
                         }
+                        if row.label != nil, wide {
+                            Text(verbatim: "·")
+                            Text(When.short(row.updatedAt)).monospacedDigit()
+                        }
                     }
                     .font(.ui(.subheadline))
                     .foregroundStyle(Trek.muted)
                     if let ask {
+                        let detail = ask.detail.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let words = thread.flatMap(AnswerInPlace.words(of:))
+                        // What it asks to do, in the computer's words, where it isn't a command.
+                        if let words {
+                            Text(verbatim: words)
+                                .font(.ui(.footnote))
+                                .foregroundStyle(Trek.foreground.opacity(0.86))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 2)
+                        }
                         // Whole, however it wraps: it is what Allow approves.
-                        Text("\(Text(verbatim: runs ? "$ " : "").foregroundStyle(Trek.muted))\(Text(verbatim: ask.detail.trimmingCharacters(in: .whitespacesAndNewlines)))")
-                            .font(.code(.footnote))
-                            .foregroundStyle(Trek.foreground.opacity(0.86))
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 2)
-                            .accessibilityLabel(runs ? "Asks to run \(ask.detail)" : "Asks about \(ask.detail)")
+                        if words?.contains(detail) != true {
+                            Text("\(Text(verbatim: words == nil ? "$ " : "").foregroundStyle(Trek.muted))\(Text(verbatim: detail))")
+                                .font(.code(.footnote))
+                                .foregroundStyle(Trek.foreground.opacity(0.86))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 2)
+                                .accessibilityLabel(words == nil ? "Asks to run \(detail)" : detail)
+                        }
                     } else if let warning {
                         Text("Looks destructive: \(warning). Read it in its thread.")
                             .font(.ui(.footnote))
@@ -321,9 +423,6 @@ struct NeedRow: View {
         }
         .buttonStyle(.plain)
     }
-
-    /// The command is one its agent runs (the computer words those "Run …"), not a file it edits.
-    private var runs: Bool { thread?.needs?.text.replacingOccurrences(of: "`", with: "").hasPrefix("Run ") == true }
 
     /// The mark a wide row starts with, where the threads' rows have their state.
     @ViewBuilder
@@ -360,17 +459,24 @@ struct NeedRow: View {
                 .tint(Trek.ember)
                 .accessibilityHint(row.title)
             }
+            // Another request in this row is other buttons: a tap on its way to these isn't theirs.
+            .id(ask.requestId)
+            .allowsHitTesting(!held)
         }
     }
 
     private func answer(_ ask: RowAsk, _ allow: Bool) {
-        // Still the request the thread waits on, and still one that stands whole in the row.
-        guard sending == nil, self.ask == ask else { return }
+        // Still the request the thread waits on, and still one that stands whole in the row; and
+        // the row has stood still under the finger (`held`, `changed`).
+        guard sending == nil, !held, Date().timeIntervalSince(changed) > 0.8, self.ask == ask else { return }
+        // Sent now or not at all: an answer kept for a computer that comes back would arrive late.
+        let link = model.link(for: row.threadId)
+        guard link?.connection == .connected else { return model.show(AppModel.notConnected(link), error: true) }
         sending = allow
         // Read: all of it stood in the row (`AnswerInPlace.fits`).
         model.answer(row.threadId, requestId: ask.requestId, .approval(allow ? .allow : .deny, read: true)) { took in
             sending = nil
-            if took { answered() }
+            if took { answered(ask.requestId) }
         }
     }
 }
@@ -455,10 +561,11 @@ struct BasecampLimits: View {
 struct BasecampIdleGround: View {
     /// What the figures take of the pane's trailing side.
     var figures: CGFloat
-    @Environment(\.sharedBackdrop) private var beside
 
     var body: some View {
         GeometryReader { geo in
+            // Where the pane begins, as the picture's own place is measured.
+            let pane = geo.frame(in: .global).minX
             ZStack {
                 RidgeBackdrop(height: 300, surface: .pane, yields: true)
                 ArtBackdrop(surface: .pane, fullOnly: true, strength: .strong)
@@ -474,11 +581,24 @@ struct BasecampIdleGround: View {
                         HStack(spacing: 0) {
                             Color.black
                             LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 140)
-                            Color.clear.frame(width: max(0, figures - 40))
+                            // Gone before the figures begin: their grey words keep 3:1.
+                            Color.clear.frame(width: figures + 12)
                         }
                         .ignoresSafeArea()
                     }
-                    .mask { BesideSidebarFade(on: beside) }
+                    // It comes in from where the pane begins beside the sidebar, wherever the
+                    // picture itself begins (it may run on under the sidebar, which covers it).
+                    .mask {
+                        GeometryReader { art in
+                            // How much of the picture lies before the pane: under the sidebar.
+                            let under = max(0, (pane - art.frame(in: .global).minX) / art.drawnScale)
+                            HStack(spacing: 0) {
+                                Color.clear.frame(width: under)
+                                BesideSidebarFade(on: under > 1)
+                            }
+                        }
+                        .ignoresSafeArea()
+                    }
             }
             .ignoresSafeArea()
         }

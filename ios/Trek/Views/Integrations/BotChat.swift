@@ -115,13 +115,16 @@ struct BotChatBar: ToolbarContent {
         if beside > 0 {
             ToolbarItem(placement: .topBarLeading) {
                 if let bot = seat.bot {
+                    // In line with the chat under it, which is centred in a wide column.
+                    let lead = max(0, (beside - (Trek.readableWidth + 40)) / 2) + 2
                     Button(action: seat.page) {
                         HStack(spacing: 10) {
                             BotCharacter(bot, link: seat.link, size: 38, spoken: false, lively: true)
                             // A bar gives its items what they ask for: each asks for no more
                             // than the column has, and what the bot is for goes first.
                             Text(bot.name)
-                                .font(.ui(.title3).weight(.semibold))
+                                .font(.ui(.title3))
+                                .fontWeight(.semibold)
                                 .foregroundStyle(Trek.foreground)
                                 .lineLimit(1)
                                 .frame(maxWidth: max(80, min(260, beside - 170)), alignment: .leading)
@@ -130,11 +133,12 @@ struct BotChatBar: ToolbarContent {
                                     .font(.ui(.subheadline))
                                     .foregroundStyle(Trek.muted)
                                     .lineLimit(1)
-                                    .frame(maxWidth: beside - 440, alignment: .leading)
+                                    .frame(maxWidth: beside - 440 - lead, alignment: .leading)
                             }
                         }
                         .fixedSize()
                         .barText()
+                        .padding(.leading, lead)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
