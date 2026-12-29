@@ -136,7 +136,7 @@ def pic(name, w, h, alt):
 
 
 ALT = {
-    "split": "Trek on a Mac, with Claude Code and Codex threads side by side. Claude Code has added a verbose flag, Codex is reviewing the change, and the Inbox shows a thread waiting for approval on top.",
+    "split": "A Trek window with two threads side by side. On the left Claude Code adds a CSV export, on the right Codex fixes a sign-up form, each in its own worktree. In the sidebar's Inbox a third thread waits for an answer.",
     "migrate": "Trek with the thread Migrate the schema open. Claude Code wants to run ./scripts/migrate.sh --apply, with Deny, Allow for session, Always allow and Allow.",
     "changes": "A turn in Trek. Claude Code edited src/cli.rs and src/main.rs and ran cargo test, each edit with its line counts.",
     "working": "Trek with the thread Map the HTTP routes open. Codex is waiting on two sub-agents.",

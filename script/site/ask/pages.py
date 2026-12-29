@@ -45,10 +45,10 @@ PICS = {
     "terminal": (611, 240, "crop-term", "The terminal under a Trek thread after cargo test: 14 passed, 0 failed."),
     # The In Trek steps of the guides, taken from the app on its calmer look.
     "g-place": (640, 236, "crop-ui", "Trek's message box for a new thread in billing-api. Below it, Local is open: New thread runs in Local, the project folder, or New worktree, a branch of its own."),
-    "g-split": (1360, 850, "crop-win", "A Trek window with two threads side by side. On the left Claude Code adds a CSV export, on the right Codex fixes a sign-up form, each in its own worktree. In the sidebar's Inbox a third thread waits for an answer."),
+    "g-split": (1360, 850, "crop-win", b.ALT["split"]),
     "g-git": (1360, 850, "crop-win", "Trek's Git tool beside a thread. It draws the thread's branch against main and lists three changed files, one with its diff open. Below are a commit message, Commit all, Create pull request, Merge into main and Remove worktree."),
     "g-browser": (1360, 850, "crop-win", "A Claude Code thread in Trek with the Browser beside it, open on a sign-in page at localhost. The thread says the passkey button was under the fold, that it moved it, and that it checked the page again."),
-    "g-inbox": (1000, 560, "crop-win", "Trek's Inbox with two threads that wait. The open one shows Claude Code's approval card for cargo run --bin migrate, with Deny, Allow for session, Always allow and Allow."),
+    "g-inbox": (1000, 576, "crop-win", "Trek's Inbox with two threads that wait. The open one shows Claude Code's approval card for cargo run --bin migrate, with Deny, Allow for session, Always allow and Allow."),
     "g-account-add": (600, 216, "crop-ui", "Claude Code in Trek's settings with its default login, an account called Work, and a new row with the name Client in its field, not signed in yet, with a Sign in button."),
     "g-account-pick": (640, 206, "crop-ui", "The model menu in Trek's message box, open at Account. The choices are Default, Work and Client, which isn't signed in."),
     "g-conn": (600, 212, "crop-ui", "Connections in Trek's settings. The box to add one holds npx @playwright/mcp@latest, with the name playwright below it and an Add button."),
@@ -62,7 +62,7 @@ PICS = {
 }
 
 # Captures too small to read on a phone: there, a close crop of the part the step is about (NAME-narrow).
-NARROW = {"g-git": (440, 816), "g-browser": (440, 590), "g-consult": (356, 384), "g-undo": (356, 286), "g-undo-button": (360, 232),
+NARROW = {"g-git": (431, 806), "g-browser": (431, 522), "g-consult": (356, 384), "g-undo": (356, 286), "g-undo-button": (360, 232),
           "g-place": (380, 144), "g-discard": (260, 250), "g-account-pick": (536, 176)}
 
 # The iPhone screens, which the home page shows too (site/assets/img/home): NAME here, its file there.

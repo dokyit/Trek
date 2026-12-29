@@ -1,0 +1,4 @@
+# Claude Code has Codex read the changes, and passes its report on.
+say I'll have Codex read the changes.
+delegate site:codex=GPT-6.3 Astra:Review the CSV export | Review the uncommitted changes. List bugs and missing tests. Change nothing. mock:scene @SCENES@/reviewer.scene
+say Codex read the three files and changed nothing. It reports:\n\n- **Bug,** `src/reports/export.ts` line 4: a cell that starts with `=` runs as a formula when the file opens in a spreadsheet.\n- **Missing test:** a report with no rows should still download its header.\n\nI haven't changed anything either. Should I check both and fix what's real?
