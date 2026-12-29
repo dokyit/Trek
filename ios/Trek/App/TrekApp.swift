@@ -170,6 +170,9 @@ enum Launch {
     /// With `-TrekTab bots`, for a picture: `page` brings up the page of the bot whose chat
     /// opens (`-TrekBot`, or the one bot), `new` opens New bot.
     static var botShows: String? { UserDefaults.standard.string(forKey: "TrekBotShows") }
+    /// With `-TrekTab basecamp`, for a picture: `quiet` leaves out what needs the user, `idle`
+    /// what's to review and what's at work as well.
+    static var basecampShows: String? { UserDefaults.standard.string(forKey: "TrekBasecampShows") }
     /// With `-TrekBotShows new`: the kind whose form opens (`-TrekBotKind flaky`).
     static var botKind: String? { UserDefaults.standard.string(forKey: "TrekBotKind") }
     /// With `-TrekSheet side`: what's asked in the side chat, as if `/side <this>` had been sent.
@@ -621,7 +624,7 @@ struct MainView: View {
         case .notes: NotesView(path: $notesPath, stacked: true)
         case .settings: SettingsView()
         case .search: SearchView(path: $searchPath)
-        case .bots: NavigationStack { IntegrationPlace(kind: .bots).bringsSidebarBack() }
+        case .bots: BotsPane()
         case .study: NavigationStack {
             StudyPlace { tid in
                 tab = .threads

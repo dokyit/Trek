@@ -225,7 +225,14 @@ struct ContentButton: ButtonStyle {
                 .opacity(down && prominent ? 0.75 : enabled || prominent ? 1 : 0.5)
                 .scaleEffect(down && motion ? 0.97 : 1)
                 .animation(down ? .snappy(duration: 0.1) : .snappy(duration: 0.22), value: down)
+                // Drawn `height` high, touched at a finger's 44: the reach takes no room in
+                // the row.
+                .padding(.vertical, reach)
+                .contentShape(.interaction, Rectangle())
+                .padding(.vertical, -reach)
         }
+
+        private var reach: CGFloat { max(0, (ControlLook.touch - metrics.height) / 2) }
 
         private var ink: Color {
             if prominent { return enabled ? Trek.background : Trek.muted }

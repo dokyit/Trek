@@ -1957,6 +1957,7 @@ extension MockHost {
         var tests = row("t-split-tests", "Migration tests for old settings files", agent: "claude-code", model: "claude-sonnet-5-5",
                         .needsYou, needs: Needs(kind: .approval, text: "Run pnpm test settings"), ago: 5)
         tests.startedBy = lead
+        tests.ask = RowAsk(requestId: "r-split", detail: "pnpm test settings")
         var next = row("t-split-next", "Finish the settings migration", agent: "claude-code", model: "claude-opus-5-5", .idle, ago: 1)
         next.continuedFrom = lead
         let first = row(lead, "Split up the settings migration", agent: "claude-code", model: "claude-opus-5-5", .idle, ago: 2)

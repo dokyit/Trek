@@ -2,16 +2,23 @@ import SwiftUI
 
 /// Bots on a computer that serves them as chats: who needs you first, each with what it's doing
 /// or said last, and a tap opens its chat. With one bot the screen is that bot's chat; with none
-/// it says what a bot is and how to make one.
+/// it says what a bot is and how to make one. Beside an iPad's sidebar (`beside`), in a pane wide
+/// enough, the list and the picked bot's chat stand side by side.
 struct BotsHome: View {
     var link: HostLink
+    /// The whole pane beside an iPad's sidebar, with no stack around it: it brings its own.
+    var beside = false
     @Environment(AppModel.self) private var model
+    @Environment(\.sidebar) private var sidebar
+    /// The bot whose chat is open: pushed, or the one picked beside the list.
     @State private var open: Opened?
     /// The bot whose page is up, from a row's menu.
     @State private var paging: Opened?
     @State private var adding: Adding?
     @State private var museOpen = false
     @State private var removing: BotRow?
+    /// The pane's width.
+    @State private var width: CGFloat = 0
 
     struct Opened: Hashable, Identifiable {
         var id: String
@@ -25,16 +32,63 @@ struct BotsHome: View {
 
     /// `-TrekBotShows new` opened New bot, once.
     private static var shown = false
+    /// The list's column beside a chat, and the least pane that holds both.
+    static let listWidth: CGFloat = 340
+    static let twoColumns: CGFloat = 640
+    /// Muse's place among the picks: no bot has this id.
+    private static let museID = "\u{0}muse"
 
     /// The computer's bots, as every screen that shows one reads them.
     private var feed: BotsFeed { model.botsFeed(on: link) }
 
+    /// The list and a chat side by side: several to pick from, in a pane with room for both.
+    private var columns: Bool {
+        guard beside, width >= Self.twoColumns, let list = feed.list else { return false }
+        return feed.order.sorted.count + (list.muse == nil ? 0 : 1) > 1
+    }
+
     var body: some View {
-        content
-            .task { await feed.run(model) }
-            .asksAgainOnConnect(link) { feed.ask(model) }
-            .navigationDestination(item: $open) { BotChatScreen(link: link, feed: feed, botId: $0.id) }
-            .sheet(item: $paging) { BotPageSheet(link: link, feed: feed, botId: $0.id) }
+        Group {
+            if !beside {
+                leads(content, pushes: true)
+            } else if columns, let list = feed.list {
+                sideBySide(list, feed.order)
+            } else {
+                NavigationStack { leads(content, pushes: true).bringsSidebarBack() }
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .task { await feed.run(model) }
+        .asksAgainOnConnect(link) { feed.ask(model) }
+        .sheet(item: $paging) { BotPageSheet(link: link, feed: feed, botId: $0.id) }
+        .confirmationDialog(removing.map { "Remove \($0.name)?" } ?? "",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            if let bot = removing {
+                Button("Remove", role: .destructive) { remove(bot) }
+            }
+        } message: {
+            Text(removing?.isTrekOwn == true ? "Its threads stay, as any thread." : "Trek forgets it and its key. It stays where it lives.")
+        }
+        .onAppear {
+            // For a picture of one chat: `-TrekBot <id>` opens it.
+            if open == nil, let id = Launch.bot { open = Opened(id: id) }
+            if adding == nil, Launch.botShows == "new", !Self.shown {
+                Self.shown = true
+                adding = .new
+            }
+        }
+        // Two columns of its own take the sidebar's room; it comes back with the next place.
+        .onChange(of: columns, initial: true) { _, now in
+            withAnimation(.smooth(duration: 0.25)) { if now { sidebar?.putAway() } else { sidebar?.bringBack() } }
+        }
+        .onDisappear { if beside { sidebar?.bringBack() } }
+    }
+
+    /// What a list or a chat here leads on to: making a bot, adding one, Muse and, where a chat
+    /// is pushed over the list (`pushes`), the chat.
+    @ViewBuilder
+    private func leads(_ root: some View, pushes: Bool) -> some View {
+        let more = root
             .navigationDestination(item: $adding) { adding in
                 if let list = feed.list {
                     switch adding {
@@ -48,25 +102,17 @@ struct BotsHome: View {
                     }
                 }
             }
-            .navigationDestination(isPresented: $museOpen) {
-                MuseView(link: link, list: Binding(get: { feed.list }, set: { if let list = $0 { feed.take(list) } }))
-            }
-            .confirmationDialog(removing.map { "Remove \($0.name)?" } ?? "",
-                                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
-                if let bot = removing {
-                    Button("Remove", role: .destructive) { remove(bot) }
-                }
-            } message: {
-                Text(removing?.isTrekOwn == true ? "Its threads stay, as any thread." : "Trek forgets it and its key. It stays where it lives.")
-            }
-            .onAppear {
-                // For a picture of one chat: `-TrekBot <id>` opens it.
-                if open == nil, let id = Launch.bot { open = Opened(id: id) }
-                if adding == nil, Launch.botShows == "new", !Self.shown {
-                    Self.shown = true
-                    adding = .new
-                }
-            }
+        if pushes {
+            more
+                .navigationDestination(item: $open) { BotChatScreen(link: link, feed: feed, botId: $0.id) }
+                .navigationDestination(isPresented: $museOpen) { muse }
+        } else {
+            more
+        }
+    }
+
+    private var muse: some View {
+        MuseView(link: link, list: Binding(get: { feed.list }, set: { if let list = $0 { feed.take(list) } }))
     }
 
     @ViewBuilder
@@ -93,27 +139,83 @@ struct BotsHome: View {
         }
     }
 
-    private func many(_ list: BotsList, _ order: BotsOrder) -> some View {
-        List {
-            if let lead = order.lead {
-                row(lead, list) { BotLeadLabel(bot: lead, link: link) }
+    // MARK: Side by side
+
+    /// The bot whose chat stands beside the list: the one picked, while the computer still has
+    /// it; else who needs the user most (the list's first).
+    private func picked(_ list: BotsList, _ order: BotsOrder) -> String? {
+        if let id = open?.id, id == Self.museID ? list.muse != nil : order.sorted.contains(where: { $0.id == id }) { return id }
+        return order.sorted.first?.id ?? (list.muse == nil ? nil : Self.museID)
+    }
+
+    private func sideBySide(_ list: BotsList, _ order: BotsOrder) -> some View {
+        let picked = picked(list, order)
+        // Two columns of its own, as Notes has: each has its bar. (Two stacks side by side in the
+        // pane shared the pane's one bar, and the chat's name stood over the list.)
+        return NavigationSplitView(columnVisibility: .constant(.all)) {
+            many(list, order, columns: true, picked: picked)
+                .navigationSplitViewColumnWidth(Self.listWidth)
+        } detail: {
+            // The sidebar's button is the list's.
+            NavigationStack {
+                leads(chat(picked), pushes: false)
+                    .toolbar(removing: .sidebarToggle)
             }
-            ForEach(order.rest) { bot in
-                row(bot, list) { BotListLabel(bot: bot, link: link) }
+            .id(picked)
+            .environment(\.sidebar, nil)
+            .environment(\.botBeside, max(1, width - Self.listWidth))
+        }
+        .navigationSplitViewStyle(.balanced)
+        // The pane's own bar is empty over the two columns' bars: it would stand as a band of
+        // nothing over them.
+        .toolbarVisibility(.hidden, for: .navigationBar)
+    }
+
+    @ViewBuilder
+    private func chat(_ id: String?) -> some View {
+        if id == Self.museID {
+            muse
+        } else if let id {
+            BotChatScreen(link: link, feed: feed, botId: id)
+        } else {
+            BotMissing(link: link, asked: feed.list != nil) { feed.ask(model) }
+        }
+    }
+
+    // MARK: The list
+
+    /// Every bot, a row each. `picked`: beside a chat, where each row is one size and the open
+    /// chat's row is marked; else the first stands large over the others.
+    private func many(_ list: BotsList, _ order: BotsOrder, columns: Bool = false, picked: String? = nil) -> some View {
+        List {
+            if columns {
+                ForEach(order.sorted) { bot in
+                    row(bot, list, picked: bot.id == picked) { BotListLabel(bot: bot, link: link, small: true) }
+                }
+            } else {
+                if let lead = order.lead {
+                    row(lead, list) { BotLeadLabel(bot: lead, link: link) }
+                }
+                ForEach(order.rest) { bot in
+                    row(bot, list) { BotListLabel(bot: bot, link: link) }
+                }
             }
             if let muse = list.muse {
-                Button { museOpen = true } label: {
-                    MuseRowLabel(muse: muse, link: link)
+                Button {
+                    if columns { pick(Self.museID) } else { museOpen = true }
+                } label: {
+                    MuseRowLabel(muse: muse, link: link, small: columns)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .botListRow()
+                .botListRow(picked: columns && picked == Self.museID)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(PageGround())
+        .background { if columns { RidgeBackdrop(height: 300, surface: .pane, yields: true) } else { PageGround() } }
+        .clearsColumn(columns)
         .readableMargins()
         .fadesUnderBottomBars()
         // The computer went out of reach: the bots stay as they were last read, under its banner.
@@ -126,23 +228,35 @@ struct BotsHome: View {
             }
         }
         .navigationTitle("Bots")
-        .navigationSubtitle(link.name)
+        .navigationSubtitle(columns ? "" : link.name)
         .navigationBarTitleDisplayMode(.inline)
+        // Beside a chat the title stands at the bar's start, as the pane's title does.
+        .paneTitle("Bots", on: columns, inset: 6)
+        .bringsSidebarBack(columns)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { adding = .new } label: { NewBotLabel() }
+                Button {
+                    // The form takes the chat's column.
+                    adding = .new
+                } label: { NewBotLabel() }
             }
             .plainInBar()
         }
     }
 
+    /// Opens a bot's chat: pushed, or beside the list where it stands there.
+    private func pick(_ id: String) {
+        if columns { adding = nil }
+        open = Opened(id: id)
+    }
+
     /// A bot's row: a tap opens its chat; a swipe or a long press pauses or removes it.
-    private func row(_ bot: BotRow, _ list: BotsList, @ViewBuilder label: () -> some View) -> some View {
-        Button { open = Opened(id: bot.id) } label: {
+    private func row(_ bot: BotRow, _ list: BotsList, picked: Bool = false, @ViewBuilder label: () -> some View) -> some View {
+        Button { pick(bot.id) } label: {
             label().contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .botListRow()
+        .botListRow(picked: picked)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Remove", role: .destructive) { removing = bot }
                 .tint(Trek.failed)
@@ -152,7 +266,7 @@ struct BotsHome: View {
             }
         }
         .contextMenu {
-            Button("Open chat", symbol: TrekSymbol.threads) { open = Opened(id: bot.id) }
+            Button("Open chat", symbol: TrekSymbol.threads) { pick(bot.id) }
             Button("Its page", symbol: TrekSymbol.agents) { paging = Opened(id: bot.id) }
             if bot.canPause == true {
                 Button(bot.on ? "Pause" : "Resume", symbol: bot.on ? TrekSymbol.pause : TrekSymbol.play) { pause(bot) }
@@ -168,6 +282,11 @@ struct BotsHome: View {
         feed.take(list)
         adding = nil
         guard let id, list.bots.count > 1 || list.muse != nil else { return }
+        // Beside the list its chat takes the form's place at once.
+        if columns {
+            open = Opened(id: id)
+            return
+        }
         Task {
             // Once the page that made it has closed.
             try? await Task.sleep(for: .milliseconds(550))
@@ -195,10 +314,11 @@ struct BotsHome: View {
 }
 
 private extension View {
-    /// A row of the bots' list: no lines, no ground of its own, the page's margins.
-    func botListRow() -> some View {
+    /// A row of the bots' list: no lines, the page's margins, and no ground of its own but the
+    /// open chat's row beside that chat.
+    func botListRow(picked: Bool = false) -> some View {
         listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
+            .listRowBackground(PickedGround(picked: picked))
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 18))
     }
 }
@@ -248,6 +368,8 @@ struct BotLineText: View {
 struct BotListLabel: View {
     var bot: BotRow
     var link: HostLink
+    /// Beside a chat: a smaller figure and one line, as a sidebar's row.
+    var small = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -267,17 +389,17 @@ struct BotListLabel: View {
                 }
                 .padding(.vertical, 10)
             } else {
-                HStack(alignment: .top, spacing: 14) {
-                    BotCharacter(bot, link: link, size: 56, spoken: false).opacity(paused ? 0.5 : 1)
+                HStack(alignment: small ? .center : .top, spacing: small ? 12 : 14) {
+                    BotCharacter(bot, link: link, size: small ? 44 : 56, spoken: false).opacity(paused ? 0.5 : 1)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             name(paused)
                             Spacer(minLength: 0)
                             if let when = line.when { Text(when).font(.ui(.footnote)).foregroundStyle(Trek.muted) }
                         }
-                        BotLineText(line: line, quiet: paused).font(.ui(.subheadline)).lineLimit(2)
+                        BotLineText(line: line, quiet: paused).font(.ui(.subheadline)).lineLimit(small ? 1 : 2)
                     }
-                    .padding(.top, 5)
+                    .padding(.top, small ? 0 : 5)
                 }
                 .padding(.vertical, 8)
             }

@@ -29,7 +29,7 @@ extension EnvironmentValues {
 extension View {
     /// The root of a column beside an iPad's sidebar: the split view's own column grounds (the
     /// sidebar's panel, the detail's solid colour) cleared, so the one backdrop behind both shows.
-    func clearsColumn() -> some View { modifier(ClearsColumn()) }
+    func clearsColumn(_ on: Bool = true) -> some View { modifier(ClearsColumn(on: on)) }
 }
 
 /// A ground that lets the shared backdrop through but still counts as one: given `.clear`,
@@ -37,10 +37,11 @@ extension View {
 let yieldedGround = Color.black.opacity(0.001)
 
 private struct ClearsColumn: ViewModifier {
+    var on = true
     @Environment(\.sharedBackdrop) private var shared
 
     func body(content: Content) -> some View {
-        if shared {
+        if shared, on {
             content
                 .containerBackground(yieldedGround, for: .navigation)
                 .containerBackground(yieldedGround, for: .navigationSplitView)
@@ -162,6 +163,47 @@ private struct BringsSidebarBack: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+extension View {
+    /// A pane's title (`navigationTitle`) at the start of its bar, in the size of a section's
+    /// title: the page under it starts with what it's for, and the system's own title there is
+    /// the largest words on the screen. `on`: false leaves the bar as it is (an iPhone). `inset`:
+    /// how far the page's own words start past the bar's first item, so the title starts where
+    /// they do. Applied before `bringsSidebarBack`: the bar's items stand in order from the
+    /// outermost `toolbar`, and the sidebar's button is first.
+    func paneTitle(_ title: String, on: Bool = true, inset: CGFloat = 0) -> some View {
+        modifier(PaneTitle(title: title, on: on, inset: inset))
+    }
+}
+
+private struct PaneTitle: ViewModifier {
+    var title: String
+    var on: Bool
+    var inset: CGFloat
+    @Environment(\.sidebar) private var sidebar
+
+    func body(content: Content) -> some View {
+        // Beside the sidebar's button it stands as the bar puts it.
+        let first = sidebar?.columns != .detailOnly
+        content
+            .toolbar(removing: on ? .title : nil)
+            .toolbar {
+                if on {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Text(title)
+                            .font(.ui(.title3).weight(.semibold))
+                            .foregroundStyle(Trek.foreground)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .barText()
+                            .padding(.leading, first ? inset : 0)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    .plainInBar()
+                }
+            }
     }
 }
 

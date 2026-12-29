@@ -230,7 +230,7 @@ private struct PlanSays: View {
 }
 
 /// "5-hour limit · 42%", its bar, "Resets in 2h 10m".
-private struct LimitRow: View {
+struct LimitRow: View {
     var limit: UsageLimit
     @Environment(\.dynamicTypeSize) private var typeSize
 

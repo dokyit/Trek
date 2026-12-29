@@ -15,6 +15,21 @@ struct BotsPlace: View {
     }
 }
 
+/// Bots as the pane beside an iPad's sidebar. With one computer that serves them as chats, the
+/// list and the picked bot's chat side by side (`BotsHome(beside:)`); else as anywhere.
+struct BotsPane: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let serving = model.links.filter { !$0.isPhone && $0.serves(IntegrationKind.bots.feature) }
+        if serving.count == 1, let link = serving.first, link.botChats {
+            BotsHome(link: link, beside: true).id(link.id)
+        } else {
+            NavigationStack { IntegrationPlace(kind: .bots).bringsSidebarBack() }
+        }
+    }
+}
+
 /// The Mac's sidebar › Bots, as Settings has it: every bot with how it stands, each one's page
 /// (on and off, its key again, take over, remove), and Add: one of Trek's own, or one connected
 /// from another platform. Asked of `link`, and asked again while something is under way.

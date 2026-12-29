@@ -114,20 +114,37 @@ struct MuseView: View {
 struct MuseRowLabel: View {
     var muse: MuseRow
     var link: HostLink
+    /// Beside a chat, among the bots' rows there: their size, and one line under the name.
+    var small = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            BotAvatar(hash: muse.avatar, bot: muse.id, link: link)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(muse.name).foregroundStyle(Trek.foreground)
-                if let may = muse.may, !may.isEmpty {
-                    Text(may).font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
+        if small {
+            HStack(spacing: 12) {
+                BotAvatar(hash: muse.avatar, bot: muse.id, link: link, size: 44)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(muse.name).font(.ui(.body).weight(.semibold)).foregroundStyle(Trek.foreground).lineLimit(1)
+                    Text([muse.words, muse.may ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.ui(.subheadline))
+                        .foregroundStyle(Trek.muted)
+                        .lineLimit(1)
                 }
-                StateLine(words: muse.words, tint: muse.state.tint)
             }
-            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .combine)
+        } else {
+            HStack(spacing: 12) {
+                BotAvatar(hash: muse.avatar, bot: muse.id, link: link)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(muse.name).foregroundStyle(Trek.foreground)
+                    if let may = muse.may, !may.isEmpty {
+                        Text(may).font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
+                    }
+                    StateLine(words: muse.words, tint: muse.state.tint)
+                }
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            }
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
