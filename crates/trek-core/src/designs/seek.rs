@@ -812,7 +812,7 @@ mod tests {
             Some(At::File(dir.join("index.html")))
         );
         put(
-            "site/index.html",
+            "www/index.html",
             r#"<head><link rel="canonical" href="https://lamps.shop/"></head>"#,
         );
         assert_eq!(

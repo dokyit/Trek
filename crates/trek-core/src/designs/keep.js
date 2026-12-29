@@ -1,5 +1,7 @@
 // The page as it is in a window of the usual height, before it's given one as tall as itself: what
-// its own rules reckon from the window's height comes to the same there. Asked in the usual one.
+// its own rules reckon from the window's height comes to the same there. Asked in the usual one, once
+// its scrollbars are gone (`BARE_JS`): the tall one has none, and what's as wide as the page would
+// grow there.
 (() => {
   const high = innerHeight, wide = innerWidth;
   const of = { h: high, b: high, min: Math.min(wide, high), max: Math.max(wide, high) };

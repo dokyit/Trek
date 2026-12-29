@@ -240,6 +240,8 @@ pub async fn still(
     }
     took.made = began.elapsed();
     loaded(&heard, until, cx).await?;
+    // As wide, and so as long, in its usual window as in the tall one, which has nothing to scroll.
+    by(until, page.ask(BARE_JS), cx).await?;
     let full = |s: &State| s.full && (s.tall - tall).abs() < 2.;
     let state = settled(&page, &heard, until, FILLS, full, cx).await?;
     took.loaded = began.elapsed() - took.made;
@@ -310,6 +312,7 @@ pub async fn said(
     )?;
     page.aside(width, tall);
     loaded(&heard, until, cx).await?;
+    by(until, page.ask(BARE_JS), cx).await?;
     let full = |s: &State| s.full && (s.tall - tall).abs() < 2.;
     settled(&page, &heard, until, FILLS, full, cx).await?;
     by(until, page.ask(js), cx).await

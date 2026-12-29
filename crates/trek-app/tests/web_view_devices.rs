@@ -302,6 +302,16 @@ document.body.append(frame);
             }
         }
 
+        /// In a window this large.
+        fn sized(&self, wide: f64, high: f64) {
+            let size = wry::dpi::LogicalSize::new(wide, high).into();
+            let position = wry::dpi::LogicalPosition::new(0., 0.).into();
+            self.web.set_bounds(wry::Rect { position, size }).unwrap();
+            self.until("it never grew", || {
+                (self.ask("innerHeight") == high).then_some(())
+            });
+        }
+
         /// What `js` comes to: JSON, where it's a string that is some.
         fn ask(&self, js: &str) -> serde_json::Value {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -398,17 +408,7 @@ document.body.append(frame);
             "",
             mtm,
         );
-        let tall = |high: f64| {
-            let to = wry::dpi::LogicalSize::new(800., high).into();
-            let position = wry::dpi::LogicalPosition::new(0., 0.).into();
-            page.web
-                .set_bounds(wry::Rect { position, size: to })
-                .unwrap();
-            page.until("it never grew", || {
-                (page.ask("innerHeight") == high).then_some(())
-            });
-        };
-        tall(600.);
+        page.sized(800., 600.);
         page.ask(BARE_JS);
         let look = "JSON.stringify([...['demo','most','ratio','own','short','type','turn','asks','inline',\
                'far','name','says','wide'].map((i) => document.getElementById(i)), shade.shadowRoot.querySelector('u')]\
@@ -419,9 +419,25 @@ document.body.append(frame);
         assert_eq!(usual[9][1], 546, "the far sheet is there: {usual}");
         page.ask(KEEP_JS);
         assert_eq!(page.ask(look), usual, "nothing has changed yet");
-        tall(3000.);
+        page.sized(800., 3000.);
         assert!(page.rests().is_some());
         assert_eq!(page.ask(look), usual, "in a window five times as tall");
+        // And where a scrollbar took room beside it, which the tall window has none of: what's as
+        // wide as the page keeps its shape.
+        let page = Page::open(
+            "<style>::-webkit-scrollbar{width:15px;background:red}body{margin:0}\
+             #shot{width:100%;aspect-ratio:2}</style><div id=shot></div><div style='height:2000px'></div>",
+            "",
+            mtm,
+        );
+        page.sized(800., 600.);
+        let shot = "JSON.stringify([shot.offsetWidth, shot.offsetHeight])";
+        assert_eq!(page.ask(shot)[0], 785, "there was one");
+        page.ask(BARE_JS);
+        page.ask(KEEP_JS);
+        page.sized(800., 3000.);
+        assert!(page.rests().is_some());
+        assert_eq!(page.ask(shot), serde_json::json!([800, 400]));
     }
 
     pub fn has_no_scrollbars() {
@@ -475,6 +491,15 @@ document.body.append(frame);
         assert_eq!(
             ground(&format!(
                 "<body style='margin:0'><div><main style='background:#101820;min-height:100vh'>{words}"
+            )),
+            "#101820"
+        );
+        // So too where a scrollbar takes room beside it, as Windows' do. The page's own bar does
+        // whatever this Mac shows elsewhere.
+        let bar = "<style>::-webkit-scrollbar{width:15px;background:red}</style>";
+        assert_eq!(
+            ground(&format!(
+                "{bar}<body style='margin:0'><main style='background:#101820;min-height:100vh'>{words}"
             )),
             "#101820"
         );

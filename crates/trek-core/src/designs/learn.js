@@ -30,7 +30,8 @@
   const [ground, ink, line, type, gaps, pads, round, shade, controls, edges] = Array.from({ length: 10 }, () => new Map());
   const say = (e) => cut(e.textContent.slice(0, 400) || e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.tagName.toLowerCase(), 28);
   const px = (v) => Math.round(parseFloat(v) * 10) / 10 || 0;
-  const wide = Math.max(1, innerWidth), long = Math.max(1, document.documentElement.scrollHeight);
+  // As wide as what's laid out on it: `innerWidth` counts a scrollbar beside it, too.
+  const wide = Math.max(1, (document.scrollingElement || document.documentElement).clientWidth), long = Math.max(1, document.documentElement.scrollHeight);
   // From the page's own folder: what it was served from is Trek's, and new each time.
   const own = (u) => { try { const a = new URL(u, document.baseURI); return a.protocol === location.protocol && a.host === location.host ? decodeURIComponent(a.pathname.replace(/^\//, '')) : ''; } catch { return ''; } };
   let image = null, count = 0;
