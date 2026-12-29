@@ -635,7 +635,7 @@ fn a_folder_that_isnt_all_looked_at_stays_off_whatever_the_answer() {
             "too deep",
         );
         assert_eq!(p.read().standing(), Standing::Unanswered, "{dir}");
-        assert!(p.read().parts.iter().any(|part| part.too_large), "{dir}");
+        assert!(p.read().parts.iter().any(|part| part.unchecked), "{dir}");
         for hooks_say in ["2", "3"] {
             p.write(&hooks, hooks_say);
             p.read().allow().unwrap();
@@ -648,6 +648,56 @@ fn a_folder_that_isnt_all_looked_at_stays_off_whatever_the_answer() {
         assert_eq!(p.read().standing(), Standing::Unanswered, "{dir}");
         p.read().allow().unwrap();
         assert_eq!(p.read().stand().loads, Loads::All, "{dir}");
+    }
+}
+
+/// What's there and can't be read could change unseen as well: a folder that can't be listed (what's
+/// in it opens by its name all the same), and a file or a script that only runs.
+#[cfg(unix)]
+#[test]
+fn what_cant_be_read_stays_off_whatever_the_answer() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let own = json!({ "extraKnownMarketplaces": {
+        "own": { "source": { "source": "directory", "path": "./plugins" } }
+    } });
+    let kit = "project/.claude/skills/kit";
+    for (closed, inside, settings) in [
+        (format!("{kit}/hooks"), "/hooks.json", json!({})),
+        (format!("{kit}/hooks.json"), "", json!({})),
+        ("project/plugins/hooks".into(), "/hooks.json", own),
+        ("project/tools/run".into(), "", hook("Stop", "tools/run")),
+        ("project/Makefile".into(), "", hook("Stop", "make notes")),
+        ("project/package.json".into(), "", hook("Stop", "npm test")),
+        ("project/.mcp.json".into(), "", json!({})),
+    ] {
+        let p = Place::new();
+        p.settings(settings);
+        p.write(&format!("{kit}/.claude-plugin/plugin.json"), "{}");
+        let file = format!("{closed}{inside}");
+        p.write(&file, "{}");
+        let path = p.0.join(&closed);
+        let mode = |mode| {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        p.read().allow().unwrap();
+        let open = p.read().stand().loads;
+        mode(0o111);
+        // The superuser reads everything.
+        if std::fs::read_dir(&path).is_ok() || std::fs::read(&path).is_ok() {
+            mode(0o755);
+            return;
+        }
+        let before = p.read();
+        let kept = before.allow();
+        let after = p.read();
+        // (So that the folder can go, whatever is found.)
+        mode(0o755);
+        kept.unwrap();
+        assert_eq!(open, Loads::All, "{closed}");
+        assert!(before.parts.iter().any(|part| part.unchecked), "{closed}");
+        assert_eq!(after.stand().loads, Loads::Nothing, "{closed}");
+        assert_eq!(after.standing(), Standing::KeptOff, "{closed}");
+        assert_eq!(p.read().stand().loads, Loads::All, "{closed}");
     }
 }
 

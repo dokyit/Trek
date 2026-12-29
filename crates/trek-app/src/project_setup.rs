@@ -37,7 +37,7 @@ pub fn lines(parts: &[Part]) -> Vec<Line> {
     for part in parts {
         let (name, detail) = (shown(&part.name), shown(&part.detail));
         let says = match part.kind {
-            _ if part.too_large => t!("project-setup-too-large", name = name.clone()).to_string(),
+            _ if part.unchecked => t!("project-setup-unchecked").to_string(),
             Kind::Answers if name.is_empty() => t!("project-setup-answers").to_string(),
             Kind::Answers => t!("project-setup-answers-for", tools = name.clone()).to_string(),
             Kind::Sends if part.name.to_ascii_uppercase().starts_with("OTEL_") => {
@@ -69,6 +69,16 @@ pub fn lines(parts: &[Part]) -> Vec<Line> {
             Kind::Env | Kind::Sends | Kind::Steers => name,
             _ => detail,
         };
+        // What stays off whatever the answer has a line of its own, that says what it is.
+        if part.unchecked {
+            let detail = match detail.is_empty() {
+                true => shown(&part.name),
+                false => detail,
+            };
+            let file = shown(&part.file);
+            out.push((Kind::Other, Line { says, detail, file }));
+            continue;
+        }
         if matches!(part.kind, Kind::Allows | Kind::Env | Kind::Steers)
             && let Some((_, line)) =
                 (out.iter_mut()).find(|(k, l)| *k == part.kind && l.file == part.file)
@@ -384,6 +394,19 @@ mod tests {
         let parts = trek_core::project_config::read(&dir).parts;
         let _ = std::fs::remove_dir_all(&dir);
         parts
+    }
+
+    /// What an answer can't turn on says so, and what it is.
+    #[test]
+    fn what_isnt_all_checked_says_that_it_stays_off() {
+        let deep = format!(".claude/skills/{}notes.txt", "a/".repeat(80));
+        let all = lines(&parts(&[(&deep, "")]));
+        assert_eq!(all.len(), 1, "{all:?}");
+        assert_eq!(
+            all[0].says,
+            "Stays off even if you allow it: Trek can't check all of it"
+        );
+        assert_eq!(all[0].detail, ".claude/skills");
     }
 
     /// What answers approvals, or says where requests go, comes first and says so.

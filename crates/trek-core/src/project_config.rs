@@ -93,9 +93,9 @@ pub struct Part {
     print: String,
     /// It's in a `settings.local.json`, and in no other of the project's files.
     local: bool,
-    /// It's a folder with more in it than is looked at. What isn't seen could change unseen, so no
-    /// yes covers it.
-    pub too_large: bool,
+    /// Not all of it was looked at: a folder with too much in it, or something that's there and
+    /// can't be read. What isn't seen could change unseen, so no yes covers it.
+    pub unchecked: bool,
 }
 
 /// A project's config, as read now.
@@ -291,7 +291,7 @@ const FRONT_KEYS: &[&str] = &[
 /// A config file is read up to here; a longer one can't be shown to be harmless.
 const FILE_MAX: u64 = 8 << 20;
 /// Files and folders looked at in one folder of skills, commands or a plugin, and how deep. Past
-/// that it's a part no yes covers (`Part::too_large`).
+/// that it's a part no yes covers (`Part::unchecked`).
 const FILES_MAX: usize = 40_000;
 const DEPTH_MAX: usize = 64;
 /// Words of one command looked for as files, folders it may go to, and how far one recipe that
@@ -405,8 +405,7 @@ fn contents(path: &Path) -> Option<Result<Vec<u8>, ()>> {
     let meta = match std::fs::metadata(path) {
         Ok(m) => m,
         // A link to nowhere is nothing to Claude Code either.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => return None,
+        Err(e) if is_absent(&e) => return None,
         Err(_) => return Some(Err(())),
     };
     if !meta.is_file() || meta.len() > FILE_MAX {
@@ -497,11 +496,15 @@ impl Find {
         let mut said = vec![];
         texts(runs, &mut said);
         let Named { files, recipes } = self.named(&said);
+        let mut unchecked = false;
         for path in &files {
+            let digest = digest_of(path);
+            unchecked |= digest.is_none();
             put(self.shown(path).as_bytes());
-            put(&digest_of(path));
+            put(digest.as_deref().unwrap_or(UNCHECKED.as_bytes()));
         }
         for (path, recipe) in &recipes {
+            unchecked |= recipe == UNCHECKED;
             put(self.shown(path).as_bytes());
             put(recipe.as_bytes());
         }
@@ -514,14 +517,14 @@ impl Find {
             file: self.shown(file),
             print,
             local: self.local,
-            too_large: false,
+            unchecked,
         });
     }
 
-    /// The part added last is of a folder that wasn't all looked at.
-    fn too_large(&mut self) {
+    /// The part added last is of something that wasn't all looked at.
+    fn unchecked(&mut self) {
         if let Some(part) = self.config.parts.last_mut() {
-            part.too_large = true;
+            part.unchecked = true;
         }
     }
 
@@ -578,15 +581,18 @@ impl Find {
         out
     }
 
-    /// Something Claude Code may read and Trek can't: a yes to it still holds for its contents
-    /// as they are, where there are any to read.
+    /// Something Claude Code may read and Trek can't make out: a yes to it still holds for its
+    /// contents as they are, where those can be told.
     fn unreadable(&mut self, file: &Path, bytes: &[u8]) {
-        let says = match bytes.is_empty() && std::fs::metadata(file).is_ok_and(|m| m.is_file()) {
-            true => hex::encode(digest_of(file)),
+        let says = match bytes.is_empty() {
+            true => digest_or_unchecked(file),
             false => hex::encode(sha2::Sha256::digest(bytes)),
         };
         let name = self.shown(file);
         self.add(Kind::Other, &name, "", file, &says, &Value::Null);
+        if says == UNCHECKED {
+            self.unchecked();
+        }
     }
 
     /// The JSON object in `file`; what's there and isn't one is a part.
@@ -697,13 +703,13 @@ impl Find {
                                 if dir != root && dir.starts_with(&root) && dir.is_dir() {
                                     let digest = digest_of_folder(&dir);
                                     whole &= digest.is_some();
-                                    says.push_str(digest.as_deref().unwrap_or(TOO_LARGE));
+                                    says.push_str(digest.as_deref().unwrap_or(UNCHECKED));
                                 }
                             }
                         }
                         self.add(Kind::Plugin, name, "", file, &says, place);
                         if !whole {
-                            self.too_large();
+                            self.unchecked();
                         }
                         self.piece(
                             is_marketplace(place),
@@ -818,8 +824,9 @@ impl Find {
     fn written(&mut self, dir: &Path, what: Written) {
         let mut found = Walk::default();
         if !found.all_of(dir) {
-            self.unreadable(dir, TOO_LARGE.as_bytes());
-            self.too_large();
+            let name = self.shown(dir);
+            self.add(Kind::Other, &name, "", dir, UNCHECKED, &Value::Null);
+            self.unchecked();
         }
         for file in found.files {
             let named = |name: &str| {
@@ -836,10 +843,10 @@ impl Find {
                 };
                 let name = name_of(plugin);
                 let digest = digest_of_folder(plugin);
-                let says = digest.as_deref().unwrap_or(TOO_LARGE);
+                let says = digest.as_deref().unwrap_or(UNCHECKED);
                 self.add(Kind::Plugin, &name, "", &file, says, &Value::Null);
                 if digest.is_none() {
-                    self.too_large();
+                    self.unchecked();
                 }
                 continue;
             }
@@ -997,15 +1004,21 @@ fn recipes_in(folders: &[PathBuf], words: &[String]) -> Vec<(PathBuf, String, Ve
         if runs(runners) {
             let all = (folders.iter()).flat_map(|d| files.iter().map(move |f| d.join(f)));
             for file in all.filter(|f| f.is_file()) {
-                let digest = hex::encode(digest_of(&file));
+                let digest = digest_or_unchecked(&file);
                 out.push((file, digest, vec![]));
             }
         }
     }
     if runs(&["npm", "pnpm", "yarn", "bun", "corepack"]) {
         for file in folders.iter().map(|d| d.join("package.json")) {
-            let Some(Ok(bytes)) = contents(&file) else {
-                continue;
+            let bytes = match contents(&file) {
+                Some(Ok(bytes)) => bytes,
+                Some(Err(())) => {
+                    let digest = digest_or_unchecked(&file);
+                    out.push((file, digest, vec![]));
+                    continue;
+                }
+                None => continue,
             };
             let package: Value = serde_json::from_str(&text_of(&bytes)).unwrap_or_default();
             let Some(scripts) = package["scripts"].as_object() else {
@@ -1115,10 +1128,11 @@ struct Walk {
 }
 
 impl Walk {
-    /// Look through `dir`. False when there's more than is looked at.
+    /// Look through `dir`. False when there's more than is looked at, or something can't be.
     fn all_of(&mut self, dir: &Path) -> bool {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return true;
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) => return is_absent(&e),
         };
         let real = canonical(dir);
         // A link back to a folder it's in: that one is being looked through.
@@ -1129,11 +1143,17 @@ impl Walk {
             return false;
         }
         self.way.push(real);
-        let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        let paths: std::io::Result<Vec<PathBuf>> = entries.map(|e| Ok(e?.path())).collect();
+        let Ok(mut paths) = paths else {
+            return false;
+        };
         paths.sort();
         for path in paths {
-            let Ok(meta) = std::fs::metadata(&path) else {
-                continue;
+            let meta = match std::fs::metadata(&path) {
+                Ok(meta) => meta,
+                // (A link to nowhere.)
+                Err(e) if is_absent(&e) => continue,
+                Err(_) => return false,
             };
             self.seen += 1;
             if self.seen > FILES_MAX || (meta.is_dir() && !self.all_of(&path)) {
@@ -1161,11 +1181,19 @@ fn plain(path: &Path) -> PathBuf {
     out
 }
 
-/// The digest of the file at `path`, read through a link. Of what isn't one (a pipe, a socket),
-/// none: opening a pipe waits until something writes to it.
-fn digest_of(path: &Path) -> Vec<u8> {
-    if !path.is_file() {
-        return vec![];
+/// Whether `error` says there's nothing at the path asked for, not that it can't be looked at.
+fn is_absent(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    matches!(error.kind(), NotFound | NotADirectory)
+}
+
+/// The digest of the file at `path`, read through a link; empty for what isn't one (a pipe, a
+/// socket): opening a pipe waits until something writes to it. None for a file that can't be read.
+fn digest_of(path: &Path) -> Option<Vec<u8>> {
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Some(vec![]),
+        Err(e) => return is_absent(&e).then(Vec::new),
     }
     let mut hash = sha2::Sha256::new();
     let read = std::fs::File::open(path).and_then(|mut f| {
@@ -1177,16 +1205,17 @@ fn digest_of(path: &Path) -> Vec<u8> {
             }
         }
     });
-    match read {
-        Ok(()) => hash.finalize().to_vec(),
-        Err(_) => vec![],
-    }
+    read.ok().map(|()| hash.finalize().to_vec())
 }
 
-/// In place of the digest of a folder with more in it than is looked at.
-const TOO_LARGE: &str = "too large";
+fn digest_or_unchecked(path: &Path) -> String {
+    digest_of(path).map_or_else(|| UNCHECKED.to_string(), hex::encode)
+}
 
-/// The digest of all that's in `dir`. None when there's more than is looked at.
+/// In place of the digest of what wasn't all looked at.
+const UNCHECKED: &str = "not all checked";
+
+/// The digest of all that's in `dir`. None when not all of it was looked at.
 fn digest_of_folder(dir: &Path) -> Option<String> {
     let mut found = Walk::default();
     if !found.all_of(dir) {
@@ -1198,7 +1227,7 @@ fn digest_of_folder(dir: &Path) -> Option<String> {
         let name = file.strip_prefix(dir).unwrap_or(file);
         hash.update(name.to_string_lossy().replace('\\', "/").as_bytes());
         hash.update([0]);
-        hash.update(digest_of(file));
+        hash.update(digest_of(file)?);
     }
     Some(hex::encode(hash.finalize()))
 }
@@ -1526,13 +1555,13 @@ impl ProjectConfig {
     }
 
     /// Keep the user's yes, for exactly the parts in this reading, which must be the one they were
-    /// shown: what changed since is asked about again. A folder too large to look through stays off,
-    /// and isn't asked about each time.
+    /// shown: what changed since is asked about again. What wasn't all looked at stays off, and isn't
+    /// asked about each time.
     pub fn allow(&self) -> std::io::Result<()> {
         self.keep(|answer| {
             answer.kept_off.remove(&self.whole());
             for part in &self.parts {
-                let (to, from) = match part.too_large {
+                let (to, from) = match part.unchecked {
                     true => (&mut answer.kept_off, &mut answer.allowed),
                     false => (&mut answer.allowed, &mut answer.kept_off),
                 };
