@@ -495,10 +495,10 @@ html:not(.js) .detail button { display: none; }
 }
 /* A tighter crop of the same menu fits the phone without scaling the type. */
 @container thread (max-width: 1040px) {
-  .scene-worktrees .detail { width: 278px; height: 146px; overflow: hidden; }
-  .scene-worktrees .detail picture { display: block; margin-left: -222px; }
-  .scene-worktrees .detail button { margin-left: -222px; }
-  .scene-worktrees .detail { --full-w: 524px; --full-h: 224px; }
+  .scene-worktrees .detail { width: 278px; height: 142px; overflow: hidden; }
+  .scene-worktrees .detail picture { display: block; margin: -100px 0 0 -219px; }
+  .scene-worktrees .detail button { margin: -100px 0 0 -219px; }
+  .scene-worktrees .detail { --full-w: 524px; --full-h: 242px; }
 }
 @media (max-width:800px) {
   .stage { height: 352px; }

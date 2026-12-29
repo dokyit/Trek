@@ -10,21 +10,21 @@ DETAILS = {
         ("advice", 459, 326, "Codex suggests summing refunds by invoice before the join so an invoice is counted only once.", "Replay", None),
     ],
     "worktrees": [
-        ("local", 524, 224, "Check invoice totals in the project folder", "New worktree", (228, 99, 234, 29)),
-        ("branch", 524, 224, "Check invoice totals in a new worktree off main", "Local", (228, 70, 249, 29)),
+        ("local", 524, 242, "Check invoice totals in the project folder", "New worktree", (224, 192, 246, 28)),
+        ("branch", 524, 242, "Check invoice totals in a new worktree off main", "Local", (224, 164, 267, 28)),
     ],
     "browser": [
-        ("browse", 429, 370, "Billing API reference in Trek’s browser", "Pick an element", (330, 40, 36, 36)),
-        ("pick", 429, 370, "Element picker active in the browser", "Cancel picking", (330, 40, 36, 36)),
-        ("response", 429, 370, "Billing API returned 200 OK and an empty invoice list", "Reset", (15, 261, 70, 37)),
+        ("browse", 429, 370, "Billing API reference in Trek’s browser", "Pick an element", (330, 41, 36, 36)),
+        ("pick", 429, 370, "Element picker active in the browser", "Cancel picking", (330, 41, 36, 36)),
+        ("response", 429, 370, "Billing API returned 200 OK and an empty invoice list", "Reset", (15, 259, 73, 37)),
     ],
     "inbox": [
-        ("request", 404, 260, "Claude Code asks to run the migration", "Allow", (294, 208, 88, 26)),
-        ("completed", 404, 260, "Migration applied", "Replay", None),
+        ("request", 425, 234, "Claude Code asks to run the migration", "Allow", (317, 185, 88, 26)),
+        ("completed", 425, 234, "Migration applied", "Replay", None),
     ],
     "computer-use": [
-        ("off", 360, 251, "Computer use tools off", "Turn on computer use", (305, 97, 48, 36)),
-        ("on", 360, 251, "Computer use tools on", "Turn off computer use", (305, 97, 48, 36)),
+        ("off", 360, 240, "Computer use tools off", "Turn on computer use", (301, 94, 48, 36)),
+        ("on", 360, 240, "Computer use tools on", "Turn off computer use", (301, 94, 48, 36)),
     ],
 }
 
@@ -36,7 +36,7 @@ def panel(kind):
         target = f'data-rect="{",".join(map(str, box))}"' if box else 'class="replay"'
         extra = ""
         if key == "browse":
-            extra = '<button type="button" class="send-request" data-rect="15,261,122,37" data-next="2" aria-label="Send request"></button>'
+            extra = '<button type="button" class="send-request" data-rect="15,259,128,37" data-next="2" aria-label="Send request"></button>'
         shots.append(f'''<div class="detail" data-detail="{key}"{" hidden" if i else ""}>
           <picture><source media="(prefers-color-scheme: dark)" srcset="{src}-night.webp" width="{w}" height="{h}">
           <img src="{src}-paper.webp" width="{w}" height="{h}" alt="{alt}" loading="lazy" decoding="async"></picture>
