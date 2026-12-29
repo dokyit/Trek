@@ -6146,6 +6146,9 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                 }
                 ws.ask_for(feature, false, cx);
             }
+            // A made-up project with a Claude Code setup of its own, on a Claude Code draft
+            // (`project-setup demo`), then with one more hook (`change`). No agent runs.
+            ("project-setup", what) => ws.project_setup_demo(what, cx)?,
             // The Agents step with Node.js missing for Pi's npm install, being installed by Trek,
             // or failed to install (`node-missing`, `node-installing`, `node-failed`).
             ("onboarding", node) if node.starts_with("node-") => {

@@ -3502,7 +3502,7 @@ const INTERPRETERS: &[(&str, &[&str])] = &[
 ];
 
 /// The flags that hand the interpreter `name` its code, if it's one.
-fn interpreter(name: &str) -> Option<&'static [&'static str]> {
+pub(super) fn interpreter(name: &str) -> Option<&'static [&'static str]> {
     INTERPRETERS
         .iter()
         .find(|(n, _)| *n == name || (*n == "python" && name.starts_with("python")))

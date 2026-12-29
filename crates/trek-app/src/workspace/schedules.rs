@@ -417,6 +417,9 @@ impl Workspace {
         if !m.reachable() || !m.listed || m.client.is_none() {
             return Err(said!("bot-schedule-no-reach"));
         }
+        if let Some(why) = m.pair_again() {
+            return Err(why);
+        }
         if !m.entry.paired.serves(tr::feature::SCHEDULES) {
             return Err(said!("bot-schedule-needs-newer"));
         }

@@ -19,6 +19,7 @@ mod opaque;
 pub mod own_apps;
 mod own_secrets;
 pub mod shell;
+mod written_in;
 
 pub use opaque::Opaque;
 pub use shell::{Line, Part, Word, WordKind, parse as parse_line, program_name};

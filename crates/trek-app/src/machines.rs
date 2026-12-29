@@ -464,6 +464,13 @@ impl Machine {
         self.reach == Reach::Connected && !self.asleep.is()
     }
 
+    /// Why it serves this computer as it does a phone, and what to do: the two were paired before
+    /// a device said what it is (`trek_remote::protocol::feature::PAIR_AGAIN`).
+    pub fn pair_again(&self) -> Option<Said> {
+        (self.entry.paired.serves(tr::feature::PAIR_AGAIN))
+            .then(|| said!("machine-pair-again", machine = &self.entry.name))
+    }
+
     /// Its rows as Trek's threads. A machine that can't be reached can't say what its threads
     /// are doing: each shows as it last was, but none as running (no spinner, no turn clock).
     fn refresh_threads(&mut self) {
@@ -3247,8 +3254,10 @@ impl Workspace {
             return;
         };
         // Out of reach, a clone would wait for the machine, "Cloning…" for as long as that takes,
-        // and start whenever it came back.
-        if let Some(why) = self.machine_unavailable_why(host) {
+        // and start whenever it came back. One that takes this computer for a phone takes no files
+        // from it: said before the clone is made, not after.
+        let no_files = || m.pair_again().filter(|_| !files.is_empty());
+        if let Some(why) = self.machine_unavailable_why(host).or_else(no_files) {
             self.machines.clone = Some(CloneRun {
                 host: host.into(),
                 folder,
@@ -3323,7 +3332,14 @@ impl Workspace {
                     }
                 };
                 if let Err(e) = client.put_files(&project_id, &uploads).await {
-                    return fail(&this, cx, said!("machine-clone-not-copied", why = e.said()));
+                    let again = this
+                        .update(cx, |ws, _| {
+                            ws.machines.get(&host).and_then(|m| m.pair_again())
+                        })
+                        .ok()
+                        .flatten();
+                    let why = again.unwrap_or_else(|| e.said());
+                    return fail(&this, cx, said!("machine-clone-not-copied", why = why));
                 }
             }
             let _ = this.update(cx, |ws, cx| {
@@ -3358,12 +3374,14 @@ impl Workspace {
         .detach();
     }
 
-    /// The machine's home folder, as it said (`machine_info`).
+    /// The machine's home folder, as it said (`machine_info`). One that takes this computer for a
+    /// phone leaves it empty.
     pub fn machine_home(&self, host: &str) -> Option<String> {
         self.machines
             .get(host)
             .and_then(|m| m.info.as_ref())
             .map(|i| i.home.clone())
+            .filter(|home| !home.is_empty())
     }
 
     /// Whether `scope` shows a thread living on another machine.

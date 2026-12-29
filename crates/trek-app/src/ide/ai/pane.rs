@@ -683,9 +683,13 @@ impl AiPane {
 }
 
 impl Render for AiPane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(any(test, feature = "test-support", feature = "shots"))]
         crate::test_support::rendered("AiPane");
+        // (Beside the harness, the question is the harness's to ask.)
+        let setup = (self.scope == Scope::Ide)
+            .then(|| crate::project_setup::card(&self.workspace, &self.scope, window, cx))
+            .flatten();
         let ws = self.workspace.read(cx);
         let draft = ws.chats(&self.scope).is_draft();
         let thread = ws.chats(&self.scope).active_thread().map(str::to_string);
@@ -714,6 +718,7 @@ impl Render for AiPane {
                 )
             })
             .children(pending)
+            .children(setup)
             .child(self.input.clone())
     }
 }

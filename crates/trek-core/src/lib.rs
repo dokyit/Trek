@@ -52,6 +52,7 @@ pub mod permission_rules;
 pub mod plugins;
 pub mod pricing;
 pub mod procs;
+pub mod project_config;
 pub mod queue;
 pub mod quotes;
 pub mod recover;

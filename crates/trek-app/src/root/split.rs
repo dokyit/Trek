@@ -372,6 +372,7 @@ impl TrekWindow {
         width: Option<f32>,
         focused: bool,
         alone: bool,
+        above: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -419,6 +420,7 @@ impl TrekWindow {
             .child(div().flex_1().min_h_0().child(view.cached(fill())))
             .child(crate::working_bar::cached(&bar, tail, cx))
             .child(crate::background_strip::cached(&strip, cx))
+            .children(above)
             .child(composer)
             .into_any_element()
     }
@@ -480,6 +482,7 @@ impl TrekWindow {
     pub(super) fn split_view(
         &mut self,
         room: f32,
+        mut above: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -488,7 +491,7 @@ impl TrekWindow {
         };
         if !crate::workspace::split::fits(room) {
             let id = split.thread(split.focus).to_string();
-            return self.pane_view(split.focus, &id, None, true, true, window, cx);
+            return self.pane_view(split.focus, &id, None, true, true, above, window, cx);
         }
         let ratio = self.split_drag.map_or(split.ratio, |d| d.ratio);
         let width = left_width(ratio, room);
@@ -498,6 +501,7 @@ impl TrekWindow {
             Some(width),
             split.focus == Pane::Left,
             false,
+            above.take_if(|_| split.focus == Pane::Left),
             window,
             cx,
         );
@@ -507,6 +511,7 @@ impl TrekWindow {
             None,
             split.focus == Pane::Right,
             false,
+            above,
             window,
             cx,
         );

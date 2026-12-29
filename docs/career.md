@@ -79,7 +79,7 @@ What's left:
 - An agent runs as the owner, so a program it's allowed to run can read what the owner can. A script
   in a file, or a path put together as it runs, gets past the rule on commands. A bot that has any
   of this is asked about every command that does more than read; a bot with none of it, on Auto,
-  runs at its own level, and on Codex a plain read takes no yes.
+  runs at its own level, and on Codex a plain read takes no yes (at Supervised, one in its folder).
 - Its web search goes to its maker's search, with the words it chose; with Job search, unasked.
 - Clicking a link isn't asked about: the bot can choose among a page's links, not write one.
 - A mailbox behind a server whose package, address and tools say nothing of mail isn't known for one.

@@ -79,6 +79,9 @@ fn small_model_args(system: &str) -> Vec<String> {
         "claude-haiku-4-5",
         "--no-session-persistence",
         "--strict-mcp-config",
+        // Not what the folder it's run in carries.
+        "--setting-sources",
+        "user",
         "--tools",
         "",
         "--settings",
