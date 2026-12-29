@@ -4,7 +4,7 @@ target.nosync/
 .DS_Store
 dist/
 
-# Private notes and research (kept local, not published)
+# Local files
 reports/
 research_notes/
 
@@ -14,10 +14,9 @@ research_notes/
 !.claude/settings.json
 __pycache__/
 
-# Design explorations, internal tooling and planning notes (kept local, not published)
+# Local files
 /design/
 .agents/skills/trek-bug-finder/
-docs/NEXT-WAVE.md
 
 # Secrets and local environment
 .env
