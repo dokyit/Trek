@@ -217,8 +217,9 @@ details.qa p { padding: 0 0 26px; max-width: var(--measure); color: var(--ink-2)
 .prose .fig.crop-undo { max-width: 330px; }
 .prose .fig.crop-accounts { max-width: 640px; }
 .prose .fig.crop-ui { max-width: 640px; }
-.prose .fig.crop-phone { max-width: 288px; }
-.crop-phone img { height: auto; border-radius: 0; box-shadow: none; }
+.prose .fig.crop-phone { --hw: 264px; max-width: 264px; }
+.crop-phone .handset { display: block; }
+.crop-phone .handset img { height: auto; box-shadow: none; }
 .prose .fig figcaption { margin-top: 10px; text-wrap: pretty; font-size: var(--note); color: var(--ink-2); }
 .table-even td:nth-child(2), .table-even td:nth-child(3) { width: auto; color: var(--ink); }
 .prose h3 { margin-top: 32px; font: 600 var(--subhead)/1.2 var(--text); letter-spacing: calc(-0.02em * var(--track)); }

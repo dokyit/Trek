@@ -154,3 +154,9 @@ html:not(.js) .marks { display: none; }
   .js:not(.still) .say { transition: opacity 250ms ease; }
   .mark-btn { transition: width 250ms ease; }
 }
+
+/* A phone's outline, in parts of its own width: a dark edge with a thin lighter rim, the screen's corners,
+   and the camera's island at the top, which a picture of the screen alone leaves out. */
+.handset { position: relative; flex: none; width: var(--hw); padding: calc(var(--hw) * .022); border-radius: calc(var(--hw) * .16); background: #0A0D14; box-shadow: inset 0 0 0 1px #3B4453, 0 0 0 1px var(--edge), 0 26px 40px -26px rgb(var(--shade) / .5); }
+.handset img { display: block; width: 100%; height: auto; border-radius: calc(var(--hw) * .138); }
+.handset::after { content: ""; position: absolute; left: 50%; top: calc(var(--hw) * .05); width: calc(var(--hw) * .3); height: calc(var(--hw) * .088); border-radius: 99px; background: #000; transform: translateX(-50%); }

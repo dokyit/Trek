@@ -65,19 +65,20 @@ PICS = {
 NARROW = {"g-git": (440, 816), "g-browser": (440, 590), "g-consult": (356, 384), "g-undo": (356, 286), "g-undo-button": (360, 232),
           "g-place": (380, 144), "g-discard": (260, 250), "g-account-pick": (536, 176)}
 
-# The iPhone captures (docs/assets/screenshots/iphone, copied by build.py), which the home page shows too.
+# The iPhone screens, which the home page shows too (site/assets/img/home): NAME here, its file there.
 PHONES = {
-    "iphone-threads": "Trek on an iPhone. Eight threads sit under Needs you, each with its reason: a question, or an approval such as Run ./migrate.",
-    "iphone-approval": "The thread Migrate the schema in Trek on an iPhone. A card says Claude Code wants to run a command, ./migrate, with Deny, Allow and a menu.",
+    "iphone-threads": ("iphone-list", "Trek on an iPhone. Ten threads sit under Needs you, each with its reason: a question, an approval such as Run ./migrate, a plan to read, or a failure."),
+    "iphone-approval": ("iphone-approval", "The thread Migrate the schema in Trek on an iPhone, from its request down. A card says Claude Code wants to run a command, ./migrate, with Deny, Allow and a menu."),
 }
 
 
 def figure(name, caption=""):
     cap = f"<figcaption>{caption}</figcaption>" if caption else ""
     if name in PHONES:
-        src = f"/assets/img/ask/{name}"
-        return (f'<figure class="crop fig crop-phone"><picture><source media="(prefers-color-scheme: dark)" srcset="{src}-dark.png" width="576" height="1210">'
-                f'<img src="{src}-light.png" width="576" height="1210" alt="{html.escape(PHONES[name])}" loading="lazy" decoding="async"></picture>{cap}</figure>')
+        file, alt = PHONES[name]
+        src = f"/assets/img/home/{file}"
+        return (f'<figure class="crop fig crop-phone"><picture class="handset"><source media="(prefers-color-scheme: dark)" srcset="{src}-dark.webp" width="660" height="1434">'
+                f'<img src="{src}-light.webp" width="660" height="1434" alt="{html.escape(alt)}" loading="lazy" decoding="async"></picture>{cap}</figure>')
     w, h, cls, alt = PICS[name]
     pic = b.pic(name, w, h, alt)
     if name in NARROW:

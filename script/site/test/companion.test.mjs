@@ -39,15 +39,14 @@ test('the phone app is one link away on every page, and a phone gets it on the f
   const phone = readFileSync(new URL('docs/phone/index.html', site), 'utf8');
   assert.ok(phone.includes('href="' + store + '"'));
   assert.match(phone, /href="\/remote\/"/);
-  // The guides show the phone with the same captures as the app's own docs.
+  // The guides show the phone with the home page's pictures, a light and a dark one each.
   const shown = ['guides/approve-coding-agent-from-phone/index.html', 'guides/conductor-alternatives/index.html']
     .map(path => readFileSync(new URL(path, site), 'utf8')).join('');
-  for (const view of ['threads', 'approval']) {
+  for (const view of ['list', 'approval']) {
     for (const theme of ['light', 'dark']) {
-      const name = view + '-' + theme + '.png';
-      assert.ok(shown.includes('iphone-' + name), name);
-      assert.deepEqual(readFileSync(new URL('assets/img/ask/iphone-' + name, site)),
-        readFileSync(new URL('../docs/assets/screenshots/iphone/' + name, site)));
+      const name = 'assets/img/home/iphone-' + view + '-' + theme + '.webp';
+      assert.ok(shown.includes('/' + name), name);
+      assert.ok(readFileSync(new URL(name, site)).length > 10000, name);
     }
   }
 });

@@ -14,7 +14,6 @@ Nothing here runs on the live site: the output is plain HTML that needs no build
 import html
 import json
 import re
-import shutil
 import sys
 import urllib.request
 from pathlib import Path
@@ -519,10 +518,6 @@ def write(path, text):
 
 
 if __name__ == "__main__":
-    for screen in ("threads", "approval"):
-        for theme in ("light", "dark"):
-            name = f"{screen}-{theme}.png"
-            shutil.copyfile(ROOT / "docs/assets/screenshots/iphone" / name, IMG / f"iphone-{name}")
     write(SITE / "assets/ask/figures.css", perf.figures_css())
     write(SITE / "index.html", home())
     for slug, name, _, _ in COMPARE:
