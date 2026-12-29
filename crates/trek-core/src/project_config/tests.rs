@@ -651,6 +651,54 @@ fn a_folder_that_isnt_all_looked_at_stays_off_whatever_the_answer() {
     }
 }
 
+/// A yes is worth asking for only where it turns something on: what isn't all looked at keeps all of
+/// the setup off with it, but for something in the local settings, which are left out alone.
+#[test]
+fn a_yes_turns_on_what_it_can_and_the_rest_says_that_it_stays_off() {
+    let own = json!({ "extraKnownMarketplaces": {
+        "own": { "source": { "source": "directory", "path": "./plugins" } }
+    } });
+    let deep = format!("{}file", "a/".repeat(DEPTH_MAX + 1));
+    let now = |p: &Place| {
+        let stand = p.read().stand();
+        (stand.yes, stand.standing, stand.loads)
+    };
+    use {Loads as L, Standing as S};
+
+    // All of it can be checked.
+    let p = Place::new();
+    p.settings(hook("Stop", "./done.sh"));
+    assert_eq!(now(&p), (Yes::TurnsOn, S::Unanswered, L::Nothing));
+    p.read().allow().unwrap();
+    assert_eq!(now(&p), (Yes::TurnsOn, S::Allowed, L::All));
+    // Then something that can't be comes in.
+    p.write(&format!("project/.claude/skills/{deep}"), "");
+    assert_eq!(now(&p), (Yes::AllStaysOff, S::Unanswered, L::Nothing));
+    p.read().keep_off().unwrap();
+    assert_eq!(now(&p), (Yes::AllStaysOff, S::KeptOff, L::Nothing));
+    assert!(!p.read().stand().any_yes);
+
+    // In the local settings, a yes turns on the rest, and then has no more to turn on.
+    let p = Place::new();
+    let local = |v: &Value| p.write("project/.claude/settings.local.json", v.to_string());
+    p.settings(hook("Stop", "./done.sh"));
+    local(&own);
+    p.write(&format!("project/plugins/{deep}"), "");
+    assert_eq!(p.read().parts.iter().filter(|p| p.unchecked).count(), 1);
+    assert_eq!(now(&p), (Yes::TurnsOn, S::Unanswered, L::Nothing));
+    p.read().allow().unwrap();
+    assert_eq!(now(&p), (Yes::RestIsOn, S::KeptOff, L::WithoutLocal));
+    // Something else that's new there can have a yes.
+    let mut more = own.clone();
+    add_settings(&mut more, &hook("PreToolUse", "./look.sh"));
+    local(&more);
+    assert_eq!(now(&p), (Yes::TurnsOn, S::Unanswered, L::WithoutLocal));
+    // With nothing beside it, there's no rest to turn on.
+    local(&own);
+    p.settings(json!({}));
+    assert_eq!(now(&p).0, Yes::AllStaysOff);
+}
+
 /// What's there and can't be read could change unseen as well: a folder that can't be listed (what's
 /// in it opens by its name all the same), and a file or a script that only runs.
 #[cfg(unix)]

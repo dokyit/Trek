@@ -56,7 +56,12 @@ project-setup-allows = Lets Claude do this without asking
 project-setup-brings = { $name } brings its own hooks, servers or permissions
 project-setup-env = Sets variables for Claude and its commands
 project-setup-other = Changes { $name }
-project-setup-unchecked = Stays off even if you allow it: Trek can't check all of it
+# The setup has something Trek couldn't look at in full: a very deep folder, a file it can't read.
+# That stays off, and unless it's in the local settings, so does the rest.
+project-setup-unchecked = Trek can't check all of this
+project-setup-unchecked-note = Trek can't check all of this setup, so all of it stays off. Threads work without it, and Claude still reads this folder's CLAUDE.md.
+# Beside an Allow button that turns on the rest.
+project-setup-unchecked-local = Stays off even if you allow it: Trek can't check all of it
 project-setup-not-kept = Couldn't save your answer: { $why }
 project-setup-heading = Claude Code setup in this project
 project-setup-row = Use it in this project's threads
@@ -66,6 +71,8 @@ project-setup-is-off = Off, its skills and commands too. Claude still reads this
 project-setup-is-off-here = Off here. Another version of it, in a worktree or on another branch, still has your yes.
 project-setup-is-elsewhere = None in this folder now. Another version, in a worktree or on another branch, still has your yes.
 project-setup-is-new = Off until you allow it, its skills and commands too. Claude still reads this folder's CLAUDE.md.
+project-setup-is-unchecked = Off: Trek can't check all of it. Claude still reads this folder's CLAUDE.md.
+project-setup-local-unchecked = Trek can't check all of its local settings, so what it can't check stays off. The rest of the setup is on.
 project-setup-local-new = What's new in its local settings is off until you allow it. The rest of the setup is on.
 project-setup-local-off = What you kept off in its local settings is off. The rest of the setup is on.
 # A line of the list for something that's off while the rest is on. $file: where it's written.

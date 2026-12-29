@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use trek_agents::Command;
 use trek_core::AgentId;
-use trek_core::project_config::{self, Loads, Part, ProjectConfig, Standing};
+use trek_core::project_config::{self, Loads, Part, ProjectConfig, Standing, Yes};
 use trek_core::store::Thread;
 use trek_i18n::{Said, said};
 
@@ -23,6 +23,8 @@ pub struct ProjectSetup {
     pub standing: Standing,
     /// How much of it a session that starts now has.
     pub loads: Loads,
+    /// What a yes would change: only one that turns something on is offered.
+    pub yes: Yes,
     /// The parts without a yes: what a question names.
     pub new: Vec<Part>,
     /// A yes counts somewhere in the project, if not here ([`project_config::Stand::any_yes`]).
@@ -36,6 +38,7 @@ impl ProjectSetup {
         ProjectSetup {
             standing: stand.standing,
             loads: stand.loads,
+            yes: stand.yes,
             new: config.not_allowed(),
             any_yes: stand.any_yes,
             config,
@@ -72,10 +75,16 @@ pub(super) fn goes_by_setup(t: &Thread) -> bool {
     t.agent == AgentId::ClaudeCode && !t.for_board
 }
 
-/// Whether `notice` says that a project's setup is off until it's allowed. Each session that starts
+/// Whether `notice` says that a project's setup is off as a session starts. Each that starts
 /// without it says so, and a thread is told once.
 pub(super) fn says_off(notice: &Said) -> bool {
-    *notice == said!("notice-project-config-off") || *notice == said!("notice-project-local-off")
+    [
+        said!("notice-project-config-off"),
+        said!("notice-project-config-unchecked"),
+        said!("notice-project-local-off"),
+        said!("notice-project-local-unchecked"),
+    ]
+    .contains(notice)
 }
 
 /// An answer to the question, or a change of mind in Settings.
@@ -127,6 +136,13 @@ impl Workspace {
         self.project_setups
             .get_key_value(&folder)
             .filter(|(_, s)| s.standing == Standing::Unanswered)
+    }
+
+    /// Whether the card that asks stands over `scope`'s composer: of a split's two, the one with
+    /// the focus.
+    pub fn setup_card_over(&self, scope: &Scope) -> bool {
+        (*scope == Scope::Ide || *scope == self.harness_scope())
+            && self.setup_to_ask(scope).is_some()
     }
 
     /// Read what's on screen's setup, off the main thread: again when a thread, a new thread's

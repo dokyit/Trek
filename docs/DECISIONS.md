@@ -98,7 +98,8 @@ sessions start without it and nothing waits (`trek_core::project_config`, `trek_
 for each "don't ask again" in its own terminal), only that waits: Claude Code leaves the file out, and
 Trek hands over what in it has a yes, checked value by value, since one that doesn't read would void all
 the settings handed over. The folder's CLAUDE.md is read either way, and the project's `deny` and `ask`
-rules hold.
+rules hold. What Trek can't look at in full has no yes: it keeps the setup off, or in the local settings
+only itself, and Trek offers Allow only where that turns something on.
 
 At every level below Full access a Direct agent's read of the places keys and tokens live (`~/.ssh`,
 `~/.aws`, `~/.config/gh`, the home folder itself…) asks, as does the Browser opening a `file:` page

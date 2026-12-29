@@ -272,6 +272,122 @@ fn a_boards_thread_does_not_ask() {
     });
 }
 
+/// A folder deeper than Trek looks, at `at` in the project.
+fn too_deep(trek: &Trek, at: &str) {
+    let dir = trek.project.join(at).join("a/".repeat(70));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("file"), "").unwrap();
+}
+
+/// Settings › Project on this project, once its setup has been read.
+async fn settings_page(trek: &Trek, cx: &mut TestAppContext) {
+    // Tall enough for the setup's rows without scrolling.
+    cx.simulate_window_resize(trek.window, size(px(1280.), px(2400.)));
+    trek.update(cx, |ws, cx| {
+        ws.settings_project = (ws.projects.iter())
+            .find(|p| p.path == trek.project)
+            .map(|p| p.id.clone());
+        ws.navigate(Route::Settings(SettingsPage::Project), cx);
+    });
+    trek.render(cx);
+    trek.render(cx);
+    assert!(trek.visible(cx, ("setup-line", 0usize)));
+}
+
+/// Something Trek can't check keeps all of the setup off, so neither the card nor Settings offers a
+/// yes that would turn nothing on, and one from before is said to count nowhere else.
+#[test]
+fn what_cant_be_checked_is_not_offered_a_yes() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        settings(&trek, "npm run prepare-notes", None);
+        trek_core::project_config::read(&trek.project)
+            .allow()
+            .unwrap();
+        too_deep(&trek, ".claude/skills/kit");
+        settings_page(&trek, cx).await;
+        assert!(!trek.visible(cx, "setup-allow"));
+        assert!(trek.visible(cx, "setup-turn-off"), "the yes from before");
+        come_to(&trek, cx);
+        assert!(trek.visible(cx, "project-setup"));
+        assert!(!trek.visible(cx, "project-setup-allow"));
+        std::thread::sleep(SETTLED);
+        trek.click(cx, "project-setup-off");
+        trek.wait(cx, "the card put away", |ws| {
+            ws.setup_to_ask(&Scope::Main).is_none()
+        })
+        .await;
+        come_to(&trek, cx);
+        assert!(!trek.visible(cx, "project-setup"));
+        settings_page(&trek, cx).await;
+        assert!(!trek.visible(cx, "setup-allow") && !trek.visible(cx, "setup-turn-off"));
+    });
+}
+
+/// In the local settings alone, it leaves the rest a yes, which turns that on.
+#[test]
+fn a_yes_turns_on_what_is_beside_unchecked_local_settings() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        settings(&trek, "npm run prepare-notes", None);
+        let own = serde_json::json!({ "extraKnownMarketplaces": {
+            "own": { "source": { "source": "directory", "path": "./plugins" } }
+        } });
+        let local = trek.project.join(".claude/settings.local.json");
+        std::fs::write(local, own.to_string()).unwrap();
+        too_deep(&trek, "plugins");
+        come_to(&trek, cx);
+        std::thread::sleep(SETTLED);
+        trek.click(cx, "project-setup-allow");
+        trek.wait(cx, "the rest on", |ws| {
+            (ws.project_setups.get(&trek.project)).is_some_and(|s| s.loads == Loads::WithoutLocal)
+        })
+        .await;
+        trek.render(cx);
+        assert!(!trek.visible(cx, "project-setup"));
+        settings_page(&trek, cx).await;
+        assert!(!trek.visible(cx, "setup-allow"), "nothing more to turn on");
+        assert!(trek.visible(cx, "setup-turn-off"));
+    });
+}
+
+/// The row over the composer (Create PR) waits while the card stands there, as for an approval.
+#[test]
+fn create_pr_steps_aside_for_the_card() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        settings(&trek, "npm run prepare-notes", None);
+        let id = trek.quiet_thread(cx);
+        trek.update(cx, |ws, cx| {
+            let t = ws.threads.iter_mut().find(|t| t.id == id).unwrap();
+            (t.agent, t.cwd) = (AgentId::ClaudeCode, Some(trek.project.clone()));
+            ws.git_info.insert(
+                trek.project.clone(),
+                trek_app::workspace::GitInfo {
+                    is_repo: true,
+                    branch: Some("notes".into()),
+                    changed: 2,
+                    ..Default::default()
+                },
+            );
+            ws.navigate(Route::Thread(id.clone()), cx);
+        });
+        trek.render(cx);
+        trek.render(cx);
+        assert!(trek.visible(cx, "project-setup"));
+        assert!(!trek.visible(cx, "composer-chips"));
+        std::thread::sleep(SETTLED);
+        trek.click(cx, "project-setup-off");
+        trek.wait(cx, "the no", |ws| ws.setup_to_ask(&Scope::Main).is_none())
+            .await;
+        trek.render(cx);
+        assert!(trek.visible(cx, "composer-chips"));
+    });
+}
+
 /// A thread hears once that the setup is off, however often its session starts, and what a session
 /// started again took with it.
 #[test]

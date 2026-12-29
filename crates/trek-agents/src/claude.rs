@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncWriteExt, BufReader};
 use trek_core::permission_rules::{PermissionRule, RuleKind};
-use trek_core::project_config::{Allowed, Guards, Loads, Standing, add_settings};
+use trek_core::project_config::{Allowed, Guards, Loads, Standing, Yes, add_settings};
 use trek_core::store::interrupted;
 use trek_core::{Effort, TokenUsage, UsageCost, detect};
 use trek_i18n::{Said, said};
@@ -804,15 +804,9 @@ pub(crate) enum ProjectParts {
 }
 
 impl ProjectParts {
-    /// For a session in `cwd`, by what's there now. Looked at in the same step as the launch, so
-    /// what was said yes to is what starts.
-    async fn now(cwd: &Path) -> ProjectParts {
-        Project::now(cwd).await.parts
-    }
-
-    /// The same for a Claude Code that's only asked about itself: `args` get what a session there
-    /// is handed too (`Project::add_settings`). The file, if there is one, is kept as long as the
-    /// process.
+    /// By what's there now, for a Claude Code that's only asked about itself: `args` get what a
+    /// session there is handed too (`Project::add_settings`). The file, if there is one, is kept as
+    /// long as the process.
     pub(crate) async fn handed(
         cwd: &Path,
         args: &mut Vec<String>,
@@ -827,14 +821,6 @@ impl ProjectParts {
             Loads::All => ProjectParts::Loaded,
             Loads::WithoutLocal => ProjectParts::WithoutLocal,
             Loads::Nothing => ProjectParts::LeftOut,
-        }
-    }
-
-    /// What a thread is told when its project's config changed and this is what's left of it.
-    fn changed_notice(self) -> Said {
-        match self {
-            ProjectParts::WithoutLocal => said!("notice-project-local-changed"),
-            _ => said!("notice-project-config-changed"),
         }
     }
 
@@ -881,6 +867,8 @@ struct Project {
     parts: ProjectParts,
     /// Nobody has answered about it yet.
     unanswered: bool,
+    /// What a yes would change.
+    yes: Yes,
     /// The project's files its commands run.
     scripts: BTreeSet<PathBuf>,
     /// Its rules that only take away.
@@ -892,7 +880,8 @@ struct Project {
 }
 
 impl Project {
-    /// As it is now in `cwd`, by the user's answer.
+    /// As it is now in `cwd`, by the user's answer. Looked at in the same step as the launch, so
+    /// what was said yes to is what starts.
     async fn now(cwd: &Path) -> Project {
         let cwd = cwd.to_path_buf();
         let read = move || {
@@ -901,6 +890,7 @@ impl Project {
             Project {
                 parts: ProjectParts::by(stand.loads),
                 unanswered: stand.standing == Standing::Unanswered,
+                yes: stand.yes,
                 scripts: config.scripts,
                 guards: config.guards,
                 given: stand.given,
@@ -913,11 +903,32 @@ impl Project {
             .unwrap_or_else(|_| Project {
                 parts: ProjectParts::LeftOut,
                 unanswered: true,
+                yes: Yes::TurnsOn,
                 scripts: BTreeSet::new(),
                 guards: Guards::default(),
                 given: Value::Null,
                 allowed: Allowed::default(),
             })
+    }
+
+    /// What a thread is told as it starts without some of it that nobody has answered about.
+    fn off_notice(&self) -> Said {
+        match (self.yes, self.parts) {
+            (Yes::AllStaysOff, _) => said!("notice-project-config-unchecked"),
+            (Yes::RestIsOn, _) => said!("notice-project-local-unchecked"),
+            (_, ProjectParts::WithoutLocal) => said!("notice-project-local-off"),
+            _ => said!("notice-project-config-off"),
+        }
+    }
+
+    /// What a thread is told when the config changed and this is what's left of it.
+    fn changed_notice(&self) -> Said {
+        match (self.yes, self.parts) {
+            (Yes::AllStaysOff, _) => said!("notice-project-config-changed-unchecked"),
+            (Yes::RestIsOn, _) => said!("notice-project-local-changed-unchecked"),
+            (_, ProjectParts::WithoutLocal) => said!("notice-project-local-changed"),
+            _ => said!("notice-project-config-changed"),
+        }
     }
 
     /// The session has the project's config, if maybe not all of its local settings.
@@ -2795,11 +2806,7 @@ pub async fn run(
     // knows, `Workspace`.)
     let mut told: Option<ProjectParts> = None;
     if project.unanswered {
-        let notice = match project.parts {
-            ProjectParts::WithoutLocal => said!("notice-project-local-off"),
-            _ => said!("notice-project-config-off"),
-        };
-        let _ = events.send(AgentEvent::Notice(notice)).await;
+        let _ = events.send(AgentEvent::Notice(project.off_notice())).await;
         told = Some(project.parts);
     }
     let mut cli = Cli::spawn(&bin, &config, mcp_file.as_ref(), &project)?;
@@ -2890,7 +2897,7 @@ pub async fn run(
                                     && project.parts != before.parts
                                     && told.replace(project.parts) != Some(project.parts)
                                 {
-                                    let _ = events.send(AgentEvent::Notice(project.parts.changed_notice())).await;
+                                    let _ = events.send(AgentEvent::Notice(project.changed_notice())).await;
                                 }
                             }
                         }
@@ -3076,7 +3083,7 @@ pub async fn run(
                             if project.parts != ProjectParts::Loaded
                                 && told.replace(project.parts) != Some(project.parts)
                             {
-                                let _ = events.send(AgentEvent::Notice(project.parts.changed_notice())).await;
+                                let _ = events.send(AgentEvent::Notice(project.changed_notice())).await;
                             }
                             // As it was at the start, with what was sent so far.
                             turns = turns.after_restart(&config);
@@ -3148,10 +3155,11 @@ pub async fn run(
                         // Claude Code reads all of its config again for a change to any of it,
                         // the user's own too: a session with the project's takes one only while
                         // all it loads of that is as it was said yes to.
-                        let now = match project.loaded() {
-                            true => ProjectParts::now(&config.cwd).await,
-                            false => ProjectParts::LeftOut,
+                        let changed = match project.loaded() {
+                            true => Some(Project::now(&config.cwd).await),
+                            false => None,
                         };
+                        let now = changed.as_ref().map_or(ProjectParts::LeftOut, |p| p.parts);
                         let may_load = match project.parts {
                             ProjectParts::Loaded => now == ProjectParts::Loaded,
                             ProjectParts::WithoutLocal => now != ProjectParts::LeftOut,
@@ -3160,9 +3168,9 @@ pub async fn run(
                         write_line(&mut cli.stdin, &config_change_answer(&v, may_load)).await?;
                         // (Without the project's config the change is nothing to this session.)
                         if !may_load
-                            && project.loaded()
+                            && let Some(changed) = changed
                             && told.replace(now) != Some(now)
-                            && events.send(AgentEvent::Notice(now.changed_notice())).await.is_err()
+                            && events.send(AgentEvent::Notice(changed.changed_notice())).await.is_err()
                         {
                             return Ok(());
                         }
@@ -4217,6 +4225,7 @@ mod tests {
         let project = |parts| Project {
             parts,
             unanswered: false,
+            yes: Yes::TurnsOn,
             scripts: BTreeSet::new(),
             guards: Guards {
                 deny: vec!["Read(./secret.txt)".into()],
@@ -4269,6 +4278,7 @@ mod tests {
         let project = |parts, deny: &[&str]| Project {
             parts,
             unanswered: false,
+            yes: Yes::TurnsOn,
             scripts: BTreeSet::new(),
             guards: Guards {
                 deny: deny.iter().map(|r| r.to_string()).collect(),
@@ -4290,6 +4300,33 @@ mod tests {
         );
     }
 
+    /// A thread is told to allow only what a yes turns on.
+    #[test]
+    fn what_a_yes_cant_turn_on_isnt_said_to_wait_for_one() {
+        use ProjectParts::{LeftOut, WithoutLocal};
+        for (parts, yes, waits) in [
+            (LeftOut, Yes::TurnsOn, true),
+            (WithoutLocal, Yes::TurnsOn, true),
+            (LeftOut, Yes::AllStaysOff, false),
+            (WithoutLocal, Yes::RestIsOn, false),
+        ] {
+            let project = Project {
+                parts,
+                unanswered: true,
+                yes,
+                scripts: BTreeSet::new(),
+                guards: Guards::default(),
+                given: Value::Null,
+                allowed: Allowed::default(),
+            };
+            for notice in [project.off_notice(), project.changed_notice()] {
+                let says = notice.shown().into_owned();
+                assert_eq!(says.contains("until you allow it"), waits, "{says}");
+                assert_eq!(says.contains("can't check all of"), !waits, "{says}");
+            }
+        }
+    }
+
     /// What the local settings say that had a yes goes in a file of the user's own, not among the
     /// arguments every program can read; Trek's settings and the project's guards hold over it.
     #[test]
@@ -4297,6 +4334,7 @@ mod tests {
         let project = Project {
             parts: ProjectParts::WithoutLocal,
             unanswered: true,
+            yes: Yes::TurnsOn,
             scripts: BTreeSet::new(),
             guards: Guards {
                 deny: vec!["Read(./secret.txt)".into()],
@@ -6593,6 +6631,7 @@ mod tests {
             let project = Project {
                 parts: ProjectParts::Loaded,
                 unanswered: false,
+                yes: Yes::TurnsOn,
                 scripts: BTreeSet::new(),
                 guards: Guards::default(),
                 given: Value::Null,

@@ -156,11 +156,26 @@ pub enum Loads {
     Nothing,
 }
 
+/// What a yes to all of a project's config would change. What isn't all looked at
+/// ([`Part::unchecked`]) stays off whatever the answer, and outside the local settings it keeps
+/// the rest off with it: a yes is offered only where it turns something on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Yes {
+    /// It covers all there is, or all but something in the local settings.
+    TurnsOn,
+    /// Nothing: all that has none is something in the local settings that isn't all looked at.
+    /// The rest is on.
+    RestIsOn,
+    /// Nothing: all of it stays off.
+    AllStaysOff,
+}
+
 /// Where the user stands on a project's config, and what that means for a session.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Stand {
     pub standing: Standing,
     pub loads: Loads,
+    pub yes: Yes,
     /// For [`Loads::WithoutLocal`], as settings: what the file left out says that had a yes, or
     /// needs none. Null otherwise. May hold a secret.
     pub given: Value,
@@ -1502,6 +1517,7 @@ impl ProjectConfig {
         Stand {
             standing,
             loads,
+            yes: self.yes(answer),
             given,
             any_yes: !answer.allowed.is_empty(),
             allowed: Allowed {
@@ -1524,6 +1540,21 @@ impl ProjectConfig {
             () if rest.peek().is_none() => Loads::All,
             () if rest.all(|p| p.local) && self.local_can_be_given(allowed) => Loads::WithoutLocal,
             () => Loads::Nothing,
+        }
+    }
+
+    fn yes(&self, answer: &Answer) -> Yes {
+        let (unchecked, checked): (Vec<&Part>, Vec<&Part>) =
+            self.parts.iter().partition(|p| p.unchecked);
+        let all = Answer {
+            allowed: checked.iter().map(|p| p.print.clone()).collect(),
+            ..Answer::default()
+        };
+        match () {
+            () if unchecked.is_empty() => Yes::TurnsOn,
+            () if checked.is_empty() || self.loads(&all) == Loads::Nothing => Yes::AllStaysOff,
+            () if all.allowed.is_subset(&answer.allowed) => Yes::RestIsOn,
+            () => Yes::TurnsOn,
         }
     }
 
