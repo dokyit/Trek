@@ -317,6 +317,10 @@ class Plan(unittest.TestCase):
         self.assertEqual((out['rust'], out['packages'], out['scope']), ('false', '', 'partial'))
         self.assertEqual(self.platforms(out), set())
 
+    def test_a_name_many_projects_have_is_no_file_of_ours(self):
+        self.write('crates/trek-core/src/seek.rs', 'let map = text(&project.join("sitemap.xml"));\n')
+        self.assertEqual(self.plan(['site/sitemap.xml'])['packages'], '')
+
     def test_a_file_a_crate_reads_counts_for_that_crate(self):
         self.write('crates/trek-parity/tests/parity.rs', 'let t = root.join("docs/parity/ledger.toml");\n')
         self.write('crates/trek-core/src/artifact.rs', 'include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../ios/Trek/Views/LivePage.swift"))\n')

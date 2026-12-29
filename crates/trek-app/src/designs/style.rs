@@ -131,8 +131,21 @@ impl DesignsView {
     ) {
         let (id, name) = (frame.id.clone(), frame.name.clone());
         self.add(frame, cx);
-        if let Some(measured) = measured.filter(|_| self.style.learned.is_none()) {
-            self.style.learned = Some(Learned::new(&id, &name, measured));
+        if let Some(measured) = measured {
+            self.learned_from(&id, &name, measured, cx);
+        }
+    }
+
+    /// The board's style is that of the page `id`, called `name`, if it has none yet.
+    pub(super) fn learned_from(
+        &mut self,
+        id: &str,
+        name: &str,
+        measured: Measured,
+        cx: &mut Context<Self>,
+    ) {
+        if self.style.learned.is_none() {
+            self.style.learned = Some(Learned::new(id, name, measured));
             self.draw_style(cx);
         }
     }

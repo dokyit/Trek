@@ -102,7 +102,7 @@ fn agents_own(name: &str) -> bool {
         .is_some_and(|(stem, end)| READ_AS_OWN.contains(&end) && AGENTS_OWN.contains(&stem))
 }
 
-fn kind(name: &str) -> Option<&'static str> {
+pub(super) fn kind(name: &str) -> Option<&'static str> {
     if agents_own(name) {
         return None;
     }
@@ -188,25 +188,13 @@ impl Files {
     /// has already (a font, a picture) is written once: takes of one page share nearly all.
     pub fn keep(&self, dir: &Path, id: &str) -> std::io::Result<()> {
         let of = dir.join("frames").join(id);
-        let shared = dir.join(SHARED);
         crate::durable::make_folder(&of)?;
-        crate::durable::make_folder(&shared)?;
         let mut list = BTreeMap::new();
         for (name, bytes) in &self.0 {
             if name == ENTRY || agents_own(name) {
                 continue;
             }
-            let hash = hash(bytes);
-            let path = shared.join(&hash);
-            let there = std::fs::symlink_metadata(&path)
-                .is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64);
-            if !there {
-                // Whole or not at all: other pages will trust the name.
-                let part = shared.join(format!("{hash}.{id}"));
-                super::write_out(&part, bytes)?;
-                std::fs::rename(&part, &path)?;
-            }
-            list.insert(name, hash);
+            list.insert(name, share(dir, bytes)?);
         }
         super::write_out(&of.join(LIST), &serde_json::to_vec_pretty(&list)?)?;
         super::write_out(&of.join(ENTRY), self.0.get(ENTRY).map_or(&[][..], |b| b))
@@ -246,6 +234,11 @@ impl Files {
         self
     }
 
+    /// The file called `name`, as it is.
+    pub fn bytes(&self, name: &str) -> Option<&[u8]> {
+        self.0.get(name).map(|b| &b[..])
+    }
+
     pub fn html(&self) -> String {
         (self.0.get(ENTRY)).map_or(String::new(), |b| String::from_utf8_lossy(b).into_owned())
     }
@@ -265,6 +258,30 @@ impl Files {
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.0.keys().map(String::as_str)
     }
+}
+
+/// Keep `bytes` among the files the pages of the board in `dir` share, once, and say which it is.
+pub(super) fn share(dir: &Path, bytes: &[u8]) -> std::io::Result<String> {
+    let shared = dir.join(SHARED);
+    crate::durable::make_folder(&shared)?;
+    let hash = hash(bytes);
+    let path = shared.join(&hash);
+    let there = std::fs::symlink_metadata(&path)
+        .is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64);
+    if !there {
+        // Whole or not at all: other pages will trust the name.
+        let part = shared.join(format!("{hash}.{}", uuid::Uuid::now_v7().simple()));
+        super::write_out(&part, bytes)?;
+        std::fs::rename(&part, &path)?;
+    }
+    Ok(hash)
+}
+
+/// The shared file `hash` of the board in `dir`.
+pub(super) fn shared(dir: &Path, hash: &str) -> Option<Vec<u8>> {
+    let sound = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+    let path = real(&dir.join(SHARED), hash).filter(|_| sound)?;
+    read_capped(&path, WEIGHT_CAP).ok()
 }
 
 /// Lay the page of the frame `id` of the board in `dir` out in the folder `into`, with its files
@@ -325,7 +342,7 @@ fn real(root: &Path, name: &str) -> Option<PathBuf> {
 /// from the page's own folder (a script's names are read from the page), and in every folder
 /// `words` names by itself, as a script puts `"photos/"` and a name together. `most` of them, the
 /// ones that stand there whole first: a page can be written to name any number.
-fn named(words: &str, folder: &str, most: usize) -> BTreeSet<String> {
+pub(super) fn named(words: &str, folder: &str, most: usize) -> BTreeSet<String> {
     const ENDS: &[char] = &[
         '"', '\'', '`', '(', ')', '<', '>', '=', ',', ';', '{', '}', '|', '\\', '\n', '\r', '\t',
     ];
@@ -391,7 +408,7 @@ fn named(words: &str, folder: &str, most: usize) -> BTreeSet<String> {
 
 /// `name` as an address read in `folder`: its path from the page. None: it leads out of the
 /// page's folder, to a hidden file, or is no path.
-fn within(folder: &str, name: &str) -> Option<String> {
+pub(super) fn within(folder: &str, name: &str) -> Option<String> {
     if name.contains("://") || name.starts_with("//") || name.contains('\0') {
         return None;
     }

@@ -16,6 +16,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::designs::Frame;
+use trek_i18n::t;
 
 /// The actions end this far past the frame's right edge: the icon in the last stands on it.
 pub(super) const PAST: f32 = 4.;
@@ -95,8 +96,9 @@ fn share(r: Rooms) -> (f32, bool, f32, Fold) {
 }
 
 /// What's pressed for it: its id, its icon and its words.
-pub(super) fn said(what: Do) -> (&'static str, Lucide, &'static str) {
-    match what {
+pub(super) fn said(what: Do) -> (&'static str, Lucide, SharedString) {
+    let of = |id, icon, words: String| (id, icon, SharedString::from(words));
+    let (id, icon, words) = match what {
         Do::Open => ("designs-open", Lucide::Frame, "Open"),
         Do::Run => ("designs-run", Lucide::Play, "Run it again"),
         Do::Close => ("designs-close", Lucide::Frame, "Back to the board"),
@@ -124,7 +126,13 @@ pub(super) fn said(what: Do) -> (&'static str, Lucide, &'static str) {
         Do::LetGo => ("designs-let-go", Lucide::X, "Never mind"),
         Do::Remove => ("designs-let-go", Lucide::X, "Remove page"),
         Do::AsItIs => ("designs-as-it-is", Lucide::Eye, "The page as it is"),
-    }
+        Do::Export => return of("designs-export", Lucide::Download, t!("designs-export")),
+        Do::Rest => return of("designs-rest", Lucide::Check, t!("designs-do-rest")),
+        Do::Enough => return of("designs-let-go", Lucide::X, t!("designs-do-enough")),
+        Do::Add => return of("designs-add", Lucide::ImagePlus, t!("designs-do-add")),
+        Do::Unseen => return of("designs-unseen", Lucide::Pencil, t!("designs-do-unseen")),
+    };
+    (id, icon, words.into())
 }
 
 /// How wide `words` are, at the label's size.
@@ -181,7 +189,7 @@ impl DesignsView {
         let rules = groups.len().saturating_sub(1) as f32 * (RULE + APART);
         let of = |words: bool| {
             let each = groups.iter().flatten().map(|what| {
-                let said = SharedString::from(said(*what).2);
+                let said = said(*what).2;
                 match words && !bare(*what) {
                     true => {
                         2. * space::M + ICON + space::S + wide(&said, font, window).as_f32() + APART
@@ -330,7 +338,7 @@ impl DesignsView {
         };
         let key = crate::keys::shared(what.key());
         let el = self
-            .small(id, says, cx)
+            .small(id, &says, cx)
             .test_support()
             .when(on, |el| el.bg(look::pressed(cx)))
             .text_color(ink)
@@ -339,7 +347,7 @@ impl DesignsView {
             true => el
                 .px(px(space::M))
                 .gap(px(space::S))
-                .child(says)
+                .child(says.clone())
                 .tip(format!("{says}  {key}")),
             false if what == Do::AsItIs => (el.w(px(height::SMALL)).justify_center())
                 .tip(format!("{says}, held to compare  {key}")),
