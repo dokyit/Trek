@@ -463,55 +463,86 @@ document.body.append(frame);
         assert_eq!(page.ask("document.adoptedStyleSheets.length"), 0);
     }
 
+    /// What `learn.js` goes by when it looks for what a page lies on: the window, the page, and each
+    /// element on the way down, how large it is, where, and its colour.
+    const WALK_JS: &str = "(() => { const d = document.documentElement, r = (n) => Math.round(n * 100) / 100; \
+        const of = (e) => { const at = e.getBoundingClientRect(); \
+          return `${e.localName} ${r(at.width)}x${r(at.height)} at ${r(at.left)},${r(at.top)} ${getComputedStyle(e).backgroundColor}`; }; \
+        const walk = [of(d)]; for (let e = document.body; e && walk.length < 8; \
+          e = [...e.children].sort((a, b) => b.offsetHeight - a.offsetHeight)[0]) walk.push(of(e)); \
+        return JSON.stringify({ inner: [innerWidth, innerHeight], client: [d.clientWidth, d.clientHeight], \
+          page: [d.scrollWidth, d.scrollHeight], sharp: devicePixelRatio, engine: navigator.userAgent, walk }); })()";
+
     pub fn lies_on() {
         let mtm = begin();
+        // And why, for one that fails where nobody can look.
         let ground = |html: &str| {
-            let said = Page::open(html, "", mtm).ask(LEARN_JS);
-            said["ground"][0]["is"].as_str().unwrap().to_string()
+            let page = Page::open(html, "", mtm);
+            let said = page.ask(LEARN_JS)["ground"].clone();
+            let is = said[0]["is"].as_str().unwrap().to_string();
+            let why = format!("{html}\nmeasured {said}\nof {:#}", page.ask(WALK_JS));
+            (is, why)
+        };
+        let lies = |html: &str, on: &str| {
+            let (is, why) = ground(html);
+            assert_eq!(is, on, "{why}");
         };
         let words = "<p>Words on it</p>";
-        assert_eq!(
-            ground(&format!("<body style='background:#0a101c'>{words}")),
-            "#0A101C"
+        lies(
+            &format!("<body style='background:#0a101c'>{words}"),
+            "#0A101C",
         );
-        assert_eq!(
-            ground(&format!(
-                "<style>html{{background:#123456}}</style><body>{words}"
-            )),
-            "#123456"
+        lies(
+            &format!("<style>html{{background:#123456}}</style><body>{words}"),
+            "#123456",
         );
         // A gradient in place of a colour: what it has most of.
-        assert_eq!(
-            ground(&format!(
+        lies(
+            &format!(
                 "<body style='background:linear-gradient(#0a101c 14px,#172033 60px,#0a101c 90px)'>{words}"
-            )),
-            "#0A101C"
+            ),
+            "#0A101C",
         );
         // All of it stands in one that has the colour.
-        assert_eq!(
-            ground(&format!(
+        lies(
+            &format!(
                 "<body style='margin:0'><div><main style='background:#101820;min-height:100vh'>{words}"
-            )),
-            "#101820"
+            ),
+            "#101820",
+        );
+        // Some engines let the last margin out through a `min-height`, others don't: here it's out in
+        // all of them, and in this low window it's much of the page.
+        lies(
+            &format!(
+                "<body style='margin:0'><main style='background:#101820;min-height:100vh;margin-bottom:16px'>{words}"
+            ),
+            "#101820",
+        );
+        // A first section as tall as the window is no ground of what's under it.
+        lies(
+            &format!(
+                "<body style='margin:0'><header style='background:#101820;height:100vh'>{words}</header><div style='height:900px'>{words}</div>"
+            ),
+            "#FFFFFF",
         );
         // So too where a scrollbar takes room beside it, as Windows' do. The page's own bar does
         // whatever this Mac shows elsewhere.
         let bar = "<style>::-webkit-scrollbar{width:15px;background:red}</style>";
-        assert_eq!(
-            ground(&format!(
+        lies(
+            &format!(
                 "{bar}<body style='margin:0'><main style='background:#101820;min-height:100vh'>{words}"
-            )),
-            "#101820"
+            ),
+            "#101820",
         );
         // A light glow over nothing is no ground, and neither is a card.
         let card = "<div style='background:#aa0000;width:200px;height:90px'>Card</div>";
-        assert_eq!(ground(&format!("<body>{words}{card}")), "#FFFFFF");
+        lies(&format!("<body>{words}{card}"), "#FFFFFF");
         // Dark by its colour scheme alone: whatever dark is here, it isn't white.
-        let dark = ground(&format!(
+        let (dark, why) = ground(&format!(
             "<style>:root{{color-scheme:dark}}</style><body>{words}"
         ));
         let light = i64::from_str_radix(&dark[1..3], 16).unwrap();
-        assert!(light < 0x40, "{dark}");
+        assert!(light < 0x40, "{dark}: {why}");
     }
 
     pub fn check() {

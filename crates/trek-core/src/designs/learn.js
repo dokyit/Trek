@@ -57,8 +57,13 @@
     };
     const own = flat(body) || flat(html) || blend(body) || blend(html);
     if (own) return own;
+    // All of it is what's between the margins: those of the first and last thing on it stand outside
+    // everything, and whether a `min-height` holds the last one in is up to the engine. A first
+    // section as tall as the window isn't all of a longer page.
+    const at = body.getBoundingClientRect(), under = Math.max(0, html.getBoundingClientRect().bottom - at.bottom);
+    const all = Math.max(html.clientHeight, long - Math.max(0, at.top + scrollY) - under);
     for (let e = body, deep = 0; e && deep < 6; deep++) {
-      e = [...e.children].find((c) => { const r = c.getBoundingClientRect(); return r.width >= wide * 0.98 && r.height >= long * 0.9; });
+      e = [...e.children].find((c) => { const r = c.getBoundingClientRect(); return r.width >= wide * 0.98 && r.height >= all * 0.9; });
       const of = e && (flat(e) || blend(e));
       if (of && of.length === 7) return of;
     }
