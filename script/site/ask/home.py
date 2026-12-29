@@ -291,11 +291,13 @@ def mark(agent):
     return f'<span class="tile t-{agent["slug"]}">{inner}</span>'
 
 
-def handset(name, alt):
-    """A screen of the iPhone app, as the simulator drew it, in the outline of a phone."""
-    f = f"{C}/{name}.webp"
-    w, h = size(SITE / f[1:])
-    return f'<picture class="handset"><img src="{_use(f)}" width="{w}" height="{h}" alt="{html.escape(alt)}" loading="lazy" decoding="async"></picture>'
+def handset(name, alt, tablet=False):
+    """A screen of the iPhone or iPad app, as the simulator drew it, in the outline of the device: the
+    light screen on the light page, the dark one on the dark page."""
+    light, dark = f"{C}/{name}-light.webp", f"{C}/{name}-dark.webp"
+    w, h = size(SITE / light[1:])
+    return (f'<picture class="handset{" tablet" if tablet else ""}"><source media="(prefers-color-scheme: dark)" srcset="{_use(dark)}" width="{w}" height="{h}">'
+            f'<img src="{_use(light)}" width="{w}" height="{h}" alt="{html.escape(alt)}" loading="lazy" decoding="async"></picture>')
 
 
 def also(app_store):
@@ -323,8 +325,9 @@ def also(app_store):
           <p class="other">On Android or another phone, open <a href="/remote/">Trek’s web remote</a> in your browser.</p>
         </div>
         <div class="handsets">
-          {handset("iphone-list", "Trek on an iPhone. The list of threads, with the ones that need you on top: a question and three approvals.")}
-          {handset("iphone-approval", "A thread on an iPhone. Claude Code asks to run a migration command, with Deny and Allow below it.")}
+          {handset("iphone-list", "Trek on an iPhone. The list of threads shows the ten that need you: questions, approvals, a plan to read and two that failed.")}
+          {handset("iphone-approval", "A thread on an iPhone, from its request down. Claude Code asks to run a migration command, with Deny and Allow below it.")}
+          {handset("ipad-approval", "Trek on an iPad. The list of threads is at the left, and the open thread asks to run a migration command, with Deny and Allow.", tablet=True)}
         </div>
       </div>
       <div class="row" id="questions">

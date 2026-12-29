@@ -216,12 +216,17 @@ html:not(.js) .copy { display: none; }
 .row-say .store { display: block; width: fit-content; margin-top: 22px; border-radius: 7px; }
 .store img { display: block; }
 .row-say .other { margin-top: 18px; font-size: 15px; line-height: 22px; }
-.handsets { display: flex; gap: 28px; --hw: 220px; }
+/* Two phones and a tablet in one row, at one scale, standing on one line. A phone is --hw wide and the
+   tablet 1.864 times that (820 to 440 points), so the three fill the column exactly. */
+.handsets { container-type: inline-size; display: flex; align-items: flex-end; gap: 22px; --hw: calc((100cqw - 44px) / 3.864); }
 /* A phone's outline, in parts of its own width: a dark edge with a thin lighter rim, the screen's corners,
    and the camera's island at the top, which a picture of the screen alone leaves out. */
 .handset { position: relative; flex: none; width: var(--hw); padding: calc(var(--hw) * .022); border-radius: calc(var(--hw) * .16); background: #0A0D14; box-shadow: inset 0 0 0 1px #3B4453, 0 0 0 1px var(--edge), 0 26px 40px -26px rgb(var(--shade) / .5); }
 .handset img { display: block; width: 100%; height: auto; border-radius: calc(var(--hw) * .138); }
 .handset::after { content: ""; position: absolute; left: 50%; top: calc(var(--hw) * .05); width: calc(var(--hw) * .3); height: calc(var(--hw) * .088); border-radius: 99px; background: #000; transform: translateX(-50%); }
+.tablet { width: calc(var(--hw) * 1.864); padding: calc(var(--hw) * .05); border-radius: calc(var(--hw) * .13); }
+.tablet img { border-radius: calc(var(--hw) * .085); }
+.tablet::after { content: none; }
 .asked details { border-bottom: 1px solid var(--bd); }
 .asked summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 0; cursor: pointer; list-style: none; }
 .asked summary::-webkit-details-marker { display: none; }
@@ -245,7 +250,6 @@ details[open] > summary .pm::after { transform: none; }
 }
 @media (max-width: 1167px) {
   .names { grid-template-columns: repeat(3, auto); column-gap: 36px; }
-  .handsets { --hw: 190px; gap: 20px; }
 }
 @media (max-width: 860px) {
   .also { margin-top: 64px; }
@@ -256,7 +260,7 @@ details[open] > summary .pm::after { transform: none; }
   .names-also { margin-top: 18px; }
   /* One phone, large enough to read: the one the words are about. */
   .handsets { --hw: min(232px, 64vw); justify-content: center; }
-  .handset:first-child { display: none; }
+  .handset:first-child, .tablet { display: none; }
   .asked h3 { font-size: 17px; line-height: 24px; }
   .asked p { font-size: 16px; line-height: 25px; }
   .asked details:first-child summary { padding-top: 0; }
