@@ -34,17 +34,15 @@ UPDATED = "2026-12-16"  # the home page and the hubs, when their words last chan
 
 # The captures a body may place: width, height, class, alt.
 PICS = {
-    "approval": (1260, 212, "crop-wide", "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh --apply, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow."),
-    "review": (930, 405, "crop-mid", b.ALT["changes"]),
-    "subagents": (894, 302, "crop-sub", "A Codex thread in Trek. It has sent two sub-agents ahead, Map the HTTP routes and Audit error handling, and both show as running in the thread."),
-    "worktree": (253, 134, "crop-menu", "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own."),
-    "pr": (611, 246, "crop-pr", "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button."),
+    "approval": (802, 239, "crop-wide", "Trek's Inbox with Add discounts to orders on top, waiting to run cargo run --bin migrate, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow."),
+    "subagents": (809, 344, "crop-sub", "A Codex thread in Trek. It has sent two sub-agents ahead, GPT-6.3 Astra to map the HTTP routes and Haiku 5.5 to check error handling, and both show as running in the thread."),
+    "worktree": (270, 131, "crop-menu", "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own."),
+    "pr": (618, 255, "crop-pr", "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button."),
     "w-a-split": (1360, 850, "crop-win", b.ALT["split"]),
-    "detail-consult": (428, 194, "crop-detail", "Trek's message box in a Claude Code thread. It says Ask Codex to check the invoice query before editing, with Codex chosen as the model to consult."),
-    "detail-advice": (359, 310, "crop-detail", "A Claude Code thread in Trek with Codex's advice in it: sum refunds by invoice before the join, otherwise two refunds can count the same invoice twice."),
-    "terminal": (611, 240, "crop-term", "The terminal under a Trek thread after cargo test: 14 passed, 0 failed."),
+    "detail-consult": (459, 150, "crop-detail", "Trek's message box in a Claude Code thread. It says Ask Codex to check the invoice query before editing, with Codex chosen as the model to consult."),
+    "detail-advice": (459, 326, "crop-detail", "A Claude Code thread in Trek with Codex's advice in it: sum refunds by invoice before the join, otherwise two refunds can count the same invoice twice."),
     # The In Trek steps of the guides, taken from the app on its calmer look.
-    "g-place": (640, 236, "crop-ui", "Trek's message box for a new thread in billing-api. Below it, Local is open: New thread runs in Local, the project folder, or New worktree, a branch of its own."),
+    "g-place": (640, 242, "crop-ui", "Trek's message box for a new thread in billing-api. Below it, Local is open: New thread runs in Local, the project folder, or New worktree, a branch of its own."),
     "g-split": (1360, 850, "crop-win", b.ALT["split"]),
     "g-git": (1360, 850, "crop-win", "Trek's Git tool beside a thread. It draws the thread's branch against main and lists three changed files, one with its diff open. Below are a commit message, Commit all, Create pull request, Merge into main and Remove worktree."),
     "g-browser": (1360, 850, "crop-win", "A Claude Code thread in Trek with the Browser beside it, open on a sign-in page at localhost. The thread says the passkey button was under the fold, that it moved it, and that it checked the page again."),
@@ -54,16 +52,16 @@ PICS = {
     "g-conn": (600, 212, "crop-ui", "Connections in Trek's settings. The box to add one holds npx @playwright/mcp@latest, with the name playwright below it and an Add button."),
     "g-notify": (600, 274, "crop-ui", "Notifications in Trek's settings. Alerts is set to Banner and sound; the other choices are Banner, Sound and Off. Only when Trek is in the background is on."),
     "g-project": (600, 232, "crop-ui", "A project's settings in Trek. Runs in is set to New worktree, and Copy into new worktrees holds .env and .env.local."),
-    "g-consult": (640, 392, "crop-ui", "Trek's Consult menu in a Claude Code thread. A Codex model is chosen, with Advise and Just report selected."),
-    "g-advice": (640, 396, "crop-ui", "A Claude Code thread in Trek after a review. Codex read the changes and reports one bug and one missing test. Nothing was changed."),
-    "g-undo-button": (640, 232, "crop-ui", "The end of an agent's turn in Trek, with three edited files. The pointer is on the arrow below them, Undo this turn."),
-    "g-undo": (640, 292, "crop-ui", "Trek's question, Undo this turn? Also restore files is on, over three files: legacy-login.ts, bring back; login.test.ts, delete; login.ts, revert. Below are Cancel and Undo turn."),
-    "g-discard": (820, 296, "crop-mid", "Source Control in Trek's Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list."),
+    "g-consult": (640, 334, "crop-ui", "Trek's Consult menu in a Claude Code thread. A Codex model is chosen, with Advise and Just report selected."),
+    "g-advice": (640, 406, "crop-ui", "A Claude Code thread in Trek after a review. Codex read the changes and reports one bug and one missing test. Nothing was changed."),
+    "g-undo-button": (640, 187, "crop-ui", "The end of an agent's turn in Trek, with three edited files. The pointer is on the arrow below them, Undo this turn."),
+    "g-undo": (640, 301, "crop-ui", "Trek's question, Undo this turn? Also restore files is on, over three files: legacy-login.ts, bring back; login.test.ts, delete; login.ts, revert. Below are Cancel and Undo turn."),
+    "g-discard": (829, 286, "crop-mid", "Source Control in Trek's Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list."),
 }
 
 # Captures too small to read on a phone: there, a close crop of the part the step is about (NAME-narrow).
-NARROW = {"g-git": (431, 806), "g-browser": (431, 522), "g-consult": (356, 384), "g-undo": (356, 286), "g-undo-button": (360, 232),
-          "g-place": (380, 144), "g-discard": (260, 250), "g-account-pick": (536, 176)}
+NARROW = {"g-git": (431, 806), "g-browser": (431, 522), "g-consult": (343, 334), "g-undo": (348, 260), "g-undo-button": (360, 187),
+          "g-place": (372, 139), "g-discard": (260, 250), "g-account-pick": (536, 176)}
 
 # The iPhone screens, which the home page shows too (site/assets/img/home): NAME here, its file there.
 PHONES = {

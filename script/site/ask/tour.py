@@ -6,8 +6,8 @@ import home as valley
 # Each button overlays the corresponding control in the native 2x captures.
 DETAILS = {
     "delegation": [
-        ("consult", 428, 194, "Claude Code with Codex selected to check the invoice query", "Ask Codex", (372, 118, 30, 30)),
-        ("advice", 359, 310, "Codex suggests summing refunds by invoice before the join so an invoice is counted only once.", "Replay", None),
+        ("consult", 459, 150, "Claude Code with Codex selected to check the invoice query", "Ask Codex", (410, 69, 30, 30)),
+        ("advice", 459, 326, "Codex suggests summing refunds by invoice before the join so an invoice is counted only once.", "Replay", None),
     ],
     "worktrees": [
         ("local", 524, 224, "Check invoice totals in the project folder", "New worktree", (228, 99, 234, 29)),

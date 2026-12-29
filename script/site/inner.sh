@@ -318,7 +318,7 @@ web_inner() {
   # What the features' pages step through: each set has one size, and tour.py's DETAILS its controls.
   piece detail-consult consult 283 $(($(at consult composer-card y) - 12)) 742 $(($(at consult composer-status b) + 10))
   piece detail-advice advice 283 $(($(at advice "user-msg#0" y) - 5)) 742 $(($(at advice "copy-turn#[0-9]+" b) + 14))
-  for name in local branch; do piece detail-$name $name 283 368 923 610; done
+  for name in local branch; do piece detail-$name $name 283 368 807 610; done
   for name in request completed; do piece detail-$name $name 242 173 667 407; done
   for name in off on; do piece detail-$name $name 241 190 601 430; done
   for name in browse pick response; do piece detail-$name $name 922 79 1351 449; done

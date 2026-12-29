@@ -32,7 +32,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=23e32ebb">
 <link rel="manifest" href="/site.webmanifest?v=02e339f4">
 <link rel="stylesheet" href="/assets/ask/site.css?v=f59ac1cd">
-<link rel="stylesheet" href="/assets/ask/ask.css?v=3c70e708">
+<link rel="stylesheet" href="/assets/ask/ask.css?v=27ac7300">
 <script src="/assets/ask/site.js?v=c1140116" defer></script>
 <script src="/assets/ask/ask.js?v=47040665" defer></script>
 <script type="application/ld+json">
@@ -233,7 +233,7 @@
 <li>Local, the project folder.</li>
 <li>New worktree, a branch of its own.</li>
 </ul>
-<figure class="crop fig crop-menu"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/worktree-night@1x.webp?v=91c579a6 1x, /assets/img/ask/worktree-night.webp?v=66a8677a 2x" width="253" height="134"><img src="/assets/img/ask/worktree-paper.webp?v=1ae591df" srcset="/assets/img/ask/worktree-paper@1x.webp?v=264779e0 1x, /assets/img/ask/worktree-paper.webp?v=1ae591df 2x" width="253" height="134" alt="Trek&#x27;s menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own." loading="lazy" decoding="async"></picture><figcaption>Where a new thread runs.</figcaption></figure>
+<figure class="crop fig crop-menu"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/worktree-night@1x.webp?v=0f9d105e 1x, /assets/img/ask/worktree-night.webp?v=b95dcc16 2x" width="270" height="131"><img src="/assets/img/ask/worktree-paper.webp?v=dda10874" srcset="/assets/img/ask/worktree-paper@1x.webp?v=07980e7c 1x, /assets/img/ask/worktree-paper.webp?v=dda10874 2x" width="270" height="131" alt="Trek&#x27;s menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own." loading="lazy" decoding="async"></picture><figcaption>Where a new thread runs.</figcaption></figure>
 <p>Pick New worktree and send. Beside the chip, Trek shows which branch the worktree will start from. The choice is fixed once the thread starts.</p>
 <p>To make worktrees the default for a project, open Project Settings and set Runs in, under New threads, to New worktree. If another thread is already editing the folder you’re in, the composer says Another thread is also editing this folder, with Use a worktree next time. That opens a new thread set to New worktree.</p>
 
@@ -257,7 +257,7 @@
 <li>Merge into main, or whatever your base branch is called. It merges on your computer, in the project folder. Trek refuses, with the reason, unless the project folder is on the base branch and clean and the worktree has nothing uncommitted. A merge with conflicts is stopped and the files are listed.</li>
 </ul>
 <p>When the agent in a thread runs <code>gh pr create</code>, <code>gh pr checks</code> or <code>gh pr merge</code>, Trek shows a card that follows that pull request: its merge state, checks and conflicts, refreshed from the GitHub CLI while the card is open. The card’s Merge merges the pull request on GitHub. Merge into main in the Git tool merges on your computer.</p>
-<figure class="crop fig crop-pr"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/pr-night@1x.webp?v=26b2fca7 1x, /assets/img/ask/pr-night.webp?v=fe9dbb40 2x" width="611" height="246"><img src="/assets/img/ask/pr-paper.webp?v=19d80832" srcset="/assets/img/ask/pr-paper@1x.webp?v=a64adb19 1x, /assets/img/ask/pr-paper.webp?v=19d80832 2x" width="611" height="246" alt="A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button." loading="lazy" decoding="async"></picture><figcaption>A pull request card in a thread, with its checks and a Merge button.</figcaption></figure>
+<figure class="crop fig crop-pr"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/pr-night@1x.webp?v=67b27363 1x, /assets/img/ask/pr-night.webp?v=19679585 2x" width="618" height="255"><img src="/assets/img/ask/pr-paper.webp?v=effb4d63" srcset="/assets/img/ask/pr-paper@1x.webp?v=d245ea86 1x, /assets/img/ask/pr-paper.webp?v=effb4d63 2x" width="618" height="255" alt="A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button." loading="lazy" decoding="async"></picture><figcaption>A pull request card in a thread, with its checks and a Merge button.</figcaption></figure>
 
 <h2 id="removing-a-worktree">Removing a worktree</h2>
 <p>Trek never removes a worktree by itself, not on merge and not when a pull request closes. You remove one in one of three ways, and each asks first.</p>
