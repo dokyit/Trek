@@ -254,6 +254,117 @@ fn a_package_script_counts_as_what_it_runs_and_the_rest_of_the_package_doesnt() 
     assert_eq!(p.read().standing(), Standing::Unanswered);
 }
 
+/// A script that runs another is followed as far as Trek looks. A yes covers no chain that goes on
+/// after that.
+#[test]
+fn scripts_that_run_each_other_are_followed_or_have_no_yes() {
+    let p = Place::new();
+    p.settings(hook("SessionStart", "npm run s0"));
+    let chain = |long: usize, last: &str| {
+        let mut scripts = serde_json::Map::new();
+        for n in 0..long {
+            let next = format!("npm run s{}", n + 1);
+            let runs = if n + 1 == long { last } else { &next };
+            scripts.insert(format!("s{n}"), runs.into());
+        }
+        let package = json!({ "scripts": scripts }).to_string();
+        p.write("project/package.json", package);
+        let config = p.read();
+        assert_eq!(config.parts.len(), 1);
+        config.parts[0].clone()
+    };
+    // The last round looks for what the last script names.
+    let fits = chain(RECIPES_DEEP - 1, "node end.js");
+    assert!(!fits.unchecked);
+    assert_ne!(fits.print, chain(RECIPES_DEEP - 1, "node other.js").print);
+    p.write("project/end.js", "1");
+    assert_ne!(fits.print, chain(RECIPES_DEEP - 1, "node end.js").print);
+    assert!(chain(RECIPES_DEEP, "node end.js").unchecked);
+    assert!(chain(RECIPES_DEEP + 4, "node end.js").unchecked);
+    // Round in a circle there's an end to it.
+    assert!(!chain(1, "npm run s0").unchecked);
+    assert!(!chain(3, "npm run s0").unchecked);
+}
+
+/// `npm install` runs some of the scripts by itself, whichever of them the others name.
+#[test]
+fn a_runner_that_names_no_script_counts_all_of_them() {
+    let p = Place::new();
+    p.settings(hook("SessionStart", "npm install"));
+    let package = |prepare: &str| {
+        let scripts = json!({ "prepare": prepare, "build": "tsc" });
+        let package = json!({ "scripts": scripts }).to_string();
+        p.write("project/package.json", package);
+    };
+    package("npm run build");
+    p.read().allow().unwrap();
+    package("npm run build && ./more.sh");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+}
+
+/// A command with a great many words and folders has a yes for all it names, up to where Trek stops
+/// looking: then it has none.
+#[test]
+fn a_command_that_names_a_great_deal_is_looked_through_or_has_no_yes() {
+    let p = Place::new();
+    p.settings(hook("SessionStart", "npm install"));
+    let scripts = |many: usize| {
+        let mut scripts = serde_json::Map::new();
+        for n in 0..many {
+            let runs =
+                format!("node ./tasks/build-{n}.js --out dist/{n} && eslint \"src/{n}/*.ts\"");
+            scripts.insert(format!("task-{n:04}"), runs.into());
+        }
+        // Read last.
+        scripts.insert("zz".into(), "./last.sh".into());
+        let package = json!({ "scripts": scripts }).to_string();
+        p.write("project/package.json", package);
+    };
+    // Far more than the scripts of a large project.
+    scripts(900);
+    p.write("project/last.sh", "1");
+    p.read().allow().unwrap();
+    assert_eq!(p.read().standing(), Standing::Allowed);
+    p.write("project/last.sh", "2");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+    let words: Vec<String> = (0..=LOOKS_MAX).map(|n| format!("w{n}")).collect();
+    let package = json!({ "scripts": { "a": words.join(" ") } }).to_string();
+    p.write("project/package.json", package);
+    assert!(p.read().parts[0].unchecked);
+
+    let p = Place::new();
+    let folders = |many: usize| {
+        let mut command = String::new();
+        for n in 0..many {
+            std::fs::create_dir_all(p.project().join(format!("part-{n}"))).unwrap();
+            command.push_str(&format!("(cd part-{n}; ./run.sh); "));
+        }
+        p.settings(hook("Stop", &command));
+    };
+    folders(40);
+    p.write("project/part-39/run.sh", "1");
+    p.read().allow().unwrap();
+    assert_eq!(p.read().standing(), Standing::Allowed);
+    p.write("project/part-39/run.sh", "2");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+    folders(FOLDERS_MAX + 1);
+    assert!(p.read().parts[0].unchecked);
+}
+
+/// However long a path is written, it's looked for.
+#[test]
+fn a_path_written_the_long_way_is_found() {
+    let around = "./".repeat(WORD_USUAL);
+    for start in ["", "$CLAUDE_PROJECT_DIR/"] {
+        let p = Place::new();
+        p.settings(hook("Stop", &format!("{start}{around}run.sh")));
+        p.write("project/run.sh", "1");
+        p.read().allow().unwrap();
+        p.write("project/run.sh", "2");
+        assert_eq!(p.read().standing(), Standing::Unanswered, "{start}");
+    }
+}
+
 #[test]
 fn rules_that_only_take_away_are_kept_apart_and_read_from_anywhere() {
     let p = Place::new();

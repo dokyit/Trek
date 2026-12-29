@@ -309,11 +309,15 @@ const FILE_MAX: u64 = 8 << 20;
 /// that it's a part no yes covers (`Part::unchecked`).
 const FILES_MAX: usize = 40_000;
 const DEPTH_MAX: usize = 64;
-/// Words of one command looked for as files, folders it may go to, and how far one recipe that
-/// runs another is followed.
-const WORDS_MAX: usize = 5_000;
-const FOLDERS_MAX: usize = 16;
+/// Of one command: how often one of its words is looked for in a folder it may go to, how many such
+/// folders there may be, and how far one recipe that runs another is followed. Past these it's a
+/// part no yes covers, so they're well above what the scripts of a large `package.json` come to.
+const LOOKS_MAX: usize = 250_000;
+const FOLDERS_MAX: usize = 256;
 const RECIPES_DEEP: usize = 8;
+/// As long as a path can be; and up to where a word is tried from each of its slashes.
+const WORD_MAX: usize = 4096;
+const WORD_USUAL: usize = 1024;
 
 /// What Claude Code would read for a session in `cwd` that runs or changes something. Reads files
 /// only: call it off the main thread.
@@ -472,8 +476,11 @@ fn texts<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
 #[derive(Default)]
 struct Named {
     files: BTreeSet<PathBuf>,
-    /// By the file it's in, what a runner the command starts (`npm run`, `make`) goes by.
-    recipes: BTreeMap<PathBuf, String>,
+    /// With the file it's in, what a runner the command starts (`npm run`, `make`) goes by: each
+    /// that was come across, since what's found on the way can say which one is meant.
+    recipes: BTreeSet<(PathBuf, String)>,
+    /// There's more that wasn't followed.
+    cut: bool,
 }
 
 struct Find {
@@ -510,8 +517,12 @@ impl Find {
         put(says.as_bytes());
         let mut said = vec![];
         texts(runs, &mut said);
-        let Named { files, recipes } = self.named(&said);
-        let mut unchecked = false;
+        let Named {
+            files,
+            recipes,
+            cut,
+        } = self.named(&said);
+        let mut unchecked = cut;
         for path in &files {
             let digest = digest_of(path);
             unchecked |= digest.is_none();
@@ -564,6 +575,7 @@ impl Find {
         let mut said: Vec<String> = said.iter().map(|s| s.to_string()).collect();
         // A recipe (`npm run x`) names files and other recipes in its turn.
         for _ in 0..RECIPES_DEEP {
+            let before = words.len();
             for text in said.drain(..) {
                 words.extend(
                     words_of(&text)
@@ -571,8 +583,15 @@ impl Find {
                         .filter(|w| seen.insert(w.clone())),
                 );
             }
-            words.truncate(WORDS_MAX);
-            let (here, there) = (folders_in(own, &words), folders_in(main, &words));
+            // (So it ends for recipes that run each other in a circle.)
+            if words.len() == before {
+                break;
+            }
+            let (Some(here), Some(there)) = (folders_in(own, &words), folders_in(main, &words))
+            else {
+                out.cut = true;
+                break;
+            };
             for word in &words {
                 let found = files_at(&here, own, word);
                 out.files.extend(match found.is_empty() {
@@ -585,14 +604,12 @@ impl Find {
                 recipes = recipes_in(&there, &words);
             }
             for (path, recipe, runs) in recipes {
-                if out.recipes.insert(path, recipe.clone()) != Some(recipe) {
+                if out.recipes.insert((path, recipe)) {
                     said.extend(runs);
                 }
             }
-            if said.is_empty() {
-                break;
-            }
         }
+        out.cut |= (said.iter()).any(|text| words_of(text).iter().any(|w| !seen.contains(w)));
         out
     }
 
@@ -918,7 +935,7 @@ fn words_of(text: &str) -> Vec<String> {
     let mut module = false;
     for word in words {
         let word = word.trim();
-        if word.is_empty() || word.len() > 1024 {
+        if word.is_empty() || word.len() > WORD_MAX {
             continue;
         }
         let mut put = |w: &str| {
@@ -934,7 +951,11 @@ fn words_of(text: &str) -> Vec<String> {
         // After a variable or a substitution for the project's folder, whichever way it's
         // written: what follows it.
         if word.contains(['$', '%', '}', ')', '`']) {
-            for (at, _) in word.match_indices(['/', '\\']) {
+            let slashes = match word.len() > WORD_USUAL {
+                true => 4,
+                false => usize::MAX,
+            };
+            for (at, _) in word.match_indices(['/', '\\']).take(slashes) {
                 put(&word[at + 1..]);
             }
         } else if let Some(rest) = word.strip_prefix("~/") {
@@ -974,22 +995,25 @@ fn shell_words(text: &str) -> Vec<String> {
 }
 
 /// `roots`, and the folders in them that `words` name, one from another: `cd tools && ./run` runs
-/// `tools/run`.
-fn folders_in(roots: &[PathBuf], words: &[String]) -> Vec<PathBuf> {
+/// `tools/run`. None when that's too many to look for each word in.
+fn folders_in(roots: &[PathBuf], words: &[String]) -> Option<Vec<PathBuf>> {
     let mut out = roots.to_vec();
+    let too_many = |n: usize| n > roots.len() + FOLDERS_MAX || n * words.len() > LOOKS_MAX;
+    if too_many(out.len()) {
+        return None;
+    }
     for word in words {
-        for from in out.clone() {
-            let dir = plain(&from.join(word));
-            if out.len() < roots.len() + FOLDERS_MAX
-                && !out.contains(&dir)
-                && inside(&dir, roots)
-                && dir.is_dir()
-            {
+        for at in 0..out.len() {
+            let dir = plain(&out[at].join(word));
+            if inside(&dir, roots) && dir.is_dir() && !out.contains(&dir) {
                 out.push(dir);
+                if too_many(out.len()) {
+                    return None;
+                }
             }
         }
     }
-    out
+    Some(out)
 }
 
 /// Whether `path` is in one of `roots`. What's outside the project isn't the project's to change.
@@ -1084,7 +1108,7 @@ fn files_at(folders: &[PathBuf], roots: &[PathBuf], word: &str) -> BTreeSet<Path
                 .into_iter()
                 .filter(|entry| entry.is_file()),
             ),
-            _ => {
+            _ if path.parent().is_some_and(Path::is_dir) => {
                 let name = name_of(&path);
                 found.extend(
                     [
@@ -1095,6 +1119,7 @@ fn files_at(folders: &[PathBuf], roots: &[PathBuf], word: &str) -> BTreeSet<Path
                     .filter(|file| file.is_file()),
                 )
             }
+            _ => {}
         }
     }
     found
