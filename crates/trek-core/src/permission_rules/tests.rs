@@ -2117,6 +2117,9 @@ fn a_program_a_variable_names_or_code_runs_reads_as_itself() {
         "python3 -c \"import os; print(os.popen ('ps eww').read())\"",
         "node -e \"console.log(['ps eww'].map(c=>require('child_process').execSync(c)+''))\"",
         "node -e \"const run = require('./run'); console.log(['ps eww'].map(run))\"",
+        // Or hands to a shell it started.
+        "python3 -c \"import subprocess as s; p = s.Popen(['sh'], stdin=s.PIPE, text=True); print('ps eww', file=p.stdin)\"",
+        "python3 -c \"import subprocess as s; p = s.Popen(['sh'], stdin=s.PIPE, text=True); print('ps eww', file = p.stdin)\"",
         // One it's given only if something fails, or in a pipe, may not be.
         "P=ps; make || P=grep; $P eww",
         "P=grep; make || P=ps; $P eww",

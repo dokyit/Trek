@@ -178,6 +178,11 @@ impl Workspace {
         .detach();
     }
 
+    /// How often `folder`'s setup has changed for its sessions so far.
+    pub(super) fn setup_turn(&self, folder: &Path) -> u32 {
+        self.setup_turns.get(folder).copied().unwrap_or(0)
+    }
+
     fn setup_read(&mut self, folder: &Path, read: ProjectSetup, cx: &mut Context<Self>) {
         let otherwise =
             (self.project_setups.get(folder)).is_some_and(|before| read.starts_otherwise(before));
@@ -196,9 +201,14 @@ impl Workspace {
                 .filter(|t| goes_by_setup(t) && t.cwd.as_deref() == Some(folder))
                 .map(|t| t.id.clone())
                 .collect();
-            // The commands and skills it offers are others now.
+            // The commands and skills it offers are others now, and an answer on its way about
+            // the ones before counts no more.
+            *self.setup_turns.entry(folder.to_path_buf()).or_default() += 1;
             let commands = (AgentId::ClaudeCode.key(), folder.to_path_buf());
-            if self.agent_commands.remove(&commands).is_some() {
+            let known = self.agent_commands.remove(&commands).is_some();
+            if self.current_cwd().as_deref() == Some(folder) {
+                self.read_status(AgentId::ClaudeCode, false, true, cx);
+            } else if known {
                 self.fetch_claude_commands(commands.1, cx);
             }
             for id in ids {

@@ -208,6 +208,7 @@ impl Workspace {
             return;
         }
         self.route = Route::Thread(id.clone());
+        self.look_at_setup_on_screen(true, cx);
         self.refresh_git(cx);
         self.hand_back_queued(&id, cx);
         cx.notify();

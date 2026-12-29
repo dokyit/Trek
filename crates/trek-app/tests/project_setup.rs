@@ -5,12 +5,18 @@ mod common;
 
 use common::{Trek, make_repo, open, run};
 use gpui_kit::{TestAppContext, px, size};
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
-use trek_agents::{AgentEvent, BackgroundKind, BackgroundTask};
+use trek_agents::{
+    AgentEvent, AgentStatus, BackgroundKind, BackgroundTask, CommandKind, SlashCommand,
+};
 use trek_app::setup::Feature;
 use trek_app::workspace::project_setup::SetupAnswer;
+use trek_app::workspace::split::Pane;
 use trek_app::workspace::{Mode, Route, Scope, SettingsPage};
 use trek_core::AgentId;
+use trek_core::detect::{Availability, DetectedAgent};
 use trek_core::project_config::{Loads, Standing};
 use trek_core::store::Item;
 
@@ -404,6 +410,117 @@ fn a_split_asks_in_the_pane_with_the_focus() {
             .await;
         trek.render(cx);
         assert!(!trek.visible(cx, "project-setup"));
+    });
+}
+
+/// A click into the other pane of a split reads its project's setup again.
+#[test]
+fn the_other_pane_of_a_split_asks_about_what_is_new() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        let other = trek.project.with_file_name("other-project");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        cx.simulate_window_resize(trek.window, size(px(1600.), px(900.)));
+        let threads = [trek.quiet_thread(cx), trek.quiet_thread(cx)];
+        trek.update(cx, |ws, cx| {
+            for (id, cwd) in threads.iter().zip([&trek.project, &other]) {
+                let t = ws.threads.iter_mut().find(|t| t.id == *id).unwrap();
+                (t.agent, t.cwd) = (AgentId::ClaudeCode, Some(cwd.clone()));
+            }
+            ws.navigate(Route::Thread(threads[0].clone()), cx);
+            ws.open_beside(&threads[1], cx);
+        });
+        trek.wait(cx, "the right pane's setup", |ws| {
+            ws.project_setups.contains_key(&other)
+        })
+        .await;
+        trek.update(cx, |ws, cx| ws.focus_pane(Pane::Left, cx));
+        trek.render(cx);
+        std::fs::create_dir_all(other.join(".claude")).unwrap();
+        settings(&trek, "npm run prepare-notes", None);
+        let file = ".claude/settings.json";
+        std::fs::copy(trek.project.join(file), other.join(file)).unwrap();
+        trek.update(cx, |ws, cx| ws.focus_pane(Pane::Right, cx));
+        trek.wait(cx, "the question", |ws| {
+            ws.setup_to_ask(&Scope::Main)
+                .is_some_and(|(f, _)| *f == other)
+        })
+        .await;
+    });
+}
+
+/// The commands on offer are those of the setup as it is: an answer on its way from before a
+/// change, come late, doesn't bring the old ones back.
+#[test]
+fn commands_asked_for_before_an_answer_are_not_offered_after_it() {
+    type Reply = async_channel::Sender<Result<AgentStatus, String>>;
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        settings(&trek, "npm run prepare-notes", None);
+        let asked: Rc<RefCell<Vec<Reply>>> = Rc::default();
+        let calls = asked.clone();
+        trek.update(cx, |ws, _| {
+            ws.agents.push(DetectedAgent {
+                agent: AgentId::ClaudeCode,
+                name: "Claude Code".into(),
+                path: None,
+                version: None,
+                availability: Availability::Ready,
+                models: vec![],
+                install_hint: None,
+            });
+            ws.usage_fetch = Some(Rc::new(move |agent, _, _| {
+                let (tx, rx) = async_channel::bounded(1);
+                if *agent == AgentId::ClaudeCode {
+                    calls.borrow_mut().push(tx);
+                }
+                rx
+            }));
+        });
+        come_to(&trek, cx);
+        trek.update(cx, |ws, cx| ws.refresh_commands(cx));
+        let before = asked.borrow().len();
+        assert!(before > 0);
+        trek.update(cx, |ws, cx| {
+            let shown = ws.project_setups[&trek.project].clone();
+            ws.answer_setup(trek.project.clone(), shown, SetupAnswer::Allow, cx);
+        });
+        trek.wait(cx, "the yes", |ws| {
+            ws.project_setups[&trek.project].standing == Standing::Allowed
+        })
+        .await;
+        assert_eq!(asked.borrow().len(), before + 1, "asked again");
+        let offers = |name: &str| {
+            trek.read(cx, |ws, _| {
+                let all = ws.slash_commands(&Scope::Main, &AgentId::ClaudeCode);
+                all.iter().any(|c| c.name == name)
+            })
+        };
+        let reply = |to: &Reply, name: &str| {
+            let command = SlashCommand {
+                name: name.into(),
+                description: String::new(),
+                kind: CommandKind::Command,
+            };
+            let _ = to.try_send(Ok(AgentStatus {
+                commands: vec![command],
+                ..Default::default()
+            }));
+        };
+        // The earlier ones answer first, and once more last.
+        reply(&asked.borrow()[0], "from-before");
+        cx.run_until_parked();
+        assert!(!offers("from-before"));
+        reply(&asked.borrow()[before], "from-the-setup");
+        cx.run_until_parked();
+        assert!(offers("from-the-setup"));
+        for old in &asked.borrow()[1..before] {
+            reply(old, "from-before");
+        }
+        cx.run_until_parked();
+        assert!(offers("from-the-setup") && !offers("from-before"));
     });
 }
 

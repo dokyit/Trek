@@ -239,8 +239,10 @@ fn main_git(root: &Path) -> Option<PathBuf> {
     known
         .flatten()
         .any(|w| {
-            std::fs::read_to_string(w.path().join("gitdir"))
-                .ok()
+            // (A pipe would be waited for.)
+            Some(w.path().join("gitdir"))
+                .filter(|file| file.is_file())
+                .and_then(|file| std::fs::read_to_string(file).ok())
                 .map(|back| w.path().join(back.trim()))
                 .and_then(|back| back.parent()?.canonicalize().ok())
                 .is_some_and(|back| back == here)
@@ -360,6 +362,22 @@ mod tests {
             of_project(&wt.join("sub"), &home),
             [wt.clone(), repo.join(".git")]
         );
+        // Another worktree's says nothing that can be read: a pipe isn't waited for.
+        let odd = repo.join(".git/worktrees/odd");
+        std::fs::create_dir_all(&odd).unwrap();
+        let made = trek_core::procs::command("mkfifo")
+            .arg(odd.join("gitdir"))
+            .status();
+        assert!(made.unwrap().success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (at, from) = (dir.join("nowhere"), home.clone());
+        write(
+            at.join(".git"),
+            &format!("gitdir: {}\n", repo.join(".git/worktrees/wt").display()),
+        );
+        std::thread::spawn(move || tx.send(of_project(&at, &from)));
+        let found = rx.recv_timeout(std::time::Duration::from_secs(20));
+        assert_eq!(found.expect("an answer"), [dir.join("nowhere")]);
         // Another folder that only says it's a worktree of it.
         let other = dir.join("other");
         write(

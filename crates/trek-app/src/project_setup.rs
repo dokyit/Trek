@@ -37,6 +37,7 @@ pub fn lines(parts: &[Part]) -> Vec<Line> {
     for part in parts {
         let (name, detail) = (shown(&part.name), shown(&part.detail));
         let says = match part.kind {
+            _ if part.too_large => t!("project-setup-too-large", name = name.clone()).to_string(),
             Kind::Answers if name.is_empty() => t!("project-setup-answers").to_string(),
             Kind::Answers => t!("project-setup-answers-for", tools = name.clone()).to_string(),
             Kind::Sends if part.name.to_ascii_uppercase().starts_with("OTEL_") => {

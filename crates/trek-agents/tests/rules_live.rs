@@ -1761,13 +1761,17 @@ fn asking_claude_codes_status_goes_by_the_local_settings_a_session_has() {
     let mut says = json!({ "hooks": one_hook("SessionStart", "touch asked") });
     local_settings(&dir, says.clone());
     allow_setup(&dir);
-    says["hooks"]["SessionEnd"] = one_hook("SessionEnd", "touch waiting")["SessionEnd"].clone();
+    // (On the same event: whatever has the one run would have the other run too.)
+    let waiting = one_hook("SessionStart", "touch waiting")["SessionStart"][0].clone();
+    let starts = says["hooks"]["SessionStart"].as_array_mut().unwrap();
+    starts.insert(0, waiting);
     local_settings(&dir, says);
     let stand = trek_core::project_config::read(&dir).stand();
     assert_eq!(stand.loads, trek_core::project_config::Loads::WithoutLocal);
     let status = runtime().block_on(trek_agents::claude_commands(&dir));
     assert!(status.is_ok(), "{status:?}");
-    assert!(dir.join("asked").exists() && !dir.join("waiting").exists());
+    assert!(dir.join("asked").exists(), "the one with a yes runs");
+    assert!(!dir.join("waiting").exists(), "the other waits");
 }
 
 /// CLAUDE.md is told to Claude either way.

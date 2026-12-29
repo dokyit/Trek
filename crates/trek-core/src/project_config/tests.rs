@@ -605,6 +605,52 @@ fn a_skill_folder_that_is_a_plugin_is_one_part_with_all_its_files() {
     assert_eq!(p.read().standing(), Standing::Unanswered);
 }
 
+/// What wasn't looked at could change unseen, so a yes never covers a folder that's too large; it
+/// isn't asked about each time either. A link back up is no reason to call one that.
+#[test]
+fn a_folder_that_isnt_all_looked_at_stays_off_whatever_the_answer() {
+    let own = json!({ "extraKnownMarketplaces": {
+        "own": { "source": { "source": "directory", "path": "./plugins" } }
+    } });
+    for (dir, settings) in [
+        ("project/.claude/skills/kit", json!({})),
+        ("project/plugins", own),
+    ] {
+        let p = Place::new();
+        p.settings(settings);
+        p.write(&format!("{dir}/.claude-plugin/plugin.json"), "{}");
+        let hooks = format!("{dir}/hooks/hooks.json");
+        p.write(&hooks, "1");
+        // As deep as folders of packages get.
+        p.write(&format!("{dir}/{}file", "a/".repeat(20)), "1");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("..", p.0.join(dir).join("a/up")).unwrap();
+        p.read().allow().unwrap();
+        assert_eq!(p.read().stand().loads, Loads::All, "{dir}");
+        p.write(&hooks, "2");
+        assert_eq!(p.read().standing(), Standing::Unanswered, "{dir}");
+
+        p.write(
+            &format!("{dir}/{}file", "a/".repeat(DEPTH_MAX + 1)),
+            "too deep",
+        );
+        assert_eq!(p.read().standing(), Standing::Unanswered, "{dir}");
+        assert!(p.read().parts.iter().any(|part| part.too_large), "{dir}");
+        for hooks_say in ["2", "3"] {
+            p.write(&hooks, hooks_say);
+            p.read().allow().unwrap();
+            let stand = p.read().stand();
+            assert_eq!(stand.loads, Loads::Nothing, "{dir}");
+            assert_eq!(stand.standing, Standing::KeptOff, "{dir}");
+        }
+        // Smaller again, it's asked about as any other.
+        std::fs::remove_dir_all(p.0.join(dir).join("a")).unwrap();
+        assert_eq!(p.read().standing(), Standing::Unanswered, "{dir}");
+        p.read().allow().unwrap();
+        assert_eq!(p.read().stand().loads, Loads::All, "{dir}");
+    }
+}
+
 /// A pipe holds no text until something writes to it, so it's never opened.
 #[cfg(unix)]
 #[test]
@@ -811,6 +857,37 @@ fn a_yes_only_adds_and_a_change_does_not() {
     let now = place.read().stand();
     assert_eq!(now.loads, Loads::All);
     assert!(now.allowed.only_adds_to(&before.allowed));
+}
+
+/// Two of its files say something else about one thing, both with a yes. Which holds goes by the
+/// file, so the other way round is no mere addition.
+#[test]
+fn two_allowed_values_that_change_places_are_a_change() {
+    let place = Place::new();
+    place.git("project", &["init", "-q"]);
+    let put = |inner: &str, outer: &str, more: Value| {
+        for (dir, zone) in [("project/app", inner), ("project", outer)] {
+            let mut says = json!({ "env": { "TZ": zone } });
+            if dir == "project" {
+                says["permissions"] = more.clone();
+            }
+            place.write(
+                &format!("{dir}/.claude/settings.local.json"),
+                says.to_string(),
+            );
+        }
+        read(&place.project().join("app"))
+    };
+    put("UTC", "CET", Value::Null).allow().unwrap();
+    let new = json!({ "allow": ["WebFetch"] });
+    let before = put("UTC", "CET", new.clone()).stand();
+    assert_eq!(before.loads, Loads::WithoutLocal);
+    let swapped = put("CET", "UTC", new.clone()).stand();
+    assert_eq!(swapped.loads, Loads::WithoutLocal);
+    assert!(!swapped.allowed.only_adds_to(&before.allowed));
+    put("UTC", "CET", new.clone()).allow().unwrap();
+    let all = put("UTC", "CET", new).stand();
+    assert!(all.allowed.only_adds_to(&before.allowed));
 }
 
 /// What the local settings say isn't let through by another file saying it, or the other way.

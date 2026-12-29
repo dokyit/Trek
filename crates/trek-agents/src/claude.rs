@@ -6596,6 +6596,7 @@ mod tests {
                 scripts: BTreeSet::new(),
                 guards: Guards::default(),
                 given: Value::Null,
+                allowed: Allowed::default(),
             };
             Cli::spawn(&shims.npm(), &config, None, &project).unwrap()
         };

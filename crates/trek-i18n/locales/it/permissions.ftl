@@ -56,6 +56,7 @@ project-setup-allows = Permette a Claude di farlo senza chiedere
 project-setup-brings = { $name } porta con sé hook, server o permessi propri
 project-setup-env = Imposta variabili per Claude e i suoi comandi
 project-setup-other = Cambia { $name }
+project-setup-too-large = Tiene disattivata la configurazione: { $name } contiene più di quanto Trek possa controllare
 project-setup-not-kept = Impossibile salvare la risposta: { $why }
 project-setup-heading = Configurazione di Claude Code in questo progetto
 project-setup-row = Usala nei thread di questo progetto

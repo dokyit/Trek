@@ -388,8 +388,11 @@ fn is_printed(code: &str, at: usize) -> bool {
                     && printer
                     && given_to(&code[from + n + 1..]).is_some_and(|given| {
                         let given = given.to_lowercase();
-                        // (`print(…, file=shell.stdin)`)
-                        !given.contains("file=")
+                        // (`print(…, file = shell.stdin)`)
+                        !given
+                            .split_whitespace()
+                            .collect::<String>()
+                            .contains("file=")
                             && !RUNS.iter().any(|w| *w != "|" && given.contains(w))
                     });
             }

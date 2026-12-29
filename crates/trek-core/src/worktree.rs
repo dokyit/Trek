@@ -262,8 +262,12 @@ pub fn copy_files(repo: &Path, dest: &Path, entries: &[String]) -> Copied {
                     // (a socket): the rest of the folder is still wanted.
                     there => {
                         if there.is_some_and(|p| p.is_dir()) || leads_out(&home, e.path()) {
-                            let left = rel.join(within).to_string_lossy().replace('\\', "/");
-                            copied.left_out.push(left);
+                            let left = rel.join(within).to_string_lossy().into_owned();
+                            // (Elsewhere a backslash is part of a name.)
+                            copied.left_out.push(match cfg!(windows) {
+                                true => left.replace('\\', "/"),
+                                false => left,
+                            });
                         }
                         true
                     }
@@ -293,7 +297,8 @@ pub fn copy_files(repo: &Path, dest: &Path, entries: &[String]) -> Copied {
     copied
 }
 
-/// `entry` as a path from `repo`, with no `.` or `..` in it, if by its words alone it's in there.
+/// `entry` as a path from `repo`, with no `.` or `..` in it, if by its words alone it's in there
+/// and they name the same file: after a link, `..` is the folder above where it leads.
 fn in_project(repo: &Path, entry: &Path) -> Option<PathBuf> {
     let mut rel = PathBuf::new();
     for part in entry.strip_prefix(repo).unwrap_or(entry).components() {
@@ -304,7 +309,9 @@ fn in_project(repo: &Path, entry: &Path) -> Option<PathBuf> {
             _ => return None,
         }
     }
-    Some(rel)
+    let real = |path: &Path| repo.join(path).canonicalize().ok();
+    let up = entry.components().any(|c| c == Component::ParentDir);
+    (!up || real(entry) == real(&rel)).then_some(rel)
 }
 
 /// Where `path` really is, every link on the way and at its end followed (Windows' junctions too),
@@ -1071,6 +1078,45 @@ mod tests {
         ] {
             assert!(wt.join(file).symlink_metadata().is_err(), "{file}");
         }
+    }
+
+    /// `..` after a link is the folder above the one it leads to, as for any program: the file of
+    /// that name in the project isn't the one the list means.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_back_out_of_a_link_is_not_another_file() {
+        use std::os::unix::fs::symlink;
+        let root = tmp().join("back-out-of-a-link");
+        let (repo, wt) = (root.join("repo"), root.join("wt"));
+        for d in [&repo.join("sub/deep"), &root.join("out/child"), &wt] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        git(&repo, &["init", "-q"]).unwrap();
+        std::fs::write(repo.join(".gitignore"), "notes*\nlocal\n").unwrap();
+        std::fs::write(repo.join("notes"), "the project's\n").unwrap();
+        std::fs::write(repo.join("notes-2"), "2\n").unwrap();
+        std::fs::write(root.join("out/notes"), "another\n").unwrap();
+        symlink("../out/child", repo.join("alias")).unwrap();
+        let list = |entries: &[&str]| {
+            let entries: Vec<String> = entries.iter().map(|e| e.to_string()).collect();
+            copy_files(&repo, &wt, &entries)
+        };
+        let copied = list(&["alias/../notes", "gone/../notes"]);
+        assert!(copied.files.is_empty(), "{copied:?}");
+        assert_eq!(copied.left_out, ["alias/../notes"]);
+        assert!(!wt.join("notes").exists());
+        // Said even where the project's own is copied; through a real folder it's the same file.
+        let copied = list(&["notes", "alias/../notes", "sub/deep/../../notes-2"]);
+        assert_eq!(copied.files, ["notes", "sub/deep/../../notes-2"]);
+        assert_eq!(copied.left_out, ["alias/../notes"]);
+        assert_eq!(
+            std::fs::read_to_string(wt.join("notes")).unwrap(),
+            "the project's\n"
+        );
+        // What's left out is named as it's called.
+        std::fs::create_dir_all(repo.join("local")).unwrap();
+        symlink(root.join("out/notes"), repo.join("local/x\\y")).unwrap();
+        assert_eq!(list(&["local"]).left_out, ["local/x\\y"]);
     }
 
     /// One file is one file, however the list spells it.

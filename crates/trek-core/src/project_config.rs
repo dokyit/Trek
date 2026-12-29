@@ -93,6 +93,9 @@ pub struct Part {
     print: String,
     /// It's in a `settings.local.json`, and in no other of the project's files.
     local: bool,
+    /// It's a folder with more in it than is looked at. What isn't seen could change unseen, so no
+    /// yes covers it.
+    pub too_large: bool,
 }
 
 /// A project's config, as read now.
@@ -171,8 +174,9 @@ pub struct Stand {
 /// What the user said yes to of the config that's here.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Allowed {
-    /// The parts, by what each says.
-    parts: BTreeSet<String>,
+    /// The parts, by what each says, in the order of the files they're in: of two that say
+    /// something else about one thing, that settles which holds.
+    parts: Vec<String>,
     /// What the local settings say that needs no yes: a plugin turned off, say. May hold a secret.
     unasked: Vec<Value>,
 }
@@ -181,7 +185,8 @@ impl Allowed {
     /// Whether nothing that was in `before` is gone or says something else: the user has said yes
     /// to more, if anything.
     pub fn only_adds_to(&self, before: &Allowed) -> bool {
-        self.parts.is_superset(&before.parts) && self.unasked == before.unasked
+        let mut parts = self.parts.iter();
+        before.parts.iter().all(|p| parts.any(|q| q == p)) && self.unasked == before.unasked
     }
 }
 
@@ -285,9 +290,10 @@ const FRONT_KEYS: &[&str] = &[
 
 /// A config file is read up to here; a longer one can't be shown to be harmless.
 const FILE_MAX: u64 = 8 << 20;
-/// Files looked at in one folder of skills, commands or a plugin.
+/// Files and folders looked at in one folder of skills, commands or a plugin, and how deep. Past
+/// that it's a part no yes covers (`Part::too_large`).
 const FILES_MAX: usize = 40_000;
-const DEPTH_MAX: usize = 12;
+const DEPTH_MAX: usize = 64;
 /// Words of one command looked for as files, folders it may go to, and how far one recipe that
 /// runs another is followed.
 const WORDS_MAX: usize = 5_000;
@@ -508,7 +514,15 @@ impl Find {
             file: self.shown(file),
             print,
             local: self.local,
+            too_large: false,
         });
+    }
+
+    /// The part added last is of a folder that wasn't all looked at.
+    fn too_large(&mut self) {
+        if let Some(part) = self.config.parts.last_mut() {
+            part.too_large = true;
+        }
     }
 
     /// `piece`, settings that say just the part added last, for a session without the file. Not
@@ -675,16 +689,22 @@ impl Find {
                         // One in the project's own folder changes with it.
                         let mut says = ordered(place);
                         let mut paths = vec![];
+                        let mut whole = true;
                         texts(place, &mut paths);
                         for path in paths {
                             for root in self.roots.clone() {
                                 let dir = plain(&root.join(path));
                                 if dir != root && dir.starts_with(&root) && dir.is_dir() {
-                                    says.push_str(&digest_of_folder(&dir));
+                                    let digest = digest_of_folder(&dir);
+                                    whole &= digest.is_some();
+                                    says.push_str(digest.as_deref().unwrap_or(TOO_LARGE));
                                 }
                             }
                         }
                         self.add(Kind::Plugin, name, "", file, &says, place);
+                        if !whole {
+                            self.too_large();
+                        }
                         self.piece(
                             is_marketplace(place),
                             json!({ "extraKnownMarketplaces": { name: place } }),
@@ -796,12 +816,12 @@ impl Find {
 
     /// The skills, commands or sub-agents under `dir`.
     fn written(&mut self, dir: &Path, what: Written) {
-        let mut files = vec![];
-        if !walk(dir, 0, &mut files) {
-            let looked: String = files.iter().map(|f| stamp_of(f)).collect();
-            self.unreadable(dir, looked.as_bytes());
+        let mut found = Walk::default();
+        if !found.all_of(dir) {
+            self.unreadable(dir, TOO_LARGE.as_bytes());
+            self.too_large();
         }
-        for file in files {
+        for file in found.files {
             let named = |name: &str| {
                 file.file_name()
                     .is_some_and(|n| n.eq_ignore_ascii_case(name))
@@ -815,8 +835,12 @@ impl Find {
                     continue;
                 };
                 let name = name_of(plugin);
-                let says = digest_of_folder(plugin);
-                self.add(Kind::Plugin, &name, "", &file, &says, &Value::Null);
+                let digest = digest_of_folder(plugin);
+                let says = digest.as_deref().unwrap_or(TOO_LARGE);
+                self.add(Kind::Plugin, &name, "", &file, says, &Value::Null);
+                if digest.is_none() {
+                    self.too_large();
+                }
                 continue;
             }
             let markdown = file
@@ -1080,28 +1104,48 @@ fn name_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Every file under `dir`, links followed, in order. False when there's more than is looked at.
-fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return true;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
+/// The files under a folder, links followed, in order.
+#[derive(Default)]
+struct Walk {
+    files: Vec<PathBuf>,
+    /// Files and folders come across.
+    seen: usize,
+    /// The folders on the way to where it is, as they really are.
+    way: Vec<PathBuf>,
+}
+
+impl Walk {
+    /// Look through `dir`. False when there's more than is looked at.
+    fn all_of(&mut self, dir: &Path) -> bool {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return true;
         };
-        if meta.is_dir() {
-            if depth >= DEPTH_MAX || !walk(&path, depth + 1, out) {
+        let real = canonical(dir);
+        // A link back to a folder it's in: that one is being looked through.
+        if self.way.contains(&real) {
+            return true;
+        }
+        if self.way.len() > DEPTH_MAX {
+            return false;
+        }
+        self.way.push(real);
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for path in paths {
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            self.seen += 1;
+            if self.seen > FILES_MAX || (meta.is_dir() && !self.all_of(&path)) {
                 return false;
             }
-        } else if out.len() >= FILES_MAX {
-            return false;
-        } else {
-            out.push(path);
+            if !meta.is_dir() {
+                self.files.push(path);
+            }
         }
+        self.way.pop();
+        true
     }
-    true
 }
 
 /// `path` without its `.` and `..`, by its words alone.
@@ -1139,26 +1183,24 @@ fn digest_of(path: &Path) -> Vec<u8> {
     }
 }
 
-/// A file's path, size and age: for a folder with more in it than is worth reading.
-fn stamp_of(path: &Path) -> String {
-    let meta = std::fs::metadata(path).ok();
-    let age = meta.as_ref().and_then(|m| m.modified().ok());
-    let len = meta.map_or(0, |m| m.len());
-    format!("{}\0{len}\0{age:?}\n", path.display())
-}
+/// In place of the digest of a folder with more in it than is looked at.
+const TOO_LARGE: &str = "too large";
 
-fn digest_of_folder(dir: &Path) -> String {
-    let mut files = vec![];
-    let all = walk(dir, 0, &mut files) && files.iter().all(|f| f.is_file());
+/// The digest of all that's in `dir`. None when there's more than is looked at.
+fn digest_of_folder(dir: &Path) -> Option<String> {
+    let mut found = Walk::default();
+    if !found.all_of(dir) {
+        return None;
+    }
     let mut hash = sha2::Sha256::new();
-    hash.update([u8::from(all)]);
-    for file in &files {
+    hash.update([u8::from(found.files.iter().all(|f| f.is_file()))]);
+    for file in &found.files {
         let name = file.strip_prefix(dir).unwrap_or(file);
         hash.update(name.to_string_lossy().replace('\\', "/").as_bytes());
         hash.update([0]);
         hash.update(digest_of(file));
     }
-    hex::encode(hash.finalize())
+    Some(hex::encode(hash.finalize()))
 }
 
 /// What a hook or a server runs, or the address it reaches, as one line.
@@ -1484,13 +1526,18 @@ impl ProjectConfig {
     }
 
     /// Keep the user's yes, for exactly the parts in this reading, which must be the one they were
-    /// shown: what changed since is asked about again.
+    /// shown: what changed since is asked about again. A folder too large to look through stays off,
+    /// and isn't asked about each time.
     pub fn allow(&self) -> std::io::Result<()> {
         self.keep(|answer| {
             answer.kept_off.remove(&self.whole());
             for part in &self.parts {
-                answer.kept_off.remove(&part.print);
-                answer.allowed.insert(part.print.clone());
+                let (to, from) = match part.too_large {
+                    true => (&mut answer.kept_off, &mut answer.allowed),
+                    false => (&mut answer.allowed, &mut answer.kept_off),
+                };
+                from.remove(&part.print);
+                to.insert(part.print.clone());
             }
         })
     }

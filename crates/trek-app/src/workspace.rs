@@ -2789,6 +2789,9 @@ pub struct Workspace {
     setup_answering: Option<gpui_kit::Task<()>>,
     /// Folders whose setup is being read, and whether to read it once more after.
     setup_looks: HashMap<PathBuf, bool>,
+    /// How often what a folder's setup gives its sessions has changed: Claude Code's commands
+    /// there, asked for before the last time, are no longer the ones on offer.
+    setup_turns: HashMap<PathBuf, u32>,
     /// Permissions whose system prompt the ask card showed this run: their button opens the
     /// pane next time (Accessibility and Screen Recording don't say they were asked).
     pub permission_prompted: HashSet<crate::permissions::Permission>,
@@ -3456,6 +3459,7 @@ impl Workspace {
             project_setups: HashMap::new(),
             setup_answering: None,
             setup_looks: HashMap::new(),
+            setup_turns: HashMap::new(),
             permission_prompted: HashSet::new(),
             permission_poll: None,
             connect: None,
@@ -4003,12 +4007,16 @@ impl Workspace {
         }
         let (tx, rx) = async_channel::bounded(1);
         let dir = key.1.clone();
+        let turn = self.setup_turn(&dir);
         trek_core::runtime().spawn(async move {
             let _ = tx.send(trek_agents::claude_commands(&dir).await).await;
         });
         let task = cx.spawn(async move |this, cx| {
             let Ok(Ok(st)) = rx.recv().await else { return };
             let _ = this.update(cx, |this, cx| {
+                if this.setup_turn(&key.1) != turn {
+                    return this.fetch_claude_commands(key.1, cx);
+                }
                 this.agent_commands.insert(key, st.commands);
                 cx.notify();
             });
@@ -9033,7 +9041,9 @@ impl Workspace {
             }
         }
         let mark = self.live.get(id).and_then(|l| l.mark.clone());
-        if let (Some(c), Some(t)) = (commands, self.thread(id)) {
+        // (Not from a session that began before its project's setup was answered about.)
+        let old = self.live.get(id).is_some_and(|l| l.setup_changed);
+        if let (Some(c), Some(t)) = (commands.filter(|_| !old), self.thread(id)) {
             let key = (
                 t.agent.key(),
                 t.cwd.clone().unwrap_or_else(trek_core::paths::home),
