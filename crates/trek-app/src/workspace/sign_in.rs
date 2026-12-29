@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use trek_agents::AgentEvent;
 use trek_core::AgentId;
 use trek_core::detect::Availability;
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 
 /// How often an agent whose login terminal is open is asked whether it's signed in.
 pub const RECHECK: Duration = Duration::from_secs(4);
@@ -61,9 +61,9 @@ impl SignedIn {
     /// Settings' and the terminal's words, plain: it worked, and what's left to do.
     pub fn words(&self, name: &str) -> String {
         if self.ended {
-            format!("Signed in to {name}.")
+            t!("agent-sign-in-done", agent = name)
         } else {
-            format!("Signed in to {name}. You can close the terminal.")
+            t!("agent-sign-in-done-terminal", agent = name)
         }
     }
 }

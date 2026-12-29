@@ -16,6 +16,7 @@ use crate::types::HandHolding;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use trek_i18n::{Said, said};
 
 /// A phone, or another machine, that may connect.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -382,8 +383,9 @@ pub fn bots_to_save(run: &[Bot], unknown: &[Bot], changed: &[Bot]) -> Vec<Bot> {
 }
 
 /// What a bot is started by, where that's looked for, and what it's asked then.
-fn starts_on((on, w): (&On, &Watch)) -> String {
-    let when = match (on, &w.pick, &w.mailbox) {
+fn starts_on((on, w): (&On, &Watch)) -> Said {
+    let ask = w.asked(*on);
+    match (on, &w.pick, &w.mailbox) {
         (On::Error, Some(p), _) => {
             // Two organizations may each have one by the same name.
             let name = match p.label.as_str() {
@@ -391,89 +393,95 @@ fn starts_on((on, w): (&On, &Watch)) -> String {
                 label if label == p.id => p.id.clone(),
                 label => format!("{label} ({})", p.id),
             };
-            let over = w.over();
-            format!("an error in {name} has happened more than {over} times")
+            said!(
+                "seal-bot-on-error",
+                project = name,
+                over = w.over(),
+                ask = ask
+            )
         }
-        (On::Error, None, _) => "an error happens too often".into(),
-        (On::Email, _, Some(m)) if !w.account.is_empty() => {
-            format!("an email {} comes to {m} ({})", w.which(), w.account)
+        (On::Error, None, _) => said!("seal-bot-on-errors", ask = ask),
+        (On::Email, _, Some(m)) => {
+            let inbox = match w.account.as_str() {
+                "" => m.clone(),
+                account => format!("{m} ({account})"),
+            };
+            said!(
+                "seal-bot-on-email",
+                which = w.which(),
+                inbox = inbox,
+                ask = ask
+            )
         }
-        (On::Email, _, Some(m)) => format!("an email {} comes to {m}", w.which()),
-        (On::Email, _, None) => format!("an email {} comes in", w.which()),
-        (On::Deadline, ..) => "something is due".into(),
-        (On::Clash, ..) => "two things are at the same time".into(),
-    };
-    format!("When {when}, it's asked: “{}”", w.asked(*on))
+        (On::Email, _, None) => said!("seal-bot-on-any-email", which = w.which(), ask = ask),
+        (On::Deadline, ..) => said!("seal-bot-on-deadline", ask = ask),
+        (On::Clash, ..) => said!("seal-bot-on-clash", ask = ask),
+    }
 }
 
 /// What a bot may do and who it listens to, a line each, for the owner to look over.
-pub fn bot_may(b: &Bot) -> Vec<String> {
+pub fn bot_may(b: &Bot) -> Vec<Said> {
     let mut out = vec![];
     if let Some(t) = &b.trek {
         let safe = Access::safe();
         let access = t.access.as_ref().unwrap_or(&safe);
-        out.push(
-            match access.level() {
-                HandHolding::Supervised => "It asks before edits and commands",
-                HandHolding::AutoAcceptEdits => "It edits files without asking",
-                _ => "It runs commands without asking",
-            }
-            .to_string(),
-        );
+        out.push(match access.level() {
+            HandHolding::Supervised => said!("seal-bot-asks"),
+            HandHolding::AutoAcceptEdits => said!("seal-bot-edits"),
+            _ => said!("seal-bot-runs"),
+        });
         for g in &access.connections {
             out.push(match g {
-                Grant::Connection(name) if name == access::PHONE => {
-                    format!("It uses {}", access::PHONE_MEANS_SHORT)
+                Grant::Connection(name) if name == access::PHONE => said!("seal-bot-uses-phone"),
+                Grant::Connection(name) => {
+                    said!("seal-bot-uses", connection = access::shown_name(name))
                 }
-                Grant::Connection(name) => format!("It uses {}", access::shown_name(name)),
-                Grant::Kind { kind } => format!("It uses every {kind} account"),
+                Grant::Kind { kind } => said!("seal-bot-uses-every", kind = kind),
                 Grant::Accounts {
                     connection,
                     accounts,
-                } => format!("It uses {connection}: {}", accounts.join(", ")),
+                } => said!(
+                    "seal-bot-uses-accounts",
+                    connection = connection,
+                    accounts = accounts.join(", ")
+                ),
             });
         }
         let rules = access.rules.iter();
-        out.extend(rules.map(|r| format!("A rule of its own: {}", r.named())));
+        out.extend(rules.map(|r| said!("seal-bot-rule", rule = r.named())));
         if let Some(agent) = &t.agent {
-            out.push(format!("It runs on {agent}"));
+            out.push(said!("seal-bot-agent", agent = agent.to_string()));
         }
         if let Some(folder) = &t.project {
-            out.push(format!("It works in {}", folder.display()));
+            out.push(said!("seal-bot-folder", folder = folder.to_string_lossy()));
         }
         if t.schedule.is_some() && !t.routine.is_empty() {
-            out.push(format!("On its schedule it's asked: “{}”", t.routine));
+            out.push(said!("seal-bot-schedule", ask = &t.routine));
         }
         if let Some(e) = &t.events {
             out.extend(e.watches.iter().filter(|(_, w)| w.on).map(starts_on));
             if e.watches.values().any(|w| w.on) {
-                let most = e.most.max(1);
-                let times = if most == 1 { "time" } else { "times" };
-                out.push(format!("It starts by itself at most {most} {times} a day"));
+                out.push(said!("seal-bot-most", count = u32::from(e.most.max(1))));
             }
         }
     }
     if let Some(l) = &b.link {
-        out.extend(l.people.iter().map(|p| {
-            let more = if l.approve {
-                " and approve from there"
-            } else {
-                ""
-            };
-            format!("{} may write to it{more}", p.label())
+        out.extend(l.people.iter().map(|p| match l.approve {
+            true => said!("seal-bot-person-approves", person = p.label()),
+            false => said!("seal-bot-person", person = p.label()),
         }));
     }
     if b.control.as_ref().is_some_and(|c| c.on) {
-        out.push("Muse may use Trek".into());
+        out.push(said!("seal-bot-muse"));
     }
     out
 }
 
 /// How `theirs` differs from `mine`, the same bot as Trek has it: what it may do now, then what it
 /// may no longer, then what else is different.
-pub fn bot_changes(mine: &Bot, theirs: &Bot) -> Vec<String> {
+pub fn bot_changes(mine: &Bot, theirs: &Bot) -> Vec<Said> {
     let (had, has) = (bot_may(mine), bot_may(theirs));
-    let mut out: Vec<String> = has.iter().filter(|l| !had.contains(l)).cloned().collect();
+    let mut out: Vec<Said> = has.iter().filter(|l| !had.contains(l)).cloned().collect();
     // (A level and an agent are one line each way: the new one says it.)
     let told = |l: &str| {
         ["It asks", "It edits", "It runs", "It works"]
@@ -483,14 +491,14 @@ pub fn bot_changes(mine: &Bot, theirs: &Bot) -> Vec<String> {
     out.extend(
         (had.iter())
             .filter(|l| !has.contains(l) && !told(l))
-            .map(|l| format!("No longer: {l}")),
+            .map(|l| said!("seal-bot-no-longer", what = l)),
     );
     let says = |b: &Bot| b.trek.as_ref().map(|t| t.instructions.clone());
     if says(mine) != says(theirs) {
-        out.push("Its instructions are different".into());
+        out.push(said!("seal-bot-instructions"));
     }
     if mine.name != theirs.name {
-        out.push(format!("It's called {}", theirs.name));
+        out.push(said!("seal-bot-called", name = &theirs.name));
     }
     // Whatever the lines above don't say.
     let mut rest = theirs.clone();
@@ -523,7 +531,7 @@ pub fn bot_changes(mine: &Bot, theirs: &Bot) -> Vec<String> {
         r.approve = m.approve;
     }
     if deciding(&rest) != deciding(mine) {
-        out.push("Other settings of it are different".into());
+        out.push(said!("seal-bot-other"));
     }
     out
 }
@@ -674,47 +682,44 @@ impl Permissions {
 
     /// What `self` has that `than` hasn't, for the owner to look over, in plain words: what lets
     /// the most through first.
-    pub fn beside(&self, than: &Permissions) -> Vec<String> {
-        let mut out: Vec<String> = vec![];
-        let mut switch = |on: bool, was: bool, what: &str| {
-            if on != was {
-                out.push(format!("{what}: {}", if on { "on" } else { "off" }));
-            }
-        };
-        switch(
-            self.full_access_unlocked,
-            than.full_access_unlocked,
-            "Full access in the composer",
-        );
-        switch(
-            self.phone_rules,
-            than.phone_rules,
-            "The phone may write rules",
-        );
-        switch(
-            self.session_approvals,
-            than.session_approvals,
-            "The phone may allow for a whole session",
-        );
+    pub fn beside(&self, than: &Permissions) -> Vec<Said> {
+        let mut out: Vec<Said> = vec![];
+        let on = |on: bool| if on { "yes" } else { "no" };
+        if self.full_access_unlocked != than.full_access_unlocked {
+            out.push(said!(
+                "seal-full-access",
+                on = on(self.full_access_unlocked)
+            ));
+        }
+        if self.phone_rules != than.phone_rules {
+            out.push(said!("seal-phone-rules", on = on(self.phone_rules)));
+        }
+        if self.session_approvals != than.session_approvals {
+            out.push(said!(
+                "seal-phone-sessions",
+                on = on(self.session_approvals)
+            ));
+        }
         if self.level != than.level {
-            out.push(format!("New threads start at {}", self.level.label()));
+            out.push(said!(
+                "seal-new-threads",
+                level = access::level_name(self.level)
+            ));
         }
         if self.resume != than.resume {
             out.push(match &self.resume {
-                Some(message) => {
-                    format!("Chats cut off by a quit go on by themselves, with “{message}”")
-                }
-                None => "Chats cut off by a quit wait for you".into(),
+                Some(message) => said!("seal-chats-go-on", message = message),
+                None => said!("seal-chats-wait"),
             });
         }
         for p in self.projects.keys().chain(than.projects.keys()) {
             let (now, was) = (self.projects.get(p), than.projects.get(p));
-            let line = format!(
-                "New threads in {} start at {}",
-                Path::new(p)
+            let line = said!(
+                "seal-new-threads-in",
+                project = Path::new(p)
                     .file_name()
                     .map_or_else(|| p.clone(), |n| n.to_string_lossy().into_owned()),
-                now.copied().unwrap_or(self.level).label()
+                level = access::level_name(now.copied().unwrap_or(self.level))
             );
             if now != was && !out.contains(&line) {
                 out.push(line);
@@ -724,14 +729,14 @@ impl Permissions {
             .filter(|r| !than.rules.contains(r))
             .collect();
         added.sort_by_key(|r| r.action != RuleAction::Allow);
-        out.extend(added.into_iter().map(|r| r.named().into()));
+        out.extend(added.into_iter().map(PermissionRule::named));
         out.extend(
             (than.rules.iter())
                 .filter(|r| !self.rules.contains(r))
-                .map(|r| format!("{}: removed", r.named())),
+                .map(|r| said!("seal-rule-removed", rule = r.named())),
         );
         if out.is_empty() && self != than {
-            out.push("The order of your permission rules".into());
+            out.push(said!("seal-rules-order"));
         }
         out
     }

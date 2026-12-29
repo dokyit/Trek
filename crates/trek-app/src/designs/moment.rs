@@ -14,6 +14,7 @@ use trek_core::AgentId;
 use trek_core::designs::work::{Ask, TAKES};
 use trek_core::designs::{Frame, chat};
 use trek_core::settings::FollowUp;
+use trek_i18n::t;
 
 /// What can be done, whatever it's pressed with.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -471,7 +472,8 @@ impl DesignsView {
             .and_then(|k| k.dir.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let part = self.pointed().map(|(_, p)| SharedString::from(p.name()));
+        let part =
+            (self.pointed()).map(|(_, p)| trek_core::designs::part::said(&p.name()).shown().into());
         let of = |hint: String, cant: Option<String>| OnBoard {
             board: board.clone(),
             hint: hint.into(),
@@ -483,47 +485,51 @@ impl DesignsView {
         let Some(at) = self.one() else {
             // Nothing is picked: it's for what isn't there yet.
             return match self.is_new() {
-                true => of("Say what to design".into(), None),
+                true => of(t!("designs-say-what"), None),
                 false => of(
-                    "Pick one page to say what to change".into(),
-                    Some("Pick one page first, then say what to change on it.".into()),
+                    t!("designs-box-pick-one"),
+                    Some(t!("designs-box-pick-one-first")),
                 ),
             };
         };
-        let name = match self.choosing.is_some() {
-            true => "this version".into(),
-            // Its agent hasn't named it yet.
-            false if at.name == super::work::UNNAMED => "this page".into(),
-            false => at.name.clone(),
+        // Its agent hasn't named it yet.
+        let unnamed = super::is_called(&at.name, &super::work::unnamed());
+        let more = || match self.choosing.is_some() {
+            true => t!("designs-box-more-version"),
+            false if unnamed => t!("designs-box-more-page"),
+            false => t!("designs-box-more-about", screen = &at.name),
+        };
+        let change = || match self.choosing.is_some() {
+            true => t!("designs-box-change-version"),
+            false if unnamed => t!("designs-box-change-on-page"),
+            false => t!("designs-box-change-on", screen = &at.name),
+        };
+        let picture = || match self.choosing.is_some() {
+            true => t!("designs-picture-hint-version"),
+            false if unnamed => t!("designs-picture-hint-page"),
+            false => t!("designs-picture-hint", name = &at.name),
         };
         match self.hears() {
             Some(job) => {
                 let starts = job.thread.is_none();
-                let why = format!("{} is only just being started on.", at.name);
+                let why = t!("designs-box-starting", screen = &at.name);
                 // The chip beside it names the part.
                 let more = match part.is_some() {
-                    true => "Say more".into(),
-                    false => format!("Say more about {name}"),
+                    true => t!("designs-box-more"),
+                    false => more(),
                 };
                 of(more, starts.then_some(why))
             }
-            None if self.asked_which() => of(trek_i18n::t!("designs-which-one-hint"), None),
-            None if super::work::is_waiting(&at.id) && self.left_waits() => {
-                of(format!("Say more about {name}"), None)
-            }
+            None if self.asked_which() => of(t!("designs-which-one-hint"), None),
+            None if super::work::is_waiting(&at.id) && self.left_waits() => of(more(), None),
             None if super::work::is_waiting(&at.id) => of(
-                "Say what to change in this version".into(),
-                Some("That version isn’t here yet.".into()),
+                t!("designs-box-change-version"),
+                Some(t!("designs-box-version-waits")),
             ),
-            None if self.rest_waits() && self.first_waits() => {
-                of(trek_i18n::t!("designs-first-hint"), None)
-            }
-            None if !at.page => of(trek_i18n::t!("designs-picture-hint", name = name), None),
-            None if part.is_some() => of("Say what to change".into(), None),
-            None if self.choosing.is_some() => {
-                of("Say what to change in this version".into(), None)
-            }
-            None => of(format!("Say what to change on {name}"), None),
+            None if self.rest_waits() && self.first_waits() => of(t!("designs-first-hint"), None),
+            None if !at.page => of(picture(), None),
+            None if part.is_some() => of(t!("designs-box-change"), None),
+            None => of(change(), None),
         }
     }
 
@@ -571,7 +577,7 @@ impl DesignsView {
                 })
             })
             .detach();
-            self.say("Told the agent.", cx);
+            self.say(t!("designs-told-agent"), cx);
             true
         } else if self.is_new() {
             self.design(words, with, cx)

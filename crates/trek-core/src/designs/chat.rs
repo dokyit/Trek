@@ -5,8 +5,9 @@
 //! own beside `board.json`, so undoing a change on the board takes nothing back that was said.
 
 use super::work::{Ask, TAKES};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::path::{Path, PathBuf};
+use trek_i18n::Said;
 
 pub(super) const CHAT_FILE: &str = "chat.json";
 
@@ -75,9 +76,18 @@ pub struct Left {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Why {
     pub fault: Fault,
-    /// In the words of whoever met it, an agent's or the computer's, where they say more.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub said: String,
+    /// In the words of whoever met it, an agent's or the computer's, where they say more. Saved
+    /// as their English alone: a build that knows only a string here would lose the whole chat.
+    #[serde(
+        default,
+        skip_serializing_if = "str::is_empty",
+        serialize_with = "in_english"
+    )]
+    pub said: Said,
+}
+
+fn in_english<S: Serializer>(said: &Said, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_str(said)
 }
 
 /// What was the matter, as far as it says what the person can do about it.
@@ -145,11 +155,11 @@ impl Why {
     pub fn of(fault: Fault) -> Why {
         Why {
             fault,
-            said: String::new(),
+            said: Said::default(),
         }
     }
 
-    pub fn said(fault: Fault, said: impl Into<String>) -> Why {
+    pub fn said(fault: Fault, said: impl Into<Said>) -> Why {
         Why {
             fault,
             said: said.into(),
@@ -157,8 +167,8 @@ impl Why {
     }
 }
 
-impl From<String> for Why {
-    fn from(said: String) -> Why {
+impl From<Said> for Why {
+    fn from(said: Said) -> Why {
         Why::said(Fault::Other, said)
     }
 }
@@ -349,6 +359,15 @@ mod tests {
         assert_eq!(read(&serde_json::to_string(&why).unwrap()), why);
         let later = read(r#"{"fault": "moon_in_the_way", "said": "It’s dark."}"#);
         assert_eq!(later, Why::from("It’s dark."));
+    }
+
+    #[test]
+    fn a_reason_is_saved_as_an_earlier_trek_reads_it() {
+        let why = Why::said(Fault::Other, trek_i18n::said!("designs-new-page"));
+        assert_eq!(
+            serde_json::to_value(&why).unwrap(),
+            serde_json::json!({"fault": "other", "said": "New page"})
+        );
     }
 
     #[test]

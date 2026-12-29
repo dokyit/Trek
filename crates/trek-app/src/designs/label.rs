@@ -97,40 +97,55 @@ fn share(r: Rooms) -> (f32, bool, f32, Fold) {
 
 /// What's pressed for it: its id, its icon and its words.
 pub(super) fn said(what: Do) -> (&'static str, Lucide, SharedString) {
-    let of = |id, icon, words: String| (id, icon, SharedString::from(words));
     let (id, icon, words) = match what {
-        Do::Open => ("designs-open", Lucide::Frame, "Open"),
-        Do::Run => ("designs-run", Lucide::Play, "Run it again"),
-        Do::Close => ("designs-close", Lucide::Frame, "Back to the board"),
-        Do::Archive => ("designs-archive", Lucide::Archive, "Archive"),
-        Do::Five => ("designs-takes", Lucide::Layers2, "Five versions"),
-        Do::Versions => ("designs-takes", Lucide::Layers2, "Its versions"),
-        Do::Improve => ("designs-improve", Lucide::CopyPlus, "Improve a copy"),
+        Do::Open => ("designs-open", Lucide::Frame, t!("palette-open")),
+        Do::Run => ("designs-run", Lucide::Play, t!("designs-run-again")),
+        Do::Close => ("designs-close", Lucide::Frame, t!("designs-close")),
+        Do::Archive => (
+            "designs-archive",
+            Lucide::Archive,
+            t!("thread-archive-confirm"),
+        ),
+        Do::Five => ("designs-takes", Lucide::Layers2, t!("designs-five")),
+        Do::Versions => ("designs-takes", Lucide::Layers2, t!("designs-its-versions")),
+        Do::Improve => ("designs-improve", Lucide::CopyPlus, t!("designs-improve")),
         Do::Point => (
             "designs-point",
             Lucide::MousePointerClick,
-            "Point at a part",
+            t!("designs-point"),
         ),
-        Do::Build => ("designs-build", Lucide::Hammer, "Build this"),
-        Do::Thread => ("designs-follow", Lucide::MessageSquare, "Its thread"),
-        Do::Answer => ("designs-answer", Lucide::MessageSquare, "Answer"),
-        Do::Stop => ("designs-stop", Lucide::Square, "Stop"),
-        Do::Look => ("designs-look", Lucide::Eye, "Look"),
-        Do::Later => ("designs-later", Lucide::Clock, "Later"),
-        Do::Keep => ("designs-keep", Lucide::Check, "Keep"),
-        Do::KeepNone => ("designs-none", Lucide::X, "None of these"),
-        Do::GoOn => ("designs-go-on", Lucide::Play, "Go on"),
-        Do::Again => ("designs-again", Lucide::RefreshCw, "Try again"),
-        Do::Model => ("designs-model", Lucide::Sparkles, "Pick a model"),
-        Do::SignIn => ("designs-sign-in", Lucide::KeyRound, "Sign in"),
-        Do::LetGo => ("designs-let-go", Lucide::X, "Never mind"),
-        Do::Remove => ("designs-let-go", Lucide::X, "Remove page"),
-        Do::AsItIs => ("designs-as-it-is", Lucide::Eye, "The page as it is"),
-        Do::Export => return of("designs-export", Lucide::Download, t!("designs-export")),
-        Do::Rest => return of("designs-rest", Lucide::Check, t!("designs-do-rest")),
-        Do::Enough => return of("designs-let-go", Lucide::X, t!("designs-do-enough")),
-        Do::Add => return of("designs-add", Lucide::ImagePlus, t!("designs-do-add")),
-        Do::Unseen => return of("designs-unseen", Lucide::Pencil, t!("designs-do-unseen")),
+        Do::Build => ("designs-build", Lucide::Hammer, t!("designs-build-this")),
+        Do::Thread => (
+            "designs-follow",
+            Lucide::MessageSquare,
+            t!("designs-its-thread"),
+        ),
+        Do::Answer => (
+            "designs-answer",
+            Lucide::MessageSquare,
+            t!("designs-answer"),
+        ),
+        Do::Stop => ("designs-stop", Lucide::Square, t!("composer-stop")),
+        Do::Look => ("designs-look", Lucide::Eye, t!("designs-look")),
+        Do::Later => ("designs-later", Lucide::Clock, t!("updater-later")),
+        Do::Keep => ("designs-keep", Lucide::Check, t!("designs-keep")),
+        Do::KeepNone => ("designs-none", Lucide::X, t!("designs-keep-none")),
+        Do::GoOn => ("designs-go-on", Lucide::Play, t!("designs-go-on")),
+        Do::Again => (
+            "designs-again",
+            Lucide::RefreshCw,
+            t!("connections-try-again"),
+        ),
+        Do::Model => ("designs-model", Lucide::Sparkles, t!("designs-pick-model")),
+        Do::SignIn => ("designs-sign-in", Lucide::KeyRound, t!("settings-sign-in")),
+        Do::LetGo => ("designs-let-go", Lucide::X, t!("designs-let-go")),
+        Do::Remove => ("designs-let-go", Lucide::X, t!("designs-remove-page")),
+        Do::AsItIs => ("designs-as-it-is", Lucide::Eye, t!("designs-as-it-is")),
+        Do::Export => ("designs-export", Lucide::Download, t!("designs-export")),
+        Do::Rest => ("designs-rest", Lucide::Check, t!("designs-do-rest")),
+        Do::Enough => ("designs-let-go", Lucide::X, t!("designs-do-enough")),
+        Do::Add => ("designs-add", Lucide::ImagePlus, t!("designs-do-add")),
+        Do::Unseen => ("designs-unseen", Lucide::Pencil, t!("designs-do-unseen")),
     };
     (id, icon, words.into())
 }
@@ -278,13 +293,13 @@ impl DesignsView {
         }
         let open = self.menu.is_some_and(|(of, _)| of == MenuOf::Frame);
         let more = self
-            .small("designs-more", "More", cx)
+            .small("designs-more", &t!("designs-more"), cx)
             .test_support()
-            .aria_label(format!("What can be done with {}", f.name))
+            .aria_label(t!("designs-more-of", screen = &f.name))
             .w(px(height::SMALL))
             .justify_center()
             .when(open, |el| el.bg(look::pressed(cx)))
-            .tip("More  .")
+            .tip(format!("{}  .", t!("designs-more")))
             .child(
                 Icon::new(Lucide::Ellipsis)
                     .size(px(14.))
@@ -350,7 +365,7 @@ impl DesignsView {
                 .child(says.clone())
                 .tip(format!("{says}  {key}")),
             false if what == Do::AsItIs => (el.w(px(height::SMALL)).justify_center())
-                .tip(format!("{says}, held to compare  {key}")),
+                .tip(format!("{}  {key}", t!("designs-held", action = &*says))),
             false => (el.w(px(height::SMALL)).justify_center()).tip(format!("{says}  {key}")),
         };
         if what == Do::AsItIs {

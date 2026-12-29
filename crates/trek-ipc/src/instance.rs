@@ -16,6 +16,7 @@ use std::io::{BufReader, Write as _};
 use std::path::Path;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
+use trek_i18n::{Said, said};
 
 /// The most arguments one launch may hand over (each is a link or a path).
 pub const MAX_ARGS: usize = 64;
@@ -66,32 +67,24 @@ impl Open {
 pub enum ForwardError {
     /// Nothing answering at that address (yet, or any more), or something there Trek won't talk
     /// to (a pipe another process serves): try again, or give up.
-    Unreachable(String),
+    Unreachable(Said),
     /// The running Trek answered, and said no.
-    Refused(String),
+    Refused(Said),
     /// Connected, but no answer within the time given: the running Trek is hung or very busy.
     TimedOut,
-}
-
-impl std::fmt::Display for ForwardError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ForwardError::Unreachable(e) => write!(f, "couldn't reach the running Trek: {e}"),
-            ForwardError::Refused(e) => write!(f, "the running Trek said no: {e}"),
-            ForwardError::TimedOut => write!(f, "the running Trek didn't answer in time"),
-        }
-    }
 }
 
 /// Hand `open` to the Trek listening at `address` and wait, at most `within`, for it to say it
 /// has them. On Windows the pipe must be served by its own user and by the process its name
 /// carries (`PipeStream::connect`), as for any other connection to Trek.
 pub fn forward(address: &Path, open: &Open, within: Duration) -> Result<(), ForwardError> {
-    let stream = Stream::connect(address).map_err(|e| ForwardError::Unreachable(e.to_string()))?;
+    let stream =
+        Stream::connect(address).map_err(|e| ForwardError::Unreachable(e.to_string().into()))?;
     let reader = stream
         .try_clone()
-        .map_err(|e| ForwardError::Unreachable(e.to_string()))?;
-    let handle = crate::handle_of(&stream).map_err(|e| ForwardError::Unreachable(e.to_string()))?;
+        .map_err(|e| ForwardError::Unreachable(e.to_string().into()))?;
+    let handle =
+        crate::handle_of(&stream).map_err(|e| ForwardError::Unreachable(e.to_string().into()))?;
     // Shut the connection down when the time is up: the read below then ends at once.
     let (finished, finish) = std::sync::mpsc::channel::<()>();
     let watchdog = std::thread::spawn(move || {
@@ -104,9 +97,9 @@ pub fn forward(address: &Path, open: &Open, within: Duration) -> Result<(), Forw
     let answer = (|| {
         let mut w = stream;
         w.write_all(encode(&open.to_frame()).as_bytes())
-            .map_err(|e| ForwardError::Unreachable(e.to_string()))?;
+            .map_err(|e| ForwardError::Unreachable(e.to_string().into()))?;
         read_frame(&mut BufReader::new(reader), MAX_ANSWER)
-            .map_err(|e| ForwardError::Unreachable(e.to_string()))
+            .map_err(|e| ForwardError::Unreachable(e.to_string().into()))
     })();
     drop(finished);
     let late = watchdog.join().unwrap_or(true);
@@ -114,24 +107,18 @@ pub fn forward(address: &Path, open: &Open, within: Duration) -> Result<(), Forw
         _ if late => return Err(ForwardError::TimedOut),
         Ok(Some(line)) => line,
         Ok(None) => {
-            return Err(ForwardError::Unreachable(
-                "it closed the connection without answering".into(),
-            ));
+            return Err(ForwardError::Unreachable(said!("launch-hung-up")));
         }
         Err(e) => return Err(e),
     };
-    let v: Value = serde_json::from_str(&line)
-        .map_err(|_| ForwardError::Refused("it answered something that isn't JSON".into()))?;
+    let v: Value =
+        serde_json::from_str(&line).map_err(|_| ForwardError::Refused(said!("launch-not-json")))?;
     match (v.get("ok"), v.get("error")) {
         (Some(Value::Bool(true)), None) => Ok(()),
         (_, Some(e)) => Err(ForwardError::Refused(
-            e.as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| e.to_string()),
+            e.as_str().map_or_else(|| e.to_string().into(), Said::from),
         )),
-        _ => Err(ForwardError::Refused(
-            "it answered something unexpected".into(),
-        )),
+        _ => Err(ForwardError::Refused(said!("launch-unexpected"))),
     }
 }
 

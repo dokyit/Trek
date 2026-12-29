@@ -4,13 +4,14 @@
 //! From there on it's a thread like any other: its project, its worktree, its agent and what it
 //! may do are what the person picked. Nothing on the board changes.
 
-use super::{Asking, DesignsView, MenuOf};
+use super::{Asking, DesignsView, MenuOf, said_by};
 use crate::attachments;
 use crate::workspace::{Prefs, Route, Scope};
 use gpui_kit::*;
 use std::path::PathBuf;
 use trek_core::HandHolding;
 use trek_core::designs::{Frame, hand, walk};
+use trek_i18n::{Said, t};
 
 /// Where what's picked is to be built.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -25,14 +26,14 @@ impl DesignsView {
     /// B: ask where the picked screens are to be built, in the place of the message box.
     pub(super) fn ask_build(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.choosing.is_some() {
-            return self.tell("Keep one of the versions first.", cx);
+            return self.tell(t!("designs-keep-one-first"), cx);
         }
         if self.picked.is_empty() {
-            return self.say("Pick a screen to build.", cx);
+            return self.say(t!("designs-pick-to-build"), cx);
         }
         let ws = self.workspace.read(cx);
         if ws.projects.is_empty() {
-            return self.tell("Add a project first: what’s built goes in its folder.", cx);
+            return self.tell(t!("designs-add-project-first"), cx);
         }
         // The one that was last built in, or worked in.
         let last = self
@@ -49,7 +50,7 @@ impl DesignsView {
         self.asking = None::<Asking>;
         self.menu = None;
         self.focus.focus(window, cx);
-        self.say("Where should it be built? Return builds it.", cx);
+        self.say(t!("designs-where-to-build"), cx);
     }
 
     /// The projects there are to build in.
@@ -143,7 +144,7 @@ impl DesignsView {
     /// Have the picked screens built in `project`, as `prefs` say; `more` is what the person adds.
     pub fn build(&mut self, project: PathBuf, prefs: Prefs, more: String, cx: &mut Context<Self>) {
         if self.choosing.is_some() {
-            return self.say("Keep one of the versions first.", cx);
+            return self.say(t!("designs-keep-one-first"), cx);
         }
         let Some(kept) = self.kept.clone() else {
             return;
@@ -154,7 +155,7 @@ impl DesignsView {
             .filter_map(|id| kept.board.frame(id).cloned())
             .collect();
         if frames.is_empty() {
-            return self.say("Pick a screen to build.", cx);
+            return self.say(t!("designs-pick-to-build"), cx);
         }
         let style = self.style.learned.clone();
         let workspace = self.workspace.clone();
@@ -162,15 +163,17 @@ impl DesignsView {
         let ids: Vec<String> = frames.iter().map(|f| f.id.clone()).collect();
         let what = match frames.as_slice() {
             [one] => one.name.clone(),
-            all => format!("{} screens", all.len()),
+            all => t!("designs-count-screens", count = all.len()),
         };
-        let place = (project.file_name())
-            .map_or("its project".into(), |n| n.to_string_lossy().into_owned());
+        let place = (project.file_name()).map_or_else(
+            || t!("designs-its-project"),
+            |n| n.to_string_lossy().into_owned(),
+        );
         let laid = cx.background_spawn(async move { hand::ready(&kept, &frames, style.as_ref()) });
         cx.spawn(async move |this, cx| {
             let sent = async {
-                let mut handed = laid.await.map_err(|e| e.to_string())?;
-                let title = handed.title();
+                let mut handed = laid.await.map_err(|e| said_by(&e))?;
+                let title = handed.title().shown().into_owned();
                 let made = workspace.update(cx, |ws, cx| {
                     let named = title.clone();
                     ws.make_thread(Some(project), prefs, &title, false, |t| t.title = named, cx)
@@ -179,7 +182,7 @@ impl DesignsView {
                     Ok(id) => id,
                     Err(why) => {
                         cx.background_spawn(async move { handed.drop_it() }).await;
-                        return Err(why.to_string());
+                        return Err(why.said());
                     }
                 };
                 let given = cx.background_spawn({
@@ -193,17 +196,17 @@ impl DesignsView {
                         anyhow::Ok((handed.words(&more), pictures))
                     }
                 });
-                let (words, pictures) = given.await.map_err(|e| e.to_string())?;
+                let (words, pictures) = given.await.map_err(|e| said_by(&e))?;
                 workspace.update(cx, |ws, cx| {
                     ws.send_to(&id, words, pictures, cx);
                     ws.navigate(Route::Thread(id.clone()), cx);
                 });
-                Ok::<_, String>(id)
+                Ok::<_, Said>(id)
             };
             let sent = sent.await;
             let _ = this.update(cx, |this, cx| {
                 if let Err(why) = &sent {
-                    this.tell(format!("That couldn’t be handed over: {why}"), cx)
+                    this.tell(t!("designs-not-handed", why = why.shown()), cx)
                 }
                 this.note_built(&dir, ids, what, &place, sent, cx);
             });

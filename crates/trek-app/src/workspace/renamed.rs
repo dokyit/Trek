@@ -4,6 +4,7 @@
 use super::{Workspace, grok_agent};
 use trek_agents::AcpInfo;
 use trek_core::{AgentId, grok_build};
+use trek_i18n::Said;
 
 /// Grok Build under the id it had as Cursor.
 pub(super) const OLD: &str = "acp:cursor";
@@ -36,7 +37,7 @@ impl Workspace {
     }
 
     /// Keep what the ACP agent keyed `key` said of itself.
-    pub(super) fn keep_acp_info(&mut self, key: String, info: Result<AcpInfo, String>) {
+    pub(super) fn keep_acp_info(&mut self, key: String, info: Result<AcpInfo, Said>) {
         let new = grok_agent().key();
         let other = if key == new { OLD.to_string() } else { new };
         if self.same_cli(&key, &other) {

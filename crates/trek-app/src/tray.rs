@@ -237,12 +237,18 @@ fn on_taskbar(_: &TrayIcon) -> bool {
     true
 }
 
-const SHOW_BEHIND: &str = "Show Background Use";
-const HIDE_BEHIND: &str = "Hide Background Use";
+/// The menu's items whose words change only with the language (`relabel`).
+struct Named {
+    open: MenuItem,
+    new_thread: MenuItem,
+    settings: MenuItem,
+    quit: MenuItem,
+}
 
 pub struct Tray {
     icon: TrayIcon,
     status: MenuItem,
+    named: Named,
     /// Brings back the picture-in-picture window of background computer use, or puts it away.
     behind: MenuItem,
     glyph: Glyph,
@@ -301,23 +307,19 @@ struct Parts {
     icon: TrayIcon,
     status: MenuItem,
     behind: MenuItem,
-    ids: (
-        tray_icon::menu::MenuId,
-        tray_icon::menu::MenuId,
-        tray_icon::menu::MenuId,
-        tray_icon::menu::MenuId,
-        tray_icon::menu::MenuId,
-    ),
+    named: Named,
     rx: async_channel::Receiver<tray_icon::menu::MenuId>,
 }
 
 fn build() -> anyhow::Result<Parts> {
-    let status = MenuItem::new("No agents running", false, None);
-    let behind = MenuItem::new(SHOW_BEHIND, false, None);
-    let open = MenuItem::new("Open Trek", true, None);
-    let new_thread = MenuItem::new("New Thread", true, None);
-    let settings = MenuItem::new("Settings…", true, None);
-    let quit = MenuItem::new(t!("platform-quit"), true, None);
+    let status = MenuItem::new(t!("tray-idle"), false, None);
+    let behind = MenuItem::new(t!("tray-show-background"), false, None);
+    let named = Named {
+        open: MenuItem::new(t!("tray-open"), true, None),
+        new_thread: MenuItem::new(t!("menu-new-thread"), true, None),
+        settings: MenuItem::new(t!("menu-settings"), true, None),
+        quit: MenuItem::new(t!("platform-quit"), true, None),
+    };
     let menu = Menu::new();
     // Background use is a Mac thing: Windows' computer use works in front, and Linux has none, so
     // there is never a picture to show or hide.
@@ -331,11 +333,11 @@ fn build() -> anyhow::Result<Parts> {
     }
     items.extend([
         &first as &dyn tray_icon::menu::IsMenuItem,
-        &open,
-        &new_thread,
+        &named.open,
+        &named.new_thread,
         &second,
-        &settings,
-        &quit,
+        &named.settings,
+        &named.quit,
     ]);
     menu.append_items(&items)?;
     let icon = with_glyph(
@@ -353,7 +355,7 @@ fn build() -> anyhow::Result<Parts> {
     let (tx, rx) = async_channel::unbounded::<tray_icon::menu::MenuId>();
     if cfg!(windows) {
         // A left click is "Open Trek".
-        let (tx, open) = (tx.clone(), open.id().clone());
+        let (tx, open) = (tx.clone(), named.open.id().clone());
         tray_icon::TrayIconEvent::set_event_handler(Some(move |e: tray_icon::TrayIconEvent| {
             if let tray_icon::TrayIconEvent::Click {
                 button: tray_icon::MouseButton::Left,
@@ -368,18 +370,11 @@ fn build() -> anyhow::Result<Parts> {
     MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
         let _ = tx.try_send(e.id);
     }));
-    let ids = (
-        open.id().clone(),
-        new_thread.id().clone(),
-        settings.id().clone(),
-        quit.id().clone(),
-        behind.id().clone(),
-    );
     Ok(Parts {
         icon,
         status,
         behind,
-        ids,
+        named,
         rx,
     })
 }
@@ -390,9 +385,16 @@ impl Tray {
             icon,
             status,
             behind,
-            ids,
+            named,
             rx,
         } = parts;
+        let ids = (
+            named.open.id().clone(),
+            named.new_thread.id().clone(),
+            named.settings.id().clone(),
+            named.quit.id().clone(),
+            behind.id().clone(),
+        );
         // Weak: the menu's events can come for as long as the app lives.
         let ws = workspace.downgrade();
         let events = cx.spawn(async move |_, cx| {
@@ -473,6 +475,7 @@ impl Tray {
             icon,
             on_taskbar: up,
             status,
+            named,
             behind,
             glyph: Glyph::Idle,
             shown: Glyph::Idle.name(),
@@ -513,9 +516,9 @@ impl Tray {
     /// is away; "Hide" while it shows; greyed out otherwise.
     fn sync_behind(&mut self, b: &crate::background_use::BackgroundUse) {
         self.behind.set_text(if b.showing() {
-            HIDE_BEHIND
+            t!("tray-hide-background")
         } else {
-            SHOW_BEHIND
+            t!("tray-show-background")
         });
         self.behind.set_enabled(!b.sessions.is_empty());
     }
@@ -529,13 +532,9 @@ impl Tray {
     fn sync(&mut self, (needs, working, reduce): (usize, usize, bool), cx: &mut Context<Self>) {
         let glyph = Glyph::for_state(needs, working);
         let text = match (needs, working) {
-            (0, 0) => "No agents running".to_string(),
-            (0, w) => format!("{w} agent{} working", if w == 1 { "" } else { "s" }),
-            (n, _) => format!(
-                "{n} thread{} need{} you",
-                if n == 1 { "" } else { "s" },
-                if n == 1 { "s" } else { "" }
-            ),
+            (0, 0) => t!("tray-idle"),
+            (0, w) => t!("tray-working", count = w),
+            (n, _) => t!("app-needs-you", count = n),
         };
         self.status.set_text(text);
         if glyph != self.glyph {
@@ -604,6 +603,23 @@ pub fn shown(cx: &App) -> Option<(&'static str, bool, String)> {
 pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
     let on = workspace.read(cx).settings.notifications.menu_bar_icon;
     set_enabled(workspace, on, cx);
+}
+
+/// Put the menu's words in the language Trek is in now.
+pub fn relabel(workspace: &Entity<Workspace>, cx: &mut App) {
+    let Some(tray) = cx.try_global::<TrayGlobal>().map(|g| g.0.clone()) else {
+        return;
+    };
+    tray.update(cx, |this, cx| {
+        this.named.open.set_text(t!("tray-open"));
+        this.named.new_thread.set_text(t!("menu-new-thread"));
+        this.named.settings.set_text(t!("menu-settings"));
+        this.named.quit.set_text(t!("platform-quit"));
+        let background_use = workspace.read(cx).background_use.clone();
+        this.sync_behind(background_use.read(cx));
+        let state = Tray::read_state(workspace.read(cx), cx);
+        this.sync(state, cx);
+    });
 }
 
 /// Add or remove the menu bar item (`notifications.menu_bar_icon`). Dropping the tray entity

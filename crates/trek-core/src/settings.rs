@@ -2,6 +2,7 @@
 
 use crate::types::{Effort, HandHolding};
 use serde::{Deserialize, Serialize};
+use trek_i18n::{Said, said};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -102,31 +103,27 @@ pub struct LoadProblem {
 }
 
 impl LoadProblem {
-    pub fn message(&self) -> String {
-        let copy = self
-            .backup
-            .as_ref()
-            .map(|b| format!(" A copy is at {}.", crate::paths::tildify(b)))
-            .unwrap_or_default();
-        if self.unreadable {
-            format!(
-                "settings.toml couldn't be read ({}). Trek is using its defaults and won't save changes until the file is fixed or removed and Trek restarted.{copy}",
-                self.error.lines().next().unwrap_or("not TOML").trim()
+    pub fn message(&self) -> Said {
+        let said = if self.unreadable {
+            said!(
+                "launch-settings-unreadable",
+                why = self.error.lines().next().unwrap_or("not TOML").trim()
             )
         } else {
-            let mut names = self
-                .dropped
-                .iter()
-                .take(4)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ");
-            if self.dropped.len() > 4 {
-                names.push_str(&format!(" and {} more", self.dropped.len() - 4));
-            }
-            format!(
-                "Some settings couldn't be read and use their defaults for now: {names}. They're kept in the file unless you change them.{copy}"
+            said!(
+                "launch-settings-dropped",
+                settings = (self.dropped.iter().take(4).cloned())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                more = self.dropped.len().saturating_sub(4)
             )
+        };
+        match &self.backup {
+            Some(b) => said.and(
+                " ",
+                said!("launch-settings-copy", path = crate::paths::tildify(b)),
+            ),
+            None => said,
         }
     }
 }

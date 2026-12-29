@@ -7,7 +7,7 @@
 //! What can't be seen is said before anything is drawn (`Fault::NotSeen` and its like), with what
 //! to do about it: nobody gets a new version of something nobody looked at without knowing.
 
-use super::{Area, Cam, DesignsView, bring, live};
+use super::{Area, Cam, DesignsView, bring, live, said_by};
 use crate::workspace::Workspace;
 use gpui_kit::*;
 use std::collections::BTreeMap;
@@ -19,6 +19,7 @@ use trek_core::designs::real::{self, REAL, REAL_JS, Real};
 use trek_core::designs::seek::{self, At, Named};
 use trek_core::designs::work::{Ask, Sight, Start};
 use trek_core::designs::{self, Frame, Kind};
+use trek_i18n::{Said, said, t};
 
 /// How wide a real page is looked at.
 const WIDE: f32 = 1440.;
@@ -35,7 +36,7 @@ const PIECES: (u32, u32) = (6, 3);
 /// Why a page can't be seen.
 pub(super) enum Stop {
     Behind,
-    Not(String),
+    Not(Said),
 }
 
 impl Stop {
@@ -44,7 +45,7 @@ impl Stop {
         match self {
             Stop::Behind => Why::said(Fault::Behind, at),
             // One line each: `why::what` says them apart.
-            Stop::Not(why) => Why::said(Fault::NotSeen, format!("{at}\n{why}")),
+            Stop::Not(why) => Why::said(Fault::NotSeen, Said::from(at).and("\n", why)),
         }
     }
 }
@@ -152,7 +153,7 @@ async fn open(
     match there(address).await {
         Ok(Ok(())) => {}
         Ok(Err(why)) => return Err(Stop::Not(no_way(why))),
-        Err(_) => return Err(Stop::Not(super::work::GONE.into())),
+        Err(_) => return Err(Stop::Not(super::work::trek_closed())),
     }
     let window = live::window(workspace, cx).map_err(Stop::Not)?;
     let site = live::site(address, (WIDE, live::TALL), window, cx)
@@ -162,10 +163,9 @@ async fn open(
     if let Ok(Err(why @ designs::fetch::No::Inside)) = there(&site.at).await {
         return Err(Stop::Not(no_way(why)));
     }
-    let mut real =
-        Real::read(&site.said).ok_or_else(|| Stop::Not(trek_i18n::t!("designs-real-silent")))?;
+    let mut real = Real::read(&site.said).ok_or_else(|| Stop::Not(said!("designs-real-silent")))?;
     if real.status >= 400 {
-        let why = trek_i18n::t!("designs-real-status", status = real.status as i64);
+        let why = said!("designs-real-status", status = real.status as i64);
         return Err(Stop::Not(why));
     }
     // A page for signing in is what's wanted only by someone who named that page.
@@ -205,17 +205,16 @@ async fn visit(
         super::pics::free(ready.base);
         anyhow::Ok(ready.frame)
     });
-    let frame = frame.await.map_err(|e| Stop::Not(e.to_string()))?;
+    let frame = frame.await.map_err(|e| Stop::Not(said_by(&e)))?;
     Ok((frame, real, name))
 }
 
-fn no_way(why: designs::fetch::No) -> String {
+fn no_way(why: designs::fetch::No) -> Said {
     use designs::fetch::No;
-    use trek_i18n::t;
     match why {
-        No::Nowhere => t!("designs-real-nowhere"),
-        No::Inside => t!("designs-real-inside"),
-        No::Silent => t!("designs-real-silent"),
+        No::Nowhere => said!("designs-real-nowhere"),
+        No::Inside => said!("designs-real-inside"),
+        No::Silent => said!("designs-real-silent"),
     }
 }
 
@@ -228,7 +227,7 @@ async fn file(
     cx: &AsyncApp,
 ) -> Result<(Frame, Real), Stop> {
     let made = bring::page_file(html.into(), WIDE, board.into(), workspace, cx).await;
-    let (mut frame, style, _) = made.map_err(|e| Stop::Not(e.to_string()))?;
+    let (mut frame, style, _) = made.map_err(|e| Stop::Not(said_by(&e)))?;
     frame.name = name.to_string();
     frame.seen_for = html.file_name().map(|n| n.to_string_lossy().into_owned());
     let real = read_file(board, &frame.id, style, workspace, cx).await?;
@@ -243,12 +242,12 @@ async fn read_file(
     workspace: &Entity<Workspace>,
     cx: &AsyncApp,
 ) -> Result<Real, Stop> {
-    let not = |why: String| Stop::Not(why);
+    let not = Stop::Not;
     let files = cx.background_spawn({
         let (board, id) = (board.to_path_buf(), id.to_string());
         async move { Files::kept(&board, &id) }
     });
-    let files = files.await.map_err(|e| not(e.to_string()))?;
+    let files = files.await.map_err(|e| not(said_by(&e)))?;
     let window = live::window(workspace, cx).map_err(not)?;
     let size = (WIDE, live::TALL);
     let said = live::said(std::rc::Rc::new(files.clone()), size, REAL_JS, window, cx).await;
@@ -269,7 +268,7 @@ async fn read_file(
         real.keep(&board, &id)?;
         anyhow::Ok(real)
     });
-    keep.await.map_err(|e| Stop::Not(e.to_string()))
+    keep.await.map_err(|e| Stop::Not(said_by(&e)))
 }
 
 /// The pictures and fonts of the real page kept for `id`, fetched if they haven't been. What
@@ -354,7 +353,7 @@ pub(super) async fn see(
     id: &str,
     cx: &mut AsyncApp,
 ) -> Result<Seen, Why> {
-    let gone = |_| Why::from(super::work::GONE);
+    let gone = |_| Why::from(super::work::trek_closed());
     let known = this
         .update(cx, |this, cx| {
             let job = this.jobs.iter().find(|j| j.id == id)?;
@@ -701,10 +700,7 @@ impl DesignsView {
         let Some(job) = self.job(id) else { return };
         job.seeing = what.map(SharedString::from);
         if let Some(what) = job.seeing.clone() {
-            self.say(
-                trek_i18n::t!("designs-real-looking", what = what.to_string()),
-                cx,
-            );
+            self.say(t!("designs-real-looking", what = what.to_string()), cx);
         }
         self.changed(cx);
     }

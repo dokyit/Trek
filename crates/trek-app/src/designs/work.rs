@@ -7,7 +7,7 @@
 
 use super::live::{self, Asks};
 use super::part::OnPart;
-use super::{Cam, DesignsView, bring, real, why};
+use super::{Cam, DesignsView, bring, is_called, real, said_by, why};
 use crate::workspace::design::BoardWork;
 use crate::workspace::{Scope, Workspace};
 use gpui_kit::*;
@@ -21,14 +21,24 @@ use trek_core::designs::work::{self, Ask, Idea, Start, TAKES, Take};
 use trek_core::designs::{self, Asked, Board, Frame};
 use trek_core::store::{INTERRUPTED, Item, Thread};
 use trek_core::{HandHolding, RunState};
-use trek_i18n::t;
+use trek_i18n::{Said, said, t};
 
 /// How often the thread and its folder are looked at.
 const LOOKS: Duration = Duration::from_millis(600);
 /// A turn that hasn't begun after this isn't going to.
 const BEGINS: Duration = Duration::from_secs(60);
 /// What a page is called until its agent has said what it is.
-pub(super) const UNNAMED: &str = "New page";
+pub(super) fn unnamed() -> Said {
+    said!("designs-new-page")
+}
+
+/// What the page called `name` is a copy of, or `name` when it's none.
+pub(super) fn copied_from(name: &str) -> &str {
+    let end = said!("designs-improved", screen = "");
+    let of = end.everywhere().find_map(|end| name.strip_suffix(&*end));
+    of.unwrap_or(name)
+}
+
 /// A file nothing was written to for this long is whole, though the agent goes on.
 const WHOLE: Duration = Duration::from_secs(3);
 
@@ -134,7 +144,9 @@ impl Job {
 }
 
 /// Why a request wasn't done, when nothing else was the matter.
-pub(super) const CLOSED: &str = "Trek was closed before this was done.";
+pub(super) fn closed() -> Said {
+    said!("designs-why-closed")
+}
 
 /// What a page file came to: the frame's new files under `id`.
 pub(super) struct Came {
@@ -162,13 +174,13 @@ pub(super) async fn keep(
     pixels: image::RgbaImage,
     board: PathBuf,
     cx: &AsyncApp,
-) -> Result<Came, String> {
+) -> Result<Came, Said> {
     let kept = cx.background_spawn(async move {
         let ready = bring::page_ready(None, width, pixels)?;
         bring::keep_page(&board, &files, &ready)?;
         anyhow::Ok((ready.frame.id, (ready.frame.w, ready.frame.h)))
     });
-    let (id, size) = kept.await.map_err(|e| e.to_string())?;
+    let (id, size) = kept.await.map_err(|e| said_by(&e))?;
     Ok(Came {
         id,
         size,
@@ -183,7 +195,7 @@ async fn take_in(
     board: PathBuf,
     workspace: &Entity<Workspace>,
     cx: &AsyncApp,
-) -> Result<Came, String> {
+) -> Result<Came, Said> {
     let files = Rc::new(files);
     let window = live::window(workspace, cx)?;
     let asks = Asks {
@@ -228,9 +240,9 @@ impl DesignsView {
         };
         use crate::workspace::Unready;
         let to_do = match why {
-            Unready::SignedOut => "Sign in or pick another agent here.",
-            Unready::NotRunning => "Start it, or pick another agent here.",
-            Unready::NotInstalled => "Pick another agent here.",
+            Unready::SignedOut => t!("designs-agent-sign-in"),
+            Unready::NotRunning => t!("designs-agent-start"),
+            Unready::NotInstalled => t!("designs-agent-pick"),
         };
         self.tell(format!("{} {to_do}", why.says(&name)), cx);
         self.pick_model(cx);
@@ -260,7 +272,7 @@ impl DesignsView {
         };
         let mut copy = from.clone();
         copy.id = uuid::Uuid::now_v7().simple().to_string();
-        copy.name = format!("{}, improved", from.name);
+        copy.name = t!("designs-improved", screen = &from.name);
         copy.added = chrono::Utc::now().timestamp_millis();
         (copy.takes, copy.kept, copy.fresh) = (vec![], None, false);
         // What comes of it is a drawing: the real one is the one it's a copy of.
@@ -274,7 +286,7 @@ impl DesignsView {
             let copied = copied.await;
             let _ = this.update(cx, |this, cx| {
                 if let Err(why) = copied {
-                    return this.tell(format!("That couldn’t be copied: {why}"), cx);
+                    return this.tell(t!("designs-copy-failed", why = why.to_string()), cx);
                 }
                 if this.kept.as_ref().is_none_or(|k| k.dir != dir) {
                     return;
@@ -337,14 +349,14 @@ impl DesignsView {
         self.step(None);
         let id = format!("waits-{}", uuid::Uuid::now_v7().simple());
         let size = (1440., tall(1440.));
-        let mut frame = Frame::new(id.clone(), UNNAMED, designs::Kind::Web, size);
+        let mut frame = Frame::new(id.clone(), &unnamed().shown(), designs::Kind::Web, size);
         frame.added = chrono::Utc::now().timestamp_millis();
         let first = self.frames().is_empty();
         if let Some(kept) = &mut self.kept {
             (frame.x, frame.y) = kept.board.place(None, size);
             kept.board.frames.push(frame);
             let name = work::board_name(&words);
-            if first && kept.board.name == super::first::UNNAMED && !name.is_empty() {
+            if first && is_called(&kept.board.name, &super::first::unnamed()) && !name.is_empty() {
                 kept.board.name = name;
             }
         }
@@ -402,7 +414,7 @@ impl DesignsView {
         let after = job.here[n..].iter().rev().chain(&job.here[..n]).flatten();
         let mut after: Vec<String> = after.cloned().collect();
         after.insert(0, job.frame.clone());
-        let name = (job.ideas[n].as_ref()).map_or("A page".to_string(), |i| i.name.clone());
+        let name = (job.ideas[n].as_ref()).map_or_else(|| t!("designs-a-page"), |i| i.name.clone());
         let named = name.clone();
         let names = place || job.again;
         let words = match &job.ask {
@@ -516,7 +528,7 @@ impl DesignsView {
         if self.job_on(&at.id).is_none() {
             return Some(at);
         }
-        self.tell(format!("{} is being worked on already.", at.name), cx);
+        self.tell(t!("designs-worked-on", screen = &at.name), cx);
         None
     }
 
@@ -564,7 +576,7 @@ impl DesignsView {
                 let _ = this.update(cx, |this, cx| this.ended(&id, ended, cx));
             }
         });
-        self.say(format!("{}.", ask.title(&name)), cx);
+        self.say(format!("{}.", ask.title(&name).shown()), cx);
         let last = (self.kept.as_ref()).map_or(0, |k| k.board.newest(&frame));
         let before = left.is_some();
         let unseen = left.as_ref().is_some_and(|(left, _)| left.unseen);
@@ -854,7 +866,7 @@ impl DesignsView {
         if let Some(frame) = at.filter(|_| !came) {
             self.take_back(&dir, &id, &frame, &ask, cx);
         }
-        self.say("Let go.", cx);
+        self.say(t!("designs-let-go-said"), cx);
         self.greets |= self.is_blank();
         self.changed(cx);
     }
@@ -876,7 +888,7 @@ impl DesignsView {
             Some(kept) => of(&kept.board),
             None => designs::open(&job.board).ok().and_then(|k| of(&k.board)),
         };
-        name.unwrap_or_else(|| UNNAMED.into())
+        name.unwrap_or_else(|| unnamed().shown().into_owned())
     }
 
     /// A job is over: by itself, or with why nothing more comes of it.
@@ -910,7 +922,11 @@ impl DesignsView {
                     why.fault == Fault::WhichOne && self.one().is_some_and(|f| f.id == job.frame);
                 // It stays where it was asked for, to be gone on with or asked again.
                 let why = why::what(Some(&why), &job.agent);
-                let words = format!("{}: {}", job.ask.title(&name), why.shown());
+                let words = t!(
+                    "designs-job-failed",
+                    job = job.ask.title(&name).shown(),
+                    why = why.shown()
+                );
                 match self.one().is_some_and(|f| f.id == job.frame) {
                     true => self.say(words, cx),
                     false => self.tell(words, cx),
@@ -934,13 +950,16 @@ impl DesignsView {
                     }
                     Ask::Takes { .. } => {
                         self.did.insert(job.frame.clone(), job.agent.clone());
-                        format!("The versions of {name} are ready.")
+                        t!("designs-versions-ready", screen = &name)
                     }
-                    Ask::Part { name, .. } => format!("{name} is changed."),
+                    Ask::Part { name, .. } => t!(
+                        "designs-part-changed",
+                        part = trek_core::designs::part::said(name).shown()
+                    ),
                     Ask::New { .. } if job.here.iter().flatten().count() > 1 => {
-                        format!("{name} and the pages with it are ready.")
+                        t!("designs-pages-ready", screen = &name)
                     }
-                    _ => format!("{name} is ready."),
+                    _ => t!("designs-screen-ready", screen = &name),
                 };
                 self.say(words, cx);
             }
@@ -972,7 +991,7 @@ impl DesignsView {
             self.take_back(&job.board, &job.id, &job.frame, &job.ask, cx);
         }
         self.lay_takes(cx);
-        self.say("Stopped.", cx);
+        self.say(t!("designs-stopped"), cx);
         self.changed(cx);
     }
 
@@ -1120,14 +1139,14 @@ impl DesignsView {
         } else {
             Fault::Unsaved
         };
-        let why = Why::said(fault, why::first_words(&why.to_string()));
+        let why = Why::said(fault, why::fitted(&said_by(why)));
         let mut unsaid = true;
         for job in self.jobs.iter_mut().filter(|j| j.board == dir) {
             job.lost = Some(why.clone());
             unsaid = false;
         }
         if unsaid {
-            self.unsaid = Some(why::what(Some(&why), "").shown().into_owned());
+            self.unsaid = Some(why::what(Some(&why), ""));
         }
     }
 
@@ -1208,7 +1227,7 @@ impl DesignsView {
         let was = job.here[n].replace(came.id.clone());
         job.came = true;
         let idea = job.ideas[n].clone().unwrap_or_else(|| Idea {
-            name: "Another way".into(),
+            name: t!("designs-another-way"),
             idea: String::new(),
         });
         let (dir, frame) = (job.board.clone(), job.frame.clone());
@@ -1282,7 +1301,7 @@ impl DesignsView {
         self.changed(cx);
         self.read_pictures(cx);
         self.go(self.takes_cam(), cx);
-        self.say(format!("The versions of {name}. Return keeps one."), cx);
+        self.say(t!("designs-choosing", screen = &name), cx);
     }
 
     /// What's new on the frame `id` has been seen: also where undo goes back to.
@@ -1317,9 +1336,10 @@ impl DesignsView {
             && matches!(job.ask, Ask::Takes { .. })
         {
             row.extend((0..TAKES).filter(|n| job.here[*n].is_none()).map(|n| {
-                let name = (job.ideas[n].as_ref()).map_or("A version", |i| i.name.as_str());
+                let name = (job.ideas[n].as_ref())
+                    .map_or_else(|| t!("designs-a-version"), |i| i.name.clone());
                 let size = (of.w, of.h.min(tall(of.w)));
-                let f = Frame::new(waits(n), name, of.kind.clone(), size);
+                let f = Frame::new(waits(n), &name, of.kind.clone(), size);
                 (job.set, f)
             }));
         }
@@ -1396,7 +1416,7 @@ impl DesignsView {
     pub(super) fn keep_take(&mut self, cx: &mut Context<Self>) {
         let here = self.at().filter(|f| !is_waiting(&f.id));
         let Some(take) = here.map(|f| f.id.clone()) else {
-            return self.say("That one isn’t here yet.", cx);
+            return self.say(t!("designs-version-not-here"), cx);
         };
         let Some(c) = self.choosing.take() else {
             return;
@@ -1418,7 +1438,7 @@ impl DesignsView {
         self.save(cx);
         self.go(c.back, cx);
         self.follow(cx);
-        self.say(format!("{} is that version now.", c.name), cx);
+        self.say(t!("designs-is-that-version", screen = &*c.name), cx);
     }
 
     /// The page the takes are of, in the place of the one with the keyboard, while O is held.
@@ -1428,7 +1448,7 @@ impl DesignsView {
         let of = self.kept.as_ref()?.board.frame(&c.frame)?;
         let mut f = Frame::new(
             of.id.clone(),
-            "The page as it is",
+            &t!("designs-as-it-is"),
             of.kind.clone(),
             (of.w, of.h),
         );
@@ -1492,18 +1512,19 @@ pub(super) enum Status {
     /// It waits for the person: an answer, or a look. And how long it took, if that's known.
     Waits(SharedString, Option<SharedString>),
     /// It goes on by itself, later.
-    Rests(&'static str),
+    Rests(SharedString),
     /// Nobody is at what was asked for, and it isn't done.
-    Left(&'static str),
+    Left(SharedString),
 }
 
 impl Status {
     /// It in words, without the time.
     pub fn words(&self) -> SharedString {
         match self {
-            Status::Works(words, _) => words.clone(),
-            Status::Waits(words, _) => words.clone(),
-            Status::Rests(words) | Status::Left(words) => (*words).into(),
+            Status::Works(words, _)
+            | Status::Waits(words, _)
+            | Status::Rests(words)
+            | Status::Left(words) => words.clone(),
         }
     }
 }
@@ -1534,7 +1555,7 @@ impl DesignsView {
 
     /// A board is made, and it's the one that's open.
     pub fn another_board(&mut self, cx: &mut Context<Self>) {
-        self.new_board("Another", cx);
+        self.new_board(&t!("designs-another-board"), cx);
     }
 
     /// How many requests are being done.
@@ -1561,34 +1582,38 @@ impl DesignsView {
             // They're drawn one after the other: the first that isn't here is the one being drawn.
             let first = self.frames().iter().find(|f| is_waiting(&f.id));
             let now = first.is_some_and(|w| w.id == f.id);
-            return now.then(|| Status::Works("Drawing".into(), None));
+            return now.then(|| Status::Works(t!("designs-drawing").into(), None));
         }
         if let Some(job) = self.job_on(&f.id) {
             let here = job.here.iter().flatten().count();
-            let works = |words: SharedString| {
+            let works = |words: String| {
                 let since = lasted(job.began.elapsed().as_secs());
-                Status::Works(words, Some(since.into()))
+                Status::Works(words.into(), Some(since.into()))
             };
             return Some(match &job.ask {
-                _ if job.needs => Status::Waits("Asks you".into(), None),
-                _ if job.paused == Some(Waits::Connection) => Status::Rests("Offline"),
-                _ if job.paused.is_some() => Status::Rests("At the plan’s limit"),
+                _ if job.needs => Status::Waits(t!("designs-asks-you").into(), None),
+                _ if job.paused == Some(Waits::Connection) => {
+                    Status::Rests(t!("designs-offline").into())
+                }
+                _ if job.paused.is_some() => Status::Rests(t!("designs-at-limit").into()),
                 _ if job.seeing.is_some() => {
                     let what = job.seeing.clone().unwrap_or_default().to_string();
-                    works(t!("designs-real-looking", what = what).into())
+                    works(t!("designs-real-looking", what = what))
                 }
-                Ask::Redraw { .. } if job.looking => works("Looking it over".into()),
-                Ask::Redraw { words } if !words.trim().is_empty() => works("Drawing".into()),
-                Ask::Improve | Ask::Redraw { .. } => works("Improving".into()),
-                Ask::New { .. } if job.looking => works("Looking it over".into()),
+                Ask::Redraw { .. } if job.looking => works(t!("designs-looking-over")),
+                Ask::Redraw { words } if !words.trim().is_empty() => works(t!("designs-drawing")),
+                Ask::Improve | Ask::Redraw { .. } => works(t!("designs-improving")),
+                Ask::New { .. } if job.looking => works(t!("designs-looking-over")),
                 Ask::New { .. } => match job.ideas.iter().flatten().count() {
-                    all if all > 1 && here > 0 => works(format!("{here} of {all} pages").into()),
-                    _ => works("Drawing".into()),
+                    all if all > 1 && here > 0 => {
+                        works(t!("designs-pages-of", here = here, all = all))
+                    }
+                    _ => works(t!("designs-drawing")),
                 },
-                Ask::Change(_) | Ask::Part { .. } => works("Changing".into()),
-                Ask::Takes { .. } if job.looking => works("Looking them over".into()),
-                Ask::Takes { .. } if here == 0 => works("Five versions".into()),
-                Ask::Takes { .. } => works(format!("{here} of {TAKES} versions").into()),
+                Ask::Change(_) | Ask::Part { .. } => works(t!("designs-changing")),
+                Ask::Takes { .. } if job.looking => works(t!("designs-looking-over-all")),
+                Ask::Takes { .. } if here == 0 => works(t!("designs-five")),
+                Ask::Takes { .. } => works(t!("designs-versions-of", here = here, all = TAKES)),
             });
         }
         // One of several pages isn't ready while their agent may still change it: it looks over
@@ -1598,14 +1623,14 @@ impl DesignsView {
         };
         if f.fresh && !self.jobs.iter().any(drawn) {
             let took = self.chat.drawn_in(&f.id);
-            let took = took.map(|s| format!("drawn in {}", lasted(s.into())).into());
-            return Some(Status::Waits("Ready".into(), took));
+            let took = took.map(|s| t!("designs-drawn-in", time = lasted(s.into())).into());
+            return Some(Status::Waits(t!("designs-ready").into(), took));
         }
         let left = self.left_on(&f.id)?.1;
         match left.wrong.as_ref().map(|w| w.fault) {
             Some(Fault::First) => Some(Status::Waits(t!("designs-first-waits").into(), None)),
             Some(Fault::More) => None,
-            _ => Some(Status::Left("Not done")),
+            _ => Some(Status::Left(t!("designs-not-done").into())),
         }
     }
 }
@@ -1626,7 +1651,17 @@ pub(crate) fn is_waiting(id: &str) -> bool {
     id.starts_with("waits-")
 }
 
-pub(super) const GONE: &str = "Trek closed.";
+pub(super) fn trek_closed() -> Said {
+    said!("designs-cause-trek-closed")
+}
+
+pub(super) fn off_board() -> Said {
+    said!("designs-cause-off-board")
+}
+
+pub(super) fn was_stopped() -> Said {
+    said!("designs-cause-stopped")
+}
 
 /// Wait until the turn that was `sent` to the job's thread is over.
 pub(super) async fn turn_over(
@@ -1640,7 +1675,7 @@ pub(super) async fn turn_over(
     loop {
         cx.background_executor().timer(LOOKS).await;
         let turn = this.update(cx, |this, cx| this.turn(id, thread, &mut began, sent, cx));
-        match turn.map_err(|_| GONE.to_string())? {
+        match turn.map_err(|_| trek_closed())? {
             Turn::Runs => {}
             Turn::Over => return Ok(()),
             Turn::Ended(why) => return Err(why),
@@ -1654,7 +1689,7 @@ async fn drive(this: &WeakEntity<DesignsView>, id: &str, cx: &mut AsyncApp) -> R
     cx.background_executor()
         .timer(Duration::from_millis(1))
         .await;
-    let gone = |_| GONE.to_string();
+    let gone = |_| trek_closed();
     let part = this.read_with(cx, |this, _| {
         this.jobs.iter().any(|j| j.id == id && j.on.is_some())
     });
@@ -1673,7 +1708,7 @@ async fn drive(this: &WeakEntity<DesignsView>, id: &str, cx: &mut AsyncApp) -> R
             Some((ws, board, frame, job.ask.clone(), width, from, here))
         })
         .map_err(gone)?
-        .ok_or("it’s gone from the board.")?;
+        .ok_or_else(off_board)?;
     // What's there already is looked at before anything is drawn over it.
     let picture = {
         let page = board.join("frames").join(&frame).join(designs::page::ENTRY);
@@ -1728,7 +1763,7 @@ async fn drive(this: &WeakEntity<DesignsView>, id: &str, cx: &mut AsyncApp) -> R
             anyhow::Ok((of, Start { picture, ..start }))
         }
     });
-    let (folder, start) = laid.await.map_err(|e| e.to_string())?;
+    let (folder, start) = laid.await.map_err(|e| said_by(&e))?;
     // How it was: a product whose pages are full of colour may stay so.
     let window = live::window(&workspace, cx)?;
     let before = async {
@@ -1861,7 +1896,7 @@ async fn drive(this: &WeakEntity<DesignsView>, id: &str, cx: &mut AsyncApp) -> R
                 Ok((mark, _)) if taken[n] == Some(mark) => continue,
                 Ok((mark, page)) => (take_in(page, widths[n], board.clone(), &workspace, cx).await)
                     .map(|came| (mark, came)),
-                Err(why) => Err(why.to_string()),
+                Err(why) => Err(said_by(&why)),
             };
             let (mark, came) = match came {
                 Ok(came) => came,
@@ -1939,7 +1974,7 @@ async fn drive(this: &WeakEntity<DesignsView>, id: &str, cx: &mut AsyncApp) -> R
                     cx.notify();
                     Some(here)
                 });
-                let here = here.map_err(gone)?.ok_or("it was stopped.")?;
+                let here = here.map_err(gone)?.ok_or_else(was_stopped)?;
                 let (board, folder) = (board.clone(), folder.clone());
                 let made = here.iter().flatten().count();
                 let named: fn(usize) -> String = match redraw {
@@ -1981,7 +2016,7 @@ impl DesignsView {
         cx: &mut Context<Self>,
     ) -> Result<String, Why> {
         let job = self.jobs.iter().find(|j| j.id == id);
-        let job = job.ok_or("it was stopped.")?;
+        let job = job.ok_or_else(was_stopped)?;
         let title = job.ask.title(&self.name_for(job));
         let with = job.with.clone();
         let made = self.workspace.update(cx, |ws, cx| {
@@ -1992,12 +2027,12 @@ impl DesignsView {
             let folder = folder.to_path_buf();
             let shape = move |t: &mut trek_core::store::Thread| {
                 crate::workspace::design::in_folder(t, &folder);
-                (t.title, t.for_board) = (title, true);
+                (t.title, t.for_board) = (title.into(), true);
             };
             let thread = ws.make_thread(None, prefs, words, false, shape, cx);
-            let thread = thread.map_err(|e| e.to_string())?;
+            let thread = thread.map_err(|e| e.said())?;
             ws.send_to(&thread, words.to_string(), with, cx);
-            Ok::<_, String>((thread, agent))
+            Ok::<_, Said>((thread, agent))
         });
         let (thread, agent) = made?;
         if let Some(job) = self.job(id) {
@@ -2012,7 +2047,7 @@ impl DesignsView {
     /// The job goes on in the thread it was begun in.
     fn start_from(&mut self, id: &str, from: &From, cx: &mut Context<Self>) -> Result<String, Why> {
         let job = self.jobs.iter().find(|j| j.id == id);
-        let with = job.ok_or("it was stopped.")?.with.clone();
+        let with = job.ok_or_else(was_stopped)?.with.clone();
         let agent = self.workspace.update(cx, |ws, cx| {
             let agent = ws.thread(&from.thread)?.agent.display_name();
             if let Some(told) = &from.told {
@@ -2068,16 +2103,13 @@ impl DesignsView {
         // In the agent's own words. What it is is read from them as they were written, whatever
         // language Trek is in.
         let last = match last {
-            Some(Item::Error { text }) => Some((
-                why::of_error(text.as_str(), false),
-                text.shown().into_owned(),
-            )),
-            Some(Item::Limit { text, .. }) => Some((Fault::Limit, text)),
+            Some(Item::Error { text }) => Some((why::of_error(text.as_str(), false), text)),
+            Some(Item::Limit { text, .. }) => Some((Fault::Limit, text.into())),
             _ => None,
         };
         let because = |none: Fault| {
-            let (fault, said) = last.clone().unwrap_or((none, String::new()));
-            Why::said(fault, why::first_words(&said))
+            let (fault, said) = last.clone().unwrap_or((none, Said::default()));
+            Why::said(fault, why::fitted(&said))
         };
         if let Some(job) = self.job(id) {
             let now = (state == RunState::NeedsYou, paused);
@@ -2105,6 +2137,22 @@ impl DesignsView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_name_trek_gave_is_known_in_any_language() {
+        for said in [super::unnamed(), super::super::first::unnamed()] {
+            trek_i18n::set(trek_i18n::by_code("it").unwrap());
+            let given = said.shown().into_owned();
+            trek_i18n::set(trek_i18n::english());
+            assert_ne!(given, said.as_str());
+            assert!(super::is_called(&given, &said), "{given}");
+            assert!(super::is_called(&said, &said), "{said}");
+            assert!(!super::is_called("Home", &said));
+        }
+        for copy in ["Home, improved", "Home, migliorata", "Home"] {
+            assert_eq!(super::copied_from(copy), "Home");
+        }
+    }
+
     #[test]
     fn how_long_is_read_at_a_glance() {
         let of = |secs| super::lasted(secs);

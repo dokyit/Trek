@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::seal::Doubt;
 use trek_core::seal::facts;
-use trek_i18n::t;
+use trek_i18n::{Said, t};
 
 const WIDTH: f32 = 520.;
 
@@ -23,30 +23,18 @@ pub fn sentence(ws: &Workspace) -> Option<String> {
     if !ws.seal_waiting() && !ws.seal_needs_unlock() {
         return None;
     }
-    let store = crate::words::words().your_credential_store;
     Some(match ws.seal_doubt() {
-        Some(Doubt::Locked) => format!(
-            "Trek couldn't check your bots and phones, as {store} is locked: they wait for you."
-        ),
-        Some(Doubt::Changed | Doubt::Gone) => {
-            "Trek's own record of what you allow was changed outside Trek: your bots and phones wait for you."
-                .into()
-        }
-        Some(Doubt::Elsewhere) => {
-            "These bots and phones weren't set up in this Trek: they wait for you.".into()
-        }
+        Some(Doubt::Locked) => t!("seal-locked"),
+        Some(Doubt::Changed | Doubt::Gone) => t!("seal-changed"),
+        Some(Doubt::Elsewhere) => t!("seal-elsewhere"),
         None => match &ws.seal_waits()[..] {
-            [Waits::Back(names)] => format!(
-                "{} {} missing from Trek's files, and Trek put {} back.",
-                names.join(", "),
-                if names.len() == 1 { "was" } else { "were" },
-                if names.len() == 1 { "it" } else { "them" },
+            [Waits::Back(names)] => t!(
+                "seal-put-back",
+                names = names.join(", "),
+                count = names.len()
             ),
-            [Waits::Phone(d)] => format!(
-                "A phone, “{}”, was added outside Trek: it can't connect until you say it's yours.",
-                d.name
-            ),
-            _ => "Something was changed outside Trek: it isn't used until you've looked.".into(),
+            [Waits::Phone(d)] => t!("seal-phone-added", phone = &d.name),
+            _ => t!("seal-something"),
         },
     })
 }
@@ -82,7 +70,7 @@ pub fn notice(id: &'static str, ws: &Entity<Workspace>, cx: &App) -> Option<AnyE
                     Button::new(SharedString::from(format!("{id}-review")))
                         .xsmall()
                         .outline()
-                        .label("Review")
+                        .label(t!("seal-review"))
                         .on_click(move |_, window, cx| open(ws.clone(), window, cx)),
                 ),
             )
@@ -94,20 +82,16 @@ pub fn notice(id: &'static str, ws: &Entity<Workspace>, cx: &App) -> Option<AnyE
 pub struct Row {
     pub title: String,
     pub lines: Vec<String>,
-    pub keep: &'static str,
+    pub keep: String,
     /// `None`: there's nothing to undo.
-    pub drop: Option<&'static str>,
+    pub drop: Option<String>,
 }
 
-fn capital(s: &str) -> String {
-    let mut c = s.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
+fn shown(lines: &[Said]) -> Vec<String> {
+    lines.iter().map(|l| l.shown().into_owned()).collect()
 }
 
 pub fn row(ws: &Workspace, w: &Waits) -> Row {
-    let yours = "It's mine";
     match w {
         Waits::Phone(d) => {
             let (when, time) = match crate::time::since(d.paired_at) {
@@ -119,69 +103,63 @@ pub fn row(ws: &Workspace, w: &Waits) -> Row {
             Row {
                 title: d.name.clone(),
                 lines: vec![t!("seal-device", kind = kind, when = when, time = time)],
-                keep: yours,
-                drop: Some("Unpair"),
+                keep: t!("seal-mine"),
+                drop: Some(t!("mobile-unpair")),
             }
         }
         Waits::Bot(b) => {
-            let mut lines = vec![format!("A bot on {}.", b.platform.label())];
-            lines.extend(facts::bot_may(b));
+            let mut lines = vec![t!("seal-bot-on", platform = b.platform.label())];
+            lines.extend(shown(&facts::bot_may(b)));
             Row {
                 title: b.name.clone(),
                 lines,
-                keep: yours,
-                drop: Some("Remove"),
+                keep: t!("seal-mine"),
+                drop: Some(t!("settings-remove")),
             }
         }
         Waits::Changed(b) => {
-            let mut lines = match ws.bot(&b.id) {
+            let mut lines = shown(&match ws.bot(&b.id) {
                 Some(mine) => facts::bot_changes(mine, b),
                 None => facts::bot_may(b),
-            };
-            lines.push("Until you choose, it runs as you left it.".into());
+            });
+            lines.push(t!("seal-bot-meanwhile"));
             Row {
-                title: format!("Changes to {}", b.name),
+                title: t!("seal-bot-changes", bot = &b.name),
                 lines,
-                keep: "Use them",
-                drop: Some("Undo them"),
+                keep: t!("seal-use"),
+                drop: Some(t!("seal-undo")),
             }
         }
         Waits::Group(g) => Row {
-            title: format!("The group chat “{}”", g.name),
-            lines: vec![format!("{} bots.", g.members.len())],
-            keep: yours,
-            drop: Some("Remove"),
+            title: t!("seal-group", group = &g.name),
+            lines: vec![t!("seal-group-bots", count = g.members.len())],
+            keep: t!("seal-mine"),
+            drop: Some(t!("settings-remove")),
         },
         Waits::Permissions(lines) => Row {
-            title: "Your permission settings".into(),
-            lines: lines.clone(),
-            keep: "Use them",
-            drop: Some("Undo them"),
+            title: t!("seal-permissions"),
+            lines: shown(lines),
+            keep: t!("seal-use"),
+            drop: Some(t!("seal-undo")),
         },
         Waits::Threads(n, titles) => Row {
-            title: match n {
-                1 => "1 thread that runs commands without asking".into(),
-                n => format!("{n} threads that run commands without asking"),
-            },
-            lines: vec![capital(&format!(
-                "{}{}. They ask first meanwhile.",
-                titles
+            title: t!("seal-threads", count = *n),
+            lines: vec![t!(
+                "seal-threads-named",
+                names = titles
                     .iter()
-                    .map(|t| format!("“{t}”"))
+                    .map(|title| t!("seal-thread", thread = title))
                     .collect::<Vec<_>>()
                     .join(", "),
-                match n.saturating_sub(titles.len()) {
-                    0 => String::new(),
-                    more => format!(" and {more} more"),
-                }
-            ))],
-            keep: "Let them",
-            drop: Some("Ask first"),
+                more = n.saturating_sub(titles.len())
+            )],
+            keep: t!("seal-threads-let"),
+            drop: Some(t!("seal-threads-ask")),
         },
         Waits::Back(names) => Row {
             title: names.join(", "),
-            lines: vec!["Missing from Trek's files, and put back as you left it.".into()],
-            keep: "Got it",
+            lines: vec![t!("seal-back")],
+            keep: t!("bot-access-changed-ok"),
             drop: None,
         },
     }
@@ -211,7 +189,7 @@ pub fn open(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
     });
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
-            .title("Are these yours?")
+            .title(t!("seal-title"))
             .w(px(WIDTH))
             .child(sheet.clone())
     });
@@ -236,17 +214,14 @@ impl Render for Sheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let ws = self.ws.read(cx);
-        let store = crate::words::words().your_credential_store;
         let locked = ws.seal_doubt() == Some(Doubt::Locked);
         let unlocking = ws.seal.unlocking;
         let waits = ws.seal_waits();
         let intro = match ws.seal_doubt() {
-            Some(Doubt::Locked) => format!(
-                "Trek keeps its record of them in {store}, which it can't read just now. Unlock it, or say here which are yours. Nothing is deleted meanwhile."
-            ),
-            Some(Doubt::Elsewhere) => "They came with this data folder. Keep the ones you know: the others can't do anything until you do.".into(),
-            Some(_) => "Trek can't tell which of them you set up, as its record was changed or removed by something else. After moving to a new computer this is normal. Keep the ones you know: the others can't do anything until you do.".into(),
-            None => "Another program changed Trek's files, so Trek went by what you last set in it. If that was you, keep the change.".to_string(),
+            Some(Doubt::Locked) => t!("seal-intro-locked"),
+            Some(Doubt::Elsewhere) => t!("seal-intro-elsewhere"),
+            Some(_) => t!("seal-intro-changed"),
+            None => t!("seal-intro-program"),
         };
         let rows: Vec<AnyElement> = waits
             .iter()
@@ -329,7 +304,7 @@ impl Render for Sheet {
                                 Button::new("seal-keep-all")
                                     .small()
                                     .outline()
-                                    .label("They're all mine")
+                                    .label(t!("seal-all-mine"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.act(|ws, cx| ws.seal_keep_all(cx), window, cx)
                                     })),
@@ -340,7 +315,11 @@ impl Render for Sheet {
                                 Button::new("seal-unlock")
                                     .small()
                                     .primary()
-                                    .label(if unlocking { "Waiting…" } else { "Unlock" })
+                                    .label(if unlocking {
+                                        t!("seal-waiting")
+                                    } else {
+                                        t!("managers-unlock")
+                                    })
                                     .loading(unlocking)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.act(|ws, cx| ws.seal_unlock(cx), window, cx)

@@ -3,7 +3,7 @@
 //! clipboard.
 
 use super::chrome::Act;
-use super::{DesignsView, MenuOf};
+use super::{DesignsView, MenuOf, said_by};
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use trek_core::designs::export::{self, File, Pdf, Sheet};
@@ -128,7 +128,7 @@ impl DesignsView {
     pub(super) fn export_of(&self) -> String {
         match &self.to_export()[..] {
             [one] => one.name.clone(),
-            all => t!("designs-export-screens", count = all.len()),
+            all => t!("designs-count-screens", count = all.len()),
         }
     }
 
@@ -175,7 +175,7 @@ impl DesignsView {
                 Ok(made) => made,
                 Err(why) => {
                     let _ = this.update(cx, |this, cx| {
-                        this.tell(t!("designs-export-failed", why = why.to_string()), cx)
+                        this.tell(t!("designs-export-failed", why = said_by(&why).shown()), cx)
                     });
                     return;
                 }
@@ -288,7 +288,7 @@ impl DesignsView {
                             Copied::Html => t!("designs-copied-html", name = name),
                         }
                     }
-                    Err(why) => t!("designs-copy-failed", why = why.to_string()),
+                    Err(why) => t!("designs-copy-failed", why = said_by(&why).shown()),
                 };
                 this.tell(words, cx);
             });

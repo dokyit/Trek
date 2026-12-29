@@ -12,6 +12,7 @@
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::ops::Range;
+use trek_i18n::Said;
 
 /// What can be pointed at on a page that was numbered, as JSON (`Part::read`).
 pub const PARTS_JS: &str = include_str!("parts.js");
@@ -243,9 +244,38 @@ pub struct Part {
 const MOST: usize = 400;
 const WORDS: usize = 60;
 
+/// What a part can be, with the message that says it.
+const KINDS: [(&str, &str); 6] = [
+    ("Button", "designs-part-button"),
+    ("Link", "designs-part-link"),
+    ("Field", "designs-part-field"),
+    ("Picture", "designs-part-picture"),
+    ("Heading", "designs-part-heading"),
+    ("Text", "designs-part-text"),
+];
+
+/// Between what a part is and what it says.
+const IS: &str = " · ";
+
+/// The part's `name` ([`Part::name`]) as the person reads it: agents and boards have it in
+/// English.
+pub fn said(name: &str) -> Said {
+    let (kind, words) = match name.split_once(IS) {
+        Some((kind, words)) => (kind, Some(words)),
+        None => (name, None),
+    };
+    let Some((_, key)) = KINDS.iter().find(|(k, _)| *k == kind) else {
+        return name.into();
+    };
+    let kind = Said::message(key, []);
+    match words {
+        Some(words) => kind.and(IS, words),
+        None => kind,
+    }
+}
+
 impl Part {
     pub fn read(answer: &str) -> Vec<Part> {
-        const KINDS: [&str; 6] = ["Button", "Link", "Field", "Picture", "Heading", "Text"];
         let parts: Vec<Part> = serde_json::from_str(answer).unwrap_or_default();
         let sound = |p: &Part| {
             [p.x, p.y, p.w, p.h, p.over[0], p.over[1]]
@@ -254,7 +284,7 @@ impl Part {
                 && p.over.iter().all(|v| *v >= 0.)
                 && p.w >= 1.
                 && p.h >= 1.
-                && KINDS.contains(&&*p.kind)
+                && KINDS.iter().any(|(k, _)| *k == p.kind)
         };
         let mut parts: Vec<Part> = parts.into_iter().filter(sound).take(MOST).collect();
         for p in &mut parts {
@@ -268,7 +298,7 @@ impl Part {
     pub fn name(&self) -> String {
         match self.words.is_empty() {
             true => self.kind.clone(),
-            false => format!("{} · {}", self.kind, self.words),
+            false => format!("{}{IS}{}", self.kind, self.words),
         }
     }
 }

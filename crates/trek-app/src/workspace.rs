@@ -982,25 +982,24 @@ pub const SAVE_WARNING_EVERY: Duration = Duration::from_secs(120);
 /// What the user is told when Trek couldn't save, from what went wrong (`error`).
 pub fn save_failure_message(error: &str) -> String {
     let lower = error.to_lowercase();
-    let why = if lower.contains("disk is full")
+    if lower.contains("disk is full")
         || lower.contains("no space left")
         || lower.contains("os error 28")
         || lower.contains("os error 112")
     {
-        "the disk is full. Free some space and Trek saves again as you go".to_string()
+        t!("save-failed-full")
     } else if lower.contains("readonly")
         || lower.contains("read-only")
         || lower.contains("permission denied")
     {
-        format!(
-            "it can't write to its data folder ({}). Check that the folder is yours and not read-only",
-            trek_core::paths::tildify(&trek_core::paths::data_dir())
+        t!(
+            "save-failed-read-only",
+            folder = trek_core::paths::tildify(&trek_core::paths::data_dir())
         )
     } else {
         let first = error.lines().next().unwrap_or(error).trim();
-        format!("{first}. Until it can, what changes now may be gone after a restart")
-    };
-    format!("Trek couldn't save your work: {why}.")
+        t!("save-failed", why = first)
+    }
 }
 
 /// What a turn says when the folder its thread works in isn't there.
@@ -2768,7 +2767,7 @@ pub struct Workspace {
     /// Grok's plan and quota are being read.
     pub grok_loading: bool,
     /// What each installed ACP agent reported (models, login state), keyed by `AgentId::key()`.
-    pub acp_info: HashMap<String, Result<AcpInfo, String>>,
+    pub acp_info: HashMap<String, Result<AcpInfo, Said>>,
     /// ACP agents currently performing an authentication flow.
     pub authenticating_agents: HashSet<String>,
     /// The attempt under way for each of those: its number, and what stops it.
@@ -3057,12 +3056,14 @@ impl Workspace {
         cx.background_executor()
             .spawn(async { trek_core::procs::reap_stale() })
             .detach();
-        let mut launch_toasts: Vec<String> =
-            settings_problem.map(|p| p.message()).into_iter().collect();
+        let mut launch_toasts: Vec<String> = settings_problem
+            .map(|p| p.message().shown().into_owned())
+            .into_iter()
+            .collect();
         // The last run ended in an internal error: said once, with a way to report it.
         let crash = crate::logging::take_crash_note(&trek_core::paths::data_dir());
         if store.newer_schema().is_some() {
-            launch_toasts.push("This data folder was last used by a newer Trek. Threads it saved may show only in part here, and rewinding or editing them is off until you update.".into());
+            launch_toasts.push(t!("launch-newer-data"));
         }
         // Two Treks on one data folder would each write their own copy of the settings over the
         // other's: the one that came second leaves the file alone.
@@ -3070,7 +3071,7 @@ impl Workspace {
             settings
                 .guard
                 .block("another Trek is using this data folder");
-            launch_toasts.push("Another Trek is using this data folder. Settings and bots changed in this one aren't saved, and your bots run in the other.".into());
+            launch_toasts.push(t!("launch-another-trek"));
         }
         // Side chats an earlier run started from a draft can't be reopened: they go before any
         // opens. Their file checkpoints go in the background, with those of threads put away
@@ -3750,12 +3751,12 @@ impl Workspace {
                     });
                 }
                 cx.emit(WorkspaceEvent::Toast {
-                    message: format!("“{}” is in the sidebar", t.title),
+                    message: t!("import-in-sidebar", title = t.title),
                     undo: None,
                 });
             }
             Err(e) => cx.emit(WorkspaceEvent::Failure {
-                message: format!("Couldn't show it: {e}"),
+                message: t!("import-not-shown", error = e.to_string()),
             }),
         }
         self.reload(cx);
@@ -4156,7 +4157,7 @@ impl Workspace {
             use trek_core::update::closed::task;
             let name = update_task_name();
             if want {
-                let mcp = mcp.ok_or_else(|| anyhow::anyhow!("trek-mcp isn't beside Trek"))?;
+                let mcp = mcp.ok_or_else(|| said!("update-error-no-mcp"))?;
                 task::register(name, &mcp)
             } else {
                 task::unregister(name)
@@ -5145,7 +5146,7 @@ impl Workspace {
         }
         if let Err(e) = self.store.rename_project(id, name) {
             cx.emit(WorkspaceEvent::Failure {
-                message: format!("Couldn't rename: {e}"),
+                message: t!("project-not-renamed", error = e.to_string()),
             });
         }
         self.reload(cx);
@@ -5196,7 +5197,7 @@ impl Workspace {
             self.navigate(Route::Draft { project: None }, cx);
         }
         cx.emit(WorkspaceEvent::Toast {
-            message: format!("Removed {} from Trek", project.name),
+            message: t!("project-removed", project = project.name),
             undo: None,
         });
     }
@@ -6154,7 +6155,7 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open Folder".into()),
+            prompt: Some(t!("open-folder").into()),
         });
         let task = cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
@@ -6172,7 +6173,7 @@ impl Workspace {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open File".into()),
+            prompt: Some(t!("open-file").into()),
         });
         let task = cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
@@ -6268,7 +6269,7 @@ impl Workspace {
                 self.save_settings(cx);
             }
             Err(e) => cx.emit(WorkspaceEvent::Failure {
-                message: format!("Couldn't use that image: {e}"),
+                message: t!("background-not-used", error = e.to_string()),
             }),
         }
     }
@@ -6278,7 +6279,7 @@ impl Workspace {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Use as Background".into()),
+            prompt: Some(t!("background-use").into()),
         });
         let task = cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
@@ -6437,15 +6438,13 @@ impl Workspace {
         if let trek_agents::KeyCheck::Refused(_) = found {
             let name = catalog::direct_provider(id).map_or(id, |p| p.name);
             cx.emit(WorkspaceEvent::Failure {
-                message: format!(
-                    "{name} says this key isn't valid. It's saved; paste another to replace it."
-                ),
+                message: t!("key-refused-toast", name = name),
             });
         }
         if let trek_agents::KeyCheck::NeedsWorkspace = found {
             self.anthropic_wants_workspace = true;
             cx.emit(WorkspaceEvent::Failure {
-                message: "This Anthropic key is for an organization. Paste its workspace ID (wrkspc_…) under the key in Settings › Models. The key itself is fine.".into(),
+                message: t!("key-needs-workspace-toast"),
             });
         }
         self.key_checks.insert(id.to_string(), Some(found));
@@ -6471,15 +6470,14 @@ impl Workspace {
         let bad = matches!(found, Some(KeyCheck::Refused(_)));
         Some((
             match found {
-                None => "Checking…".to_string(),
-                Some(KeyCheck::Works(0)) => "Works".to_string(),
-                Some(KeyCheck::Works(1)) => "Works · 1 model".to_string(),
-                Some(KeyCheck::Works(n)) => format!("Works · {n} models"),
-                Some(KeyCheck::Refused(_)) => format!("{name} says it isn't valid"),
+                None => t!("connections-checking"),
+                Some(KeyCheck::Works(0)) => t!("key-works"),
+                Some(KeyCheck::Works(n)) => t!("key-works-models", count = *n),
+                Some(KeyCheck::Refused(_)) => t!("key-refused", name = name),
                 Some(KeyCheck::NeedsWorkspace) => {
-                    "Needs a workspace ID. The key is valid.".to_string()
+                    t!("key-needs-workspace")
                 }
-                Some(KeyCheck::Unchecked(_)) => "Saved, not checked".to_string(),
+                Some(KeyCheck::Unchecked(_)) => t!("key-unchecked"),
             },
             bad,
         ))
@@ -9971,7 +9969,7 @@ impl Workspace {
                         let why = out
                             .and_then(|o| {
                                 let e = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                                (!e.is_empty()).then_some(e)
+                                (!e.is_empty()).then(|| Said::from(e))
                             })
                             .unwrap_or_else(|| said!("pr-gh-unavailable").into());
                         c.step = said!("pr-rerun-failed", why = why).into();
@@ -12454,7 +12452,7 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open Project".into()),
+            prompt: Some(t!("open-project").into()),
         });
         let task = cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
@@ -12487,7 +12485,7 @@ impl Workspace {
                 );
             }
             Err(e) => cx.emit(WorkspaceEvent::Failure {
-                message: format!("Couldn't open folder: {e}"),
+                message: t!("project-not-opened", error = e.to_string()),
             }),
         }
     }
@@ -12708,11 +12706,11 @@ impl Workspace {
                 .iter()
                 .find(|a| a.agent == id && a.availability != Availability::NotInstalled);
             let message = match found.map(|a| &a.availability) {
-                None => format!("{name} didn't install. The terminal shows why."),
+                None => t!("agent-not-installed", name = name),
                 Some(Availability::NeedsLogin) => {
-                    format!("{name} is installed. Sign in to start using it.")
+                    t!("agent-installed-sign-in", name = name)
                 }
-                Some(_) => format!("{name} is installed."),
+                Some(_) => t!("agent-installed", name = name),
             };
             cx.emit(WorkspaceEvent::Toast {
                 message,
@@ -12986,7 +12984,7 @@ impl Workspace {
         let running = trek_core::runtime().spawn(async move {
             let r = trek_agents::acp_authenticate(&p_id, method_id.as_deref())
                 .await
-                .map_err(|e| format!("{e:#}"));
+                .map_err(|e| trek_agents::error_said(&e));
             let _ = tx.send(r).await;
         });
         let before = self.acp_sign_ins.remove(key);
@@ -13009,19 +13007,23 @@ impl Workspace {
                         Ok(info) => {
                             this.keep_acp_info(key_str.clone(), Ok(info.clone()));
                             cx.emit(WorkspaceEvent::Toast {
-                                message: format!(
-                                    "Signed in to {}",
-                                    trek_core::catalog::acp_display_name(&probe_id)
+                                message: t!(
+                                    "agent-signed-in",
+                                    agent = trek_core::catalog::acp_display_name(&probe_id)
                                 ),
                                 undo: None,
                             });
                         }
                         Err(e) => {
                             cx.emit(WorkspaceEvent::Failure {
-                                message: format!(
-                                    "Couldn't sign in to {}: {}",
-                                    trek_core::catalog::acp_display_name(&probe_id),
-                                    e.lines().next().unwrap_or("it didn't answer")
+                                message: t!(
+                                    "agent-sign-in-failed",
+                                    agent = trek_core::catalog::acp_display_name(&probe_id),
+                                    why = e
+                                        .shown()
+                                        .lines()
+                                        .next()
+                                        .map_or_else(|| t!("agent-no-answer"), str::to_string)
                                 ),
                             });
                         }
@@ -13061,7 +13063,7 @@ impl Workspace {
                 } else {
                     trek_agents::acp_probe(&probe_id).await
                 }
-                .map_err(|e| format!("{e:#}"));
+                .map_err(|e| trek_agents::error_said(&e));
                 let _ = tx.send(r).await;
             });
             let task = cx.spawn(async move |this, cx| {

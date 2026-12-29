@@ -29,6 +29,7 @@ palette-previous = Torna al punto in cui hai inviato l’ultimo prompt
 palette-hide-background = Nascondi attività in background
 palette-show-background = Mostra attività in background
 palette-notes = Note
+palette-designs = Designs
 palette-study = Studio
 palette-bots = Bot
 palette-no-project = Nuovo thread senza progetto

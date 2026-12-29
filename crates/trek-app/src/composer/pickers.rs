@@ -1020,7 +1020,7 @@ fn model_panel<H: PickerHost>(
         .test_support()
         .group("model-row")
         .row_beside_field(
-            format!("Use \"{custom_id}\""),
+            t!("composer-model-use", model = &custom_id),
             list.len(),
             rows_in_all,
             on_row && cursor == list.len(),
@@ -1374,7 +1374,7 @@ fn model_panel<H: PickerHost>(
                         v_flex()
                             .id("model-list")
                             .role(Role::ListBox)
-                            .aria_label("Models")
+                            .aria_label(t!("settings-page-models"))
                             .track_scroll(&model_scroll)
                             .p(px(4.))
                             .max_h(px((room - PANEL_CHROME).min(360.)))
@@ -2086,9 +2086,9 @@ pub fn picker<H: PickerHost>(host: &H, window: &Window, cx: &mut Context<H>) -> 
     let picked = p.picked.min(of.saturating_sub(1));
     let on_row = p.stepped && has_keyboard(host, window, cx);
     let list = match t.kind {
-        PickKind::Mention => "Files",
-        PickKind::Skill => "Skills",
-        PickKind::Slash => "Commands",
+        PickKind::Mention => t!("palette-files"),
+        PickKind::Skill => t!("settings-page-skills"),
+        PickKind::Slash => t!("palette-commands"),
     };
     // Commands and skills are two-line rows (name over description) with no icon, as the
     // design's skill popover; files and agents keep the icon that tells them apart.

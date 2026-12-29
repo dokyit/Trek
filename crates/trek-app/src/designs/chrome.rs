@@ -8,6 +8,7 @@ use super::{
 use crate::composer::look;
 use crate::fluent;
 use crate::scale::{height, radius, space, text, to_rems};
+use crate::settings_view::level_name;
 use crate::workspace::Scope;
 use gpui_kit::accesskit::{Live, Role};
 use gpui_kit::component::input::{Enter, Escape, Input, MoveDown, MoveUp};
@@ -31,31 +32,31 @@ const MENU_WIDE: f32 = 260.;
 const ROW: f32 = 28.;
 const RULE: f32 = 9.;
 
-/// At the end of the row for full access, while it's locked.
-const UNLOCK: &str = "Unlock in Settings";
-
 /// A row of a menu: what it says, its key as a hint, and what it does.
 struct Item {
     words: SharedString,
-    key: &'static str,
+    key: SharedString,
     act: Act,
     icon: Option<crate::assets::Lucide>,
     /// A line stands over it: it begins a group.
     apart: bool,
+    /// It's the one that's so now: the board that's open, the place that's picked.
+    on: bool,
 }
 
 impl Item {
     /// The row for a screen reader: its words and how it stands, and its key if that's what's
     /// at its end.
-    fn spoken(&self) -> (SharedString, Option<&'static str>) {
-        let stands = match self.key {
-            "" => return (self.words.clone(), None),
-            "Open" => "open",
-            "✓" => "picked",
-            UNLOCK => "unlock in Settings",
-            key => return (self.words.clone(), Some(key)),
+    fn spoken(&self) -> (SharedString, Option<SharedString>) {
+        let row = self.words.as_ref();
+        let words = match (&self.act, self.on) {
+            _ if self.key.is_empty() => return (self.words.clone(), None),
+            (Act::Board(_), true) => t!("designs-row-open", row = row),
+            (_, true) => t!("designs-row-picked", row = row),
+            (Act::BuildAt(_), false) => t!("designs-row-unlock", row = row),
+            _ => return (self.words.clone(), Some(self.key.clone())),
         };
-        (format!("{}, {stands}", self.words).into(), None)
+        (words.into(), None)
     }
 }
 
@@ -122,12 +123,18 @@ impl DesignsView {
     }
 
     fn items(&self, of: MenuOf, cx: &App) -> Vec<Item> {
-        let item = |words: &str, key, act| Item {
-            words: words.to_string().into(),
-            key,
+        let item = |words: String, key: &str, act| Item {
+            words: words.into(),
+            key: key.to_string().into(),
             act,
             icon: None,
             apart: false,
+            on: false,
+        };
+        // One of several, of which `on` is picked.
+        let choice = |words: String, on: bool, act| Item {
+            on,
+            ..item(words, if on { "✓" } else { "" }, act)
         };
         match of {
             MenuOf::Frame => {
@@ -142,12 +149,13 @@ impl DesignsView {
                                 _ => words,
                             },
                             key: match what {
-                                Do::AsItIs => "hold O",
-                                _ => what.key(),
+                                Do::AsItIs => t!("designs-press-hold", key = "O").into(),
+                                _ => what.key().into(),
                             },
                             act: Act::Do(what),
                             icon: Some(icon),
                             apart: n > 0 && m == 0,
+                            on: false,
                         }
                     })
                 });
@@ -156,25 +164,18 @@ impl DesignsView {
             MenuOf::Project => {
                 let at = self.building.as_ref().and_then(|b| b.project.as_ref());
                 (self.build_places(cx).into_iter())
-                    .map(|(dir, name, _)| Item {
-                        key: if at == Some(&dir) { "✓" } else { "" },
-                        ..item(&name, "", Act::BuildIn(dir))
-                    })
+                    .map(|(dir, name, _)| choice(name, at == Some(&dir), Act::BuildIn(dir)))
                     .collect()
             }
             MenuOf::Where => {
                 let b = self.building.clone().unwrap_or_default();
                 let repo = (self.build_places(cx).iter())
                     .any(|(dir, _, repo)| Some(dir) == b.project.as_ref() && *repo);
-                let tick = |on| if on { "✓" } else { "" };
-                let mut rows = vec![item(
-                    "In its folder",
-                    tick(!b.worktree),
-                    Act::BuildWhere(false),
-                )];
+                let here = Act::BuildWhere(false);
+                let mut rows = vec![choice(t!("designs-in-folder"), !b.worktree, here)];
                 if repo {
                     let new = Act::BuildWhere(true);
-                    rows.insert(0, item("New worktree", tick(b.worktree), new));
+                    rows.insert(0, choice(t!("composer-place-worktree"), b.worktree, new));
                 }
                 rows
             }
@@ -182,55 +183,60 @@ impl DesignsView {
                 let full = self.workspace.read(cx).full_access_in(&Scope::Design) == Ok(true);
                 let at = self.build_level(cx);
                 let row = |level: HandHolding| {
-                    let key = match level {
-                        level if level == at => "✓",
-                        HandHolding::FullAccess if !full => UNLOCK,
-                        _ => "",
-                    };
-                    item(level.label(), key, Act::BuildAt(level))
+                    let (words, act) = (level_name(level), Act::BuildAt(level));
+                    match level {
+                        HandHolding::FullAccess if !full && level != at => {
+                            item(words, &t!("designs-unlock-access"), act)
+                        }
+                        _ => choice(words, level == at, act),
+                    }
                 };
                 HandHolding::ALL.map(row).into()
             }
             MenuOf::New => vec![
-                item("Say what to design", "", Act::Describe),
-                item(&t!("designs-bring-browser"), "", Act::FromBrowser),
-                item(&t!("designs-bring-files"), "", Act::PickFiles),
+                item(t!("designs-say-what"), "", Act::Describe),
+                item(t!("designs-bring-browser"), "", Act::FromBrowser),
+                item(t!("designs-bring-files"), "", Act::PickFiles),
             ],
             MenuOf::Zoom => vec![
-                item("Zoom in", "+", Act::Closer),
-                item("Zoom out", "−", Act::Further),
-                item("Actual size", "0", Act::ActualSize),
-                item("Whole board", "1", Act::WholeBoard),
-                item("Selection", "2", Act::Selection),
+                item(t!("palette-zoom-in"), "+", Act::Closer),
+                item(t!("palette-zoom-out"), "−", Act::Further),
+                item(t!("palette-zoom-reset"), "0", Act::ActualSize),
+                item(t!("designs-whole-board"), "1", Act::WholeBoard),
+                item(t!("designs-selection"), "2", Act::Selection),
             ],
             MenuOf::Boards => {
                 let mut rows: Vec<Item> = (self.boards.iter())
-                    .map(|b| Item {
-                        words: b.board.name.clone().into(),
-                        key: match self.kept.as_ref().is_some_and(|k| k.dir == b.dir) {
-                            true => "Open",
-                            false => "",
-                        },
-                        ..item("", "", Act::Board(b.dir.clone()))
+                    .map(|b| {
+                        let on = self.kept.as_ref().is_some_and(|k| k.dir == b.dir);
+                        let key = if on {
+                            t!("designs-board-open")
+                        } else {
+                            String::new()
+                        };
+                        Item {
+                            on,
+                            ..item(b.board.name.clone(), &key, Act::Board(b.dir.clone()))
+                        }
                     })
                     .collect();
                 if self.kept.is_some() {
                     rows.push(Item {
                         apart: true,
-                        ..item("New screen", "N", Act::New)
+                        ..item(t!("designs-new-screen"), "N", Act::New)
                     });
                     if !self.frames().is_empty() {
-                        rows.push(item("Find a screen", "⌘F", Act::Find)); // keys::shared in `menu`
+                        rows.push(item(t!("designs-find"), "⌘F", Act::Find)); // keys::shared in `menu`
                     }
                 }
                 rows.push(Item {
                     apart: true,
-                    ..item("New board", "", Act::NewBoard)
+                    ..item(t!("designs-new-board"), "", Act::NewBoard)
                 });
                 if self.kept.is_some() {
-                    rows.push(item("Rename this board…", "", Act::Rename));
+                    rows.push(item(t!("designs-rename-board"), "", Act::Rename));
                     if !self.frames().is_empty() {
-                        rows.push(item(&t!("designs-export-board"), "", Act::ExportAll));
+                        rows.push(item(t!("designs-export-board"), "", Act::ExportAll));
                     }
                 }
                 if self
@@ -238,7 +244,7 @@ impl DesignsView {
                     .as_ref()
                     .is_some_and(|k| !k.board.archived.is_empty())
                 {
-                    rows.push(item("Archived screens…", "", Act::Archived));
+                    rows.push(item(t!("designs-archived-screens"), "", Act::Archived));
                 }
                 rows
             }
@@ -248,17 +254,18 @@ impl DesignsView {
                     let rows = group.into_iter().enumerate();
                     rows.map(move |(m, (words, key, act))| Item {
                         words: words.into(),
-                        key,
+                        key: key.into(),
                         act,
                         icon: None,
                         apart: n > 0 && m == 0,
+                        on: false,
                     })
                 });
                 rows.collect()
             }
             MenuOf::Archived => (self.kept.iter())
                 .flat_map(|k| k.board.archived.iter().rev())
-                .map(|f| item(&f.name, "", Act::BringBack(f.id.clone())))
+                .map(|f| item(f.name.clone(), "", Act::BringBack(f.id.clone())))
                 .collect(),
         }
     }
@@ -277,8 +284,7 @@ impl DesignsView {
                     }
                 }
                 // The board that's open is where the arrows start from.
-                let on = |i: &Item| matches!(i.key, "Open" | "✓") && !matches!(i.act, Act::Do(_));
-                let at = self.items(of, cx).iter().position(on);
+                let at = self.items(of, cx).iter().position(|i| i.on);
                 Some((of, at.unwrap_or(0)))
             }
         };
@@ -380,7 +386,7 @@ impl DesignsView {
             Act::Board(dir) => self.go_to(&dir, cx),
             // The keyboard is in its message box (`greets`): what's asked for first is what it's
             // about, and a name can wait.
-            Act::NewBoard => self.new_board(super::first::UNNAMED, cx),
+            Act::NewBoard => self.new_board(&super::first::unnamed().shown(), cx),
             Act::Rename => self.ask(Asking::NameBoard, window, cx),
             Act::Archived => self.menu = Some((MenuOf::Archived, 0)),
             Act::BringBack(id) => self.bring_back(&id, cx),
@@ -396,7 +402,7 @@ impl DesignsView {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Add".into()),
+            prompt: Some(t!("designs-add").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
@@ -496,13 +502,13 @@ impl DesignsView {
             };
             let words = match &self.taking {
                 Some((take, _)) => bring::taking_words(*take),
-                None => "From the Browser",
+                None => t!("designs-from-browser"),
             };
             let part = take(Take::Part);
             row.child(says(words.into()))
                 .child(self.quiet(
                     "designs-in-view",
-                    "In view",
+                    &t!("designs-in-view"),
                     "V",
                     false,
                     take(Take::InView),
@@ -510,26 +516,26 @@ impl DesignsView {
                 ))
                 .child(self.quiet(
                     "designs-whole",
-                    "Whole page",
+                    &t!("designs-whole-page"),
                     "W",
                     false,
                     take(Take::Whole),
                     cx,
                 ))
-                .child(self.quiet("designs-part", "A part", "P", false, part, cx))
+                .child(self.quiet("designs-part", &t!("designs-a-part"), "P", false, part, cx))
                 .child(self.quiet(
                     "designs-done",
-                    "Done",
+                    &t!("designs-done"),
                     "Esc",
                     false,
                     |this, _, cx| this.leave_browser(cx),
                     cx,
                 ))
         } else {
-            row.child(says(format!("{} screens picked", self.picked.len()).into()))
+            row.child(says(t!("designs-picked", count = self.picked.len()).into()))
                 .child(self.quiet(
                     "designs-build",
-                    "Build these",
+                    &t!("designs-build-these"),
                     "B",
                     false,
                     |this, window, cx| this.ask_build(window, cx),
@@ -545,7 +551,7 @@ impl DesignsView {
                 ))
                 .child(self.quiet(
                     "designs-archive",
-                    "Archive",
+                    &t!("thread-archive-confirm"),
                     "⌫", // keys::shared in `quiet`
                     false,
                     |this, _, cx| this.archive(cx),
@@ -616,7 +622,7 @@ impl DesignsView {
                                 .px(px(space::S))
                                 .text_size(to_rems(text::LABEL))
                                 .text_color(cx.theme().muted_foreground)
-                                .child("No screen has that name"),
+                                .child(t!("designs-none-by-name")),
                         )
                     }),
             )
@@ -681,7 +687,7 @@ impl DesignsView {
                     .role(Role::MenuItem)
                     .aria_label(called)
                     .when_some(key, |el, key| {
-                        el.aria_keyshortcuts(crate::keys::shared(key))
+                        el.aria_keyshortcuts(crate::keys::shared(&key))
                     })
                     // The board keeps the keyboard, so a screen reader is told of the row.
                     .when(n == at, |el| el.aria_active_descendant())
@@ -714,7 +720,7 @@ impl DesignsView {
                             .flex_none()
                             .text_size(to_rems(text::LABEL))
                             .text_color(muted)
-                            .child(crate::keys::shared(item.key)),
+                            .child(crate::keys::shared(&item.key)),
                     )
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.act(act.clone(), window, cx)),
@@ -728,18 +734,15 @@ impl DesignsView {
             .test_support()
             .role(Role::Menu)
             .aria_label(match of {
-                MenuOf::Frame => SharedString::from("This screen"),
-                MenuOf::Project => SharedString::from("Project"),
-                MenuOf::Where => SharedString::from("Where"),
-                MenuOf::Access => SharedString::from("What it may do"),
-                MenuOf::New => SharedString::from("New screen"),
-                MenuOf::Zoom => SharedString::from("Zoom"),
-                MenuOf::Boards => SharedString::from("Boards"),
-                MenuOf::Archived => SharedString::from("Archived screens"),
-                MenuOf::Export => t!("designs-export")
-                    .trim_end_matches('…')
-                    .to_string()
-                    .into(),
+                MenuOf::Frame => t!("designs-menu-screen"),
+                MenuOf::Project => t!("settings-page-project"),
+                MenuOf::Where => t!("hub-where"),
+                MenuOf::Access => t!("bot-upkeep-may-do"),
+                MenuOf::New => t!("designs-new-screen"),
+                MenuOf::Zoom => t!("keys-zoom"),
+                MenuOf::Boards => t!("designs-menu-boards"),
+                MenuOf::Archived => t!("designs-menu-archived"),
+                MenuOf::Export => t!("designs-export").trim_end_matches('…').to_string(),
             })
             .w(px(match of {
                 _ if self.menu_at_frame(of) => super::label::MENU,
@@ -755,50 +758,49 @@ impl DesignsView {
 
     fn sheet(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // keys: localized where used
-        const LEFT: &[(&str, &'static str)] = &[
-            ("Walk the board", "← → ↑ ↓"),
-            ("Next, and the one before", "⇥  ⇧⇥"),
-            ("Pick more than one", "⇧ and an arrow"),
-            ("Move what’s picked", "⌥ and an arrow"),
-            ("Open a screen", "↩"),
-            ("Leave it", "Esc"),
-            ("Find a screen", "⌘F"),
-            ("Name a screen", "F2"),
-            ("Zoom", "Z"),
-            ("Actual size", "0"),
-            ("Whole board", "1"),
-            ("Selection", "2"),
+        let left = vec![
+            (t!("designs-keys-walk"), "← → ↑ ↓".into()),
+            (t!("designs-keys-next"), "⇥  ⇧⇥".into()),
+            (
+                t!("designs-keys-pick"),
+                t!("designs-press-arrow", key = "⇧"),
+            ),
+            (
+                t!("designs-keys-move"),
+                t!("designs-press-arrow", key = "⌥"),
+            ),
+            (t!("designs-keys-open"), "↩".into()),
+            (t!("designs-keys-leave"), "Esc".into()),
+            (t!("designs-find"), "⌘F".into()),
+            (t!("designs-keys-name"), "F2".into()),
+            (t!("keys-zoom"), "Z".into()),
+            (t!("palette-zoom-reset"), "0".into()),
+            (t!("designs-whole-board"), "1".into()),
+            (t!("designs-selection"), "2".into()),
         ];
-        const RIGHT: &[(&str, &'static str)] = &[
-            ("Say what to change", "/"),
-            ("Five versions", "T"),
-            ("In a version’s place, the page as it is", "hold O"),
-            ("Improve a copy", "I"),
-            ("Point at a part", "P"),
-            ("Build this", "B"),
-            ("All of these", "."),
-            ("New screen", "N"),
-            ("Follow the agent, or stop it", "F  X"),
-            ("Paste a picture", "⌘V"),
-            ("Go to another board", "G"),
-            ("Archive", "⌫"),
-            ("Undo, and redo", "⌘Z  ⇧⌘Z"),
-        ];
-        let new = [
-            (t!("designs-keys-export"), "⌘E"),
-            (t!("designs-keys-copy"), "⌘C  ⇧⌘C"),
+        let right = vec![
+            (t!("designs-keys-change"), "/".into()),
+            (t!("designs-five"), "T".into()),
+            (
+                t!("designs-keys-as-it-is"),
+                t!("designs-press-hold", key = "O"),
+            ),
+            (t!("designs-improve"), "I".into()),
+            (t!("designs-point"), "P".into()),
+            (t!("designs-build-this"), "B".into()),
+            (t!("designs-keys-all"), ".".into()),
+            (t!("designs-new-screen"), "N".into()),
+            (t!("designs-keys-follow"), "F  X".into()),
+            (t!("designs-keys-export"), "⌘E".into()),
+            (t!("designs-keys-copy"), "⌘C  ⇧⌘C".into()),
+            (t!("designs-keys-paste"), "⌘V".into()),
+            (t!("designs-keys-boards"), "G".into()),
+            (t!("thread-archive-confirm"), "⌫".into()),
+            (t!("designs-keys-undo"), "⌘Z  ⇧⌘Z".into()),
         ];
         // keys: end
-        let own = |rows: &[(&str, &'static str)]| -> Vec<(String, &'static str)> {
-            rows.iter()
-                .map(|(words, key)| (words.to_string(), *key))
-                .collect()
-        };
-        let (left, mut right) = (own(LEFT), own(RIGHT));
-        let at = right.iter().position(|(_, key)| *key == "⌘V"); // keys::shared below
-        right.splice(at.unwrap_or(0)..at.unwrap_or(0), new);
         let muted = cx.theme().muted_foreground;
-        let column = |rows: Vec<(String, &'static str)>| {
+        let column = |rows: Vec<(String, String)>| {
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -812,7 +814,7 @@ impl DesignsView {
                             div()
                                 .flex_none()
                                 .text_color(muted)
-                                .child(crate::keys::shared(key)),
+                                .child(crate::keys::shared(&key)),
                         )
                 }))
         };
@@ -820,7 +822,7 @@ impl DesignsView {
             .id("designs-shortcuts")
             .test_support()
             .role(Role::Dialog)
-            .aria_label("Shortcuts")
+            .aria_label(t!("designs-shortcuts"))
             .w(px(620.))
             .max_w_full()
             .p(px(space::XL))
@@ -829,7 +831,7 @@ impl DesignsView {
                     .pb(px(space::M))
                     .text_size(to_rems(text::TITLE))
                     .font_semibold()
-                    .child("Shortcuts"),
+                    .child(t!("designs-shortcuts")),
             )
             .child(
                 h_flex()
@@ -857,8 +859,8 @@ impl DesignsView {
         match &self.choosing {
             Some(c) => {
                 let words = match c.takes.len() {
-                    TAKES => "Five versions",
-                    _ => "Versions",
+                    TAKES => t!("designs-five"),
+                    _ => t!("designs-versions"),
                 };
                 vec![c.name.clone(), words.into()]
             }
@@ -888,14 +890,14 @@ impl DesignsView {
                     },
                     cx,
                 )
-                .aria_label(format!("Zoom, {zoom}"))
+                .aria_label(t!("designs-zoom-at", zoom = &zoom))
                 .text_color(muted)
                 .child(Icon::new(IconName::ChevronDown).size(px(text::META)))
             })
             .child(
                 self.quiet(
                     "designs-keys",
-                    "Shortcuts",
+                    &t!("designs-shortcuts"),
                     "?",
                     sheet,
                     |this, window, cx| {
@@ -980,8 +982,11 @@ impl Render for DesignsView {
             (of, at_frame, self.menu(of, at, cx))
         });
         let sheet = self.sheet.then(|| self.sheet(cx));
-        let middle = (self.trouble.as_ref())
-            .map(|why| div().text_size(to_rems(text::BODY)).child(why.clone()));
+        let middle = (self.trouble.as_ref()).map(|why| {
+            div()
+                .text_size(to_rems(text::BODY))
+                .child(why.shown().into_owned())
+        });
         div()
             .id("designs")
             .test_support()

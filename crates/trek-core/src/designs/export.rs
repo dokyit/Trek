@@ -504,7 +504,7 @@ impl Pdf {
         let (pw, ph) = sheet.pixels;
         anyhow::ensure!(
             sheet.rgb.len() == pw as usize * ph as usize * 3 && !sheet.rgb.is_empty(),
-            "its picture is cut short."
+            trek_i18n::said!("designs-cause-picture-cut")
         );
         let k = POINT.min(LONGEST / sheet.size.0.max(sheet.size.1));
         let (w, h) = (sheet.size.0 * k, sheet.size.1 * k);

@@ -39,7 +39,7 @@ pub(super) fn of_error(error: &str, limit: bool) -> Fault {
 }
 
 /// The same for a part of one, which is put in by Trek and not by its agent.
-pub(super) fn of_part(why: String) -> Why {
+pub(super) fn of_part(why: Said) -> Why {
     match Down::of(&why) {
         Some(_) => Why::said(Fault::NoWebView, why),
         None => why.into(),
@@ -47,7 +47,7 @@ pub(super) fn of_part(why: String) -> Why {
 }
 
 /// What a page that couldn't be shown comes to: `why` is as `live::still` has it.
-pub(super) fn of_page(why: String) -> Why {
+pub(super) fn of_page(why: Said) -> Why {
     match Down::of(&why) {
         Some(_) => Why::said(Fault::NoWebView, why),
         None => Why::said(Fault::Unshown, why),
@@ -66,6 +66,14 @@ pub(super) fn first_words(text: &str) -> String {
         }
     };
     line.trim_end_matches('.').to_string()
+}
+
+/// `said` as far as that goes: itself when that's all of it, else the start of its English.
+pub(super) fn fitted(said: &Said) -> Said {
+    match said.strip_suffix('.').unwrap_or(said) == first_words(said) {
+        true => said.clone(),
+        false => first_words(said).into(),
+    }
 }
 
 /// How things stand now, which may be better than they were.
@@ -89,69 +97,91 @@ fn down(why: &Why) -> Down {
     Down::of(&why.said).unwrap_or(Down::WebView)
 }
 
-/// What happened, in a sentence.
-pub(crate) fn what(why: Option<&Why>, agent: &str) -> Said {
-    match why {
-        Some(why) if why.fault == Fault::NoWebView => down(why).what(),
-        Some(why) => (of_the_real(why.fault, &why.said))
-            .unwrap_or_else(|| in_english(Some(why), agent).into()),
-        None => in_english(None, agent).into(),
+/// Who was at it.
+fn who(agent: &str) -> Said {
+    match agent {
+        "" => said!("designs-the-agent"),
+        agent => agent.into(),
     }
 }
 
-fn in_english(why: Option<&Why>, agent: &str) -> String {
-    let who = if agent.is_empty() { "The agent" } else { agent };
-    let Some(Why { fault, said }) = why else {
-        return super::work::CLOSED.into();
+/// The reason that came with it, if any, ended as a sentence is.
+fn ended(why: &Said) -> Option<Said> {
+    let said = fitted(why);
+    match &*said {
+        "" => None,
+        ends if ends.ends_with(['.', '!', '?', '…']) => Some(said),
+        _ => Some(said.and("", ".")),
+    }
+}
+
+/// What happened, in a sentence.
+pub(crate) fn what(why: Option<&Why>, agent: &str) -> Said {
+    let agent = who(agent);
+    let Some(given) = why else {
+        return super::work::closed();
     };
-    let said = first_words(said);
-    let because = |what: &str, instead: &str| match said.is_empty() {
-        true => format!("{what}{instead}."),
-        false if said.ends_with(['!', '?', '…']) => format!("{what}: {said}"),
-        false => format!("{what}: {said}."),
-    };
-    match fault {
-        Fault::NoModel => "No model is picked for this agent.".into(),
-        Fault::SignedOut => format!("{who} is signed out."),
-        Fault::Refused => because(&format!("{who} couldn’t do this"), " with that model"),
-        Fault::Offline => "The connection was gone for too long.".into(),
-        Fault::Busy => format!("{who}’s service was too busy, or down."),
-        Fault::Limit => format!("{who} is at its limit for now."),
-        Fault::Crashed => format!("{who} quit before this was done."),
-        Fault::TooLong => format!("{who} wrote more than its model can at once."),
-        Fault::DiskFull => "This computer’s disk is full.".into(),
-        Fault::Unsaved => because("What was made couldn’t be saved", ""),
-        Fault::NeverBegan => format!("{who} didn’t start."),
-        Fault::Agent => because(&format!("{who} stopped"), " and didn’t say why"),
-        Fault::Stopped => "This was stopped in its thread.".into(),
-        Fault::ThreadGone => "The thread this was done in is gone.".into(),
-        Fault::NoPage => format!("{who} finished and made no page."),
-        Fault::Unshown => because("The page it made couldn’t be shown", ""),
-        Fault::NoFit => "The new part didn’t fit where the old one was.".into(),
-        Fault::PartGone => "That part isn’t on the page any more.".into(),
-        Fault::PartTooLarge => "That part is too large to be changed alone.".into(),
-        _ => because("That didn’t work", ""),
+    if given.fault == Fault::NoWebView {
+        return down(given).what();
+    }
+    if let Some(said) = of_the_real(given) {
+        return said;
+    }
+    let why = ended(&given.said);
+    match (given.fault, why) {
+        (Fault::NoModel, _) => said!("designs-why-no-model"),
+        (Fault::SignedOut, _) => said!("designs-why-signed-out", agent = agent),
+        (Fault::Refused, None) => said!("designs-why-refused", agent = agent),
+        (Fault::Refused, Some(why)) => said!("designs-why-refused-as", agent = agent, why = why),
+        (Fault::Offline, _) => said!("designs-why-offline"),
+        (Fault::Busy, _) => said!("designs-why-busy", agent = agent),
+        (Fault::Limit, _) => said!("designs-why-limit", agent = agent),
+        (Fault::Crashed, _) => said!("designs-why-crashed", agent = agent),
+        (Fault::TooLong, _) => said!("designs-why-too-long", agent = agent),
+        (Fault::DiskFull, _) => said!("designs-why-disk-full"),
+        (Fault::Unsaved, None) => said!("designs-why-unsaved"),
+        (Fault::Unsaved, Some(why)) => said!("designs-why-unsaved-as", why = why),
+        (Fault::NeverBegan, _) => said!("designs-why-never-began", agent = agent),
+        (Fault::Agent, None) => said!("designs-why-agent", agent = agent),
+        (Fault::Agent, Some(why)) => said!("designs-why-agent-as", agent = agent, why = why),
+        (Fault::Stopped, _) => said!("designs-why-stopped"),
+        (Fault::ThreadGone, _) => said!("designs-why-thread-gone"),
+        (Fault::NoPage, _) => said!("designs-why-no-page", agent = agent),
+        (Fault::Unshown, None) => said!("designs-why-unshown"),
+        (Fault::Unshown, Some(why)) => said!("designs-why-unshown-as", why = why),
+        (Fault::NoFit, _) => said!("designs-why-no-fit"),
+        (Fault::PartGone, _) => said!("designs-why-part-gone"),
+        (Fault::PartTooLarge, _) => said!("designs-why-part-large"),
+        (_, None) => said!("designs-why-other"),
+        (_, Some(why)) => said!("designs-why-other-as", why = why),
     }
 }
 
 /// What's said of a request that has to do with what's there already, or with pages still to come.
-fn of_the_real(fault: Fault, said: &str) -> Option<Said> {
-    let (at, why) = said.split_once('\n').unwrap_or((said, ""));
+fn of_the_real(Why { fault, said }: &Why) -> Option<Said> {
+    // The page's address, and on a line of its own why it can't be seen.
+    let (at, why) = (said.split("\n")).unwrap_or_else(|| (said.clone(), Said::default()));
     // The sentence has its own full stop, also after a name that ends in one.
-    let (at, why) = (at.trim().trim_end_matches('.'), first_words(why));
+    let at = at.trim().trim_end_matches('.');
     Some(match fault {
         Fault::WhichOne if at.is_empty() => said!("designs-which-one"),
         Fault::WhichOne => said!("designs-which-one-of", name = at),
         Fault::NotSeen if at.is_empty() => said!("designs-not-seen-any"),
-        Fault::NotSeen if why.is_empty() => said!("designs-not-seen", at = at),
-        Fault::NotSeen => said!("designs-not-seen-why", at = at, why = why),
+        Fault::NotSeen => match ended(&why) {
+            None => said!("designs-not-seen", at = at),
+            Some(why) => said!("designs-not-seen-why", at = at, why = why),
+        },
         Fault::Behind if at.is_empty() => said!("designs-behind-any"),
         Fault::Behind => said!("designs-behind", at = at),
         Fault::First => {
-            let count = 1 + said.split(", ").filter(|n| !n.trim().is_empty()).count() as i64;
-            said!("designs-first", count = count, names = most(said))
+            let count = 1 + said
+                .as_str()
+                .split(", ")
+                .filter(|n| !n.trim().is_empty())
+                .count();
+            said!("designs-first", count = count as i64, names = most(said))
         }
-        Fault::More => said!("designs-more", names = most(said)),
+        Fault::More => said!("designs-more-pages", names = most(said)),
         _ => return None,
     })
 }
@@ -173,18 +203,10 @@ fn most(names: &str) -> Said {
 
 /// What happened and what to do now, and what does it: the first is the main button, and Return.
 pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
-    let what = what(why, &now.agent);
-    let what = what.shown();
+    let what = what(why, &now.agent).shown().into_owned();
     let fault = why.map(|w| w.fault);
-    let (go, on, over) = match now.goes_on {
-        true => (
-            Do::GoOn,
-            "Its agent can go on from where it was.",
-            "its agent can go on",
-        ),
-        false => (Do::Again, "Try again to start it over.", "try again"),
-    };
-    let say = |to_do: &str| format!("{what} {to_do}");
+    let go = if now.goes_on { Do::GoOn } else { Do::Again };
+    let say = |to_do: String| format!("{what} {to_do}");
     // It was for one agent or model, and another one is picked by now: that's what was to do.
     let depends = matches!(
         fault,
@@ -199,19 +221,16 @@ pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
         )
     );
     if let Some(other) = now.other.as_ref().filter(|_| depends) {
-        let what = match fault {
-            Some(Fault::NoModel) => "No model was picked for this agent.",
-            _ => what.as_ref(),
+        let picked = t!("designs-do-other-picked", other = other);
+        let words = match fault {
+            Some(Fault::NoModel) => format!("{} {picked}", t!("designs-why-no-model-was")),
+            _ => say(picked),
         };
-        let words = format!("{what} {other} is picked now, so try again.");
         return (words, vec![Do::Again]);
     }
     let brought = |ways: Vec<Do>, to_do: String| match now.brought {
-        true => (
-            say(&t!("designs-real-brought")),
-            vec![Do::Again, Do::Unseen],
-        ),
-        false => (say(&to_do), ways),
+        true => (say(t!("designs-real-brought")), vec![Do::Again, Do::Unseen]),
+        false => (say(to_do), ways),
     };
     match fault {
         Some(Fault::WhichOne) => brought(vec![Do::Add, Do::Unseen], t!("designs-which-one-do")),
@@ -220,57 +239,59 @@ pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
             t!("designs-not-seen-do"),
         ),
         Some(Fault::Behind) => brought(vec![Do::Add, Do::Unseen], t!("designs-behind-do")),
-        Some(Fault::First) => (say(&t!("designs-first-do")), vec![Do::Rest]),
-        Some(Fault::More) => (say(&t!("designs-more-do")), vec![Do::Rest]),
-        Some(Fault::NoModel) => (say("Pick one, then try again."), vec![Do::Model]),
+        Some(Fault::First) => (say(t!("designs-first-do")), vec![Do::Rest]),
+        Some(Fault::More) => (say(t!("designs-more-do")), vec![Do::Rest]),
+        Some(Fault::NoModel) => (say(t!("designs-do-pick-model")), vec![Do::Model]),
         Some(Fault::SignedOut) if now.signed_in => {
-            let who = if now.agent.is_empty() {
-                "The agent"
-            } else {
-                &now.agent
+            let agent = who(&now.agent);
+            let words = match now.goes_on {
+                true => t!("designs-do-signed-in-go-on", agent = agent.shown()),
+                false => t!("designs-do-signed-in-again", agent = agent.shown()),
             };
-            let words = format!("{who} was signed out. It’s signed in now, so {over}.");
             (words, vec![go])
         }
         Some(Fault::SignedOut) if now.signs_in => {
-            (say("Sign in, then try again."), vec![Do::SignIn, Do::Model])
+            (say(t!("designs-do-sign-in")), vec![Do::SignIn, Do::Model])
         }
-        Some(Fault::SignedOut) => (
-            say("Sign in or pick another agent in the model menu, then try again."),
-            vec![Do::Model, go],
-        ),
-        Some(Fault::Refused) => (
-            say("Pick another model, or put that right and try again."),
-            vec![Do::Model, go],
-        ),
-        Some(Fault::Limit) => (
-            say("Pick another agent, or try again later."),
-            vec![Do::Model, go],
-        ),
+        Some(Fault::SignedOut) => (say(t!("designs-do-sign-in-or-pick")), vec![Do::Model, go]),
+        Some(Fault::Refused) => (say(t!("designs-do-refused")), vec![Do::Model, go]),
+        Some(Fault::Limit) => (say(t!("designs-do-limit")), vec![Do::Model, go]),
         Some(Fault::NeverBegan) => (
-            say("Try again, or pick another agent."),
+            say(t!("designs-do-never-began")),
             vec![Do::Again, Do::Model],
         ),
         Some(Fault::Busy) => {
             let or = match now.goes_on {
-                true => "Let its agent go on in a while, or pick another one.",
-                false => "Try again in a while, or pick another agent.",
+                true => t!("designs-do-busy-go-on"),
+                false => t!("designs-do-busy-again"),
             };
             (say(or), vec![go, Do::Model])
         }
         Some(Fault::Agent) => {
             let or = match now.goes_on {
-                true => "Let its agent go on, or pick another one.",
-                false => "Try again, or pick another agent.",
+                true => t!("designs-do-agent-go-on"),
+                false => t!("designs-do-never-began"),
             };
             (say(or), vec![go, Do::Model])
         }
-        Some(Fault::Offline) => (say(&format!("Once it’s back, {over}.")), vec![go]),
-        Some(Fault::DiskFull) => (say(&format!("Make some room, then {over}.")), vec![go]),
+        Some(Fault::Offline) => {
+            let then = match now.goes_on {
+                true => t!("designs-do-offline-go-on"),
+                false => t!("designs-do-offline-again"),
+            };
+            (say(then), vec![go])
+        }
+        Some(Fault::DiskFull) => {
+            let then = match now.goes_on {
+                true => t!("designs-do-room-go-on"),
+                false => t!("designs-do-room-again"),
+            };
+            (say(then), vec![go])
+        }
         Some(Fault::NoPage) => {
             let or = match now.goes_on {
-                true => "Its agent can go on, and its thread has what it said.",
-                false => "Its thread has what it said. Try again to start it over.",
+                true => t!("designs-do-no-page-go-on"),
+                false => t!("designs-do-no-page-again"),
             };
             (say(or), vec![go, Do::Thread])
         }
@@ -278,26 +299,18 @@ pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
         Some(Fault::NoWebView) => {
             let mend = why.map_or(Down::WebView, down).mend();
             let to_do = match now.goes_on {
-                true => said!("artifact-mend-go-on", mend = mend),
-                false => said!("artifact-mend-again", mend = mend),
+                true => t!("artifact-mend-go-on", mend = mend.shown()),
+                false => t!("artifact-mend-again", mend = mend.shown()),
             };
-            (say(&to_do.shown()), vec![go])
+            (say(to_do), vec![go])
         }
-        Some(Fault::Unshown) if now.goes_on => (say("Its agent can put that right."), vec![go]),
-        Some(Fault::NoFit) => (
-            say("Try again, or point at a larger part with this one in it."),
-            vec![Do::Again, Do::Point],
-        ),
-        Some(Fault::PartGone) => (
-            say("Point at the one you mean, and say it again."),
-            vec![Do::Point],
-        ),
-        Some(Fault::PartTooLarge) => (
-            say("Point at a smaller one, or say what to change on the whole page."),
-            vec![Do::Point],
-        ),
-        Some(Fault::ThreadGone) => (say("Try again to start it over."), vec![Do::Again]),
-        _ => (say(on), vec![go]),
+        Some(Fault::Unshown) if now.goes_on => (say(t!("designs-do-unshown")), vec![go]),
+        Some(Fault::NoFit) => (say(t!("designs-do-no-fit")), vec![Do::Again, Do::Point]),
+        Some(Fault::PartGone) => (say(t!("designs-do-part-gone")), vec![Do::Point]),
+        Some(Fault::PartTooLarge) => (say(t!("designs-do-part-large")), vec![Do::Point]),
+        Some(Fault::ThreadGone) => (say(t!("designs-do-again")), vec![Do::Again]),
+        _ if now.goes_on => (say(t!("designs-do-go-on")), vec![go]),
+        _ => (say(t!("designs-do-again")), vec![go]),
     }
 }
 
@@ -397,14 +410,12 @@ mod tests {
                     let why = Why::said(fault, said);
                     let (words, ways) = says(Some(&why), &now);
                     let what = what(Some(&why), &now.agent);
-                    let to_do = words
-                        .strip_prefix(what.as_str())
-                        .expect("what happened is first");
+                    let to_do = words.strip_prefix(&*what).expect("what happened is first");
                     assert!(
                         to_do.trim().len() > 12,
                         "{fault:?} says what to do: {words}"
                     );
-                    for text in [what.as_str(), to_do] {
+                    for text in [&*what, to_do] {
                         assert!(text.ends_with(['.', '?']), "{text}");
                         assert!(!text.contains("..") && !text.contains(": ."), "{text}");
                     }
@@ -436,6 +447,16 @@ mod tests {
         let (words, ways) = says(Some(&why), &now());
         assert!(words.contains("lamps.example") && words.contains("nobody answers there"));
         assert_eq!(ways, [Do::Again, Do::Add, Do::Unseen]);
+        let why = Said::from("lamps.example").and("\n", said!("designs-real-silent"));
+        let why = Why::said(Fault::NotSeen, why);
+        assert_eq!(says(Some(&why), &now()).0, words);
+        trek_i18n::set(trek_i18n::by_code("it").unwrap());
+        let (theirs, _) = says(Some(&why), &now());
+        trek_i18n::set(trek_i18n::english());
+        assert!(
+            theirs.contains("lamps.example: non risponde nessuno. Non"),
+            "{theirs}"
+        );
         let brought = Now {
             brought: true,
             ..now()
@@ -463,7 +484,7 @@ mod tests {
     #[test]
     fn a_web_view_that_doesnt_start_isnt_its_agents_to_put_right() {
         let raw = "WebView2 error: WindowsError(Error { code: HRESULT(0x80070002) })";
-        let kept = crate::artifact::down::said(raw).to_string();
+        let kept = crate::artifact::down::said(raw);
         let why = of_page(kept.clone());
         assert_eq!(why.fault, Fault::NoWebView);
         assert_eq!(of_part(kept), why, "nor where only a part was changed");
@@ -522,5 +543,9 @@ mod tests {
         let cut = first_words(&long);
         assert!(cut.ends_with("word…") && cut.chars().count() <= SAYS + 1);
         assert_eq!(first_words("no login.\nmore"), "no login");
+        trek_i18n::set(trek_i18n::by_code("it").unwrap());
+        let kept = fitted(&said!("designs-improved", screen = long));
+        trek_i18n::set(trek_i18n::english());
+        assert_eq!(kept, cut, "what's cut of Trek's own words is their English");
     }
 }

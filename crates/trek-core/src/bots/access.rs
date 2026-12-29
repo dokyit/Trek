@@ -39,9 +39,6 @@ pub fn phone_means() -> Said {
     said!("bot-phone-means")
 }
 
-/// The same in passing, in a list of what a bot uses.
-pub const PHONE_MEANS_SHORT: &str = "your whole iPhone without asking, its texts too";
-
 /// Trek's own tool servers a bot can be given, with the message of the name the owner sees. Its
 /// transcript tools (`trek-orchestrate`, without sub-agents) every bot has.
 const TREK_TOOLS: [(&str, &str); 14] = [

@@ -18,28 +18,36 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::designs::Frame;
 use trek_core::designs::work::Ask;
+use trek_i18n::{Said, said, t};
 
 /// What a board is called until something is asked for on it.
-pub(super) const UNNAMED: &str = "Untitled board";
+pub(super) fn unnamed() -> Said {
+    said!("designs-unnamed-board")
+}
 
 /// What to ask for, just as it's sent, and what comes of it.
-const STARTERS: [(&str, &str, &str); 3] = [
-    (
-        "designs-start-web",
-        "A bakery’s home page, with today’s bread",
-        "Web",
-    ),
-    (
-        "designs-start-phone",
-        "A phone screen to sign up for Saturday’s run",
-        "Phone",
-    ),
-    (
-        "designs-start-three",
-        "Prices for an invoice tool, as three designs",
-        "Web, 3 pages",
-    ),
-];
+const STARTERS: usize = 3;
+
+/// The nth of them, by its id.
+fn starter(n: usize) -> (&'static str, String, String) {
+    match n {
+        0 => (
+            "designs-start-web",
+            t!("designs-start-web"),
+            t!("designs-kind-web"),
+        ),
+        1 => (
+            "designs-start-phone",
+            t!("designs-start-phone"),
+            t!("designs-kind-phone"),
+        ),
+        _ => (
+            "designs-start-three",
+            t!("designs-start-three"),
+            t!("designs-start-three-kind"),
+        ),
+    }
+}
 
 /// A sheet this wide on screen has its words at their full size.
 const FULL: f32 = 953.;
@@ -93,7 +101,7 @@ impl DesignsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let last = STARTERS.len() - 1;
+        let last = STARTERS - 1;
         self.starter = match (self.starter, down) {
             (None, true) => Some(0),
             (None, false) => Some(last),
@@ -105,14 +113,14 @@ impl DesignsView {
             (Some(n), false) => Some(n.saturating_sub(1)),
         };
         if let Some(n) = self.starter {
-            self.say(STARTERS[n].1, cx);
+            self.say(starter(n).1, cx);
         }
         cx.notify();
     }
 
     /// The nth of them is asked for, as if it had been written.
     fn start_with(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.asked_for(STARTERS[n].1.into(), vec![], cx) {
+        if self.asked_for(starter(n).1, vec![], cx) {
             self.focus.focus(window, cx);
         }
     }
@@ -169,7 +177,7 @@ impl DesignsView {
             .id("designs-empty")
             .test_support()
             .role(Role::Group)
-            .aria_label("New page")
+            .aria_label(t!("designs-new-page"))
             .absolute()
             .left(at.left() - px(line))
             .top(at.top() - px(line))
@@ -183,12 +191,11 @@ impl DesignsView {
             // Anywhere else on it is where one writes.
             .on_click(cx.listener(|this, _, window, cx| this.write(window, cx)))
             .when(wide >= LEAST, |el| {
-                let rows = (0..STARTERS.len()).map(|n| self.starter_row(n, wide, k, cx));
+                let rows = (0..STARTERS).map(|n| self.starter_row(n, wide, k, cx));
                 let rows: Vec<_> = rows.collect();
-                let lead = "Start with one of these, or say your own below";
                 el.child(
                     self.on_sheet(wide, k)
-                        .child(lead_line(lead, k, cx))
+                        .child(lead_line(t!("designs-start-lead"), k, cx))
                         .children(rows),
                 )
             });
@@ -210,17 +217,17 @@ impl DesignsView {
                     .text_size(to_rems(text::LABEL))
                     .font_medium()
                     .text_color(accent)
-                    .child("New page"),
+                    .child(t!("designs-new-page")),
             )
             .child(self.way_in(
-                ("designs-from-browser", "From the Browser"),
+                ("designs-from-browser", t!("designs-from-browser")),
                 Icon::new(IconName::Globe),
                 words,
                 Act::FromBrowser,
                 cx,
             ))
             .child(self.way_in(
-                ("designs-pick-files", "Pictures"),
+                ("designs-pick-files", t!("designs-pictures")),
                 Icon::new(Lucide::Image),
                 words,
                 Act::PickFiles,
@@ -232,7 +239,7 @@ impl DesignsView {
     /// A quiet way to bring what there is, at the label.
     fn way_in(
         &self,
-        (id, says): (&'static str, &'static str),
+        (id, says): (&'static str, String),
         icon: Icon,
         words: bool,
         act: Act,
@@ -241,13 +248,13 @@ impl DesignsView {
         let muted = cx.theme().muted_foreground;
         let ink = muted.blend(cx.theme().foreground.opacity(0.5));
         let icon = icon.size(px(super::label::ICON)).text_color(muted);
-        self.small(id, says, cx)
+        self.small(id, &says, cx)
             .keyboard_reachable(cx)
             .test_support()
             .text_color(ink)
             .child(icon)
             .map(|el| match words {
-                true => el.px(px(space::M)).gap(px(space::S)).child(says),
+                true => el.px(px(space::M)).gap(px(space::S)).child(says.clone()),
                 false => el.w(px(height::SMALL)).justify_center(),
             })
             .tip(says)
@@ -269,7 +276,7 @@ impl DesignsView {
     }
 
     fn starter_row(&self, n: usize, wide: f32, k: f32, cx: &mut Context<Self>) -> AnyElement {
-        let (id, words, kind) = STARTERS[n];
+        let (id, words, kind) = starter(n);
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let on = self.starter == Some(n);
@@ -352,7 +359,7 @@ impl DesignsView {
         };
         let column = self
             .on_sheet(wide, k)
-            .child(lead_line(&trek_i18n::t!("designs-asked"), k, cx))
+            .child(lead_line(t!("designs-asked"), k, cx))
             .child(
                 div()
                     .pt(px(space::L * k))
@@ -391,15 +398,15 @@ impl DesignsView {
                 .id(ElementId::Name(format!("designs-asked-{}", f.id).into()))
                 .role(Role::Group)
                 .aria_label(match files.is_empty() {
-                    true => trek_i18n::t!(
+                    true => t!(
                         "designs-asked-label",
-                        name = f.name.clone(),
+                        name = &f.name,
                         words = words,
                         plan = plan
                     ),
-                    false => trek_i18n::t!(
+                    false => t!(
                         "designs-asked-label-files",
-                        name = f.name.clone(),
+                        name = &f.name,
                         words = words,
                         files = files,
                         plan = plan
@@ -432,7 +439,7 @@ impl DesignsView {
     }
 }
 
-fn lead_line(words: &str, k: f32, cx: &App) -> Div {
+fn lead_line(words: String, k: f32, cx: &App) -> Div {
     let k = k.max(SMALL);
     div()
         .pb(px(6. * k))

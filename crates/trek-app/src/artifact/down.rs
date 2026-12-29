@@ -68,14 +68,6 @@ pub fn said(why: &str) -> Said {
     .words()
 }
 
-/// `why` a page couldn't be shown, in the language Trek is in if it's of this.
-pub fn shown(why: &str) -> String {
-    match Down::of(why) {
-        Some(down) => down.words().shown().into_owned(),
-        None => why.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,10 +95,10 @@ mod tests {
     /// Kept in English, it's known again and shown in the language Trek is in.
     #[test]
     fn its_said_in_the_language_trek_is_in() {
-        let kept = said("raw").to_string();
+        let kept = said("raw");
         trek_i18n::set(trek_i18n::by_code("it").unwrap());
         let down = Down::of(&kept);
-        let shown = shown(&kept);
+        let shown = kept.shown().into_owned();
         trek_i18n::set(trek_i18n::english());
         assert_eq!(down, Some(Down::WebView));
         assert!(shown.contains("che mostra le pagine in Trek"), "{shown}");

@@ -16,6 +16,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::rc::Rc;
 use std::time::Duration;
+use trek_i18n::t;
 
 /// Beside the thread and the box. The thread's own column is this much further in.
 const BESIDE: f32 = space::M;
@@ -113,10 +114,10 @@ impl DesignPane {
                 .border_color(theme.border)
                 .text_size(to_rems(text::LABEL))
                 .child(
-                    quiet("design-chat-back", "Back to the chat", cx)
+                    quiet("design-chat-back", t!("designs-chat-back"), cx)
                         .px(px(space::S))
                         .child(Icon::new(IconName::ChevronLeft).size(px(look::ICON)))
-                        .child("Chat")
+                        .child(t!("designs-chat-title"))
                         .on_click(move |_, _, cx| designs.update(cx, |d, cx| d.watch(None, cx))),
                 )
                 .child(div().min_w_0().truncate().font_medium().child(of))
@@ -158,7 +159,7 @@ impl DesignPane {
                                     .role(Role::Link)
                                     .cursor_pointer()
                                     .hover(|s| s.underline())
-                                    .tip("What its agent does")
+                                    .tip(t!("designs-chat-follow"))
                                     .on_click(move |_, _, cx| {
                                         let to = Some(to.clone());
                                         d1.update(cx, |d, cx| d.watch(to, cx))
@@ -175,8 +176,8 @@ impl DesignPane {
                     )
                     .child(div().flex_1())
                     .child(
-                        quiet(("design-chat-stop", n), "Stop", cx)
-                            .child("Stop")
+                        quiet(("design-chat-stop", n), t!("composer-stop"), cx)
+                            .child(t!("composer-stop"))
                             .on_click(move |_, _, cx| d2.update(cx, |d, cx| d.stop_job(&stop, cx))),
                     )
                     .into_any_element()
@@ -192,7 +193,7 @@ impl DesignPane {
             .id("design-chat-about")
             .test_support()
             .role(Role::Label)
-            .aria_value(format!("About {name}"))
+            .aria_value(t!("designs-chat-about", screen = &*name))
             .h(px(28.))
             .px(px(look::ROW_START))
             .gap(px(space::S))
@@ -216,7 +217,7 @@ impl Render for DesignPane {
             .id("design-chat")
             .test_support()
             .role(Role::Group)
-            .aria_label(format!("Design chat, {}", self.seen.board))
+            .aria_label(t!("designs-chat", board = &*self.seen.board))
             .size_full()
             .children(self.head(cx))
             .child(div().flex_1().min_h_0().map(|el| {
@@ -230,7 +231,7 @@ impl Render for DesignPane {
                             .text_center()
                             .text_size(to_rems(text::BODY))
                             .text_color(cx.theme().muted_foreground)
-                            .child("What you ask for on this board will be here."),
+                            .child(t!("designs-chat-empty")),
                     ),
                     false => el.child(self.thread.clone()),
                 }
@@ -256,7 +257,7 @@ fn dot(color: Hsla) -> Div {
 
 fn quiet(
     id: impl Into<ElementId>,
-    words: &'static str,
+    words: String,
     cx: &App,
 ) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
     let theme = cx.theme();
@@ -289,7 +290,7 @@ fn tag(
     let theme = cx.theme();
     let (designs, to) = (designs.clone(), item.to_string());
     let ink = theme.foreground;
-    let label = format!("Go to {name}");
+    let label = t!("designs-chat-go-to", screen = &*name);
     Some(
         h_flex()
             .max_w_full()
@@ -343,9 +344,9 @@ fn came(designs: &WeakEntity<DesignsView>, item: &str, cx: &App) -> Option<AnyEl
         Came::Nothing => return None,
         Came::Undo => row()
             .child(
-                quiet(id("undo"), "Undo this change", cx)
+                quiet(id("undo"), t!("designs-chat-undo-change"), cx)
                     .child(small(Lucide::Undo2))
-                    .child("Undo")
+                    .child(t!("toast-undo"))
                     .on_click(to(|d, _, _, cx| d.undo_from_chat(cx), String::new())),
             )
             .into_any_element(),
@@ -353,21 +354,21 @@ fn came(designs: &WeakEntity<DesignsView>, item: &str, cx: &App) -> Option<AnyEl
             .pt(px(space::XS))
             .text_size(to_rems(text::LABEL))
             .text_color(muted)
-            .child("Undone")
+            .child(t!("designs-chat-undone"))
             .into_any_element(),
         Came::Thread(thread) => row()
             .child(
-                quiet(id("thread"), "Its thread", cx)
+                quiet(id("thread"), t!("designs-its-thread"), cx)
                     .child(small(Lucide::MessageSquare))
-                    .child("Its thread")
+                    .child(t!("designs-its-thread"))
                     .on_click(to(|d, id, _, cx| d.watch_thread(&id, cx), thread)),
             )
             .into_any_element(),
         Came::Built(thread) => row()
             .child(
-                quiet(id("built"), "Open the thread it’s built in", cx)
+                quiet(id("built"), t!("designs-chat-built"), cx)
                     .child(small(Lucide::MessageSquare))
-                    .child("Open its thread")
+                    .child(t!("designs-chat-open-thread"))
                     .on_click(to(|d, id, _, cx| d.go_to_thread(id, cx), thread)),
             )
             .into_any_element(),
@@ -443,19 +444,16 @@ fn versions(
             .on_click(look_at(Some(id.clone())))
     });
     let name_of = |id: &String| (all.iter().find(|(i, ..)| i == id)).map(|(_, n, _)| n.clone());
-    let (words, ready): (SharedString, bool) = match &now {
-        Versions::Ready => ("Ready for you to choose".into(), true),
-        Versions::Choosing(Some(id)) => (
-            format!(
-                "You are choosing. {} is picked.",
-                name_of(id).unwrap_or_default()
-            )
-            .into(),
-            false,
+    let ready = matches!(now, Versions::Ready);
+    let words = match &now {
+        Versions::Ready => t!("designs-chat-versions-ready"),
+        Versions::Choosing(Some(id)) => t!(
+            "designs-chat-choosing-picked",
+            version = &*name_of(id).unwrap_or_default()
         ),
-        Versions::Choosing(None) => ("You are choosing.".into(), false),
-        Versions::Left => ("None is chosen yet".into(), false),
-        Versions::Kept(name) => (format!("You kept {name}.").into(), false),
+        Versions::Choosing(None) => t!("designs-chat-choosing"),
+        Versions::Left => t!("designs-chat-none-chosen"),
+        Versions::Kept(name) => t!("designs-chat-kept", version = &**name),
     };
     let choosing = matches!(now, Versions::Choosing(_));
     let theme = cx.theme();
@@ -486,7 +484,7 @@ fn versions(
                             .keyboard_reachable(cx)
                             .test_support()
                             .role(Role::Button)
-                            .aria_label("Look at the versions")
+                            .aria_label(t!("designs-chat-look"))
                             .flex_none()
                             .h(px(height::SMALL))
                             .px(px(space::M))
@@ -497,7 +495,7 @@ fn versions(
                             .text_color(theme.foreground)
                             .cursor_pointer()
                             .hover(|s| s.bg(look::chip_fill(cx)))
-                            .child("Look")
+                            .child(t!("designs-look"))
                             .on_click(look_at(None)),
                     )
                 }),

@@ -18,6 +18,7 @@
 use super::style::Learned;
 use super::{Frame, Kept};
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, said};
 
 /// Where the folders are, one for each thread that was given designs.
 fn handed_dir() -> PathBuf {
@@ -67,7 +68,7 @@ fn ready_in(
     frames: &[Frame],
     style: Option<&Learned>,
 ) -> anyhow::Result<Handed> {
-    anyhow::ensure!(!frames.is_empty(), "no screen is picked.");
+    anyhow::ensure!(!frames.is_empty(), said!("designs-cause-none-picked"));
     let dir = root.join(uuid::Uuid::now_v7().simple().to_string());
     let made = lay(&dir, kept, frames, style);
     if made.is_err() {
@@ -162,12 +163,18 @@ fn listed(names: &[&str]) -> String {
 
 impl Handed {
     /// `Build Exhibition`, for the thread's title.
-    pub fn title(&self) -> String {
+    pub fn title(&self) -> Said {
         let names: Vec<&str> = self.frames.iter().map(|f| &*f.name).collect();
-        match names.len() {
-            0..=2 => format!("Build {}", listed(&names)),
-            n => format!("Build {} and {} more", names[0], n - 1),
-        }
+        let screens = match names[..] {
+            [] => Said::default(),
+            [one] => one.into(),
+            [first, second] => said!("designs-two-screens", first = first, second = second),
+            [first, ..] => {
+                let more = names.len() - 1;
+                return said!("designs-title-build-more", screen = first, more = more);
+            }
+        };
+        said!("designs-title-build", screens = screens)
     }
 
     /// Nobody is given it after all.

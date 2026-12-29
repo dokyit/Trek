@@ -29,6 +29,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, v_fl
 use gpui_kit::*;
 use trek_core::paths;
 use trek_core::wipe::{Keep, Plan, Request, Root, Secrets};
+use trek_i18n::{Said, t};
 
 /// What the user types to confirm.
 pub const CONFIRM_WORD: &str = "delete";
@@ -51,10 +52,8 @@ impl Job {
     /// What it is, for the confirmation and for what couldn't go.
     pub fn what(&self) -> String {
         match self {
-            Job::LaunchAgent(label) => format!("The iPhone updater's schedule ({label})"),
-            Job::ScheduledTask(name) => {
-                format!("The task that updates Trek while it's closed (Task Scheduler › {name})")
-            }
+            Job::LaunchAgent(label) => t!("wipe-phone-schedule", label = label),
+            Job::ScheduledTask(name) => t!("wipe-update-task", name = name),
         }
     }
 }
@@ -89,7 +88,7 @@ fn jobs_of(elsewhere: bool) -> Vec<Job> {
 
 /// Take `job` off the system's schedule, ending a run of it under way. One that isn't there is
 /// fine; an error is why it's still there.
-fn stop(job: &Job) -> Result<(), String> {
+fn stop(job: &Job) -> Result<(), Said> {
     match job {
         #[cfg(target_os = "macos")]
         Job::LaunchAgent(label) => {
@@ -101,20 +100,21 @@ fn stop(job: &Job) -> Result<(), String> {
                     .args([verb, &target])
                     .output()
             };
-            let out = launchctl("bootout").map_err(|e| format!("launchctl didn't run: {e}"))?;
+            let out = launchctl("bootout")
+                .map_err(|e| trek_i18n::said!("wipe-launchctl-failed", why = e.to_string()))?;
             // It fails for one that isn't loaded, which is all that's wanted: what counts is
             // whether launchd still has it.
             match launchctl("print") {
-                Ok(still) if still.status.success() => Err(format!(
-                    "launchd still has it: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
+                Ok(still) if still.status.success() => Err(trek_i18n::said!(
+                    "wipe-launchd-kept",
+                    why = String::from_utf8_lossy(&out.stderr).trim()
                 )),
                 _ => Ok(()),
             }
         }
         #[cfg(windows)]
         Job::ScheduledTask(name) => {
-            trek_core::update::closed::task::unregister(name).map_err(|e| format!("{e:#}"))
+            trek_core::update::closed::task::unregister(name).map_err(|e| Said::of(e.as_ref()))
         }
         // The other platforms' jobs: nothing of this one's to stop.
         #[allow(unreachable_patterns)]
@@ -127,8 +127,11 @@ fn stop_jobs(jobs: &[Job]) -> Vec<(std::path::PathBuf, String)> {
     jobs.iter()
         .filter_map(|job| {
             let why = stop(job).err()?;
-            tracing::warn!("delete all data: {}: {why}", job.what());
-            Some((std::path::PathBuf::from(job.what()), why))
+            tracing::warn!("delete all data: {job:?}: {why}");
+            Some((
+                std::path::PathBuf::from(job.what()),
+                why.shown().into_owned(),
+            ))
         })
         .collect()
 }
@@ -136,50 +139,25 @@ fn stop_jobs(jobs: &[Job]) -> Vec<(std::path::PathBuf, String)> {
 /// The folders this profile has, what stays in them, and its secrets, as Trek resolves them:
 /// those its settings name, and those the store has `listed`.
 fn request(ws: &Workspace, listed: Vec<String>) -> Request {
-    let root = |path: std::path::PathBuf, what: &str| Root {
-        path,
-        what: what.to_string(),
-    };
-    let keep = |path: std::path::PathBuf, what: &str| Keep {
-        path,
-        what: what.to_string(),
-    };
+    let root = |path: std::path::PathBuf, what: String| Root { path, what };
+    let keep = |path: std::path::PathBuf, what: String| Keep { path, what };
     // A Mac's data folder also holds the passkeys its Browser keeps (`trek_passkeys::Store`):
     // deleted here, their Secure Enclave keys can't be used again. And, as on Linux, its saved
     // passwords (`trek_passkeys::vault`), whose key goes with the secrets.
     // And the Browser's kept tabs (`trek_core::browser_tabs`), and on Linux its cookies and site
     // data (`browser::webview_data_dir`).
-    let data = if cfg!(target_os = "macos") {
-        "Threads and their transcripts, settings, notes, pictures, uploads from phones, pairings, the Browser's saved passwords, passkeys and kept tabs, plugins and themes, and what Trek downloaded (its Node.js, agents, the browser's extensions)"
-    } else if cfg!(target_os = "linux") {
-        "Threads and their transcripts, settings, notes, pictures, uploads from phones, pairings, the Browser's saved passwords, kept tabs, cookies and site data, plugins and themes, and what Trek downloaded (its Node.js, agents, the browser's extensions)"
-    } else {
-        "Threads and their transcripts, settings, notes, pictures, uploads from phones, pairings, the Browser's kept tabs, plugins and themes, and what Trek downloaded (its Node.js, agents, the browser's extensions)"
-    };
-    let mut roots = vec![root(paths::data_dir(), data)];
-    roots.push(root(
-        paths::local_data_dir(),
-        "Downloads kept on this computer only (the video tools, the speech model)",
-    ));
+    let mut roots = vec![root(paths::data_dir(), t!("wipe-data"))];
+    roots.push(root(paths::local_data_dir(), t!("wipe-downloads")));
     // Windows keeps its web views' profiles beside the logs (`browser::webview_data_dir`).
     #[cfg(windows)]
     {
         let logs = crate::logging::log_dir();
         if let (false, Some(beside)) = (paths::moved(), logs.parent()) {
-            roots.push(root(
-                beside.to_path_buf(),
-                "Logs, and the Browser's cookies, site data and extensions",
-            ));
+            roots.push(root(beside.to_path_buf(), t!("wipe-logs-browser")));
         }
     }
-    roots.push(root(
-        crate::logging::log_dir(),
-        "Logs, freeze and crash notes",
-    ));
-    roots.push(root(
-        paths::cache_dir(),
-        "Caches: videos' frames, pictures' previews, web pages",
-    ));
+    roots.push(root(crate::logging::log_dir(), t!("wipe-logs")));
+    roots.push(root(paths::cache_dir(), t!("wipe-caches")));
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut files = vec![];
     // WebKit keeps the Browser's data by the app's bundle id, in folders of the system's naming.
@@ -190,29 +168,26 @@ fn request(ws: &Workspace, listed: Vec<String>) -> Request {
         bundle_id().filter(|id| id.to_ascii_lowercase().contains("trek")),
     ) {
         let library = paths::home().join("Library");
-        roots.push(root(
-            library.join("WebKit").join(&id),
-            "The Browser's site data and extensions",
-        ));
+        roots.push(root(library.join("WebKit").join(&id), t!("wipe-site-data")));
         roots.push(root(
             library.join("HTTPStorages").join(&id),
-            "The Browser's cookies",
+            t!("wipe-cookies"),
         ));
         roots.push(root(
             library
                 .join("Saved Application State")
                 .join(format!("{id}.savedState")),
-            "Where Trek's windows were",
+            t!("wipe-windows"),
         ));
         files.push(root(
             library
                 .join("HTTPStorages")
                 .join(format!("{id}.binarycookies")),
-            "The Browser's cookies",
+            t!("wipe-cookies"),
         ));
         files.push(root(
             library.join("Preferences").join(format!("{id}.plist")),
-            "The system's preferences file for Trek",
+            t!("wipe-preferences"),
         ));
     }
     // The iPhone updater runs from a LaunchAgent of its own, outside the data folder: its
@@ -223,35 +198,26 @@ fn request(ws: &Workspace, listed: Vec<String>) -> Request {
         let home = paths::home();
         roots.push(root(
             home.join("Library/Application Support/dev.trek.phone-update"),
-            "The iPhone updater's folder: its copy of the script, and what it last installed",
+            t!("wipe-phone-folder"),
         ));
         files.push(root(
             home.join(format!("Library/LaunchAgents/{PHONE_UPDATE_AGENT}.plist")),
-            "The iPhone updater's schedule",
+            t!("wipe-phone-agent"),
         ));
         files.push(root(
             home.join("Library/Logs/trek-phone-update.log"),
-            "The iPhone updater's log",
+            t!("wipe-phone-log"),
         ));
     }
     let mut kept = vec![
         keep(
             trek_core::worktree::worktrees_dir(),
-            "Worktrees Trek made for threads: your work, on their trek/… branches. Remove one in the Git tool, or with git worktree remove",
+            t!("wipe-keep-worktrees"),
         ),
-        keep(
-            trek_core::accounts::root(),
-            "Second sign-ins to Claude Code or Codex added in Trek: the agents' own logins and history",
-        ),
-        keep(
-            trek_core::skills::disabled_root(),
-            "Skills of yours switched off in Trek",
-        ),
-        keep(
-            paths::chats_dir(),
-            "Folders of threads without a project, with what the agents made in them",
-        ),
-        keep(trek_core::study::root(), "Your study folder"),
+        keep(trek_core::accounts::root(), t!("wipe-keep-accounts")),
+        keep(trek_core::skills::disabled_root(), t!("wipe-keep-skills")),
+        keep(paths::chats_dir(), t!("wipe-keep-chats")),
+        keep(trek_core::study::root(), t!("wipe-keep-study")),
     ];
     // The mark that this is one of the maintainer's own installs (made by hand, never by Trek):
     // a test install that starts over is still told apart from everyone else's.
@@ -259,12 +225,12 @@ fn request(ws: &Workspace, listed: Vec<String>) -> Request {
     if internal.exists() {
         kept.push(keep(
             internal,
-            "The mark that this is one of Trek's maintainer's test installs",
+            "The mark that this is one of Trek's maintainer's test installs".into(),
         ));
     }
     let agents_home = paths::agents_home();
     if agents_home.starts_with(paths::data_dir()) {
-        kept.push(keep(agents_home, "The agents' own setup, for this profile"));
+        kept.push(keep(agents_home, t!("wipe-keep-setup")));
     }
     Request {
         home: paths::home(),
@@ -281,9 +247,7 @@ fn request(ws: &Workspace, listed: Vec<String>) -> Request {
 /// store: those keys are the user's own Trek's too.
 fn secrets(ws: &Workspace, listed: Vec<String>) -> Secrets {
     if paths::moved() && !paths::isolated() {
-        return Secrets::Keep(
-            "Its keys stay: this profile's data folder is elsewhere, and it shares the secret store with Trek's usual one.".into(),
-        );
+        return Secrets::Keep(t!("wipe-keep-secrets"));
     }
     let mut named = named_secrets(&ws.settings);
     let filed = trek_core::bots::store::peek();
@@ -409,9 +373,8 @@ pub fn confirm(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
         let ws = ws.read(cx);
         ws.live.keys().filter(|id| ws.turn_running(id)).count()
     };
-    let input = cx.new(|cx| {
-        InputState::new(window, cx).placeholder(format!("Type {CONFIRM_WORD} to confirm"))
-    });
+    let input =
+        cx.new(|cx| InputState::new(window, cx).placeholder(t!("wipe-type", word = CONFIRM_WORD)));
     window
         .subscribe(&input, cx, |_, event: &InputEvent, window, _| {
             if matches!(event, InputEvent::Change) {
@@ -439,14 +402,10 @@ pub fn confirm(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
             .eq_ignore_ascii_case(CONFIRM_WORD);
         let (ws, input2) = (ws.clone(), input.clone());
         let theme = cx.theme().clone();
-        let section = |title: &str, items: &[String]| {
+        let section = |title: String, items: &[String]| {
             v_flex()
                 .gap(px(4.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title.to_string()),
-                )
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .children(items.iter().map(|i| {
                     div()
                         .text_color(theme.muted_foreground)
@@ -454,7 +413,7 @@ pub fn confirm(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
                 }))
         };
         dialog
-            .title("Delete all Trek data?")
+            .title(t!("wipe-title"))
             .w(px(560.))
             .child(
                 v_flex()
@@ -470,8 +429,8 @@ pub fn confirm(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
                             .max_h(px(400.))
                             .overflow_y_scroll()
                             .child(div().child(lines.intro.clone()))
-                            .child(section("Deleted", &lines.goes))
-                            .child(section("Kept", &lines.stays)),
+                            .child(section(t!("wipe-goes"), &lines.goes))
+                            .child(section(t!("wipe-stays"), &lines.stays)),
                     )
                     // Under the list, always in view.
                     .child(Input::new(&input).id("wipe-word").small()),
@@ -480,15 +439,19 @@ pub fn confirm(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
                 gpui_kit::component::dialog::DialogFooter::new()
                     .gap_2()
                     .child(
-                        gpui_kit::component::dialog::DialogClose::new()
-                            .child(Button::new("wipe-cancel").small().ghost().label("Cancel")),
+                        gpui_kit::component::dialog::DialogClose::new().child(
+                            Button::new("wipe-cancel")
+                                .small()
+                                .ghost()
+                                .label(t!("connections-cancel")),
+                        ),
                     )
                     .child(
                         gpui_kit::component::dialog::DialogAction::new().child(
                             Button::new("wipe-delete")
                                 .small()
                                 .danger()
-                                .label("Delete and quit")
+                                .label(t!("wipe-confirm"))
                                 .disabled(!typed)
                                 .on_click(move |_, window, cx| {
                                     let typed = input2
@@ -517,16 +480,10 @@ struct Lines {
 impl Lines {
     /// `tasks`: the scheduled jobs that go and have no file in the plan to stand for them.
     fn of(plan: &Plan, running: usize, tasks: &[String]) -> Lines {
-        let this = crate::words::words().this_computer;
-        let mut intro = format!(
-            "Trek deletes everything it keeps for you on {this}, then quits. The next time you open it, it starts as new. This can't be undone."
-        );
-        match running {
-            0 => {}
-            1 => intro.push_str(" The thread that's running is stopped first."),
-            n => intro.push_str(&format!(
-                " The {n} threads that are running are stopped first."
-            )),
+        let mut intro = t!("wipe-intro");
+        if running > 0 {
+            intro.push(' ');
+            intro.push_str(&t!("wipe-intro-running", count = running));
         }
         let mut goes: Vec<String> = plan
             .listed
@@ -535,17 +492,14 @@ impl Lines {
             .collect();
         goes.extend(tasks.iter().cloned());
         match &plan.secrets_kept {
-            None => goes.push(format!(
-                "API keys and tokens Trek saved in {}",
-                crate::words::words().your_credential_store
-            )),
+            None => goes.push(t!("wipe-secrets")),
             Some(_) => {}
         }
-        goes.push("Paired phones and machines: a phone connected now is told it's unpaired; any other is turned away when it next connects".into());
+        goes.push(t!("wipe-paired"));
         let mut stays = vec![
-            "Your projects and every file in them".to_string(),
-            "Claude Code's, Codex's and the other agents' own history and sign-ins".to_string(),
-            "Trek itself".to_string(),
+            t!("wipe-keep-projects"),
+            t!("wipe-keep-agents"),
+            t!("wipe-keep-trek"),
         ];
         stays.extend(
             plan.kept
@@ -558,7 +512,7 @@ impl Lines {
         stays.extend(
             plan.refused
                 .iter()
-                .map(|(p, why)| format!("{}: not deleted, as {why}", paths::tildify(p))),
+                .map(|(p, why)| t!("wipe-refused", path = paths::tildify(p), why = why)),
         );
         Lines { intro, goes, stays }
     }
@@ -663,20 +617,13 @@ fn left_behind(outcome: &trek_core::wipe::Outcome, window: &mut Window, cx: &mut
         .map(|(p, why)| format!("{} ({why})", paths::tildify(p)))
         .collect();
     if !outcome.secrets_left.is_empty() {
-        items.push(format!(
-            "{} keys another build of Trek saved in {}, which this one may not delete: remove them there (search for dev.trek.Trek)",
-            outcome.secrets_left.len(),
-            crate::words::words().your_credential_store
-        ));
+        items.push(t!("wipe-left-secrets", count = outcome.secrets_left.len()));
     }
     window.open_alert_dialog(cx, move |alert, _, _| {
         alert
-            .title("Some of Trek's data is still there")
-            .description(format!(
-                "Everything else is deleted. These were in use or not Trek's to delete; Trek tries them again as it quits, and you can delete what's left yourself:\n\n{}",
-                items.join("\n")
-            ))
-            .ok_text("Quit Trek")
+            .title(t!("wipe-left-title"))
+            .description(format!("{}\n\n{}", t!("wipe-left-note"), items.join("\n")))
+            .ok_text(t!("wipe-quit"))
             .on_ok(|_, _, cx| {
                 cx.quit();
                 true

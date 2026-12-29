@@ -12,6 +12,7 @@
 use super::{Mode, Route, Scope, Workspace, WorkspaceEvent};
 use gpui_kit::Context;
 use trek_core::settings::SplitLayout;
+use trek_i18n::t;
 
 /// Neither pane gets narrower than this: the composer's narrowest form, and a transcript that can
 /// still be read. It's why the split won't open in less, and shows one pane if it comes to less.
@@ -159,7 +160,7 @@ impl Workspace {
             None => {
                 if !self.split_fits() {
                     cx.emit(WorkspaceEvent::Toast {
-                        message: "Not enough room for two threads. Widen the window, hide the sidebar or close the tools panel.".into(),
+                        message: t!("split-no-room"),
                         undo: None,
                     });
                     return;

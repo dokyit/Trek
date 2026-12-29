@@ -126,7 +126,7 @@ impl SettingsView {
             let mut line = t!("settings-privacy-waiting-count", count = s.waiting);
             if let Some(why) = &s.last_error {
                 line.push(' ');
-                line.push_str(&t!("settings-privacy-waiting-failed", why = why));
+                line.push_str(&t!("settings-privacy-waiting-failed", why = why.shown()));
             }
             rows.push(Self::row(t!("settings-privacy-waiting"), line, div(), cx));
         }

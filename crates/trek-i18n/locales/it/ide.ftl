@@ -13,6 +13,8 @@ tool-explorer-note = Sfoglia i file del progetto
 tool-side-chat-note = Chiedi a parte, fuori dal thread
 tool-git-note = Modifiche, commit e branch
 tool-plugin-note = Il pannello di un plugin
+tool-design = Thread della lavagna
+tool-design-note = Cosa è stato chiesto su questa lavagna e cosa ne è venuto fuori
 tools-open = Apri un tool
 tools-all-tabs = Tutte le schede
 tools-to-side = Riporta a lato
@@ -414,3 +416,76 @@ format-nothing = { $program } non ha restituito nulla, quindi il file è rimasto
 
 ide-files-unchecked = I file { $languages } non vengono controllati: installa { $programs } per vederne i problemi.
 ide-preview-not-a-file = non è un file
+## A chat in the editor: its cards
+
+ide-question-hint = Oppure scrivi una risposta qui sotto.
+ide-undo-file-tip = Riporta questo file com’era
+## A chat in the editor: its changes over the input
+
+ide-undo-all-tip = Annulla tutto (⌘⇧⌫, due volte)
+ide-undo-all-confirm = Annullare tutto? Ripeti per confermare
+## A chat in the editor: its input
+
+ide-chat-placeholder = Chiedi, pianifica o crea… @ per il contesto, / per i comandi
+ide-chat-placeholder-narrow = Chiedi, pianifica o crea…
+ide-chat-file-in-front =
+    { $path }
+    Il file in primo piano va con il tuo messaggio
+ide-chat-restate-tip = Prima di iniziare, l’agente ripete a parole sue ciò che hai chiesto (/restate)
+ide-chat-consult = Consulta { $models }
+ide-chat-consult-tip = Questi modelli vengono consultati con il prossimo messaggio (/consult)
+ide-chat-mode-tip = Modalità (⇧Tab)
+ide-chat-stop-tip = Ferma (⌘.)
+## A chat in the editor: its tabs and menus
+
+ide-chat-name = Nome della chat
+ide-chat-open-in-agents = Apri in Agenti
+ide-chat-new-tip = Nuova chat (⌘N)
+ide-chats-all = Tutte le chat
+ide-chats-open = Chat aperte
+ide-side-chats-project = Chat laterali di questo progetto
+ide-chats-folder = Chat di questa cartella
+ide-side-chats-none = Ancora nessuna chat laterale qui
+ide-chats-none = Ancora nessuna chat in questa cartella
+ide-chats-older = Meno recenti
+ide-chat-rename = Rinomina chat…
+ide-chat-fork = Crea una diramazione della chat
+ide-chat-copy-transcript = Copia trascrizione
+ide-chat-agent-settings = Impostazioni degli agenti…
+ide-side-chat-in = Chat laterale in { $folder }
+ide-chat-new-in = Nuova chat in { $folder }
+ide-side-chat-note = Una domanda a parte, in una sessione sua: il thread principale va avanti indisturbato.
+ide-chat-note = Chiedi di questo codice, o fallo modificare all’agente.
+## A chat in the editor: its transcript
+
+ide-chat-handed-off = Passato a { $name }
+ide-confirm-rewind-title = Ripristinare la chat a prima di questo messaggio?
+ide-confirm-rewind-note = Questo messaggio e tutto ciò che segue escono dalla chat e { $agent } li dimentica. Il tuo messaggio torna nella casella di testo.
+ide-confirm-undo-note = Questo turno e tutto ciò che segue escono dalla chat e { $agent } li dimentica. Il tuo messaggio torna nella casella di testo.
+ide-confirm-retry-note = Questo turno e tutto ciò che segue escono dalla chat e { $agent } riceve di nuovo il tuo messaggio.
+ide-confirm-files-same = I file sono com’erano allora.
+ide-chat-earlier = Mostra { $earlier ->
+    [one] 1 precedente
+   *[other] { $earlier } precedenti
+}
+ide-chat-you-aside = Tu (a parte)
+ide-chat-edited = Modifica di
+ide-chat-ran = Eseguito
+ide-chat-open-terminal = Apri nel terminale
+ide-chat-sub-agent-open = Apri il suo thread in una finestra
+ide-chat-undo-running = Ferma il turno in corso per annullare questo turno
+ide-chat-thought-for = Ragionamento di { $seconds } s
+ide-chat-references = { $count ->
+    [one] Usato 1 riferimento
+   *[other] Usati { $count } riferimenti
+}
+# What looking around did, on one line: the names of the files read follow this one.
+ide-explore-read = lettura di
+ide-explore-files = lettura di { $count } file
+ide-explore-searched = ricerca di «{ $query }»
+ide-explore-web = { $count ->
+    [one] ricerca sul web
+   *[other] { $count } ricerche sul web
+}
+ide-explore-fetched = apertura di { $page }
+ide-chat-add-context = Aggiungi contesto (@)
