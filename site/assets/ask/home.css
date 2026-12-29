@@ -194,10 +194,24 @@ html:not(.js) .copy { display: none; }
 .row-say p { margin-top: 12px; font-size: 17px; line-height: 26px; color: var(--ink-2); text-wrap: pretty; }
 .row-say a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--bd-2); }
 .row-say a:hover { text-decoration-color: currentColor; }
-.names { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 20px 44px; padding-top: 4px; list-style: none; font-size: 16px; line-height: 20px; }
+.names { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 16px 40px; padding-top: 2px; list-style: none; font-size: 16px; line-height: 26px; }
 .names li { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
-.mk { flex: none; width: 20px; height: 20px; color: var(--ink); }
-.mk-png { filter: invert(1); mix-blend-mode: multiply; transform: scale(1.45); }
+/* Each agent's mark on its own coloured tile, small: the colours are the agents' own. */
+.tile {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; color: white;
+  background: linear-gradient(#ffffff20, transparent 80%), var(--tile, var(--raised));
+  box-shadow: inset 0 1px 1px #ffffff40, inset 0 0 0 1px #171b2414, 0 1px 2px #131b3121;
+}
+.mk { width: 64%; height: 64%; }
+.mk-png { width: 100%; height: 100%; border-radius: inherit; mix-blend-mode: screen; }
+.t-claude-code { --tile: #ce6041; }
+.t-codex { --tile: #f9fafc; color: #171b24; }
+.t-grok-build { --tile: #252938; }
+.t-opencode, .t-droid { --tile: #181921; }
+.t-github-copilot, .t-qwen-code { --tile: #6654ce; }
+.t-kimi, .t-devin { --tile: #2563c9; }
+.t-goose, .t-pi { --tile: #b9eadb; color: #113d39; }
+.t-amp { --tile: #ffcf72; color: #362616; }
 .names-also { margin-top: 24px; font-size: 15px; line-height: 22px; color: var(--ink-2); }
 .row-say .store { display: block; width: fit-content; margin-top: 22px; border-radius: 7px; }
 .store img { display: block; }
@@ -226,7 +240,7 @@ html:not(.js) .copy { display: none; }
 details[open] > summary .pm::after { transform: none; }
 @media (prefers-reduced-motion: no-preference) { .pm::after { transition: transform 200ms ease-out; } }
 @media (prefers-color-scheme: dark) {
-  .mk-png { filter: none; mix-blend-mode: screen; }
+  .tile { box-shadow: inset 0 1px 1px #ffffff40, inset 0 0 0 1px #ffffff1f; }
   .handset { background: #05080F; }
 }
 @media (max-width: 1167px) {

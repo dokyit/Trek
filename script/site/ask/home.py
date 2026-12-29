@@ -282,11 +282,13 @@ def faq():
 
 
 def mark(agent):
-    """An agent's mark, 20 px, in the text's colour. Droid's is a picture: white on black, which the
-    stylesheet blends into the page so it reads as the others do."""
+    """An agent's mark on its coloured tile. The tile's colour comes from the stylesheet, by the agent's
+    slug. Droid's is a picture: white on black, which the stylesheet blends into its tile."""
     if agent.get("png"):
-        return f'<img class="mk mk-png" src="/remote/logos/dark/{agent["slug"]}.png" width="20" height="20" alt="" loading="lazy" decoding="async">'
-    return f'<svg class="mk" viewBox="{agent["viewBox"]}" width="20" height="20" fill="currentColor" aria-hidden="true">{agent["paths"]}</svg>'
+        inner = f'<img class="mk mk-png" src="/remote/logos/dark/{agent["slug"]}.png" width="96" height="96" alt="" loading="lazy" decoding="async">'
+    else:
+        inner = f'<svg class="mk" viewBox="{agent["viewBox"]}" width="20" height="20" fill="currentColor" aria-hidden="true">{agent["paths"]}</svg>'
+    return f'<span class="tile t-{agent["slug"]}">{inner}</span>'
 
 
 def handset(name, alt):

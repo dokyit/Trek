@@ -73,7 +73,7 @@ test('the home page’s questions are folded, and its search data says the same 
 });
 
 test('the home page names the agents Trek runs, each with a mark', () => {
-  const names = [...home.matchAll(/<li>(<svg class="mk"|<img class="mk mk-png").*?<span>(.*?)<\/span><\/li>/gs)].map(m => m[2]);
+  const names = [...home.matchAll(/<li><span class="tile t-[a-z-]+">(<svg class="mk"|<img class="mk mk-png").*?<span>(.*?)<\/span><\/li>/gs)].map(m => m[2]);
   for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Grok Build', 'GitHub Copilot']) assert.ok(names.includes(name), name);
   assert.ok(!names.includes('Cursor'), 'Cursor is Grok Build now');
   assert.equal(new Set(names).size, names.length);
