@@ -395,16 +395,13 @@ pub fn plain_roles() -> impl Iterator<Item = &'static Role> {
     ROLES.iter().filter(|r| r.uses == Uses::Nothing)
 }
 
-/// What a bot in the role titled `title`, in English or the language in use, may be asked first.
-/// None for one the owner wrote.
+/// What a bot in the role titled `title` may be asked first, in whichever language Trek was when it
+/// was hired: a bot keeps the title it was given. None for one the owner wrote.
 pub fn first_asks(title: &str) -> &'static [&'static str] {
-    let title = title.trim();
+    let title = title.trim().to_lowercase();
     ROLES
         .iter()
-        .find(|r| {
-            let role = r.title();
-            role.eq_ignore_ascii_case(title) || role.shown().eq_ignore_ascii_case(title)
-        })
+        .find(|r| (r.title().everywhere()).any(|t| t.to_lowercase() == title))
         .map_or(&[], |r| r.asks)
 }
 
@@ -1282,6 +1279,24 @@ mod tests {
             );
         }
         assert!(!Status::Idle.said());
+    }
+
+    /// A bot hired in one language keeps its first questions once Trek is in another.
+    #[test]
+    fn a_bot_hired_in_any_language_has_its_first_asks() {
+        for r in ROLES.iter().filter(|r| !r.is_own()) {
+            let title = r.title();
+            assert!(title.everywhere().count() > 1, "{}: no translation", r.key);
+            for t in title.everywhere() {
+                assert_eq!(first_asks(&t), r.asks, "{} as {t}", r.key);
+                assert_eq!(
+                    first_asks(&format!(" {} ", t.to_uppercase())),
+                    r.asks,
+                    "{t}"
+                );
+            }
+        }
+        assert!(first_asks("Someone I made up").is_empty());
     }
 
     #[test]

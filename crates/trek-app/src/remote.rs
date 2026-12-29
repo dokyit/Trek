@@ -1336,7 +1336,7 @@ impl Workspace {
         }
         if let Err(e) = tr::DeviceRegistry::revoke_saved(devices_file(), device_id) {
             cx.emit(WorkspaceEvent::Failure {
-                message: format!("Couldn't unpair it: {e}."),
+                message: t!("mobile-unpair-failed", error = e.to_string()),
             });
         }
         if let Some(seals) = self.seals() {
@@ -1366,7 +1366,7 @@ impl Workspace {
                     devices.admit(device_id);
                 }
                 Err(e) => cx.emit(WorkspaceEvent::Failure {
-                    message: format!("Couldn't save the phone: {e}."),
+                    message: t!("mobile-phone-not-saved", error = e.to_string()),
                 }),
             }
         }
