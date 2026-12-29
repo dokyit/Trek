@@ -242,11 +242,11 @@ struct ReviewRowView: View {
                 .foregroundStyle(row.status == .needsYou ? Trek.ember : look.color)
                 .frame(width: 20)
                 .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 4) {
+            TitleAndState(stacked: typeSize.isAccessibilitySize) {
                 Text(row.title)
                     .font(.ui(.body).weight(row.unseen == true ? .semibold : .regular))
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                if typeSize.isAccessibilitySize { state }
+                state
                 if showsAgent || row.project != nil || row.additions + row.deletions > 0 {
                     WordFlow(spacing: 6, lineSpacing: 2) {
                         if showsAgent { AgentGlyph(row.agent, size: 14) }
@@ -261,10 +261,6 @@ struct ReviewRowView: View {
                     .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                 }
-            }
-            if !typeSize.isAccessibilitySize {
-                Spacer(minLength: 6)
-                state.padding(.top, 2)
             }
         }
         .padding(.vertical, 9)
@@ -284,6 +280,75 @@ struct ReviewRowView: View {
         .font(.ui(.footnote))
         .lineLimit(1)
         .fixedSize()
+    }
+}
+
+/// A row's title, what it waits on, and the line under the title, in that order. What it waits on
+/// stands at the title's right while it is short. Longer words ("CI failed: test and 1 more") go
+/// under the title, whole: beside it they left the title a few letters.
+struct TitleAndState: Layout {
+    /// Always one under the other, as at the accessibility text sizes.
+    var stacked = false
+    /// Between the lines.
+    var lineSpacing: CGFloat = 4
+    /// Between the title and what stands beside it.
+    var gap: CGFloat = 6
+    /// What stands beside the title sits this far down, on the title's line.
+    var drop: CGFloat = 2
+
+    /// Whether the state stands beside the title: it takes at most 0.4 of the row, or the whole
+    /// title fits beside it.
+    nonisolated static func beside(state: CGFloat, title: CGFloat, width: CGFloat, gap: CGFloat) -> Bool {
+        state <= width * 0.4 || title + gap + state <= width
+    }
+
+    private struct Plan {
+        var beside: Bool
+        var title: CGSize
+        var state: CGSize
+        var rest: CGSize
+        var size: CGSize
+    }
+
+    private func plan(width proposed: CGFloat?, subviews: Subviews) -> Plan {
+        guard subviews.count >= 2 else {
+            let only = subviews.first?.sizeThatFits(ProposedViewSize(width: proposed, height: nil)) ?? .zero
+            return Plan(beside: false, title: only, state: .zero, rest: .zero, size: only)
+        }
+        let state = subviews[1].sizeThatFits(.unspecified)
+        let ideal = subviews[0].sizeThatFits(.unspecified).width
+        let width = proposed.map { $0.isFinite ? $0 : ideal + gap + state.width } ?? ideal + gap + state.width
+        let beside = !stacked && Self.beside(state: state.width, title: ideal, width: width, gap: gap)
+        let title = subviews[0].sizeThatFits(ProposedViewSize(width: beside ? max(0, width - gap - state.width) : width, height: nil))
+        let rest = subviews.count > 2 ? subviews[2].sizeThatFits(ProposedViewSize(width: width, height: nil)) : .zero
+        var height = beside ? max(title.height, state.height + drop) : title.height + lineSpacing + state.height
+        if subviews.count > 2 { height += lineSpacing + rest.height }
+        return Plan(beside: beside, title: title, state: state, rest: rest, size: CGSize(width: width, height: height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        plan(width: proposal.width, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let p = plan(width: bounds.width, subviews: subviews)
+        guard subviews.count >= 2 else {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(p.title))
+            return
+        }
+        var y = bounds.minY
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(p.title))
+        if p.beside {
+            subviews[1].place(at: CGPoint(x: bounds.maxX - p.state.width, y: y + drop), proposal: ProposedViewSize(p.state))
+            y += max(p.title.height, p.state.height + drop)
+        } else {
+            y += p.title.height + lineSpacing
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(p.state))
+            y += p.state.height
+        }
+        if subviews.count > 2 {
+            subviews[2].place(at: CGPoint(x: bounds.minX, y: y + lineSpacing), proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
     }
 }
 

@@ -20,4 +20,15 @@ struct BasecampRangeTests {
         held.pick(from: .all, shown: true)
         #expect(held.range == .all)
     }
+
+    /// What a row waits on stands beside its title while it is short, and under it when it would
+    /// leave the title a few letters (BasecampView's `TitleAndState`).
+    @Test func longWordsGoUnderTheTitle() {
+        // "Approval" beside a title that is cut a little: it stays beside.
+        #expect(TitleAndState.beside(state: 58, title: 300, width: 300, gap: 6))
+        // "CI failed: test (ios) and 1 more" beside the same title: under it.
+        #expect(!TitleAndState.beside(state: 190, title: 300, width: 300, gap: 6))
+        // On a wide row both fit whole, however long the words.
+        #expect(TitleAndState.beside(state: 190, title: 300, width: 700, gap: 6))
+    }
 }

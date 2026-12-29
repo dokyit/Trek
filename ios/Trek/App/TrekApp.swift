@@ -676,6 +676,8 @@ struct NewThreadButton: View {
     static let foot: CGFloat = 12
     /// What a list under it leaves free at its end, so its last row scrolls out from under it.
     static var room: CGFloat { size + foot + 8 }
+    /// How far the page's ground reaches around it before it has faded out.
+    static let halo: CGFloat = 18
 
     var body: some View {
         Button(action: action) {
@@ -689,6 +691,20 @@ struct NewThreadButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.pressRound)
+        // The page's own ground around it, fading out: a row's last words fade as they near it,
+        // where its edge cut them at full strength, and it doesn't merge with a card of its colour.
+        .background {
+            let reach = Self.size / 2 + Self.halo
+            PageGround()
+                .frame(width: reach * 2, height: reach * 2)
+                .mask {
+                    RadialGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black, location: (Self.size / 2 + 2) / reach),
+                                           .init(color: .clear, location: 1)],
+                                   center: .center, startRadius: 0, endRadius: reach)
+                }
+                .allowsHitTesting(false)
+        }
         .accessibilityLabel("New thread")
         // It doesn't grow with the text: held, it shows large.
         .accessibilityShowsLargeContentViewer { Label("New thread", symbol: TrekSymbol.newThread) }

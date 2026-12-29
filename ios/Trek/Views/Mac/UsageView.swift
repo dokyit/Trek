@@ -255,7 +255,9 @@ private struct LimitRow: View {
                     .font(.ui(.subheadline).monospacedDigit())
                     .foregroundStyle(Trek.muted)
             }
-            UsageBar(percent: limit.percent, height: 6, pace: pace)
+            // What is left, as the words over it say: a bar that filled with what was used
+            // stood nearly empty under "82% left". The mark is where an even pace would have it.
+            UsageBar(percent: max(0, 100 - limit.percent), left: true, height: 6, pace: pace.map { 1 - $0 })
             if let at = limit.resetsAt {
                 Text("Resets \(Resets.until(at))").font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
