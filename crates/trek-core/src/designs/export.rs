@@ -117,15 +117,19 @@ pub fn web(kept: &Kept, frames: &[Frame]) -> anyhow::Result<Vec<File>> {
     Ok(out)
 }
 
-/// The page of the frame `f` as one text, to be pasted elsewhere. `true`: its pictures weigh more
+/// The page of the frame `f` as one text, to be pasted elsewhere: its links are as in a file of it
+/// alone (`web`), as nobody else knows the names its agent knew the others by. `true`: its pictures weigh more
 /// than anyone wants to paste (`most` bytes), and aren't in it.
 pub fn text(kept: &Kept, f: &Frame, most: usize) -> anyhow::Result<(String, bool)> {
     let files = Files::kept(&kept.dir, &f.id)?;
     let (html, _) = inside(&files);
-    Ok(match html.len() <= most {
+    let (html, bare) = match html.len() <= most {
         true => (html, false),
         false => (files.html(), true),
-    })
+    };
+    let alone = std::slice::from_ref(f);
+    let to = |_| encoded(&format!("{}.html", called(&f.name)));
+    Ok((linked(&html, 0, alone, &to), bare))
 }
 
 /// A page that shows one picture.
@@ -366,6 +370,14 @@ fn linked(html: &str, n: usize, frames: &[Frame], to: &dyn Fn(usize) -> String) 
         if let Some(file) = known_as(&frames[n], other) {
             for quote in ['"', '\'', '`'] {
                 html = html.replace(&format!("{quote}{file}"), &format!("{quote}{}", to(m)));
+            }
+        }
+    }
+    // One of those drawn with it that isn't here: it stays on the page it's on, as a link does.
+    if frames[n].drawn.is_some() {
+        for file in (0..super::work::TAKES).map(super::work::page_file) {
+            for quote in ['"', '\'', '`'] {
+                html = html.replace(&format!("{quote}{file}"), &format!("{quote}#"));
             }
         }
     }
@@ -742,8 +754,15 @@ mod tests {
         assert!(home.contains("location='Sign%20up.html'"), "{home}");
         assert_eq!(page(1), "<a href=\"Home.html\">Back</a>");
         // Alone, what it led to isn't there.
-        let alone = web(&kept, &[a]).unwrap();
-        assert!(String::from_utf8_lossy(&alone[0].1).contains("<a href=\"#\">See what"));
+        let alone = web(&kept, &[a.clone()]).unwrap();
+        let alone = String::from_utf8(alone[0].1.clone()).unwrap();
+        assert!(alone.contains("<a href=\"#\">See what"));
+        // Copied, it reads the same: nobody else knows the names its agent gave the others.
+        for most in [1 << 20, 10] {
+            assert_eq!(text(&kept, &a, most).unwrap(), (alone.clone(), most == 10));
+        }
+        assert!(!alone.contains("page-"), "{alone}");
+        assert!(alone.contains("location='#'"), "{alone}");
     }
 
     /// An attribute without a value, and a style in either kind of quotes.

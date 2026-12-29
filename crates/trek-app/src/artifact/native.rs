@@ -585,6 +585,7 @@ impl NativeSurface {
             .with_visible(true)
             .with_focused(false)
             .with_background_color((255, 255, 255, 255))
+            .with_initialization_script(trek_core::designs::still::CALM_JS)
             .with_devtools(false)
             .with_incognito(true)
             .with_back_forward_navigation_gestures(false)

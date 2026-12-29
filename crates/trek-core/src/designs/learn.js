@@ -42,7 +42,32 @@
       .filter((o) => o !== e && Math.abs(o.offsetHeight - tall) < 2 && !hex(getComputedStyle(o).backgroundColor)).length > 1);
   };
   // Every text as it stands, whole: what a sentence has inside it is part of it.
-  const ground0 = hex(getComputedStyle(document.body).backgroundColor) || hex(getComputedStyle(document.documentElement).backgroundColor) || '#FFFFFF';
+  // What the page lies on. Its own colour comes first; then that of a gradient in its place, the one
+  // it has most of; then that of what covers all of it; then what the engine paints where nothing
+  // else is, light or dark as the page has it.
+  const ground0 = (() => {
+    const flat = (e) => hex(getComputedStyle(e).backgroundColor), body = document.body, html = document.documentElement;
+    const blend = (e) => {
+      const n = new Map();
+      for (const c of getComputedStyle(e).backgroundImage.slice(0, 4000).match(/\b(?:rgba?|hsla?|color|lab|lch|oklab|oklch)\([^()]*\)/g) || []) {
+        const h = hex(c); if (h && h.length === 7) n.set(h, (n.get(h) || 0) + 1);
+      }
+      return [...n].reduce((a, b) => (a && a[1] > b[1] ? a : b), null)?.[0];
+    };
+    const own = flat(body) || flat(html) || blend(body) || blend(html);
+    if (own) return own;
+    for (let e = body, deep = 0; e && deep < 6; deep++) {
+      e = [...e.children].find((c) => { const r = c.getBoundingClientRect(); return r.width >= wide * 0.98 && r.height >= long * 0.9; });
+      const of = e && (flat(e) || blend(e));
+      if (of && of.length === 7) return of;
+    }
+    const none = document.createElement('i');
+    none.style.display = 'none'; none.style.backgroundColor = 'Canvas';
+    html.append(none);
+    const said = flat(none);
+    none.remove();
+    return said || '#FFFFFF';
+  })();
   const leaves = [], within = new Set(), made = [];
   for (const e of document.querySelectorAll('body, body *')) {
     if (++count > 20000) break;
@@ -51,8 +76,7 @@
     // Off the page's edge (a link for the keyboard alone): not seen either.
     if (r.right <= 0 || r.bottom + scrollY <= 0 || r.left >= wide) continue;
     const area = Math.min(r.width * r.height, wide * long), bg = hex(s.backgroundColor);
-    // The ground of a page with none of its own is white.
-    if (e === document.body) add(ground, bg || hex(getComputedStyle(document.documentElement).backgroundColor) || '#FFFFFF', wide * long, '');
+    if (e === document.body) add(ground, ground0, wide * long, '');
     else if (bg) add(ground, bg, area, say(e));
     let words = cut([...e.childNodes].filter((n) => n.nodeType === 3 && n.data.trim()).map((n) => n.data).join(' '), 180);
     // With what stands inside its lines, a link or a word in another weight.

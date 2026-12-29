@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use trek_core::designs::faults::{FAULTS_JS, Faults};
 use trek_core::designs::page::Files;
+use trek_core::designs::still::STILL_JS;
 use trek_core::designs::style::{LEARN_JS, Measured};
 
 /// The window a page is first laid out in is this tall.
@@ -30,7 +31,7 @@ const LOOKS: Duration = Duration::from_millis(15);
 const STATE_JS: &str = "(() => { const d = document, b = d.body; return JSON.stringify({ \
     full: d.fonts.status === 'loaded' && [...d.images].every((i) => i.complete \
       || (i.loading === 'lazy' && i.getBoundingClientRect().top > innerHeight)), \
-    tall: innerHeight, drawn: !!globalThis.__trekDrawn, \
+    tall: innerHeight, scale: devicePixelRatio, drawn: !!globalThis.__trekDrawn, \
     long: Math.max(d.documentElement.scrollHeight, b ? b.scrollHeight : 0) }); })()";
 
 /// How tall everything is in a window of the usual height, to be kept in a taller one.
@@ -55,7 +56,10 @@ const SITE_LOADS: Duration = Duration::from_secs(12);
 /// How long its pictures and fonts are waited for, and how much of it is pictured: a few are
 /// looked at at a time.
 const SITE_FILLS: Duration = Duration::from_secs(5);
-const SITE_LONGEST: f32 = 8_000.;
+/// As much as of a page an agent drew. On a very sharp display it's less: `longest`.
+const SITE_LONGEST: f32 = 12_000.;
+/// How long what moves on it has to come to rest.
+const SITE_STILLS: Duration = Duration::from_secs(3);
 
 /// Whether there's anything on the page yet: many draw themselves once they've loaded.
 const THERE_JS: &str = "(() => { const b = document.body; return location.protocol.startsWith('http') && b \
@@ -360,7 +364,9 @@ pub async fn site(
     let style = Measured::read(&by(until, page.ask(LEARN_JS), cx).await?);
     by(until, page.ask(MEASURE_JS), cx).await?;
     let state = settled(&page, &heard, until, FILLS, full, cx).await?;
-    let long = state.long.clamp(tall, SITE_LONGEST);
+    let long = state
+        .long
+        .clamp(tall, longest(width, state.scale).max(tall));
     if long > tall {
         page.aside(width, long);
         let grown = |s: &State| s.full && (s.tall - long).abs() < 2.;
@@ -370,8 +376,7 @@ pub async fn site(
     cx.background_executor()
         .timer(Duration::from_millis(400))
         .await;
-    by(until, page.ask(SETTLE_JS), cx).await?;
-    settled(&page, &heard, until, FILLS, |s| s.drawn, cx).await?;
+    stilled(&page, &heard, until, cx).await?;
     let said = by(until, page.ask(trek_core::designs::real::REAL_JS), cx).await?;
     let picture = page.picture().ok_or("pages can’t be pictured here.")?;
     let pixels = by(until, picture, cx).await??;
@@ -385,9 +390,47 @@ pub async fn site(
     })
 }
 
+/// How long a real page `width` points wide may be at `scale` pixels a point, for its picture to be
+/// no larger than one that's brought in.
+fn longest(width: f32, scale: f32) -> f32 {
+    let scale = if scale.is_finite() { scale.max(1.) } else { 1. };
+    let row = width * scale * scale;
+    SITE_LONGEST.min((trek_core::designs::PIXEL_CAP as f32 * 0.99 / row).floor())
+}
+
+/// A real page at rest: what comes in as it's reached is there, and what moves is where it ends up.
+/// It's looked at until nothing has moved twice in a row. One that never rests is taken as it is.
+async fn stilled(
+    page: &NativeSurface,
+    heard: &async_channel::Receiver<Event>,
+    until: Instant,
+    cx: &AsyncApp,
+) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    struct Look {
+        moves: bool,
+    }
+    let enough = Instant::now() + SITE_STILLS;
+    let mut rests = 0;
+    loop {
+        let answer = by(until, page.ask(STILL_JS), cx).await?;
+        let look: Look =
+            serde_json::from_str(&answer).map_err(|_| "the page didn’t answer.".to_string())?;
+        rests = if look.moves { 0 } else { rests + 1 };
+        settled(page, heard, until, FILLS, |s| s.drawn, cx).await?;
+        if rests == 2 || Instant::now() > enough {
+            return Ok(());
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(120))
+            .await;
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct State {
     full: bool,
+    scale: f32,
     tall: f32,
     drawn: bool,
     long: f32,
@@ -601,6 +644,26 @@ impl super::DesignsView {
                 live.zoom = z;
             }
             live.page.place(place, window);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SITE_LONGEST, longest};
+
+    /// A long page is there to its end, and its picture is never more than can be kept.
+    #[test]
+    fn a_long_page_is_as_long_as_its_picture_may_be() {
+        assert_eq!(longest(1440., 2.), SITE_LONGEST);
+        assert_eq!(longest(1440., 1.), SITE_LONGEST);
+        assert_eq!(longest(390., 3.), SITE_LONGEST);
+        for (width, scale) in [(1440., 3.), (2560., 2.), (1440., f32::NAN)] {
+            let long = longest(width, scale);
+            let scale = if scale.is_nan() { 1. } else { scale };
+            let pixels = (width * scale) as f64 * (long * scale) as f64;
+            assert!(pixels <= trek_core::designs::PIXEL_CAP as f64, "{pixels}");
+            assert!(long > 4000., "{long}");
         }
     }
 }

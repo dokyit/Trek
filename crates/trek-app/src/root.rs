@@ -2876,7 +2876,7 @@ impl Render for TrekWindow {
                 None => px(24.),
             },
             // Over the board's strip, or the box in its place.
-            Route::Designs => self.designs.read(cx).toasts_over(cx),
+            Route::Designs => self.designs.read(cx).toasts_over(window, cx),
             _ => px(24.),
         };
         place_toasts(toast_bottom, window, cx);

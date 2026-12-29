@@ -88,9 +88,22 @@ pub(super) enum Act {
 }
 
 impl DesignsView {
-    /// How far over the window's bottom edge toasts are clear of what floats there.
-    pub fn toasts_over(&self, cx: &App) -> Pixels {
-        px(space::XXL + FLOATS + self.floor(cx))
+    /// How far over the window's bottom edge toasts are clear of what floats there, and of what can
+    /// be done with the picked page, where that stands in their way.
+    pub fn toasts_over(&self, window: &Window, cx: &App) -> Pixels {
+        // About as tall as one of two lines.
+        const TOAST: f32 = 72.;
+        let over = px(space::XXL + FLOATS + self.floor(cx));
+        let pane = self.pane();
+        let Some(hung) = self.hung else { return over };
+        let foot = window.viewport_size().height;
+        let there = foot - over;
+        let above = foot - hung.top() + px(space::M);
+        let meets = hung.top() < there && hung.bottom() > there - px(TOAST);
+        match meets && above + px(TOAST) < pane.size.height {
+            true => above,
+            false => over,
+        }
     }
 
     /// How tall what's at the board's foot is.
@@ -942,7 +955,7 @@ impl Render for DesignsView {
         )
         .absolute()
         .size_full();
-        crate::root::place_toasts(self.toasts_over(cx), window, cx);
+        crate::root::place_toasts(self.toasts_over(window, cx), window, cx);
         let here = self.here(window, cx);
         if self.arrived && here.is_some() {
             (self.arrived, self.said) = (false, SharedString::default());

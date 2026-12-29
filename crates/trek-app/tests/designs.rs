@@ -1758,6 +1758,13 @@ fn the_first_of_several_pages_waits_for_a_yes() {
         assert_eq!(offers(&trek, cx), ["Go on with the rest", "That’s all"]);
         let words = heard(&trek, cx);
         assert!(words.1.contains("the first of 3 pages"), "{words:?}");
+        // What's said meanwhile stands clear of the two.
+        let rest = trek.bounds(cx, "designs-rest").expect("it's drawn");
+        let view = view(&trek, cx);
+        let foot = trek.window(cx, |window, cx| {
+            window.viewport_size().height - view.read(cx).toasts_over(window, cx)
+        });
+        assert!(foot <= rest.top(), "{foot:?} is over {rest:?}");
         trek.press(cx, "enter");
         trek.render(cx);
         assert!(is_open(&trek, cx), "it's looked at first");

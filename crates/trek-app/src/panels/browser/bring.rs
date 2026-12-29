@@ -5,7 +5,8 @@
 //! The page is drawn by its own engine at the screen's sharpness, so a board has it as it is.
 //! A whole page is scrolled through and put together. What's fixed to the window would be there
 //! once per screenful, so a header is in the first only and a bar at the foot in the last; the
-//! page is put back as it was after.
+//! page is put back as it was after. It has no scrollbars meanwhile: a picture of the view has them
+//! wherever they take room of their own.
 
 use super::{BrowserPanel, agent, agent_core, isolated};
 use crate::designs::Page;
@@ -14,6 +15,7 @@ use image::RgbaImage;
 use serde_json::Value;
 use std::time::Duration;
 use trek_core::designs::real::{REAL_JS, Real};
+use trek_core::designs::still::{BARE_JS, FINISH_JS, UNBARE_JS};
 use trek_core::designs::style::{LEARN_JS, Measured};
 
 /// How much of the page to bring in.
@@ -29,6 +31,8 @@ pub enum Take {
 const LONGEST: f64 = 12_000.;
 /// A page draws itself in after a scroll (pictures loaded as they come into view).
 const SETTLES: Duration = Duration::from_millis(220);
+/// A frame or two.
+const DRAWS: Duration = Duration::from_millis(50);
 /// How long a page has to answer or draw.
 const ANSWERS: Duration = Duration::from_secs(8);
 
@@ -181,8 +185,6 @@ impl Taking<'_> {
         let all = self.screenfuls(h, long, k, first.width()).await;
         // Whatever came of it, the page is as it was, in front or not.
         let _ = self.js_in(SHOW_JS, false).await;
-        let (x, y) = (number(state, "x", 0.), number(state, "y", 0.));
-        let _ = self.js_in(&scroll_js(x, y), false).await;
         all
     }
 
@@ -208,6 +210,9 @@ impl Taking<'_> {
             }
             let set = self.js(&format!("{FIXED_JS}({first}, {last})")).await?;
             self.sleep(SETTLES).await;
+            // What comes in as it's reached has arrived.
+            self.js(FINISH_JS).await?;
+            self.sleep(DRAWS).await;
             let shot = self.picture().await?;
             // Its own rows only, as the last overlaps the one before it; and what's fixed at its
             // foot, which may be taller than those.
@@ -294,7 +299,16 @@ impl BrowserPanel {
                 cx,
                 tab,
             };
+            // A part is where the user clicked it: nothing may move for that one.
+            let bares = take != Take::Part;
+            let was = match bares {
+                true => taking.js(BARE_JS).await.ok(),
+                false => None,
+            };
             let taken = async {
+                if bares {
+                    taking.sleep(DRAWS).await;
+                }
                 let state = taking.js(STATE_JS).await?;
                 let wide = number(&state, "w", 1.).max(1.);
                 // As it stands, before it's scrolled. One that won't say is brought in all the same.
@@ -355,6 +369,14 @@ impl BrowserPanel {
                 })
             }
             .await;
+            // Whatever came of it, the page is as it was, in front or not.
+            if bares {
+                let _ = taking.js_in(UNBARE_JS, false).await;
+                if let Some(was) = was.filter(|_| take == Take::Whole) {
+                    let (x, y) = (number(&was, "x", 0.), number(&was, "y", 0.));
+                    let _ = taking.js_in(&scroll_js(x, y), false).await;
+                }
+            }
             let _ = this.update(cx, |p, _| p.taking = false);
             let _ = tx.try_send(taken);
         });

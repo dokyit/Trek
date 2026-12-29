@@ -26,6 +26,7 @@ pub mod page;
 pub mod part;
 pub mod real;
 pub mod seek;
+pub mod still;
 pub mod style;
 pub mod tidy;
 pub mod walk;

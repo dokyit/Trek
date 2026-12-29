@@ -157,6 +157,7 @@ impl DesignsView {
     /// What hangs under the picked frame: its new versions, or the one that's chosen's reason
     /// and what can be done with it. It moves with the frame, and keeps its own size.
     pub(super) fn hangs(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.hung = None;
         let under = self.under(cx)?;
         let f = self.one()?.clone();
         let pane = self.pane();
@@ -222,6 +223,7 @@ impl DesignsView {
             origin: pane.origin + point(left, top),
             size: size(px(wide), px(tall)),
         };
+        self.hung = Some(spot);
         let covers = (self.frames().iter())
             .filter(|o| held || o.id != f.id)
             .any(|o| self.with_label(o, pane).intersects(&spot));

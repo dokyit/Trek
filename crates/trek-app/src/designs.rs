@@ -390,6 +390,8 @@ pub struct DesignsView {
     greets: bool,
     /// The choice of agent and model is to open at the box.
     picks_model: bool,
+    /// Where what hangs under the picked frame was drawn last, in the window.
+    hung: Option<Bounds<Pixels>>,
     /// Trek has just asked which site a request is about: the answer goes in the box.
     asks_which: bool,
     /// The board was empty when it was last drawn, and what of its beginnings has the keyboard.
@@ -523,6 +525,7 @@ impl DesignsView {
             greets: false,
             picks_model: false,
             asks_which: false,
+            hung: None,
             blank: false,
             starter: None,
             chat_back: None,
