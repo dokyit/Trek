@@ -9,7 +9,8 @@
 //   2. the stylesheets keep `img { height: auto }` and never give an image a height of their own
 //      without saying how it should fit;
 //   3. in a browser, every image on every page is drawn within half a per cent of its own
-//      proportions at 390, 768, 1024, 1440 and 1700 px wide. Headless Chrome is used where it is
+//      proportions at 390, 768, 1024, 1180, 1440 and 1920 px wide, and no page of the
+//      site is wider than its window there (nothing scrolls sideways). Headless Chrome is used where it is
 //      installed (as script/site/make_og.mjs uses it; nothing appears on screen), and WebKit too
 //      when SITE_TEST_PLAYWRIGHT names a folder whose node_modules holds playwright-webkit.
 //      SITE_TEST_NO_BROWSER=1 leaves this check out; so does a machine with neither browser.
@@ -26,7 +27,7 @@ import { ROOT, serve } from '../serve.mjs';
 import { findChrome, openChrome } from './browser.mjs';
 
 const TOLERANCE = 0.005;
-const WIDTHS = [390, 768, 1024, 1440, 1700];
+const WIDTHS = [390, 768, 1024, 1180, 1440, 1920];
 
 /** Every page of the site, as a path from its root. */
 function pages(dir = ROOT) {
@@ -40,10 +41,15 @@ function pages(dir = ROOT) {
   return out;
 }
 
-/** A picture file's own size in pixels: WebP, PNG, JPEG or SVG. */
+/** A picture file's own size in pixels: WebP, AVIF, PNG, JPEG or SVG. */
 export function naturalSize(file) {
   const b = readFileSync(file);
   const ascii = (at, n) => b.toString('latin1', at, at + n);
+  if (ascii(4, 8) === 'ftypavif') {
+    // The image's size is in its "ispe" box: four bytes of version and flags, then width and height.
+    const at = b.indexOf('ispe', 0, 'latin1');
+    if (at > 0) return { w: b.readUInt32BE(at + 8), h: b.readUInt32BE(at + 12) };
+  }
   if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
     const kind = ascii(12, 4);
     if (kind === 'VP8X') return { w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
@@ -84,7 +90,9 @@ test('every picture in a page has width and height attributes in its own proport
       assert.ok(img, `${page}: a <picture> without an <img>`);
       // A narrow viewport may select a different crop with its own aspect ratio.
       for (const [tag] of m[0].matchAll(/<(?:img|source)\b[^>]*>/g)) {
-        const address = attr(tag, tag.startsWith('<img') ? 'src' : 'srcset');
+        // A picture nobody sees at first keeps its address in data- attributes until the page has loaded.
+        const name = tag.startsWith('<img') ? 'src' : 'srcset';
+        const address = attr(tag, name) ?? attr(tag, 'data-' + name);
         const w = Number(attr(tag, 'width')), h = Number(attr(tag, 'height'));
         assert.ok(w > 0 && h > 0, `${page}: ${address} needs width and height attributes to hold its place while it loads`);
         const own = naturalSize(fileOf(address));
@@ -94,7 +102,7 @@ test('every picture in a page has width and height attributes in its own proport
       }
     }
   }
-  assert.ok(seen >= 4, 'the home page has four phone captures (two pictures, Paper and Night)');
+  assert.ok(seen >= 4, 'the home page alone has more pictures than that');
 });
 
 test('the stylesheets keep a picture in its own proportions', () => {
@@ -120,7 +128,14 @@ test('the stylesheets keep a picture in its own proportions', () => {
 // Run in the page: every image, loaded, and how far its drawn box is from its own proportions.
 const MEASURE = `(async () => {
   const imgs = [...document.querySelectorAll('img')];
-  for (const im of imgs) im.loading = 'eager';
+  for (const im of imgs) {
+    // A picture that waits for its turn (data-src) is given its address, as the page's script does later.
+    for (const el of [...(im.parentElement.matches('picture') ? im.parentElement.querySelectorAll('source') : []), im]) {
+      if (el.dataset.srcset) el.srcset = el.dataset.srcset;
+    }
+    if (im.dataset.src) im.src = im.dataset.src;
+    im.loading = 'eager';
+  }
   await Promise.race([Promise.all(imgs.map((im) => im.decode().catch(() => 0))), new Promise((r) => setTimeout(r, 8000))]);
   const out = [];
   for (const im of imgs) {
@@ -132,7 +147,14 @@ const MEASURE = `(async () => {
     const h = n(cs.height) - (border ? n(cs.paddingTop) + n(cs.paddingBottom) + n(cs.borderTopWidth) + n(cs.borderBottomWidth) : 0);
     out.push({ src: (im.currentSrc || im.src).replace(location.origin, ''), w, h, nw: im.naturalWidth, nh: im.naturalHeight, fit: cs.objectFit });
   }
-  return JSON.stringify(out);
+  // How far the page runs past its window's right edge, and what reaches furthest.
+  const page = document.documentElement, over = page.scrollWidth - page.clientWidth;
+  let far = null;
+  if (over > 0) for (const el of document.body.querySelectorAll('*')) {
+    const r = el.getBoundingClientRect();
+    if (r.width && (!far || r.right > far.right)) far = { right: r.right, name: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).join('.') : '') };
+  }
+  return JSON.stringify({ imgs: out, over, far: far && far.name });
 })()`;
 
 /** The pictures that are stretched, as sentences, and how many were measured. */
@@ -185,7 +207,7 @@ async function webkit(from) {
   };
 }
 
-test('in a browser, no image on any page is drawn out of its own proportions', { timeout: 300000 }, async (t) => {
+test('in a browser, no image on any page is drawn out of its own proportions and no page scrolls sideways', { timeout: 900000 }, async (t) => {
   if (process.env.SITE_TEST_NO_BROWSER) return t.skip('SITE_TEST_NO_BROWSER is set');
   const browsers = [];
   const path = findChrome();
@@ -198,21 +220,25 @@ test('in a browser, no image on any page is drawn out of its own proportions', {
   const base = `http://127.0.0.1:${server.address().port}/`;
   try {
     for (const browser of browsers) {
-      const bad = [];
+      const bad = [], wide = [];
       let home = 0;
       for (const page of pages()) {
         const address = page.replace(/index\.html$/, '');
         // Night as well where a page has pictures of its own for it.
         const schemes = /<source\b[^>]*prefers-color-scheme/.test(readFileSync(join(ROOT, page), 'utf8')) ? ['light', 'dark'] : ['light'];
         for (const width of WIDTHS) for (const scheme of schemes) {
-          const got = stretched(await browser.open(base + address, width, scheme), `${browser.name}, /${address} at ${width} px, ${scheme}`);
+          const where = `${browser.name}, /${address} at ${width} px, ${scheme}`;
+          const seen = await browser.open(base + address, width, scheme);
+          const got = stretched(seen.imgs, where);
           bad.push(...got.bad);
+          if (seen.over > 0) wide.push(`${where}: ${seen.over} px wider than its window (${seen.far})`);
           if (page === 'index.html' && got.measured > 0) home += 1;
         }
       }
       assert.deepEqual(bad, [], `${browser.name} draws ${bad.length} picture(s) out of proportion`);
+      assert.deepEqual(wide, [], `${browser.name}: ${wide.length} page(s) scroll sideways`);
       assert.equal(home, WIDTHS.length * 2, `${browser.name}: the home page's captures were measured at every width, Paper and Night`);
-      t.diagnostic(`${browser.name}: every picture in proportion at ${WIDTHS.join(', ')} px`);
+      t.diagnostic(`${browser.name}: every picture in proportion and no page wider than its window at ${WIDTHS.join(', ')} px`);
     }
   } finally {
     for (const browser of browsers) await browser.close();

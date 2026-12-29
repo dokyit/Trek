@@ -5,7 +5,7 @@
 <p>Trek ADE is a free desktop app, made by us. It runs Claude Code, Codex and other agents with your own sign-ins, and each session is a thread in one window.</p>
 <!--howto-->
 <p>To have every new thread in a project start in a worktree, right-click the project, choose <strong>Project settings</strong> and set <strong>Runs in</strong> to <strong>New worktree</strong>. <strong>Copy into new worktrees</strong>, just below, lists the ignored files each one gets. It starts with <code>.env</code> and <code>.env.local</code>.</p>
-<p>Trek doesn’t raise your plan’s limits. A thread uses as much of them as the same session in a terminal. It does save memory: 90 seconds after a turn ends, Trek closes that thread’s agent and brings it back with your next message. Ten quiet Claude Code threads took 123 MB with Trek itself, down from 1,623 MB when their agents stayed open.</p>
+<p>Trek doesn’t raise your plan’s limits. A thread uses as much of them as the same session in a terminal. It does save memory: 90 seconds after a turn ends, Trek closes that thread’s agent and brings it back with your next message. Ten quiet Claude Code threads took {{perf:idle_after}} MB with Trek itself, down from {{perf:idle_before}} MB when their agents stayed open.</p>
 
 <h2 id="in-a-terminal">In a terminal</h2>
 <h3 id="worktrees">Give each session its own worktree</h3>

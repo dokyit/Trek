@@ -25,6 +25,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import build as b
+import perf
 import tour
 import viz
 
@@ -111,7 +112,7 @@ def place_pics(body):
 def load(kind):
     out = []
     for f in sorted((CONTENT / kind).glob("*.html")):
-        top, body = f.read_text().split("\n", 1)
+        top, body = perf.fill(f.read_text()).split("\n", 1)
         m = json.loads(top)
         m["body"], m["kind"] = body.strip(), kind
         # A top-level page (content/pages/<slug>.html) lives at /<slug>/, under no hub.
@@ -264,7 +265,7 @@ def features_hub(reg):
     updated = max(m.get("modified", m["date"]) for m in items)
     title = "What Trek does for Claude Code, Codex and other agents"
     page = b.read(path=path, title=title, desc=desc, og_desc=desc, ld=ld, og_type="website",
-                  h1=h1, lede=lede, after=listing, date=updated, parts=[(m["path"], m.get("link", m["h1"])) for m in items])
+                  h1=h1, lede=lede, after=listing, date=updated, parts=[(m["path"], m.get("link", m["h1"])) for m in items], top="window")
     stamp = f'<time class="read-date" datetime="{updated}">{b.long_date(updated)}</time>'
     return page.replace(stamp, f'<time class="read-date" datetime="{updated}">Updated {b.long_date(updated)}'
                                f'{", for Trek " + b.VERSION if b.VERSION else ""}</time>', 1)
@@ -328,8 +329,8 @@ def compare_hub(reg):
                        "See it beside ten other apps: the agents each one runs, where it works and how it shows a thread that needs you.",
                   after=f'<div class="read-after read-wide">{roundups}{table}</div>{listing}', date=checked,
                   parts=[("#rankings", "Rankings and alternatives"), ("#table", "Feature comparison"), ("#numbers", "Measurements"),
-                         ("#details", "Agents, platforms and licences"), ("#each-h", "Individual comparisons")]
-                  ).replace(f'<time class="read-date" datetime="{checked}">{b.long_date(checked)}</time>', f'<time class="read-date" datetime="{checked}">{when}</time>', 1)
+                         ("#details", "Agents, platforms and licences"), ("#each-h", "Individual comparisons")],
+                  top="art").replace(f'<time class="read-date" datetime="{checked}">{b.long_date(checked)}</time>', f'<time class="read-date" datetime="{checked}">{when}</time>', 1)
 
 
 # ---- what search engines and AI assistants read ----

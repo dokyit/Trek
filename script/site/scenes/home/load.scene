@@ -1,0 +1,8 @@
+# The thread on the second computer, from start to finish. It ends at the cue `load`. It says little,
+# so that "Started by", the request and the whole table fit in the window together.
+run pnpm loadtest --searches 500 => 500 a minute · 0 fails · slowest 5%: 90 ms
+run pnpm loadtest --searches 1000 => 1,000 a minute · 0 fails · slowest 5%: 140 ms
+run pnpm loadtest --searches 2000 => 2,000 a minute · 0 fails · slowest 5%: 240 ms
+run pnpm loadtest --searches 4000 => 4,000 a minute · 312 fails · slowest 5%: 2.1 s
+hold @CUE@/load
+say Search holds 2,000 a minute. At 4,000 the staging database runs out of connections.\n\n| Searches a minute | Fails | Slowest 5% |\n| --- | --- | --- |\n| 500 | 0 | 90 ms |\n| 1,000 | 0 | 140 ms |\n| 2,000 | 0 | 240 ms |\n| 4,000 | 312 | 2.1 s |

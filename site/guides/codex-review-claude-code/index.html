@@ -15,26 +15,26 @@
 <meta property="og:url" content="https://trekdesktop.com/guides/codex-review-claude-code/">
 <meta property="og:title" content="Can Codex review Claude Code’s work? How to set it up">
 <meta property="og:description" content="Click Consult in Trek, or run codex review --uncommitted on what Claude Code changed. Have Codex read the plan first. What a real review found.">
-<meta property="og:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
+<meta property="og:image" content="https://trekdesktop.com/assets/img/og.jpg?v=8ae3a926">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+<meta property="og:image:alt" content="Run your coding agents side by side, over a painting of a mountain valley. Below, Trek on a Mac with two threads side by side and one waiting in the Inbox.">
 <meta property="article:published_time" content="2026-12-26">
 <meta property="article:modified_time" content="2026-12-27">
-<script src="/assets/ask/docs-search.js?v=a2f114da" defer></script>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Can Codex review Claude Code’s work? How to set it up">
 <meta name="twitter:description" content="Click Consult in Trek, or run codex review --uncommitted on what Claude Code changed. Have Codex read the plan first. What a real review found.">
-<meta name="twitter:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
-<meta name="twitter:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+<meta name="twitter:image" content="https://trekdesktop.com/assets/img/og.jpg?v=8ae3a926">
+<meta name="twitter:image:alt" content="Run your coding agents side by side, over a painting of a mountain valley. Below, Trek on a Mac with two threads side by side and one waiting in the Inbox.">
 
 <link rel="icon" href="/favicon.ico?v=8bcf0ae8" sizes="48x48">
 <link rel="icon" href="/favicon.svg?v=acedc7a9" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=23e32ebb">
 <link rel="manifest" href="/site.webmanifest?v=02e339f4">
-<link rel="stylesheet" href="/assets/ask/ask.css?v=d202dec8">
-<script src="/assets/ask/pre.js?v=5e9f31db"></script>
-<script src="/assets/ask/ask.js?v=212ea69b" defer></script>
+<link rel="stylesheet" href="/assets/ask/site.css?v=163e00c0">
+<link rel="stylesheet" href="/assets/ask/ask.css?v=1d11c113">
+<script src="/assets/ask/site.js?v=4e11fd49" defer></script>
+<script src="/assets/ask/ask.js?v=47040665" defer></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -78,9 +78,9 @@
   "softwareRequirements": "macOS 13 or later (Apple silicon or Intel), Windows 11 (x64), or Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later)",
   "url": "https://trekdesktop.com/",
   "image": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
-  "screenshot": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "screenshot": "https://trekdesktop.com/assets/img/og.jpg?v=8ae3a926",
   "downloadUrl": "https://github.com/dokyit/Trek/releases/latest",
-  "installUrl": "https://trekdesktop.com/#install",
+  "installUrl": "https://trekdesktop.com/#download",
   "releaseNotes": "https://github.com/dokyit/Trek/releases",
   "license": {
     "@type": "CreativeWork",
@@ -139,7 +139,7 @@
   "inLanguage": "en",
   "datePublished": "2026-12-26",
   "dateModified": "2026-12-27",
-  "image": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "image": "https://trekdesktop.com/assets/img/og.jpg?v=8ae3a926",
   "author": {
     "@type": "Person",
     "name": "Toby Dokyi",
@@ -257,15 +257,19 @@
 }
 </script>
 </head>
-<body class="manual">
+<body class="d-ask manual">
 <a href="#main" class="skip">Skip to the page</a>
-<header class="manual-bar">
+<header class="head">
+    <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" width="22" height="22" aria-hidden="true"><path d="M41.24 19.86A1.26 1.26 0 0 1 41.94 18.73L49.5 14.95A1.26 1.26 0 0 1 51.32 16.08L51.32 79.92A1.26 1.26 0 0 1 50.06 81.18L42.5 81.18A1.26 1.26 0 0 1 41.24 79.92Z"/><path fill-rule="evenodd" d="M29.25 26.65A1.26 1.26 0 0 1 30.37 25.27L74.65 20.62A1.26 1.26 0 0 1 75.97 22.29L70.77 37.19A1.26 1.26 0 0 1 69.71 38.02L32.12 41.97A1.26 1.26 0 0 1 30.74 40.85ZM59.58 26L62.93 25.65L63.89 34.83L60.55 35.19Z"/><path fill-rule="evenodd" d="M20.33 50.67A1.26 1.26 0 0 1 21.04 48.53L56.81 43.5A1.26 1.26 0 0 1 58.24 44.57L60.11 57.88A1.26 1.26 0 0 1 59.04 59.31L23.28 64.33A1.26 1.26 0 0 1 22 62.47L25.59 55.95Z"/></svg><span>trek</span></a>
+    <button type="button" class="menu" popovertarget="site-nav">Menu</button>
+    <nav id="site-nav" class="nav" aria-label="Main" popover><a href="/features/">Features</a><a href="/compare/">Compare</a><a href="/docs/" aria-current="page">Docs</a><a href="/support/">Support</a></nav>
+    <a class="head-get" href="/#download">Download</a>
+  </header>
+<div class="manual-bar">
   <button class="pages-menu" popovertarget="pages" aria-label="Browse docs">☰</button>
-  <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg?v=7cbb7d26#post"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-a"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-b"/></svg><span>trek</span></a>
   <a href="/docs/" class="manual-name">Docs</a>
   <button class="find" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" class="stroke"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg>Search<span> docs</span><kbd>/</kbd></button>
-  <a href="/#install">Download ↓</a>
-</header>
+</div>
 <div class="manual-grid" id="top">
   <nav id="pages" aria-label="Documentation" popover><div><strong>Get started</strong><a href="/docs/">Your first thread</a><a href="/docs/agents/">Agents and accounts</a></div><div><strong>Working in Trek</strong><a href="/docs/worktrees/">Worktrees and changes</a><a href="/docs/phone/">Pair a phone</a><a href="/docs/machines/">Other computers</a><a href="/docs/bots/">Bots</a></div><div><strong>Preferences and help</strong><a href="/docs/settings/">Settings and permissions</a><a href="/docs/troubleshooting/">Troubleshooting</a></div><div><strong>Guides</strong><a href="/guides/run-multiple-claude-code-sessions/">Multiple sessions</a><a href="/guides/claude-code-and-codex-side-by-side/">Claude Code and Codex</a><a href="/guides/codex-review-claude-code/" aria-current="page">Codex reviews Claude</a><a href="/guides/undo-claude-code-changes/">Undo an agent’s changes</a><a href="/guides/two-claude-code-accounts/">Two accounts</a><a href="/guides/parallel-coding-agents-git-worktrees/">Parallel worktrees</a><a href="/guides/coding-agent-waiting-for-approval/">Waiting for approval</a><a href="/guides/approve-coding-agent-from-phone/">Phone approvals</a><a href="/guides/claude-code-phone-notifications/">Notifications</a><a href="/guides/agent-checks-its-change-in-a-browser/">Browser checks</a><a href="/guides/run-claude-code-and-codex-on-windows-and-linux/">Windows and Linux</a><a href="/guides/claude-code-desktop-app-windows/">Claude Code on Windows</a><a href="/guides/claude-code-desktop-app-linux/">Claude Code on Linux</a></div>
     <a href="/support/">Contact support ↗</a>
@@ -331,8 +335,21 @@ real, with a test or a line of code. Fix only the real ones.</code></pre>
     <nav class="adjacent" aria-label="More docs"><a rel="prev" href="/guides/claude-code-and-codex-side-by-side/"><span>← Previous</span>Claude Code and Codex</a><a rel="next" href="/guides/undo-claude-code-changes/"><span>Next →</span>Undo an agent’s changes</a></nav>
   </main>
 </div>
-<footer><a href="/compare/">Compare</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="https://github.com/sponsors/dokyit">Sponsor Trek</a></footer>
-<dialog class="search" aria-label="Search docs">
+<footer class="foot">
+  <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" width="22" height="22" aria-hidden="true"><path d="M41.24 19.86A1.26 1.26 0 0 1 41.94 18.73L49.5 14.95A1.26 1.26 0 0 1 51.32 16.08L51.32 79.92A1.26 1.26 0 0 1 50.06 81.18L42.5 81.18A1.26 1.26 0 0 1 41.24 79.92Z"/><path fill-rule="evenodd" d="M29.25 26.65A1.26 1.26 0 0 1 30.37 25.27L74.65 20.62A1.26 1.26 0 0 1 75.97 22.29L70.77 37.19A1.26 1.26 0 0 1 69.71 38.02L32.12 41.97A1.26 1.26 0 0 1 30.74 40.85ZM59.58 26L62.93 25.65L63.89 34.83L60.55 35.19Z"/><path fill-rule="evenodd" d="M20.33 50.67A1.26 1.26 0 0 1 21.04 48.53L56.81 43.5A1.26 1.26 0 0 1 58.24 44.57L60.11 57.88A1.26 1.26 0 0 1 59.04 59.31L23.28 64.33A1.26 1.26 0 0 1 22 62.47L25.59 55.95Z"/></svg><span>trek</span></a>
+  <nav aria-label="Footer"><a href="/features/">Features</a><a href="/compare/">Compare</a><a href="/docs/">Docs</a><a href="/support/">Support</a><a href="/#download">Download</a></nav>
+  <p>© 2026 Trek. Apache-2.0.</p>
+  <nav class="more-links" aria-label="More">
+    <a href="https://github.com/dokyit/Trek">GitHub</a>
+    <a href="https://github.com/dokyit/Trek/releases">Releases</a>
+    <a href="/privacy/">Privacy</a>
+    <a href="/terms/">Terms</a><a href="https://github.com/sponsors/dokyit">Sponsor Trek</a>
+    <a href="https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022">Trek for iPhone and iPad</a>
+    <!--email_off--><a href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off-->
+  </nav>
+  <p class="credit">Apple, the Apple logo, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc.</p>
+</footer>
+<dialog class="search" aria-label="Search docs" data-index="/assets/ask/docs-search.js?v=a2f114da">
   <div><input type="search" placeholder="Search docs" aria-label="Search docs" autofocus><button>Close</button></div>
   <nav aria-label="Search results"><a href="/docs/#what-you-need"><span>Your first thread</span>What you need</a>
 <a href="/docs/#install-trek"><span>Your first thread</span>Install Trek</a>

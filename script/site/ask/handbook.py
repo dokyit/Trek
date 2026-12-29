@@ -50,23 +50,21 @@ def adjacent(docs, index):
 
 def write(docs):
     results = search_links(docs)
-    sponsor = (f'<a href="{b.tour.SPONSORS_URL}">Sponsor Trek</a>' if b.DATA["sponsorsEnabled"] else "")
     for index, doc in enumerate(docs):
         path, title, desc = doc["path"], doc["h1"], doc["description"]
         crumbs = b.crumbs3("Docs", "/docs/", title, path) if index else b.crumbs("Docs", path)
-        extra = doc.get("extra", "") + '<script src="/assets/ask/docs-search.js" defer></script>\n'
+        extra = doc.get("extra", "")
         head = b.head(doc.get("title", title + " · Trek Docs"), desc, path, desc, doc.get("ld", [crumbs]),
                       "article" if doc["kind"] == "guides" else "website", extra)
         parts = doc.get("parts") or b.sections_of(doc["body"])
-        page = f'''{head}<body class="manual">
+        page = f'''{head}<body class="d-ask manual">
 <a href="#main" class="skip">Skip to the page</a>
-<header class="manual-bar">
+{b.mast("/docs/")}
+<div class="manual-bar">
   <button class="pages-menu" popovertarget="pages" aria-label="Browse docs">☰</button>
-  <a class="lockup" href="/" aria-label="Trek, home">{b.MARK}<span>trek</span></a>
   <a href="/docs/" class="manual-name">Docs</a>
   <button class="find" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" class="stroke"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg>Search<span> docs</span><kbd>/</kbd></button>
-  <a href="/#install">Download ↓</a>
-</header>
+</div>
 <div class="manual-grid" id="top">
   <nav id="pages" aria-label="Documentation" popover>{sidebar(docs, doc)}
     <a href="/support/">Contact support ↗</a>
@@ -79,8 +77,8 @@ def write(docs):
     <nav class="adjacent" aria-label="More docs">{adjacent(docs, index)}</nav>
   </main>
 </div>
-<footer><a href="/compare/">Compare</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a>{sponsor}</footer>
-<dialog class="search" aria-label="Search docs">
+{b.foot()}
+<dialog class="search" aria-label="Search docs" data-index="/assets/ask/docs-search.js">
   <div><input type="search" placeholder="Search docs" aria-label="Search docs" autofocus><button>Close</button></div>
   <nav aria-label="Search results">{results}</nav>
   <p hidden role="status">No matching sections. Try a shorter search.</p>

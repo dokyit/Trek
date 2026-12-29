@@ -8,16 +8,19 @@ import { findChrome, openChrome } from './browser.mjs';
 
 const read = file => readFileSync(join(ROOT, file), 'utf8');
 
-test('the main menu leads with Features and the demo only needs its four step controls', () => {
+test('the main menu leads with Features and the pictures on the first screen only need their four marks', () => {
   const home = read('index.html');
   const menu = home.match(/<nav id="site-nav".*?<\/nav>/s)[0];
   assert.deepEqual([...menu.matchAll(/href="([^"]+)"/g)].map(m => m[1]),
     ['/features/', '/compare/', '/docs/', '/support/']);
+  assert.match(home, /<a class="head-get" href="#download">Download<\/a>/);
   assert.match(read('features/browser/index.html'), /href="\/features\/" aria-current="page"/);
-  const rail = home.match(/<div class="first-rail">.*?<\/div>/s)[0];
-  assert.equal(rail.match(/<button /g).length, 4);
-  assert.deepEqual([...rail.matchAll(/data-go="(\d+)"/g)].map(m => m[1]), ['0', '1', '2', '3']);
-  assert.doesNotMatch(rail, /data-do=|first-do|Replay|Open it|Next|Answer/);
+  // Four pictures of the app that change by themselves; a mark for each is the only control.
+  const loop = home.slice(home.indexOf('<div class="loop'), home.indexOf('</section>', home.indexOf('<div class="loop')));
+  assert.equal(loop.match(/data-frame="\d"/g).length, 4);
+  assert.equal(loop.match(/<button /g).length, 4);
+  assert.deepEqual([...loop.matchAll(/data-go="(\d+)"/g)].map(m => m[1]), ['0', '1', '2', '3']);
+  assert.doesNotMatch(loop, /data-do=|<a /);
   assert.match(read('llms-full.txt'), /# Run your coding agents side by side\./);
 });
 
@@ -54,180 +57,43 @@ test('every guide appears in Docs or Compare at its original address', () => {
 });
 
 const chrome = findChrome();
-test('the sample Inbox opens either thread and clears only after both decisions', {
+test('the pictures on the first screen change by themselves, load only when they are next, and a mark shows its own', {
   skip: !chrome || !!process.env.SITE_TEST_NO_BROWSER,
 }, async () => {
+  // In the page as written, only the first picture of a window has an address.
+  const home = read('index.html');
+  const written = home.slice(home.indexOf('<div class="loop'), home.indexOf('</section>', home.indexOf('<div class="loop')));
+  const frames = written.split(/<div class="frame[^"]*" data-frame="\d"/).slice(1);
+  assert.equal(frames.length, 4);
+  frames.forEach((frame, i) => assert.equal(/<img src=/.test(frame), i === 0, `picture ${i + 1}`));
   const server = await serve(0, ROOT);
   let browser;
   try {
     browser = await openChrome(chrome);
-    const url = 'http://127.0.0.1:' + server.address().port + '/';
-    for (const [width, scheme, choice, command] of [
-      [320, 'dark', 'Repeat', 'Denied'], [1280, 'light', 'Stop', 'Allowed'],
-    ]) {
-      await browser.go(url, width, scheme);
-      const click = selector => browser.run(`document.querySelector(${JSON.stringify(selector)}).click()`);
-      await click('.intro a[href="#inbox"]');
-      const snapshot = () => browser.run(`(() => {
-        const inbox = document.querySelector('#inbox');
-        return [inbox.querySelector('.waiting').textContent,
-          inbox.querySelectorAll('.working').length, inbox.offsetHeight,
-          document.activeElement.getAttribute('aria-controls') || document.activeElement.textContent.trim()];
-      })()`);
-      const height = await browser.run('document.querySelector("#inbox").offsetHeight');
-      await click('[aria-controls="player-thread"]');
-      assert.equal(await browser.run('document.querySelector("#player-thread").checkValidity()'), false);
-      await click('#player-thread [type=button]');
-      assert.deepEqual(await snapshot(), ['2', 2, height, 'player-thread']);
-      const question = async () => {
-        await click('[aria-controls="player-thread"]');
-        await click(`#player-thread [value="${choice}"]`);
-        await click('#player-thread [type=submit]');
-      };
-      const approval = async () => {
-        await click('[aria-controls="store-thread"]');
-        await click(`#store-thread [value="${command}"]`);
-      };
-      const playerFirst = choice === 'Repeat';
-      await (playerFirst ? question : approval)();
-      assert.deepEqual(await snapshot(), ['1', 2, height, playerFirst ? 'store-thread' : 'player-thread']);
-      await (playerFirst ? approval : question)();
-      assert.deepEqual(await snapshot(), ['0', 2, height, 'You’re caught up.']);
-      assert.deepEqual(await browser.run(`[...document.querySelectorAll('.desks .resolved')].map(el => el.textContent)`),
-        [choice, command]);
-      assert.equal(await browser.run('location.hash'), '#inbox');
-    }
-  } finally {
-    await browser?.close();
-    server.close();
-  }
-});
-
-test('the visible computer and Inbox loop without taking focus or announcing example answers', {
-  skip: !chrome || !!process.env.SITE_TEST_NO_BROWSER,
-}, async () => {
-  const server = await serve(0, ROOT);
-  let browser;
-  try {
-    browser = await openChrome(chrome);
-    await browser.go('http://127.0.0.1:' + server.address().port + '/', 1000, 'dark');
-    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1500, deviceScaleFactor: 1, mobile: false });
-    await browser.run(`scrollBy(0, document.querySelector('#inbox').getBoundingClientRect().top - 600)`);
+    await browser.go('http://127.0.0.1:' + server.address().port + '/', 1280, 'light');
     await browser.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
     });
     const result = await browser.run(`new Promise(resolve => {
-      const bench = document.querySelector('.bench');
-      const count = document.querySelector('.waiting');
-      const counts = [count.textContent];
-      let completed = false, restarted = false;
-      const observer = new MutationObserver(() => {
-        if (bench.classList.contains('complete')) completed = true;
-        if (completed && bench.classList.contains('running')) restarted = true;
-        if (counts.at(-1) !== count.textContent) counts.push(count.textContent);
-        if (counts.length < 4 || !restarted) return;
-        observer.disconnect();
-        resolve([counts, document.activeElement.tagName,
-          document.querySelector('#inbox [role=status]').textContent]);
-      });
-      observer.observe(bench, { attributes: true });
-      observer.observe(count, { childList: true });
+      const loop = document.querySelector('[data-loop]');
+      const on = () => loop.querySelector('.frame.is-on');
+      const seen = [on().dataset.frame];
+      const wait = setInterval(() => {
+        const frame = on();
+        if (seen.at(-1) !== frame.dataset.frame) {
+          seen.push(frame.dataset.frame);
+          const img = [...frame.querySelectorAll('img')].find(i => i.offsetParent);
+          if (!(img.complete && img.naturalWidth)) seen.push('shown before it had arrived');
+        }
+        if (seen.length < 3) return;
+        clearInterval(wait);
+        loop.querySelector('[data-go="3"]').click();
+        resolve([seen, document.activeElement.tagName, on().dataset.frame,
+          loop.querySelector('[aria-current]').dataset.go,
+          [...on().querySelectorAll('img[data-src]')].filter(i => i.offsetParent).length]);
+      }, 50);
     })`, 45000);
-    assert.deepEqual(result, [['2', '1', '0', '2'], 'BODY', '']);
-  } finally {
-    await browser?.close();
-    server.close();
-  }
-});
-
-test('the review loop plays under a resting pointer, and a click pauses and plays it', {
-  skip: !chrome || !!process.env.SITE_TEST_NO_BROWSER,
-}, async () => {
-  const server = await serve(0, ROOT);
-  let browser;
-  try {
-    browser = await openChrome(chrome);
-    await browser.go('http://127.0.0.1:' + server.address().port + '/', 1000, 'dark');
-    await browser.send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
-    });
-    const [x, y] = await browser.run(`(() => {
-      document.documentElement.style.scrollBehavior = 'auto';
-      const relay = document.querySelector('.relay');
-      relay.scrollIntoView({ block: 'center' });
-      window.steps = [];
-      new MutationObserver(() => steps.push(relay.dataset.step)).observe(relay, { attributeFilter: ['data-step'] });
-      const tile = relay.querySelector('.agent-tile').getBoundingClientRect();
-      return [tile.x + tile.width / 2, tile.y + tile.height / 2];
-    })()`);
-    const mouse = type => browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-    const click = async () => { await mouse('mousePressed'); await mouse('mouseReleased'); };
-    const seen = count => browser.run(`new Promise(resolve => {
-      const wait = setInterval(() => { if (steps.length >= ${count}) { clearInterval(wait); resolve(steps.join('')); } }, 50);
-    })`, 45000);
-    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    await seen(1);
-    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 1, y });
-    assert.match(await seen(7), /123123/);
-    await click();
-    const paused = await browser.run(`steps.length`);
-    await browser.run(`new Promise(resolve => setTimeout(resolve, 3500))`, 10000);
-    assert.equal(await browser.run(`steps.length`), paused);
-    await click();
-    await seen(paused + 1);
-  } finally {
-    await browser?.close();
-    server.close();
-  }
-});
-
-test('the illustrated examples switch branches, change the mascot and show the finished test', {
-  skip: !chrome || !!process.env.SITE_TEST_NO_BROWSER,
-}, async () => {
-  const server = await serve(0, ROOT);
-  let browser;
-  try {
-    browser = await openChrome(chrome);
-    await browser.go('http://127.0.0.1:' + server.address().port + '/', 390, 'dark');
-    const states = await browser.run(`(() => {
-      const one = q => document.querySelector(q);
-      const visible = q => getComputedStyle(one(q)).visibility === 'visible';
-      const vinyl = visible('.pressing') && !visible('.cassette');
-      one('.music [value="tape"]').click();
-      const tape = visible('.cassette') && !visible('.pressing');
-      one('.mascot').click();
-      const shades = one('.mascot').getAttribute('aria-pressed');
-      one('.mascot').click();
-      return [vinyl, tape, shades, one('.mascot').getAttribute('aria-pressed'), visible('.receipt'),
-        document.documentElement.scrollWidth <= innerWidth];
-    })()`);
-    assert.deepEqual(states, [true, true, 'true', 'false', true, true]);
-    assert.equal(await browser.run(`[...document.querySelectorAll('.example')].every(section =>
-      section.querySelector('a').getBoundingClientRect().top >=
-      section.querySelector('.music, .cat-page').getBoundingClientRect().bottom)`), true);
-    const names = await browser.run(`[...document.querySelectorAll('.roster li')].map(el => el.textContent.trim())`);
-    assert.deepEqual(names.filter(name => name.startsWith('Grok')), ['Grok Build']);
-    assert.ok(names.includes('Droid'));
-    for (const width of [820, 859, 860, 861, 1000]) {
-      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
-      const crop = await browser.run(`(async () => {
-        const img = document.querySelector('.first picture[data-step="1"] img');
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        await img.decode();
-        const screen = document.querySelector('.first .screen').getBoundingClientRect();
-        const spot = document.querySelector('.first [data-at="1"]').getBoundingClientRect();
-        return [img.currentSrc.includes('side-job-waiting'), screen.width < screen.height, spot.width > 240];
-      })()`);
-      assert.deepEqual(crop, Array(3).fill(width <= 860), 'demo, screen and hotspot at ' + width);
-    }
-    await browser.run('document.querySelector(".first-steps [aria-current]").focus()');
-    for (const [key, step] of [['ArrowLeft', '0'], ['ArrowLeft', '3'], ['ArrowRight', '0']]) {
-      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key });
-      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
-      assert.deepEqual(await browser.run(`[document.activeElement.dataset.go,
-        document.querySelector('.first-steps [aria-current]').dataset.go, document.querySelector('.first').dataset.step]`),
-        [step, step, step]);
-    }
+    assert.deepEqual(result, [['0', '1', '2'], 'BODY', '3', '3', 0]);
   } finally {
     await browser?.close();
     server.close();

@@ -1,0 +1,5 @@
+# An agent on this computer starts a thread on the paired one and waits for its answer.
+say The Mac mini is next to the staging database, so I'll run the load test there.
+start Search load test | Run the load test on search, going up in steps mock:scene @SCENES@/load.scene
+follow Search load test
+say The Mac mini is done. Search holds 2,000 a minute; at 4,000 the staging database runs out of connections. I'll raise the pool and send it the last step again.

@@ -1,0 +1,156 @@
+/* trekdesktop.com, what every page shares: Trek's colours (Paper by day, Night after dark, following the
+   system), one typeface, the header, the paintings, the download button, the closing section and the footer.
+   One column, as wide as the app's window on the home page. home.css adds the home page, ask.css the others. */
+@font-face { font-family: "JetBrains Mono"; src: url("/assets/fonts/JetBrainsMono-Regular.woff2?v=8a06596f") format("woff2"); font-weight: 400; font-display: swap; }
+
+:root {
+  color-scheme: light dark;
+  --bg: #F4F6FA; --win: #FFFFFF; --surface: #EDF0F6; --raised: #FFFFFF; --bd: #E1E6EE; --bd-2: #CDD5E1;
+  --ink: #171B24; --ink-2: #566078;
+  --ember: #EE5A24; --ember-hover: #F26A37; --ember-ink: #B73A0B; --on-ember: #1F1714; --work: #2563C9; --done: #177D4E;
+  --mist: 244 246 250; --shade: 23 27 36; --edge: rgb(23 27 36 / .1);
+  --text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --page: min(1120px, 100vw - 48px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0E1522; --win: #0A101C; --surface: #172033; --raised: #1A2438; --bd: #223049; --bd-2: #33456A;
+    --ink: #E3E8F2; --ink-2: #9AA6BD;
+    --ember: #FF7A3D; --ember-hover: #FF8A52; --ember-ink: #FF8F5A; --on-ember: #1D1A2C; --work: #7DB3FF; --done: #45D394;
+    --mist: 14 21 34; --shade: 0 0 0; --edge: rgb(227 232 242 / .2);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.5 var(--text); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h1, h2, p, ul, ol, fieldset, table { margin: 0; padding: 0; border: 0; }
+ul, ol { list-style: none; }
+img { display: block; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--work); outline-offset: 4px; border-radius: 4px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The way past the header, for a keyboard: out of sight until it has focus, then a line of its own. */
+.skip { position: absolute; left: 16px; top: -60px; z-index: 50; width: fit-content; padding: 10px 14px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 15px; font-weight: 600; text-decoration: none; }
+.skip:focus { position: relative; top: 0; left: 0; display: block; margin: 12px auto 4px; }
+h1, h2 { font-family: var(--text); font-weight: 600; letter-spacing: -0.032em; line-height: 1.04; text-wrap: balance; }
+
+/* Header */
+.head { position: relative; z-index: 2; width: var(--page); height: 84px; padding-top: 12px; margin-inline: auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; font-size: 15px; }
+.head a, .foot a { text-decoration: none; }
+.lockup { justify-self: start; display: inline-flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+.lockup span { transform: translateY(-1px); }
+.mark { fill: currentColor; }
+.menu { display: none; }
+.nav { position: static; display: flex; gap: 36px; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
+.nav a:hover, .foot nav a:hover { text-decoration: underline; }
+.head-get { justify-self: end; display: inline-flex; align-items: center; height: 36px; padding-inline: 16px; border-radius: 10px; background: var(--ink); color: var(--bg); font-weight: 500; }
+.nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 8px; }
+
+/* Paintings */
+.art { position: absolute; z-index: 0; overflow: hidden; pointer-events: none; }
+.art picture { display: block; height: 100%; }
+.art img { width: 100%; height: 100%; object-fit: cover; }
+.art::after { content: ""; position: absolute; inset: 0; }
+
+/* The download button and the small print under it. Ember is kept for this one step. */
+.lead { max-width: 37em; margin-top: 20px; font-size: 19px; line-height: 1.5; text-wrap: balance; }
+.get { display: inline-flex; align-items: center; justify-content: center; height: 56px; padding-inline: 32px; border-radius: 14px; background: var(--ember); color: var(--on-ember); font: 600 18px/1 var(--text); letter-spacing: -0.01em; text-decoration: none; border: 0; cursor: pointer; }
+.get:hover { background: var(--ember-hover); }
+.small { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 20px; margin-top: 12px; font-size: 14px; line-height: 20px; }
+.small a { text-decoration: underline; }
+.small a + a { margin-left: 8px; }
+
+/* The end: the download, then the lake of the valley the page opened in, as a panel like the first. */
+.end { position: relative; }
+.end-say { position: relative; z-index: 1; width: var(--page); margin-inline: auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.end-say .lead { color: var(--ink-2); }
+.end-say .lead a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.end-say .get { margin-top: 28px; }
+/* The height is worked out here, not by aspect-ratio: with a least height beside it Safari's engine widens the box past the screen. */
+.art-end { position: relative; margin: 80px 12px 0; height: max(380px, calc((100vw - 24px) * 908 / 2832)); border-radius: 20px; }
+.end { margin-top: 96px; }
+.end h2 { font-size: clamp(32px, 3.9vw, 56px); line-height: 1.04; letter-spacing: -0.026em; }
+
+/* Footer: the pages again, then the smaller links and the credit. */
+.foot { width: var(--page); margin-inline: auto; padding: 36px 0 48px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; row-gap: 28px; font-size: 14px; }
+.foot nav { display: flex; gap: 28px; }
+.foot p { justify-self: end; color: var(--ink-2); }
+.foot .more-links { grid-column: 1 / -1; justify-self: start; display: flex; flex-wrap: wrap; gap: 8px 24px; padding-top: 20px; border-top: 1px solid var(--bd); width: 100%; color: var(--ink-2); }
+.foot .more-links a:hover { color: var(--ink); text-decoration: underline; }
+.foot .credit { grid-column: 1 / -1; justify-self: start; margin-top: -12px; font-size: 12px; line-height: 18px; text-wrap: pretty; }
+
+@media (prefers-color-scheme: dark) {
+  /* A dark painting on a dark page keeps its corners with a hairline. */
+  .art-end::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(227 232 242 / .1); pointer-events: none; }
+}
+
+@media (max-width: 860px) {
+  :root { --page: calc(100vw - 40px); }
+  .head { height: 68px; padding-top: 8px; grid-template-columns: 1fr auto auto; gap: 16px; }
+  .menu { display: block; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .nav { display: none; }
+  .nav:popover-open { display: grid; position: fixed; inset: 60px 20px auto; width: auto; gap: 0; padding: 8px 20px; border-radius: 12px; background: var(--win); color: var(--ink); box-shadow: 0 0 0 1px var(--bd-2); font-size: 17px; }
+  .nav a { padding-block: 12px; }
+  .nav a[aria-current] { text-underline-offset: 6px; }
+  .head-get { height: 36px; padding-inline: 14px; }
+  .lead { margin-top: 16px; font-size: 17px; }
+  .small { flex-direction: column; }
+  .end { margin-top: 64px; }
+  .art-end { height: calc((100vw - 16px) * 568 / 780); margin: 40px 8px 0; border-radius: 16px; }
+  .foot { grid-template-columns: 1fr; gap: 20px; justify-items: start; }
+  .foot nav { flex-wrap: wrap; gap: 8px 20px; }
+  .foot p { justify-self: start; }
+  .foot .credit { margin-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ---------- A window of the app that shows its pictures in turn (home.js): the home page's first screen,
+   and a comparison's look at Trek ---------- */
+.loop { position: relative; z-index: 1; margin-top: 48px; }
+.window { position: relative; display: grid; width: var(--page); margin-inline: auto; aspect-ratio: 1120 / 700; border-radius: 14px; background: var(--win); box-shadow: 0 24px 48px -24px rgb(var(--shade) / .4); }
+/* The hairline covers the capture's outermost pixel, where the desktop behind it shows through. */
+.window::after { content: ""; position: absolute; inset: 0; z-index: 2; border: 1px solid var(--bd-2); border-radius: inherit; pointer-events: none; }
+.frame { grid-area: 1 / 1; opacity: 0; overflow: hidden; border-radius: 14px; }
+.frame img { width: 100%; height: auto; }
+.frame.was-on { opacity: 1; }
+.frame.is-on { opacity: 1; z-index: 1; }
+.cards { display: none; }
+/* What the window shows, on the page, 16px under the painting. */
+.line { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; width: var(--page); height: 50px; margin: 44px auto 0; }
+.says { position: relative; font-size: 15px; line-height: 24px; }
+.say { visibility: hidden; opacity: 0; position: absolute; left: 0; top: 0; }
+.say.is-on { visibility: visible; opacity: 1; position: static; }
+.marks { display: flex; gap: 6px; height: 24px; }
+.mark-btn { display: grid; place-items: center; width: 20px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.mark-btn::before { content: ""; width: 100%; height: 2px; background: var(--ink); opacity: .35; }
+.mark-btn:hover::before { opacity: .7; }
+.mark-btn[aria-current] { width: 36px; }
+.mark-btn[aria-current]::before { background: var(--work); opacity: 1; }
+html:not(.js) .marks { display: none; }
+@media (prefers-color-scheme: dark) {
+  .window { box-shadow: 0 24px 48px -24px rgb(0 0 0 / .8); }
+}
+@media (max-width: 860px) {
+  /* A phone shows parts of the window at their own size, as cards. */
+  .loop { margin-top: 32px; }
+  .window { width: 100%; aspect-ratio: auto; align-items: center; background: none; box-shadow: none; border-radius: 0; }
+  .window::after { content: none; }
+  .frame { overflow: visible; border-radius: 0; }
+  .frame.was-on { opacity: 0; }
+  .wide { display: none; }
+  .cards { display: grid; justify-items: center; gap: 12px; }
+  .cards img { width: auto; height: auto; max-width: calc(100vw - 40px); border-radius: 12px; background: var(--win); box-shadow: 0 0 0 1px var(--bd-2), 0 14px 32px -10px rgb(var(--shade) / .42); }
+  /* The caption keeps room for two lines, so the marks under it stay where they are, as on a wide screen. */
+  .line { flex-direction: column; justify-content: flex-start; gap: 10px; height: 88px; margin-top: 56px; padding-top: 12px; }
+  .says { display: grid; justify-items: center; align-content: center; min-height: 40px; text-align: center; line-height: 20px; }
+  .say, .say.is-on { position: static; grid-area: 1 / 1; text-wrap: balance; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .js:not(.still) .frame { transition: opacity 250ms ease; }
+  .js:not(.still) .frame.was-on { transition: none; }
+  @media (max-width: 860px) { .js:not(.still) .frame.was-on { transition: opacity 250ms ease; } }
+  .js:not(.still) .say { transition: opacity 250ms ease; }
+  .mark-btn { transition: width 250ms ease; }
+}

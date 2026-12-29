@@ -6,7 +6,7 @@ import test from 'node:test';
 const site = new URL('../../../site/', import.meta.url);
 const home = readFileSync(new URL('index.html', site), 'utf8');
 
-test('one switch controls the sponsorship block and every footer', () => {
+test('one switch controls the sponsor link in every footer', () => {
   const { sponsorsEnabled } = JSON.parse(readFileSync(new URL('../script/site/ask/data.json', site), 'utf8'));
   assert.equal(typeof sponsorsEnabled, 'boolean');
   const pages = readdirSync(site, { recursive: true })
@@ -18,25 +18,34 @@ test('one switch controls the sponsorship block and every footer', () => {
     // The web remote has no marketing footer on any platform.
     if (sponsorsEnabled && !path.startsWith('remote/')) {
       assert.match(page, /<footer[^>]*>.*href="https:\/\/github\.com\/sponsors\/dokyit".*<\/footer>/s, path);
-      assert.equal(page.includes('class="sponsorship"'), path === 'index.html', path);
+      // The footer is the one place: no page has a block of its own asking for it.
+      assert.equal(page.match(/github\.com\/sponsors\/dokyit/g).length, 1, path);
       continue;
     }
-    assert.doesNotMatch(page, /github\.com\/sponsors\/dokyit|class="sponsorship"|Sponsor Trek/i, path);
+    assert.doesNotMatch(page, /github\.com\/sponsors\/dokyit|Sponsor Trek/i, path);
   }
 });
 
-test('the companion uses one App Store badge, a direct download link and the browser remote', () => {
+test('the phone app is one link away on every page, and a phone gets it on the first screen', () => {
   const store = 'https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022';
-  assert.ok(home.includes('class="mobile-download" href="' + store + '"'));
-  assert.ok(home.includes('class="store-badge" href="' + store + '"'));
-  assert.equal(home.match(/alt="Download on the App Store"/g)?.length, 1);
-  const section = home.match(/<section class="companion".*?<\/section>/s)[0];
-  assert.match(section, /href="\/remote\/"/);
-  assert.match(section, /href="\/support\/#trek-plus"/);
+  // On a phone the first screen offers to send the page to a computer, and the App Store link beside it.
+  const pane = home.match(/<div class="pane pane-phone">.*?<\/div>/s)[0];
+  assert.match(pane, /<button type="button" class="get" data-share>/);
+  assert.ok(pane.includes('href="' + store + '"'));
+  for (const path of ['index.html', 'features/index.html', 'compare/index.html', 'docs/index.html', 'support/index.html']) {
+    const page = readFileSync(new URL(path, site), 'utf8');
+    assert.match(page, new RegExp('<footer[^>]*>.*href="' + store.replaceAll('.', '\\.') + '".*</footer>', 's'), path);
+  }
+  const phone = readFileSync(new URL('docs/phone/index.html', site), 'utf8');
+  assert.ok(phone.includes('href="' + store + '"'));
+  assert.match(phone, /href="\/remote\/"/);
+  // The guides show the phone with the same captures as the app's own docs.
+  const shown = ['guides/approve-coding-agent-from-phone/index.html', 'guides/conductor-alternatives/index.html']
+    .map(path => readFileSync(new URL(path, site), 'utf8')).join('');
   for (const view of ['threads', 'approval']) {
     for (const theme of ['light', 'dark']) {
       const name = view + '-' + theme + '.png';
-      assert.ok(section.includes('iphone-' + name));
+      assert.ok(shown.includes('iphone-' + name), name);
       assert.deepEqual(readFileSync(new URL('assets/img/ask/iphone-' + name, site)),
         readFileSync(new URL('../docs/assets/screenshots/iphone/' + name, site)));
     }

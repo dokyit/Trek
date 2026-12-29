@@ -1,0 +1,3 @@
+# The first helper's answer to the lead, at the cue `routes`.
+hold @CUE@/routes
+say Both routes are in. 14 tests pass.

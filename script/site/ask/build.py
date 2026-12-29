@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Builds trekdesktop.com's home page and its compare pages from one set of words.
 
-    python3 script/site/ask/build.py        writes site/index.html and site/compare/<slug>/index.html
+    python3 script/site/ask/build.py        writes every page but the web remote (the docs through pages.py and handbook.py)
     python3 script/site/stamp.py site       then stamps the asset links (always, after a build)
+
+The home page is home.py; the header, the closing section and the footer that every page shares are
+here. Every measured figure is in performance.json (perf.py reads it).
 
 The compare pages are written in content/*.md (front matter, then headings, paragraphs, lists and
 one table) and checked against each product's own pages; their sources are listed on the page.
@@ -12,18 +15,20 @@ import html
 import json
 import re
 import shutil
+import sys
 import urllib.request
 from pathlib import Path
 
-import viz
+import home as valley
+import perf
 import tour
+import viz
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
 SITE = ROOT / "site"
 IMG = SITE / "assets" / "img" / "ask"
 DATA = json.loads((HERE / "data.json").read_text())
-SPRITE = DATA["sprite"]
 LATEST = "https://github.com/dokyit/Trek/releases/latest"
 ORIGIN = "https://trekdesktop.com"
 
@@ -31,7 +36,7 @@ TITLE = "Trek ADE: run Claude Code, Codex and more side by side"
 DESC = ("Trek ADE is a free, open-source desktop app for Mac, Windows and Linux that runs Claude Code, Codex "
         "and your other coding agents side by side, with one inbox.")
 OG_DESC = "A free, open-source desktop app that runs Claude Code, Codex and your other coding agents side by side, in one window with one inbox."
-OG_ALT = "Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox."
+OG_ALT = "Run your coding agents side by side, over a painting of a mountain valley. Below, Trek on a Mac with two threads side by side and one waiting in the Inbox."
 
 
 # ---- who Trek is, on every page ----
@@ -44,18 +49,29 @@ APP_ID = ORIGIN + "/#app"
 REPO = "https://github.com/dokyit/Trek"
 
 
-def release_version():
+# The files the download buttons offer first, as site.js names them, and how each is named in a release.
+MAIN_BUILDS = {"mac-arm": r"^Trek-[\w.+-]+-darwin-aarch64\.dmg$", "win-setup": r"^Trek-Setup-x86_64\.exe$",
+               "linux-appimage": r"^Trek-[\w.+-]+-linux-x86_64\.AppImage$"}
+
+
+def release():
+    """The latest release's version and the size of each main file, as "61 MB". Offline, what the
+    built home page already says is kept."""
     try:
         req = urllib.request.Request("https://api.github.com/repos/dokyit/Trek/releases/latest",
                                      headers={"Accept": "application/vnd.github+json", "User-Agent": "trekdesktop-site-build"})
         with urllib.request.urlopen(req, timeout=10) as r:
-            return json.load(r)["tag_name"].lstrip("v")
+            rel = json.load(r)
+        sizes = {k: f'{round(a["size"] / 1e6)} MB' for a in rel["assets"] for k, pattern in MAIN_BUILDS.items() if re.match(pattern, a["name"])}
+        return rel["tag_name"].lstrip("v"), sizes
     except Exception:
-        m = re.search(r'"softwareVersion": "([^"]+)"', (SITE / "index.html").read_text()) if (SITE / "index.html").exists() else None
-        return m.group(1) if m else None
+        built = (SITE / "index.html").read_text() if (SITE / "index.html").exists() else ""
+        m = re.search(r'"softwareVersion": "([^"]+)"', built)
+        sizes = {k: n for k, n in re.findall(r'data-build="([\w-]+)" data-primary[^\n]*\n[^\n]*<span data-size> · (\d+ MB)</span>', built)}
+        return (m.group(1) if m else None), sizes
 
 
-VERSION = release_version()
+VERSION, SIZES = release()
 
 
 def org_ld():
@@ -77,7 +93,7 @@ def app_ld():
          "operatingSystem": "macOS, Windows, Linux",
          "softwareRequirements": "macOS 13 or later (Apple silicon or Intel), Windows 11 (x64), or Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later)",
          "url": ORIGIN + "/", "image": ORIGIN + "/assets/img/icon-512.png", "screenshot": ORIGIN + "/assets/img/og.jpg",
-         "downloadUrl": LATEST, "installUrl": ORIGIN + "/#install", "releaseNotes": REPO + "/releases",
+         "downloadUrl": LATEST, "installUrl": ORIGIN + "/#download", "releaseNotes": REPO + "/releases",
          "license": {"@type": "CreativeWork", "name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0"},
          "isAccessibleForFree": True,
          "author": {"@type": "Person", "name": "Toby Dokyi", "url": "https://github.com/dokyit"},
@@ -86,14 +102,11 @@ def app_ld():
         d["softwareVersion"] = VERSION
     return d
 
-MARK = ('<svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg#post"/>'
-        '<use href="/assets/img/mark.svg#board-a"/><use href="/assets/img/mark.svg#board-b"/></svg>')
-DOWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><g class="arr"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/></g><path class="tray" d="M5 20h14"/></svg>'
+# The site's own mark (three paths), drawn in the page itself: no request that could hold the page up.
+MARK = ('<svg class="mark" viewBox="13 13 70 70" width="22" height="22" aria-hidden="true">'
+        + "".join(f"<path{rule} {d}/>" for rule, d in re.findall(r'<path id="[a-z-]+"( fill-rule="evenodd")? (d="[^"]+")/>', (SITE / "assets/img/mark.svg").read_text()))
+        + "</svg>")
 ARROW = '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>'
-COPY = ('<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/>'
-        '<path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg>')
-SHARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>'
-INBOX = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M4 13h4l1.5 3h5L16 13h4M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg>'
 
 # slug, link name, the product as a question names it, one line: from each compare page's front
 # matter (content/compare-<slug>.md: link, who, line, order).
@@ -132,121 +145,67 @@ ALT = {
 }
 
 
-# ---- the download card ----
-OS = [("mac", "os-apple", "macOS"), ("win", "os-windows", "Windows"), ("linux", "os-linux", "Linux"), ("cli", "os-cli", "Terminal")]
-CMDS = [("Homebrew (macOS)", "brew install --cask dokyit/trek/trek", "Homebrew"), ("npm", "npx trek-desktop", "npm"),
-        ("Shell (macOS, Linux)", "curl -fsSL https://trekdesktop.com/install.sh | sh", "macOS and Linux shell"),
-        ("PowerShell (Windows)", "irm https://trekdesktop.com/install.ps1 | iex", "Windows PowerShell")]
-
-
-def panes(hero=False):
-    """One pane a system. With script one shows at a time; without it all of them are listed."""
-    def main(build, label):
-        href = LATEST + "/download/Trek-Setup-x86_64.exe" if build == "win-setup" else LATEST
-        return f'<a class="btn-get" data-build="{build}" data-primary href="{href}">{DOWN}<span>{label}</span></a>'
-    cmds = "".join(f'<li><span class="k">{k}</span><code>{html.escape(c)}</code><button type="button" class="copy" data-copy="{html.escape(c)}" aria-label="Copy the {a} command">{COPY}</button></li>' for k, c, a in CMDS)
-    # The opening shows one command at a time, picked here; without script every command is listed.
-    how = ('<select class="get-how" aria-label="Install method">' + "".join(f'<option value="{i}">{k.split(" ")[0]}</option>' for i, (k, *_) in enumerate(CMDS))
-           + "</select>") if hero else ""
-    return f"""<div class="get-panes">
-      <div class="get-pane" data-os="mac">
-        <div class="get-main">{main("mac-arm", "Download for macOS")}
-          <p class="get-meta"><span><span class="get-chip" data-chip data-a="Apple silicon" data-b="Intel">Apple silicon</span> · macOS 13 or later <span data-size></span></span><span>Other chip: <a class="text-link" data-build="mac-intel" data-alt data-label-a="Intel" data-label-b="Apple silicon" href="{LATEST}"><span data-alt-label>Intel</span></a></span></p></div>
-        <p class="get-note">Signed and notarized by Apple: open it from Applications.</p>
-      </div>
-      <div class="get-pane" data-os="win">
-        <div class="get-main">{main("win-setup", "Download for Windows")}
-          <p class="get-meta"><span><span class="get-chip"><span class="get-extra">Installer, </span>x64</span> · Windows 11 <span data-size></span></span><span><span class="get-extra">Other file: </span><a class="text-link" data-build="win-zip" href="{LATEST}">Zip<span class="get-extra">, no installer</span></a></span></p></div>
-        <p class="get-note">The first time, SmartScreen asks. Click More info, then Run anyway.</p>
-      </div>
-      <div class="get-pane" data-os="linux">
-        <div class="get-main">{main("linux-appimage", "Download for Linux")}
-          <p class="get-meta"><span><span class="get-chip" data-chip data-a="x86_64 AppImage" data-b="Arm AppImage">x86_64 AppImage</span> · Preview <span data-size></span></span><span class="get-files"><span class="get-extra">Other files: </span><a class="text-link" data-build="linux-deb" href="{LATEST}">.deb</a><a class="text-link" data-optional hidden data-build="linux-rpm" href="{LATEST}">.rpm</a><a class="text-link" data-build="linux-arm" data-alt data-label-a="Arm AppImage" data-label-b="x86_64 AppImage" href="{LATEST}"><span data-alt-label>Arm AppImage</span></a><a class="text-link" data-build="linux-deb-arm" href="{LATEST}">Arm .deb</a></span></p></div>
-        <p class="get-note">Runs on Ubuntu 22.04, Debian 12, Fedora 36 or later. Make the AppImage executable, then run it.</p>
-      </div>
-      <div class="get-pane" data-os="cli">
-        {how}<ul class="get-cmds" aria-label="Install from a terminal">{cmds}</ul>
-      </div>
-    </div>"""
-
-
-def card(n, cid=None):
-    """The download, as the Inbox item that waits on you. n names its radio group."""
-    keys = "".join(
-        f'<label class="os-k"><input type="radio" name="os-{n}" value="{v}"{" checked" if v == "mac" else ""}><svg class="os" aria-hidden="true"><use href="#{icon}"/></svg><span>{name}</span></label>'
-        for v, icon, name in OS)
-    idattr = f' id="{cid}"' if cid else ""
-    if n == "hero":
-        return f"""<div class="get" data-get{idattr}>
-          <fieldset class="get-os"><legend class="vh">Your system</legend>{keys}</fieldset>
-          {panes(hero=True)}
-          <button type="button" class="get-share" data-share hidden>{SHARE}<span>Send this page to your computer</span></button>
-          <a class="mobile-download" href="{tour.APP_STORE}">Trek for iPhone and iPad on the App Store ↗</a>
-          <p class="vh" aria-live="polite" data-copied></p>
-        </div>"""
-    return f"""<div class="ask-card"{idattr}>
-    <p class="ask-card-h"><b>Download Trek</b><span data-wait>Choose your system</span></p>
-    <div class="get" data-get>
-    <p class="get-phone">Open this page on your computer to download Trek for desktop.</p>
-    <button type="button" class="btn-get get-share" data-share hidden>{SHARE}<span>Send this page to your computer</span></button>
-    <button type="button" class="get-more" data-more aria-expanded="false" hidden>Downloads for each system<span class="pm" aria-hidden="true"></span></button>
-    <fieldset class="get-os"><legend class="vh">Your system</legend>{keys}</fieldset>
-    {panes()}
-    <p class="get-rel">New to Trek? <a class="text-link" href="/docs/">Docs</a><br><a class="text-link" href="https://github.com/dokyit/Trek/releases">Every release, on GitHub</a></p>
-    <p class="vh" aria-live="polite" data-copied></p>
-    </div>
-  </div>"""
-
-
-def mast(need, current=""):
+# ---- the header, the closing section and the footer, the same on every page ----
+def mast(current="", get="/#download"):
+    """Features, Compare, Docs, Support, then Download. The links are a popover: in the bar where
+    they fit, behind Menu on a phone, with no script."""
     links = ""
     for name in ("Features", "Compare", "Docs", "Support"):
         path = f"/{name.lower()}/"
         here = ' aria-current="page"' if current.startswith(path) else ''
         links += f'<a href="{path}"{here}>{name}</a>'
-    return f"""<header class="mast">
-  <a class="lockup" href="/" aria-label="Trek, home">{MARK}<span>trek</span></a>
-  <button type="button" class="mast-menu" popovertarget="site-nav">Menu</button>
-  <nav id="site-nav" aria-label="Main" popover>{links}</nav>
-  <a class="primary" href="{need}">Download ↓</a>
-</header>"""
-
-
-def closing(who="© 2026 Trek. Apache-2.0."):
-    """The closing line, the download beside it, and the footer, across the whole width: no empty
-    column beside it."""
-    sponsor_link = (f'<a class="text-link" href="{tour.SPONSORS_URL}">Sponsor Trek</a>'
-                    if DATA["sponsorsEnabled"] else "")
-    return f"""<section class="close" id="install" aria-labelledby="install-h">
-  <div class="close-in">
-    <div class="close-say">
-      <h2 class="close-h" id="install-h"><span class="w">Every agent.</span> <span class="w">One trail.</span></h2>
-      <p class="close-lede">Free and open source for macOS, Windows and Linux (preview).</p>
-    </div>
-    <div id="download">{card("c")}
-      <a class="mobile-download" href="{tour.APP_STORE}">Trek for iPhone and iPad on the App Store ↗</a>
-    </div>
-  </div>
-  <footer class="foot"><div class="foot-in">
+    return f"""<header class="head">
     <a class="lockup" href="/" aria-label="Trek, home">{MARK}<span>trek</span></a>
-    <nav aria-label="Footer">
-      <a class="text-link" href="https://github.com/dokyit/Trek">GitHub</a>
-      <a class="text-link" href="https://github.com/dokyit/Trek/releases">Releases</a>
-      <a class="text-link" href="/docs/">Docs</a>
-      <a class="text-link" href="/features/">Features</a>
-      <a class="text-link" href="/compare/">Compare</a>
-      <a class="text-link" href="/privacy/">Privacy</a>
-      <a class="text-link" href="/terms/">Terms</a>
-      <a class="text-link" href="/support/">Support</a>{sponsor_link}
-      <!--email_off--><a class="text-link" href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off-->
-    </nav>
-    <span class="who">{who}</span>
+    <button type="button" class="menu" popovertarget="site-nav">Menu</button>
+    <nav id="site-nav" class="nav" aria-label="Main" popover>{links}</nav>
+    <a class="head-get" href="{get}">Download</a>
+  </header>"""
+
+
+LAKE = ("lake", (1440, 2160, 2880), "100vw")
+
+
+def foot(who="© 2026 Trek. Apache-2.0.", get="/#download"):
+    sponsor = f'<a href="{tour.SPONSORS_URL}">Sponsor Trek</a>' if DATA["sponsorsEnabled"] else ""
+    return f"""<footer class="foot">
+  <a class="lockup" href="/" aria-label="Trek, home">{MARK}<span>trek</span></a>
+  <nav aria-label="Footer"><a href="/features/">Features</a><a href="/compare/">Compare</a><a href="/docs/">Docs</a><a href="/support/">Support</a><a href="{get}">Download</a></nav>
+  <p>{who}</p>
+  <nav class="more-links" aria-label="More">
+    <a href="https://github.com/dokyit/Trek">GitHub</a>
+    <a href="https://github.com/dokyit/Trek/releases">Releases</a>
+    <a href="/privacy/">Privacy</a>
+    <a href="/terms/">Terms</a>{sponsor}
+    <a href="{tour.APP_STORE}">Trek for iPhone and iPad</a>
+    <!--email_off--><a href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off-->
+  </nav>
+  <p class="credit">Apple, the Apple logo, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc.</p>
+</footer>"""
+
+
+def ending(get="/#download"):
+    """Start free, the download, then the lake of the valley the home page opens in. The button names
+    the visitor's system once site.js has run; without it, it leads to the downloads."""
+    return f"""<section class="end" id="install" aria-labelledby="end">
+  <div class="end-say">
+    <h2 id="end">Start free.</h2>
+    <p class="lead">Trek is free and <a href="https://github.com/dokyit/Trek">open source</a>. Sign in to each agent as you would in a terminal. You don’t need a Trek account.</p>
+    <a class="get" href="{get}" data-get>Download Trek</a>
+    <p class="small"><span>macOS, Windows and Linux preview</span> <a href="{get}" data-others>Other downloads</a></p>
   </div>
-  <p class="apple-credit">Apple, the Apple logo, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc.</p></footer>
+  <div class="art art-end" aria-hidden="true">{valley.art(*LAKE, phone=("lake-phone", (780, 1170), "100vw"))}</div>
 </section>"""
 
 
-def head(title, desc, canon, og_desc, ld, og_type="website", extra="", index=True):
+def closing(who="© 2026 Trek. Apache-2.0."):
+    return ending() + "\n" + foot(who)
+
+
+def head(title, desc, canon, og_desc, ld, og_type="website", extra="", index=True, sheets=("site", "ask"), scripts=("site", "ask")):
+    """sheets and scripts name files in /assets/ask. Every script is deferred: none stands between the
+    visitor and the page."""
+    files = "".join(f'<link rel="stylesheet" href="/assets/ask/{x}.css">\n' for x in sheets) + "".join(
+        f'<script src="/assets/ask/{x}.js" defer></script>\n' for x in scripts)
     lds = "\n".join(f'<script type="application/ld+json">\n{json.dumps(x, indent=2, ensure_ascii=False)}\n</script>' for x in [org_ld(), app_ld(), *ld])
     return f"""<!doctype html>
 <html lang="en">
@@ -279,18 +238,14 @@ def head(title, desc, canon, og_desc, ld, og_type="website", extra="", index=Tru
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
-<link rel="stylesheet" href="/assets/ask/ask.css">
-<script src="/assets/ask/pre.js"></script>
-<script src="/assets/ask/ask.js" defer></script>
-{lds}
+{files}{lds}
 </head>
 """
 
 
 def page(top, mast_html, main_html, who="© 2026 Trek. Apache-2.0."):
-    return (top + '<body class="d-ask">\n<a class="skip" href="#main">Skip to the page</a>\n' + SPRITE
-            + '\n<div class="page-ask">\n' + mast_html + '\n<div class="thread">\n<main id="main">\n' + main_html
-            + "\n</main>\n</div>\n</div>\n" + closing(who) + "\n</body>\n</html>\n")
+    return (top + '<body class="d-ask">\n<a class="skip" href="#main">Skip to the page</a>\n' + mast_html
+            + '\n<main id="main">\n' + main_html + "\n</main>\n" + closing(who) + "\n</body>\n</html>\n")
 
 
 def faq_ld(pairs):
@@ -298,27 +253,30 @@ def faq_ld(pairs):
             "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in pairs]}
 
 
-def capture(lazy=False):
-    return tour.window(lazy)
+def capture():
+    """A comparison's look at Trek: the home page's window, its four pictures in turn."""
+    return valley.loop("Four pictures of Trek at work", valley.HERO, "loop-doc")
 
 
 def phone_ld():
     return {"@context": "https://schema.org", "@type": "MobileApplication", "@id": ORIGIN + "/#phone", "name": "Trek for iPhone and iPad",
-            "applicationCategory": "DeveloperApplication", "operatingSystem": "iOS 26, iPadOS 26", "url": ORIGIN + "/#mobile",
+            "applicationCategory": "DeveloperApplication", "operatingSystem": "iOS 26, iPadOS 26", "url": ORIGIN + "/docs/phone/",
             "installUrl": tour.APP_STORE, "publisher": {"@id": ORG_ID}}
 
 
 def home():
+    """The home page (home.py). Its painting lies behind the header too, so both stand in one .opening."""
     ld = [
         {"@context": "https://schema.org", "@type": "WebSite", "@id": ORIGIN + "/#website", "name": "Trek",
          "alternateName": ["Trek ADE", "Trek for coding agents", "Trek Desktop"], "url": f"{ORIGIN}/", "publisher": {"@id": ORG_ID}},
         {"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "Trek", "codeRepository": REPO,
          "programmingLanguage": "Rust", "license": "https://www.apache.org/licenses/LICENSE-2.0", "targetProduct": {"@id": APP_ID}},
         phone_ld(),
-        faq_ld(tour.FAQ),
     ]
-    examples = '<link rel="stylesheet" href="/assets/ask/examples.css">\n<script src="/assets/ask/examples.js" defer></script>\n'
-    return page(head(TITLE, DESC, "/", OG_DESC, ld, extra=examples), mast("#get"), tour.home(DATA["rows"], card("hero", "get"), DATA["sponsorsEnabled"], VERSION))
+    top = head(TITLE, DESC, "/", OG_DESC, ld, extra=valley.preloads(), sheets=("site", "home", "figures"), scripts=("site", "home"))
+    return (top + '<body>\n<a class="skip" href="#main">Skip to the page</a>\n<div class="opening">\n' + mast(get="#download")
+            + '\n<main id="main">\n' + valley.main(SIZES, tour.APP_STORE) + "\n" + ending("#download") + "\n</main>\n</div>\n"
+            + foot(get="#download") + "\n</body>\n</html>\n")
 
 
 # ---- the compare pages, from content/*.md ----
@@ -427,7 +385,7 @@ def doc(path, slug, name):
     main_html = f"""<article class="doc" id="top" aria-labelledby="doc-h">
   <header class="doc-head">
     <h1 id="doc-h">{html.escape(fm["h1"])}</h1>
-    <div class="doc-intro">{intro}<time class="read-date" datetime="{checked}">Checked against each product’s own pages on {long_date(checked)}, with Trek {fm.get("checked_version") or VERSION or "0.4"}</time></div>
+    <div class="doc-intro">{intro}{under(f"/compare/{slug}/", f'<time class="read-date" datetime="{checked}">Checked against each product’s own pages on {long_date(checked)}, with Trek {fm.get("checked_version") or VERSION or "0.4"}</time>')}</div>
   </header>
   <div class="doc-body">{"".join(top)}</div>
   <div class="doc-window">{capture()}</div>
@@ -443,8 +401,8 @@ def doc(path, slug, name):
         (f"#{s['id']}", s["title"]) for s in secs if s["id"] not in order]
     main_html = main_html.replace('</header>', '</header>' + contents_nav(parts, "jumps"), 1)
     return page(head(fm["title"], fm["description"], fm["slug"], fm["description"], ld, "article",
-                     f'<meta property="article:modified_time" content="{checked}">\n'),
-                mast("#install", "/compare/"), main_html)
+                     f'<meta property="article:modified_time" content="{checked}">\n', scripts=("site", "ask", "home")),
+                mast("/compare/"), main_html)
 
 
 # ---- reading pages ----
@@ -484,23 +442,47 @@ def contents_nav(sections, kind="contents"):
             f'<strong>On this page</strong><div>{anchors}</div></nav>')
 
 
+def under(path, when, section=None):
+    """The line under a page's opening words: the section the page belongs to, then its date. A page inside
+    Features, Compare or the guides names its section there, so the way up is in the page, not only in the menu."""
+    if path.count("/") < 3:
+        return when
+    up = {"/features/": "Features", "/compare/": "Compare", "/docs/": "Docs"}.get(section or f"/{path.split('/')[1]}/")
+    if not up:
+        return when
+    up = (section or f"/{path.split('/')[1]}/", up)
+    dot = '<span aria-hidden="true">·</span>'
+    return f'<p class="doc-meta"><a href="{up[0]}">{up[1]}</a>{dot + when if when else ""}</p>'
+
+
 def read(*, path, title, desc, og_desc, ld, h1, lede, prose="", after="", date=None,
-         og_type="article", extra="", index=True, who="© 2026 Trek. Apache-2.0.", parts=None, current=None):
+         og_type="article", extra="", index=True, who="© 2026 Trek. Apache-2.0.", parts=None, current=None, top=None):
+    """A reading page: title, lede, then the words. top="art" opens it in the home page's painting, as the
+    hubs do; top="window" also stands the app's window in it."""
     when = f'<time class="read-date" datetime="{date}">{long_date(date)}</time>' if date else ""
+    when = under(path, when, current)
     sections = [(link, title) for link, title in (parts or sections_of(prose)) if link.startswith("#")]
     contents = contents_nav(sections, "contents" if prose else "jumps") if len(sections) >= 3 else ""
     visual = ""
     slug = path.rstrip("/").split("/")[-1]
     if path.startswith("/features/") and slug in tour.DETAILS:
         visual = tour.panel(slug)
+    art = window = ""
+    if top:
+        name, widths, _, phone = valley.VALLEY
+        art = f'<div class="art art-top" aria-hidden="true">{valley.art(name, widths, "100vw", phone=(phone[0], phone[1], "100vw"), lazy=False)}</div>'
+        extra += valley.first_art(name, widths, "100vw", (phone[0], phone[1], "100vw"))
+    if top == "window":
+        frame = valley.HERO[0]
+        window = f'<div class="top-window">{valley.shot(frame[0], frame[2], phone=frame[1][0])}</div>'
     main_html = f"""<article class="doc read" id="top" aria-labelledby="doc-h">
-  <header class="doc-head">
+  <header class="doc-head{" top-art" if top else ""}{" has-window" if window else ""}">{art}
     <h1 id="doc-h">{h1}</h1>
-    <div class="doc-intro"><p>{lede}</p>{when}</div>{visual}
+    <div class="doc-intro"><p>{lede}</p>{when}</div>{visual}{window}
   </header>
   {f'<div class="reading">{contents}<div class="reader"><div class="prose">{prose}</div>{after}</div></div>' if prose else contents + after}
 </article>"""
-    return page(head(title, desc, path, og_desc, ld, og_type, extra, index), mast("#install", current or path), main_html, who)
+    return page(head(title, desc, path, og_desc, ld, og_type, extra, index), mast(current or path), main_html, who)
 
 
 def asked_again_version():
@@ -519,7 +501,7 @@ def legal(slug):
 
 def lost():
     places = [("/", "Home", "What Trek is, with real captures of the app."),
-              ("/#install", "Download", "Trek for macOS, Windows and Linux, free."),
+              ("/#download", "Download", "Trek for macOS, Windows and Linux, free."),
               ("/docs/", "Docs", "Get started with Trek and browse step-by-step guides."),
               ("/compare/", "Compare", "Trek beside other apps for coding agents."),
               ("/support/", "Support", "How to reach Trek and fix a phone that can’t connect.")]
@@ -540,6 +522,7 @@ if __name__ == "__main__":
         for theme in ("light", "dark"):
             name = f"{screen}-{theme}.png"
             shutil.copyfile(ROOT / "docs/assets/screenshots/iphone" / name, IMG / f"iphone-{name}")
+    write(SITE / "assets/ask/figures.css", perf.figures_css())
     write(SITE / "index.html", home())
     for slug, name, _, _ in COMPARE:
         write(SITE / "compare" / slug / "index.html", doc(HERE / "content" / f"compare-{slug}.md", slug, name))
@@ -549,3 +532,11 @@ if __name__ == "__main__":
     import pages  # guides, features, the hubs, sitemap.xml, llms.txt and llms-full.txt
     pages.main()
     print("index.html", (SITE / "index.html").stat().st_size // 1024, "KB")
+    # Captures and paintings no page names any more, as after new captures: --prune deletes them.
+    stale = valley.unused()
+    if stale and "--prune" in sys.argv:
+        for name in stale:
+            (SITE / name[1:]).unlink()
+        print("deleted", len(stale), "pictures no page uses")
+    elif stale:
+        print(len(stale), "pictures no page uses (build.py --prune deletes them):", " ".join(n.split("/")[-1] for n in stale))
