@@ -75,6 +75,68 @@ MacBook Air You ask here.
 
 Mac mini The work runs here.
 
+## Supported agents
+
+Keep the same logins and subscriptions you use in the terminal.
+
+- Claude Code
+
+- Codex
+
+- OpenCode
+
+- Grok Build
+
+- GitHub Copilot
+
+- Kimi
+
+- Qwen Code
+
+- Droid
+
+- Devin
+
+- Goose
+
+- Amp
+
+- Pi
+
+Also supports Antigravity CLI and other agents that speak ACP.
+
+## Trek for iPhone and iPad
+
+Your agents keep running on your computer. Your phone is your inbox and remote. Read a thread, send a follow-up or answer a question away from your desk.
+
+(https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022)
+
+On Android or another phone, open [Trek’s web remote](https://trekdesktop.com/remote/) in your browser.
+
+## Common questions
+
+### What does ADE mean?
+
+ADE is short for agentic development environment, an app where you direct coding agents and review their work. Trek ADE is the app’s full name, Trek for short.
+
+### Can I use my existing logins?
+
+Yes. Trek runs each agent’s own CLI. Sign in as you would in a terminal. You don’t need a Trek account.
+
+### Where does my code go?
+
+Threads, keys and settings stay on your computer. Prompts and code go to the agents and providers you choose, just as they do in a terminal.
+
+### Which computers can run Trek?
+
+Trek runs on macOS 13 or later and Windows 11. Linux is available as a preview.
+
+### How does Trek compare?
+
+Compare agents, platforms and licences side by side. [See the comparison](https://trekdesktop.com/compare/)
+
+[Everything Trek does](https://trekdesktop.com/features/) [Get support](https://trekdesktop.com/support/)
+
 ## Start free.
 
 Trek is free and [open source](https://github.com/dokyit/Trek). Sign in to each agent as you would in a terminal. You don’t need a Trek account.

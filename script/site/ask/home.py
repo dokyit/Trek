@@ -10,6 +10,8 @@ picture is lazy, and the windows' later pictures get their addresses from home.j
 loaded. Nothing here opens a request that could stay open.
 """
 import html
+import json
+import re
 from pathlib import Path
 
 import perf
@@ -259,6 +261,78 @@ def main(sizes, app_store):
         <figcaption><b>Mac mini</b> <span>The work runs here.</span></figcaption>
         {shot("pane-mini", "On the Mac mini, that thread says it was started from the MacBook Air, runs four commands and answers with a table: no search fails up to 2,000 a minute, and 312 fail at 4,000.", cls="side", phone="phone-machines-thread")}
       </figure>
+    </section>''' + also(app_store)
+
+
+AGENTS = json.loads((Path(__file__).parent / "agents.json").read_text())
+# The common questions, as the page says them. build.py writes the same words as the page's FAQPage
+# data (faq()), so a search engine reads what a visitor reads.
+QUESTIONS = [
+    ("What does ADE mean?", "ADE is short for agentic development environment, an app where you direct coding agents and review their work. Trek ADE is the app’s full name, Trek for short."),
+    ("Can I use my existing logins?", "Yes. Trek runs each agent’s own CLI. Sign in as you would in a terminal. You don’t need a Trek account."),
+    ("Where does my code go?", "Threads, keys and settings stay on your computer. Prompts and code go to the agents and providers you choose, just as they do in a terminal."),
+    ("Which computers can run Trek?", "Trek runs on macOS 13 or later and Windows 11. Linux is available as a preview."),
+    ("How does Trek compare?", 'Compare agents, platforms and licences side by side. <a href="/compare/">See the comparison</a>'),
+]
+
+
+def faq():
+    """The questions and their answers in plain words, for the page's structured data."""
+    return [(q, re.sub(r"<[^>]+>", "", a)) for q, a in QUESTIONS]
+
+
+def mark(agent):
+    """An agent's mark, 20 px, in the text's colour. Droid's is a picture: white on black, which the
+    stylesheet blends into the page so it reads as the others do."""
+    if agent.get("png"):
+        return f'<img class="mk mk-png" src="/remote/logos/dark/{agent["slug"]}.png" width="20" height="20" alt="" loading="lazy" decoding="async">'
+    return f'<svg class="mk" viewBox="{agent["viewBox"]}" width="20" height="20" fill="currentColor" aria-hidden="true">{agent["paths"]}</svg>'
+
+
+def handset(name, alt):
+    """A screen of the iPhone app, as the simulator drew it, in the outline of a phone."""
+    f = f"{C}/{name}.webp"
+    w, h = size(SITE / f[1:])
+    return f'<picture class="handset"><img src="{_use(f)}" width="{w}" height="{h}" alt="{html.escape(alt)}" loading="lazy" decoding="async"></picture>'
+
+
+def also(app_store):
+    """Three smaller parts before the closing section: the agents by name, the phone app, the questions."""
+    names = "".join(f'<li>{mark(a)}<span>{html.escape(a["name"])}</span></li>' for a in AGENTS["agents"])
+    asked = "".join(f'<details><summary><h3>{html.escape(q)}</h3><span class="pm" aria-hidden="true"></span></summary><p>{a}</p></details>' for q, a in QUESTIONS)
+    return f'''
+
+    <section class="also" aria-label="More about Trek">
+      <div class="row" id="agents">
+        <div class="row-say">
+          <h2>Supported agents</h2>
+          <p>Keep the same logins and subscriptions you use in the terminal.</p>
+        </div>
+        <div>
+          <ul class="names">{names}</ul>
+          <p class="names-also">{html.escape(AGENTS["also"])}</p>
+        </div>
+      </div>
+      <div class="row" id="mobile">
+        <div class="row-say">
+          <h2>Trek for iPhone and iPad</h2>
+          <p>Your agents keep running on your computer. Your phone is your inbox and remote. Read a thread, send a follow-up or answer a question away from your desk.</p>
+          <a class="store" href="{app_store}"><img src="/assets/img/ask/app-store.svg" width="120" height="40" alt="Download on the App Store" loading="lazy" decoding="async"></a>
+          <p class="other">On Android or another phone, open <a href="/remote/">Trek’s web remote</a> in your browser.</p>
+        </div>
+        <div class="handsets">
+          {handset("iphone-list", "Trek on an iPhone. The list of threads, with the ones that need you on top: a question and three approvals.")}
+          {handset("iphone-approval", "A thread on an iPhone. Claude Code asks to run a migration command, with Deny and Allow below it.")}
+        </div>
+      </div>
+      <div class="row" id="questions">
+        <div class="row-say">
+          <h2>Common questions</h2>
+        </div>
+        <div class="asked">{asked}
+          <p class="asked-more"><a href="/features/">Everything Trek does</a> <a href="/support/">Get support</a></p>
+        </div>
+      </div>
     </section>'''
 
 

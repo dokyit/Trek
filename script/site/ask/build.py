@@ -272,6 +272,7 @@ def home():
         {"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "Trek", "codeRepository": REPO,
          "programmingLanguage": "Rust", "license": "https://www.apache.org/licenses/LICENSE-2.0", "targetProduct": {"@id": APP_ID}},
         phone_ld(),
+        faq_ld(valley.faq()),
     ]
     top = head(TITLE, DESC, "/", OG_DESC, ld, extra=valley.preloads(), sheets=("site", "home", "figures"), scripts=("site", "home"))
     return (top + '<body>\n<a class="skip" href="#main">Skip to the page</a>\n<div class="opening">\n' + mast(get="#download")

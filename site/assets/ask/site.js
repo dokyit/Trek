@@ -172,15 +172,25 @@
     });
   }
 
-  /* ---- on a phone: send the page to a computer ---- */
+  /* ---- on a phone: send the page to a computer. The share sheet where the browser has one; where it
+     has none or refuses, the link is copied; where that is refused too, a message to yourself opens. ---- */
   for (const b of all("[data-share]")) {
     const words = b.textContent;
     b.addEventListener("click", async () => {
       const url = location.origin + location.pathname;
+      if (navigator.share) {
+        try { await navigator.share({ title: document.title, url }); return; }
+        catch (e) { if (e && e.name === "AbortError") return; /* closed without sharing */ }
+      }
       try {
-        if (navigator.share) await navigator.share({ title: document.title, url });
-        else { await navigator.clipboard.writeText(url); b.textContent = "Link copied"; say("Link copied"); setTimeout(() => { b.textContent = words; say(""); }, 2000); }
-      } catch (_) { /* closed without sharing */ }
+        await navigator.clipboard.writeText(url);
+        b.textContent = "Link copied"; say("Link copied");
+        setTimeout(() => { b.textContent = words; say(""); }, 2600);
+      } catch (_) {
+        const mail = document.createElement("a");
+        mail.href = "mailto:?subject=" + encodeURIComponent(document.title) + "&body=" + encodeURIComponent(url);
+        document.body.append(mail); mail.click(); mail.remove();
+      }
     });
   }
 })();

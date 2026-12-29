@@ -38,6 +38,9 @@ python3 script/site/ask/build.py && python3 script/site/stamp.py site
   sends their addresses to Bing and the other IndexNow engines (`script/site/indexnow.py`; the key is
   `site/<key>.txt`).
 - `data.json` holds the one switch for the sponsor link in the footer.
+- `agents.json` holds the agents the home page names, each with its mark. The common questions are in
+  `home.py` (`QUESTIONS`); the build writes the same words as the page's FAQPage data, and a test
+  compares the two.
 - Stylesheets, in `site/assets/ask/`: `site.css` (every page: colours, header, paintings, the download
   button, closing section, footer), `home.css` and `figures.css` (the home page), `ask.css` (every
   other page, after `site.css`). Scripts, all deferred: `site.js` (every page: the visitor's system,

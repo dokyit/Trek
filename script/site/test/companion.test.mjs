@@ -59,3 +59,22 @@ test('the site links to companion details without quoting prices', () => {
     assert.doesNotMatch(readFileSync(new URL(file, site), 'utf8'), /\$\d+\.\d\d|"price":/, file);
   }
 });
+
+test('the home page’s questions are folded, and its search data says the same words', () => {
+  const words = html => html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').trim();
+  const shown = [...home.matchAll(/<details><summary><h3>(.*?)<\/h3>.*?<\/summary><p>(.*?)<\/p><\/details>/gs)].map(m => [words(m[1]), words(m[2])]);
+  assert.ok(shown.length >= 4, 'the questions are on the page');
+  assert.doesNotMatch(home, /<details open/, 'no answer is open before it is asked for');
+  const data = [...home.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1])).find(d => d['@type'] === 'FAQPage');
+  assert.ok(data, 'the page has FAQPage data');
+  assert.deepEqual(data.mainEntity.map(q => [q.name, q.acceptedAnswer.text]), shown);
+  // The home page names no price; Support, Privacy and Terms do.
+  assert.doesNotMatch(home, /Trek Plus|\$\s?\d|€\s?\d/);
+});
+
+test('the home page names the agents Trek runs, each with a mark', () => {
+  const names = [...home.matchAll(/<li>(<svg class="mk"|<img class="mk mk-png").*?<span>(.*?)<\/span><\/li>/gs)].map(m => m[2]);
+  for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Grok Build', 'GitHub Copilot']) assert.ok(names.includes(name), name);
+  assert.ok(!names.includes('Cursor'), 'Cursor is Grok Build now');
+  assert.equal(new Set(names).size, names.length);
+});
