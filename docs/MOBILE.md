@@ -2188,8 +2188,8 @@ SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, no third-party 
   ember for anything waiting on you (approval, question, plan, interrupted), working in the
   secondary ink with a breathing dot, done-unseen emerald, failed red) or
   relative time; second line: project monogram in its hue, project name, branch, diff stat. Swipe
-  to mark seen. Pull to refresh. Glass "New thread" pill (the tab view's bottom accessory) with
-  "N working" count above the glass tab bar: Threads · Settings · Search. The list uses the hard
+  to mark seen. Pull to refresh. One round "New thread" button over the foot of the Threads and
+  Basecamp lists, above the glass tab bar: Threads · Settings · Search. The list uses the hard
   scroll edge effect at the bottom, so rows pass cleanly under both bars instead of showing through.
 - **Thread**: transcript with Markdown assistant text, collapsed tool groups ("Thought 2 times · ran
   4 commands · edited 1 file"), expandable rows with file chips coloured by file type, approval /
@@ -2256,7 +2256,7 @@ its own layout; *reduced*: it shows less; *missing*: it shows nothing, or raw te
 | Question card (`question_card`) | same | RequestCards QuestionCard, `AnswerField.swift` | A secret answer is masked as it's typed (an eye to check it) and in the transcript after. |
 | Plan card (`plan_card`) | same | RequestCards PlanCard | |
 | Working bar and live group (`working_bar.rs`, `activity.rs`) | reduced | WorkingLine, WorkingFooter | One "doing now" line. |
-| Background strip (`background_strip.rs`) | same | `Thread/BackgroundStrip.swift`, `Thread/BackgroundTaskView.swift` | Above the composer, turn or no turn: the command, "Running" and for how long, its last line, Stop; tapped, its output. The "at work" chip lists them too. |
+| Background strip (`background_strip.rs`) | same | `Thread/BackgroundStrip.swift`, `Thread/BackgroundTaskView.swift` | A row at the message box's top, turn or no turn: the command, "Running" and for how long, its last line, Stop; tapped, its output. The "at work" chip lists them too. |
 | Sidebar row's background dot (`sidebar.rs` `live_line`) | same | `ThreadsView.swift` ThreadRow, BackgroundLine | The sky dot by the time and "Running <command> <time>" under the title; kept out under its project. Grouped by status: "In the background". |
 | Context ring and popover (`context_popover.rs`) | same | `Thread/ThreadStatus.swift`, `Thread/ContextBreakdown.swift` | `context_card`: the segmented bar and its rows, Compact now (`thread_action compact`). Usage windows are in the Usage sheet. |
 | Limit bar: Resume at reset, Try again, Snooze, Switch agent (`composer.rs`) | same | `Thread/ComposerNotes.swift` LimitBar | The row's `pause`; `limit_actions`. Switch agent opens the model picker. |
@@ -2267,7 +2267,7 @@ its own layout; *reduced*: it shows less; *missing*: it shows nothing, or raw te
 | Pictures in a message and in an answer (`md.rs` LocalImage, the preview) | same | `Thread/MessageImages.swift`, `Thread/MediaViews.swift`, `Thread/PictureMenu.swift` | A long press on one (a thumbnail, an answer's picture, the full-screen viewer) offers Save to Photos, Copy and Share…; saving asks for add-only Photos access (`Model/PictureKeeper.swift`). |
 | Model, effort and access chips (`composer.rs`) | same | `ThreadSettingsBar.swift` | |
 | Consult pill (`composer.rs`) | same | `Thread/ConsultPicker.swift` | In the settings row; who, how (advise, discuss, arena), then implement or report; sent with `send.consult`. |
-| Composer status lines ("Another thread is also editing this folder", …) | reduced | `Thread/ComposerNotes.swift` FolderSharedLine | The row's `shares_folder`. No "Use a worktree next time"; cost and cache are in the strip under the title. |
+| Composer status lines ("Another thread is also editing this folder", …) | reduced | `Thread/ComposerNotes.swift` FolderSharedLine | The row's `shares_folder`. No "Use a worktree next time"; cost and cache are in what the ring under the title opens, and the cost is also a row in the thread's menu. |
 
 The cards were designed for the phone first, in Figma (file `WxoskpLua3zzkzKxiymR1A`, page
 "Phone · cards": every state in light and dark, and the chip), and the demo Mac plays them

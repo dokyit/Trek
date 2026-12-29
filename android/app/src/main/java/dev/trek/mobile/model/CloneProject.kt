@@ -122,8 +122,8 @@ class Clones(
     /** By computer: the clone running there, or how the last one asked for here ended. */
     val runs: StateFlow<Map<String, CloneRun>> = _runs
 
-    /** Which asking a computer's run is: an answer to one before it changes nothing. */
-    private val asked = ConcurrentHashMap<String, Any>()
+    /** Which asking a computer's run is: an answer to one before it changes nothing. Changed with the run, under its lock. */
+    private val asked = HashMap<String, Any>()
 
     /** Computers whose clone sheet is up, and says how it goes. */
     private val sheets: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
@@ -134,10 +134,12 @@ class Clones(
 
     /** Clones [source] into [folder] on that computer, which adds it as a project. */
     fun start(hostId: String, source: CloneSource, folder: String) {
-        if (_runs.value[hostId]?.running == true) return
         val mine = Any()
-        asked[hostId] = mine
-        _runs.update { it + (hostId to CloneRun(source.name, folder)) }
+        synchronized(asked) {
+            if (_runs.value[hostId]?.running == true) return
+            asked[hostId] = mine
+            _runs.update { it + (hostId to CloneRun(source.name, folder)) }
+        }
         val machine = name(hostId)
         later work@{
             var project: String? = null
@@ -150,8 +152,11 @@ class Clones(
                 error = if (e.code == RequestFailed.UNSURE) "$machine didn't say how it ended. If it worked, ${source.name} turns up among its projects."
                     else e.message ?: "$machine didn't take that."
             }
-            if (asked[hostId] !== mine) return@work
-            change(hostId) { it.copy(project = project, error = error) }
+            // In one step: forgotten and asked again between the two, the answer would end the new one.
+            synchronized(asked) {
+                if (asked[hostId] !== mine) return@work
+                change(hostId) { it.copy(project = project, error = error) }
+            }
             if (hostId in sheets) return@work
             if (error == null) show("Cloned ${source.name} on $machine", false) else show("Couldn't clone ${source.name}: $error", true)
         }
@@ -162,7 +167,7 @@ class Clones(
         change(hostId) { if (it.running && it.folder == folder) it.copy(line = line) else it }
 
     /** The computer was unpaired, or its connection made anew: nothing tells how its clone goes any more. */
-    fun forget(hostId: String) {
+    fun forget(hostId: String) = synchronized(asked) {
         asked.remove(hostId)
         _runs.update { it - hostId }
     }

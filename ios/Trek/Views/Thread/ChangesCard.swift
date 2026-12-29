@@ -35,6 +35,7 @@ struct ChangesCard: View {
             .padding(4)
         }
         .background(Trek.foreground.opacity(0.025), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Trek.underCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.foreground.opacity(0.1), lineWidth: 0.75))
         // `-TrekSheet diff`: the turn's files listed, for screenshots.
         .onAppear { if Launch.sheet == "diff", diff == nil { diff = DiffRequest(path: nil) } }
@@ -59,7 +60,7 @@ struct ChangesCard: View {
         let big = typeSize.isAccessibilitySize
         return BesideOrOver(spacing: big ? 2 : 6) {
             BesideOrOver(spacing: big ? 2 : 5) {
-                Text("CHANGED FILES (\(changes.files.count))").tracking(0.3)
+                Text("Changed files (\(changes.files.count))")
                 if changes.added + changes.removed > 0 {
                     if !big { Text("·") }
                     LineCounts(added: changes.added, removed: changes.removed, quiet: false)

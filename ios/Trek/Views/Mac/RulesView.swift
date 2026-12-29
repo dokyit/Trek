@@ -104,7 +104,7 @@ struct RulesView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Permission rules")
         .navigationSubtitle(link?.name ?? "")
         .task { model.loadRules(on: link) { list = $0 } }
@@ -204,7 +204,7 @@ struct AlwaysAllowSheet: View {
                         .foregroundStyle(Trek.muted)
                         .lineLimit(4)
                 } header: {
-                    Text(ApprovalCard.heading(agentName, request))
+                    Text(ApprovalCard.sentence(agentName, request))
                 }
                 Section {
                     TextField(draft.kind.placeholder, text: $pattern, axis: .vertical)
@@ -219,15 +219,16 @@ struct AlwaysAllowSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Always allow")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }.plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add rule and allow", action: add)
                         .disabled(pattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.medium, .large])

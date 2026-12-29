@@ -113,30 +113,6 @@ struct ConnectionStateTests {
         #expect(AppModel.notConnected(nil) == AppModel.notConnected)
     }
 
-    @Test func aMachineThatCantBeReachedIsListedAsAway() {
-        let up = HostLink(paired: .demo, backend: DeadBackend())
-        up.connection = .connected
-        let down = HostLink(paired: PairedMac(address: "10.0.0.2:7420", token: "t", hostName: "Studio", hostId: "studio", transport: .plain),
-                            backend: DeadBackend())
-        down.connection = .offline("")
-        let starting = HostLink(paired: PairedMac(address: "10.0.0.3:7420", token: "t", hostName: "Laptop", hostId: "laptop", transport: .plain),
-                                backend: DeadBackend())
-        starting.connection = .idle
-
-        let model = AppModel()
-        model.links = [up, down, starting]
-        model.mode = .live
-        #expect(model.unreachable.map(\.id) == [down.id], "connected and not-yet-started machines aren't away")
-        #expect(NewThreadAccessory.away(model.unreachable) == "Can't reach Studio")
-        down.connection = .unauthorized("Gone")
-        #expect(model.unreachable.map(\.id) == [down.id])
-        up.connection = .offline("")
-        #expect(NewThreadAccessory.away(model.unreachable) == "2 machines offline")
-        // The demo's sample machine is never away.
-        model.mode = .demo
-        #expect(model.unreachable.isEmpty)
-    }
-
     // MARK: Pairing again
 
     @Test func pairingAgainKeepsTheMachineUntilTheNewPairingReplacesIt() {

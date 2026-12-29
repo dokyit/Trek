@@ -131,7 +131,7 @@ out a chat folder's branch: `t-chat`, `t-waiting`; `t-quiz` asks five questions 
 `-TrekDemoPC YES` (a second demo machine, a Windows PC),
 `-TrekDemoComputer YES` (debug builds: the demo Mac beside this device outside the demo, so what needs
 Trek Plus still does; with `-TrekPlus free|annual`),
-the bars over the composer (`-TrekOpen t-tailscale`: a failing pull request, and with `-TrekSheet diff`
+the notices in the message box (`-TrekOpen t-tailscale`: a failing pull request, and with `-TrekSheet diff`
 its files, one ticked viewed; `t-limit`: Continue on Work; `t-worktree`: the Compact chip;
 `-TrekOpen t-release -TrekDemoSwitch YES`: a switch held for the next message, with
 `-TrekSheet switch-preview` what goes with it; `-TrekOpen t-flaky -TrekSheet always-allow`: an
@@ -249,7 +249,7 @@ paths:
 ## Layout
 
 ```
-Trek/App        TrekApp, RootView, tabs, the "New thread" accessory, the pairing-link sheet, launch arguments
+Trek/App        TrekApp, RootView, tabs, an iPhone's round "New thread" button, the pairing-link sheet, launch arguments
 Trek/Model      Protocol.swift (wire types, mirrors trek-remote/src/protocol.rs), AppModel (state + actions,
                 paired Mac in the Keychain), CommandRisk (destructive-command warnings), DeviceOwner (Face ID)
 Trek/Net        TrekClient: URLSessionWebSocketTask over pinned TLS (PinningDelegate), pair/hello,

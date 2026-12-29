@@ -528,7 +528,7 @@ final class LookStore {
     func refresh() {
         let (look, art) = Self.resolve(theme: themeSetting, art: artSetting, mac: mac,
                                        placement: defaults.string(forKey: AppearanceKey.placement),
-                                       dim: defaults.object(forKey: AppearanceKey.dim) as? Double, picks: picksAllowed)
+                                       dim: defaults.object(forKey: AppearanceKey.dim) == nil ? nil : defaults.double(forKey: AppearanceKey.dim), picks: picksAllowed)
         if look != self.look {
             self.look = look
             colors = LookColors(look)

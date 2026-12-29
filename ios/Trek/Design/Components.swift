@@ -283,10 +283,15 @@ struct RidgeBackdrop: View {
     /// A column's own ground, which beside an iPad's sidebar is the window's one ground
     /// (`SharedGround`), so the art doesn't start again at the columns' edge.
     var yields = false
+    /// A screen with little written on it: art that fills it is drawn as it is (`QuietGround`),
+    /// and its words stand on `overArt()`.
+    var quiet = false
     @Environment(\.sharedBackdrop) private var shared
 
     var body: some View {
-        if yields, shared {
+        if quiet, ArtBackdrop.fills(surface) {
+            QuietGround(surface: surface)
+        } else if yields, shared {
             SharedGround(sidebar: surface == .threadList)
         } else {
             ground
@@ -413,6 +418,7 @@ struct ToastView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .groundsGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .padding(.horizontal, 24)
     }
 }

@@ -118,7 +118,7 @@ struct CustomServerView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(server?.name ?? "Your own server")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -127,6 +127,7 @@ struct CustomServerView: View {
                     .disabled(empty || checking)
                     .accessibilityIdentifier("server-save")
             }
+            .plainInBar()
         }
         .onAppear { if server == nil { focus = .address } }
         .onChange(of: address) { outdated() }

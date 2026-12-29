@@ -146,6 +146,74 @@ struct QuoteTests {
         #expect(c.draft == "/side why?" && c.photos == [kept])
     }
 
+    /// Deleted by hand, a side question that came back is over: typed again with more, all of it goes.
+    @Test func aSideQuestionDeletedByHandIsForgotten() {
+        let c = ComposerState()
+        c.draft = "older words"
+        c.restore(side: SideChatAsk(question: "why?"))
+        #expect(c.draft == "/side why?\n\nolder words" && c.hasAside)
+        c.draft = "older words"
+        #expect(!c.hasAside)
+        c.draft = "/side why?\n\nolder words and more"
+        #expect(!c.hasAside)
+        #expect(c.takeSide()?.question == "why?\n\nolder words and more")
+        #expect(c.draft.isEmpty)
+
+        // Deleted back to the command alone, which is still a command: over as well.
+        let d = ComposerState()
+        d.draft = "older words"
+        d.restore(side: SideChatAsk(question: "why?"))
+        #expect(d.hasAside)
+        d.draft = "/side "
+        d.draft = "/side why?\n\nolder words, changed"
+        #expect(!d.hasAside && d.takeSide()?.question == "why?\n\nolder words, changed")
+    }
+
+    /// Put back ahead of words typed since, a side question goes by itself.
+    @Test func aSideQuestionThatCameBackLeavesWhatWasTypedSince() throws {
+        let c = ComposerState()
+        let (theirs, mine) = (PickedPhoto(image: UIImage()), PickedPhoto(image: UIImage()))
+        c.draft = "why and when"
+        c.photos = [mine]
+        #expect(c.quote(Quote(text: "two")))
+        c.restore(side: SideChatAsk(question: Quote.prepend([Quote(text: "one")], "why?\n\nand when?"), photos: [theirs]))
+        #expect(c.draft == "/side why?\n\nand when?\n\nwhy and when" && c.hasAside)
+        let ask = try #require(c.takeSide())
+        #expect(ask.question == Quote.prepend([Quote(text: "one")], "why?\n\nand when?") && ask.photos == [theirs])
+        #expect(c.draft == "why and when" && c.quotes.map(\.text) == ["two"] && c.photos == [mine] && !c.hasAside)
+        #expect(c.takeSide() == nil)
+
+        // Changed since, or with nothing else here: all of it is the question.
+        c.restore(side: SideChatAsk(question: "why?"))
+        c.draft = "/side why not?\n\nrun the tests"
+        #expect(c.takeSide()?.question == Quote.prepend([Quote(text: "two")], "why not?\n\nrun the tests"))
+        #expect(c.draft.isEmpty && c.quotes.isEmpty && c.photos.isEmpty)
+        c.restore(side: SideChatAsk(question: "why?"))
+        #expect(c.draft == "/side why?" && !c.hasAside && c.takeSide()?.question == "why?")
+
+        // What it stood ahead of went with its files: the question stays, as it was.
+        c.draft = "Look at this"
+        c.restore(side: SideChatAsk(question: "why?"))
+        c.cleared(after: "Look at this", quoted: [], carried: [])
+        #expect(c.draft == "/side why?")
+    }
+
+    /// An iPad turned upright draws the picker anew: what's picked is still picked, till another answer.
+    @Test func whatIsPickedIsKeptWhileItsAnswerIsUp() {
+        let c = ComposerState()
+        c.quoting = "One answer"
+        c.picked = NSRange(location: 4, length: 6)
+        c.quoting = "One answer"
+        #expect(c.picked == NSRange(location: 4, length: 6))
+        c.quoting = "Another"
+        #expect(c.picked.length == 0)
+        c.picked = NSRange(location: 4, length: 6)
+        // Closed and opened again: from the start.
+        c.quoting = nil
+        c.quoting = "Another"
+        #expect(c.picked.length == 0)
+    }
+
     /// A queued message taken back while files go up is after the one going, not part of it.
     @Test func whatIsTakenBackWhileFilesGoUpStays() {
         let c = ComposerState()
@@ -266,8 +334,11 @@ struct QuoteTests {
 
     @Test func thereIsAnEndToWhatOneMessageQuotes() {
         let c = ComposerState()
-        #expect(c.quote(Quote(text: String(repeating: "a", count: Quote.longest))))
+        let tags = Quote.prepend([Quote(text: "")], "").count
+        #expect(c.quote(Quote(text: String(repeating: "a", count: Quote.longest - tags))))
         #expect(!c.quote(Quote(text: "b")) && c.quotes.count == 1)
+        // Counted as it goes: every line of a long list has a "> " of its own.
+        #expect(!ComposerState().quote(Quote(text: Array(repeating: "a", count: 4_000).joined(separator: "\n"))))
     }
 
     /// The picker is beside the thread wherever the thread stays readable: an iPad on its side as
@@ -341,6 +412,25 @@ struct QuoteTests {
         room.putAway()
         room.columns = .all
         room.columns = .detailOnly
+        room.bringBack()
+        #expect(room.columns == .detailOnly)
+    }
+
+    /// The sidebar's own button (the split view's came on glass): away and back, and a sidebar
+    /// the reader hid with it is theirs, not a page's to bring back.
+    @Test func theSidebarsButtonPutsItAwayAndBringsItBack() {
+        let room = SidebarRoom(columns: .all)
+        room.toggle()
+        #expect(room.columns == .detailOnly)
+        room.bringBack()
+        #expect(room.columns == .detailOnly)
+        room.toggle()
+        #expect(room.columns == .all)
+        // Put away for a page, shown again with the button, hidden with it: the page's end leaves it.
+        room.putAway()
+        room.toggle()
+        #expect(room.columns == .all)
+        room.toggle()
         room.bringBack()
         #expect(room.columns == .detailOnly)
     }

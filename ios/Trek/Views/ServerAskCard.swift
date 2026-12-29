@@ -24,7 +24,7 @@ struct ServerAskCard: View {
     private static let folded: CGFloat = 170
 
     var body: some View {
-        CardChrome(tint: Trek.ember, wash: true, symbol: TrekSymbol.permissions, title: form.title) {
+        CardChrome(tint: Trek.ember, title: form.title) {
             if let account = form.account { line(account).padding(.top, -8) }
             if form.again { line("\(form.from) asks again: what it asked before ran out, or it has more to ask.") }
             if !form.message.isEmpty { message }
@@ -92,7 +92,7 @@ struct ServerAskCard: View {
             }
             .scrollDisabled(!expanded)
             .frame(height: long ? (expanded ? min(messageHeight, 320) : Self.folded) : max(messageHeight, 1))
-            .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(8), style: .continuous))
+            .codeGround()
             if long {
                 Button(expanded ? "Show less" : "Show all of it") { withAnimation(.snappy) { expanded.toggle() } }
                     .font(.ui(.footnote).weight(.medium))
@@ -184,6 +184,8 @@ struct ServerAskCard: View {
                     .disabled(field.lasting && !ask.lasting)
                 row("No", on: given[field.key] == .yes(false), several: false) { given[field.key] = .yes(false) }
             }
+            // The first mark stands on the card's text edge, as a question's does.
+            .padding(.horizontal, -ChoiceRow.inset)
         case .choice, .several:
             VStack(spacing: 6) {
                 ForEach(field.choices, id: \.value) { choice in
@@ -191,27 +193,14 @@ struct ServerAskCard: View {
                         .disabled(choice.lasting && !ask.lasting)
                 }
             }
+            .padding(.horizontal, -ChoiceRow.inset)
         case .unknown:
             EmptyView()
         }
     }
 
     private func row(_ title: String, on: Bool, several: Bool, _ tap: @escaping () -> Void) -> some View {
-        Button { note = nil; withAnimation(.snappy(duration: 0.15)) { tap() } } label: {
-            HStack(spacing: 10) {
-                Image(systemName: on ? (several ? "checkmark.square.fill" : "largecircle.fill.circle") : (several ? "square" : "circle"))
-                    .foregroundStyle(on ? Trek.accent : Trek.muted)
-                    .font(.system(size: 17))
-                Text(verbatim: title).font(.ui(.subheadline)).foregroundStyle(Trek.foreground)
-                Spacer(minLength: 0)
-            }
-            .padding(10)
-            .background(on ? Trek.accent.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous).strokeBorder(on ? Trek.accent.opacity(0.7) : Trek.foreground.opacity(0.1), lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.press)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        ChoiceRow(title: title, on: on, several: several) { note = nil; withAnimation(.snappy(duration: 0.15)) { tap() } }
     }
 
     private func toggle(_ field: ServerField, _ value: String) {

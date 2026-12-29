@@ -113,7 +113,9 @@ fun RowMenu(icon: Int, label: String, lines: List<MenuLine>, disabled: Boolean =
                 // Kept while it folds away.
                 val shown = remember { within } ?: return@NestedMenu
                 MenuHeading(shown.label, shown.icon) { within = null }
-                for ((words, run) in shown.lines) MenuRow(words) { open = false; run() }
+                // As the line is now: a turn that starts meanwhile closes these too.
+                val enabled = lines.firstOrNull { it.label == shown.label }?.enabled == true
+                for ((words, run) in shown.lines) MenuRow(words, enabled = enabled) { open = false; run() }
             }) {
                 for (l in lines) MenuRow(
                     l.label, l.icon, ahead = l.lines.isNotEmpty(), enabled = l.enabled,

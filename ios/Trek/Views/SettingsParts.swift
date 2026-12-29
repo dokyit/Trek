@@ -311,7 +311,7 @@ struct StorageView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Storage")
         .navigationBarTitleDisplayMode(.inline)
         .task { usage = await PhoneStorage.measure() }
@@ -342,7 +342,7 @@ struct PushSettingsView: View {
             PhoneNotificationsSection(machine: link)
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Notifications")
         .navigationSubtitle(model.links.count > 1 ? link.name : "")
         .navigationBarTitleDisplayMode(.inline)

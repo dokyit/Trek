@@ -91,11 +91,11 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars(Trek.grouped)
             .readableMargins()
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Settings")
             .toolbar {
                 if let done {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }.plainInBar()
                 }
             }
             .navigationDestination(for: SettingsRoute.self) { route in
@@ -635,7 +635,7 @@ struct MachineView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle(link.name)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -899,17 +899,18 @@ struct CloudPushDetails: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("iCloud Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }.plainInBar()
                 if let rows {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Copy", systemImage: "doc.on.doc") {
                             UIPasteboard.general.string = rows.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
                         }
                     }
+                    .plainInBar()
                 }
             }
             .task { rows = await model.cloudPush.details() }
@@ -955,7 +956,7 @@ struct PageSitesView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Interactive pages")
         .navigationBarTitleDisplayMode(.inline)
     }

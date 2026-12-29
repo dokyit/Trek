@@ -677,15 +677,17 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                         val files = attached.files.toList()
                         // `/side`: the side chat's sheet opens over the thread, with what followed the
                         // command as the first thing asked there. Nothing goes to this thread's agent.
-                        val aside = if (offersSide) SideCommand.question(typed) else null
+                        val aside = if (offersSide) composed.aside(model.asides[key]) else null
                         if (aside != null) {
-                            if (photos.isNotEmpty() || files.isNotEmpty()) {
+                            // (One that came back leaves what else is here, attachments too.)
+                            if (!aside.cameBack && (photos.isNotEmpty() || files.isNotEmpty())) {
                                 model.notice("A side chat takes words only. Take the attachments off, then send /side again.")
                                 return@beforeSharing
                             }
-                            compose(ComposerDraft())
+                            model.asides.remove(key)
+                            compose(aside.left)
                             // What was quoted here goes along: it's what the question is about.
-                            sideAsk = Quote.prepend(quotes, aside)
+                            sideAsk = aside.question
                             return@beforeSharing
                         }
                         // With a quote ahead of it a command would go to the agent as words.
@@ -820,6 +822,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                 run = { restore ->
                     model.turnAction(key, c.item, c.action, c.model?.id, restore) { taken, _ ->
                         if (taken != null) {
+                            model.asides.remove(key)
                             compose(ComposerDraft.of(taken))
                         }
                         if (c.edit) focusRequest++

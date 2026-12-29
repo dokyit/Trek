@@ -20,7 +20,7 @@ struct BesideOrOver<Content: View>: View {
 }
 
 extension View {
-    /// For what has a height of its own (a chip, the pill over the tab bar): it stops growing here,
+    /// For what has a height of its own (a chip, a bar's row): it stops growing here,
     /// as the system's own bars do, rather than run out of its capsule and over what's beside it.
     /// What the chip says is also said where it opens.
     func barText() -> some View { dynamicTypeSize(...DynamicTypeSize.xxLarge) }

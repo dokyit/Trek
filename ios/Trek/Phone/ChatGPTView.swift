@@ -43,7 +43,7 @@ struct ChatGPTView: View {
         }
         .scrollContentBackground(.hidden)
         .readableMargins()
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("ChatGPT")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(AccountRename(asked: $renaming) { id, label in

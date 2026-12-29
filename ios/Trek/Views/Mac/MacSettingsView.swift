@@ -21,7 +21,7 @@ struct MacSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         // Named as the machine's row names it: a PC has these too.
         .navigationTitle("Trek settings")
         .navigationSubtitle(link?.name ?? "")
@@ -253,7 +253,7 @@ private struct AccessPicker: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Hand-holding")
         .navigationBarTitleDisplayMode(.inline)
     }

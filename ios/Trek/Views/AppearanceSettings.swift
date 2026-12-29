@@ -10,7 +10,7 @@ struct AppearanceView: View {
             AppearanceSection()
         }
         .scrollContentBackground(.hidden)
-        .background(Trek.grouped)
+        .background(PageGround(color: Trek.grouped))
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
     }
