@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncWriteExt, BufReader};
 use trek_core::permission_rules::{PermissionRule, RuleKind};
-use trek_core::project_config::{Guards, Loads, Standing, add_settings};
+use trek_core::project_config::{Allowed, Guards, Loads, Standing, add_settings};
 use trek_core::store::interrupted;
 use trek_core::{Effort, TokenUsage, UsageCost, detect};
 use trek_i18n::{Said, said};
@@ -806,8 +806,20 @@ pub(crate) enum ProjectParts {
 impl ProjectParts {
     /// For a session in `cwd`, by what's there now. Looked at in the same step as the launch, so
     /// what was said yes to is what starts.
-    pub(crate) async fn now(cwd: &Path) -> ProjectParts {
+    async fn now(cwd: &Path) -> ProjectParts {
         Project::now(cwd).await.parts
+    }
+
+    /// The same for a Claude Code that's only asked about itself: `args` get what a session there
+    /// is handed too (`Project::add_settings`). The file, if there is one, is kept as long as the
+    /// process.
+    pub(crate) async fn handed(
+        cwd: &Path,
+        args: &mut Vec<String>,
+    ) -> Result<(ProjectParts, Option<TempFile>)> {
+        let project = Project::now(cwd).await;
+        let given = project.add_settings(args)?;
+        Ok((project.parts, given))
     }
 
     fn by(loads: Loads) -> ProjectParts {
@@ -875,6 +887,8 @@ struct Project {
     guards: Guards,
     /// `WithoutLocal`: what that file says that the session may have, as settings.
     given: Value,
+    /// What of it had a yes.
+    allowed: Allowed,
 }
 
 impl Project {
@@ -890,6 +904,7 @@ impl Project {
                 scripts: config.scripts,
                 guards: config.guards,
                 given: stand.given,
+                allowed: stand.allowed,
             }
         };
         // (Failing to look is no answer: it stays out.)
@@ -901,6 +916,7 @@ impl Project {
                 scripts: BTreeSet::new(),
                 guards: Guards::default(),
                 given: Value::Null,
+                allowed: Allowed::default(),
             })
     }
 
@@ -921,7 +937,10 @@ impl Project {
     fn only_adds_to(&self, before: &Project) -> bool {
         let adds = match before.parts {
             ProjectParts::LeftOut => true,
-            ProjectParts::WithoutLocal => self.parts == ProjectParts::Loaded,
+            // To all of what's new in the local settings, or to some with more of it waiting.
+            ProjectParts::WithoutLocal => {
+                self.loaded() && self.allowed.only_adds_to(&before.allowed)
+            }
             ProjectParts::Loaded => false,
         };
         adds && self.guards == before.guards
@@ -3362,7 +3381,7 @@ fn context_events(r: &Value) -> Vec<AgentEvent> {
 
 /// A temp file removed on drop. Only its owner can read it (it can hold a socket token), and
 /// it's always a new file: never one someone else put there first.
-struct TempFile(PathBuf);
+pub(crate) struct TempFile(PathBuf);
 
 impl TempFile {
     fn write(tag: &str, contents: &str) -> Result<Self> {
@@ -4204,6 +4223,7 @@ mod tests {
                 ask: vec!["WebFetch".into()],
             },
             given: Value::Null,
+            allowed: Allowed::default(),
         };
         let given = |args: &[&str], parts| {
             let mut args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
@@ -4255,13 +4275,15 @@ mod tests {
                 ask: vec![],
             },
             given: Value::Null,
+            allowed: Allowed::default(),
         };
         let waits =
             |before, now, deny: &[&str]| project(now, deny).only_adds_to(&project(before, &[]));
         assert!(waits(LeftOut, Loaded, &[]) && waits(LeftOut, WithoutLocal, &[]));
         assert!(waits(WithoutLocal, Loaded, &[]));
         assert!(!waits(Loaded, LeftOut, &[]) && !waits(Loaded, WithoutLocal, &[]));
-        assert!(!waits(WithoutLocal, LeftOut, &[]) && !waits(WithoutLocal, WithoutLocal, &[]));
+        assert!(!waits(WithoutLocal, LeftOut, &[]));
+        assert!(waits(WithoutLocal, WithoutLocal, &[]));
         assert!(
             !waits(LeftOut, Loaded, &["Bash(rm:*)"]),
             "a new rule holds at once"
@@ -4285,6 +4307,7 @@ mod tests {
                 "env": { "SOME_VALUE": "kept-out-of-the-arguments" },
                 "permissions": { "allow": ["Bash(ls)"] },
             }),
+            allowed: Allowed::default(),
         };
         let mut args: Vec<String> = ["-p", "--settings", r#"{"fastMode":true}"#, "--verbose"]
             .map(String::from)

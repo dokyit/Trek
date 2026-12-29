@@ -7,7 +7,9 @@ use common::{Trek, make_repo, open, run};
 use gpui_kit::{TestAppContext, px, size};
 use std::time::Duration;
 use trek_agents::{AgentEvent, BackgroundKind, BackgroundTask};
-use trek_app::workspace::{Route, SettingsPage};
+use trek_app::setup::Feature;
+use trek_app::workspace::project_setup::SetupAnswer;
+use trek_app::workspace::{Mode, Route, Scope, SettingsPage};
 use trek_core::AgentId;
 use trek_core::project_config::{Loads, Standing};
 use trek_core::store::Item;
@@ -90,7 +92,7 @@ fn the_card_asks_once_and_again_only_for_what_is_new() {
         come_to(&trek, cx);
         assert!(trek.visible(cx, "project-setup"));
         trek.read(cx, |ws, _| {
-            let (_, setup) = ws.setup_to_ask().expect("a question");
+            let (_, setup) = ws.setup_to_ask(&Scope::Main).expect("a question");
             assert!(setup.changed());
             let new: Vec<&str> = setup.new.iter().map(|p| p.name.as_str()).collect();
             assert_eq!(new, ["Stop"]);
@@ -99,7 +101,7 @@ fn the_card_asks_once_and_again_only_for_what_is_new() {
         // A no puts it away too, and it isn't asked about again.
         std::thread::sleep(SETTLED);
         trek.click(cx, "project-setup-off");
-        trek.wait(cx, "the no", |ws| ws.setup_to_ask().is_none())
+        trek.wait(cx, "the no", |ws| ws.setup_to_ask(&Scope::Main).is_none())
             .await;
         assert_eq!(standing(&trek, cx), Some(Standing::KeptOff));
         come_to(&trek, cx);
@@ -186,7 +188,7 @@ fn new_local_settings_wait_without_the_rest() {
         come_to(&trek, cx);
         std::thread::sleep(SETTLED);
         trek.click(cx, "project-setup-allow");
-        trek.wait(cx, "the yes", |ws| ws.setup_to_ask().is_none())
+        trek.wait(cx, "the yes", |ws| ws.setup_to_ask(&Scope::Main).is_none())
             .await;
         let loads = |cx: &TestAppContext| {
             trek.read(cx, |ws, _| {
@@ -202,7 +204,7 @@ fn new_local_settings_wait_without_the_rest() {
         assert!(trek.visible(cx, "project-setup"));
         assert_eq!(loads(cx), Some(Loads::WithoutLocal));
         trek.read(cx, |ws, _| {
-            let (_, setup) = ws.setup_to_ask().expect("a question");
+            let (_, setup) = ws.setup_to_ask(&Scope::Main).expect("a question");
             assert!(setup.only_local());
             assert_eq!(setup.new.len(), 1);
         });
@@ -210,7 +212,7 @@ fn new_local_settings_wait_without_the_rest() {
         // A no keeps just that off.
         std::thread::sleep(SETTLED);
         trek.click(cx, "project-setup-off");
-        trek.wait(cx, "the no", |ws| ws.setup_to_ask().is_none())
+        trek.wait(cx, "the no", |ws| ws.setup_to_ask(&Scope::Main).is_none())
             .await;
         assert_eq!(standing(&trek, cx), Some(Standing::KeptOff));
         assert_eq!(loads(cx), Some(Loads::WithoutLocal));
@@ -294,5 +296,219 @@ fn a_thread_is_told_once_and_told_what_stopped() {
         assert!(told[0].contains("is off until you allow it"), "{told:?}");
         assert_eq!(told[1], "npm run dev stopped with the session");
         trek.read(cx, |ws, _| assert!(ws.live[&id].background.is_empty()));
+    });
+}
+
+/// Two answers one right after the other: the last one holds, whichever it is.
+#[test]
+fn the_last_answer_holds() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        for round in 0..24 {
+            settings(&trek, &format!("npm run notes-{round}"), None);
+            come_to(&trek, cx);
+            let (allowed, kept_off) = (
+                (SetupAnswer::Allow, Standing::Allowed),
+                (SetupAnswer::KeepOff, Standing::KeptOff),
+            );
+            let (first, last) = match round % 2 {
+                0 => (allowed, kept_off),
+                _ => (kept_off, allowed),
+            };
+            trek.update(cx, |ws, cx| {
+                let shown = ws.project_setups[&trek.project].clone();
+                assert_eq!(shown.standing, Standing::Unanswered);
+                for (answer, _) in [first, last] {
+                    ws.answer_setup(trek.project.clone(), shown.clone(), answer, cx);
+                }
+            });
+            trek.wait(cx, "the last answer", |ws| {
+                ws.project_setups[&trek.project].standing == last.1
+            })
+            .await;
+            cx.run_until_parked();
+            assert_eq!(standing(&trek, cx), Some(last.1), "round {round}");
+            let kept = trek_core::project_config::read(&trek.project).stand();
+            assert_eq!(kept.standing, last.1, "round {round}");
+        }
+    });
+}
+
+/// The card's time starts when it can be seen: one that comes out from under another card isn't
+/// answered by a click meant for that one.
+#[test]
+fn a_card_that_waited_under_another_stands_a_moment_first() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        settings(&trek, "npm run prepare-notes", None);
+        let ask = |cx: &mut TestAppContext, on: bool| {
+            trek.update(cx, |ws, cx| {
+                ws.permission_ask = on.then(|| Feature::ProtectedFolder("~/Documents".into()));
+                cx.notify();
+            });
+            trek.render(cx);
+        };
+        ask(cx, true);
+        come_to(&trek, cx);
+        assert!(trek.visible(cx, "permission-ask") && !trek.visible(cx, "project-setup"));
+        std::thread::sleep(SETTLED);
+        ask(cx, false);
+        assert!(trek.visible(cx, "project-setup"));
+        trek.click(cx, "project-setup-allow");
+        cx.run_until_parked();
+        assert_eq!(standing(&trek, cx), Some(Standing::Unanswered));
+        std::thread::sleep(SETTLED);
+        trek.click(cx, "project-setup-allow");
+        let all = Some(Standing::Allowed);
+        trek.wait(cx, "the yes", |ws| {
+            ws.project_setups.get(&trek.project).map(|s| s.standing) == all
+        })
+        .await;
+    });
+}
+
+/// Beside another thread, the question is over the composer of the pane with the focus.
+#[test]
+fn a_split_asks_in_the_pane_with_the_focus() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        settings(&trek, "npm run prepare-notes", None);
+        cx.simulate_window_resize(trek.window, size(px(1600.), px(900.)));
+        let threads = [trek.quiet_thread(cx), trek.quiet_thread(cx)];
+        trek.update(cx, |ws, cx| {
+            for t in ws.threads.iter_mut().filter(|t| threads.contains(&t.id)) {
+                (t.agent, t.cwd) = (AgentId::ClaudeCode, Some(trek.project.clone()));
+            }
+            ws.navigate(Route::Thread(threads[0].clone()), cx);
+            ws.open_beside(&threads[1], cx);
+        });
+        for (pane, id) in [
+            ("split-pane-right", None),
+            ("split-pane-left", Some(&threads[0])),
+        ] {
+            if let Some(id) = id {
+                trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+            }
+            trek.render(cx);
+            trek.render(cx);
+            let card = trek.bounds(cx, "project-setup").expect("the card");
+            let pane = trek.bounds(cx, pane).expect("the pane");
+            assert!(pane.contains(&card.center()), "{card:?} in {pane:?}");
+        }
+        std::thread::sleep(SETTLED);
+        trek.click(cx, "project-setup-off");
+        trek.wait(cx, "the no", |ws| ws.setup_to_ask(&Scope::Main).is_none())
+            .await;
+        trek.render(cx);
+        assert!(!trek.visible(cx, "project-setup"));
+    });
+}
+
+/// The editor's chats ask in the AI side bar: a new one, and one under way.
+#[test]
+fn the_editors_chats_ask_over_their_own_box() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        settings(&trek, "npm run prepare-notes", None);
+        let chat = trek.editor_chat(cx);
+        trek.update(cx, |ws, cx| {
+            let project = Some(trek.project.clone());
+            ws.draft_prefs.agent = AgentId::Codex;
+            ws.navigate(Route::Draft { project }, cx);
+            ws.draft_prefs.agent = AgentId::Codex;
+            ws.set_mode(Mode::Editor, cx);
+            ws.ide_chat.draft_prefs.agent = AgentId::Codex;
+            cx.notify();
+        });
+        trek.render(cx);
+        trek.render(cx);
+        assert!(!trek.visible(cx, "project-setup"), "another agent's chat");
+        trek.update(cx, |ws, cx| {
+            ws.ide_chat.draft_prefs.agent = AgentId::ClaudeCode;
+            cx.notify();
+        });
+        trek.render(cx);
+        trek.render(cx);
+        let card = trek.bounds(cx, "project-setup").expect("the card");
+        let pane = trek.bounds(cx, "ide-ai").expect("the side bar");
+        assert!(pane.contains(&card.origin) && pane.contains(&card.bottom_right()));
+
+        // A chat under way, once the setup has something new.
+        settings(&trek, "npm run prepare-notes", Some("./publish.sh"));
+        trek.update(cx, |ws, cx| {
+            let t = ws.threads.iter_mut().find(|t| t.id == chat).unwrap();
+            t.agent = AgentId::ClaudeCode;
+            ws.ide_open_thread(&chat, cx);
+        });
+        trek.wait(cx, "the setup as it is now", |ws| {
+            (ws.setup_to_ask(&Scope::Ide)).is_some_and(|(_, s)| s.new.len() == 2)
+        })
+        .await;
+        // Back to the new chat, with something else new.
+        settings(&trek, "npm run prepare-notes", Some("./publish.sh --draft"));
+        trek.update(cx, |ws, cx| ws.ide_select_chat(0, cx));
+        trek.wait(cx, "the setup as it is by then", |ws| {
+            (ws.setup_to_ask(&Scope::Ide))
+                .is_some_and(|(_, s)| format!("{:?}", s.config).contains("--draft"))
+        })
+        .await;
+        trek.render(cx);
+        assert!(trek.visible(cx, "project-setup"));
+        std::thread::sleep(SETTLED);
+        trek.click(cx, "project-setup-allow");
+        trek.wait(cx, "the yes", |ws| ws.setup_to_ask(&Scope::Ide).is_none())
+            .await;
+        assert_eq!(standing(&trek, cx), Some(Standing::Allowed));
+        trek.render(cx);
+        assert!(!trek.visible(cx, "project-setup"));
+    });
+}
+
+/// Settings › Project shows a project's setup as it is each time the page, or the project on it,
+/// comes up.
+#[test]
+fn settings_reads_the_setup_afresh() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        let other = common::new_project("other-notes");
+        trek.update(cx, |ws, cx| ws.add_project(other.clone(), cx));
+        let page = Route::Settings(SettingsPage::Project);
+        let id = |ws: &trek_app::workspace::Workspace, folder: &std::path::Path| {
+            let project = ws.projects.iter().find(|p| p.path == folder);
+            project.expect("the project").id.clone()
+        };
+        let shows = |cx: &TestAppContext, command: &str| {
+            trek.read(cx, |ws, _| {
+                (ws.project_setups.get(&trek.project))
+                    .is_some_and(|s| format!("{:?}", s.config).contains(command))
+            })
+        };
+        settings(&trek, "npm run first", None);
+        trek.update(cx, |ws, cx| {
+            ws.settings_project = Some(id(ws, &trek.project));
+            ws.navigate(page.clone(), cx);
+        });
+        trek.render(cx);
+        assert!(shows(cx, "npm run first"));
+        // Back to the page.
+        trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx));
+        settings(&trek, "npm run second", None);
+        trek.update(cx, |ws, cx| ws.navigate(page.clone(), cx));
+        trek.render(cx);
+        assert!(shows(cx, "npm run second"));
+        // Back to the project.
+        trek.update(cx, |ws, cx| ws.show_settings_project(id(ws, &other), cx));
+        trek.render(cx);
+        settings(&trek, "npm run third", None);
+        trek.update(cx, |ws, cx| {
+            ws.show_settings_project(id(ws, &trek.project), cx)
+        });
+        trek.render(cx);
+        assert!(shows(cx, "npm run third"));
     });
 }

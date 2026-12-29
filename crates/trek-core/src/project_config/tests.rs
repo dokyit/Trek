@@ -605,6 +605,43 @@ fn a_skill_folder_that_is_a_plugin_is_one_part_with_all_its_files() {
     assert_eq!(p.read().standing(), Standing::Unanswered);
 }
 
+/// A pipe holds no text until something writes to it, so it's never opened.
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_the_project_is_not_waited_for() {
+    let p = Place::new();
+    let kit = "project/.claude/skills/kit";
+    p.write(&format!("{kit}/.claude-plugin/plugin.json"), "{}");
+    p.write("project/plugins/one.txt", "1");
+    p.settings(json!({ "extraKnownMarketplaces": {
+        "own": { "source": { "source": "directory", "path": "./plugins" } }
+    } }));
+    let read = || {
+        let (project, data) = (p.project(), p.0.join("data"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            crate::paths::isolate_thread(data);
+            let _ = tx.send(super::read(&project));
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the setup is read")
+    };
+    read().allow().unwrap();
+    let pipe = |path: PathBuf| {
+        let made = crate::procs::command("mkfifo").arg(path).status();
+        assert!(made.unwrap().success());
+    };
+    for dir in [kit, "project/plugins"] {
+        pipe(p.0.join(dir).join("pipe"));
+        let now = read();
+        assert_eq!(now.standing(), Standing::Unanswered, "{dir}");
+        now.allow().unwrap();
+        assert_eq!(read().standing(), Standing::Allowed, "{dir}");
+    }
+    pipe(p.0.join("project/.git"));
+    read();
+}
+
 #[test]
 fn what_a_skill_says_can_change_without_a_question_but_not_what_it_runs() {
     let p = Place::new();
@@ -713,6 +750,67 @@ fn only_the_local_settings_wait_when_only_they_changed() {
             (Standing::KeptOff, Loads::WithoutLocal)
         );
     }
+}
+
+/// A yes, then a no to the same question: the no holds for what it named, and the rest stays on.
+#[test]
+fn a_no_right_after_a_yes_is_to_what_the_question_named() {
+    let place = Place::new();
+    place.settings(hook("Stop", "./done.sh"));
+    place.read().allow().unwrap();
+    let rule = json!({ "permissions": { "allow": ["Bash(git push)"] } });
+    place.write("project/.claude/settings.local.json", rule.to_string());
+    let shown = place.read();
+    let new = shown.not_allowed();
+    shown.allow().unwrap();
+    assert_eq!(place.read().stand().loads, Loads::All);
+    shown.keep_these_off(&new).unwrap();
+    let stand = place.read().stand();
+    assert_eq!(
+        (stand.standing, stand.loads),
+        (Standing::KeptOff, Loads::WithoutLocal)
+    );
+}
+
+/// What a session has by a yes is still there after another yes, and not once the settings have
+/// lost some of it, have it say something else or turn something off.
+#[test]
+fn a_yes_only_adds_and_a_change_does_not() {
+    let place = Place::new();
+    place.settings(hook("Stop", "./done.sh"));
+    let local = |says: &Value| {
+        place.write("project/.claude/settings.local.json", says.to_string());
+        place.read().stand()
+    };
+    let one = json!({ "env": { "TZ": "UTC" }, "permissions": { "allow": ["Bash(ls)"] } });
+    local(&one);
+    place.read().allow().unwrap();
+    let mut two = one.clone();
+    two["permissions"]["allow"] = json!(["Bash(ls)", "WebFetch"]);
+    let before = local(&two);
+    assert_eq!(before.loads, Loads::WithoutLocal);
+    for (change, says) in [
+        ("a rule less", json!({ "env": { "TZ": "UTC" } })),
+        (
+            "another value",
+            json!({ "env": { "TZ": "CET" }, "permissions": { "allow": ["Bash(ls)"] } }),
+        ),
+        ("a plugin off", {
+            let mut off = two.clone();
+            off["enabledPlugins"] = json!({ "tides@harbor": false });
+            off
+        }),
+    ] {
+        let now = local(&says);
+        assert!(!now.allowed.only_adds_to(&before.allowed), "{change}");
+    }
+    // The new rule is dropped, or gets its yes.
+    assert!(local(&one).allowed.only_adds_to(&before.allowed));
+    local(&two);
+    place.read().allow().unwrap();
+    let now = place.read().stand();
+    assert_eq!(now.loads, Loads::All);
+    assert!(now.allowed.only_adds_to(&before.allowed));
 }
 
 /// What the local settings say isn't let through by another file saying it, or the other way.

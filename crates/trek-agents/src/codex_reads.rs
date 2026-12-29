@@ -45,7 +45,7 @@ impl Reads {
         // Codex installs itself in its default folder, whichever one an account has.
         paths.push(home.join(".codex/packages"));
         paths.push(trek_core::import::codex::codex_home_for(&home).join("packages"));
-        paths.extend(in_home(&home, trek_core::detect::login_path()));
+        paths.extend(programs(&home));
         // Where macOS's own `git`, `clang` and `make` keep which Xcode they belong to. Without it
         // each of them starts Xcode to ask, which takes seconds every time.
         if cfg!(target_os = "macos") {
@@ -179,6 +179,14 @@ const TOOLS: &[&str] = &[
     "sdk",
 ];
 
+/// Where the programs a command starts are, besides the system's.
+fn programs(home: &Path) -> Vec<PathBuf> {
+    let mut out = in_home(home, trek_core::detect::login_path());
+    // The ones Trek downloaded (ffmpeg, yt-dlp), which are on that PATH too.
+    out.push(trek_core::media_tools::dir());
+    out
+}
+
 /// The tools' folders in `home`, and the folders of programs `path` names there.
 fn in_home(home: &Path, path: &str) -> Vec<PathBuf> {
     let programs = std::env::split_paths(path).filter(|d| {
@@ -223,17 +231,18 @@ fn of_project(cwd: &Path, home: &Path) -> Vec<PathBuf> {
 }
 
 /// The `.git` of the main checkout that `root` is a worktree of. Only where that checkout says so
-/// too: the file in `root` is the project's to write.
+/// too, of this very folder: the file in `root` is the project's to write, or to link.
 fn main_git(root: &Path) -> Option<PathBuf> {
     let git = trek_core::worktree::main_checkout(root)?.join(".git");
-    let here = root.join(".git").canonicalize().ok()?;
+    let here = root.canonicalize().ok()?;
     let known = std::fs::read_dir(git.join("worktrees")).ok()?;
     known
         .flatten()
         .any(|w| {
             std::fs::read_to_string(w.path().join("gitdir"))
                 .ok()
-                .and_then(|back| w.path().join(back.trim()).canonicalize().ok())
+                .map(|back| w.path().join(back.trim()))
+                .and_then(|back| back.parent()?.canonicalize().ok())
                 .is_some_and(|back| back == here)
         })
         .then_some(git)
@@ -358,6 +367,23 @@ mod tests {
             &format!("gitdir: {}\n", repo.join(".git/worktrees/wt").display()),
         );
         assert_eq!(of_project(&other, &home), [other]);
+        // One whose `.git` is a link to the worktree's own.
+        let linked = dir.join("linked");
+        std::fs::create_dir_all(&linked).unwrap();
+        std::os::unix::fs::symlink(wt.join(".git"), linked.join(".git")).unwrap();
+        assert_eq!(of_project(&linked, &home), [linked]);
+        // The worktree by another name is the worktree.
+        let alias = dir.join("alias");
+        std::os::unix::fs::symlink(&wt, &alias).unwrap();
+        assert_eq!(of_project(&alias, &home), [alias, repo.join(".git")]);
+    }
+
+    /// Trek's own ffmpeg and yt-dlp run there too.
+    #[test]
+    fn the_programs_trek_downloaded_can_be_read() {
+        let tools = trek_core::media_tools::dir();
+        let on_path = std::env::split_paths(trek_core::detect::login_path()).any(|d| d == tools);
+        assert!(on_path && programs(&folder("tools")).contains(&tools));
     }
 
     #[test]

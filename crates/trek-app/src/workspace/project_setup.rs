@@ -6,11 +6,10 @@
 //! (`trek_agents::claude`): nothing here is waited for. This side asks, keeps the answer, and has
 //! sessions that began before it start again.
 
-use super::{Route, Workspace, WorkspaceEvent};
+use super::{Route, Scope, SettingsPage, Workspace, WorkspaceEvent};
 use gpui_kit::Context;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 use trek_agents::Command;
 use trek_core::AgentId;
 use trek_core::project_config::{self, Loads, Part, ProjectConfig, Standing};
@@ -90,67 +89,67 @@ pub enum SetupAnswer {
 }
 
 impl Workspace {
-    /// The folder on screen whose setup counts: a Claude Code thread's on this computer, or the
-    /// one a new thread would start in.
-    fn setup_folder(&self) -> Option<PathBuf> {
+    /// The folder whose setup counts in `scope`: a Claude Code thread's on this computer, or the
+    /// one a new thread would start in. The harness has one, its pane with the focus; the editor's
+    /// chats have theirs.
+    fn setup_folder(&self, scope: &Scope) -> Option<PathBuf> {
+        let of =
+            |id: &str| (self.thread(id).filter(|t| goes_by_setup(t))).and_then(|t| t.cwd.clone());
+        if *scope == Scope::Ide {
+            return match self.ide_chat.active_thread() {
+                Some(id) => of(id),
+                None => (self.ide_root.clone())
+                    .filter(|_| self.ide_chat.draft_prefs.agent == AgentId::ClaudeCode),
+            };
+        }
         match &self.route {
             Route::Draft { project: Some(p) } => (self.draft_prefs.agent == AgentId::ClaudeCode
                 && self.draft_machine(Some(p)).is_none())
             .then(|| p.clone()),
-            Route::Thread(id) if !crate::machines::is_remote(id) => self
-                .thread(id)
-                .filter(|t| goes_by_setup(t))
-                .and_then(|t| t.cwd.clone()),
+            Route::Thread(id) if !crate::machines::is_remote(id) => of(id),
             _ => None,
         }
     }
 
-    /// The setup to ask about on screen, if there is one, with its folder.
-    pub fn setup_to_ask(&self) -> Option<(&PathBuf, &ProjectSetup)> {
-        let folder = self.setup_folder()?;
+    /// The project Settings › Project shows.
+    fn settings_project_folder(&self) -> Option<PathBuf> {
+        let projects = self.workspace_projects();
+        (self.settings_project.as_ref())
+            .and_then(|id| projects.iter().find(|p| &p.id == id))
+            .or(projects.first())
+            .map(|p| p.path.clone())
+    }
+
+    /// The setup to ask about in `scope` (the harness's, or the editor's chats), if there is one,
+    /// with its folder.
+    pub fn setup_to_ask(&self, scope: &Scope) -> Option<(&PathBuf, &ProjectSetup)> {
+        let folder = self.setup_folder(scope)?;
         self.project_setups
             .get_key_value(&folder)
             .filter(|(_, s)| s.standing == Standing::Unanswered)
     }
 
-    /// Read what's on screen's setup, off the main thread: again when a thread or a new thread's
-    /// page has come up (`again`), else only if it hasn't been read (its agent has changed).
+    /// Read what's on screen's setup, off the main thread: again when a thread, a new thread's
+    /// page or a project in Settings has come up (`again`), else only if it hasn't been read (its
+    /// agent has changed).
     pub fn look_at_setup_on_screen(&mut self, again: bool, cx: &mut Context<Self>) {
-        if let Some(folder) = self.setup_folder()
+        let folder = match &self.route {
+            _ if self.ide() => self.setup_folder(&Scope::Ide),
+            Route::Settings(SettingsPage::Project) => self.settings_project_folder(),
+            _ => self.setup_folder(&Scope::Main),
+        };
+        if let Some(folder) = folder
             && (again || !self.project_setups.contains_key(&folder))
         {
             self.look_at_setup(folder, cx);
         }
     }
 
-    /// Read `folder`'s setup if it hasn't been.
-    pub fn look_at_setup_once(&mut self, folder: &Path, cx: &mut Context<Self>) {
-        if !self.project_setups.contains_key(folder) {
-            self.look_at_setup(folder.to_path_buf(), cx);
-        }
-    }
-
-    /// Before a frame is drawn: what's on screen's setup has been read, and since when its card
-    /// asks what it asks.
-    pub fn setup_on_screen(&mut self, cx: &mut Context<Self>) {
-        self.look_at_setup_on_screen(false, cx);
-        let asks = self
-            .setup_to_ask()
-            .map(|(folder, setup)| (folder.clone(), setup.config.clone()));
-        let same = match (&asks, &self.setup_asked) {
-            (Some((f, c)), Some((folder, config, _))) => f == folder && c == config,
-            (None, None) => true,
-            _ => false,
-        };
-        if !same {
-            self.setup_asked = asks.map(|(f, c)| (f, c, Instant::now()));
-        }
-    }
-
-    /// Whether the card on screen, if one is, has been there long enough to be answered.
-    pub fn setup_settled(&self) -> bool {
-        (self.setup_asked.as_ref())
-            .is_none_or(|(_, _, since)| since.elapsed() >= crate::ui::QUESTION_SETTLES)
+    /// Settings › Project shows project `id` now.
+    pub fn show_settings_project(&mut self, id: String, cx: &mut Context<Self>) {
+        self.settings_project = Some(id);
+        self.look_at_setup_on_screen(true, cx);
+        cx.notify();
     }
 
     /// Read `folder`'s setup once more, off the main thread. One look at a folder at a time; one
@@ -229,11 +228,12 @@ impl Workspace {
     }
 
     /// Keep the user's `answer` on `folder`'s setup, for exactly the parts in `shown`, and look
-    /// at every folder of that project again.
+    /// at every folder of that project again. Answers are kept in the order they're given: the
+    /// last one holds.
     pub fn answer_setup(
         &mut self,
         folder: PathBuf,
-        shown: ProjectConfig,
+        shown: ProjectSetup,
         answer: SetupAnswer,
         cx: &mut Context<Self>,
     ) {
@@ -247,7 +247,14 @@ impl Workspace {
             .filter_map(|t| t.cwd.clone())
             .filter(|cwd| !self.project_setups.contains_key(cwd))
             .collect();
-        cx.spawn(async move |this, cx| {
+        let earlier = self.setup_answering.take();
+        self.setup_answering = Some(cx.spawn(async move |this, cx| {
+            if let Some(earlier) = earlier {
+                earlier.await;
+            }
+            let ProjectSetup {
+                config: shown, new, ..
+            } = shown;
             let project = shown.project.clone();
             let (before, kept) = cx
                 .background_executor()
@@ -258,7 +265,7 @@ impl Workspace {
                         .collect();
                     let kept = match answer {
                         SetupAnswer::Allow => shown.allow(),
-                        SetupAnswer::KeepOff => shown.keep_off(),
+                        SetupAnswer::KeepOff => shown.keep_these_off(&new),
                         SetupAnswer::TurnOff => shown.turn_off(),
                     };
                     (before, kept)
@@ -289,8 +296,7 @@ impl Workspace {
                     ws.look_at_setup(folder, cx);
                 }
             });
-        })
-        .detach();
+        }));
     }
 
     /// The verify driver's `project-setup demo|change|local|off`: a project of Trek's own making in the
@@ -338,6 +344,9 @@ impl Workspace {
         );
         self.draft_prefs.agent = AgentId::ClaudeCode;
         self.draft_prefs.model = None;
+        // (The editor asks over its own box: `ide` after this.)
+        self.ide_chat.draft_prefs.agent = AgentId::ClaudeCode;
+        self.ide_chat.draft_prefs.model = None;
         self.look_at_setup(dir, cx);
         cx.notify();
         Ok(())

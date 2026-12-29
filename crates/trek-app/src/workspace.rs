@@ -2785,8 +2785,8 @@ pub struct Workspace {
     pub permission_ask: Option<crate::setup::Feature>,
     /// What projects' own Claude Code setup holds, by the folder a session runs in, as last read.
     pub project_setups: HashMap<PathBuf, project_setup::ProjectSetup>,
-    /// What the setup card on screen asks about, and since when.
-    setup_asked: Option<(PathBuf, trek_core::project_config::ProjectConfig, Instant)>,
+    /// The last answer about a project's setup, while it's being kept: the next one waits for it.
+    setup_answering: Option<gpui_kit::Task<()>>,
     /// Folders whose setup is being read, and whether to read it once more after.
     setup_looks: HashMap<PathBuf, bool>,
     /// Permissions whose system prompt the ask card showed this run: their button opens the
@@ -3454,7 +3454,7 @@ impl Workspace {
             node_setup: None,
             permission_ask: None,
             project_setups: HashMap::new(),
-            setup_asked: None,
+            setup_answering: None,
             setup_looks: HashMap::new(),
             permission_prompted: HashSet::new(),
             permission_poll: None,
@@ -6156,6 +6156,7 @@ impl Workspace {
     /// Pick the folder the IDE's file tree roots at.
     pub fn set_ide_root(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.move_ide_root(Some(path.clone()));
+        self.look_at_setup_on_screen(true, cx);
         self.settings
             .ide
             .remember_folder(&path.display().to_string());

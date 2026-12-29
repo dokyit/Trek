@@ -115,17 +115,23 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
     let bin = detect::which("claude").context(format!("Claude Code isn't installed ({hint})"))?;
     // In a group of its own: the MCP servers it starts go with it.
     let mut command = trek_core::procs::async_command(bin);
+    let mut args: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-prompt-tool",
+        "stdio",
+    ]
+    .map(String::from)
+    .to_vec();
+    // Asking for a status starts the project's hooks and servers as a session does, and what it
+    // offers (a plugin's commands) goes by the same settings.
+    let (project, _given) = crate::claude::ProjectParts::handed(cwd, &mut args).await?;
     command
-        .args([
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--permission-prompt-tool",
-            "stdio",
-        ])
+        .args(args)
         .current_dir(cwd)
         .env("PATH", detect::login_path())
         .env("CLAUDE_CODE_ENTRYPOINT", crate::claude::ENTRYPOINT)
@@ -134,10 +140,7 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
         .stderr(Stdio::piped());
     crate::strip_channel_env(&mut command);
     crate::sign_in_as_account(&mut command);
-    // Asking for a status starts the project's hooks and servers as a session does.
-    crate::claude::ProjectParts::now(cwd)
-        .await
-        .apply(&mut command, cwd);
+    project.apply(&mut command, cwd);
     let mut child = crate::spawn_group(&mut command).context("failed to start claude")?;
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();

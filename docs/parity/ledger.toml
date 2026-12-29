@@ -2461,7 +2461,7 @@ tests = ["crates/trek-agents/src/codex.rs", "crates/trek-app/src/thread_view.rs"
 [[feature]]
 id = "codex-project-reads"
 area = "Agents"
-what = "At Supervised, Codex's commands read the project's files, and any other file only once the user has allowed it"
+what = "At Supervised, Codex's commands read the project's files, the system's and tools' own folders and any folder the thread is given to read, and any other file only once the user has allowed it; a Codex that can't be kept to that may read any file, and the thread says so"
 macos = "yes"
 windows = "no"
 linux = "yes"
@@ -2605,7 +2605,7 @@ tests = ["crates/trek-core/src/git.rs", "crates/trek-core/src/checkpoint.rs", "c
 [[feature]]
 id = "worktree-copied-files"
 area = "Threads"
-what = "A new worktree gets the files you chose to copy when they're the project's own; what leads outside the project, and a link to a folder, is left out, and the thread names it"
+what = "A new worktree gets the files you chose to copy when they're the project's own; a link on the list to a folder in the project is copied as that folder; what leads outside the project, and a link to a folder met inside a copied one, is left out, and the thread names it"
 macos = "yes"
 windows = "yes"
 linux = "yes"

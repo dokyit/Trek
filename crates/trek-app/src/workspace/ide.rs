@@ -259,10 +259,12 @@ impl Workspace {
                 if let Some(root) = self.ide_root.clone() {
                     self.refresh_git_at(root, cx);
                 }
+                self.look_at_setup_on_screen(true, cx);
                 cx.emit(WorkspaceEvent::FocusAiInput);
             }
             Mode::Agents => {
                 self.mode = Mode::Agents;
+                self.look_at_setup_on_screen(true, cx);
                 cx.emit(WorkspaceEvent::FocusComposer);
             }
         }
@@ -351,9 +353,7 @@ impl Workspace {
         }
         chats.active = ix;
         self.tabs_moved(scope);
-        if let Some(id) = self.chats(scope).active_thread().map(str::to_string) {
-            self.thread_came_on_screen(&id, cx);
-        }
+        self.chat_came_on_screen(scope, cx);
         cx.emit(WorkspaceEvent::FocusAiInput);
         cx.notify();
     }
@@ -367,9 +367,7 @@ impl Workspace {
     pub fn close_chat_in(&mut self, scope: &Scope, ix: usize, cx: &mut Context<Self>) {
         self.chats_mut(scope).close(ix);
         self.tabs_moved(scope);
-        if let Some(id) = self.chats(scope).active_thread().map(str::to_string) {
-            self.thread_came_on_screen(&id, cx);
-        }
+        self.chat_came_on_screen(scope, cx);
         cx.notify();
     }
 
@@ -387,9 +385,7 @@ impl Workspace {
         chats.tabs = vec![tab];
         chats.active = 0;
         self.tabs_moved(scope);
-        if let Some(id) = self.chats(scope).active_thread().map(str::to_string) {
-            self.thread_came_on_screen(&id, cx);
-        }
+        self.chat_came_on_screen(scope, cx);
         cx.notify();
     }
 
@@ -414,6 +410,7 @@ impl Workspace {
             }
         }
         self.tabs_moved(scope);
+        self.look_at_setup_on_screen(true, cx);
         cx.emit(WorkspaceEvent::FocusAiInput);
         cx.notify();
     }
@@ -764,6 +761,14 @@ impl Workspace {
             .collect()
     }
 
+    /// `scope`'s active tab came to the front: a thread, or a new chat.
+    fn chat_came_on_screen(&mut self, scope: &Scope, cx: &mut Context<Self>) {
+        match self.chats(scope).active_thread().map(str::to_string) {
+            Some(id) => self.thread_came_on_screen(&id, cx),
+            None => self.look_at_setup_on_screen(true, cx),
+        }
+    }
+
     /// `id` is on screen now (a chat tab came to the front): seen, loaded, its folder's git read,
     /// and follow-ups a stopped turn left go back to its composer.
     fn thread_came_on_screen(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -774,6 +779,7 @@ impl Workspace {
         if let Some(cwd) = self.thread(id).and_then(|t| t.cwd.clone()) {
             self.refresh_git_at(cwd, cx);
         }
+        self.look_at_setup_on_screen(true, cx);
         self.hand_back_queued(id, cx);
     }
 

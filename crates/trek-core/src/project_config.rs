@@ -164,6 +164,25 @@ pub struct Stand {
     /// Whether the project has a yes to anything, be it to how it was before or is elsewhere (a
     /// worktree, another branch).
     pub any_yes: bool,
+    /// What a session may have by the user's yes, to tell what it lost since.
+    pub allowed: Allowed,
+}
+
+/// What the user said yes to of the config that's here.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Allowed {
+    /// The parts, by what each says.
+    parts: BTreeSet<String>,
+    /// What the local settings say that needs no yes: a plugin turned off, say. May hold a secret.
+    unasked: Vec<Value>,
+}
+
+impl Allowed {
+    /// Whether nothing that was in `before` is gone or says something else: the user has said yes
+    /// to more, if anything.
+    pub fn only_adds_to(&self, before: &Allowed) -> bool {
+        self.parts.is_superset(&before.parts) && self.unasked == before.unasked
+    }
 }
 
 /// Settings that run nothing and let nothing through: what Claude looks like, talks like, or is
@@ -1098,8 +1117,12 @@ fn plain(path: &Path) -> PathBuf {
     out
 }
 
-/// The digest of the file at `path`, read through a link.
+/// The digest of the file at `path`, read through a link. Of what isn't one (a pipe, a socket),
+/// none: opening a pipe waits until something writes to it.
 fn digest_of(path: &Path) -> Vec<u8> {
+    if !path.is_file() {
+        return vec![];
+    }
     let mut hash = sha2::Sha256::new();
     let read = std::fs::File::open(path).and_then(|mut f| {
         let mut buffer = [0u8; 64 * 1024];
@@ -1126,7 +1149,7 @@ fn stamp_of(path: &Path) -> String {
 
 fn digest_of_folder(dir: &Path) -> String {
     let mut files = vec![];
-    let all = walk(dir, 0, &mut files);
+    let all = walk(dir, 0, &mut files) && files.iter().all(|f| f.is_file());
     let mut hash = sha2::Sha256::new();
     hash.update([u8::from(all)]);
     for file in &files {
@@ -1410,6 +1433,16 @@ impl ProjectConfig {
             loads,
             given,
             any_yes: !answer.allowed.is_empty(),
+            allowed: Allowed {
+                parts: (self.parts.iter().map(|p| &p.print))
+                    .filter(|print| allowed(print))
+                    .cloned()
+                    .collect(),
+                unasked: (self.local.0.iter())
+                    .filter(|(print, _)| print.is_none())
+                    .map(|(_, piece)| piece.clone())
+                    .collect(),
+            },
         }
     }
 
@@ -1469,7 +1502,16 @@ impl ProjectConfig {
     /// So too with nothing new, when a yes came in between: the later answer holds. Where only the
     /// local settings wait, what else has a yes was on all along and keeps it.
     pub fn keep_off(&self) -> std::io::Result<()> {
+        self.keep_these_off(&[])
+    }
+
+    /// [`Self::keep_off`], where `shown` are the parts the question named: a yes to them that came
+    /// in between counts no more.
+    pub fn keep_these_off(&self, shown: &[Part]) -> std::io::Result<()> {
         self.keep(|answer| {
+            for part in shown {
+                answer.allowed.remove(&part.print);
+            }
             let new = (self.parts.iter()).filter(|p| !answer.allowed.contains(&p.print));
             let new: Vec<String> = new.map(|p| p.print.clone()).collect();
             let rest_is_on =

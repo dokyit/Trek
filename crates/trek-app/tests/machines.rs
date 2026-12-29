@@ -2293,6 +2293,42 @@ fn a_finished_clone_sends_the_draft_only_while_that_draft_is_on_screen() {
     });
 }
 
+/// A machine paired before devices said what they are takes no files from here and doesn't say
+/// where its home is: a clone with files to copy says why before it starts, one with none goes
+/// ahead, and the sheet's folder is under `~`.
+#[test]
+fn a_clone_to_a_machine_to_pair_again_says_so_before_it_starts() {
+    run(async |cx| {
+        let project = ignoring_project();
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.add_project(project.clone(), cx));
+        let _asked = pair_c(&trek, cx).await;
+        trek.update(cx, |ws, _| {
+            let m = ws.machines.list.iter_mut().find(|m| m.id() == "machine-c");
+            let m = m.unwrap();
+            let features = &mut m.entry.paired.features;
+            features.push(tr::feature::PAIR_AGAIN.into());
+            m.info.as_mut().unwrap().home = String::new();
+        });
+        assert_eq!(trek.read(cx, |ws, _| ws.machine_home("machine-c")), None);
+        let clone = |cx: &mut TestAppContext, files: &[&str]| {
+            let (project, files) = (project.clone(), files.iter().map(|f| f.to_string()));
+            let files = files.collect();
+            let url = "https://example.com/a.git".to_string();
+            trek.update(cx, |ws, cx| {
+                ws.clone_to_machine("machine-c", project, url, "~/a".into(), files, cx);
+                ws.machines.clone.clone().unwrap().stage
+            })
+        };
+        let stage = clone(cx, &[".env"]);
+        assert!(
+            matches!(&stage, CloneStage::Failed(why) if why.contains("Pair them again")),
+            "{stage:?}"
+        );
+        assert!(matches!(clone(cx, &[]), CloneStage::Cloning));
+    });
+}
+
 #[test]
 fn a_clone_that_finishes_leaves_the_run_of_a_clone_started_since_alone() {
     run(async |cx| {
@@ -4240,6 +4276,9 @@ fn agent_threads_are_refused_plainly_when_the_machine_cant_take_them() {
             "Machine B takes this ",
             "Pair them again",
             "“Show pairing code”",
+            // (On Windows and Linux the code for a phone's browser comes up first.)
+            "“Trek on iPhone”",
+            "“Pair another machine”",
             "“Add a machine…”",
         ] {
             assert!(err.contains(part), "{part}: {err}");

@@ -1751,6 +1751,25 @@ fn asking_claude_codes_status_starts_nothing_of_the_projects() {
     assert!(!dir.join("hooked").exists() && !dir.join("started").exists());
 }
 
+/// It's asked with what a session there has: the local settings that had a yes, while others wait.
+#[test]
+#[ignore = "runs the real claude CLI against a local stand-in"]
+fn asking_claude_codes_status_goes_by_the_local_settings_a_session_has() {
+    let _one = one_at_a_time();
+    let files = [hook("Stop", "touch stopped")];
+    let (_standin, dir) = claude_project(vec![], &files);
+    let mut says = json!({ "hooks": one_hook("SessionStart", "touch asked") });
+    local_settings(&dir, says.clone());
+    allow_setup(&dir);
+    says["hooks"]["SessionEnd"] = one_hook("SessionEnd", "touch waiting")["SessionEnd"].clone();
+    local_settings(&dir, says);
+    let stand = trek_core::project_config::read(&dir).stand();
+    assert_eq!(stand.loads, trek_core::project_config::Loads::WithoutLocal);
+    let status = runtime().block_on(trek_agents::claude_commands(&dir));
+    assert!(status.is_ok(), "{status:?}");
+    assert!(dir.join("asked").exists() && !dir.join("waiting").exists());
+}
+
 /// CLAUDE.md is told to Claude either way.
 #[test]
 #[ignore = "runs the real claude CLI against a local stand-in"]

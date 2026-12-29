@@ -6,15 +6,16 @@
 
 use crate::composer::look;
 use crate::scale::{text, to_rems};
-use crate::workspace::Workspace;
 use crate::workspace::project_setup::{ProjectSetup, SetupAnswer};
+use crate::workspace::{Scope, Workspace};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
+use std::time::Instant;
 use trek_core::approval_text::shown;
-use trek_core::project_config::{Kind, Part, ProjectConfig, Standing};
+use trek_core::project_config::{Kind, Part, Standing};
 use trek_i18n::t;
 
 /// How tall the list may grow in the card before it scrolls: the composer stays in reach.
@@ -131,30 +132,69 @@ fn list(id: &'static str, lines: Vec<Line>, cx: &App) -> Vec<AnyElement> {
         .collect()
 }
 
-/// A button that gives `answer` for exactly what's `shown` beside it.
+/// What a card on screen asks, where, and since when. Kept with the frames that draw the card: one
+/// that comes back, or comes out from under another, starts again.
+struct Asked {
+    folder: PathBuf,
+    setup: ProjectSetup,
+    /// The harness's pane it stands in, or the editor.
+    pane: Scope,
+    since: Instant,
+}
+
+/// A button that gives `answer` for exactly what's `shown` beside it. On a card (`asked`), only
+/// once that has stood there for a moment.
 fn answers(
     button: Button,
     ws: &Entity<Workspace>,
     folder: PathBuf,
-    shown: ProjectConfig,
+    shown: ProjectSetup,
     answer: SetupAnswer,
+    asked: Option<Entity<Option<Asked>>>,
 ) -> Button {
     let ws = ws.clone();
     button.small().on_click(move |_, _, cx| {
-        ws.update(cx, |ws, cx| {
-            // The card comes up by itself: a click meant for what stood there isn't an answer.
-            if ws.setup_settled() {
+        // The card comes up by itself: a click meant for what stood there isn't an answer.
+        let settled = (asked.as_ref())
+            .and_then(|a| a.read(cx).as_ref())
+            .is_none_or(|a| a.since.elapsed() >= crate::ui::QUESTION_SETTLES);
+        if settled {
+            ws.update(cx, |ws, cx| {
                 ws.answer_setup(folder.clone(), shown.clone(), answer, cx)
-            }
-        })
+            })
+        }
     })
 }
 
-/// The card over the composer, while the project on screen has a setup the user hasn't answered
-/// about.
-pub fn card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
+/// The card over `scope`'s composer (the harness's, or the editor's chats), while the project
+/// there has a setup the user hasn't answered about. Built only for a frame that draws it.
+pub fn card(
+    ws: &Entity<Workspace>,
+    scope: &Scope,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
     let w = ws.read(cx);
-    let (folder, setup) = w.setup_to_ask()?;
+    let (folder, setup) = w.setup_to_ask(scope)?;
+    let now = Asked {
+        folder: folder.clone(),
+        setup: setup.clone(),
+        pane: match scope {
+            Scope::Ide => Scope::Ide,
+            _ => w.harness_scope(),
+        },
+        since: Instant::now(),
+    };
+    let (folder, setup) = (&now.folder.clone(), &now.setup.clone());
+    let asked = window.use_keyed_state("project-setup-asked", cx, |_, _| None::<Asked>);
+    asked.update(cx, |asked, _| {
+        let same = (asked.as_ref())
+            .is_some_and(|a| a.folder == now.folder && a.setup == now.setup && a.pane == now.pane);
+        if !same {
+            *asked = Some(now);
+        }
+    });
+    let w = ws.read(cx);
     let theme = cx.theme();
     let name = setup
         .config
@@ -172,15 +212,26 @@ pub fn card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
         (false, false) => t!("project-setup-note"),
     };
     let button = |id, answer| {
-        let (folder, shown) = (folder.clone(), setup.config.clone());
-        answers(Button::new(id), ws, folder, shown, answer)
+        let (folder, shown) = (folder.clone(), setup.clone());
+        answers(
+            Button::new(id),
+            ws,
+            folder,
+            shown,
+            answer,
+            Some(asked.clone()),
+        )
     };
+    // The editor's side bar is narrow: the card is as wide as the box under it.
+    let editor = *scope == Scope::Ide;
     Some(
         h_flex()
             .w_full()
             .justify_center()
-            .px_6()
-            .pb(px(8.))
+            .map(|el| match editor {
+                true => el.px(px(12.)),
+                false => el.px_6().pb(px(8.)),
+            })
             .child(
                 crate::setup::surface(cx)
                     .id("project-setup")
@@ -279,8 +330,8 @@ pub fn settings_rows(
         Standing::Unanswered => (t!("project-setup-is-new"), true, Some(keep_off)),
     };
     let button = |id, answer| {
-        let (folder, shown) = (folder.clone(), setup.config.clone());
-        answers(Button::new(id), ws, folder, shown, answer).outline()
+        let (folder, shown) = (folder.clone(), setup.clone());
+        answers(Button::new(id), ws, folder, shown, answer, None).outline()
     };
     let buttons = h_flex()
         .gap(px(6.))

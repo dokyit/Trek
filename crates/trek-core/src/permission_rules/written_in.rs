@@ -5,9 +5,15 @@
 //! Only what the line says plainly: a value of ordinary letters (`P=ls`, `P='ls -l'`), a
 //! program's path asked for by name (`$(which ls)`, `` `command -v ls` ``) and a `for` loop's
 //! words. A value from anywhere else (a file, another command, `read`) stays the `$P` it was.
+//!
+//! A variable holds what the shell would have in it there: `P=ls cmd` sets it for that command
+//! alone, one set in a subshell or in a string another shell runs is gone after it, and in a
+//! tool's own words `'$P'` and `\$P` are text. Where the line is unclear about it, the value is
+//! written in.
 
 use std::collections::HashMap;
 
+use super::own_secrets::ONLY_TEXT;
 use super::shell::{WRAPPERS, is_assignment, program_name};
 
 /// The longest value written in, so a line whose variables hold each other stays short.
@@ -18,6 +24,9 @@ const MAX_LINES: usize = 8;
 
 /// The longest line read again.
 const MAX_LINE: usize = 64 * 1024;
+
+/// The longest word whose end is looked for.
+const MAX_WORD: usize = 1024;
 
 /// How far back from a word its command's start is looked for.
 const MAX_BACK: usize = 256;
@@ -40,85 +49,441 @@ fn readings(raw: &str, is_tool: Option<fn(&str) -> bool>) -> Vec<String> {
         return vec![];
     }
     let chars: Vec<char> = raw.chars().collect();
+    let places = places(&chars);
     let mut out: Vec<String> = vec![];
-    let mut most = 1;
-    let mut turn = 0;
-    while turn < most {
-        let (line, words) = written(&chars, turn, is_tool);
-        most = most.max(words.min(MAX_LINES));
+    let mut add = |line: String| {
         if line != raw && !out.contains(&line) {
             out.push(line);
         }
+    };
+    let mut most = 1;
+    let mut turn = 0;
+    let mut maybe = false;
+    while turn < most {
+        let read = written(&chars, &places, turn, Held::Last, is_tool);
+        most = most.max(read.words.min(MAX_LINES));
+        maybe |= read.maybe;
+        add(read.line);
         turn += 1;
+    }
+    if maybe {
+        add(written(&chars, &places, 0, Held::First, is_tool).line);
+    }
+    // A here-document's text isn't told from the commands around it.
+    if raw.contains("<<") {
+        add(written(&chars, &unclear(chars.len()), 0, Held::Any, is_tool).line);
     }
     out
 }
 
-/// The line at a loop's `turn`th word, and how many words its longest loop has.
-fn written(chars: &[char], turn: usize, is_tool: Option<fn(&str) -> bool>) -> (String, usize) {
-    let mut values: HashMap<String, String> = HashMap::new();
+/// Where a character stands in its line.
+#[derive(Clone, Copy, Default)]
+struct Place {
+    /// The string it's in, by where that starts; 0 for none.
+    string: usize,
+    /// That string is in single quotes.
+    single: bool,
+    /// A backslash before it takes its meaning.
+    escaped: bool,
+}
+
+/// The line can't be told into strings.
+const UNCLEAR: usize = usize::MAX;
+
+/// Where each of `chars` stands. A quote that isn't closed says the line was read wrong (a note
+/// with an apostrophe in it): then none of it is told apart.
+fn places(chars: &[char]) -> Vec<Place> {
+    let mut out = Vec::with_capacity(chars.len());
+    let mut now = Place::default();
+    let mut quote = None;
+    let mut comment = false;
+    for (at, &c) in chars.iter().enumerate() {
+        if comment {
+            comment = c != '\n';
+            out.push(now);
+            continue;
+        }
+        if now.escaped || (quote == Some('\'') && c != '\'') {
+            out.push(now);
+            now.escaped = false;
+            continue;
+        }
+        match c {
+            '\\' => {
+                out.push(now);
+                now.escaped = true;
+                continue;
+            }
+            '\'' | '"' if quote.is_none() => {
+                out.push(now);
+                quote = Some(c);
+                (now.string, now.single) = (at + 1, c == '\'');
+                continue;
+            }
+            c if quote == Some(c) => (quote, now) = (None, Place::default()),
+            '#' if quote.is_none() && (at == 0 || chars[at - 1].is_whitespace()) => comment = true,
+            _ => {}
+        }
+        out.push(now);
+    }
+    if quote.is_some() {
+        return unclear(chars.len());
+    }
+    out
+}
+
+fn unclear(len: usize) -> Vec<Place> {
+    let unclear = Place {
+        string: UNCLEAR,
+        ..Default::default()
+    };
+    vec![unclear; len]
+}
+
+/// What a line's variables hold, as far as it's read.
+#[derive(Default)]
+struct Values {
+    /// For what comes after.
+    lasting: HashMap<String, String>,
+    /// For one command, by its number (`P=ls cmd`, `env P=ls cmd`): what a shell it starts finds.
+    /// After it, only where the line says nothing else of the variable.
+    passing: HashMap<String, (String, usize)>,
+    /// What was lasting before each change, for where a subshell ends.
+    before: Vec<(String, String)>,
+    command: usize,
+}
+
+impl Values {
+    /// What `name` holds; `inner`, for a shell the command starts.
+    fn get(&self, name: &str, inner: bool) -> Option<&String> {
+        let passing = self.passing.get(name);
+        (passing.filter(|(_, of)| inner && *of == self.command))
+            .map(|(value, _)| value)
+            .or_else(|| self.lasting.get(name))
+            .or(passing.map(|(value, _)| value))
+    }
+
+    fn last(&mut self, name: String, value: Option<String>) {
+        self.passing.remove(&name);
+        let had = match value {
+            Some(value) => self.lasting.insert(name.clone(), value),
+            None => self.lasting.remove(&name),
+        };
+        self.before.extend(had.map(|had| (name, had)));
+    }
+
+    fn pass(&mut self, name: String, value: Option<String>) {
+        match value {
+            Some(value) => _ = self.passing.insert(name, (value, self.command)),
+            None => _ = self.passing.remove(&name),
+        }
+    }
+
+    /// Back to what lasted when `before` was `mark` long. What had no value then keeps the one it
+    /// got since: a line that names it means that one, or nothing.
+    fn back_to(&mut self, mark: usize) {
+        while self.before.len() > mark {
+            self.lasting.extend(self.before.pop());
+        }
+    }
+}
+
+/// One reading of a line.
+struct Read {
+    line: String,
+    /// How many words its longest loop has.
+    words: usize,
+    /// A variable that had a value was given another that may not hold (`maybe`).
+    maybe: bool,
+}
+
+/// What a variable holds once it's been given a value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// That value, for as long as the shell keeps it.
+    Last,
+    /// The same, but the value it had before where the new one may not hold.
+    First,
+    /// That value from then on, whatever it was given for.
+    Any,
+}
+
+/// The line at a loop's `turn`th word.
+fn written(
+    chars: &[char],
+    places: &[Place],
+    turn: usize,
+    held: Held,
+    is_tool: Option<fn(&str) -> bool>,
+) -> Read {
+    let mut values = Values::default();
+    // The subshells and strings that are open: the string each is in or is, whether it's a
+    // subshell, and `Values::before` as it started.
+    let mut open: Vec<(usize, bool, usize)> = vec![];
+    let mut string = 0;
     let mut out = String::new();
     let mut most = 1;
-    // Whether what's read now is written in: always, or in a tool's own command.
+    let mut any_maybe = false;
+    // Whether what's read now is written in: always, or in a tool's own command. The string that
+    // command is in.
     let mut writes = is_tool.is_none();
+    let mut tool_in = None;
     let mut at = 0;
     // A value is short, so what's written stays in proportion to the line.
     while at < chars.len() && out.len() <= 2 * MAX_LINE {
+        let place = places[at];
+        if place.string != string {
+            // (Out of one string into the next, at least a quote is between them.)
+            if let Some(n) = open
+                .iter()
+                .rposition(|(of, ..)| string != 0 && *of == string)
+            {
+                values.back_to(open[n].2);
+                open.truncate(n);
+            }
+            string = place.string;
+            // What `eval` or `export` is given lasts, a string or not.
+            if string != 0 && !declares(chars, places, at.saturating_sub(1)) {
+                open.push((string, false, values.before.len()));
+            }
+        }
+        if !place.escaped {
+            match chars[at] {
+                '(' => {
+                    open.push((string, true, values.before.len()));
+                    // (What's in quotes in a `$(…)` may be another shell's.)
+                    tool_in = None;
+                }
+                '`' => tool_in = None,
+                ')' if held == Held::Any => {}
+                ')' if open.last().is_some_and(|o| (o.0, o.1) == (string, true)) => {
+                    values.back_to(open.pop().map_or(0, |o| o.2));
+                }
+                ';' | '|' | '&' | '\n' if string == 0 => values.command += 1,
+                _ => {}
+            }
+        }
         if is_tool.is_some() && matches!(chars[at], ';' | '|' | '&' | '\n' | ')') {
             writes = false;
         }
         if starts_word(chars, at) {
             if let Some((name, from, adds)) = assignment(chars, at) {
-                let (value, end) = value(chars, from, &values);
+                let (value, end) = value(chars, from, &values, place.single);
                 let value = match adds {
-                    true => (values.get(&name).zip(value))
+                    true => (values.get(&name, false).cloned().zip(value))
                         .map(|(had, more)| format!("{had}{more}"))
                         .filter(|v| v.len() <= MAX_VALUE),
                     false => value,
                 };
                 // Where its value isn't plain it may hold a command, which is read on.
                 let to = if value.is_some() { end } else { from };
-                match value {
-                    Some(value) => values.insert(name, value),
-                    None => values.remove(&name),
-                };
+                let lasts = held == Held::Any
+                    || (string != 0 && at == string)
+                    || lasts(chars, places, at, from);
+                let maybe =
+                    lasts && values.lasting.contains_key(&name) && maybe(chars, places, at, from);
+                any_maybe |= maybe;
+                match lasts {
+                    true if maybe && held == Held::First => {}
+                    true => values.last(name, value),
+                    false => values.pass(name, value),
+                }
                 out.extend(&chars[at..to]);
                 at = to;
                 continue;
             }
             if let Some((name, words, end)) = loop_words(chars, at) {
                 most = most.max(words.len());
-                match words.get(turn.min(words.len().saturating_sub(1))) {
-                    Some(word) if plain(word) => values.insert(name, word.clone()),
-                    _ => values.remove(&name),
-                };
+                let word = words.get(turn.min(words.len().saturating_sub(1)));
+                values.last(name, word.filter(|w| plain(w)).cloned());
                 out.extend(&chars[at..end]);
                 at = end;
                 continue;
             }
             if let Some(is_tool) = is_tool.filter(|_| !writes)
-                && let (Some(word), end) = value(chars, at, &values)
+                && let (Some(word), end) = value(chars, at, &values, place.single)
                 && end > at
                 // `"$P -l"` in quotes is one word, or a string a shell runs, read from inside.
                 && !(matches!(chars[at], '\'' | '"') && word.contains(' '))
                 && names(&word, is_tool)
-                && runs(chars, at)
+                && runs(chars, places, at)
             {
                 out.push_str(&word);
+                // (These read their words once more, quotes off.)
+                let twice = words_before(chars, places, at).is_none_or(|words| {
+                    let again = ["eval", "parallel", "ssh", "su", "watch"];
+                    words
+                        .iter()
+                        .any(|w| again.contains(&program_name(w).as_str()))
+                });
                 at = end;
                 writes = true;
+                tool_in = (!twice).then_some(string);
                 continue;
             }
         }
-        if let Some((value, end)) = expansion(chars, at, &values).filter(|_| writes) {
+        // Among a tool's own words, not in a string that a shell runs, these are text.
+        let escaped = place.escaped || (chars[at] == '\\' && chars.get(at + 1) == Some(&'$'));
+        let text = tool_in == Some(0) && writes && (place.single || escaped);
+        if let Some((value, end)) =
+            expansion(chars, at, &values, place.single).filter(|_| writes && !text)
+        {
             out.push_str(&value);
             at = end;
+            continue;
+        }
+        if text && escaped && !place.escaped {
+            // The `$` goes with its backslash.
+            out.extend(&chars[at..at + 2]);
+            at += 2;
             continue;
         }
         out.push(chars[at]);
         at += 1;
     }
-    (out, most)
+    Read {
+        line: out,
+        words: most,
+        maybe: any_maybe,
+    }
+}
+
+/// Whether the assignment at `at`, its value from `from`, may not hold for what comes after: it's
+/// made only if something failed (`cmd || P=ls`), or on one side of a pipe.
+fn maybe(chars: &[char], places: &[Place], at: usize, from: usize) -> bool {
+    let back = at.saturating_sub(MAX_BACK);
+    let before = chars[back..at]
+        .iter()
+        .rfind(|c| matches!(c, ';' | '|' | '&' | '\n'));
+    let end = word_end(chars, places, from);
+    let after = chars[end..]
+        .iter()
+        .take(MAX_BACK)
+        .position(|c| matches!(c, ';' | '|' | '&' | '\n'))
+        .map(|n| end + n);
+    before == Some(&'|') || after.is_some_and(|n| chars[n] == '|' && chars.get(n + 1) != Some(&'|'))
+}
+
+/// The words before `at` in its command, quotes off; none where its start is too far back. What
+/// another string holds is all one word.
+fn words_before(chars: &[char], places: &[Place], at: usize) -> Option<Vec<String>> {
+    let own = places[at].string;
+    // (Outside the string `at` is in, as outside any.)
+    let level = |n: usize| match own {
+        0 | UNCLEAR => own,
+        _ if n < own => 0,
+        _ => own,
+    };
+    let back = at.saturating_sub(MAX_BACK);
+    let from = (back..at)
+        .rev()
+        .find(|n| {
+            let ends = matches!(chars[*n], ';' | '|' | '&' | '(' | '{' | '`' | '\n' | '!');
+            ends && places[*n].string == level(*n)
+        })
+        .map(|n| n + 1)
+        .or((at <= MAX_BACK).then_some(0))?;
+    let mut words = vec![String::new()];
+    for n in from..at {
+        match chars[n].is_whitespace() && places[n].string == level(n) {
+            true => words.push(String::new()),
+            false => words.last_mut()?.push(chars[n]),
+        }
+    }
+    Some(
+        words
+            .iter()
+            .map(|w| w.trim_matches(['\'', '"']).to_string())
+            .filter(|w| !w.is_empty())
+            .collect(),
+    )
+}
+
+/// Words a command can come after without being one's argument.
+const LEADS: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", "time"];
+
+/// Whether what's at `at` is given to a command that sets variables with it, for good.
+fn declares(chars: &[char], places: &[Place], at: usize) -> bool {
+    let leads = |w: &str| LEADS.contains(&w) || matches!(w, "builtin" | "command");
+    words_before(chars, places, at).is_none_or(|words| {
+        (words.iter().find(|w| !leads(w))).is_some_and(|w| {
+            matches!(
+                w.as_str(),
+                "eval" | "export" | "declare" | "typeset" | "local" | "readonly"
+            )
+        })
+    })
+}
+
+/// Whether the assignment at `at`, its value from `from`, holds for what comes after its command:
+/// it's all of the command (`P=ls;`, `A=l B=s;`), or `export`'s.
+fn lasts(chars: &[char], places: &[Place], at: usize, from: usize) -> bool {
+    if declares(chars, places, at) {
+        return true;
+    }
+    let sets = |w: &String| LEADS.contains(&w.as_str()) || is_assignment(w);
+    let first = words_before(chars, places, at).is_some_and(|words| {
+        // (`a)` is a `case`'s, whose commands come after it.)
+        words.iter().all(sets) || words.last().is_some_and(|w| w.ends_with(')'))
+    });
+    if !first {
+        return false;
+    }
+    // Past the assignments after it, up to where the command ends or its program is.
+    let mut next = word_end(chars, places, from);
+    let far = (next + MAX_BACK).min(chars.len());
+    while next < far {
+        match chars[next] {
+            ' ' | '\t' => next += 1,
+            // (`2>/dev/null`)
+            c if c.is_ascii_digit() => {
+                next += 1;
+                if !matches!(chars.get(next), Some('0'..='9' | '<' | '>')) {
+                    return false;
+                }
+            }
+            '\\' if chars.get(next + 1) == Some(&'\n') => next += 2,
+            _ => match assignment(chars, next) {
+                Some((_, from, _)) => next = word_end(chars, places, from),
+                None => break,
+            },
+        }
+    }
+    // (With a redirect it's still the whole command, or near enough.)
+    next >= far
+        || matches!(
+            chars[next],
+            ';' | '|' | '&' | '\n' | '\r' | ')' | '}' | '`' | '\'' | '"' | '#' | '<' | '>'
+        )
+}
+
+/// Where the word that `from` is in ends, its strings and `$(…)` with it.
+fn word_end(chars: &[char], places: &[Place], from: usize) -> usize {
+    let own = places[from - 1].string;
+    let to = (from + MAX_WORD).min(chars.len());
+    let mut depth = 0;
+    let mut quote = None;
+    for at in from..to {
+        let (c, place) = (chars[at], places[at]);
+        if own != 0 && place.string != own {
+            return at;
+        }
+        if place.string != own || place.escaped {
+            continue;
+        }
+        match c {
+            c if quote.is_some() => quote = quote.filter(|q| *q != c),
+            '`' => quote = Some(c),
+            '\'' | '"' if own != 0 => quote = Some(c),
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            ';' | '&' | '|' | ')' | '<' | '>' => return at,
+            c if c.is_whitespace() => return at,
+            _ => {}
+        }
+    }
+    to
 }
 
 /// Whether the command `text` starts with is one `is_tool` knows, past the wrappers before it
@@ -131,29 +496,19 @@ fn names(text: &str, is_tool: fn(&str) -> bool) -> bool {
 
 /// Whether the word at `at` is a command's name: nothing before it in its command but words that
 /// lead to one (`do`, `sudo -u me`, `timeout 5`, `X=1`), or it starts a shell's `-c` string.
-fn runs(chars: &[char], at: usize) -> bool {
-    let from = chars[at.saturating_sub(MAX_BACK)..at]
-        .iter()
-        .rposition(|c| matches!(c, ';' | '|' | '&' | '(' | '{' | '`' | '\n' | '!'))
-        .map(|n| at.saturating_sub(MAX_BACK) + n + 1)
-        .or((at <= MAX_BACK).then_some(0));
-    let Some(from) = from else { return false };
-    let before: String = chars[from..at].iter().collect();
-    let words: Vec<&str> = before
-        .split_whitespace()
-        .map(|w| w.trim_matches(['\'', '"']))
-        .filter(|w| !w.is_empty())
-        .collect();
-    if words.last() == Some(&"-c") {
-        return true;
+fn runs(chars: &[char], places: &[Place], at: usize) -> bool {
+    let Some(words) = words_before(chars, places, at) else {
+        return false;
+    };
+    if words.last().is_some_and(|w| w == "-c") {
+        // (`grep -c` counts.)
+        return !ONLY_TEXT.contains(&program_name(&words[0]).as_str());
     }
     let leads = |w: &str| {
         WRAPPERS.contains(&program_name(w).as_str())
             || is_assignment(w)
-            || matches!(
-                w,
-                "do" | "then" | "else" | "elif" | "if" | "while" | "until" | "eval" | "time"
-            )
+            || LEADS.contains(&w)
+            || w == "eval"
     };
     words.iter().enumerate().all(|(i, w)| {
         leads(w)
@@ -204,11 +559,12 @@ fn assignment(chars: &[char], at: usize) -> Option<(String, usize, bool)> {
 }
 
 /// The value written at `from`, if it's plain once `values` are written in, and where it ends.
-fn value(chars: &[char], from: usize, values: &HashMap<String, String>) -> (Option<String>, usize) {
+/// `inner`: it's in a string that another shell runs.
+fn value(chars: &[char], from: usize, values: &Values, inner: bool) -> (Option<String>, usize) {
     let mut out = String::new();
     let mut at = from;
     while let Some(&c) = chars.get(at) {
-        if let Some((value, end)) = expansion(chars, at, values) {
+        if let Some((value, end)) = expansion(chars, at, values, inner) {
             out.push_str(&value);
             at = end;
             continue;
@@ -226,7 +582,8 @@ fn value(chars: &[char], from: usize, values: &HashMap<String, String>) -> (Opti
                 let Some(end) = close else { break };
                 let mut inside = at + 1;
                 while inside < end {
-                    match expansion(chars, inside, values).filter(|(_, to)| c == '"' && *to <= end)
+                    match expansion(chars, inside, values, inner)
+                        .filter(|(_, to)| c == '"' && *to <= end)
                     {
                         Some((value, to)) => {
                             out.push_str(&value);
@@ -277,11 +634,7 @@ fn loop_words(chars: &[char], at: usize) -> Option<(String, Vec<String>, usize)>
 
 /// What the expansion at `at` stands for, where the line says, and where it ends: `$P`, `${P}`
 /// (`\$P` in a string another shell runs), `$(which ps)`, `` `command -v ps` ``.
-fn expansion(
-    chars: &[char],
-    at: usize,
-    values: &HashMap<String, String>,
-) -> Option<(String, usize)> {
+fn expansion(chars: &[char], at: usize, values: &Values, inner: bool) -> Option<(String, usize)> {
     let dollar = match chars[at] {
         '\\' if chars.get(at + 1) == Some(&'$') => at + 1,
         '$' => at,
@@ -291,6 +644,7 @@ fn expansion(
         }
         _ => return None,
     };
+    let inner = inner || dollar > at;
     match chars.get(dollar + 1)? {
         '(' => {
             let end = close(chars, dollar + 2, ')')?;
@@ -308,12 +662,12 @@ fn expansion(
             if !inside.is_empty() && other.is_none() {
                 return None;
             }
-            let value = values.get(&name).cloned();
+            let value = values.get(&name, inner).cloned();
             Some((value.or_else(|| other.map(str::to_string))?, to + 1))
         }
         _ => {
             let (name, end) = name(chars, dollar + 1)?;
-            Some((values.get(&name)?.clone(), end))
+            Some((values.get(&name, inner)?.clone(), end))
         }
     }
 }
@@ -411,6 +765,83 @@ mod tests {
         }
     }
 
+    /// A variable holds what the shell would have in it at that point of the line.
+    #[test]
+    fn a_value_holds_as_long_as_the_shell_keeps_it() {
+        let commands = |raw: &str| commands(raw, |name| name == "ls");
+        for (raw, want) in [
+            // Set for one command, or handed to one.
+            ("P=x; P=ls true; $P -l", None),
+            ("P=x; env P=ls true; $P -l", None),
+            ("P=x; make P=ls; $P -l", None),
+            ("P=x; P=ls $P -l", None),
+            // In a subshell, or in a string another shell runs.
+            ("P=x; (P=ls); $P -l", None),
+            ("P=x; a=\"$(P=ls; echo b)\"; $P -l", None),
+            ("P=x; sh -c 'P=ls'; $P -l", None),
+            // That shell and that subshell have it.
+            ("P=x; P=ls sh -c '$P -l'", Some("P=x; P=ls sh -c 'ls -l'")),
+            (
+                "P=x; P=ls sh -c \"\\$P -l\"",
+                Some("P=x; P=ls sh -c \"ls -l\""),
+            ),
+            ("P=x; (P=ls; $P -l); $P", Some("P=x; (P=ls; ls -l); $P")),
+            (
+                "P=x; bash -lc 'P=ls; $P -l'",
+                Some("P=x; bash -lc 'P=ls; ls -l'"),
+            ),
+            // Set for good.
+            ("P=x; P=ls; $P -l", Some("P=x; P=ls; ls -l")),
+            ("P=x; export P=ls; $P", Some("P=x; export P=ls; ls")),
+            ("P=x; export \"P=ls\"; $P", Some("P=x; export \"P=ls\"; ls")),
+            ("P=x; eval 'P=ls'; $P", Some("P=x; eval 'P=ls'; ls")),
+            ("P=x; P=ls A=b; $P", Some("P=x; P=ls A=b; ls")),
+            (
+                "P=x; if true; then P=ls; fi; $P",
+                Some("P=x; if true; then P=ls; fi; ls"),
+            ),
+            ("P=x; { P=ls; }; $P", Some("P=x; { P=ls; }; ls")),
+            (
+                "P=x; case a in a) P=ls;; esac; $P",
+                Some("P=x; case a in a) P=ls;; esac; ls"),
+            ),
+            // An apostrophe in a note is no string's start.
+            (
+                "# don't\nP=x; P=ls; $P -l",
+                Some("# don't\nP=x; P=ls; ls -l"),
+            ),
+            (
+                "cat <<E\ndon't\nE\nP=ls; $P -l",
+                Some("cat <<E\ndon't\nE\nP=ls; ls -l"),
+            ),
+        ] {
+            let want: Vec<String> = want.into_iter().map(String::from).collect();
+            assert_eq!(commands(raw), want, "{raw}");
+        }
+    }
+
+    /// `'$F'` and `\$F` are text to the tool they're given to, and variables to a shell.
+    #[test]
+    fn a_quoted_reference_stays_as_it_is() {
+        let commands = |raw: &str| commands(raw, |name| name == "ls");
+        for raw in [
+            "F=-l; ls '$F'",
+            "F=-l; ls \\$F",
+            "F=-l; ls \"\\$F\"",
+            "P=ls F=-l; grep -c '$P $F' x",
+        ] {
+            assert_eq!(commands(raw), Vec::<String>::new(), "{raw}");
+        }
+        for (raw, want) in [
+            ("F=-l; ls \"$F\" '$F'", "F=-l; ls \"-l\" '$F'"),
+            ("F=-l; sh -c 'ls $F'", "F=-l; sh -c 'ls -l'"),
+            ("F=-l; sh -c \"ls \\$F\"", "F=-l; sh -c \"ls -l\""),
+            ("F=-l; sh -c 'ls \"$F\"'", "F=-l; sh -c 'ls \"-l\"'"),
+        ] {
+            assert_eq!(commands(raw), [want], "{raw}");
+        }
+    }
+
     /// A long line takes no longer than its length.
     #[test]
     fn a_long_line_is_read_once_over() {
@@ -433,6 +864,8 @@ mod tests {
             "M='a; rm b'; echo $M",
             "M=\"it's $(date)\"; echo \"$M\"",
             "P=ls; P=$(pick); $P",
+            "P=ls; P=$(pick one \"or two\"); $P",
+            "P=ls; P=\"$(pick one)\"; $P",
             "P=$(cat name); $P",
             "echo '$' `date`",
             "P=",

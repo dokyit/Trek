@@ -204,7 +204,7 @@ mobile-paired-none = None yet. A paired phone shows your threads and answers wha
 mobile-paired-none-off = None yet. A paired phone shows your threads and answers what they ask, from Trek on iPhone or a phone's browser, while the agents keep running on { -this-computer }. To pair one, turn on Let your phone connect above, then Show pairing code.
 mobile-unpair = Unpair
 # Under a device listed as a phone that says it's a computer. $seen: "Connected now".
-mobile-pair-again = { $seen }. It says it's a computer, but it was paired with a very old Trek, so it's treated as a phone. If it's yours, pair it again: choose “{ mobile-pair-show }” here, then “{ mobile-machine-add }” in Settings › Phone & Machines on that computer.
+mobile-pair-again = { $seen }. It says it's a computer, but it was paired with a very old Trek, so it's treated as a phone. If it's yours, pair it again: choose “{ mobile-pair-show }” here, then “{ mobile-pair-iphone }” if it's offered, and copy the link under “{ mobile-pair-machine }”. On that computer, choose “{ mobile-machine-add }” in Settings › Phone & Machines and paste it.
 mobile-unpair-offline = Let your phone connect is off, so an unpaired phone or machine can't be told now. It's turned away the next time it tries to connect.
 mobile-paired-machines = Machines paired with { -this-computer }
 mobile-agent-threads = Agents may start threads here

@@ -319,10 +319,15 @@ fn fixed(words: &[&str]) -> Vec<Word> {
 }
 
 /// Whether `code` runs `program` with words that `reads` says it of: as a command in a string
-/// (`os.system('ps aux')`), or as a list of them (`['ps', 'aux']`).
+/// (`os.system('ps aux')`), or as a list of them (`['ps', 'aux']`). Not what it only prints, nor
+/// anything in code that only handles text.
 fn code_runs(code: &str, program: &str, reads: impl Fn(&[&str]) -> bool) -> bool {
     code.contains(program)
+        && !only_handles_text(code)
         && strings_in(code).iter().any(|(string, after)| {
+            if is_printed(code, code.len() - after.len() - string.len() - 2) {
+                return false;
+            }
             if program_name(string) == program {
                 return reads(&strings_listed(after));
             }
@@ -336,6 +341,208 @@ fn code_runs(code: &str, program: &str, reads: impl Fn(&[&str]) -> bool) -> bool
                         && reads(&words.collect::<Vec<_>>())
                 })
         })
+}
+
+/// Calls that hand their text to the terminal or a log.
+const PRINTS: &[&str] = &[
+    "print", "println", "puts", "say", "log", "info", "warn", "warning", "error", "debug",
+];
+
+/// What they're called on, where they are on something: another one's `puts` may be a shell's.
+const PRINTERS: &[&str] = &["console", "log", "logger", "logging", "stderr", "stdout"];
+
+/// Whether the string that starts at `at` in `code` is something the code prints: the call it's in
+/// is one of `PRINTS`, and nothing in that call may run it.
+fn is_printed(code: &str, at: usize) -> bool {
+    // (`` print(`ls`) `` prints what a command says.)
+    if code[at..].starts_with('`') {
+        return false;
+    }
+    let from = code[..at]
+        .char_indices()
+        .rev()
+        .take(MAX_CALL)
+        .last()
+        .map_or(at, |(from, _)| from);
+    let mut closed = 0;
+    for (n, c) in code[from..at].char_indices().rev() {
+        match c {
+            ')' | ']' | '}' => closed += 1,
+            '(' | '[' | '{' if closed > 0 => closed -= 1,
+            // One of a list's, which may be there to be gone through.
+            '[' | '{' => return false,
+            '(' => {
+                let before = code[from..from + n].trim_end();
+                let name = called(before);
+                // Brackets that only group (`(('a'))`): the call is further out.
+                if name.is_empty() && !calls_a_result(before) {
+                    continue;
+                }
+                let before = &before[..before.len() - name.len()];
+                let printer = match before.strip_suffix('.') {
+                    Some(on) => PRINTERS.contains(&called(on)),
+                    // (Not a call that is itself in quotes.)
+                    None => !before.ends_with(['\'', '"', '`']),
+                };
+                return PRINTS.contains(&name)
+                    && printer
+                    && given_to(&code[from + n + 1..]).is_some_and(|given| {
+                        let given = given.to_lowercase();
+                        // (`print(…, file=shell.stdin)`)
+                        !given.contains("file=")
+                            && !RUNS.iter().any(|w| *w != "|" && given.contains(w))
+                    });
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// What a call is given, up to the bracket that closes it, where that isn't far.
+fn given_to(code: &str) -> Option<&str> {
+    let mut open = 0;
+    let mut quote = None;
+    let mut escaped = false;
+    for (at, c) in code.char_indices().take(MAX_STRING) {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            c if quote.is_some() => quote = quote.filter(|q| *q != c),
+            '\'' | '"' | '`' => quote = Some(c),
+            '(' => open += 1,
+            ')' if open == 0 => return Some(&code[..at]),
+            ')' => open -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// How far back from a string the call it's in is looked for.
+const MAX_CALL: usize = 512;
+
+/// The name of what's called at the end of `code`, before its `(`.
+fn called(code: &str) -> &str {
+    let start = code
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| c.is_alphanumeric() || *c == '_')
+        .last()
+        .map_or(code.len(), |(at, _)| at);
+    &code[start..]
+}
+
+/// Whether a `(` after `code` calls what an earlier call gave (`f()(…)`).
+fn calls_a_result(code: &str) -> bool {
+    code.trim_end().ends_with([')', ']', '}'])
+}
+
+/// Calls that read, write or change text and run nothing: what a script that edits a file is
+/// made of.
+const TEXT_CALLS: &[&str] = &[
+    "Path",
+    "append",
+    "count",
+    "dict",
+    "dump",
+    "dumps",
+    "encode",
+    "decode",
+    "endswith",
+    "enumerate",
+    "exists",
+    "extend",
+    "find",
+    "findall",
+    "format",
+    "get",
+    "group",
+    "index",
+    "insert",
+    "int",
+    "isinstance",
+    "items",
+    "join",
+    "keys",
+    "len",
+    "list",
+    "load",
+    "loads",
+    "lower",
+    "lstrip",
+    "match",
+    "open",
+    "parse",
+    "range",
+    "read",
+    "readFileSync",
+    "read_text",
+    "readlines",
+    "replace",
+    "replaceAll",
+    "require",
+    "rfind",
+    "rstrip",
+    "search",
+    "set",
+    "sorted",
+    "split",
+    "splitlines",
+    "startswith",
+    "str",
+    "stringify",
+    "strip",
+    "sub",
+    "subn",
+    "sum",
+    "tuple",
+    "upper",
+    "values",
+    "write",
+    "writeFileSync",
+    "write_text",
+    "writelines",
+];
+
+/// Words in code that may run a command, whatever they're part of. (Where a language needs no
+/// brackets for it: Ruby's `system 'ls'`, Perl's `open F, 'ls|'`.)
+const RUNS: &[&str] = &[
+    "`",
+    "|",
+    "%x",
+    "child_process",
+    "exec",
+    "import_module",
+    "__import__",
+    "popen",
+    "pty",
+    "qx",
+    "spawn",
+    "subprocess",
+    "system",
+];
+
+/// Whether all that `code` calls are `TEXT_CALLS` and `PRINTS`: a string in it is text.
+fn only_handles_text(code: &str) -> bool {
+    let lower = code.to_lowercase();
+    if RUNS.iter().any(|w| lower.contains(w)) {
+        return false;
+    }
+    let words = [
+        "and", "assert", "else", "for", "if", "in", "not", "or", "return", "while",
+    ];
+    let texts =
+        |name: &str| PRINTS.contains(&name) || TEXT_CALLS.contains(&name) || words.contains(&name);
+    // A call is a name before a bracket, or before a string with a space between (`sh 'ls'`).
+    code.match_indices(['(', '\'', '"']).all(|(at, open)| {
+        let before = &code[..at];
+        let name = called(before.trim_end());
+        match open {
+            "(" => texts(name) || (name.is_empty() && !calls_a_result(before)),
+            _ => name.is_empty() || !before.ends_with([' ', '\t']) || texts(name),
+        }
+    })
 }
 
 /// Whether another language's code reads other programs' environments: it runs `ps` for them, as

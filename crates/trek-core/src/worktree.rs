@@ -281,8 +281,15 @@ pub fn copy_files(repo: &Path, dest: &Path, entries: &[String]) -> Copied {
         }
     }
     // Each once, and not a linked folder that's on the list itself and so was copied.
-    let mut seen: HashSet<PathBuf> = copied.files.iter().map(PathBuf::from).collect();
-    copied.left_out.retain(|f| seen.insert(PathBuf::from(f)));
+    // (However the list spells it: `.env`, `./.env`.)
+    let key = |f: &String| {
+        in_project(repo, Path::new(f)).unwrap_or_else(|| {
+            let parts = Path::new(f).components();
+            parts.filter(|c| *c != Component::CurDir).collect()
+        })
+    };
+    let mut seen: HashSet<PathBuf> = copied.files.iter().map(key).collect();
+    copied.left_out.retain(|f| seen.insert(key(f)));
     copied
 }
 
@@ -869,7 +876,11 @@ pub fn checkout_root(dir: &Path) -> PathBuf {
 
 /// The main checkout a linked worktree belongs to (`None` for anything else).
 pub fn main_checkout(dir: &Path) -> Option<PathBuf> {
-    let dot_git = std::fs::read_to_string(dir.join(".git")).ok()?;
+    // (Only a plain file: reading a pipe would wait for someone to write to it.)
+    let read = |file: PathBuf| {
+        (file.is_file().then_some(file)).and_then(|file| std::fs::read_to_string(file).ok())
+    };
+    let dot_git = read(dir.join(".git"))?;
     let gitdir = PathBuf::from(dot_git.trim().strip_prefix("gitdir:")?.trim());
     let gitdir = if gitdir.is_absolute() {
         gitdir
@@ -877,7 +888,7 @@ pub fn main_checkout(dir: &Path) -> Option<PathBuf> {
         dir.join(gitdir)
     };
     // Submodules have a `.git` file too, without `commondir`.
-    let relative = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+    let relative = read(gitdir.join("commondir"))?;
     // `commondir` is relative (`../..`): resolve it by hand, keeping the path as git wrote it.
     let mut common = PathBuf::new();
     for c in gitdir.join(relative.trim()).components() {
@@ -1060,6 +1071,37 @@ mod tests {
         ] {
             assert!(wt.join(file).symlink_metadata().is_err(), "{file}");
         }
+    }
+
+    /// One file is one file, however the list spells it.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_listed_twice_in_other_words_counts_once() {
+        use std::os::unix::fs::symlink;
+        let root = tmp().join("spelled-twice");
+        let (repo, wt) = (root.join("repo"), root.join("wt"));
+        for d in [&repo.join("local/deep"), &wt] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        git(&repo, &["init", "-q"]).unwrap();
+        std::fs::write(repo.join(".gitignore"), "local\n.env\n").unwrap();
+        std::fs::write(repo.join("local/deep/e"), "e\n").unwrap();
+        std::fs::write(root.join("theirs"), "x\n").unwrap();
+        symlink("deep", repo.join("local/h")).unwrap();
+        symlink("../theirs", repo.join(".env")).unwrap();
+        let entries = [
+            "local",
+            "./local/h/",
+            ".env",
+            "./.env",
+            "../theirs",
+            "./../theirs",
+        ]
+        .map(String::from);
+        let copied = copy_files(&repo, &wt, &entries);
+        assert_eq!(copied.files, ["local", "./local/h/"]);
+        assert_eq!(copied.left_out, [".env", "../theirs"]);
+        assert!(wt.join("local/h/e").exists());
     }
 
     /// The same for a Windows junction, which needs no rights to make.
