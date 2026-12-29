@@ -195,6 +195,40 @@ pub struct Fold {
     pub toggle: std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
 }
 
+/// Keep a finished card at its usual height, even above a terminal in a split pane.
+/// The count in its footer opens the same list as the progress row did.
+pub(super) fn finished(ix: usize, card: &Card, fold: &Fold, ink: &Ink, cx: &App) -> AnyElement {
+    let tally = Tally::of(&card.checks);
+    let count = t!(
+        "pr-checks-passed-of",
+        passed = tally.passed,
+        count = tally.total()
+    );
+    let toggle = fold.toggle.clone();
+    h_flex()
+        .id(("pr-checks", ix))
+        .keyboard_reachable(cx)
+        .aria_label(count.clone())
+        .aria_expanded(fold.open)
+        .cursor_pointer()
+        .rounded_control()
+        .hover(|s| s.bg(ink.pill))
+        .gap(px(4.))
+        .flex_none()
+        .child(count)
+        .child(
+            Icon::new(if fold.open {
+                IconName::ChevronUp
+            } else {
+                IconName::ChevronDown
+            })
+            .xsmall(),
+        )
+        .on_click(move |event, window, cx| toggle(event, window, cx))
+        .test_support()
+        .into_any_element()
+}
+
 /// While checks run: how many passed of those that count, a line for it, and what still runs.
 /// What failed comes first, by name. A click unfolds the list of them all.
 pub(super) fn section(
@@ -207,10 +241,7 @@ pub(super) fn section(
 ) -> Option<AnyElement> {
     let tally = Tally::of(&card.checks);
     if card.kind != Kind::Pr
-        || !matches!(
-            card.phase,
-            Phase::Checking | Phase::Open | Phase::Ready | Phase::Merging | Phase::Merged
-        )
+        || !matches!(card.phase, Phase::Checking | Phase::Open)
         || tally.total() == 0
     {
         return None;
@@ -421,7 +452,7 @@ impl Group {
 }
 
 /// Every check by name, under where it stands, in two columns where there's room.
-fn every(ix: usize, card: &Card, hue: &Hues, ink: &Ink, cx: &App) -> AnyElement {
+pub(super) fn every(ix: usize, card: &Card, hue: &Hues, ink: &Ink, cx: &App) -> AnyElement {
     const LINE: f32 = 20.;
     let groups = Group::ALL.into_iter().filter_map(|group| {
         let of: Vec<(usize, &Check)> = (card.checks.iter().enumerate())

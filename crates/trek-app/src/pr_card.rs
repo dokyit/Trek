@@ -5391,6 +5391,11 @@ fn footer(
     let mut chips: Vec<AnyElement> = vec![];
     let mut buttons: Vec<AnyElement> = vec![];
 
+    let finished = actions.checks.as_ref().filter(|_| {
+        card.kind == Kind::Pr
+            && matches!(card.phase, Phase::Ready | Phase::Merging | Phase::Merged)
+            && checks::Tally::of(&card.checks).total() > 0
+    });
     let (tile, title, sub): (AnyElement, String, Option<AnyElement>) = match card.kind {
         Kind::Pr => match card.phase {
             Phase::Conflicted => {
@@ -5441,7 +5446,11 @@ fn footer(
                 (
                     lead(Icon::new(IconName::Check), hue.green),
                     t!("pr-ready"),
-                    sub_text(ready_detail(card)),
+                    sub_text(if finished.is_some() {
+                        t!("pr-no-conflicts")
+                    } else {
+                        ready_detail(card)
+                    }),
                 )
             }
             Phase::Merged => {
@@ -5652,6 +5661,11 @@ fn footer(
                                                 .text_size(px(text::BODY))
                                                 .line_height(px(17.))
                                                 .text_color(ink.muted)
+                                                .when_some(finished, |row, fold| {
+                                                    row.gap(px(6.)).child(checks::finished(
+                                                        ix, card, fold, ink, cx,
+                                                    ))
+                                                })
                                                 .child(sub),
                                         )
                                     }),
@@ -5667,6 +5681,9 @@ fn footer(
                         )
                     }),
             )
+            .when(finished.is_some_and(|fold| fold.open), |el| {
+                el.child(checks::every(ix, card, hue, ink, cx))
+            })
             .when(!chips.is_empty(), |el| {
                 el.child(
                     h_flex()
