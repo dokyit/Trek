@@ -1803,7 +1803,14 @@ extension ThreadSummary {
     /// settled yet. A settled failure is history, as on the Mac (whose row still says "Failed"):
     /// counted, it raised a hand on the tab bar that no row under "Needs you" answered for. Only a
     /// failure can be settled with `needs`: a thread that asks for something is in the inbox.
-    var waitsOnYou: Bool { section != .settled && (needs != nil || runState == .needsYou || runState == .failed) }
+    /// Not one paused at its usage limit: the Mac's badge and its "Needs you" leave it out (it
+    /// asks nothing yet, and goes on or is resumed), and its Basecamp lists it for review. Counted
+    /// here, the sidebar said one more than Basecamp's page.
+    var waitsOnYou: Bool { section != .settled && ((needs != nil && !pausedAtLimit) || runState == .needsYou || runState == .failed) }
+
+    /// Paused at its usage limit, which is all it says of itself: its row says "Paused", among
+    /// the threads that wait on nobody.
+    var pausedAtLimit: Bool { needs?.kind == .limit }
 }
 
 extension AppModel {
