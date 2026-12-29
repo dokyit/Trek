@@ -114,22 +114,53 @@ struct MuseView: View {
 struct MuseRowLabel: View {
     var muse: MuseRow
     var link: HostLink
+    /// Among the bots' own rows (the Bots list): set as a bot's row is, with its figure's size,
+    /// its name's weight and one line of words under it.
+    var asBot = false
     /// Beside a chat, among the bots' rows there: their size, and one line under the name.
     var small = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// How it is, then what it may do: a bot's line, state first.
+    private var line: Text {
+        let may = muse.may ?? ""
+        if small { return Text([muse.words, may].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Trek.muted) }
+        let tint: Color = switch muse.state {
+        case .connected: Trek.foreground
+        case .cantReach: Trek.failed
+        case .off, .connecting, .unknown: Trek.muted
+        }
+        let state = Text(muse.words).fontWeight(.semibold).foregroundStyle(tint)
+        if may.isEmpty { return state }
+        return Text("\(state)\(Text(verbatim: " · ").foregroundStyle(Trek.muted))\(Text(may).foregroundStyle(Trek.muted))")
+    }
 
     var body: some View {
-        if small {
-            HStack(spacing: 12) {
-                BotAvatar(hash: muse.avatar, bot: muse.id, link: link, size: 44)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(muse.name).font(.ui(.body).weight(.semibold)).foregroundStyle(Trek.foreground).lineLimit(1)
-                    Text([muse.words, muse.may ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.ui(.subheadline))
-                        .foregroundStyle(Trek.muted)
-                        .lineLimit(1)
+        if asBot || small {
+            // `BotListLabel`'s measures, so the row stands in line with the bots above it.
+            let name = Text(muse.name).font(.ui(.body).weight(.semibold)).foregroundStyle(Trek.foreground).lineLimit(1)
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // One thing a line, as a bot's row at these sizes.
+                    VStack(alignment: .leading, spacing: 4) {
+                        BotAvatar(hash: muse.avatar, bot: muse.id, link: link, size: 72)
+                        name
+                        line.font(.ui(.subheadline)).lineLimit(3)
+                    }
+                    .padding(.vertical, 10)
+                } else {
+                    HStack(alignment: small ? .center : .top, spacing: small ? 12 : 14) {
+                        BotAvatar(hash: muse.avatar, bot: muse.id, link: link, size: small ? 44 : 56)
+                        VStack(alignment: .leading, spacing: 1) {
+                            name
+                            line.font(.ui(.subheadline)).lineLimit(small ? 1 : 2)
+                        }
+                        .padding(.top, small ? 0 : 5)
+                    }
+                    .padding(.vertical, 8)
                 }
             }
-            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
         } else {
             HStack(spacing: 12) {

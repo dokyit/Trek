@@ -137,23 +137,105 @@ struct AnsweredRowsKeptTests {
     }
 }
 
+/// Rows answered in place stand where they were until they close up together.
+struct StandingRowsTests {
+    private func listed(_ id: String) -> ReviewRow {
+        ReviewRow(threadId: id, title: "Migrate the schema", status: .needsYou, label: "Approval",
+                  agent: AgentRef(key: "claude-code", name: "Claude Code"), updatedAt: 1_791_020_400_000, needsYou: true)
+    }
+    private func answer(_ id: String, allowed: Bool = true) -> AnswerInPlace.Stood {
+        AnswerInPlace.Stood(row: listed(id), ask: RowAsk(requestId: "r-\(id)", detail: "pnpm test"), words: nil, allowed: allowed)
+    }
+
+    /// The computer's list drops the answered row when it is read again: the row is still drawn,
+    /// between the two it stood between, so nothing moved under a second tap.
+    @Test func anAnsweredRowStaysWhereItStood() {
+        var standing = StandingRows()
+        standing.sent(answer("b"), among: ["a", "b", "c"])
+        #expect(standing.drawn([listed("a"), listed("b"), listed("c")]).map(\.threadId) == ["a", "b", "c"])
+        standing.landed("b", took: true)
+        #expect(standing.drawn([listed("a"), listed("c")]).map(\.threadId) == ["a", "b", "c"])
+        #expect(standing["b"]?.says == "Allowed")
+    }
+
+    /// The row is drawn as it was when answered, whatever the computer says of it since.
+    @Test func itIsDrawnAsItWasAnswered() {
+        var standing = StandingRows()
+        standing.sent(answer("b"), among: ["a", "b"])
+        var later = listed("b")
+        later.title = "Migrate the schema, second try"
+        #expect(standing.drawn([listed("a"), later]) == [listed("a"), listed("b")])
+    }
+
+    @Test func aRequestThatComesInSinceWaitsUnderThemAll() {
+        var standing = StandingRows()
+        standing.sent(answer("a"), among: ["a", "b"])
+        #expect(standing.drawn([listed("new"), listed("b")]).map(\.threadId) == ["a", "b", "new"])
+        // Answered too, it keeps that place when the computer's list drops it.
+        standing.sent(answer("new"), among: ["a", "b", "new"])
+        #expect(standing.drawn([listed("b")]).map(\.threadId) == ["a", "b", "new"])
+    }
+
+    /// Three rows allowed one after the other: each stands, and they go together, once each has
+    /// the computer's word.
+    @Test func threeInARowCloseUpTogether() {
+        var standing = StandingRows()
+        let all = ["a", "b", "c", "d"]
+        for id in ["a", "b", "c"] { standing.sent(answer(id), among: all) }
+        #expect(standing.drawn([listed("d")]).map(\.threadId) == all)
+        standing.landed("a", took: true)
+        standing.landed("b", took: true)
+        #expect(!standing.settled, "one answer is still on its way")
+        standing.landed("c", took: true)
+        #expect(standing.settled)
+        let left = standing.close()
+        #expect(left.keys.sorted() == ["a", "b", "c"])
+        #expect(left["a"] == AnswerInPlace.Answered(requestId: "r-a", row: listed("a")))
+        #expect(standing.isEmpty && standing.drawn([listed("d")]) == [listed("d")])
+    }
+
+    @Test func anAnswerTheComputerRefusedGivesTheRowBack() {
+        var standing = StandingRows()
+        standing.sent(answer("a", allowed: false), among: ["a", "b"])
+        #expect(standing["a"]?.says == "Denying…")
+        standing.landed("a", took: false)
+        #expect(standing.isEmpty && !standing.settled)
+        #expect(standing.drawn([listed("a"), listed("b")]) == [listed("a"), listed("b")])
+    }
+
+    @Test func aRowTheComputerDroppedThatWasNotAnsweredHereLeaves() {
+        var standing = StandingRows()
+        standing.sent(answer("a"), among: ["a", "b", "c"])
+        #expect(standing.drawn([listed("c")]).map(\.threadId) == ["a", "c"])
+    }
+
+    @Test func whatStandsWhereTheButtonsStood() {
+        var stood = answer("a")
+        #expect(stood.says == "Allowing…")
+        stood.landed = true
+        #expect(stood.says == "Allowed")
+        stood.allowed = false
+        #expect(stood.says == "Denied")
+    }
+}
+
 /// The line Basecamp says in place of its lists.
 struct BasecampQuietTests {
     @Test func somethingNeedsYou() {
         #expect(BasecampQuiet.of(needs: 2, review: 0, working: 0, listsWork: true) == .busy)
-        #expect(BasecampQuiet.busy.words == nil)
+        #expect(BasecampQuiet.busy.words() == nil)
     }
 
     @Test func nothingNeedsYouOverWhatIsListed() {
         #expect(BasecampQuiet.of(needs: 0, review: 3, working: 0, listsWork: false) == .nothingNeedsYou)
         #expect(BasecampQuiet.of(needs: 0, review: 0, working: 2, listsWork: true) == .nothingNeedsYou)
-        #expect(BasecampQuiet.nothingNeedsYou.words == "Nothing needs you")
+        #expect(BasecampQuiet.nothingNeedsYou.words() == "Nothing needs you")
     }
 
     @Test func aPhoneCountsTheWorkItDoesNotList() {
         #expect(BasecampQuiet.of(needs: 0, review: 0, working: 2, listsWork: false) == .atWork(2))
-        #expect(BasecampQuiet.atWork(2).words == "Nothing needs you. 2 threads are at work.")
-        #expect(BasecampQuiet.atWork(1).words == "Nothing needs you. 1 thread is at work.")
+        #expect(BasecampQuiet.atWork(2).words() == "Nothing needs you. 2 threads are at work.")
+        #expect(BasecampQuiet.atWork(1).words() == "Nothing needs you. 1 thread is at work.")
         // With rows under it, the line stays short.
         #expect(BasecampQuiet.of(needs: 0, review: 1, working: 2, listsWork: false) == .nothingNeedsYou)
     }
@@ -161,6 +243,135 @@ struct BasecampQuietTests {
     @Test func nothingAtAll() {
         #expect(BasecampQuiet.of(needs: 0, review: 0, working: 0, listsWork: true) == .idle)
         #expect(BasecampQuiet.of(needs: 0, review: 0, working: 0, listsWork: false) == .idle)
-        #expect(BasecampQuiet.idle.words == "Nothing needs you, and nothing is running")
+        #expect(BasecampQuiet.idle.words() == "Nothing needs you, and nothing is running")
+    }
+
+    /// Basecamp is one computer's. While threads wait on another, or on this device, the line
+    /// says whose it is: the list beside it still has a "Needs you".
+    @Test func theLineNamesItsComputerWhileThreadsWaitElsewhere() {
+        #expect(BasecampQuiet.nothingNeedsYou.words(on: "Studio") == "Nothing needs you on Studio")
+        #expect(BasecampQuiet.atWork(2).words(on: "Studio") == "Nothing needs you on Studio. 2 threads are at work.")
+        #expect(BasecampQuiet.idle.words(on: "Studio") == "Nothing needs you on Studio, and nothing is running there")
+        #expect(BasecampQuiet.busy.words(on: "Studio") == nil)
+    }
+}
+
+/// What waits for the user somewhere other than the computer Basecamp shows.
+@MainActor
+struct WaitingElsewhereTests {
+    private func owns(_ id: String) -> Bool { id.hasPrefix("mac:") }
+
+    @Test func onlyOtherPlacesCount() throws {
+        let threads = [
+            try row(["id": "mac:a", "needs": approval]),
+            try row(["id": "pc:b", "needs": approval]),
+            try row(["id": "phone:c", "run_state": "failed"]),
+            try row(["id": "pc:d"]),
+        ]
+        #expect(BasecampQuiet.elsewhere(threads, owns: owns) == 2)
+        #expect(BasecampQuiet.elsewhere([threads[0], threads[3]], owns: owns) == 0)
+    }
+
+    /// As the list's "Needs you" counts: a snoozed thread and a settled failure raise no hand.
+    @Test func whatTheListDoesNotCountIsNotCounted() throws {
+        let threads = [
+            try row(["id": "pc:a", "needs": approval, "section": "snoozed"]),
+            try row(["id": "pc:b", "run_state": "failed", "section": "settled"]),
+        ]
+        #expect(BasecampQuiet.elsewhere(threads, owns: owns) == 0)
+    }
+}
+
+/// Basecamp's page and the count beside "Basecamp" read one list.
+struct BasecampWaitingTests {
+    private func listed(_ id: String) -> ReviewRow {
+        ReviewRow(threadId: id, title: "Migrate the schema", status: .needsYou, label: "Approval",
+                  agent: AgentRef(key: "claude-code", name: "Claude Code"), updatedAt: 1_791_020_400_000, needsYou: true)
+    }
+    private func read(_ range: BasecampRange, at: Int64, _ rows: [ReviewRow]) -> Basecamp {
+        Basecamp(range: range, greeting: "", title: "", updatedAt: at, review: rows)
+    }
+
+    /// "This week" was read after "Today": its rows are the newer word, for the page and the
+    /// count alike. (The count once read only "Today", and stood still while the page moved on.)
+    @Test func theNewestReadSpeaksForEveryRange() {
+        let today = read(.today, at: 100, [listed("a"), listed("b")])
+        let week = read(.week, at: 200, [listed("b")])
+        let all = [BasecampRange.today: today, .week: week]
+        #expect(Basecamp.waiting(in: all, range: .today, together: true) == [listed("b")])
+        #expect(Basecamp.waiting(in: all, range: .week, together: true) == [listed("b")])
+        // Only "This week" was ever read (the pick is remembered): there is still a count.
+        #expect(Basecamp.waiting(in: [.week: week], range: .today, together: true) == [listed("b")])
+    }
+
+    @Test func anOlderComputerSpeaksPerRange() {
+        let today = read(.today, at: 100, [listed("a"), listed("b")])
+        let week = read(.week, at: 200, [listed("b")])
+        let all = [BasecampRange.today: today, .week: week]
+        #expect(Basecamp.waiting(in: all, range: .today, together: false) == [listed("a"), listed("b")])
+        #expect(Basecamp.waiting(in: [.week: week], range: .today, together: false).isEmpty)
+    }
+
+    @Test func nothingReadIsNothingListed() {
+        #expect(Basecamp.waiting(in: [:], range: .today, together: true).isEmpty)
+    }
+}
+
+/// The demo's quieter computers change the threads themselves, so the list, the count beside
+/// Basecamp and Basecamp's page all say the same.
+@MainActor
+struct QuietDemoTests {
+    @Test func quietLeavesNothingWaitingAndKeepsTheRest() throws {
+        let asks = try row(["needs": approval, "ask": ["request_id": "r1", "detail": "pnpm test settings"], "run_state": "needs-you"])
+        let failed = try row(["run_state": "failed"])
+        let works = try row(["run_state": "working", "section": "working"])
+        let unread = try row(["unseen": true])
+        for thread in [asks, failed] {
+            let shown = MockHost.shown(thread, as: "quiet")
+            #expect(!shown.waitsOnYou && shown.needs == nil && shown.ask == nil && shown.runState == .idle)
+        }
+        #expect(MockHost.shown(works, as: "quiet") == works)
+        #expect(MockHost.shown(unread, as: "quiet") == unread)
+    }
+
+    @Test func idleLeavesNothingWaitingWorkingOrUnread() throws {
+        let threads = [
+            try row(["needs": approval, "run_state": "needs-you"]),
+            try row(["run_state": "working", "section": "working"]),
+            try row(["unseen": true]),
+        ]
+        for thread in threads {
+            let shown = MockHost.shown(thread, as: "idle")
+            #expect(!shown.waitsOnYou && !shown.atWork && !shown.unseen && shown.section == .settled)
+        }
+    }
+
+    @Test func withoutTheSwitchTheDemoIsAsItWas() throws {
+        let asks = try row(["needs": approval, "run_state": "needs-you"])
+        #expect(MockHost.shown(asks, as: nil) == asks)
+    }
+
+    /// The whole demo, once started. (A later step of its seeding once put a failing check
+    /// back on a thread, which then waited beside "Nothing needs you".)
+    @Test func aQuieterDemoStartsWithNothingWaiting() {
+        for shows in ["quiet", "idle"] {
+            let mac = MockHost()
+            mac.shows = shows
+            mac.start()
+            #expect(!mac.all.isEmpty)
+            #expect(!mac.all.contains { $0.waitsOnYou || $0.needs != nil }, "\(shows)")
+            // What the demo's Basecamp lists besides, and what it shows at work.
+            if shows == "idle" {
+                #expect(!mac.all.contains { $0.unseen || $0.runState == .failed || $0.atWork })
+            }
+            mac.stop()
+        }
+    }
+
+    @Test func aSubAgentThatWaitedWorksOnInAQuietDemo() throws {
+        let waits = SubAgent(agent: AgentRef(key: "claude-code", name: "Claude Code"), title: "Benchmark the scroll path", state: .needsYou)
+        var thread = try row(["run_state": "working", "section": "working"])
+        thread.subAgents = [waits]
+        #expect(MockHost.shown(thread, as: "quiet").subAgents?.map(\.state) == [.running])
     }
 }

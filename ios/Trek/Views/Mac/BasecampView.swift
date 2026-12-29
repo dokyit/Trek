@@ -41,6 +41,9 @@ struct BasecampView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Rows answered in place closed up a moment ago: what stood under them moved, and for
+    /// that moment nothing on the page takes a tap (`BasecampNow`).
+    @State private var closing = 0
 
     /// The figures' column in a wide pane, and the least pane that has two columns.
     static let figures: CGFloat = 264
@@ -57,23 +60,19 @@ struct BasecampView: View {
     /// newest read has it right.
     private var loaded: Basecamp? { link?.basecamp.values.max { $0.updatedAt < $1.updatedAt } }
     private var v2: Bool { link?.serves(.basecampV2) == true }
-    /// The rows that need the user: the newest read's from a Mac that sends one list for every
-    /// range, the picked range's from an older one.
-    private var review: [ReviewRow] {
-        #if DEBUG
-        // For a picture of the page with nothing waiting (`quiet`) or nothing at all (`idle`).
-        if let shows = Launch.basecampShows { return shows == "quiet" ? rows.filter { $0.needsYou != true } : [] }
-        #endif
-        return rows
-    }
-    private var rows: [ReviewRow] { (v2 ? loaded : recap)?.review ?? [] }
+    /// The rows that wait: what needs the user, then what's finished and unread
+    /// (`Basecamp.waiting`, as the count beside "Basecamp" reads it).
+    private var review: [ReviewRow] { link?.waiting(range) ?? [] }
     /// The computer's own threads at work or running something, the longest at it last.
     private var working: [ThreadSummary] {
         guard let link else { return [] }
-        #if DEBUG
-        if Launch.basecampShows == "idle" { return [] }
-        #endif
         return (model.working + model.inBackground).filter { $0.parentId == nil && model.link(for: $0.id) === link }
+    }
+    /// The computer's name, while threads wait that aren't its own: Basecamp is one computer's,
+    /// and its "Nothing needs you" then says whose, so it never stands against a list that has some.
+    private var apart: String? {
+        guard let link, BasecampQuiet.elsewhere(model.threads, owns: { link.owns($0) }) > 0 else { return nil }
+        return link.name
     }
     /// Two columns: an iPad's pane, wide enough for both.
     /// (At the accessibility text sizes the column of figures is too narrow for its words.)
@@ -114,6 +113,8 @@ struct BasecampView: View {
                 }
                 .environment(\.basecampWide, wide)
                 .padding(.bottom, 24)
+                // The limits and the figures move up with the rows, as the next row does.
+                .allowsHitTesting(closing == 0)
             }
             .fadesUnderBottomBars()
             .readableMargins(wide ? Self.widest : 820)
@@ -162,8 +163,9 @@ struct BasecampView: View {
             }
             // A thread began or stopped waiting (answered here, or anywhere): the list of what
             // needs the user is read again.
-            .onChange(of: model.needsYouCount) {
-                // (The count is every computer's: only one that can answer is asked.)
+            .onChange(of: model.waitingThreads) {
+                // (Which threads, not how many: one answered as another asks leaves the count
+                // as it was. They are every computer's: only one that can answer is asked.)
                 if loaded != nil, link?.connection == .connected { model.loadBasecamp(range, on: link) }
             }
             .asksAgainOnConnect(link) { if recap == nil { model.loadBasecamp(range, on: link) } }
@@ -183,7 +185,7 @@ struct BasecampView: View {
     @ViewBuilder
     private var now: some View {
         if loaded != nil {
-            BasecampNow(rows: review, working: working) { model.loadBasecamp(range, on: link) }
+            BasecampNow(rows: review, working: working, apart: apart, closing: $closing) { model.loadBasecamp(range, on: link) }
         }
     }
 
@@ -273,7 +275,9 @@ struct BasecampView: View {
                         TrekCard(recap: recap, loading: link?.basecampLoading.contains(range) == true)
                         TileGrid(tiles: recap.tiles)
                         if recap.review.isEmpty {
-                            Label("Nothing waiting on you. Every thread is read.", symbol: TrekSymbol.done)
+                            // As the newer page's line: it says whose, while threads wait elsewhere.
+                            Label(apart.map { "Nothing waiting on you on \($0). Every thread there is read." }
+                                  ?? "Nothing waiting on you. Every thread is read.", symbol: TrekSymbol.done)
                                 .font(.ui(.subheadline))
                                 .foregroundStyle(Trek.muted)
                                 .padding(.horizontal, 4)

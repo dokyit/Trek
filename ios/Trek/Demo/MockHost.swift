@@ -9,6 +9,10 @@ final class MockHost: Backend {
     var onState: ((ConnectionState) -> Void)?
 
     private var threads: [ThreadSummary] = []
+    /// Every thread it has, as it stands.
+    var all: [ThreadSummary] { threads }
+    /// `-TrekBasecampShows`: a quieter computer (`shown(_:as:)`).
+    var shows: String? = Launch.basecampShows
     /// The thread New thread made last: one of the demo's own bots takes it as its chat with its
     /// first message (MockHostBotChats.swift).
     var newestThread: String?
@@ -101,6 +105,57 @@ final class MockHost: Backend {
         }
     }
 
+    // MARK: Quieter demos
+
+    /// A thread with everything behind it: settled, read, nothing asked and nothing running.
+    static func settled(_ thread: ThreadSummary) -> ThreadSummary {
+        var t = thread
+        t.section = .settled
+        t.runState = .idle
+        t.needs = nil
+        t.needsThread = nil
+        t.ask = nil
+        t.secret = nil
+        t.server = nil
+        t.unseen = false
+        t.pinned = false
+        t.activity = nil
+        t.workingSince = nil
+        t.subAgents = nil
+        t.background = nil
+        t.backgroundTasks = nil
+        t.busyInBackground = false
+        return t
+    }
+
+    /// `-TrekBasecampShows quiet`: a computer where nothing waits for the user (threads still
+    /// work, and finished ones are still unread). `idle`: nothing works or is unread either.
+    /// The threads themselves change, so every screen says the same: the list's "Needs you",
+    /// the count beside Basecamp, and Basecamp's own page.
+    static func shown(_ thread: ThreadSummary, as shows: String?) -> ThreadSummary {
+        switch shows {
+        case "idle": return settled(thread)
+        case "quiet":
+            var t = thread
+            if t.waitsOnYou || t.needs != nil {
+                t.needs = nil
+                t.needsThread = nil
+                if t.runState != .working { t.runState = .idle }
+            }
+            t.ask = nil
+            t.secret = nil
+            t.server = nil
+            // A sub-agent that waited works on.
+            t.subAgents = t.subAgents?.map { a in
+                var a = a
+                if a.state == .needsYou { a.state = .running }
+                return a
+            }
+            return t
+        default: return thread
+        }
+    }
+
     // MARK: Backend
 
     func start() {
@@ -131,27 +186,12 @@ final class MockHost: Backend {
             threads = []
             notes = []
         case "quiet":
-            threads = threads.map { t in
-                var t = t
-                t.section = .settled
-                t.runState = .idle
-                t.needs = nil
-                t.needsThread = nil
-                t.secret = nil
-                t.server = nil
-                t.unseen = false
-                t.pinned = false
-                t.activity = nil
-                t.workingSince = nil
-                t.subAgents = nil
-                t.background = nil
-                t.backgroundTasks = nil
-                t.busyInBackground = false
-                return t
-            }
+            threads = threads.map(Self.settled)
         default: break
         }
         seedBars()
+        // After the bars: they put a failing check on a thread, which waits for the user too.
+        threads = threads.map { Self.shown($0, as: shows) }
         deliver(.welcome(re: "auth", host: host, features: Self.features), after: 0.15)
         // The demo PC has Trek's own look, so two machines' looks can be told apart.
         deliver(.snapshot(snapshot(look: platform == "windows" ? MacLook(.trek, art: nil) : DemoMac.look)), after: 0.2)
@@ -1904,6 +1944,7 @@ extension MockHost {
             row("t-hazel", "This morning's reports", .needsYou, needs: Needs(kind: .approval, text: C.hazelAsks), ago: 5),
         ]
         rows += C.tasks.values.flatMap { $0 }.map { row($0.id, $0.title, $0.failed ? .failed : .idle, ago: $0.hoursAgo * 60) }
+        rows = rows.map { Self.shown($0, as: shows) }
         threads.append(contentsOf: rows)
         for t in rows { seq[t.id] = 0; items[t.id] = [] }
 

@@ -1806,6 +1806,12 @@ extension ThreadSummary {
     var waitsOnYou: Bool { section != .settled && (needs != nil || runState == .needsYou || runState == .failed) }
 }
 
+extension AppModel {
+    /// The threads that wait for the user, on every computer and on this device. Which, not how
+    /// many: one answered as another asks leaves the count as it was.
+    var waitingThreads: [String] { threads.filter { $0.waitsOnYou && $0.section != .snoozed }.map(\.id) }
+}
+
 // MARK: Pairing storage
 
 /// What a pairing was asked with, kept to try it again.

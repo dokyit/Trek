@@ -69,6 +69,9 @@ struct ThreadsView: View {
     private var splitting: Bool { sizeClass == .regular }
     /// The place open beside the sidebar (Threads when this list isn't one).
     private var current: MainTab { place?.wrappedValue ?? .threads }
+    /// The range Basecamp's page shows (its pick, kept): a computer from before `basecamp_v2`
+    /// lists what waits range by range, and the count beside "Basecamp" is of the page's list.
+    @AppStorage("basecampRange") private var basecampRange = BasecampRange.today
     /// Whether the sidebar shows: hidden only with something open beside it, so the list is never
     /// gone behind an empty pane.
     @State private var sidebar = SidebarRoom(columns: Launch.sidebarHidden ? .detailOnly : .all)
@@ -134,7 +137,7 @@ struct ThreadsView: View {
             list
                 // Inside the column's width, which the split view reads off the column's root.
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { sidebarEdge = $0 }
-                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 400)
+                .navigationSplitViewColumnWidth(min: 300, ideal: SidebarRoom.width, max: 400)
         } detail: {
             if current == .threads {
                 NavigationStack(path: Binding(get: { Array(path.dropFirst()) }, set: { path = Array(path.prefix(1)) + $0 })) {
@@ -190,6 +193,19 @@ struct ThreadsView: View {
             open(.threads)
             newCaret = true
         }
+        // A place that took the sidebar's room (Bots, side by side) was left for another: the
+        // sidebar is back. (Not for Settings, which opens over the place and leaves it there.)
+        // (Nor on the way to Bots: its page takes the room in the same pass, and this would undo it.)
+        .onChange(of: current) { old, new in
+            if old != .settings, new != .settings, new != .bots { sidebar.bringBack() }
+        }
+        // The count beside "Basecamp" while another place is open (its page reads for itself): a
+        // thread began or stopped waiting, so the computer's list is read again.
+        .onChange(of: model.waitingThreads) {
+            guard splitting, place != nil, current != .basecamp, let link = model.computer,
+                  link.connection == .connected, !link.basecamp.isEmpty else { return }
+            model.loadBasecamp(basecampRange, on: link)
+        }
         // Settings is a sheet over what's open, not a place: the thread being read stays.
         .onChange(of: current, initial: true) { old, new in
             guard new == .settings else { return }
@@ -240,7 +256,7 @@ struct ThreadsView: View {
         if splitting, place != nil {
             // The Mac sidebar's places, above its threads: each opens beside the list.
             PlaceRows(current: current, hasComputer: model.links.contains { !$0.isPhone },
-                      waiting: model.computer?.basecamp[.today]?.review.count ?? 0) { open($0) }
+                      waiting: model.computer?.waiting(basecampRange).count ?? 0) { open($0) }
                 .reportsListHead($head)
                 .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
@@ -1561,7 +1577,7 @@ private struct PlaceRows: View {
     var current: MainTab
     /// Basecamp is a computer's: there with one paired.
     var hasComputer: Bool
-    /// Ready for review today, Basecamp's count.
+    /// How many rows Basecamp lists as waiting: the page's own lists, counted.
     var waiting: Int
     var open: (MainTab) -> Void
 

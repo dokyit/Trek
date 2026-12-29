@@ -95,6 +95,8 @@ struct SplitBackdrop: View {
 /// stands, so a list that changes redraws nothing beside it.
 @Observable
 final class SidebarRoom {
+    /// The room the sidebar takes while it's shown (the split view's column is set to this).
+    nonisolated static let width: CGFloat = 340
     /// The window's width: what the page would have with the sidebar out of the way.
     fileprivate(set) var whole: CGFloat = 0
     /// What the split view shows.

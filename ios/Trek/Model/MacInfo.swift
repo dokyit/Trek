@@ -232,6 +232,17 @@ nonisolated enum ReviewStatus: String, LenientEnum {
     static var fallback: ReviewStatus { .done }
 }
 
+extension Basecamp {
+    /// The rows Basecamp lists as waiting, from what was read of a computer. One that sends one
+    /// list for every range (`together`) has it right in its newest read, whichever range that
+    /// was; an older one in the range's own. Basecamp's page and the count beside "Basecamp"
+    /// both read this, so they can't say different things.
+    nonisolated static func waiting(in read: [BasecampRange: Basecamp], range: BasecampRange, together: Bool) -> [ReviewRow] {
+        let from = together ? read.values.max { $0.updatedAt < $1.updatedAt } : read[range]
+        return from?.review ?? []
+    }
+}
+
 nonisolated struct ReviewRow: Codable, Hashable, Identifiable {
     var threadId: String
     var title: String

@@ -15,6 +15,11 @@ nonisolated enum AnswerInPlace {
     /// The most lines and letters of a request that stand whole in a row.
     static let mostLines = 4
     static let mostLetters = 240
+    /// How long an answered row stands in its place after the last tap, and how long nothing
+    /// takes a tap once rows have moved. A second tap that was meant for a row arrives within
+    /// this: the thumb is on its way before the eye has seen the row go.
+    static let hold: Duration = .milliseconds(1200)
+    static let holdSeconds: TimeInterval = 1.2
 
     /// The request a row of `thread` answers: an approval of its own (a sub-agent's is answered in
     /// that agent's thread), which the computer sent whole, and whose words stand whole in the row.
@@ -61,6 +66,23 @@ nonisolated enum AnswerInPlace {
         var row: ReviewRow
     }
 
+    /// An answer given from a row, and the row as it stood then. It is drawn so, in its place,
+    /// until the answered rows close up (`StandingRows`).
+    nonisolated struct Stood: Equatable {
+        var row: ReviewRow
+        var ask: RowAsk
+        /// The computer's words for the request, as the row showed them (`words(of:)`).
+        var words: String?
+        var allowed: Bool
+        /// The computer's word on the answer is in.
+        var landed = false
+
+        /// What stands where the buttons stood.
+        var says: String {
+            if landed { allowed ? "Allowed" : "Denied" } else { allowed ? "Allowing…" : "Denying…" }
+        }
+    }
+
     /// The answered rows that stay out when the computer's list is read again: those the new list
     /// still has exactly as they were (it was read before the answer reached the computer). A row
     /// that changed, or left, is the computer's word on it.
@@ -73,6 +95,54 @@ nonisolated enum AnswerInPlace {
     static func stillAnswered(_ answered: String, thread: ThreadSummary?) -> Bool {
         guard let thread, thread.needs != nil else { return true }
         return thread.ask?.requestId == answered
+    }
+}
+
+/// The rows of "Needs you" answered here, which stand where they were: an answered row says
+/// "Allowed" or "Denied" in its place, and no row under it moves, so a second tap in the same
+/// place meets the row it was meant for and the other rows take an answer at once. They close
+/// up together, once no tap has come for a moment (`AnswerInPlace.hold`).
+nonisolated struct StandingRows: Equatable {
+    /// The list as it was drawn when the first of them was answered, by thread: the order holds
+    /// until they close up.
+    private(set) var order: [String] = []
+    private(set) var stood: [String: AnswerInPlace.Stood] = [:]
+
+    var isEmpty: Bool { stood.isEmpty }
+    /// Each has the computer's word: they may close up.
+    var settled: Bool { !stood.isEmpty && stood.values.allSatisfy(\.landed) }
+
+    subscript(thread: String) -> AnswerInPlace.Stood? { stood[thread] }
+
+    /// An answer left its row, in a list drawn as `drawn` (thread ids, in order).
+    mutating func sent(_ answer: AnswerInPlace.Stood, among drawn: [String]) {
+        if stood.isEmpty { order = drawn }
+        let thread = answer.row.threadId
+        if !order.contains(thread) { order.append(thread) }
+        stood[thread] = answer
+    }
+
+    /// The computer's word on it: taken, the row says so; refused, the row is the computer's again.
+    mutating func landed(_ thread: String, took: Bool) {
+        if took { stood[thread]?.landed = true } else { stood[thread] = nil }
+        if stood.isEmpty { order = [] }
+    }
+
+    /// What "Needs you" draws of the computer's `needs`: each row where it stood, an answered
+    /// one as it was when answered (the computer's list has dropped it by now, or will), and a
+    /// request that came in since at the end, under them all.
+    func drawn(_ needs: [ReviewRow]) -> [ReviewRow] {
+        guard !stood.isEmpty else { return needs }
+        let listed = Dictionary(needs.map { ($0.threadId, $0) }) { first, _ in first }
+        return order.compactMap { stood[$0]?.row ?? listed[$0] } + needs.filter { !order.contains($0.threadId) }
+    }
+
+    /// They close up: what was answered, for the list to leave out until it is read again.
+    mutating func close() -> [String: AnswerInPlace.Answered] {
+        let left = stood.mapValues { AnswerInPlace.Answered(requestId: $0.ask.requestId, row: $0.row) }
+        stood = [:]
+        order = []
+        return left
     }
 }
 
@@ -95,13 +165,24 @@ nonisolated enum BasecampQuiet: Equatable {
         return .nothingNeedsYou
     }
 
-    var words: String? {
-        switch self {
+    /// `apart`: the computer's name while threads wait that aren't its own (another computer's,
+    /// or this device's): the line then says whose it is.
+    func words(on apart: String? = nil) -> String? {
+        let nothing = apart.map { "Nothing needs you on \($0)" } ?? "Nothing needs you"
+        return switch self {
         case .busy: nil
-        case .nothingNeedsYou: "Nothing needs you"
-        case .atWork(let n): "Nothing needs you. \(n) \(n == 1 ? "thread is" : "threads are") at work."
-        case .idle: "Nothing needs you, and nothing is running"
+        case .nothingNeedsYou: nothing
+        case .atWork(let n): "\(nothing). \(n) \(n == 1 ? "thread is" : "threads are") at work."
+        case .idle: apart == nil ? "\(nothing), and nothing is running" : "\(nothing), and nothing is running there"
         }
+    }
+}
+
+extension BasecampQuiet {
+    /// How many of `threads` wait for the user and aren't the shown computer's (`owns`, by id):
+    /// what the list's "Needs you" counts, less that computer's own.
+    static func elsewhere(_ threads: [ThreadSummary], owns: (String) -> Bool) -> Int {
+        threads.count { $0.waitsOnYou && $0.section != .snoozed && !owns($0.id) }
     }
 }
 
@@ -157,6 +238,12 @@ struct BasecampNow: View {
     var rows: [ReviewRow]
     /// The computer's threads at work, the longest at it last.
     var working: [ThreadSummary]
+    /// The computer's name while threads wait elsewhere too (`BasecampQuiet.words(on:)`).
+    var apart: String? = nil
+    /// Answered rows closed up a moment ago: the rows under them moved, and so did what stands
+    /// under these lists, so for that moment nothing on the page takes a tap (the page holds the
+    /// count). Until they close up nothing moves, and everything takes a tap at once.
+    @Binding var closing: Int
     /// A request was answered here: the lists are read again.
     var answered: () -> Void
     @Environment(AppModel.self) private var model
@@ -166,29 +253,36 @@ struct BasecampNow: View {
     /// Threads whose request was answered here, and which request, until the computer's list is
     /// read again.
     @State private var gone: [String: AnswerInPlace.Answered] = [:]
+    /// The rows answered here that still stand in their places.
+    @State private var standing = StandingRows()
+    /// Counts the taps that keep them standing (an answer, its arrival, a tap where one's
+    /// buttons stood): they close up a moment after the last.
+    @State private var lull = 0
     /// The rows have just moved (one left, or the list was read again): for a moment no row takes
     /// an answer, so a second tap meant for the row that left can't allow the one that took its place.
     @State private var settling = 0
-    /// A request was answered here a moment ago: nothing on the page takes a tap, so a second tap
-    /// in the same place doesn't open the row that moved up either.
-    @State private var answering = 0
 
     private var mostNeeds: Int { wide ? 5 : 3 }
     private var mostReview: Int { wide ? 5 : 8 }
 
     var body: some View {
-        let needs = rows.filter { row in
+        let listed = rows.filter { row in
             guard row.needsYou == true else { return false }
             guard let answered = gone[row.threadId] else { return true }
             return !AnswerInPlace.stillAnswered(answered.requestId, thread: model.thread(row.threadId))
         }
+        // With the rows answered here still in their places.
+        let needs = standing.drawn(listed)
         // What stands where: a row's request comes and goes with its thread, between two reads
-        // of the list, and the rows under it move.
-        let drawn = needs.map { "\($0.threadId)\u{0}\(AnswerInPlace.ask(of: model.thread($0.threadId))?.requestId ?? "")" }
+        // of the list, and the rows under it move. (A row answered here keeps its request.)
+        let drawn = needs.map { row in
+            let request = standing[row.threadId]?.ask.requestId ?? AnswerInPlace.ask(of: model.thread(row.threadId))?.requestId
+            return "\(row.threadId)\u{0}\(request ?? "")"
+        }
         let review = rows.filter { $0.needsYou != true }
         let quiet = BasecampQuiet.of(needs: needs.count, review: review.count, working: working.count, listsWork: wide)
         VStack(alignment: .leading, spacing: 28) {
-            if let words = quiet.words {
+            if let words = quiet.words(on: apart) {
                 // Alone on the page it's the page's line; over other lists it only says why the
                 // first one is missing.
                 Text(words)
@@ -200,18 +294,13 @@ struct BasecampNow: View {
                     .accessibilityAddTraits(.isHeader)
             }
             if !needs.isEmpty {
-                section("Needs you", needs.count) {
+                section("Needs you", needs.count { standing[$0.threadId] == nil }) {
                     ForEach(Array((allNeeds ? needs : Array(needs.prefix(mostNeeds))).enumerated()), id: \.element.id) { i, row in
                         if i > 0 { BasecampHairline() }
-                        NeedRow(row: row, held: settling > 0) { requestId in
-                            settle()
-                            answering += 1
-                            Task {
-                                try? await Task.sleep(for: .milliseconds(800))
-                                answering -= 1
-                            }
-                            withAnimation(.snappy) { gone[row.threadId] = .init(requestId: requestId, row: row) }
-                            answered()
+                        NeedRow(row: row, held: settling > 0, stood: standing[row.threadId]) { ask, words, allow in
+                            send(AnswerInPlace.Stood(row: row, ask: ask, words: words, allowed: allow), among: needs.map(\.threadId))
+                        } tapped: {
+                            lull += 1
                         }
                     }
                     if needs.count > mostNeeds {
@@ -224,7 +313,7 @@ struct BasecampNow: View {
                 section("Needs review", review.count) {
                     ForEach(Array((allReview ? review : Array(review.prefix(mostReview))).enumerated()), id: \.element.id) { i, row in
                         if i > 0 { BasecampHairline() }
-                        NeedRow(row: row, held: settling > 0) { _ in }
+                        NeedRow(row: row, held: settling > 0)
                     }
                     if review.count > mostReview {
                         BasecampHairline()
@@ -249,18 +338,51 @@ struct BasecampNow: View {
             }
         }
         // The computer's list was read again, after the answer: it says what waits now.
-        .onChange(of: rows) {
-            gone = AnswerInPlace.kept(gone, in: rows)
-            settle()
-        }
+        .onChange(of: rows) { gone = AnswerInPlace.kept(gone, in: rows) }
+        // The rows of "Needs you" moved, or one has another request: none takes an answer for a
+        // moment. (Not for a list read again that draws the same: a row answered here stands
+        // where it was, and the next row is answered at once.)
         .onChange(of: drawn) { settle() }
-        .allowsHitTesting(answering == 0)
+        // No tap for a moment, and each answer has the computer's word: the answered rows go.
+        .task(id: lull) {
+            guard standing.settled else { return }
+            try? await Task.sleep(for: AnswerInPlace.hold)
+            if !Task.isCancelled, standing.settled { closeUp() }
+        }
+    }
+
+    /// Allow or Deny was tapped in a row: the answer goes, and the row stands as it is.
+    private func send(_ answer: AnswerInPlace.Stood, among drawn: [String]) {
+        let thread = answer.row.threadId
+        standing.sent(answer, among: drawn)
+        lull += 1
+        // Read: all of it stood in the row (`AnswerInPlace.fits`).
+        model.answer(thread, requestId: answer.ask.requestId, .approval(answer.allowed ? .allow : .deny, read: true)) { took in
+            standing.landed(thread, took: took)
+            // From now: "Allowed" is read before its row goes.
+            lull += 1
+            if took { answered() }
+        }
+    }
+
+    /// The answered rows leave together, and what was under them moves up: for a moment after,
+    /// nothing on the page takes a tap.
+    private func closeUp() {
+        withAnimation(.snappy) {
+            let left = standing.close()
+            gone = AnswerInPlace.kept(gone.merging(left) { $1 }, in: rows)
+        }
+        closing += 1
+        Task {
+            try? await Task.sleep(for: AnswerInPlace.hold)
+            closing -= 1
+        }
     }
 
     private func settle() {
         settling += 1
         Task {
-            try? await Task.sleep(for: .milliseconds(800))
+            try? await Task.sleep(for: AnswerInPlace.hold)
             settling -= 1
         }
     }
@@ -280,20 +402,26 @@ struct NeedRow: View {
     var row: ReviewRow
     /// The rows around it have just moved: it takes no answer for a moment.
     var held = false
-    /// Its request (this id) was answered from this row.
-    var answered: (String) -> Void
+    /// The answer given from this row, while it stands here as it was (`StandingRows`).
+    var stood: AnswerInPlace.Stood? = nil
+    /// Allow (true) or Deny was tapped for this request, whose words (the computer's, if the
+    /// row showed any) stood in the row.
+    var answer: (RowAsk, String?, Bool) -> Void = { _, _, _ in }
+    /// It was tapped where its buttons stood, while it stands answered.
+    var tapped: () -> Void = {}
     @Environment(AppModel.self) private var model
     @Environment(\.basecampWide) private var wide
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// The answer on its way: true for Allow.
-    @State private var sending: Bool?
     /// When the request in this row last became another one.
     @State private var changed = Date.distantPast
     /// One line of the title, for the mark beside it.
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 22
 
     private var thread: ThreadSummary? { model.thread(row.threadId) }
-    private var ask: RowAsk? { row.status == .needsYou ? AnswerInPlace.ask(of: thread) : nil }
+    /// The request in the row: the one answered from it while it stands, else the thread's.
+    private var ask: RowAsk? { stood?.ask ?? (row.status == .needsYou ? AnswerInPlace.ask(of: thread) : nil) }
+    /// The computer's words for it, where the row shows them.
+    private var said: String? { stood != nil ? stood?.words : thread.flatMap(AnswerInPlace.words(of:)) }
     /// An approval that isn't answered here because of what it would do.
     private var warning: String? {
         guard row.status == .needsYou, ask == nil, thread?.needs?.kind == .approval, let detail = thread?.ask?.detail else { return nil }
@@ -382,7 +510,7 @@ struct NeedRow: View {
                     .foregroundStyle(Trek.muted)
                     if let ask {
                         let detail = ask.detail.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let words = thread.flatMap(AnswerInPlace.words(of:))
+                        let words = said
                         // What it asks to do, in the computer's words, where it isn't a command.
                         if let words {
                             Text(verbatim: words)
@@ -440,44 +568,46 @@ struct NeedRow: View {
     /// request that came in since is not answered by a tap meant for this one.
     @ViewBuilder
     private func answers(to ask: RowAsk, fills: Bool) -> some View {
-        if let sending {
-            Text(sending ? "Allowing…" : "Denying…")
-                .font(.ui(.subheadline))
-                .foregroundStyle(Trek.muted)
-                .frame(minHeight: 36)
-        } else {
-            HStack(spacing: 8) {
-                Button { answer(ask, false) } label: {
-                    Text("Deny").frame(minWidth: 44).frame(maxWidth: fills ? .infinity : nil)
-                }
-                .buttonStyle(.content)
-                .accessibilityHint(row.title)
-                Button { answer(ask, true) } label: {
-                    PrimaryLabel(title: "Allow", fills: fills).frame(minWidth: 44)
-                }
-                .buttonStyle(.contentProminent)
-                .tint(Trek.ember)
-                .accessibilityHint(row.title)
+        let buttons = HStack(spacing: 8) {
+            Button { tap(ask, false) } label: {
+                Text("Deny").frame(minWidth: 44).frame(maxWidth: fills ? .infinity : nil)
             }
-            // Another request in this row is other buttons: a tap on its way to these isn't theirs.
-            .id(ask.requestId)
-            .allowsHitTesting(!held)
+            .buttonStyle(.content)
+            .accessibilityHint(row.title)
+            Button { tap(ask, true) } label: {
+                PrimaryLabel(title: "Allow", fills: fills).frame(minWidth: 44)
+            }
+            .buttonStyle(.contentProminent)
+            .tint(Trek.ember)
+            .accessibilityHint(row.title)
+        }
+        if let stood {
+            // The answer, in the buttons' own room: the row is as tall as it was, and a second
+            // tap where a button stood meets these words, which only keep the row standing.
+            ZStack(alignment: .trailing) {
+                buttons.hidden().accessibilityHidden(true)
+                Text(stood.says)
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Trek.muted)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { tapped() }
+        } else {
+            buttons
+                // Another request in this row is other buttons: a tap on its way to these isn't theirs.
+                .id(ask.requestId)
+                .allowsHitTesting(!held)
         }
     }
 
-    private func answer(_ ask: RowAsk, _ allow: Bool) {
+    private func tap(_ ask: RowAsk, _ allow: Bool) {
         // Still the request the thread waits on, and still one that stands whole in the row; and
         // the row has stood still under the finger (`held`, `changed`).
-        guard sending == nil, !held, Date().timeIntervalSince(changed) > 0.8, self.ask == ask else { return }
+        guard stood == nil, !held, Date().timeIntervalSince(changed) > AnswerInPlace.holdSeconds, self.ask == ask else { return }
         // Sent now or not at all: an answer kept for a computer that comes back would arrive late.
         let link = model.link(for: row.threadId)
         guard link?.connection == .connected else { return model.show(AppModel.notConnected(link), error: true) }
-        sending = allow
-        // Read: all of it stood in the row (`AnswerInPlace.fits`).
-        model.answer(row.threadId, requestId: ask.requestId, .approval(allow ? .allow : .deny, read: true)) { took in
-            sending = nil
-            if took { answered(ask.requestId) }
-        }
+        answer(ask, said, allow)
     }
 }
 
@@ -594,7 +724,7 @@ struct BasecampIdleGround: View {
                             let under = max(0, (pane - art.frame(in: .global).minX) / art.drawnScale)
                             HStack(spacing: 0) {
                                 Color.clear.frame(width: under)
-                                BesideSidebarFade(on: under > 1)
+                                BesideSidebarFade(on: under > 1, reaches: false)
                             }
                         }
                         .ignoresSafeArea()

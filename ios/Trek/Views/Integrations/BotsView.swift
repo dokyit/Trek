@@ -19,13 +19,22 @@ struct BotsPlace: View {
 /// list and the picked bot's chat side by side (`BotsHome(beside:)`); else as anywhere.
 struct BotsPane: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.sidebar) private var sidebar
 
     var body: some View {
         let serving = model.links.filter { !$0.isPhone && $0.serves(IntegrationKind.bots.feature) }
-        if serving.count == 1, let link = serving.first, link.botChats {
-            BotsHome(link: link, beside: true).id(link.id)
-        } else {
-            NavigationStack { IntegrationPlace(kind: .bots).bringsSidebarBack() }
+        let chats = serving.count == 1 ? serving.first.flatMap { $0.botChats ? $0 : nil } : nil
+        Group {
+            if let chats {
+                BotsHome(link: chats, beside: true).id(chats.id)
+            } else {
+                NavigationStack { IntegrationPlace(kind: .bots).bringsSidebarBack() }
+            }
+        }
+        // The computer whose bots stood side by side isn't the one shown any more (another
+        // serves bots too now, or it was unpaired): the room its page took is the sidebar's again.
+        .onChange(of: chats?.id) { old, _ in
+            if old != nil { sidebar?.bringBack() }
         }
     }
 }
