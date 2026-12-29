@@ -314,6 +314,17 @@ struct BasecampWaitingTests {
         Basecamp(range: range, greeting: "", title: "", updatedAt: at, review: rows)
     }
 
+    /// The number beside "Basecamp" is the page's "Needs you": what only waits for a review isn't
+    /// in it (11 beside the page's 10), and while Basecamp is open there is no number at all.
+    @Test func theNumberBesideBasecampCountsOnlyWhatNeedsThePerson() {
+        var finished = listed("c"); finished.status = .done; finished.label = nil; finished.needsYou = false
+        var older = listed("d"); older.needsYou = nil
+        let rows = [listed("a"), listed("b"), finished, older]
+        #expect(Basecamp.beside(rows, open: false) == 2)
+        #expect(Basecamp.beside(rows, open: true) == 0)
+        #expect(Basecamp.beside([], open: false) == 0)
+    }
+
     /// "This week" was read after "Today": its rows are the newer word, for the page and the
     /// count alike. (The count once read only "Today", and stood still while the page moved on.)
     @Test func theNewestReadSpeaksForEveryRange() {

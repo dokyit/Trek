@@ -24,6 +24,9 @@ struct ThreadsView: View {
     /// Groups showing all their threads, not just the first few: a project's id, "settled:" and
     /// one, or the Needs you block's key.
     @State private var showingAll: Set<String> = []
+    /// Beside Basecamp in an iPad's sidebar "Needs you" is one line, the page having its rows:
+    /// whether a tap has unfolded it. Folded again each time Basecamp is opened.
+    @State private var needsUnfolded = false
     @State private var settledOpen = Launch.folded.contains("-Settled")
     @State private var projectFilter: String?
     @State private var pickedMachine: String?
@@ -198,6 +201,8 @@ struct ThreadsView: View {
         // (Nor on the way to Bots: its page takes the room in the same pass, and this would undo it.)
         .onChange(of: current) { old, new in
             if old != .settings, new != .settings, new != .bots { sidebar.bringBack() }
+            // Basecamp opens with the sidebar's "Needs you" as one line again.
+            if new == .basecamp, old != .settings { needsUnfolded = false }
         }
         // The count beside "Basecamp" while another place is open (its page reads for itself): a
         // thread began or stopped waiting, so the computer's list is read again.
@@ -256,7 +261,7 @@ struct ThreadsView: View {
         if splitting, place != nil {
             // The Mac sidebar's places, above its threads: each opens beside the list.
             PlaceRows(current: current, hasComputer: model.links.contains { !$0.isPhone },
-                      waiting: model.computer?.waiting(basecampRange).count ?? 0) { open($0) }
+                      waiting: Basecamp.beside(model.computer?.waiting(basecampRange) ?? [], open: current == .basecamp)) { open($0) }
                 .reportsListHead($head)
                 .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
@@ -456,14 +461,19 @@ struct ThreadsView: View {
     private var needsBlock: some View {
         let needs = filtered(model.needsYou)
         if !needs.isEmpty {
+            // Beside Basecamp, whose page lists them: one line, "Needs you 10 ›", until it's tapped.
+            let beside = splitting && place != nil && current == .basecamp
+            let folded = beside && !needsUnfolded
             let all = showingAll.contains(Self.needsKey)
-            let shown = all ? needs : Array(needs.prefix(Self.needsShown))
-            let more = needs.count > Self.needsShown
+            let shown = folded ? [] : all ? needs : Array(needs.prefix(Self.needsShown))
+            let more = !folded && needs.count > Self.needsShown
             Section {
-                NeedsHeader(count: needs.count)
-                    .listRowBackground(yieldedGround)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 18))
+                NeedsHeader(count: needs.count, folded: beside ? folded : nil) {
+                    withAnimation(.snappy) { needsUnfolded.toggle() }
+                }
+                .listRowBackground(yieldedGround)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 18))
                 ForEach(shown) { t in
                     row(t, showsProject: true)
                 }
@@ -764,8 +774,34 @@ struct NoThreadPicked: View {
 /// ink (the other sections' are muted), how many in ember's ink.
 private struct NeedsHeader: View {
     var count: Int
+    /// Beside Basecamp the block folds to this line: whether it is folded now. Nil where it
+    /// doesn't fold (every other page, and a phone).
+    var folded: Bool? = nil
+    var toggle: () -> Void = {}
 
     var body: some View {
+        if let folded {
+            Button(action: toggle) {
+                words(folded: folded)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 6)
+            .accessibilityLabel("Needs you, \(count)")
+            .accessibilityHint(folded ? "Shows them" : "Folds them away")
+            .accessibilityAddTraits(.isHeader)
+        } else {
+            words(folded: nil)
+                .padding(.top, 14)
+                .padding(.bottom, 2)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Needs you, \(count)")
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func words(folded: Bool?) -> some View {
         HStack(spacing: 7) {
             Text("Needs you").font(.ui(.subheadline).weight(.semibold)).foregroundStyle(Trek.foreground)
             Text("\(count)")
@@ -774,12 +810,8 @@ private struct NeedsHeader: View {
                 // One more or one fewer rolls to it, as a row comes in or goes.
                 .contentTransition(.numericText(value: Double(count)))
             Spacer()
+            if let folded { FoldChevron(folded: folded) }
         }
-        .padding(.top, 14)
-        .padding(.bottom, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Needs you, \(count)")
-        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -1579,7 +1611,7 @@ private struct PlaceRows: View {
     var current: MainTab
     /// Basecamp is a computer's: there with one paired.
     var hasComputer: Bool
-    /// How many rows Basecamp lists as waiting: the page's own lists, counted.
+    /// How many of Basecamp's rows need the person, while another place is open (`Basecamp.beside`).
     var waiting: Int
     var open: (MainTab) -> Void
 

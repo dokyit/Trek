@@ -88,6 +88,34 @@ nonisolated struct UsageLimit: Codable, Hashable, Identifiable {
         return 1 - Double(left) / Double(length)
     }
 
+    /// The window to show beside the label, where it adds something: nil where the label says it
+    /// already ("5-hour limit" beside "5h", "Weekly · Opus" beside "7d"), so nothing is said twice.
+    var chip: String? {
+        guard let window, let unit = window.last, let n = Int(window.dropLast()), n > 0 else { return window }
+        let words = label.lowercased()
+        func says(_ forms: String...) -> Bool { forms.contains { words.contains($0) } }
+        let said = switch (unit, n) {
+        case ("h", 24), ("d", 1): says("daily", "24-hour", "24 hour", "1-day", "per day")
+        case ("d", 7): says("week", "7-day", "7 day")
+        case ("d", 30), ("d", 31): says("month", "\(n)-day", "\(n) day")
+        case ("h", _): says("\(n)-hour", "\(n) hour", "\(n)h")
+        case ("d", _): says("\(n)-day", "\(n) day", "\(n)d")
+        case ("m", _): says("\(n)-minute", "\(n) minute", "\(n)m")
+        default: false
+        }
+        return said ? nil : window
+    }
+
+    /// Which of a plan's limits, in order, have a reset to say that no limit above them said: two
+    /// that reset in the same minute ("Weekly limit", "Weekly · Opus") say it once.
+    static func freshResets(_ limits: [UsageLimit]) -> [Bool] {
+        var said: Set<Int64> = []
+        return limits.map { l in
+            guard let at = l.resetsAt else { return false }
+            return said.insert(at / 60_000).inserted
+        }
+    }
+
     /// "5h", "7d" or "90m", in milliseconds.
     static func length(_ window: String?) -> Int64? {
         guard let window, let unit = window.last, let n = Int64(window.dropLast()), n > 0, n < 100_000 else { return nil }
@@ -240,6 +268,14 @@ extension Basecamp {
     nonisolated static func waiting(in read: [BasecampRange: Basecamp], range: BasecampRange, together: Bool) -> [ReviewRow] {
         let from = together ? read.values.max { $0.updatedAt < $1.updatedAt } : read[range]
         return from?.review ?? []
+    }
+
+    /// The number beside "Basecamp" in an iPad's sidebar: how many of its waiting `rows` need the
+    /// person, which is what the page counts under "Needs you" (what only waits for a review isn't
+    /// counted: 11 beside the page's 10 read as a mistake). None while Basecamp is the open page:
+    /// the page says it, and the sidebar's own "Needs you" line beside it.
+    nonisolated static func beside(_ rows: [ReviewRow], open: Bool) -> Int {
+        open ? 0 : rows.count { $0.needsYou == true }
     }
 }
 

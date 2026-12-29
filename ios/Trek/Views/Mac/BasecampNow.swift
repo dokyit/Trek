@@ -723,7 +723,11 @@ struct BasecampLimits: View {
                                 .lineLimit(1)
                         }
                         .accessibilityElement(children: .combine)
-                        ForEach(provider.limits) { LimitRow(limit: $0) }
+                        // Every limit, each with a thin bar; a reset the limit above said isn't said again.
+                        let fresh = UsageLimit.freshResets(provider.limits)
+                        ForEach(Array(provider.limits.enumerated()), id: \.element.id) { i, limit in
+                            LimitRow(limit: limit, glance: true, resets: fresh[i])
+                        }
                     }
                     .padding(.top, 4)
                 }

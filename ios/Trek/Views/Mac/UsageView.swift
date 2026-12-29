@@ -232,6 +232,10 @@ private struct PlanSays: View {
 /// "5-hour limit · 42%", its bar, "Resets in 2h 10m".
 struct LimitRow: View {
     var limit: UsageLimit
+    /// On Basecamp, where the limits are a glance beside the page: a thinner bar.
+    var glance = false
+    /// Whether its reset is said under it (a glance leaves out one the limit above it said).
+    var resets = true
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var pace: Double? { limit.pace(now: RemoteCard.nowMs()) }
@@ -241,7 +245,7 @@ struct LimitRow: View {
             BesideOrOver(alignment: .firstTextBaseline, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(limit.label).font(.ui(.subheadline).weight(.medium))
-                    if let window = limit.window {
+                    if let window = limit.chip {
                         Text(window)
                             .font(.ui(.footnote).weight(.semibold))
                             .foregroundStyle(Trek.muted)
@@ -257,8 +261,8 @@ struct LimitRow: View {
             }
             // What is left, as the words over it say: a bar that filled with what was used
             // stood nearly empty under "82% left". The mark is where an even pace would have it.
-            UsageBar(percent: max(0, 100 - limit.percent), left: true, height: 6, pace: pace.map { 1 - $0 })
-            if let at = limit.resetsAt {
+            UsageBar(percent: max(0, 100 - limit.percent), left: true, height: glance ? 3 : 6, pace: pace.map { 1 - $0 })
+            if resets, let at = limit.resetsAt {
                 Text("Resets \(Resets.until(at))").font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
         }

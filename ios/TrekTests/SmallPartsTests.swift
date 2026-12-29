@@ -26,6 +26,34 @@ struct SmallPartsTests {
         }
     }
 
+    // MARK: A limit's window, said once
+
+    @Test func theWindowIsShownOnlyWhereTheNameDoesntSayIt() {
+        func chip(_ label: String, _ window: String?) -> String? { UsageLimit(label: label, percent: 10, window: window).chip }
+        #expect(chip("5-hour limit", "5h") == nil)
+        #expect(chip("Weekly limit", "7d") == nil)
+        #expect(chip("Weekly · Opus", "7d") == nil)
+        #expect(chip("Daily limit", "24h") == nil)
+        #expect(chip("Monthly spend", "30d") == nil)
+        // Where the name doesn't say how long, the window does.
+        #expect(chip("Session", "5h") == "5h")
+        #expect(chip("Opus", "7d") == "7d")
+        #expect(chip("5-hour limit", "7d") == "7d")
+        #expect(chip("Weekly limit", "5h") == "5h")
+        #expect(chip("Limit", nil) == nil)
+        // One it can't read is shown as sent.
+        #expect(chip("Weekly limit", "rolling") == "rolling")
+    }
+
+    @Test func aResetTheLimitAboveSaidIsNotSaidAgain() {
+        func limit(_ label: String, _ at: Int64?) -> UsageLimit { UsageLimit(label: label, percent: 10, resetsAt: at, window: "7d") }
+        let t: Int64 = 1_800_000_000_000
+        #expect(UsageLimit.freshResets([limit("5-hour limit", t), limit("Weekly limit", t + 86_400_000), limit("Weekly · Opus", t + 86_400_000 + 20_000)])
+            == [true, true, false])
+        #expect(UsageLimit.freshResets([limit("a", nil), limit("b", t), limit("c", t + 60_000)]) == [false, true, true])
+        #expect(UsageLimit.freshResets([]).isEmpty)
+    }
+
     // MARK: The pencil
 
     @Test func aThreadWithAnUnsentMessageIsMarked() {
