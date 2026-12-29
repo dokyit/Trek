@@ -318,9 +318,12 @@ struct BasecampWaitingTests {
     /// in it (11 beside the page's 10), and while Basecamp is open there is no number at all.
     @Test func theNumberBesideBasecampCountsOnlyWhatNeedsThePerson() {
         var finished = listed("c"); finished.status = .done; finished.label = nil; finished.needsYou = false
-        var older = listed("d"); older.needsYou = nil
-        let rows = [listed("a"), listed("b"), finished, older]
+        let rows = [listed("a"), listed("b"), finished]
         #expect(Basecamp.beside(rows, open: false) == 2)
+        // A computer from before the two lists: the row's own state says it.
+        var older = listed("d"); older.needsYou = nil
+        var olderDone = finished; olderDone.needsYou = nil
+        #expect(Basecamp.beside([older, olderDone], open: false) == 1)
         #expect(Basecamp.beside(rows, open: true) == 0)
         #expect(Basecamp.beside([], open: false) == 0)
     }

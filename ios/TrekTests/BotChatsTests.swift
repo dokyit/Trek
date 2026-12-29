@@ -780,6 +780,16 @@ struct BotsOpenTests {
         #expect(open.beside == "fern")
     }
 
+    /// Opened in one column, then back at the list: wider, that chat stands beside the list, not
+    /// the first bot's.
+    @Test func theChatOpenedAndLeftInOneColumnStandsBesideTheListNext() {
+        var open = BotsOpen()
+        open.pick("fern", sideBySide: false)
+        open.pushed = nil
+        open.settle(first: "hazel") { bots.contains($0) }
+        #expect(open.beside == "fern")
+    }
+
     /// Back at the list in one column, with no chat open: the last one stands beside it again.
     @Test func theLastChatStandsBesideTheListAgainAfterTheListAlone() {
         var open = BotsOpen()

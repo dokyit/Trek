@@ -267,6 +267,9 @@ struct LimitRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+        // A reset left out for the eye (the limit above says it) is still said to VoiceOver,
+        // which reads one limit at a time.
+        .accessibilityValue(resets ? "" : limit.resetsAt.map { "Resets \(Resets.until($0))" } ?? "")
         .accessibilityHint(pace.map { "At an even pace, \(Int((100 - $0 * 100).rounded())) percent would be left" } ?? "")
     }
 }

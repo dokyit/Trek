@@ -52,8 +52,9 @@ nonisolated struct BotsOpen: Equatable {
             pushed = nil
         } else {
             pushed = id
-            // The chat that stood beside the list last isn't the one to stand there next.
-            beside = nil
+            // It is the one to stand beside the list next, not the chat that stood there last:
+            // also after the list was gone back to, when nothing is pushed any more.
+            beside = id
         }
     }
 

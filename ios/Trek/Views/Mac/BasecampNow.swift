@@ -160,6 +160,10 @@ nonisolated struct BasecampAnswers: Equatable {
     var gone: [String: AnswerInPlace.Answered] = [:]
     /// The rows answered here that still stand in their places.
     var standing = StandingRows()
+    /// Counts the taps that keep them standing (an answer, its arrival, a tap where one's
+    /// buttons stood): they close up a moment after the last. Here, with them: an answer that
+    /// arrives after the lists' view was made again must still start that moment.
+    var lull = 0
 }
 
 /// What Basecamp says in place of its lists.
@@ -276,9 +280,10 @@ struct BasecampNow: View {
         get { answers.standing }
         nonmutating set { answers.standing = newValue }
     }
-    /// Counts the taps that keep them standing (an answer, its arrival, a tap where one's
-    /// buttons stood): they close up a moment after the last.
-    @State private var lull = 0
+    private var lull: Int {
+        get { answers.lull }
+        nonmutating set { answers.lull = newValue }
+    }
     /// Counts the moments at which no tap had come for long enough.
     @State private var due = 0
     /// The rows have just moved (one left, or the list was read again): for a moment no row takes
@@ -457,8 +462,10 @@ struct NeedRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.basecampWide) private var wide
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// When the request in this row last became another one.
-    @State private var changed = Date.distantPast
+    /// When the request in this row last became another one, or the row came to the page: a
+    /// request that comes in stands where another row stood until then, and a tap on its way to
+    /// that row must not allow it.
+    @State private var changed = Date()
     /// One line of the title, for the mark beside it.
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 22
 
