@@ -4,13 +4,48 @@ import SwiftUI
 // then the range in numbers: totals, turns over time, and tables by project and by model. Laid out
 // for a phone: the Mac's row of figures in two rows of three, its tables as two-line rows.
 
-/// The Mac's Basecamp, top to bottom (below the range picker).
-struct BasecampSections: View {
+/// The range, picked where its numbers start: the section's title is the control.
+struct BasecampRangeTitle: View {
+    @Binding var range: BasecampRange
+    /// The picked range is still being read, with another's numbers under the title meanwhile.
+    var reading = false
+
+    var body: some View {
+        Menu {
+            Picker("Range", selection: $range.animation(.snappy)) {
+                ForEach(BasecampRange.allCases) { Text($0.label).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(range.label).fontWeight(.semibold)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Trek.muted)
+                if reading { ProgressView().controlSize(.small).padding(.leading, 3) }
+            }
+            .font(.ui(.subheadline))
+            .foregroundStyle(Trek.foreground)
+            .padding(.horizontal, 4)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        // 44 to the finger, a title's height in the column, and as near its numbers as any
+        // section's title is to its card (8, where the column's own gap is 16).
+        .padding(.top, -12)
+        .padding(.bottom, -20)
+        .accessibilityLabel("Range")
+        .accessibilityValue(reading ? Text("\(range.label), reading") : Text(range.label))
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A range in numbers, under its title: totals, turns over time, how long agents waited, and the
+/// tables by project and by model.
+struct BasecampNumbers: View {
     var recap: Basecamp
     var newThread: () -> Void
 
     var body: some View {
-        NeedsSections(rows: recap.review)
         if recap.empty == true {
             NoActivity(range: recap.range, newThread: newThread)
         } else {
@@ -49,7 +84,7 @@ private let reviewRows = 8
 
 /// "Needs you" (questions, approvals, plans, failures), then "Needs review" (finished threads not
 /// looked at yet), split where the Mac splits them. A row opens its thread.
-private struct NeedsSections: View {
+struct BasecampNeeds: View {
     var rows: [ReviewRow]
     @State private var expanded = false
 
@@ -132,11 +167,11 @@ private struct TotalsGrid: View {
                         let f = figures[r * 3 + c]
                         VStack(alignment: .leading, spacing: 4) {
                             Text(f.label)
-                                .font(.ui(.caption))
+                                .font(.ui(.footnote))
                                 .foregroundStyle(Trek.muted)
                                 .lineLimit(1)
                             Text(f.value)
-                                .scaledFont(19, weight: .medium)
+                                .scaledFont(20, weight: .medium)
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
@@ -156,8 +191,8 @@ private struct TotalsGrid: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity)
-        .background(Trek.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
+        .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
     }
 }
 
@@ -229,7 +264,7 @@ private struct TurnsChart: View, Animatable {
         .sensoryFeedback(.selection, trigger: selected) { _, new in new != nil }
         .accessibilityElement()
         .accessibilityLabel("Turns per \(chart.step)")
-        .accessibilityValue(selected.map { chart.bars[$0].line } ?? chart.total)
+        .accessibilityValue(selected.flatMap { chart.bars.indices.contains($0) ? chart.bars[$0].line : nil } ?? chart.total)
         .accessibilityAdjustableAction { direction in
             let n = chart.bars.count
             switch direction {
@@ -339,8 +374,8 @@ private struct WaitedSection: View {
 
     private func figure(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.ui(.caption)).foregroundStyle(Trek.muted).lineLimit(1)
-            Text(value).scaledFont(19, weight: .medium).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            Text(label).font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
+            Text(value).scaledFont(20, weight: .medium).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

@@ -12,7 +12,7 @@ import UIKit
 enum GlassLook {
     /// The message box's corner, and that of a panel over it: its buttons (34 points) sit 5 in
     /// from its edge.
-    static let corner: CGFloat = 22
+    static let corner: CGFloat = Trek.Corner.panel.rawValue
     /// Between two pieces of glass, and how near two have to be before they flow together: the
     /// same, so at rest they're apart, and one that comes or goes leaves from its neighbour.
     static let gap: CGFloat = 8
@@ -98,14 +98,14 @@ extension View {
     func groundsGlass(_ shape: some InsettableShape) -> some View { background(Trek.underCard, in: shape) }
 
     /// What a typed answer goes in, on a card.
-    func fieldGround(radius: CGFloat = 8) -> some View {
+    func fieldGround(radius: Trek.Corner = .control) -> some View {
         let shape = RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous)
         return background(Trek.foreground.opacity(0.05), in: shape)
             .overlay(shape.strokeBorder(Trek.foreground.opacity(0.1), lineWidth: 1).allowsHitTesting(false))
     }
 
     /// A card in the content: the theme's surface with a hairline, never glass.
-    func contentCard(radius: CGFloat = 16) -> some View {
+    func contentCard(radius: Trek.Corner = .card) -> some View {
         let shape = RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous)
         return background(Trek.surface, in: shape)
             .overlay(shape.strokeBorder(Trek.border, lineWidth: 0.75).allowsHitTesting(false))
@@ -168,7 +168,7 @@ enum ControlLook {
     /// A button or a quiet control `height` high. A small one's corner is smaller, so it doesn't
     /// round into a pill.
     static func shape(height: CGFloat = 36) -> RoundedRectangle {
-        RoundedRectangle(cornerRadius: min(Trek.corner(height < 32 ? 6 : 10), height * 0.4), style: .continuous)
+        RoundedRectangle(cornerRadius: min(Trek.corner(height < 32 ? .small : .control), height * 0.4), style: .continuous)
     }
     /// Under the finger.
     static func soft(_ scheme: ColorScheme) -> Double { scheme == .dark ? 0.08 : 0.06 }

@@ -55,7 +55,7 @@ struct JobsSection: View {
             HStack(spacing: 10) {
                 RingSpinner(size: 14)
                 Text(card.step.isEmpty ? "Waiting for the run to start" : card.step)
-                    .font(.ui(size: 14, relativeTo: .subheadline))
+                    .font(.ui(size: 15, relativeTo: .subheadline))
                     .foregroundStyle(Trek.muted)
             }
             .padding(.horizontal, 14)

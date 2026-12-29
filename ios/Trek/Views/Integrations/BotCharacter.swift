@@ -32,7 +32,7 @@ struct BotCharacter: View {
         if let figure {
             figure
         } else {
-            BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link, size: size)
+            BotAvatar(hash: bot.avatar, bot: bot.id, link: link, size: size)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(label ?? "")
                 .accessibilityAddTraits(.isImage)

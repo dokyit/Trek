@@ -20,7 +20,7 @@ struct MuseView: View {
             if let muse {
                 Section {
                     HStack(spacing: 14) {
-                        BotAvatar(hash: muse.avatar, bot: muse.id, name: muse.name, link: link, size: 52)
+                        BotAvatar(hash: muse.avatar, bot: muse.id, link: link, size: 52)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(muse.name).font(.ui(.title3).weight(.semibold))
                             StateLine(words: muse.words, tint: muse.state.tint)
@@ -117,7 +117,7 @@ struct MuseRowLabel: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            BotAvatar(hash: muse.avatar, bot: muse.id, name: muse.name, link: link)
+            BotAvatar(hash: muse.avatar, bot: muse.id, link: link)
             VStack(alignment: .leading, spacing: 3) {
                 Text(muse.name).foregroundStyle(Trek.foreground)
                 if let may = muse.may, !may.isEmpty {

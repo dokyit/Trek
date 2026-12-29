@@ -850,7 +850,7 @@ private struct ProjectHeader: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Trek.muted)
                         .frame(width: 22, height: 18)
-                        .background(Trek.foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: Trek.corner(4.5)))
+                        .background(Trek.foreground.opacity(0.08), in: SoftCorners(.small))
                 }
                 Text(group.name)
                     .font(.ui(.subheadline).weight(.semibold))
@@ -914,7 +914,7 @@ private struct FoldChevron: View {
 
     var body: some View {
         Image(systemName: "chevron.down")
-            .font(.ui(.caption).weight(.semibold))
+            .font(.ui(.footnote).weight(.semibold))
             .foregroundStyle(Trek.muted.opacity(0.8))
             .rotationEffect(.degrees(folded ? -90 : 0))
     }
@@ -1282,7 +1282,7 @@ struct SubAgentsPill: View {
                     }
                 }
                 Text("\(agents.count)")
-                    .font(.ui(.caption).weight(.semibold).monospacedDigit())
+                    .font(.ui(.footnote).weight(.semibold).monospacedDigit())
                     .foregroundStyle(Trek.working)
             }
             .fixedSize()
@@ -1371,7 +1371,7 @@ struct ConnectionBanner: View {
             Text(host ?? "Your Mac").font(.ui(.subheadline).weight(.semibold))
             // Changes in place: a cross-fade drew the old words and the new ones over each
             // other (seen on iOS 27.2, the row resizing under it), and they change often.
-            Text(detail ?? state.label).font(.ui(.caption)).foregroundStyle(Trek.muted)
+            Text(detail ?? state.label).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.identity)
                 .transaction { $0.animation = nil }
@@ -1436,8 +1436,8 @@ struct IdentityChangedCard: View {
             .padding(.top, 2)
         }
         .padding(16)
-        .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: Trek.corner(20), style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Trek.corner(20), style: .continuous).strokeBorder(Trek.failed.opacity(0.4), lineWidth: 1))
+        .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous).strokeBorder(Trek.failed.opacity(0.4), lineWidth: 1))
     }
 }
 

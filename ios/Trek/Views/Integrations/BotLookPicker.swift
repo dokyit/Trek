@@ -19,7 +19,7 @@ struct BotLookPicker: View {
                 if let look {
                     BotFigure(character: look.character, dressed: look.dressed, size: 96, id: "look", lively: true)
                 } else if let bot {
-                    BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link, size: 88)
+                    BotAvatar(hash: bot.avatar, bot: bot.id, link: link, size: 88)
                 } else {
                     BotOutline(size: 96)
                 }
@@ -59,7 +59,7 @@ struct BotLookPicker: View {
     }
 
     private func choice(_ character: String, dressed: Bool, on: Bool, @ViewBuilder label: () -> some View) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous)
         return Button { pal = BotCast.pal(character, dressed: dressed) } label: {
             label()
                 .overlay { if on { shape.strokeBorder(Trek.foreground, lineWidth: 1.5) } }

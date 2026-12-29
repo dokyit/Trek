@@ -87,11 +87,11 @@ struct ConfirmSheet: View {
                                         .lineLimit(1)
                                         .truncationMode(.head)
                                     Spacer(minLength: 6)
-                                    Text(f.verb).font(.ui(.caption)).foregroundStyle(Trek.muted).fixedSize()
+                                    Text(f.verb).font(.ui(.footnote)).foregroundStyle(Trek.muted).fixedSize()
                                 }
                             }
                             if list.count > Self.shown {
-                                Text("and \(list.count - Self.shown) more").font(.ui(.caption)).foregroundStyle(Trek.muted)
+                                Text("and \(list.count - Self.shown) more").font(.ui(.footnote)).foregroundStyle(Trek.muted)
                             }
                         }
                         .padding(.leading, 28)

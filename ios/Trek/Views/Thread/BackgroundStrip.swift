@@ -87,7 +87,7 @@ struct BackgroundStrip: View {
                                 Text(line).font(.code(.caption2)).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
                             }
                         }
-                        .font(.ui(.caption))
+                        .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                         .lineLimit(1)
                     }
@@ -106,7 +106,7 @@ struct BackgroundStrip: View {
                         if !expanded { Text("+\(more)").monospacedDigit() }
                         Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.system(size: 10, weight: .semibold))
                     }
-                    .font(.ui(.caption).weight(.medium))
+                    .font(.ui(.footnote).weight(.medium))
                     .foregroundStyle(Trek.muted)
                     // Words and a chevron, no ground: a finger's 44.
                     .frame(minWidth: ControlLook.touch, minHeight: ControlLook.touch)

@@ -1181,7 +1181,7 @@ struct EarlierMarker: View {
             if loading {
                 ProgressView().controlSize(.small)
             } else {
-                Text("Earlier messages").font(.ui(.caption)).foregroundStyle(Trek.muted.opacity(0.7))
+                Text("Earlier messages").font(.ui(.footnote)).foregroundStyle(Trek.muted.opacity(0.7))
             }
             Spacer()
         }
@@ -1300,7 +1300,7 @@ struct BlockRow: View, nonisolated Equatable {
                         }
                         .font(.ui(.footnote))
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Trek.border, lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control)).strokeBorder(Trek.border, lineWidth: 0.5))
                     }
                     if !attached.text.isEmpty || images > 0 || (attached.files.isEmpty && parts.quotes.isEmpty) {
                         UserBubble(text: attached.text, images: images, threadID: threadID, itemID: block.itemID)
@@ -1374,13 +1374,13 @@ struct BlockRow: View, nonisolated Equatable {
             .foregroundStyle(Trek.failed)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Trek.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
         case .limit(let text, let resets):
             Label {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(text)
                     if let resets {
-                        Text("Resets \(Date(timeIntervalSince1970: Double(resets) / 1000), style: .relative)").font(.ui(.caption))
+                        Text("Resets \(Date(timeIntervalSince1970: Double(resets) / 1000), style: .relative)").font(.ui(.footnote))
                     }
                 }
             } icon: {

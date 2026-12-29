@@ -224,7 +224,7 @@ private struct PlanSays: View {
         }
         if let asOf {
             let ago = When.short(asOf)
-            Text(ago == "now" ? "As of just now" : "As of \(ago) ago").font(.ui(.caption)).foregroundStyle(Trek.muted)
+            Text(ago == "now" ? "As of just now" : "As of \(ago) ago").font(.ui(.footnote)).foregroundStyle(Trek.muted)
         }
     }
 }
@@ -243,7 +243,7 @@ private struct LimitRow: View {
                     Text(limit.label).font(.ui(.subheadline).weight(.medium))
                     if let window = limit.window {
                         Text(window)
-                            .font(.ui(.caption2).weight(.semibold))
+                            .font(.ui(.footnote).weight(.semibold))
                             .foregroundStyle(Trek.muted)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -257,7 +257,7 @@ private struct LimitRow: View {
             }
             UsageBar(percent: limit.percent, height: 6, pace: pace)
             if let at = limit.resetsAt {
-                Text("Resets \(Resets.until(at))").font(.ui(.caption)).foregroundStyle(Trek.muted)
+                Text("Resets \(Resets.until(at))").font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -286,7 +286,7 @@ private struct ResetCredits: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(r.title).font(.ui(.subheadline)).lineLimit(2)
                         if let at = r.expiresAt {
-                            Text("Expires \(Resets.until(at))").font(.ui(.caption)).foregroundStyle(Trek.muted)
+                            Text("Expires \(Resets.until(at))").font(.ui(.footnote)).foregroundStyle(Trek.muted)
                         }
                     }
                     Spacer(minLength: 6)
@@ -302,7 +302,7 @@ private struct ResetCredits: View {
             }
         }
         .padding(12)
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
         .confirmationDialog(confirming.map { "Use “\($0.title)”?" } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible, presenting: confirming) { r in
             Button("Use reset", role: .destructive) {

@@ -124,7 +124,7 @@ struct BotRowLabel: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link)
+            BotAvatar(hash: bot.avatar, bot: bot.id, link: link)
             VStack(alignment: .leading, spacing: 3) {
                 Text(bot.name).foregroundStyle(Trek.foreground)
                 Text([platform?.isTrek == true ? nil : platform?.name, bot.detail].compactMap { $0?.isEmpty == false ? $0 : nil }
@@ -162,7 +162,7 @@ struct BotDetailView: View {
                 let platform = list?.platform(bot.platform)
                 Section {
                     HStack(spacing: 14) {
-                        BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link, size: 52)
+                        BotAvatar(hash: bot.avatar, bot: bot.id, link: link, size: 52)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(bot.name).font(.ui(.title3).weight(.semibold))
                             Text(platform?.isTrek == true ? "One of Trek's own" : "On \(platform?.name ?? bot.platform)")

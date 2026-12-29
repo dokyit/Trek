@@ -69,7 +69,7 @@ struct PrCard: View {
             HStack(spacing: 10) {
                 RingSpinner(size: 14)
                 Text(card.step.isEmpty ? "Opening the pull request" : card.step)
-                    .font(.ui(size: 14, relativeTo: .subheadline))
+                    .font(.ui(size: 15, relativeTo: .subheadline))
                     .foregroundStyle(Trek.muted)
                     .contentTransition(.opacity)
             }
@@ -93,7 +93,7 @@ struct PrCard: View {
                 let more = (card.commits ?? card.history.count) - min(3, card.history.count)
                 if more > 0 {
                     Text("\(more) earlier")
-                        .font(.ui(size: 12, relativeTo: .caption))
+                        .font(.ui(size: 13, relativeTo: .footnote))
                         .foregroundStyle(Trek.muted)
                         .padding(.leading, 39)
                         .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
@@ -122,7 +122,7 @@ struct PrCard: View {
                 .padding(.top, typeSize.isAccessibilitySize ? 14 : 0)
             BesideOrOver(spacing: typeSize.isAccessibilitySize ? 2 : 13) {
             Text(c.title)
-                .font(.ui(size: 14, relativeTo: .subheadline))
+                .font(.ui(size: 15, relativeTo: .subheadline))
                 .foregroundStyle(Trek.foreground)
                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,7 +131,7 @@ struct PrCard: View {
                     Text(c.oid.prefix(6)).font(.code(size: 12, relativeTo: .caption))
                     if let at = c.committedMs, at > 0 {
                         Text("· " + RemoteCard.ago(at, now: now).replacingOccurrences(of: " ago", with: "").replacingOccurrences(of: "just now", with: "now"))
-                            .font(.ui(size: 12, relativeTo: .caption))
+                            .font(.ui(size: 13, relativeTo: .footnote))
                     }
                 }
                 .foregroundStyle(Trek.muted)
@@ -160,7 +160,7 @@ struct PrCard: View {
                     ForEach(card.conflicts.prefix(4), id: \.self) { ConflictChip(path: $0, resolved: false) }
                     let more = card.resolved.count + card.conflicts.count - min(4, card.resolved.count) - min(4, card.conflicts.count)
                     if more > 0 {
-                        Text("+\(more) more").font(.ui(size: 12, relativeTo: .caption)).foregroundStyle(Trek.muted).frame(minHeight: 26)
+                        Text("+\(more) more").font(.ui(size: 13, relativeTo: .footnote)).foregroundStyle(Trek.muted).frame(minHeight: 26)
                     }
                 }
                 .padding(.leading, 39)

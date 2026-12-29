@@ -16,7 +16,7 @@ struct VerifiedBadge: View {
             HStack(spacing: 4) {
                 Image(symbol: verification.passed ? TrekSymbol.verified : TrekSymbol.warning)
                     .font(.system(size: 11, weight: .semibold))
-                if !compact { Text(verification.passed ? "Verified" : "Failed").font(.ui(.caption).weight(.medium)) }
+                if !compact { Text(verification.passed ? "Verified" : "Failed").font(.ui(.footnote).weight(.medium)) }
             }
             .foregroundStyle(color)
             .frame(minHeight: 32)

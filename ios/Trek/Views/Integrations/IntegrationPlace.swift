@@ -127,7 +127,7 @@ struct PlaceMissing: View {
                     .padding(.top, 60)
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(.ui(size: 24, weight: .semibold))
+                    .font(.ui(size: 28, weight: .semibold))
                 Text(about)
                     .font(.ui(.subheadline))
                     .foregroundStyle(Trek.muted)
@@ -171,7 +171,7 @@ struct PlaceMissing: View {
         HStack(alignment: .top, spacing: 12) {
             MachineMark(kind: link.kind, size: 18)
                 .frame(width: 34, height: 34)
-                .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(Trek.foreground.opacity(0.06), in: SoftCorners(.control))
             VStack(alignment: .leading, spacing: 4) {
                 Text(link.name).font(.ui(.subheadline).weight(.semibold))
                 if link.connection == .connected {
@@ -189,7 +189,7 @@ struct PlaceMissing: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(Trek.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -214,30 +214,29 @@ struct BasecampPlaceRows: View {
     ]
 
     var body: some View {
-        HStack(spacing: 10) {
+        // Two places to go, in words: no box round either, and the symbols quiet (the accent is
+        // for what's chosen, docs/COLOUR.md).
+        WordFlow(spacing: 22, lineSpacing: 0) {
             ForEach(places) { place in
                 Button { open(place.route) } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         Image(symbol: place.symbol)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Trek.accent)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Trek.muted)
                         Text(place.title)
                             .font(.ui(.subheadline).weight(.semibold))
                             .foregroundStyle(Trek.foreground)
-                        Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Trek.muted)
                     }
-                    .padding(.horizontal, 12)
-                    .frame(height: 44)
-                    .background(Trek.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
                 .accessibilityHint(place.hint)
             }
         }
+        .padding(.horizontal, 4)
     }
 }

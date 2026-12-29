@@ -101,10 +101,10 @@ struct SubAgentNeedsCard: View {
                     .background(Trek.foreground, in: Capsule())
             }
             .padding(12)
-            .background(Trek.elevated.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1))
+            .background(Trek.elevated.opacity(0.92), in: RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1))
             .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Sub-agent needs you. \(kid?.title ?? ""). \(waitsFor).")

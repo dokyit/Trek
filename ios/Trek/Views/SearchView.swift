@@ -127,7 +127,7 @@ private struct SearchHitLine: View {
                         Image(symbol: TrekSymbol.subAgents)
                         Text(parent.map { "Sub-agent of \($0)" } ?? "Sub-agent")
                     }
-                    .font(.ui(.caption)).foregroundStyle(Trek.muted).lineLimit(1)
+                    .font(.ui(.footnote)).foregroundStyle(Trek.muted).lineLimit(1)
                 }
                 if let snippet = result.snippet {
                     Text(Self.highlighted(snippet, result.ranges ?? []))

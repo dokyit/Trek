@@ -315,7 +315,7 @@ struct BotLeadLabel: View {
                         if let when = line.when { Text(when).font(.ui(.footnote)).foregroundStyle(Trek.muted) }
                     }
                     Text(bot.name)
-                        .font(.ui(.title2).weight(.bold))
+                        .font(.ui(.title3).weight(.bold))
                         .foregroundStyle(Trek.foreground)
                         .lineLimit(2)
                     BotLineText(line: line).font(.ui(.subheadline)).lineLimit(3)
@@ -325,7 +325,7 @@ struct BotLeadLabel: View {
                 VStack(spacing: 2) {
                     figure(124)
                     Text(bot.name)
-                        .font(.ui(.title2).weight(.bold))
+                        .font(.ui(.title3).weight(.bold))
                         .foregroundStyle(Trek.foreground)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)

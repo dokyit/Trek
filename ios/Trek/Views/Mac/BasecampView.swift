@@ -10,21 +10,66 @@ enum BasecampRoute: Hashable {
     case study
 }
 
-/// Basecamp, the Mac's activity dashboard, for today, this week or all time: what needs the user
-/// and what's ready for review, then the range's totals, its turns over time and the tables by
-/// project and by model (`BasecampSections`). From a Mac before `basecamp_v2`, the older recap:
-/// the trek in sentences, the elevation profile and the stat tiles. Worded as the Mac words it.
+/// Which range's numbers stay on screen while another is read.
+nonisolated struct HeldRange: Equatable {
+    private(set) var range: BasecampRange?
+
+    /// A pick away from `old`. It is held if its numbers were on screen; a range that was never
+    /// read holds nothing, so after two quick picks the numbers shown last are still the ones held.
+    mutating func pick(from old: BasecampRange, shown: Bool) {
+        if shown { range = old }
+    }
+}
+
+/// Basecamp, the Mac's activity dashboard: what needs the user and what's ready for review
+/// (`BasecampNeeds`), then, for today, this week or all time, the range's totals, its turns over
+/// time and the tables by project and by model (`BasecampNumbers`). From a Mac before
+/// `basecamp_v2`, the older recap: the trek in sentences, the elevation profile and the stat
+/// tiles. Worded as the Mac words it.
 struct BasecampView: View {
     @Environment(AppModel.self) private var model
     @Binding var path: [BasecampRoute]
     @Binding var showNew: Bool
     @AppStorage("basecampRange") private var range = BasecampRange.today
+    /// The range whose numbers were on screen last: they stay until the picked one's are read.
+    @State private var before = HeldRange()
+    /// The picked range has been asked for longer than a moment.
+    @State private var slow = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     /// The machine shown (the picked one, else the first connected).
     /// A computer's: this phone keeps no Basecamp of its own.
     private var link: HostLink? { model.computer }
     private var recap: Basecamp? { link?.basecamp[range] }
+    /// The range read last, whichever it is: what needs the user is the same in each, so the
+    /// newest read has it right.
+    private var loaded: Basecamp? { link?.basecamp.values.max { $0.updatedAt < $1.updatedAt } }
+    /// The rows that need the user: the newest read's from a Mac that sends one list for every
+    /// range, the picked range's from an older one.
+    private var review: [ReviewRow] { (link?.serves(.basecampV2) == true ? loaded : recap)?.review ?? [] }
+    /// The numbers that stay while the picked range is read: the range before it, and only while
+    /// the computer is still expected to answer. Once it's away or didn't answer they'd stand
+    /// under another range's title for good.
+    private var held: Basecamp? {
+        guard recap == nil, link?.connection == .connected, link?.unanswered[.basecamp] == nil else { return nil }
+        return before.range.flatMap { link?.basecamp[$0] }
+    }
+    /// The range, and with a pick the one it replaces, in the same pass: set a pass later, the
+    /// numbers would go and come back.
+    private var picked: Binding<BasecampRange> {
+        Binding { range } set: { new in
+            before.pick(from: range, shown: recap != nil)
+            range = new
+        }
+    }
+
+    /// The computer is being asked for the range, or can't be: the line that says so.
+    private var asking: some View {
+        MachineAsk(link: link, asking: "Reading the trail…", ask: .basecamp) { model.loadBasecamp(range, on: link) }
+            .font(.ui(.subheadline))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -35,42 +80,59 @@ struct BasecampView: View {
                     if sizeClass != .regular {
                         BasecampPlaceRows { path.append($0) }
                     }
-                    Picker("Range", selection: $range.animation(.snappy)) {
-                        ForEach(BasecampRange.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.bottom, 2)
-
-                    if let recap, link?.serves(.basecampV2) == true {
-                        BasecampSections(recap: recap) { showNew = true }
-                    } else if let recap {
-                        // A Mac from before `basecamp_v2`: its recap, profile and tiles.
-                        if recap.empty == true {
-                            if !recap.review.isEmpty { ReviewCard(rows: recap.review) }
-                            EmptyTrekCard(recap: recap) { showNew = true }
-                        } else {
-                            if !recap.review.isEmpty { ReviewCard(rows: recap.review) }
-                            TrekCard(recap: recap, loading: link?.basecampLoading.contains(range) == true)
-                            TileGrid(tiles: recap.tiles)
-                            if recap.review.isEmpty {
-                                Label("Nothing waiting on you. Every thread is read.", symbol: TrekSymbol.done)
-                                    .font(.ui(.subheadline))
-                                    .foregroundStyle(Trek.muted)
-                                    .padding(.horizontal, 4)
+                    if link?.serves(.basecampV2) == true {
+                        // What needs the user is the same in every range, so it stands first
+                        // and stays while another range is read. The range is picked where
+                        // the numbers it changes start, and before the first read too: a
+                        // range that can't be read mustn't be the only one on offer.
+                        if loaded != nil { BasecampNeeds(rows: review) }
+                        BasecampRangeTitle(range: picked, reading: slow && held != nil)
+                        if recap == nil, held == nil { asking }
+                        // Until the picked range is read, the one before it stays, quiet: the
+                        // page keeps its length, so it doesn't jump under the finger.
+                        if let numbers = recap ?? held {
+                            VStack(alignment: .leading, spacing: 16) {
+                                BasecampNumbers(recap: numbers) { showNew = true }
                             }
+                            .opacity(recap == nil ? 0.4 : 1)
+                            .allowsHitTesting(recap != nil)
+                            .accessibilityHidden(recap == nil)
+                            .id(numbers.range)
+                            .transition(.opacity)
                         }
                     } else {
-                        MachineAsk(link: link, asking: "Reading the trail…", ask: .basecamp) { model.loadBasecamp(range, on: link) }
-                            .font(.ui(.subheadline))
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 60)
+                        // A Mac from before `basecamp_v2`: its recap, profile and tiles, and the
+                        // range over all of it.
+                        Picker("Range", selection: $range.animation(.snappy)) {
+                            ForEach(BasecampRange.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.bottom, 2)
+                        Group {
+                            if let recap {
+                                if !recap.review.isEmpty { ReviewCard(rows: recap.review) }
+                                if recap.empty == true {
+                                    EmptyTrekCard(recap: recap) { showNew = true }
+                                } else {
+                                    TrekCard(recap: recap, loading: link?.basecampLoading.contains(range) == true)
+                                    TileGrid(tiles: recap.tiles)
+                                    if recap.review.isEmpty {
+                                        Label("Nothing waiting on you. Every thread is read.", symbol: TrekSymbol.done)
+                                            .font(.ui(.subheadline))
+                                            .foregroundStyle(Trek.muted)
+                                            .padding(.horizontal, 4)
+                                    }
+                                }
+                            } else {
+                                asking.padding(.top, 60)
+                            }
+                        }
+                        .id(range)
+                        .transition(.opacity)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
-                .id(range)
-                .transition(.opacity)
             }
             .fadesUnderBottomBars()
             .readableMargins()
@@ -84,9 +146,9 @@ struct BasecampView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     // Spelled out, and only while there's something unread: as a lone checkmark it
                     // read as Settle.
-                    if recap?.review.contains(where: { $0.unseen == true }) == true {
+                    if review.contains(where: { $0.unseen == true }) {
                         Button("Mark all read") {
-                            for row in recap?.review ?? [] where row.unseen == true { model.markSeen(row.threadId) }
+                            for row in review where row.unseen == true { model.markSeen(row.threadId) }
                             model.loadBasecamp(range, on: link)
                         }
                     }
@@ -95,7 +157,14 @@ struct BasecampView: View {
                 }
                 .plainInBar()
             }
-            .task(id: "\(range)-\(link?.id ?? "")") { model.loadBasecamp(range, on: link) }
+            .task(id: "\(range)-\(link?.id ?? "")") {
+                slow = false
+                model.loadBasecamp(range, on: link)
+                // A read that takes longer than a moment is said at the title: the numbers of
+                // the range before give no sign of it to VoiceOver.
+                try? await Task.sleep(for: .milliseconds(700))
+                if !Task.isCancelled { slow = true }
+            }
             .asksAgainOnConnect(link) { if recap == nil { model.loadBasecamp(range, on: link) } }
             .onAppear { if Launch.sheet == "usage", path.isEmpty { path.append(.usage) } }
             .navigationDestination(for: BasecampRoute.self) { route in
@@ -240,7 +309,7 @@ private struct TrekCard: View {
                 Text(recap.title).font(.ui(.subheadline).weight(.semibold))
                 Spacer()
                 Text(loading ? "Updating…" : "Updated \(Resets.clock(recap.updatedAt))")
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
             }
             Narrative(spans: recap.narrative)
@@ -397,19 +466,19 @@ private struct TileView: View {
             figure
             Spacer(minLength: 0)
             Text(tile.note)
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
                 .lineLimit(2, reservesSpace: true)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
-        .card(radius: 14, padding: 14)
+        .card(radius: .card, padding: 14)
         .accessibilityElement(children: .combine)
     }
 
     private var figureText: some View {
         Text(tile.figure)
-            .scaledFont(21)
+            .scaledFont(20)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .monospacedDigit()

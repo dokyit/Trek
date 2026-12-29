@@ -160,7 +160,7 @@ struct BotPageSheet: View {
                     SecretField(label: platform.credential ?? "Key", text: $key)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
-                        .background(Trek.foreground.opacity(0.055), in: RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous))
+                        .background(Trek.foreground.opacity(0.055), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                     HStack(spacing: 12) {
                         Button("Save to \(link.name)") { saveKey(bot) }
                             .buttonStyle(.contentProminent)
@@ -431,7 +431,7 @@ struct BotCard<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Trek.corner(16), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous)
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Trek.surface, in: shape)

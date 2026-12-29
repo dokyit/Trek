@@ -205,9 +205,9 @@ struct PickedGround: View {
         if picked {
             // Over art the tint stands on the look's ground: a lighter row would take the grey
             // words on it under their contrast.
-            RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous)
+            RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous)
                 .fill(Trek.foreground.opacity(0.08))
-                .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(12), style: .continuous))
+                .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
                 .accessibilityHidden(true)
