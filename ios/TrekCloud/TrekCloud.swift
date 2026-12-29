@@ -1,9 +1,8 @@
 import CloudKit
 
-/// Trek's iCloud container, shared by every use of it: the notes from a Mac (`CloudNotes`, zone
-/// `TrekNotes`) and, later, the phone's own threads (docs/PHONE_STANDALONE.md, zone
-/// `PhoneThreads`). Each use is a zone of the user's private database with its own
-/// subscriptions; the entitlement, the build flag and setting a zone up are here once.
+/// Trek's iCloud container. The notes from a Mac (`CloudNotes`) are a zone of the user's private
+/// database, `TrekNotes`, with its own subscriptions; the entitlement, the build flag and setting
+/// a zone up are here.
 nonisolated enum TrekCloud {
     static let containerID = "iCloud.dev.trek.Trek"
 

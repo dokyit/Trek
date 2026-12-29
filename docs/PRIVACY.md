@@ -127,7 +127,7 @@ A crash report, and the log lines in feedback, go through `trek_telemetry::Scrub
 
 ## Crash and error reports: Sentry
 
-From 0.4.81 (0.4.79-beta.1 in the beta channel), a yes (the same answer, the same switch in Settings › Privacy) also sends crash and error reports to [Sentry](https://sentry.io), project `trek-desktop` of the `toby-dok` organization, on its US ingest (`o4509690453753856.ingest.us.sentry.io`), from `trek_telemetry::crashes`. PostHog's `$exception` events go on as before. Settings › Privacy says so under "Where it goes".
+From 0.4.81 (0.4.79-beta.1 in the beta channel), a yes (the same answer, the same switch in Settings › Privacy) also sends crash and error reports to Trek's project at [Sentry](https://sentry.io), on its US servers (`o4509690453753856.ingest.us.sentry.io`), from `trek_telemetry::crashes`. PostHog's `$exception` events go on as before. Settings › Privacy says so under "Where it goes".
 
 What is sent:
 

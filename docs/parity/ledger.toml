@@ -2153,7 +2153,7 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["count hub-where 1"]
-how = { macos = "Sharing's computer name.", windows = "The DNS host name for both: machine pairing used COMPUTERNAME, the upper-case NetBIOS name (T-BOOK for T-Book), until this audit.", linux = "systemd's pretty host name (/etc/machine-info), else the host name." }
+how = { macos = "Sharing's computer name.", windows = "The DNS host name for both: machine pairing used COMPUTERNAME, the upper-case NetBIOS name (STUDIO for Studio), until this audit.", linux = "systemd's pretty host name (/etc/machine-info), else the host name." }
 code = ["crates/trek-app/src/remote.rs", "crates/trek-app/src/machines.rs"]
 
 # ---------- Found by the 2026-11 sweep of unclaimed platform gates ----------

@@ -219,22 +219,10 @@ on every push:
   proves nothing, and one other file in the change means Live.
 - **Pull requests from forks** get no **Live** status: their token can't write one. Their Live run
   still starts on the label (a maintainer adds it), and `agent-cli merge` reads the run's jobs, not
-  the status, so it holds them to the same rule. A required **Live** status (below) would block a
-  fork's pull request until a maintainer merges it past the rule.
-- **What enforces it.** Nothing on GitHub, today: `main` has no branch protection, so the rule is
-  `agent-cli merge`. Making GitHub enforce it is the owner's choice:
-  - *Require the `Live` status (and `CI result`) on `main`* (a ruleset, or classic branch
-    protection). That also applies to pushes: the release workflow pushes its `Release v<version>`
-    commit straight to `main` as `github-actions[bot]` with `GITHUB_TOKEN`
-    (`script/lib/release-finish.sh push`, `git push --atomic`), a commit no check has run on, and
-    the push would be refused. A ruleset can let it through only with a bypass actor the push comes
-    from: a deploy key (the release pushes over SSH with it) or a GitHub App's token (the release
-    pushes with it), listed as bypass. `GITHUB_TOKEN` can't be one.
-  - *Or require them for pull requests only*: a ruleset with "Require a pull request before merging"
-    and the status checks, and the release workflow given bypass the same way, or the bump made
-    through a pull request of its own.
-  - *Or leave GitHub as it is* and keep `agent-cli merge` as the rule, which binds agents and
-    anyone who uses it, not a person pressing the merge button.
+  the status, so it holds them to the same rule.
+- **How merges are checked.** `agent-cli merge` reads the pull request head's CI run, and its
+  Live run where the change needs one, each time, and refuses when one is missing, failed or for an
+  older commit. `--dry-run` only says what it would do.
 - **Without the label**, a push runs only the first job ("Live plan", seconds), which sets the
   pull request head's **Live** status: *success* when the change touches no app code (the docs but
   `docs/parity/`, the site, the iPhone app, media, the brand files, the other workflows, a crate's
