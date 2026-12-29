@@ -5,7 +5,7 @@ mod common;
 
 use common::{Trek, open, run};
 use gpui_kit::accesskit::Role;
-use gpui_kit::{Entity, SharedString, TestAppContext};
+use gpui_kit::{Entity, SharedString, TestAppContext, px};
 use trek_app::designs::DesignsView;
 use trek_app::workspace::{Route, Scope};
 use trek_core::designs::{self, Board, Frame, Kind, style, walk, work};
@@ -1761,10 +1761,14 @@ fn the_first_of_several_pages_waits_for_a_yes() {
         // What's said meanwhile stands clear of the two.
         let rest = trek.bounds(cx, "designs-rest").expect("it's drawn");
         let view = view(&trek, cx);
-        let foot = trek.window(cx, |window, cx| {
-            window.viewport_size().height - view.read(cx).toasts_over(window, cx)
+        let (foot, middle) = trek.window(cx, |window, cx| {
+            let (over, middle) = view.read(cx).toasts_over(window, cx);
+            (window.viewport_size().height - over, middle)
         });
         assert!(foot <= rest.top(), "{foot:?} is over {rest:?}");
+        let under = trek.bounds(cx, "designs-under").expect("it's drawn");
+        let off = (middle - under.center().x).abs();
+        assert!(off < px(1.), "{middle:?} isn't the middle of {under:?}");
         trek.press(cx, "enter");
         trek.render(cx);
         assert!(is_open(&trek, cx), "it's looked at first");

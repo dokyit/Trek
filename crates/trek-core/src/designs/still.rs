@@ -3,6 +3,8 @@
 
 /// Before the page's own scripts: it's told that less motion is wanted.
 pub const CALM_JS: &str = include_str!("calm.js");
+/// Before its window grows: what it reckons from the window's height stays what it is.
+pub const KEEP_JS: &str = include_str!("keep.js");
 /// One look at whether it rests, and what moves brought to its end: `{ moves }`.
 pub const STILL_JS: &str = include_str!("still.js");
 

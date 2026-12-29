@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use trek_core::designs::faults::{FAULTS_JS, Faults};
 use trek_core::designs::page::Files;
-use trek_core::designs::still::STILL_JS;
+use trek_core::designs::still::{BARE_JS, KEEP_JS, STILL_JS};
 use trek_core::designs::style::{LEARN_JS, Measured};
 
 /// The window a page is first laid out in is this tall.
@@ -33,10 +33,6 @@ const STATE_JS: &str = "(() => { const d = document, b = d.body; return JSON.str
       || (i.loading === 'lazy' && i.getBoundingClientRect().top > innerHeight)), \
     tall: innerHeight, scale: devicePixelRatio, drawn: !!globalThis.__trekDrawn, \
     long: Math.max(d.documentElement.scrollHeight, b ? b.scrollHeight : 0) }); })()";
-
-/// How tall everything is in a window of the usual height, to be kept in a taller one.
-const MEASURE_JS: &str = "(() => { globalThis.__trekTall = new Map([...document.querySelectorAll('body, body *')] \
-    .map((e) => [e, e.offsetHeight])); return '1'; })()";
 
 /// In a window as tall as the page: what grew with it goes back to the height it had, and what
 /// moves is where it ends up. Then the frame after next.
@@ -260,7 +256,7 @@ pub async fn still(
         Some(js) => Some(by(until, page.ask(js), cx).await?),
         None => None,
     };
-    by(until, page.ask(MEASURE_JS), cx).await?;
+    by(until, page.ask(KEEP_JS), cx).await?;
     let long = state.long.clamp(tall.min(state.long).max(1.), LONGEST);
     if long > tall {
         page.aside(width, long);
@@ -361,8 +357,10 @@ pub async fn site(
     let full = |s: &State| s.full && (s.tall - tall).abs() < 2.;
     settled(&page, &heard, until, SITE_FILLS, full, cx).await?;
     by(until, page.ask(QUIET_JS), cx).await?;
+    // As wide in its usual window as in the tall one, which has nothing to scroll.
+    by(until, page.ask(BARE_JS), cx).await?;
     let style = Measured::read(&by(until, page.ask(LEARN_JS), cx).await?);
-    by(until, page.ask(MEASURE_JS), cx).await?;
+    by(until, page.ask(KEEP_JS), cx).await?;
     let state = settled(&page, &heard, until, FILLS, full, cx).await?;
     let long = state
         .long

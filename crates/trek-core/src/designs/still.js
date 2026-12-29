@@ -9,6 +9,13 @@
     e.style.setProperty('height', tall + 'px', 'important');
   }
   delete globalThis.__trekTall;
+  for (const [e, wide] of globalThis.__trekWide || []) if (wide && Math.abs(e.offsetWidth - wide) > 1) {
+    e.style.setProperty('box-sizing', 'border-box', 'important');
+    e.style.setProperty('min-width', '0', 'important');
+    e.style.setProperty('max-width', 'none', 'important');
+    e.style.setProperty('width', wide + 'px', 'important');
+  }
+  delete globalThis.__trekWide;
   // Its rules for people who want less motion hold, as `calm.js` has it for its scripts.
   const calm = (rules) => {
     for (const r of rules) {

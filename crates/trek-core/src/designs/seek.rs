@@ -245,7 +245,7 @@ pub fn project(words: &str, projects: &[(String, PathBuf)]) -> Option<Named> {
         })
     };
     let mut known: Vec<&(String, PathBuf)> = projects.iter().filter(|(n, _)| n.len() > 2).collect();
-    // The longer name says more: `trek-notes` isn't `trek`.
+    // The longer name says more: `trek-docs` isn't `trek`.
     known.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
     let of = known.into_iter().find(|(name, _)| {
         let lower = name.to_lowercase();
@@ -744,7 +744,7 @@ mod tests {
     fn a_project_is_one_its_name_says() {
         let all = [
             ("Trek", "/p/Trek"),
-            ("trek-notes", "/p/trek-notes"),
+            ("trek-docs", "/p/trek-docs"),
             ("site", "/p/site"),
             ("lantern", "/p/lantern"),
         ]
@@ -754,7 +754,7 @@ mod tests {
             _ => String::new(),
         };
         assert_eq!(of("redesign each page of trek"), "Trek");
-        assert_eq!(of("A cover for trek-notes"), "trek-notes");
+        assert_eq!(of("A cover for trek-docs"), "trek-docs");
         assert_eq!(of("redesign our site"), "");
         assert_eq!(
             of("A lantern shop"),

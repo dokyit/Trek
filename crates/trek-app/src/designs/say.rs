@@ -229,6 +229,7 @@ impl DesignsView {
             .any(|o| self.with_label(o, pane).intersects(&spot));
         let place = div()
             .id("designs-under")
+            .test_support()
             .absolute()
             .left(left)
             .top(top)

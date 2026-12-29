@@ -14,7 +14,7 @@ fn main() {}
 /// runs a test by its name.
 #[cfg(target_os = "macos")]
 fn main() {
-    const TESTS: [(&str, fn()); 4] = [
+    const TESTS: [(&str, fn()); 5] = [
         (
             "a_web_view_uses_no_camera_and_no_microphone",
             mac::check as fn(),
@@ -22,6 +22,10 @@ fn main() {
         (
             "a_real_page_comes_to_rest_for_its_picture",
             mac::comes_to_rest,
+        ),
+        (
+            "a_page_keeps_its_sizes_in_a_window_as_tall_as_itself",
+            mac::keeps_its_sizes,
         ),
         (
             "a_page_has_no_scrollbars_in_its_picture",
@@ -66,7 +70,7 @@ mod mac {
     use objc2_web_kit::{WKFrameInfo, WKSecurityOrigin, WKUIDelegate, WKWebView};
     use std::ptr::NonNull;
     use std::time::{Duration, Instant};
-    use trek_core::designs::still::{BARE_JS, CALM_JS, STILL_JS, UNBARE_JS};
+    use trek_core::designs::still::{BARE_JS, CALM_JS, KEEP_JS, STILL_JS, UNBARE_JS};
     use trek_core::designs::style::LEARN_JS;
     use wry::WebViewExtMacOS as _;
     use wry::raw_window_handle::{
@@ -237,6 +241,8 @@ document.body.append(frame);
         mtm
     }
 
+    const FAR: &str = "#far{width:clamp(100px,calc((100svh - 340px)*2.1),700px);aspect-ratio:2}";
+
     /// A page that's there, to be asked things.
     struct Page {
         web: wry::WebView,
@@ -252,13 +258,20 @@ document.body.append(frame);
             let web = wry::WebViewBuilder::new()
                 .with_incognito(true)
                 .with_initialization_script(first)
-                .with_custom_protocol("trek-page".into(), move |_, _| {
+                .with_custom_protocol("trek-page".into(), move |_, asked| {
+                    // A sheet of another server's, which no script here may read.
+                    if asked.uri().path().ends_with(".css") {
+                        return wry::http::Response::builder()
+                            .header("Content-Type", "text/css")
+                            .body(FAR.as_bytes().into())
+                            .unwrap();
+                    }
                     wry::http::Response::builder()
                         .header("Content-Type", "text/html")
                         // As strict as a page's own policy gets with a stylesheet of Trek's.
                         .header(
                             "Content-Security-Policy",
-                            "style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+                            "style-src 'unsafe-inline' trek-page:; script-src 'unsafe-inline'",
                         )
                         .body(html.clone().into())
                         .unwrap()
@@ -361,6 +374,54 @@ document.body.append(frame);
             page.ask("said"),
             serde_json::json!([true, true, false, true])
         );
+    }
+
+    pub fn keeps_its_sizes() {
+        let mtm = begin();
+        // Every way a size goes by the window's height; the last three stay what they are.
+        let page = Page::open(
+            "<link rel=stylesheet href='trek-page://elsewhere/far.css'>\
+             <style>:root{--tall:100vh;--part:calc(var(--tall)/4)}body{margin:0}\
+             #demo{width:clamp(min(100%,200px),calc((100svh - 340px)*2.1),min(100%,700px));aspect-ratio:16/9}\
+             #demo>i{display:block;width:100%;height:100%}\
+             #most{max-width:50dvh}#ratio{height:20lvh;aspect-ratio:3}#own{width:var(--part);height:9px}\
+             #short{--by:2;padding:calc(1vh*var(--by)) 0}#type{font-size:5vmax}#turn{transform:translateX(10vb)}\
+             @media (min-height:900px){#asks{width:33px}}@media (orientation:portrait){#asks{height:77px}}\
+             @supports (height:1svh){@media (max-height:700px) and (min-width:10px){#asks{height:22px}}}\
+             #name::before{content:'100vh'}#says{width:300px;height:10px}#wide{width:50vw;height:5px}</style>\
+             <div id=demo><i></i></div><div id=most><p>Most</p></div><div id=ratio></div><div id=own></div>\
+             <div id=short>Short</div><p id=type>Type</p><div id=turn>Turned</div><div id=asks></div>\
+             <div id=inline style='width:30vh;height:8px'></div><div id=far><b></b></div>\
+             <p id=name></p><div id=says></div><div id=wide></div><div style='height:2000px'></div>\
+             <p id=shade></p><script>shade.attachShadow({mode:'open'}).innerHTML=\
+               '<style>u{display:block;width:40vh;height:4px}</style><u></u>';</script>",
+            "",
+            mtm,
+        );
+        let tall = |high: f64| {
+            let to = wry::dpi::LogicalSize::new(800., high).into();
+            let position = wry::dpi::LogicalPosition::new(0., 0.).into();
+            page.web
+                .set_bounds(wry::Rect { position, size: to })
+                .unwrap();
+            page.until("it never grew", || {
+                (page.ask("innerHeight") == high).then_some(())
+            });
+        };
+        tall(600.);
+        page.ask(BARE_JS);
+        let look = "JSON.stringify([...['demo','most','ratio','own','short','type','turn','asks','inline',\
+               'far','name','says','wide'].map((i) => document.getElementById(i)), shade.shadowRoot.querySelector('u')]\
+             .map((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return [e.id, Math.round(r.width),\
+               Math.round(r.height), Math.round(r.x), s.fontSize, getComputedStyle(e, '::before').content]; }))";
+        let usual = page.ask(look);
+        assert_eq!(usual[0][1], 546, "(600 - 340) * 2.1: {usual}");
+        assert_eq!(usual[9][1], 546, "the far sheet is there: {usual}");
+        page.ask(KEEP_JS);
+        assert_eq!(page.ask(look), usual, "nothing has changed yet");
+        tall(3000.);
+        assert!(page.rests().is_some());
+        assert_eq!(page.ask(look), usual, "in a window five times as tall");
     }
 
     pub fn has_no_scrollbars() {
