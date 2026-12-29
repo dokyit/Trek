@@ -302,6 +302,53 @@ fn a_runner_that_names_no_script_counts_all_of_them() {
     assert_eq!(p.read().standing(), Standing::Unanswered);
 }
 
+/// Beside the scripts a command names, a yes covers the ones that run by themselves, and what they
+/// run in their turn. No others.
+#[test]
+fn scripts_that_run_by_themselves_count_beside_the_named_ones() {
+    let p = Place::new();
+    p.settings(hook("SessionStart", "npm install && npm run build"));
+    let package = |changed: &str| {
+        let mut scripts = json!({ "build": "tsc", "lint": "eslint .", "tidy": "node tidy.js" });
+        for name in BY_THEMSELVES.iter().chain(&["prebuild", "postbuild"]) {
+            scripts[*name] = "echo ok".into();
+        }
+        scripts["prepare"] = "npm run tidy".into();
+        if !changed.is_empty() {
+            scripts[changed] = "node changed.js".into();
+        }
+        p.write(
+            "project/package.json",
+            json!({ "scripts": scripts }).to_string(),
+        );
+    };
+    p.write("project/tidy.js", "1");
+    package("");
+    assert!(!p.read().parts[0].unchecked);
+    p.read().allow().unwrap();
+    let around = ["prebuild", "build", "postbuild", "tidy"];
+    for name in BY_THEMSELVES.iter().chain(&around) {
+        package(name);
+        assert_eq!(p.read().standing(), Standing::Unanswered, "{name}");
+    }
+    package("lint");
+    assert_eq!(p.read().standing(), Standing::Allowed);
+    package("");
+    p.write("project/tidy.js", "2");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+
+    // As far as any other script is followed.
+    let mut scripts = json!({ "build": "tsc", "prepare": "npm run s0" });
+    for n in 0..RECIPES_DEEP {
+        scripts[format!("s{n}")] = format!("npm run s{}", n + 1).into();
+    }
+    p.write(
+        "project/package.json",
+        json!({ "scripts": scripts }).to_string(),
+    );
+    assert!(p.read().parts[0].unchecked);
+}
+
 /// A command with a great many words and folders has a yes for all it names, up to where Trek stops
 /// looking: then it has none.
 #[test]

@@ -315,6 +315,20 @@ const DEPTH_MAX: usize = 64;
 const LOOKS_MAX: usize = 250_000;
 const FOLDERS_MAX: usize = 256;
 const RECIPES_DEEP: usize = 8;
+/// The scripts of a `package.json` that a package manager runs unasked, when it installs.
+const BY_THEMSELVES: &[&str] = &[
+    "pnpm:devPreinstall",
+    "preinstall",
+    "install",
+    "postinstall",
+    "prepublish",
+    "preprepare",
+    "prepare",
+    "postprepare",
+    "predependencies",
+    "dependencies",
+    "postdependencies",
+];
 /// As long as a path can be; and up to where a word is tried from each of its slashes.
 const WORD_MAX: usize = 4096;
 const WORD_USUAL: usize = 1024;
@@ -1023,7 +1037,7 @@ fn inside(path: &Path, roots: &[PathBuf]) -> bool {
 
 /// What a runner among `words` goes by, from the first of `folders` that has it: the file, its
 /// text that counts, and what that runs. Of a `package.json`, the scripts the words name (all of
-/// them, where they name none: `npm install` runs some too); the rest of it changes all the time.
+/// them, where they name none) and `BY_THEMSELVES`; the rest of it changes all the time.
 fn recipes_in(folders: &[PathBuf], words: &[String]) -> Vec<(PathBuf, String, Vec<String>)> {
     let runs = |names: &[&str]| {
         words.iter().any(|w| {
@@ -1073,7 +1087,7 @@ fn recipes_in(folders: &[PathBuf], words: &[String]) -> Vec<(PathBuf, String, Ve
             let none = !scripts.keys().any(|name| picked(name));
             let scripts: BTreeMap<&String, &Value> = scripts
                 .iter()
-                .filter(|(name, _)| none || picked(name))
+                .filter(|(name, _)| none || picked(name) || BY_THEMSELVES.contains(&name.as_str()))
                 .collect();
             let recipe = scripts.iter().map(|(n, v)| format!("{n}: {v}\n")).collect();
             let runs = scripts.values().filter_map(|v| v.as_str());
