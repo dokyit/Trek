@@ -3812,8 +3812,12 @@ mod tests {
                 "{}",
                 e.id
             );
-            let about = e.about();
-            assert!(about.ends_with('.') && about.len() <= 80, "{about}");
+            for about in e.about().everywhere() {
+                assert!(
+                    about.ends_with('.') && about.chars().count() <= 80,
+                    "{about}"
+                );
+            }
             assert!(!e.name.is_empty() && e.name.len() <= 20, "{}", e.name);
             assert!(e.note().is_none_or(|n| n.ends_with('.')), "{}", e.id);
             // Added with every field filled in, it is still this one.
