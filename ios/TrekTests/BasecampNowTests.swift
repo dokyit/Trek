@@ -219,6 +219,28 @@ struct StandingRowsTests {
     }
 }
 
+/// Which changes of the drawn rows move a row under the finger.
+struct RowsMovedTests {
+    private let a = "a\u{0}r-a", b = "b\u{0}r-b", c = "c\u{0}r-c"
+
+    @Test func aRequestThatComesInUnderTheOthersMovesNothing() {
+        #expect(!AnswerInPlace.moved(from: [a, b], to: [a, b, c]))
+        #expect(!AnswerInPlace.moved(from: [], to: [a]))
+        #expect(!AnswerInPlace.moved(from: [a, b], to: [a, b]))
+    }
+
+    @Test func aRowThatLeavesMovesThoseUnderIt() {
+        #expect(AnswerInPlace.moved(from: [a, b, c], to: [a, c]))
+        #expect(AnswerInPlace.moved(from: [a, b], to: [a]))
+        #expect(AnswerInPlace.moved(from: [a, b], to: [c, a, b]), "one came in above")
+    }
+
+    /// The same thread asks something else: other buttons stand where the first ones stood.
+    @Test func anotherRequestInARowCountsAsMoved() {
+        #expect(AnswerInPlace.moved(from: [a, b], to: [a, "b\u{0}r-b2"]))
+    }
+}
+
 /// The line Basecamp says in place of its lists.
 struct BasecampQuietTests {
     @Test func somethingNeedsYou() {

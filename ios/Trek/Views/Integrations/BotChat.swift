@@ -119,7 +119,7 @@ struct BotChatBar: ToolbarContent {
                     let lead = max(0, (beside - (Trek.readableWidth + 40)) / 2) + 2
                     Button(action: seat.page) {
                         HStack(spacing: 10) {
-                            BotCharacter(bot, link: seat.link, size: 38, spoken: false, lively: true)
+                            BotCharacter(bot, link: seat.link, size: 38, spoken: false, lively: true, pinned: true)
                             // A bar gives its items what they ask for: each asks for no more
                             // than the column has, and what the bot is for goes first.
                             Text(bot.name)
@@ -158,7 +158,7 @@ struct BotChatBar: ToolbarContent {
             ToolbarItem(placement: .principal) {
                 if let bot = seat.bot {
                     Button(action: seat.page) {
-                        BotCharacter(bot, link: seat.link, size: Self.size, spoken: false, lively: true)
+                        BotCharacter(bot, link: seat.link, size: Self.size, spoken: false, lively: true, pinned: true)
                     }
                     .buttonStyle(.press)
                     // It stands on its name, which is right under the bar.

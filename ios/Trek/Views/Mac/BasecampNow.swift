@@ -90,6 +90,12 @@ nonisolated enum AnswerInPlace {
         gone.filter { rows.contains($0.value.row) }
     }
 
+    /// Whether rows drawn as `now` stand elsewhere than they did as `was` (each a thread and its
+    /// request): any change but requests that came in under them all, which move nothing.
+    static func moved(from was: [String], to now: [String]) -> Bool {
+        !now.starts(with: was)
+    }
+
     /// A row whose request `answered` was answered here stays out of the list until the computer's
     /// list is read again, unless its thread asks for something else by then: that is a new row.
     static func stillAnswered(_ answered: String, thread: ThreadSummary?) -> Bool {
@@ -144,6 +150,16 @@ nonisolated struct StandingRows: Equatable {
         order = []
         return left
     }
+}
+
+/// What was answered from Basecamp's rows. The page keeps it: the lists' own view is made again
+/// as the page goes from one column to two, and what was answered must not come back then.
+nonisolated struct BasecampAnswers: Equatable {
+    /// Threads whose request was answered here, and which request, until the computer's list is
+    /// read again.
+    var gone: [String: AnswerInPlace.Answered] = [:]
+    /// The rows answered here that still stand in their places.
+    var standing = StandingRows()
 }
 
 /// What Basecamp says in place of its lists.
@@ -240,6 +256,8 @@ struct BasecampNow: View {
     var working: [ThreadSummary]
     /// The computer's name while threads wait elsewhere too (`BasecampQuiet.words(on:)`).
     var apart: String? = nil
+    /// What was answered here, kept by the page.
+    @Binding var answers: BasecampAnswers
     /// Answered rows closed up a moment ago: the rows under them moved, and so did what stands
     /// under these lists, so for that moment nothing on the page takes a tap (the page holds the
     /// count). Until they close up nothing moves, and everything takes a tap at once.
@@ -250,14 +268,19 @@ struct BasecampNow: View {
     @Environment(\.basecampWide) private var wide
     @State private var allNeeds = false
     @State private var allReview = false
-    /// Threads whose request was answered here, and which request, until the computer's list is
-    /// read again.
-    @State private var gone: [String: AnswerInPlace.Answered] = [:]
-    /// The rows answered here that still stand in their places.
-    @State private var standing = StandingRows()
+    private var gone: [String: AnswerInPlace.Answered] {
+        get { answers.gone }
+        nonmutating set { answers.gone = newValue }
+    }
+    private var standing: StandingRows {
+        get { answers.standing }
+        nonmutating set { answers.standing = newValue }
+    }
     /// Counts the taps that keep them standing (an answer, its arrival, a tap where one's
     /// buttons stood): they close up a moment after the last.
     @State private var lull = 0
+    /// Counts the moments at which no tap had come for long enough.
+    @State private var due = 0
     /// The rows have just moved (one left, or the list was read again): for a moment no row takes
     /// an answer, so a second tap meant for the row that left can't allow the one that took its place.
     @State private var settling = 0
@@ -342,18 +365,22 @@ struct BasecampNow: View {
         // The rows of "Needs you" moved, or one has another request: none takes an answer for a
         // moment. (Not for a list read again that draws the same: a row answered here stands
         // where it was, and the next row is answered at once.)
-        .onChange(of: drawn) { settle() }
+        .onChange(of: drawn) { was, now in settle(was, now) }
         // No tap for a moment, and each answer has the computer's word: the answered rows go.
         .task(id: lull) {
             guard standing.settled else { return }
             try? await Task.sleep(for: AnswerInPlace.hold)
-            if !Task.isCancelled, standing.settled { closeUp() }
+            if !Task.isCancelled { due += 1 }
         }
+        // Here, not in the task: the task has the lists as they were when it began.
+        .onChange(of: due) { if standing.settled { closeUp() } }
     }
 
     /// Allow or Deny was tapped in a row: the answer goes, and the row stands as it is.
     private func send(_ answer: AnswerInPlace.Stood, among drawn: [String]) {
         let thread = answer.row.threadId
+        // One answer a row: two fingers on Allow and Deny send the first.
+        guard standing[thread] == nil else { return }
         standing.sent(answer, among: drawn)
         lull += 1
         // Read: all of it stood in the row (`AnswerInPlace.fits`).
@@ -361,7 +388,15 @@ struct BasecampNow: View {
             standing.landed(thread, took: took)
             // From now: "Allowed" is read before its row goes.
             lull += 1
-            if took { answered() }
+            if took {
+                // The button VoiceOver stood on is gone: it says what came of it.
+                AccessibilityNotification.Announcement(answer.allowed ? "Allowed" : "Denied").post()
+                answered()
+            } else {
+                // The row is the computer's again and may leave at once (answered at the desk
+                // meanwhile): a second tap on its way meets nothing.
+                holdPage()
+            }
         }
     }
 
@@ -372,6 +407,11 @@ struct BasecampNow: View {
             let left = standing.close()
             gone = AnswerInPlace.kept(gone.merging(left) { $1 }, in: rows)
         }
+        holdPage()
+    }
+
+    /// For a moment nothing on the page takes a tap.
+    private func holdPage() {
         closing += 1
         Task {
             try? await Task.sleep(for: AnswerInPlace.hold)
@@ -379,12 +419,17 @@ struct BasecampNow: View {
         }
     }
 
-    private func settle() {
+    /// The rows are drawn another way. Moved, they take no answer for a moment; and moved by the
+    /// computer's word while rows answered here still stand (the finger is on this list), the
+    /// page takes no tap for that moment either.
+    private func settle(_ was: [String], _ now: [String]) {
+        guard AnswerInPlace.moved(from: was, to: now) else { return }
         settling += 1
         Task {
             try? await Task.sleep(for: AnswerInPlace.hold)
             settling -= 1
         }
+        if !standing.isEmpty { holdPage() }
     }
 
     private func section(_ title: String, _ count: Int, @ViewBuilder rows: () -> some View) -> some View {
@@ -443,6 +488,10 @@ struct NeedRow: View {
         }
     }
 
+    /// The colour of its state's words. A row answered here waits on nobody any more, so while
+    /// it stands it doesn't wear the colour that says "needs you".
+    private var tone: Color { stood == nil ? look.color : Trek.muted }
+
     /// What it waits on, or when it finished.
     private var standing: String {
         if let label = row.label { return label }
@@ -491,7 +540,7 @@ struct NeedRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     WordFlow(spacing: 6, lineSpacing: 2) {
-                        Text(standing).fontWeight(.medium).foregroundStyle(look.color)
+                        Text(standing).fontWeight(.medium).foregroundStyle(tone)
                         if let p = row.project {
                             Text(verbatim: "·")
                             ProjectBadge(project: p, size: 14)
@@ -560,7 +609,7 @@ struct NeedRow: View {
         } else {
             Image(symbol: look.symbol)
                 .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(row.status == .needsYou ? Trek.ember : look.color)
+                .foregroundStyle(stood != nil ? Trek.muted : row.status == .needsYou ? Trek.ember : look.color)
         }
     }
 

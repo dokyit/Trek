@@ -766,6 +766,30 @@ struct BotsOpenTests {
         #expect(open.pushed == "fern", "left as it was: the stack is on its way out")
     }
 
+    /// Side by side with Moss, then upright: Moss is pushed. Back, and Fern is opened. On its
+    /// side again, Fern stands beside the list, not the chat that stood there before.
+    @Test func theChatOpenedInOneColumnIsTheOneBesideTheListNext() {
+        var open = BotsOpen()
+        open.pick("moss", sideBySide: true)
+        open.settle(first: "hazel") { bots.contains($0) }
+        open.narrowed(picks: 3)
+        #expect(open.pushed == "moss")
+        open.pushed = nil
+        open.pick("fern", sideBySide: false)
+        open.settle(first: "hazel") { bots.contains($0) }
+        #expect(open.beside == "fern")
+    }
+
+    /// Back at the list in one column, with no chat open: the last one stands beside it again.
+    @Test func theLastChatStandsBesideTheListAgainAfterTheListAlone() {
+        var open = BotsOpen()
+        open.pick("moss", sideBySide: true)
+        open.narrowed(picks: 3)
+        open.pushed = nil
+        open.settle(first: "hazel") { bots.contains($0) }
+        #expect(open.beside == "moss")
+    }
+
     /// The list is sorted again as bots ask and finish: the chat beside it stays.
     @Test func thePickStaysWhileTheComputerHasIt() {
         var open = BotsOpen()

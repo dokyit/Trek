@@ -44,6 +44,8 @@ struct BasecampView: View {
     /// Rows answered in place closed up a moment ago: what stood under them moved, and for
     /// that moment nothing on the page takes a tap (`BasecampNow`).
     @State private var closing = 0
+    /// What was answered from the rows of the computer shown.
+    @State private var answers = BasecampAnswers()
 
     /// The figures' column in a wide pane, and the least pane that has two columns.
     static let figures: CGFloat = 264
@@ -152,6 +154,8 @@ struct BasecampView: View {
                 }
                 .plainInBar()
             }
+            // Another computer's page: what was answered on this one isn't drawn there.
+            .onChange(of: link?.id) { answers = BasecampAnswers() }
             .task(id: "\(range)-\(link?.id ?? "")") {
                 slow = false
                 model.loadBasecamp(range, on: link)
@@ -185,7 +189,7 @@ struct BasecampView: View {
     @ViewBuilder
     private var now: some View {
         if loaded != nil {
-            BasecampNow(rows: review, working: working, apart: apart, closing: $closing) { model.loadBasecamp(range, on: link) }
+            BasecampNow(rows: review, working: working, apart: apart, answers: $answers, closing: $closing) { model.loadBasecamp(range, on: link) }
         }
     }
 

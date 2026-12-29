@@ -52,6 +52,8 @@ nonisolated struct BotsOpen: Equatable {
             pushed = nil
         } else {
             pushed = id
+            // The chat that stood beside the list last isn't the one to stand there next.
+            beside = nil
         }
     }
 
@@ -160,7 +162,8 @@ struct BotsHome: View {
             case .bringBack: withAnimation(.smooth(duration: 0.25)) { sidebar?.bringBack() }
             case nil: break
             }
-            if was, !now, let list = feed.list { opened.narrowed(picks: feed.order.sorted.count + (list.muse == nil ? 0 : 1)) }
+            // (With the New bot form open, the form is what the list's stack shows: no chat over it.)
+            if was, !now, let list = feed.list { opened.narrowed(picks: adding == nil ? feed.order.sorted.count + (list.muse == nil ? 0 : 1) : 0) }
             settlePick()
         }
         .onChange(of: feed.order.sorted.map(\.id)) { settlePick() }

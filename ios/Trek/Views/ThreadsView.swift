@@ -282,9 +282,9 @@ struct ThreadsView: View {
         if filtering, filtered(model.threads).isEmpty, !model.threads.isEmpty {
             // The filter, not the inbox, is why nothing shows.
             ContentUnavailableView {
-                Label("No threads here", systemImage: "line.3.horizontal.decrease")
+                Label { Text("No threads here").emptyTitle() } icon: { Image(systemName: "line.3.horizontal.decrease") }
             } description: {
-                Text("Nothing matches the project or machine you picked.")
+                Text("Nothing matches the project or machine you picked.").emptyWords()
             } actions: {
                 Button("Show every thread") { projectFilter = nil; pickedMachine = nil }
                     .buttonStyle(.content)
@@ -497,8 +497,10 @@ struct ThreadsView: View {
                 projectSection(group)
             }
         }
+        // Beside Basecamp in an iPad's sidebar the page says that nothing waits: the list doesn't
+        // say it a second time, and shows what it has.
         if groups.isEmpty, active.isEmpty, pinned.isEmpty, filtered(model.needsYou).isEmpty, !model.threads.isEmpty, !list.isEmpty || !filtering,
-           model.connection == .connected || model.mode == .demo {
+           model.connection == .connected || model.mode == .demo, !(splitting && place != nil && current == .basecamp) {
             // The Mac's words for an empty inbox.
             ContentUnavailableView("Inbox zero", symbol: TrekSymbol.done,
                                    description: Text("Running agents and anything that needs you will show up here."))
@@ -735,9 +737,9 @@ struct NoThreadPicked: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Pick a thread", symbol: TrekSymbol.threads)
+            Label { Text("Pick a thread").emptyTitle() } icon: { Image(symbol: TrekSymbol.threads) }
         } description: {
-            Text(summary)
+            Text(summary).emptyWords()
         } actions: {
             Button("New thread", symbol: TrekSymbol.newThread, action: start)
                 .buttonStyle(.content)
