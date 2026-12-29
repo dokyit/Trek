@@ -1363,10 +1363,14 @@ impl PopupMenu {
                 .child(
                     h_flex()
                         .w_full()
+                        .min_w_0()
                         .gap_3()
                         .items_center()
                         .justify_between()
-                        .when(!show_link_icon, |this| this.child(label.clone()))
+                        // Trek: a label wider than the menu may be ends in an ellipsis.
+                        .when(!show_link_icon, |this| {
+                            this.child(div().min_w_0().truncate().child(label.clone()))
+                        })
                         .children(right_check_icon)
                         .when(show_link_icon, |this| {
                             this.child(

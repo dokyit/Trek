@@ -4785,10 +4785,9 @@ impl Composer {
     // ---------- project + clone ----------
 
     fn project_label(&self, cx: &App) -> String {
-        (self.workspace.read(cx).draft_project_in(&self.scope))
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().to_string())
+        let ws = self.workspace.read(cx);
+        ws.draft_project_in(&self.scope)
+            .map(|p| ws.project_name(&p))
             .unwrap_or_else(|| t!("sidebar-no-project").into())
     }
 
@@ -4801,15 +4800,7 @@ impl Composer {
         let projects: Vec<(String, std::path::PathBuf)> = ws
             .workspace_projects()
             .into_iter()
-            .map(|p| {
-                (
-                    p.remote
-                        .clone()
-                        .map(|r| format!("{}  ·  {r}", p.name))
-                        .unwrap_or_else(|| p.name.clone()),
-                    p.path.clone(),
-                )
-            })
+            .map(|p| (p.label(), p.path.clone()))
             .collect();
         let ws_entity = self.workspace.clone();
         let composer = cx.entity();
