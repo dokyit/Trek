@@ -1,24 +1,27 @@
-# Trek Mobile — Design
+# Trek Mobile
 
-> Status: phase 1 in progress (2026-10). Mac side: `crates/trek-remote`. iPhone app: `ios/`. Web remote
-> (an Android phone's browser): `site/remote`, see [The web remote](#the-web-remote-siteremote).
+How Trek on a phone reaches Trek on a computer, and what it can do there. The computer's side is
+`crates/trek-remote` and `crates/trek-app/src/remote/`. The iPhone and iPad app is `ios/`, the Android
+app `android/`, and the web remote for a phone's browser `site/remote`
+(see [The web remote](#the-web-remote-siteremote)). Most of this page says "the Mac" for the computer;
+Windows and Linux serve the same protocol. Threads that run on the phone itself are in
+[PHONE_STANDALONE.md](PHONE_STANDALONE.md).
 
-## Goal
+## What it's for
 
-Keep working on your projects away from the laptop. The agents keep running on the Mac; the phone is
+Keep working on your projects away from the computer. The agents keep running there; the phone is
 an **inbox and a remote, not an IDE**:
 
 1. See every thread and its status (the same Pinned · Needs you · Working · Recent model as the
-   desktop sidebar), across Claude Code, Codex, OpenCode and the ACP agents.
+   desktop sidebar), across all agents.
 2. Read transcripts: user turns, the agent's Markdown, grouped tool rows, file changes.
 3. Send follow-ups (steer the running turn, or queue for after it) and start new threads.
 4. Answer approvals, questions and plans. **Trek never answers on the user's behalf**: a request
    waits, on the Mac and on the phone, until a human decides. No timeouts, no defaults.
 5. Stop a running turn.
 
-What users build for themselves today (tmux + Tailscale + Termius, ntfy hooks, 60-line approval
-bridges) ranks the needs: know when something is done or blocked; approve or deny in one tap; answer
-questions; glance across all agents; steer; then review diffs. Phase 1 follows that order.
+What it doesn't do: browse or edit a project's files, open a terminal, unlock Full access, change
+API keys, or change who may connect.
 
 ## Architecture
 
@@ -26,51 +29,35 @@ questions; glance across all agents; steer; then review diffs. Phase 1 follows t
  iPhone (SwiftUI)                           Mac (Trek.app)
 ┌──────────────────┐   WebSocket (JSON)    ┌──────────────────────────────────────────────┐
 │ TrekClient       │ ◄──────────────────► │ trek-remote::RemoteServer (tokio)            │
-│  URLSession WS   │   LAN / Tailscale     │   pairing + per-device tokens                │
-│ Store (Observ.)  │   wss://, pinned cert │   fan-out of HostEvents to subscribed phones │
-│ Views            │   phase 2: E2E relay  │        │ RemoteHost trait (or ChannelHost)    │
+│  pinned TLS      │   LAN / Tailscale     │   pairing + per-device tokens                │
+│ AppModel         │   wss://, pinned cert │   fan-out of HostEvents to subscribed phones │
+│ Views            │                       │        │ RemoteHost trait (or ChannelHost)    │
 └──────────────────┘                       │        ▼                                     │
                                            │ trek-app Workspace / Store / sessions        │
                                            └──────────────────────────────────────────────┘
 ```
 
-### Phase 1: direct connection (LAN or Tailscale)
-
 - Trek runs a WebSocket server (`trek-remote`) inside the app process, **off by default**, turned on
-  in Settings › Mobile. It binds the address it advertises, port 7420 (configurable; "Tailscale only" binds the `100.x`
-  address). Sessions live as long as Trek does; the UI says so.
-- The phone reaches the Mac on the same Wi-Fi, or anywhere over Tailscale (the tailnet IP or MagicDNS
-  name goes in the QR code when Tailscale is up). No port forwarding, no Trek servers.
-- Transport security, staged:
-  - **1a (done):** `ws://` with a per-device bearer token. Still served when the Mac runs without
-    TLS (`TREK_REMOTE_PLAIN=1` on the demo host, older builds); the phone only uses it after an
-    explicit "Unencrypted connection" warning (see below).
-  - **1b (now, default):** `wss://` with a self-signed certificate generated once per Mac
-    (`trek-remote/src/tls.rs`; kept as `identity.der`/`identity.key` beside the devices file, the
-    key mode 0600, or on a released macOS build in the Keychain, where only Trek reads it). Its SHA-256 fingerprint is in the QR code and the phone pins it; no CA is
-    involved. Same protocol, same tokens. Details in [TLS and pinning](#tls-and-pinning-phone-side).
-  - **2:** Noise (XX, X25519 + ChaCha20-Poly1305) or iroh QUIC end to end, so the same bytes can go
-    through a blind relay. The protocol below is the payload either way.
-
-### Phase 2: relay and push
-
-The research recommends iroh peer-to-peer with relay fallback plus a thin Trek service. That service
-does three things: APNs pushes (Apple only accepts them from a server with Trek's key), an end-to-end
-encrypted mailbox (last-known inbox and queued sends while the Mac sleeps), and optional relays.
-Push payloads carry only a thread id and an event kind, encrypted to the device key; a Notification
-Service Extension decrypts them into "Needs approval: `rm -rf build/` in trek-api" with
-Approve / Deny / Reply… actions. Time-sensitive interruption only for blocking approvals and
-questions; suppressed while the user is active at the Mac.
-
-### Why WebSocket first
-
-It ships in days on both sides (tokio-tungstenite, `URLSessionWebSocketTask`), it's debuggable with
-`websocat`, and the protocol is transport-independent: moving to TLS, Noise or iroh later changes the
-pipe, not the messages. LAN/Tailscale is what power users already run.
+  in Settings › Phone & Machines. Threads run as long as Trek does.
+- The phone reaches the Mac on the same Wi-Fi, or anywhere over Tailscale (the tailnet address goes
+  in the pairing code when Tailscale is up). No port forwarding, no Trek servers.
+- It listens on every interface, port 7420 unless changed, and judges each connection by where it
+  comes from and the address it reached (`remote/link.rs`): on "Wi-Fi", the local network and the
+  tailnet; on "Tailscale", the tailnet alone. Any other is closed before TLS.
+- Connections are `wss://` with a self-signed certificate generated once per Mac
+  (`trek-remote/src/tls.rs`; kept as `identity.der`/`identity.key` beside the devices file, the
+  key mode 0600, or on a released macOS build in the Keychain, where only Trek reads it). Its SHA-256
+  fingerprint is in the QR code and the phone pins it; no CA is involved. Details in
+  [TLS and pinning](#tls-and-pinning-phone-side).
+- Plain `ws://` is served only by the demo host with `TREK_REMOTE_PLAIN=1` and by older builds. The
+  phone uses it only after an explicit "Unencrypted connection" warning.
+- Notifications go through the user's own iCloud on an iPhone (`crates/trek-app/src/icloud.rs`,
+  `ios/TrekCloud`, `ios/TrekNotify`), through ntfy, or for the web remote through the browser's push
+  service ([Web Push](#notifications-web-push)). What each sends is in [PRIVACY.md](PRIVACY.md).
 
 ## Pairing
 
-1. Settings › Mobile › **Pair iPhone** shows a QR code and the same details as text.
+1. Settings › Phone & Machines › **Show pairing code** shows a QR code and the same details as text.
    ```
    trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Sam%E2%80%99s%20MacBook%20Pro&hid=7f3c…&fp=b1380087…
    ```
@@ -93,7 +80,7 @@ pipe, not the messages. LAN/Tailscale is what power users already run.
    "Sam's iPhone paired" with an Undo. The Mac stores only `sha256(token)`, the device's id,
    name, pairing time and last-seen time (`devices.json` in Trek's support folder).
 4. Every later connection starts with `hello {device_id, token}`, pinned to the same
-   certificate. Tokens are compared in constant time. Settings › Mobile lists devices with last
+   certificate. Tokens are compared in constant time. Settings › Phone & Machines lists devices with last
    seen and a **Revoke** button; revoking drops the device's live connections at once.
 5. **Several machines can be paired at once.** The phone keeps one connection per paired host and
    merges their threads into one list. Every thread and project id that enters shared phone state
@@ -106,7 +93,7 @@ pipe, not the messages. LAN/Tailscale is what power users already run.
 
 ### TLS and pinning (phone side)
 
-What `ios/Trek/Net/TrekClient.swift` does, as built:
+What `ios/Trek/Net/TrekClient.swift` does:
 
 - **Default is TLS.** The phone connects to `wss://<host:port>/` with a `URLSession` whose delegate
   answers the server-trust challenge itself: first certificate of `SecTrustCopyCertificateChain`
@@ -120,8 +107,7 @@ What `ios/Trek/Net/TrekClient.swift` does, as built:
   certificate whose fingerprint starts with them; the full fingerprint seen during that handshake is
   what gets kept. 16 characters are 64 bits: the fingerprint isn't secret (anyone on the network can
   fetch the certificate), but making a certificate whose fingerprint starts the same takes about 2^63
-  tries, far beyond the ten minutes a code lasts. (The first design showed 8 characters, 32 bits,
-  which a GPU could match in minutes.)
+  tries, far beyond the ten minutes a code lasts.
 - **Storage.** The pin is stored with the paired Mac (where it answered last, its routes and the
   addresses it answered at before, device token, host name and id) as one Keychain item (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and every later `hello`
   connection is pinned to it.
@@ -138,18 +124,17 @@ What `ios/Trek/Net/TrekClient.swift` does, as built:
   The phone never downgrades by itself. Records paired before TLS existed have no pin and
   keep using `ws://`; Settings shows them as **Unencrypted** with an open lock, connected TLS Macs as
   **Encrypted · pinned** with a lock and the short fingerprint.
-- **App Transport Security.** `NSAllowsArbitraryLoads` is gone. `NSAllowsLocalNetworking` covers
+- **App Transport Security.** `NSAllowsLocalNetworking` covers
   LAN and tailnet IP addresses, `.local` and bare host names. One exception domain, `ts.net`
   (Tailscale MagicDNS) with `NSExceptionAllowsInsecureHTTPLoads`, because ATS rejects a
-  self-signed certificate on a fully qualified name even after the delegate accepted it (verified
-  with a `nip.io` name in the simulator); the pin still decides. Any other DNS name for the Mac
+  self-signed certificate on a fully qualified name even after the delegate accepted it; the pin
+  still decides. Any other DNS name for the Mac
   won't connect; use its IP address.
 
 ## Security model
 
 Trek runs agents with Full access on the same machine; a remote endpoint is a remote shell with
-extra steps. Lessons applied (DeepSeek Harness CVE-2026-82533: a local UI that trusted the Host
-header let a sandboxed agent upgrade itself):
+extra steps. So:
 
 - **Every connection authenticates cryptographically.** Nothing is trusted for being local. An
   unauthenticated socket may send only `pair` or `hello`; anything else closes it. A connection that
@@ -169,12 +154,11 @@ header let a sandboxed agent upgrade itself):
   changes, unmerged commits) is refused until the phone says `force`. "Allow for
   session" sits behind the approval card's ••• menu and the app requires the device owner first
   (LocalAuthentication `.deviceOwnerAuthentication`: Face ID / Touch ID, falling back to the
-  passcode; no passcode set means it can't be sent). That is enforced on the phone only; phase 2
-  enforces it on the Mac side with a signed step-up. The Mac refuses it anyway unless its own
-  Settings › Phone allows it (`session_approvals`, off by default).
+  passcode; no passcode set means it can't be sent). The Mac refuses it unless its own
+  Settings › Phone & Machines allows it (`session_approvals`, off by default).
 - **A rule outlasts a request.** Reading the user's permission rules and trying them is open to a
   phone; writing one (adding or removing a rule, an approval's "Add rule and allow") is refused
-  unless the Mac's Settings › Phone lets phones write rules (`phone_rules`, off by default, and
+  unless the Mac's Settings › Phone & Machines lets phones write rules (`phone_rules`, off by default, and
   only the Mac can turn it on). The phone asks for the device owner before it adds an allow rule.
 - **Approvals are read before they're allowed.** The card shows the whole command, wrapped and
   monospaced (long ones fold at about seven lines with "Show all", then scroll). Commands that look
@@ -188,8 +172,6 @@ header let a sandboxed agent upgrade itself):
   wins and the other's card resolves (`item` update with `state != pending`).
 - Messages from an authenticated phone are capped at 8 MiB (photos come base64 in `send`); one
   connection per device (a new one replaces the old).
-- **Updater first**: before the server ships enabled, the updater must refuse unsigned manifests
-  (see the report: a phone that can steer the Mac makes a compromised update remote code execution).
 
 ## Wire protocol (v1)
 
@@ -602,7 +584,7 @@ higher seq), `at` (ms or null) and `kind`:
   Mac or from a device, says how and stays where it was asked, in a transcript read again too
   (0.4.84), until Trek quits on the Mac (32 a thread at most); an answer to a secret question goes as
   dots. The phone keeps what it answered itself when a page comes without it.
-- `user.images`: the number of attached images (phase 2 sends thumbnails).
+- `user.images`: the number of attached images, fetched with `attachment`.
 - `user.videos`: the videos the message attaches (`@clip.mov`, as the Mac's composer sends a
   file), absolute paths on the Mac that exist; the Mac plays them under the message. Fetched with
   `media`. Left out when none.
@@ -953,7 +935,7 @@ whole change):
   off): what the phone's "Send a test" does.
 - ntfy: `topic_url` opens the topic in ntfy's web app. `subscribe_url` (`ntfy://<host>/<topic>`,
   `?secure=false` for an `http://` server) is ntfy's subscribe link, documented for its Android
-  app only; the iOS app (Philipp Heckel's, checked against its source as of 2026-06) registers no
+  app only; the iOS app registers no
   URL scheme or universal links, so no link can subscribe it. On an iPhone: copy the topic, then
   in ntfy tap +, paste it (and pick "Use another server" for one that isn't ntfy.sh).
 
@@ -1189,7 +1171,7 @@ thread's commands, which is more than handing it a value, and the value only eve
 towards the computer that asked: nothing a device is sent holds it. (The two things a phone
 can't do by default, allowing for a whole session and writing permission rules, widen what an
 agent may do without asking; a secret doesn't.) A client of a machine that doesn't list
-`secret_answer` says so by name: "T-Book needs Trek 0.4.68 or later to take it from here."
+`secret_answer` says so by name: "Studio needs Trek 0.4.68 or later to take it from here."
 
 On the iPhone and iPad (`Views/SecretCard.swift`, `Model/SecretEntry.swift`, `SecretAsk.swift`,
 `AppModel+Secrets.swift`) the card is pinned over the composer, where the thread's other requests
@@ -1246,7 +1228,7 @@ person before it does what an agent called it for: Google's do, before they bin,
 - A card that has been up for less than 0.4 s takes no tap: it may be meant for the one before.
 - `message` is someone else's words: shown plain, never as Markdown, with nothing in it that acts.
 - `lasting` on the request says whether an "always" may be picked from here: the same setting that
-  lets a phone allow for a whole session (Settings › Phone). On the iPhone it also wants Face ID.
+  lets a phone allow for a whole session (Settings › Phone & Machines). On the iPhone it also wants Face ID.
 - The computer checks every answer against the form again: `bad_request` says which field is wrong,
   and the card stays; `conflict` once it's answered. No other kind of `answer` is taken for it.
 - A client that doesn't know `server`, or one of its fields, has the request's notice, which says
@@ -1453,7 +1435,7 @@ rule ("Trek always asks about what Muse does here.");
 card, and is refused (`bad_request`, with why) when the rule wouldn't let the card's call through
 with the rest of the list. Reading and trying the rules is always open. Writing one is not: a rule
 lasts until it's removed, so `rule_action` and `always_allow` are refused unless the Mac's own
-Settings › Phone lets phones write rules (`settings.phone_rules`, off unless turned on there and
+Settings › Phone & Machines lets phones write rules (`settings.phone_rules`, off unless turned on there and
 never from a phone, as `session_approvals`). The phone also asks for Face ID before it adds an
 allow rule.
 
@@ -1713,7 +1695,7 @@ the default agent, an empty `schedule` none. `pal` is a character: 1 to 8 as a k
 same ones plain. A picture of the user's own is picked on the computer, and a bot that has one has no
 `pal` in its form. The page's `edit` is what a form starts with; `cut`
 names the texts the page has only the start of, which are changed on the computer, and `fixed` says
-why only its memory can be changed for now.
+why only its memory can be changed.
 
 What a bot may do is read on its page and changed on the computer: `bot_edit` has nothing for its
 level, its connections or its rules.
@@ -1733,7 +1715,7 @@ file's name and a folder are never sent: a site is only its name (`example.com`)
 wrote (a name, a plan, a reason) goes as plain words on one line, cut at 280 characters, with no
 character that hides or turns text. An agent's own words for what went wrong are left out where
 they name a file or an address. An id a phone sends is looked up among those there are; it's never
-made into a path. Muse may ask for none of it. Asking for a design from a phone isn't here yet.
+made into a path. Muse may ask for none of it. A phone can't ask for a design.
 
 `designs` lists the boards, the last changed first: `screens`, a `cover`, `changed_at` in
 milliseconds and `state`, the one thing to say about it: `needs_you` before `working`, then
@@ -1990,8 +1972,8 @@ integration checklist.
 ## The web remote: `site/remote`
 
 Trek's remote for an Android phone: a web app at `https://trekdesktop.com/remote/` that pairs
-with Trek from a QR code and then talks to it directly, as the iPhone app does. It's for Android
-until Trek is on Google Play; an iPhone or iPad opening it gets "Get Trek for iPhone" instead
+with Trek from a QR code and then talks to it directly, as the iPhone app does. An
+iPhone or iPad opening it gets "Get Trek for iPhone" instead
 ([Who it's for](#who-its-for)).
 
 It speaks the same protocol (everything above), so it offers what the iPhone app offers, as far
@@ -2047,11 +2029,9 @@ at most. So (`trek_remote::web`):
   - A browser that refused is told how to allow it in its site settings.
 - **Windows Firewall.** Windows' question for Trek writes a rule for UDP as well as TCP, so
   answering Allow lets both in.
-- **What's trusted.** The iPhone app trusts its own build. The web remote trusts whatever
+- **What's trusted.** The iPhone app trusts its own build. The web remote trusts what
   trekdesktop.com serves at `/remote/`.
-  - Someone who could change those files could drive Trek from a paired phone's browser, as its
-    user can. That means anyone who could deploy the site, or get a script into it.
-  - So the site is static and deployed from this repository's `main` branch. It loads no script
+  - The site is static and deployed from this repository's `main` branch. It loads no script
     from anywhere else, and its policy lets none run.
   - The page's token is kept in that origin's IndexedDB. It's good only on the user's own network,
     because Trek doesn't listen anywhere else.
@@ -2084,7 +2064,6 @@ is the App Store's page for Trek. A nudge, not a lock: a browser may say it's an
 - `script/site/serve.mjs` runs the worker as Pages does, so a copy served here behaves the same.
   `script/site/test/iphone.test.mjs` checks both sides, and in headless Chrome as an iPhone, an
   iPad (a Mac with a touch screen), an Android phone and a computer.
-- The iOS parts of the page (the Home Screen notes below) stay, for when an iPhone may use it again.
 
 ### The page
 
@@ -2125,9 +2104,7 @@ is the App Store's page for Trek. A nudge, not a lock: a browser may say it's an
   - **Supported:** Chrome, Edge and Samsung Internet on Android (and on a computer).
   - **Not supported:** a browser without WebTransport, or without `serverCertificateHashes`.
     Firefox's support varies. The page says so instead of failing.
-  - **iPhone and iPad:** sent to Trek for iPhone for now ([Who it's for](#who-its-for)). For the
-    record, WebTransport shipped in Safari 26.4, with `serverCertificateHashes` listed as
-    supported from the same release; it was never tried on a real iPhone.
+  - **iPhone and iPad:** sent to Trek for iPhone ([Who it's for](#who-its-for)).
 
 ### Notifications (Web Push)
 
@@ -2168,20 +2145,16 @@ service. There is no account, no key from anyone and no server of Trek's (`trek_
   - Tapping a notification brings an open remote to the front and goes to the thread (a
     `postMessage`).
   - When no remote is open, it opens `/remote/#t=<thread>&h=<host>`.
-- **iPhone and iPad** (sent to Trek for iPhone for now, so these aren't reached). Only a Home
-  Screen web app gets push (iOS 16.4+). Its storage is its own, apart from Safari's.
-  - So in Safari the section says to add Trek to the Home Screen first.
-  - The pairing screen there offers Copy link, and the first screen takes a pasted pairing link.
 - **One computer per browser.** A browser keeps one subscription, made with one key. Turning
   notifications on for one computer replaces another's, and the page says so when more than one
   is paired.
-- **ntfy** stays as an optional second route (Settings › Notifications › Also through the ntfy
-  app). The iPhone app still uses it: Apple's push service would need the paid developer program
-  and a relay holding its key.
+- **ntfy** is an optional second route (Settings › Notifications › Also through the ntfy app).
 
 ## iPhone app: `ios/`
 
-SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, no third-party dependencies.
+SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`. Its third-party packages are
+MLX and `swift-transformers`, for models that run on the device. Building and running it:
+[ios/README.md](../ios/README.md).
 
 - **Threads** (home; the Mac app's word, used throughout the phone UI): large title, sections
   Pinned · Needs you · Working · Recent. Row: agent logo, title, status pill (Trek status colours:
@@ -2189,12 +2162,13 @@ SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, no third-party 
   secondary ink with a breathing dot, done-unseen emerald, failed red) or
   relative time; second line: project monogram in its hue, project name, branch, diff stat. Swipe
   to mark seen. Pull to refresh. One round "New thread" button over the foot of the Threads and
-  Basecamp lists, above the glass tab bar: Threads · Settings · Search. The list uses the hard
-  scroll edge effect at the bottom, so rows pass cleanly under both bars instead of showing through.
+  Basecamp lists, above the glass tab bar: Threads · Basecamp (with a computer paired) · Notes · Settings ·
+  Search. The list uses the hard scroll edge effect at the bottom, so rows pass cleanly under both
+  bars instead of showing through.
 - **Thread**: transcript with Markdown assistant text, collapsed tool groups ("Thought 2 times · ran
   4 commands · edited 1 file"), expandable rows with file chips coloured by file type, approval /
   question / plan cards pinned at the bottom while pending, a "Working… 1m 12s" line. Floating glass
-  composer: text, photos, voice input, Steer/Queue toggle while working, send, stop.
+  composer: text, photos, files, voice input, Steer/Queue toggle while working, send, stop.
 - **New thread** sheet: "What are we building?", project chip, agent/model chip, worktree chip.
 - **Pairing**: scan QR (camera) or type host:port + code + short fingerprint; links and scans go
   through the "Pair with <Mac>?" confirmation. **Demo mode** runs the whole app on realistic
@@ -2206,8 +2180,7 @@ SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, no third-party 
 
 ### Transcript components: Mac and phone
 
-What the Mac's transcript and composer draw, and what the phone draws for the same thing
-(inventory of 2026-10-30, after the live cards; updated 2026-10-31 for the transcript parity and 2026-11-26 for how answers' Markdown reads). *same*: the phone draws it as the Mac does, in
+What the Mac's transcript and composer draw, and what the phone draws for the same thing. *same*: the phone draws it as the Mac does, in
 its own layout; *reduced*: it shows less; *missing*: it shows nothing, or raw text.
 
 | Component (Mac source) | Phone | Phone source | Note |
@@ -2269,9 +2242,7 @@ its own layout; *reduced*: it shows less; *missing*: it shows nothing, or raw te
 | Consult pill (`composer.rs`) | same | `Thread/ConsultPicker.swift` | In the settings row; who, how (advise, discuss, arena), then implement or report; sent with `send.consult`. |
 | Composer status lines ("Another thread is also editing this folder", …) | reduced | `Thread/ComposerNotes.swift` FolderSharedLine | The row's `shares_folder`. No "Use a worktree next time"; cost and cache are in what the ring under the title opens, and the cost is also a row in the thread's menu. |
 
-The cards were designed for the phone first, in Figma (file `WxoskpLua3zzkzKxiymR1A`, page
-"Phone · cards": every state in light and dark, and the chip), and the demo Mac plays them
-(`Demo/DemoCards.swift`; the thread "Ship the session refresh fix", `-TrekDemoCard <state>` to
+The demo Mac plays the cards (`Demo/DemoCards.swift`; the thread "Ship the session refresh fix", `-TrekDemoCard <state>` to
 hold one state).
 
 The demo Mac plays the rest of the transcript in two threads (`Demo/DemoTranscript.swift`,
@@ -2409,7 +2380,7 @@ Where the phone was paired doesn't matter: it looks for the Mac afresh wherever 
   4 s. Every connection resyncs: the Mac sends a `snapshot` after `welcome`, and the phone
   subscribes again to the threads it has open and asks again for what its screens were waiting on.
 
-### Implementation notes (v1 as built)
+### Implementation notes
 
 - Before authentication, malformed JSON or any type other than `pair`/`hello` gets `unauthorized`
   and a close; a `pair`/`hello` with bad fields gets `bad_request` and a close. After it, bad input
@@ -2459,35 +2430,12 @@ Where the phone was paired doesn't matter: it looks for the Mac afresh wherever 
   `default_effort`) as far as its agents offer them, else its first agent. An agent's icon is
   asked (`icon`) of a machine that lists the agent, not of whichever machine is picked.
 
-## Phases and milestones
+## The Mac side: `crates/trek-app/src/remote.rs`
 
-| Phase | Mac | Phone | Exit |
-|---|---|---|---|
-| **1a. LAN remote** (this branch) | `trek-remote` crate, protocol v1, pairing, tests | App with demo mode, live client, all screens | Fake host ↔ simulator round trip |
-| **1b. Wire it up** | Implement `RemoteHost` in trek-app over Workspace/Store; Settings › Mobile (toggle, QR, devices); stable item seqs; TLS (done in `trek-remote`) | QR scanner, reconnect/backoff, offline banner (sends are refused while the Mac is out of reach, not queued: what was typed stays in the thread's draft, see below); certificate pinning (done) | Approve a real Claude Code request from the phone |
-| **2. Away from the network** | iroh/Noise transport; Trek push + mailbox service; presence-aware alerts; Mac-side step-up for "Allow for session" | APNs + Notification Service Extension with Approve/Deny/Reply; Live Activity; diff view | Approval round trip on cellular in seconds; nothing readable on Trek servers |
-| **3. Always on** | `trek-hostd` LaunchAgent; multiple Macs | Multi-host inbox, widgets, Watch | Sessions survive quitting Trek |
-
-## Out of scope (for now)
-
-Editing files or browsing the tree from the phone; terminals; side-by-side diffs; file attachments
-from the phone; unlocking Full access, API keys, accounts and the phone server remotely; cloud execution;
-Android (later: Kotlin on the same protocol); waking a sleeping Mac (show "Mac asleep since 14:02"
-instead and queue).
-
-## Open questions
-
-- Whether vendor terms tolerate a third-party remote steering their CLIs (Happy, Omnara and Moshi do
-  it openly; precedent, not permission).
-- "Allow for session" asks for Face ID on the phone only; the Mac takes the phone's word.
-
-## The Mac side as built (Trek 0.3.4)
-
-- **Settings › Phone** turns the server on (off by default; `[mobile]` in settings.toml: `enabled`,
-  `port` 7420, `reach` wifi or tailscale). It advertises the Wi-Fi or Tailscale address in the
-  pairing code and binds that address; on Wi-Fi it listens on the tailnet address too when
-  Tailscale is up (the user's own network) and names both in `alt` and `routes`, while
-  "Tailscale" is the tailnet alone. It asks `tailscale status --json` whether an iPhone is in the
+- **Settings › Phone & Machines** turns the server on (off by default; `[mobile]` in settings.toml:
+  `enabled`, `port` 7420, `reach` wifi or tailscale). It advertises the Wi-Fi or Tailscale address in
+  the pairing code; on Wi-Fi it names the tailnet address too when Tailscale is up, in `alt` and
+  `routes`, while "Tailscale" is the tailnet alone. It asks `tailscale status --json` whether an iPhone is in the
   tailnet, and says so when none is (or none is online). TLS comes from `mobile/identity.{der,key}` in Trek's
   data folder (the key 0600; in the Keychain on a released macOS build), and keeps paired devices in `mobile/devices.json`. The Tailscale
   address is the one `tailscale ip -4` names, else a 100.64/10 address on a `utun` tunnel (that
@@ -2513,9 +2461,7 @@ instead and queue).
   and `fork_quietly`, `fork_thread` without opening the fork.
 - **Timing** (a 3000-item thread, test profile, `tests::remote::timing_of_a_long_thread`): a
   subscribe with `limit: 200` takes 0.2 ms (the whole transcript 13 ms), a page of 200 0.2 ms, a
-  re-subscribe with nothing new 5 µs; a tick 2–8 µs idle and 4 µs while streaming (before: 2 ms
-  re-subscribe, 0.35 ms idle tick, 1.6 ms streaming tick, and every thread ever opened stayed in
-  the tick).
+  re-subscribe with nothing new 5 µs; a tick 2–8 µs idle and 4 µs while streaming.
 - **Mock history**: `mock:history <n>` (with `TREK_MOCK_AGENT=1`) plays `n` rounds of five items at
   once (a thought, a read, a search, a command, an edit with its lines, an answer with code and a
   table): `mock:history 500` makes a 2500-item thread for trying all this end to end.
