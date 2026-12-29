@@ -10,6 +10,7 @@ mod bring;
 mod chat;
 mod chrome;
 mod draw;
+mod export;
 mod first;
 mod hand_over;
 mod label;
@@ -18,6 +19,7 @@ mod moment;
 pub mod pane;
 mod part;
 mod pics;
+mod real;
 mod say;
 mod style;
 pub(crate) mod why;
@@ -25,6 +27,8 @@ mod work;
 pub(crate) use work::is_waiting;
 
 pub use bring::{Page, page_file};
+#[cfg(feature = "shots")]
+pub use export::As;
 pub use say::floats;
 
 use crate::composer::Composer;
@@ -38,13 +42,19 @@ use trek_core::designs::walk::{self, Dir, Walk};
 use trek_core::designs::{self, Board, Frame, Kept};
 use trek_i18n::{Said, said, t};
 
-actions!(designs, [NextScreen, PreviousScreen]);
+actions!(
+    designs,
+    [NextScreen, PreviousScreen, ExportScreens, CopyPage]
+);
 
 /// Tab is the board's while it has the keyboard: a key press alone would never reach it, as the
 /// window binds Tab too.
 pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("tab", NextScreen, Some("Designs")),
+        // Trek's own elsewhere (a thread is settled, its folder copied): here they're the board's.
+        KeyBinding::new("secondary-e", ExportScreens, Some("Designs")),
+        KeyBinding::new("secondary-shift-c", CopyPage, Some("Designs")),
         KeyBinding::new("shift-tab", PreviousScreen, Some("Designs")),
     ]
 }
@@ -268,6 +278,8 @@ enum MenuOf {
     Zoom,
     Boards,
     Archived,
+    /// What the picked screens, or the whole board, are to become.
+    Export,
 }
 
 /// A key this soon after words were sent, or after another such, was meant for the box.
@@ -337,6 +349,8 @@ pub struct DesignsView {
     input: Entity<InputState>,
     menu: Option<(MenuOf, usize)>,
     menu_scroll: ScrollHandle,
+    /// What's exported is the whole board, not what's picked.
+    export_all: bool,
     /// The menu's row is to be scrolled into sight: the arrows went there, not the wheel.
     menu_sees: bool,
     /// The boards there are, read when their menu opens.
@@ -387,6 +401,10 @@ pub struct DesignsView {
     greets: bool,
     /// The choice of agent and model is to open at the box.
     picks_model: bool,
+    /// Where what hangs under the picked frame was drawn last, in the window.
+    hung: Option<Bounds<Pixels>>,
+    /// Trek has just asked which site a request is about: the answer goes in the box.
+    asks_which: bool,
     /// The board was empty when it was last drawn, and what of its beginnings has the keyboard.
     blank: bool,
     starter: Option<usize>,
@@ -489,6 +507,7 @@ impl DesignsView {
             input,
             menu: None,
             menu_scroll: ScrollHandle::new(),
+            export_all: false,
             menu_sees: false,
             boards: vec![],
             sheet: false,
@@ -516,6 +535,8 @@ impl DesignsView {
             before_chat: None,
             greets: false,
             picks_model: false,
+            asks_which: false,
+            hung: None,
             blank: false,
             starter: None,
             chat_back: None,
@@ -659,6 +680,15 @@ impl DesignsView {
         )
         .into();
         self.chat = trek_core::designs::chat::Chat::open(&kept.dir);
+        // A page that waits for a yes is what one comes back for.
+        let waits = self.chat.notes.iter().rev().find_map(|n| {
+            let wrong = n.left.as_ref()?.wrong.as_ref()?;
+            let on = n.frames.iter().find(|id| kept.board.frame(id).is_some());
+            on.filter(|_| wrong.fault.waits()).cloned()
+        });
+        if let Some(id) = waits {
+            self.picked = vec![id];
+        }
         self.chat_at = None;
         self.kept = Some(kept);
         self.show_chat(cx);
@@ -1347,7 +1377,7 @@ impl DesignsView {
             Some(moment::Under::Left { why, ways }) => {
                 let does = ways.first().map(|way| label::said(*way).2);
                 let does =
-                    does.map(|does| format!(" {}", t!("designs-spoken-return", action = does)));
+                    does.map(|does| format!(" {}", t!("designs-spoken-return", action = &*does)));
                 format!(" {why}{}", does.unwrap_or_default())
             }
             Some(moment::Under::Choosing { idea, .. }) if !idea.is_empty() => format!(" {idea}"),
@@ -1919,6 +1949,10 @@ impl DesignsView {
             return true;
         }
         if self.choosing.is_some() {
+            if command && k.key == "c" && !m.shift {
+                self.copy(export::Copied::Picture, cx);
+                return true;
+            }
             return self.choosing_key(ev, window, cx);
         }
         if self.building.is_some() && dir.is_none() {
@@ -1944,6 +1978,7 @@ impl DesignsView {
         }
         if command {
             match (k.key.as_str(), m.shift) {
+                ("c", false) => self.copy(export::Copied::Picture, cx),
                 ("f", false) => self.ask(Asking::Find, window, cx),
                 ("z", back) => self.undo(!back, cx),
                 ("y", false) if !crate::keys::is_mac() => self.undo(false, cx),
@@ -1997,6 +2032,7 @@ impl DesignsView {
         }
         match k.key.as_str() {
             "enter" if self.takes_wait() => self.look(cx),
+            "y" if self.rest_waits() && !ev.is_held => self.again(None, cx),
             "enter" if self.left_waits() && !ev.is_held => self.left_return(window, cx),
             "enter" if self.why_ended().is_some() => {
                 if !ev.is_held {
@@ -2114,6 +2150,7 @@ pub fn filled(n: usize, folder: &std::path::Path) -> anyhow::Result<Kept> {
             width: w as f32 / 2.,
             part: false,
             style: None,
+            real: None,
         };
         read.push(bring::page_frame(page)?);
     }

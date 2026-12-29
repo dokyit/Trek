@@ -125,8 +125,6 @@ designs-part-text = Text
 designs-in-folder = In its folder
 designs-unlock-access = Unlock in Settings
 designs-say-what = Say what to design
-designs-page-from-browser = A page from the Browser
-designs-pictures-pick = Pictures…
 designs-whole-board = Whole board
 designs-selection = Selection
 designs-new-screen = New screen
@@ -190,9 +188,6 @@ designs-start-three = Prices for an invoice tool, as three designs
 designs-start-three-kind = Web, 3 pages
 designs-start-lead = Start with one of these, or say your own below
 designs-pictures = Pictures
-designs-you-asked = You asked
-# $plan is empty, or what the agent said the page will be.
-designs-asked-spoken = { $screen }. You asked: { $words }. { $plan }
 
 ## The message box: what it's about, and why nothing can be sent
 
@@ -208,8 +203,6 @@ designs-box-change-version = Say what to change in this version
 designs-box-change-on = Say what to change on { $screen }
 designs-box-change-on-page = Say what to change on this page
 designs-box-version-waits = That version isn’t here yet.
-designs-is-picture = { $screen } is a picture. An agent needs the page itself.
-designs-is-picture-parts = { $screen } is a picture. Only a page has parts.
 designs-worked-on = { $screen } is being worked on already.
 designs-worked-on-whole = { $screen } is being worked on as a whole.
 designs-part-being-changed = { $part } is being changed already.
@@ -272,7 +265,6 @@ designs-works-connection = { $screen } waits for the connection
 designs-works-limit = { $screen } waits for the plan’s limit
 designs-works-improving = Improving { $screen }
 designs-works-looking = Looking over { $screen }
-designs-works-pages = Drawing { $count } pages
 designs-works-page = Drawing a page
 designs-works-changing = Changing { $screen }
 designs-works-looking-versions = Looking over the versions of { $screen }
@@ -295,7 +287,6 @@ designs-not-made = Trek couldn’t make a board: { $why }
 designs-not-saved = This board couldn’t be saved: { $why }
 designs-not-added = That screen wasn’t added: another board was opened meanwhile.
 designs-not-brought = That couldn’t be brought in: { $why }
-designs-not-copied = That couldn’t be copied: { $why }
 designs-not-handed = That couldn’t be handed over: { $why }
 designs-parts-unread = Its parts can’t be read: { $why }
 designs-page-not-run = This page couldn’t be run: { $why }
@@ -308,6 +299,7 @@ designs-open-page-first = Open a page in the Browser first.
 designs-cause-file-large = the file is too large.
 designs-cause-picture-large = the picture is too large.
 designs-cause-not-picture = it isn’t a picture Trek can read.
+designs-cause-picture-cut = its picture is cut short.
 designs-cause-window = Trek’s window was closed.
 designs-cause-memory = the page used more than { $gigabytes } GB of memory.
 designs-cause-page-stopped = the page stopped.
@@ -397,3 +389,87 @@ designs-not-only-part = Not only this part
 
 # G is the key.
 designs-boards-tip = Boards (G)
+
+## Designs: taking screens off the board
+
+designs-export = Export…
+designs-export-board = Export this board…
+designs-export-of = Export { $what }. Pick what it becomes.
+designs-export-web =
+    { $count ->
+        [one] As a web page
+       *[other] As { $count } web pages
+    }
+designs-export-picture =
+    { $count ->
+        [one] As a picture
+       *[other] As { $count } pictures
+    }
+designs-export-pdf =
+    { $count ->
+        [one] As a PDF
+       *[other] As one PDF, { $count } pages
+    }
+designs-export-whole = The whole board instead…
+designs-export-here = Save here
+designs-export-nothing = There’s no screen to export yet.
+designs-export-saved = Saved { $file }
+designs-export-failed = That couldn’t be exported: { $why }
+designs-copy-picture = Copy the picture
+designs-copy-html = Copy the HTML
+designs-copy-one = Pick one screen to copy it.
+designs-copy-no-html = { $name } is a picture: it has no HTML to copy.
+designs-copied-picture = Copied the picture of { $name }
+designs-copied-html = Copied the HTML of { $name }
+designs-copied-html-bare = Copied the HTML of { $name } without its pictures: they’re too large to paste. Export it as a web page to have them.
+designs-copy-failed = That couldn’t be copied: { $why }
+designs-keys-export = Export
+designs-keys-copy = Copy its picture, or its HTML
+
+## Designs: the real page first
+
+designs-bring-browser = A page from the Browser
+designs-bring-files = Pictures or an HTML page…
+designs-plus-board = On the board
+designs-plus-words = With what you say
+designs-plus-photos = Photos…
+designs-asked = You asked
+designs-asked-label = { $name }. You asked: { $words }. { $plan }
+designs-asked-label-files = { $name }. You asked: { $words }. With { $files }. { $plan }
+designs-chat-first = Drawing the first of { $count } pages
+designs-chat-drawn = { $here } of { $count } pages drawn
+designs-chat-looking = Looking over the { $count } pages
+designs-real-looking = Looking at { $what }
+designs-real-nowhere = that address leads nowhere, or there’s no connection
+designs-real-inside = that name leads to this computer’s own network
+designs-real-silent = nobody answers there
+designs-real-status = its server says { $status }
+designs-which-one = Nothing is drawn yet: Trek doesn’t know which site this is about.
+designs-which-one-of = Nothing is drawn yet: Trek found no site or running address for { $name }.
+designs-which-one-do = Say its address below, or add a page or pictures of it.
+designs-which-one-hint = Its address, such as lamps.example
+designs-not-seen = { $at } couldn’t be seen, so nothing is drawn yet.
+# $why ends as a sentence does.
+designs-not-seen-why = { $at } couldn’t be seen: { $why } Nothing is drawn yet.
+designs-not-seen-any = The real page couldn’t be seen, so nothing is drawn yet.
+designs-not-seen-do = Try again, or add a page or pictures of it.
+designs-behind = { $at } asks for a sign-in, so Trek hasn’t seen it. Nothing is drawn yet.
+designs-behind-any = The real page asks for a sign-in, so Trek hasn’t seen it. Nothing is drawn yet.
+designs-behind-do = Sign in to it in the Browser and add it from there, or add pictures of it.
+designs-real-brought = There’s something to go by now, so try again.
+designs-first = This is the first of { $count } pages. Still to come: { $names }.
+designs-first-do = If it’s right, the others are drawn like it. If not, say below what to change.
+designs-first-waits = Waits for your yes
+designs-first-hint = Say what to change, or that it’s good
+designs-more-pages = Not drawn yet: { $names }.
+designs-more-do = They can be drawn next, to go with these.
+designs-names-more = { $names } and { $count } more
+designs-do-rest = Go on with the rest
+designs-do-enough = That’s all
+designs-do-add = Add a page or pictures
+designs-do-unseen = Draw it without
+designs-picture-hint = Say what to change, and a page is drawn from { $name }
+designs-picture-hint-version = Say what to change, and a page is drawn from this version
+designs-picture-hint-page = Say what to change, and a page is drawn from this page
+designs-point-page = Point (needs a page)
+designs-point-picture = { $name } is a picture, so it has no parts to point at. Improve it first: the copy is a page.

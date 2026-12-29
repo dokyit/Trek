@@ -341,7 +341,7 @@ fn safari_version() -> &'static str {
 
 /// The user agent the Browser's views send: Safari's, at the version installed.
 #[cfg(target_os = "macos")]
-fn user_agent() -> &'static str {
+pub(crate) fn user_agent() -> &'static str {
     static UA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     UA.get_or_init(|| safari_user_agent(safari_version()))
 }

@@ -118,7 +118,7 @@ private const val LARGE_TEXT = 1.6f
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) -> Unit, onSetUp: () -> Unit, startStudy: StudyKind? = null, startOn: String? = null,
+fun NewThreadSheet(model: AppModel, toasts: ToastState, onClosed: () -> Unit, onStarted: (String) -> Unit, onSetUp: () -> Unit, startStudy: StudyKind? = null, startOn: String? = null,
     /** Starts it on that one of the machine's agents (a plan picked in Settings). */
     startAgent: String? = null,
     /** Starts it in that one of the machine's projects (its + in the list). */
@@ -143,7 +143,7 @@ fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) ->
     }
     FullSheet(sheet, ::closed, c.window, Modifier.testTag("new-thread-sheet")) {
         NewThreadBody(
-            model, focus, activity, startStudy, startOn, startAgent, startProject, onSetUp,
+            model, toasts, focus, activity, startStudy, startOn, startAgent, startProject, onSetUp,
             // Whatever cuts the slide short (a finger on the sheet), what follows it still happens.
             onClose = { scope.launch { try { sheet.hide() } finally { closed() } } },
             onStarted = { scope.launch { try { sheet.hide() } finally { onStarted(it) } } },
@@ -153,7 +153,7 @@ fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) ->
 
 @Composable
 private fun NewThreadBody(
-    model: AppModel, focus: FocusRequester, activity: FragmentActivity?, startStudy: StudyKind?, startOn: String?, startAgent: String?, startProject: String?, onSetUp: () -> Unit, onClose: () -> Unit, onStarted: (String) -> Unit,
+    model: AppModel, toasts: ToastState, focus: FocusRequester, activity: FragmentActivity?, startStudy: StudyKind?, startOn: String?, startAgent: String?, startProject: String?, onSetUp: () -> Unit, onClose: () -> Unit, onStarted: (String) -> Unit,
 ) {
     val ui by model.ui.collectAsStateWithLifecycle()
     val c = Trek.colors
@@ -425,7 +425,7 @@ private fun NewThreadBody(
         })
         Toasts(snack)
         // The app's own, too: they're drawn behind this sheet (a clone that ended after its sheet closed).
-        ShownToasts(model)
+        Toasts(toasts, "shown")
     }
 
     if (cloning && host != null) CloneSheet(model, host, onCloned = { projectId = it }, onDismiss = { cloning = false })

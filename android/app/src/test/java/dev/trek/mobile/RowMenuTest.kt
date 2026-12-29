@@ -1,5 +1,8 @@
 package dev.trek.mobile
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -44,6 +47,20 @@ class RowMenuTest {
         compose.onAllNodesWithText("Model A").assertCountEquals(0)
         compose.onNodeWithText("Undo this turn").performClick()
         compose.runOnIdle { assertEquals(emptyList<RowAction>(), asked) }
+    }
+
+    /** A turn starts while the models are up: none of them does anything any more. */
+    @Test fun theModelsWaitForItToo() {
+        var busy by mutableStateOf(false)
+        compose.setContent { TrekTheme { TurnActions("e", 4, null, latest = true, busy = busy, models = models, act = { asked += it }) } }
+        compose.onNodeWithTag("turn-menu").performClick()
+        compose.onNodeWithText("Retry with").performClick()
+        compose.runOnIdle { busy = true }
+        compose.onNodeWithText("Model B").performClick()
+        compose.runOnIdle { assertEquals(emptyList<RowAction>(), asked) }
+        compose.runOnIdle { busy = false }
+        compose.onNodeWithText("Model B").performClick()
+        compose.runOnIdle { assertEquals(listOf<RowAction>(RowAction.Retry("e", models[1])), asked) }
     }
 
     @Test fun withoutModelsThereIsNoSuchRow() {

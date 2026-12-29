@@ -122,6 +122,14 @@ pub struct SessionConfig {
     /// What lies in `cwd` came from elsewhere (a board's page and what it loads), so no config
     /// found there counts. OpenCode is told so. For the others no file is laid out there under a
     /// name they'd read as theirs (`trek_core::designs::page`).
+    ///
+    /// Nor do the person's own hooks run, where the agent has a switch for them (Claude Code,
+    /// Codex, Droid, and those Grok borrows from others): one that checks code sends the agent
+    /// back over a drawn page, and what it answers to that isn't about the page. Trek's own rules
+    /// hold all the same.
+    ///
+    /// Claude Code gets no shell, web or skills here; the others are told to leave them, and ask
+    /// before they run anything that isn't harmless.
     pub ignore_project_config: bool,
 }
 

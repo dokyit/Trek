@@ -65,25 +65,27 @@ struct CloneSheet: View {
                 .readableWidth()
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Trek.background)
+            .background(PageGround())
             .navigationTitle("Clone a project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
+                .plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Clone", action: start).disabled(running || typed.isEmpty)
                 }
+                .plainInBar()
             }
         }
         .onAppear {
+            // One already running when it opened is this sheet's too: from now on only it says how that ends.
+            if running { started = true }
             link.cloneShown = true
             if !running { focused = true }
         }
         .onDisappear { link.cloneShown = false }
-        // One already running when it opened is this sheet's too.
-        .task { if running { started = true } }
         .onChange(of: typed) { asked = false }
         .onChange(of: ready) { _, id in
             guard let id else { return }

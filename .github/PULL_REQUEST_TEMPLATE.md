@@ -1,14 +1,13 @@
 ## What this changes
 
 <!-- What someone using Trek will notice. Link the issue: "Fixes #123". -->
-<!-- Public: no prices, plans, personal details, or how to get round a security check that isn't fixed yet. -->
+<!-- A security problem? Report it privately instead: SECURITY.md. -->
 
 ## Release notes
 
 <!-- What someone using Trek sees or gets, one line each, starting New:, Improved: or Fixed:. These
      lines become the release's "What's new" (./bin/agent-cli release notes collects them), so write
-     for users in plain words: no prices or plans, and nothing internal (CI, tests, docs, refactors,
-     the feature map or parity ledger, App Store Connect setup, work in progress). Write "None" when
+     in plain words about what people see, not about tests or refactors. Write "None" when
      users see no change. docs/RELEASING.md, "Release notes".
      - Fixed: Long threads with Anthropic's API no longer stop with an error. -->
 

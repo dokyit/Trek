@@ -17,10 +17,16 @@
 //! deletes anything. Only the steps of a page that was drawn are cleared (`tidy`). Fields this Trek doesn't know, a newer one's, are kept as they are.
 
 pub mod chat;
+pub mod export;
 pub mod faults;
+pub mod fetch;
+pub mod given;
 pub mod hand;
 pub mod page;
 pub mod part;
+pub mod real;
+pub mod seek;
+pub mod still;
 pub mod style;
 pub mod tidy;
 pub mod walk;
@@ -107,8 +113,28 @@ pub struct Frame {
     /// The changes that were asked for and made, first to last: who builds it is told (`hand`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asked: Vec<Asked>,
+    /// Which of the pages that were asked for together it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<Drawn>,
+    /// An agent has drawn over what came in: it's no longer what is at `from`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub redrawn: bool,
+    /// Trek opened it itself, for this address: where that led may be another one (`from`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_for: Option<String>,
+    /// It was looked at as an example to learn from: it isn't what a later request is about.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub example: bool,
     #[serde(flatten)]
     pub rest: Rest,
+}
+
+/// Its agent knew it as `work::page_file(n)`, and so do the links of the others.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Drawn {
+    /// What was asked for, by the thread or the folder it was drawn in.
+    pub by: String,
+    pub n: usize,
 }
 
 /// A change someone asked for, in their words.
@@ -121,6 +147,13 @@ pub struct Asked {
 }
 
 impl Frame {
+    /// Whether it shows something as it is, and nothing an agent drew.
+    pub fn is_real(&self) -> bool {
+        // A board from before `drawn` and `redrawn` knows only what was asked for.
+        let drawn_before = self.from.is_none() && !self.asked.is_empty();
+        self.drawn.is_none() && !self.redrawn && !drawn_before
+    }
+
     pub fn new(id: String, name: &str, kind: Kind, (w, h): (f32, f32)) -> Frame {
         Frame {
             id,
@@ -137,6 +170,10 @@ impl Frame {
             kept: None,
             fresh: false,
             asked: vec![],
+            drawn: None,
+            redrawn: false,
+            seen_for: None,
+            example: false,
             rest: Rest::default(),
         }
     }
@@ -178,7 +215,7 @@ impl Board {
         self.frames.iter().find_map(|f| {
             let t = f.takes.iter().find(|t| t.id == id)?;
             let mut shown = Frame::new(t.id.clone(), &t.name, f.kind.clone(), (t.w, t.h));
-            shown.page = true;
+            shown.page = !t.picture;
             Some(shown)
         })
     }
@@ -426,7 +463,7 @@ pub fn small(dir: &Path, id: &str) -> PathBuf {
 pub fn copy_files(dir: &Path, from: &str, to: &str) -> std::io::Result<()> {
     let (from, to) = (dir.join("frames").join(from), dir.join("frames").join(to));
     crate::durable::make_folder(&to)?;
-    for name in [page::ENTRY, page::LIST, BASE, SMALL] {
+    for name in [page::ENTRY, page::LIST, real::FILE, BASE, SMALL] {
         match crate::durable::copy(&from.join(name), &to.join(name)) {
             // A picture frame has no page, and a small copy can be made again.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && name != BASE => {}
@@ -552,6 +589,22 @@ pub(crate) mod tests {
         assert_eq!(open(&kept.dir).unwrap(), kept);
         assert!(!kept.dir.join("board.json.new").exists());
         assert_eq!(list_in(tmp.path()), vec![kept]);
+    }
+
+    #[test]
+    fn what_an_agent_drew_before_boards_said_so_isnt_real() {
+        let asked = Asked {
+            part: None,
+            words: "A home page".into(),
+        };
+        let mut f = frame("home", 0., 0., 390., 844.);
+        assert!(f.is_real(), "a picture that was dropped on the board");
+        f.asked.push(asked);
+        assert!(!f.is_real(), "drawn by an agent, on a board from before");
+        f.from = Some("https://example.com/".into());
+        assert!(f.is_real(), "a page from the Browser");
+        f.redrawn = true;
+        assert!(!f.is_real());
     }
 
     #[test]

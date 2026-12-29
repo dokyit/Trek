@@ -2,7 +2,9 @@
 //! board's words, and the title bar's zoom and `Shortcuts ?`.
 
 use super::moment::Do;
-use super::{Asking, DesignsView, MenuOf, NextScreen, PreviousScreen, bring, draw};
+use super::{
+    Asking, CopyPage, DesignsView, ExportScreens, MenuOf, NextScreen, PreviousScreen, bring, draw,
+};
 use crate::composer::look;
 use crate::fluent;
 use crate::scale::{height, radius, space, text, to_rems};
@@ -80,12 +82,33 @@ pub(super) enum Act {
     Rename,
     Archived,
     BringBack(String),
+    /// The export's menu, for the whole board.
+    ExportAll,
+    ExportAs(super::export::As),
+    Copy(super::export::Copied),
 }
 
 impl DesignsView {
-    /// How far over the window's bottom edge toasts are clear of what floats there.
-    pub fn toasts_over(&self, cx: &App) -> Pixels {
-        px(space::XXL + FLOATS + self.floor(cx))
+    /// How far over the window's bottom edge toasts are clear of what floats there, and of what can
+    /// be done with the picked page, where that stands in their way; and the middle of what they
+    /// stand over.
+    pub fn toasts_over(&self, window: &Window, cx: &App) -> (Pixels, Pixels) {
+        // About as tall as one of two lines.
+        const TOAST: f32 = 72.;
+        let over = px(space::XXL + FLOATS + self.floor(cx));
+        let pane = self.pane();
+        let middle = pane.center().x;
+        let Some(hung) = self.hung else {
+            return (over, middle);
+        };
+        let foot = window.viewport_size().height;
+        let there = foot - over;
+        let above = foot - hung.top() + px(space::M);
+        let meets = hung.top() < there && hung.bottom() > there - px(TOAST);
+        match meets && above + px(TOAST) < pane.size.height {
+            true => (above, hung.center().x),
+            false => (over, middle),
+        }
     }
 
     /// How tall what's at the board's foot is.
@@ -115,12 +138,16 @@ impl DesignsView {
         };
         match of {
             MenuOf::Frame => {
+                let picture = self.one().is_some_and(|f| !f.page);
                 let groups = self.offers(cx).menu.into_iter().filter(|g| !g.is_empty());
                 let rows = groups.enumerate().flat_map(|(n, group)| {
                     group.into_iter().enumerate().map(move |(m, what)| {
                         let (_, icon, words) = super::label::said(what);
                         Item {
-                            words: words.into(),
+                            words: match what {
+                                Do::Point if picture => t!("designs-point-page").into(),
+                                _ => words,
+                            },
                             key: match what {
                                 Do::AsItIs => t!("designs-press-hold", key = "O").into(),
                                 _ => what.key().into(),
@@ -168,8 +195,8 @@ impl DesignsView {
             }
             MenuOf::New => vec![
                 item(t!("designs-say-what"), "", Act::Describe),
-                item(t!("designs-page-from-browser"), "", Act::FromBrowser),
-                item(t!("designs-pictures-pick"), "", Act::PickFiles),
+                item(t!("designs-bring-browser"), "", Act::FromBrowser),
+                item(t!("designs-bring-files"), "", Act::PickFiles),
             ],
             MenuOf::Zoom => vec![
                 item(t!("palette-zoom-in"), "+", Act::Closer),
@@ -208,6 +235,9 @@ impl DesignsView {
                 });
                 if self.kept.is_some() {
                     rows.push(item(t!("designs-rename-board"), "", Act::Rename));
+                    if !self.frames().is_empty() {
+                        rows.push(item(t!("designs-export-board"), "", Act::ExportAll));
+                    }
                 }
                 if self
                     .kept
@@ -217,6 +247,21 @@ impl DesignsView {
                     rows.push(item(t!("designs-archived-screens"), "", Act::Archived));
                 }
                 rows
+            }
+            MenuOf::Export => {
+                let groups = self.export_rows().into_iter().enumerate();
+                let rows = groups.flat_map(|(n, group)| {
+                    let rows = group.into_iter().enumerate();
+                    rows.map(move |(m, (words, key, act))| Item {
+                        words: words.into(),
+                        key: key.into(),
+                        act,
+                        icon: None,
+                        apart: n > 0 && m == 0,
+                        on: false,
+                    })
+                });
+                rows.collect()
             }
             MenuOf::Archived => (self.kept.iter())
                 .flat_map(|k| k.board.archived.iter().rev())
@@ -245,6 +290,15 @@ impl DesignsView {
         };
         self.menu_sees = true;
         cx.notify();
+    }
+
+    /// The menu hangs at the picked frame's label.
+    fn menu_at_frame(&self, of: MenuOf) -> bool {
+        match of {
+            MenuOf::Frame => true,
+            MenuOf::Export => !self.export_all && self.one().is_some(),
+            _ => false,
+        }
     }
 
     /// The next row of the open menu, or the one before; round from either end.
@@ -279,7 +333,7 @@ impl DesignsView {
             _ => {
                 let own = match of {
                     MenuOf::Frame => ".",
-                    MenuOf::Project | MenuOf::Where | MenuOf::Access => "",
+                    MenuOf::Project | MenuOf::Where | MenuOf::Access | MenuOf::Export => "",
                     MenuOf::New => "n",
                     MenuOf::Zoom => "z",
                     MenuOf::Boards | MenuOf::Archived => "g",
@@ -336,6 +390,9 @@ impl DesignsView {
             Act::Rename => self.ask(Asking::NameBoard, window, cx),
             Act::Archived => self.menu = Some((MenuOf::Archived, 0)),
             Act::BringBack(id) => self.bring_back(&id, cx),
+            Act::ExportAll => self.ask_export(true, cx),
+            Act::ExportAs(what) => self.export_as(what, cx),
+            Act::Copy(what) => self.copy(what, cx),
         }
         cx.notify();
     }
@@ -485,7 +542,15 @@ impl DesignsView {
                     cx,
                 ))
                 .child(self.quiet(
-                    "thread-archive-confirm",
+                    "designs-export",
+                    &t!("designs-export"),
+                    "⌘E", // keys::shared in `quiet`
+                    self.menu.is_some_and(|(of, _)| of == MenuOf::Export),
+                    |this, _, cx| this.ask_export(false, cx),
+                    cx,
+                ))
+                .child(self.quiet(
+                    "designs-archive",
                     &t!("thread-archive-confirm"),
                     "⌫", // keys::shared in `quiet`
                     false,
@@ -677,9 +742,10 @@ impl DesignsView {
                 MenuOf::Zoom => t!("keys-zoom"),
                 MenuOf::Boards => t!("designs-menu-boards"),
                 MenuOf::Archived => t!("designs-menu-archived"),
+                MenuOf::Export => t!("designs-export").trim_end_matches('…').to_string(),
             })
             .w(px(match of {
-                MenuOf::Frame => super::label::MENU,
+                _ if self.menu_at_frame(of) => super::label::MENU,
                 _ => MENU_WIDE,
             }))
             .max_h(px(420.))
@@ -725,6 +791,8 @@ impl DesignsView {
             (t!("designs-keys-all"), ".".into()),
             (t!("designs-new-screen"), "N".into()),
             (t!("designs-keys-follow"), "F  X".into()),
+            (t!("designs-keys-export"), "⌘E".into()),
+            (t!("designs-keys-copy"), "⌘C  ⇧⌘C".into()),
             (t!("designs-keys-paste"), "⌘V".into()),
             (t!("designs-keys-boards"), "G".into()),
             (t!("thread-archive-confirm"), "⌫".into()),
@@ -859,6 +927,10 @@ impl Render for DesignsView {
         if std::mem::take(&mut self.greets) {
             self.write(window, cx);
         }
+        // Somebody who's typing elsewhere by now stays there.
+        if std::mem::take(&mut self.asks_which) && self.focus.is_focused(window) {
+            self.write(window, cx);
+        }
         if std::mem::take(&mut self.picks_model) {
             // Its arrows and its search need the keyboard to be there.
             self.write(window, cx);
@@ -889,7 +961,8 @@ impl Render for DesignsView {
         )
         .absolute()
         .size_full();
-        crate::root::place_toasts(self.toasts_over(cx), window, cx);
+        let (over, middle) = self.toasts_over(window, cx);
+        crate::root::place_toasts(over, Some(middle), window, cx);
         let here = self.here(window, cx);
         if self.arrived && here.is_some() {
             (self.arrived, self.said) = (false, SharedString::default());
@@ -900,7 +973,7 @@ impl Render for DesignsView {
         let sheets = self.sheets(cx);
         let floor = FLOATS + self.floor(cx) + space::M;
         let menu = (self.menu).map(|(of, at)| {
-            let at_frame = (of == MenuOf::Frame).then(|| {
+            let at_frame = self.menu_at_frame(of).then(|| {
                 let rows = self.items(of, cx);
                 let rules = rows.iter().filter(|i| i.apart).count() as f32;
                 let tall = rows.len() as f32 * ROW + rules * RULE + 2. * space::XS + 2.;
@@ -943,6 +1016,10 @@ impl Render for DesignsView {
             )
             .on_action(
                 cx.listener(|this, _: &PreviousScreen, window, cx| this.tabbed(true, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ExportScreens, _, cx| this.ask_export(false, cx)))
+            .on_action(
+                cx.listener(|this, _: &CopyPage, _, cx| this.copy(super::export::Copied::Html, cx)),
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -998,7 +1075,18 @@ impl Render for DesignsView {
                 let at = at.unwrap_or_default();
                 el.child(match of {
                     MenuOf::Frame => place.top(at.y).left(at.x).child(menu),
-                    MenuOf::New | MenuOf::Project | MenuOf::Where | MenuOf::Access => place
+                    MenuOf::Export if self.menu_at_frame(of) => {
+                        place.top(at.y).left(at.x).child(menu)
+                    }
+                    // The board's own, from its name.
+                    MenuOf::Export if self.export_all => {
+                        place.top(px(space::M)).left(px(space::M)).child(menu)
+                    }
+                    MenuOf::Export
+                    | MenuOf::New
+                    | MenuOf::Project
+                    | MenuOf::Where
+                    | MenuOf::Access => place
                         .bottom(px(floor))
                         .w_full()
                         .flex()

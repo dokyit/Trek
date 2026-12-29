@@ -88,6 +88,8 @@ pub(super) struct Now {
     /// The agent's sign-in is one Trek can start.
     pub signs_in: bool,
     pub signed_in: bool,
+    /// Something was brought in since, for it to go by.
+    pub brought: bool,
 }
 
 /// What didn't start, where that's what a page couldn't be shown for.
@@ -103,19 +105,29 @@ fn who(agent: &str) -> Said {
     }
 }
 
+/// The reason that came with it, if any, ended as a sentence is.
+fn ended(why: &Said) -> Option<Said> {
+    let said = fitted(why);
+    match &*said {
+        "" => None,
+        ends if ends.ends_with(['.', '!', '?', '…']) => Some(said),
+        _ => Some(said.and("", ".")),
+    }
+}
+
 /// What happened, in a sentence.
 pub(crate) fn what(why: Option<&Why>, agent: &str) -> Said {
     let agent = who(agent);
     let Some(given) = why else {
         return super::work::closed();
     };
-    // The reason that came with it, ended as a sentence is.
-    let said = fitted(&given.said);
-    let why = match &*said {
-        "" => None,
-        ends if ends.ends_with(['.', '!', '?', '…']) => Some(said),
-        _ => Some(said.and("", ".")),
-    };
+    if given.fault == Fault::NoWebView {
+        return down(given).what();
+    }
+    if let Some(said) = of_the_real(given) {
+        return said;
+    }
+    let why = ended(&given.said);
     match (given.fault, why) {
         (Fault::NoModel, _) => said!("designs-why-no-model"),
         (Fault::SignedOut, _) => said!("designs-why-signed-out", agent = agent),
@@ -137,12 +149,55 @@ pub(crate) fn what(why: Option<&Why>, agent: &str) -> Said {
         (Fault::NoPage, _) => said!("designs-why-no-page", agent = agent),
         (Fault::Unshown, None) => said!("designs-why-unshown"),
         (Fault::Unshown, Some(why)) => said!("designs-why-unshown-as", why = why),
-        (Fault::NoWebView, _) => down(given).what(),
         (Fault::NoFit, _) => said!("designs-why-no-fit"),
         (Fault::PartGone, _) => said!("designs-why-part-gone"),
         (Fault::PartTooLarge, _) => said!("designs-why-part-large"),
-        (Fault::Other, None) => said!("designs-why-other"),
-        (Fault::Other, Some(why)) => said!("designs-why-other-as", why = why),
+        (_, None) => said!("designs-why-other"),
+        (_, Some(why)) => said!("designs-why-other-as", why = why),
+    }
+}
+
+/// What's said of a request that has to do with what's there already, or with pages still to come.
+fn of_the_real(Why { fault, said }: &Why) -> Option<Said> {
+    // The page's address, and on a line of its own why it can't be seen.
+    let (at, why) = (said.split("\n")).unwrap_or_else(|| (said.clone(), Said::default()));
+    // The sentence has its own full stop, also after a name that ends in one.
+    let at = at.trim().trim_end_matches('.');
+    Some(match fault {
+        Fault::WhichOne if at.is_empty() => said!("designs-which-one"),
+        Fault::WhichOne => said!("designs-which-one-of", name = at),
+        Fault::NotSeen if at.is_empty() => said!("designs-not-seen-any"),
+        Fault::NotSeen => match ended(&why) {
+            None => said!("designs-not-seen", at = at),
+            Some(why) => said!("designs-not-seen-why", at = at, why = why),
+        },
+        Fault::Behind if at.is_empty() => said!("designs-behind-any"),
+        Fault::Behind => said!("designs-behind", at = at),
+        Fault::First => {
+            let count = 1 + said
+                .as_str()
+                .split(", ")
+                .filter(|n| !n.trim().is_empty())
+                .count();
+            said!("designs-first", count = count as i64, names = most(said))
+        }
+        Fault::More => said!("designs-more-pages", names = most(said)),
+        _ => return None,
+    })
+}
+
+/// The first few of these names, and how many more there are.
+fn most(names: &str) -> Said {
+    const MOST: usize = 6;
+    let bare = |n: &str| n.trim().trim_end_matches('.').to_string();
+    let all: Vec<String> = names.split(", ").map(bare).collect();
+    match all.len() > MOST + 1 {
+        true => said!(
+            "designs-names-more",
+            names = all[..MOST].join(", "),
+            count = (all.len() - MOST) as i64
+        ),
+        false => all.join(", ").into(),
     }
 }
 
@@ -173,7 +228,19 @@ pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
         };
         return (words, vec![Do::Again]);
     }
+    let brought = |ways: Vec<Do>, to_do: String| match now.brought {
+        true => (say(t!("designs-real-brought")), vec![Do::Again, Do::Unseen]),
+        false => (say(to_do), ways),
+    };
     match fault {
+        Some(Fault::WhichOne) => brought(vec![Do::Add, Do::Unseen], t!("designs-which-one-do")),
+        Some(Fault::NotSeen) => brought(
+            vec![Do::Again, Do::Add, Do::Unseen],
+            t!("designs-not-seen-do"),
+        ),
+        Some(Fault::Behind) => brought(vec![Do::Add, Do::Unseen], t!("designs-behind-do")),
+        Some(Fault::First) => (say(t!("designs-first-do")), vec![Do::Rest]),
+        Some(Fault::More) => (say(t!("designs-more-do")), vec![Do::Rest]),
         Some(Fault::NoModel) => (say(t!("designs-do-pick-model")), vec![Do::Model]),
         Some(Fault::SignedOut) if now.signed_in => {
             let agent = who(&now.agent);
@@ -251,7 +318,7 @@ pub(super) fn says(why: Option<&Why>, now: &Now) -> (String, Vec<Do>) {
 mod tests {
     use super::*;
 
-    const ALL: [Fault; 21] = [
+    const ALL: [Fault; 26] = [
         Fault::NoModel,
         Fault::SignedOut,
         Fault::Refused,
@@ -272,6 +339,11 @@ mod tests {
         Fault::NoFit,
         Fault::PartGone,
         Fault::PartTooLarge,
+        Fault::WhichOne,
+        Fault::NotSeen,
+        Fault::Behind,
+        Fault::First,
+        Fault::More,
         Fault::Other,
     ];
 
@@ -331,6 +403,9 @@ mod tests {
         for fault in ALL {
             for goes_on in [false, true] {
                 for said in ["", "no reply came.", "really?"] {
+                    if fault.waits() && said.is_empty() {
+                        continue; // It's only said of pages that have names.
+                    }
                     let now = Now { goes_on, ..now() };
                     let why = Why::said(fault, said);
                     let (words, ways) = says(Some(&why), &now);
@@ -354,12 +429,56 @@ mod tests {
                             | Fault::Limit
                             | Fault::PartGone
                             | Fault::PartTooLarge
+                            | Fault::WhichOne
+                            | Fault::Behind
+                            | Fault::First
+                            | Fault::More
                     );
                     assert_eq!(!matches!(first, Do::Again | Do::GoOn), waits, "{words}");
                     assert!(goes_on || !ways.contains(&Do::GoOn), "{words}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn what_couldnt_be_seen_is_said_with_where_it_was_and_goes_on_once_its_brought() {
+        let why = Why::said(Fault::NotSeen, "lamps.example\nnobody answers there");
+        let (words, ways) = says(Some(&why), &now());
+        assert!(words.contains("lamps.example") && words.contains("nobody answers there"));
+        assert_eq!(ways, [Do::Again, Do::Add, Do::Unseen]);
+        let why = Said::from("lamps.example").and("\n", said!("designs-real-silent"));
+        let why = Why::said(Fault::NotSeen, why);
+        assert_eq!(says(Some(&why), &now()).0, words);
+        trek_i18n::set(trek_i18n::by_code("it").unwrap());
+        let (theirs, _) = says(Some(&why), &now());
+        trek_i18n::set(trek_i18n::english());
+        assert!(
+            theirs.contains("lamps.example: non risponde nessuno. Non"),
+            "{theirs}"
+        );
+        let brought = Now {
+            brought: true,
+            ..now()
+        };
+        let behind = Why::said(Fault::Behind, "lamps.example/me");
+        assert_eq!(says(Some(&behind), &brought).1[0], Do::Again);
+        assert_eq!(says(Some(&behind), &now()).1[0], Do::Add);
+    }
+
+    #[test]
+    fn the_first_of_several_pages_names_those_that_wait() {
+        let first = Why::said(Fault::First, "Prices, Help");
+        let (words, ways) = says(Some(&first), &now());
+        assert!(
+            words.contains("Prices, Help") && words.contains('3'),
+            "{words}"
+        );
+        assert_eq!(ways, [Do::Rest]);
+        let many = (1..=20).map(|n| format!("P{n}")).collect::<Vec<_>>();
+        let words = what(Some(&Why::said(Fault::More, many.join(", "))), "");
+        assert!(words.contains("P6") && !words.contains("P7"), "{words}");
+        assert!(words.contains("14"), "{words}");
     }
 
     #[test]

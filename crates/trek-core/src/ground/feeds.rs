@@ -128,7 +128,7 @@ impl reqwest::dns::Resolve for OpenInternet {
 }
 
 /// Whether `ip` is on the open internet.
-fn public(ip: std::net::IpAddr) -> bool {
+pub(crate) fn public(ip: std::net::IpAddr) -> bool {
     use std::net::IpAddr;
     match ip {
         IpAddr::V4(v4) => {
@@ -150,6 +150,11 @@ fn public(ip: std::net::IpAddr) -> bool {
             // (6to4, Teredo).
             None => {
                 let s = v6.segments();
+                // A network with only IPv6 reaches the rest at addresses like these.
+                if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                    let [.., a, b, c, d] = v6.octets();
+                    return public(IpAddr::V4([a, b, c, d].into()));
+                }
                 s[0] & 0xe000 == 0x2000 && s[0] != 0x2002 && !(s[0] == 0x2001 && s[1] < 0x200)
             }
         },
@@ -453,7 +458,12 @@ mod tests {
     /// A name that leads to this computer or its network is no way in.
     #[test]
     fn only_addresses_on_the_open_internet_are_connected_to() {
-        for yes in ["93.184.215.14", "2606:4700::1111", "::ffff:93.184.215.14"] {
+        for yes in [
+            "93.184.215.14",
+            "2606:4700::1111",
+            "::ffff:93.184.215.14",
+            "64:ff9b::5db8:d70e",
+        ] {
             assert!(public(yes.parse().unwrap()), "{yes}");
         }
         for no in [
@@ -471,6 +481,9 @@ mod tests {
             "fd00::1",
             "::ffff:127.0.0.1",
             "2002:7f00:1::",
+            "64:ff9b::7f00:1",
+            "64:ff9b::a01:203",
+            "64:ff9b:1::1",
         ] {
             assert!(!public(no.parse().unwrap()), "{no}");
         }

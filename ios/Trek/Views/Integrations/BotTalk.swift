@@ -141,7 +141,7 @@ struct BotTalk: View {
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
-        .background(Trek.background)
+        .background(PageGround())
         .overlay {
             if !feed.loaded {
                 waiting

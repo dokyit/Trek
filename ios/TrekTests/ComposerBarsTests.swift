@@ -74,6 +74,32 @@ struct ComposerBarsTests {
         #expect(try summary(#","pause":{"resets_at":null,"resume":false,"wrapped":false}"#).pause?.otherAccount == nil)
     }
 
+    // MARK: Under the title, and the cost in the menu
+
+    @Test func aCostAloneSaysNothingUnderTheTitleAndIsInTheMenu() throws {
+        let cost = #","cost":{"label":"≈ $1.84 at API prices","cached":"92% cached"}"#
+        let plain = try summary(""), costOnly = try summary(cost)
+        let both = try summary(cost + #","context":{"used":61000,"window":200000,"percent":31}"#)
+        let model = AppModel()
+
+        // Nothing to say, no row under the title: the transcript keeps the room.
+        #expect(!ThreadStatusStrip.shows(plain, earlier: 0))
+        #expect(!ThreadStatusStrip.shows(costOnly, earlier: 0), "a cost alone has its place in the menu")
+        #expect(ThreadStatusStrip.shows(both, earlier: 0))
+        #expect(ThreadStatusStrip.shows(plain, earlier: 1), "sub-agents that finished still open from there")
+        // A side chat has no menu, so its cost stays where it can be seen.
+        #expect(ThreadStatusStrip.shows(costOnly, earlier: 0, menu: false))
+        #expect(!ThreadStatusStrip.shows(plain, earlier: 0, menu: false))
+
+        // The menu's row is there exactly when the Mac sent a cost, in the Mac's words.
+        #expect(ThreadMenu.Shown(plain, model: model).cost == nil)
+        #expect(ThreadMenu.Shown(costOnly, model: model).cost == "≈ $1.84 at API prices")
+        #expect(ThreadMenu.Shown(costOnly, model: model) != ThreadMenu.Shown(plain, model: model), "so the menu redraws when it arrives")
+
+        // The ring shows the percent only; VoiceOver still hears the cost, which its details hold.
+        #expect(ContextLabel.spoken(both.context, both.cost) == "31% of context used, ≈ $1.84 at API prices, 92% cached")
+    }
+
     // MARK: The Compact chip
 
     @Test func theCompactChipShowsOnceTheCacheGoesUntilDismissed() throws {

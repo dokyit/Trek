@@ -7,7 +7,7 @@
 
 use super::said_by;
 use crate::artifact::down::{self, Down};
-use crate::artifact::native::{Event, NativeSurface, PageSpec};
+use crate::artifact::native::{Event, NativeSurface, PageSpec, SiteSpec};
 use crate::artifact::weight;
 use gpui_kit::*;
 use image::RgbaImage;
@@ -15,6 +15,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use trek_core::designs::faults::{FAULTS_JS, Faults};
 use trek_core::designs::page::Files;
+use trek_core::designs::still::{BARE_JS, KEEP_JS, STILL_JS};
 use trek_core::designs::style::{LEARN_JS, Measured};
 use trek_i18n::{Said, said, t};
 
@@ -32,12 +33,8 @@ const LOOKS: Duration = Duration::from_millis(15);
 const STATE_JS: &str = "(() => { const d = document, b = d.body; return JSON.stringify({ \
     full: d.fonts.status === 'loaded' && [...d.images].every((i) => i.complete \
       || (i.loading === 'lazy' && i.getBoundingClientRect().top > innerHeight)), \
-    tall: innerHeight, drawn: !!globalThis.__trekDrawn, \
+    tall: innerHeight, scale: devicePixelRatio, drawn: !!globalThis.__trekDrawn, \
     long: Math.max(d.documentElement.scrollHeight, b ? b.scrollHeight : 0) }); })()";
-
-/// How tall everything is in a window of the usual height, to be kept in a taller one.
-const MEASURE_JS: &str = "(() => { globalThis.__trekTall = new Map([...document.querySelectorAll('body, body *')] \
-    .map((e) => [e, e.offsetHeight])); return '1'; })()";
 
 /// In a window as tall as the page: what grew with it goes back to the height it had, and what
 /// moves is where it ends up. Then the frame after next.
@@ -48,6 +45,46 @@ const SETTLE_JS: &str = "(() => { for (const [e, tall] of globalThis.__trekTall 
     for (const a of document.getAnimations()) { try { a.finish(); } catch { a.pause(); } } \
     requestAnimationFrame(() => requestAnimationFrame(() => { globalThis.__trekDrawn = 1; })); \
     return '1'; })()";
+
+/// How long a real site's page has, all in all, and until it has loaded. One that loads for ever,
+/// as many do, is taken as it is then: what's waited for below comes to 30 s, and its picture takes
+/// a few more.
+const SITE: Duration = Duration::from_secs(40);
+const SITE_LOADS: Duration = Duration::from_secs(12);
+/// How long its pictures and fonts are waited for, and how much of it is pictured: a few are
+/// looked at at a time.
+const SITE_FILLS: Duration = Duration::from_secs(5);
+/// As much as of a page an agent drew. On a very sharp display it's less: `longest`.
+const SITE_LONGEST: f32 = 12_000.;
+/// How long what moves on it has to come to rest.
+const SITE_STILLS: Duration = Duration::from_secs(3);
+
+/// Whether there's anything on the page yet: many draw themselves once they've loaded.
+const THERE_JS: &str = "(() => { const b = document.body; return location.protocol.startsWith('http') && b \
+    && (b.innerText.trim().length > 40 || document.images.length > 1) ? '1' : ''; })()";
+
+/// What asks about cookies stands in front of the page and isn't it.
+const QUIET_JS: &str = "(() => { const named = /cookie|consent|gdpr|onetrust|didomi|usercentrics|cmp-/i; \
+    for (const e of document.querySelectorAll('body *')) { \
+      const at = getComputedStyle(e).position; if (at !== 'fixed' && at !== 'sticky') continue; \
+      const words = (e.innerText || '').slice(0, 2000); \
+      const says = [e.id, e.getAttribute('class'), e.getAttribute('aria-label')].join(' '); \
+      const asks = /cookie/i.test(words) && words.length < 1600 && !e.querySelector('nav') \
+        && e.querySelector('button, a, [role=button]'); \
+      if (named.test(says) || asks) e.style.setProperty('display', 'none', 'important'); } \
+    for (const e of [document.documentElement, document.body]) \
+      if (getComputedStyle(e).overflowY === 'hidden') e.style.setProperty('overflow', 'visible', 'important'); \
+    return '1'; })()";
+
+/// A real page, looked at once.
+pub struct Site {
+    pub pixels: RgbaImage,
+    pub style: Option<Measured>,
+    /// What's on it (`real::REAL_JS`).
+    pub said: String,
+    /// Where it was, once it had sent us on.
+    pub at: String,
+}
 
 /// Where the time of one picture went.
 #[derive(Debug, Clone, Copy, Default)]
@@ -198,8 +235,10 @@ pub async fn still(
     }
     took.made = began.elapsed();
     loaded(&heard, until, cx).await?;
+    // As wide, and so as long, in its usual window as in the tall one, which has nothing to scroll.
+    by(until, page.ask(BARE_JS), cx).await?;
     let full = |s: &State| s.full && (s.tall - tall).abs() < 2.;
-    let state = settled(&page, &heard, until, full, cx).await?;
+    let state = settled(&page, &heard, until, FILLS, full, cx).await?;
     took.loaded = began.elapsed() - took.made;
     let at = Instant::now();
     let style = match asks.style {
@@ -214,17 +253,17 @@ pub async fn still(
         Some(js) => Some(by(until, page.ask(js), cx).await?),
         None => None,
     };
-    by(until, page.ask(MEASURE_JS), cx).await?;
+    by(until, page.ask(KEEP_JS), cx).await?;
     let long = state.long.clamp(tall.min(state.long).max(1.), LONGEST);
     if long > tall {
         page.aside(width, long);
         // The new size reaches the page's own process a moment later.
         // Pictures left for when they come into view load now.
         let grown = |s: &State| s.full && (s.tall - long).abs() < 2.;
-        settled(&page, &heard, until, grown, cx).await?;
+        settled(&page, &heard, until, FILLS, grown, cx).await?;
     }
     by(until, page.ask(SETTLE_JS), cx).await?;
-    settled(&page, &heard, until, |s| s.drawn, cx).await?;
+    settled(&page, &heard, until, FILLS, |s| s.drawn, cx).await?;
     took.laid_out = at.elapsed();
     let at = Instant::now();
     let picture = page
@@ -270,14 +309,128 @@ pub async fn said(
     )?;
     page.aside(width, tall);
     loaded(&heard, until, cx).await?;
+    by(until, page.ask(BARE_JS), cx).await?;
     let full = |s: &State| s.full && (s.tall - tall).abs() < 2.;
-    settled(&page, &heard, until, full, cx).await?;
+    settled(&page, &heard, until, FILLS, full, cx).await?;
     by(until, page.ask(js), cx).await
+}
+
+/// The page of a real site at `address`: its picture, its style and what's on it. It's opened out
+/// of sight, by a view that's signed in nowhere and forgets it (`NativeSurface::site`).
+pub async fn site(
+    address: &str,
+    (width, tall): (f32, f32),
+    window: raw_window_handle::RawWindowHandle,
+    cx: &AsyncApp,
+) -> Result<Site, Said> {
+    let began = Instant::now();
+    let until = began + SITE;
+    let (tx, heard) = async_channel::unbounded();
+    let weighed = tx.downgrade();
+    let spec = SiteSpec {
+        address: address.to_string(),
+        size: (width, tall),
+        events: tx,
+    };
+    let mut page = NativeSurface::site(spec, window).map_err(|why| down::said(&why))?;
+    page.aside(width, tall);
+    let scales = page.scales();
+    cx.spawn(async move |cx| weight::watch(scales, weighed, cx).await)
+        .detach();
+    let came = loaded(&heard, began + SITE_LOADS, cx).await;
+    // Drawn by its own code, it may be empty for a moment more.
+    let there_by = Instant::now() + SITE_FILLS;
+    loop {
+        let soon = Instant::now() + Duration::from_secs(4);
+        let there = by(soon.min(until), page.ask(THERE_JS), cx).await;
+        if there.is_ok_and(|t| !t.is_empty()) {
+            break;
+        }
+        came.clone()?;
+        if Instant::now() > there_by {
+            break;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(120))
+            .await;
+    }
+    let full = |s: &State| s.full && (s.tall - tall).abs() < 2.;
+    settled(&page, &heard, until, SITE_FILLS, full, cx).await?;
+    by(until, page.ask(QUIET_JS), cx).await?;
+    // As wide in its usual window as in the tall one, which has nothing to scroll.
+    by(until, page.ask(BARE_JS), cx).await?;
+    let style = Measured::read(&by(until, page.ask(LEARN_JS), cx).await?);
+    by(until, page.ask(KEEP_JS), cx).await?;
+    let state = settled(&page, &heard, until, FILLS, full, cx).await?;
+    let long = state
+        .long
+        .clamp(tall, longest(width, state.scale).max(tall));
+    if long > tall {
+        page.aside(width, long);
+        let grown = |s: &State| s.full && (s.tall - long).abs() < 2.;
+        settled(&page, &heard, until, SITE_FILLS, grown, cx).await?;
+    }
+    // What comes in as it's scrolled to comes in now, and takes a moment over it.
+    cx.background_executor()
+        .timer(Duration::from_millis(400))
+        .await;
+    stilled(&page, &heard, until, cx).await?;
+    let said = by(until, page.ask(trek_core::designs::real::REAL_JS), cx).await?;
+    let picture = page
+        .picture()
+        .ok_or_else(|| said!("designs-cause-no-pictures"))?;
+    let pixels = by(until, picture, cx).await??;
+    let at = page.at().unwrap_or_else(|| address.to_string());
+    tracing::info!("perf: board site ms={}", began.elapsed().as_millis());
+    Ok(Site {
+        pixels,
+        style,
+        said,
+        at,
+    })
+}
+
+/// How long a real page `width` points wide may be at `scale` pixels a point, for its picture to be
+/// no larger than one that's brought in.
+fn longest(width: f32, scale: f32) -> f32 {
+    let scale = if scale.is_finite() { scale.max(1.) } else { 1. };
+    let row = width * scale * scale;
+    SITE_LONGEST.min((trek_core::designs::PIXEL_CAP as f32 * 0.99 / row).floor())
+}
+
+/// A real page at rest: what comes in as it's reached is there, and what moves is where it ends up.
+/// It's looked at until nothing has moved twice in a row. One that never rests is taken as it is.
+async fn stilled(
+    page: &NativeSurface,
+    heard: &async_channel::Receiver<Event>,
+    until: Instant,
+    cx: &AsyncApp,
+) -> Result<(), Said> {
+    #[derive(serde::Deserialize)]
+    struct Look {
+        moves: bool,
+    }
+    let enough = Instant::now() + SITE_STILLS;
+    let mut rests = 0;
+    loop {
+        let answer = by(until, page.ask(STILL_JS), cx).await?;
+        let look: Look =
+            serde_json::from_str(&answer).map_err(|_| said!("designs-cause-silent"))?;
+        rests = if look.moves { 0 } else { rests + 1 };
+        settled(page, heard, until, FILLS, |s| s.drawn, cx).await?;
+        if rests == 2 || Instant::now() > enough {
+            return Ok(());
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(120))
+            .await;
+    }
 }
 
 #[derive(serde::Deserialize)]
 struct State {
     full: bool,
+    scale: f32,
     tall: f32,
     drawn: bool,
     long: f32,
@@ -288,10 +441,11 @@ async fn settled(
     page: &NativeSurface,
     heard: &async_channel::Receiver<Event>,
     until: Instant,
+    fills: Duration,
     done: impl Fn(&State) -> bool,
     cx: &AsyncApp,
 ) -> Result<State, Said> {
-    let enough = Instant::now() + FILLS;
+    let enough = Instant::now() + fills;
     loop {
         while let Ok(event) = heard.try_recv() {
             if matches!(event, Event::Ended) {
@@ -361,7 +515,7 @@ impl super::DesignsView {
                 )?;
                 let made = at.elapsed();
                 loaded(&heard, at + LIMIT, cx).await?;
-                settled(&page, &heard, at + LIMIT, |s| s.full, cx).await?;
+                settled(&page, &heard, at + LIMIT, FILLS, |s| s.full, cx).await?;
                 Ok::<_, Said>((page, heard, made))
             };
             let (page, heard, made) = match made.await {
@@ -490,6 +644,26 @@ impl super::DesignsView {
                 live.zoom = z;
             }
             live.page.place(place, window);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SITE_LONGEST, longest};
+
+    /// A long page is there to its end, and its picture is never more than can be kept.
+    #[test]
+    fn a_long_page_is_as_long_as_its_picture_may_be() {
+        assert_eq!(longest(1440., 2.), SITE_LONGEST);
+        assert_eq!(longest(1440., 1.), SITE_LONGEST);
+        assert_eq!(longest(390., 3.), SITE_LONGEST);
+        for (width, scale) in [(1440., 3.), (2560., 2.), (1440., f32::NAN)] {
+            let long = longest(width, scale);
+            let scale = if scale.is_nan() { 1. } else { scale };
+            let pixels = (width * scale) as f64 * (long * scale) as f64;
+            assert!(pixels <= trek_core::designs::PIXEL_CAP as f64, "{pixels}");
+            assert!(long > 4000., "{long}");
         }
     }
 }

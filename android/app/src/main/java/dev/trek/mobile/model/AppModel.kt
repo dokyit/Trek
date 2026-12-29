@@ -412,12 +412,17 @@ class AppModel(
     private val attached = java.util.concurrent.ConcurrentHashMap<String, ComposerAttachments>()
     fun attachments(key: String): ComposerAttachments = attached.getOrPut(key) { ComposerAttachments() }
 
+    /** Questions that came back to a thread with something in its composer, as `/side` typed there: see [ComposerDraft.aside]. */
+    val asides = java.util.concurrent.ConcurrentHashMap<String, ComposerDraft>()
+
     private val _draftResets = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
     /** A thread's draft changed behind its screen (by its key): a composer showing it reads it again. */
     val draftResets: kotlinx.coroutines.flow.SharedFlow<String> = _draftResets
     fun draft(key: String): String = drafts[key].orEmpty()
     /** `secret`: typed while a secret's card is up over the thread. */
     fun keepDraft(key: String, text: String, secret: Boolean = false) {
+        // The question that came back was deleted, or went: typed again, it's a new one.
+        if (asides[key] != null && SideCommand.question(ComposerDraft.of(text).words) == null) asides.remove(key)
         if (text.isEmpty()) drafts.remove(key) else drafts[key] = text
         if (text.isEmpty()) {
             if (offDisk.remove(key)) offDiskSending.add(key)
@@ -426,6 +431,7 @@ class AppModel(
     }
 
     private fun forgetDraft(key: String) {
+        asides.remove(key)
         drafts.remove(key)
         offDisk.remove(key)
         offDiskSending.remove(key)
@@ -493,6 +499,7 @@ class AppModel(
                     composer.uploading = false
                     val result = failed
                     if (result == null) {
+                        asides.remove(key)
                         keepDraft(key, ComposerDraft.of(draft(key)).without(typed).unsent)
                         _draftResets.tryEmit(key)
                         // Photos that came back meanwhile stay.
@@ -582,7 +589,18 @@ class AppModel(
 
     /** [text], which didn't go, waits in the thread's composer again, ahead of anything typed since. */
     fun putBack(key: String, text: String) {
+        asides.remove(key)
         keepDraft(key, ComposerDraft.of(draft(key)).restoring(text).unsent)
+        _draftResets.tryEmit(key)
+    }
+
+    /** [question] was for the thread's side chat and went nowhere: it waits in the thread, as it was typed there. */
+    fun putBackAside(key: String, question: String) {
+        val here = ComposerDraft.of(draft(key))
+        val back = ComposerDraft.of(SideCommand.typed(question))
+        val alone = here.words.isBlank() && here.quotes.isEmpty() && attachments(key).run { photos.isEmpty() && files.isEmpty() }
+        if (alone) asides.remove(key) else asides[key] = back
+        keepDraft(key, here.restoring(back.unsent, between = "\n\n").unsent)
         _draftResets.tryEmit(key)
     }
 

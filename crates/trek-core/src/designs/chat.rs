@@ -61,6 +61,9 @@ pub struct Left {
     pub here: [Option<String>; TAKES],
     #[serde(default)]
     pub came: bool,
+    /// The person wants it drawn without what's there already having been seen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unseen: bool,
     /// What its agent said the page would be, in a sentence, before it was there.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub plan: String,
@@ -125,9 +128,27 @@ pub enum Fault {
     PartGone,
     /// It's more than an agent is given to change alone.
     PartTooLarge,
+    /// The words speak of something that's there, and nothing says where.
+    WhichOne,
+    /// The real page it's about couldn't be seen.
+    NotSeen,
+    /// The real page is behind a sign-in.
+    Behind,
+    /// Nothing is wrong: the first of several pages is there to be looked at, and `said` are the
+    /// others.
+    First,
+    /// Nor here: all that one request makes is made, and `said` are the pages that are left.
+    More,
     #[default]
     #[serde(other)]
     Other,
+}
+
+impl Fault {
+    /// It's a step on the way, and not something that went wrong.
+    pub fn waits(self) -> bool {
+        matches!(self, Fault::First | Fault::More)
+    }
 }
 
 impl Why {
@@ -372,6 +393,7 @@ mod tests {
             set: 1,
             here: Default::default(),
             came: false,
+            unseen: false,
             plan: String::new(),
             wrong: None,
         };

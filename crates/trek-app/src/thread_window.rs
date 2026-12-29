@@ -390,6 +390,7 @@ impl Render for ThreadWindow {
         );
         crate::root::place_toasts(
             self.composer.read(cx).height().max(px(120.)) + px(16.),
+            None,
             window,
             cx,
         );

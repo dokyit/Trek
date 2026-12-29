@@ -135,8 +135,6 @@ designs-part-text = Testo
 designs-in-folder = Nella sua cartella
 designs-unlock-access = Sblocca nelle Impostazioni
 designs-say-what = Descrivi cosa disegnare
-designs-page-from-browser = Una pagina dal Browser
-designs-pictures-pick = Immagini…
 designs-whole-board = Tutta la lavagna
 designs-selection = Selezione
 designs-new-screen = Nuova schermata
@@ -203,9 +201,6 @@ designs-start-three = I prezzi di un’app per fatture, in tre proposte
 designs-start-three-kind = Web, 3 pagine
 designs-start-lead = Inizia da una di queste idee, o scrivi la tua qui sotto
 designs-pictures = Immagini
-designs-you-asked = La tua richiesta
-# $plan is empty, or what the agent said the page will be.
-designs-asked-spoken = { $screen }. La tua richiesta: { $words }. { $plan }
 
 ## The message box: what it's about, and why nothing can be sent
 
@@ -221,8 +216,6 @@ designs-box-change-version = Descrivi cosa modificare in questa versione
 designs-box-change-on = Descrivi cosa modificare in { $screen }
 designs-box-change-on-page = Descrivi cosa modificare in questa pagina
 designs-box-version-waits = Quella versione non è ancora arrivata.
-designs-is-picture = { $screen } è un’immagine. A un agente serve la pagina vera e propria.
-designs-is-picture-parts = { $screen } è un’immagine. Solo una pagina ha delle parti.
 designs-worked-on = Un agente sta già lavorando a { $screen }.
 designs-worked-on-whole = Un agente sta lavorando a tutta la pagina { $screen }.
 designs-part-being-changed = { $part }: la modifica di questa parte è già in corso.
@@ -288,10 +281,6 @@ designs-works-connection = { $screen } attende la connessione
 designs-works-limit = { $screen } attende il ripristino del limite del piano
 designs-works-improving = Miglioramento di { $screen } in corso
 designs-works-looking = Revisione di { $screen } in corso
-designs-works-pages = { $count ->
-    [one] Disegno di 1 pagina in corso
-   *[other] Disegno di { $count } pagine in corso
-}
 designs-works-page = Disegno di una pagina in corso
 designs-works-changing = Modifica di { $screen } in corso
 designs-works-looking-versions = Revisione delle versioni di { $screen } in corso
@@ -314,7 +303,6 @@ designs-not-made = Trek non ha potuto creare una lavagna: { $why }
 designs-not-saved = Impossibile salvare questa lavagna: { $why }
 designs-not-added = La schermata non è stata aggiunta: nel frattempo hai aperto un’altra lavagna.
 designs-not-brought = Impossibile aggiungerla: { $why }
-designs-not-copied = Impossibile copiarla: { $why }
 designs-not-handed = Impossibile affidarla a un agente: { $why }
 designs-parts-unread = Impossibile leggere le sue parti: { $why }
 designs-page-not-run = Impossibile avviare questa pagina: { $why }
@@ -327,6 +315,7 @@ designs-open-page-first = Prima apri una pagina nel Browser.
 designs-cause-file-large = il file è troppo grande.
 designs-cause-picture-large = l’immagine è troppo grande.
 designs-cause-not-picture = non è un’immagine che Trek può leggere.
+designs-cause-picture-cut = la sua immagine è incompleta.
 designs-cause-window = la finestra di Trek è stata chiusa.
 designs-cause-memory = la pagina usava più di { $gigabytes } GB di memoria.
 designs-cause-page-stopped = la pagina si è interrotta.
@@ -416,3 +405,90 @@ designs-not-only-part = Non solo questa parte
 
 # G is the key.
 designs-boards-tip = Lavagne (G)
+
+## Designs: taking screens off the board
+
+designs-export = Esporta…
+designs-export-board = Esporta questa lavagna…
+designs-export-of = Esporta { $what }. Scegli il formato.
+designs-export-web =
+    { $count ->
+        [one] Come pagina web
+       *[other] Come { $count } pagine web
+    }
+designs-export-picture =
+    { $count ->
+        [one] Come immagine
+       *[other] Come { $count } immagini
+    }
+designs-export-pdf =
+    { $count ->
+        [one] Come PDF
+       *[other] Come PDF unico, { $count } pagine
+    }
+designs-export-whole = Tutta la lavagna…
+designs-export-here = Salva qui
+designs-export-nothing = Non c’è ancora nessuna schermata da esportare.
+designs-export-saved = { $file } salvato
+designs-export-failed = Impossibile esportare: { $why }
+designs-copy-picture = Copia l’immagine
+designs-copy-html = Copia l’HTML
+designs-copy-one = Seleziona una sola schermata per copiarla.
+designs-copy-no-html = { $name } è un’immagine: non ha HTML da copiare.
+designs-copied-picture = Immagine di { $name } copiata
+designs-copied-html = HTML di { $name } copiato
+designs-copied-html-bare = HTML di { $name } copiato senza le immagini: sono troppo grandi da incollare. Per averle, esporta come pagina web.
+designs-copy-failed = Impossibile copiare: { $why }
+designs-keys-export = Esporta
+designs-keys-copy = Copia l’immagine, o l’HTML
+
+## Designs: the real page first
+
+designs-bring-browser = Una pagina dal Browser
+designs-bring-files = Immagini o una pagina HTML…
+designs-plus-board = Sulla lavagna
+designs-plus-words = Con quello che scrivi
+designs-plus-photos = Foto…
+designs-asked = La tua richiesta
+designs-asked-label = { $name }. La tua richiesta: { $words }. { $plan }
+designs-asked-label-files = { $name }. La tua richiesta: { $words }. Con { $files }. { $plan }
+designs-chat-first = Disegno della prima di { $count } pagine in corso
+designs-chat-drawn = { $here ->
+    [one] 1 pagina disegnata
+   *[other] { $here } pagine disegnate
+} su { $count }
+designs-chat-looking = Revisione delle { $count } pagine in corso
+designs-real-looking = Apertura di { $what } in corso
+designs-real-nowhere = l’indirizzo non porta da nessuna parte, o manca la connessione
+designs-real-inside = quel nome porta alla rete di questo computer
+designs-real-silent = non risponde nessuno
+designs-real-status = il server risponde { $status }
+designs-which-one = Non c’è ancora nessun disegno: Trek non sa di quale sito si tratta.
+designs-which-one-of = Non c’è ancora nessun disegno: Trek non ha trovato un sito o un indirizzo attivo per { $name }.
+designs-which-one-do = Scrivi qui sotto l’indirizzo, o aggiungi una pagina o delle immagini.
+designs-which-one-hint = Il suo indirizzo, come lamps.example
+designs-not-seen = Impossibile vedere { $at }, quindi non c’è ancora nessun disegno.
+# $why ends as a sentence does.
+designs-not-seen-why = Impossibile vedere { $at }: { $why } Non c’è ancora nessun disegno.
+designs-not-seen-any = Impossibile vedere la pagina vera, quindi non c’è ancora nessun disegno.
+designs-not-seen-do = Riprova, o aggiungi una pagina o delle immagini.
+designs-behind = { $at } chiede di accedere, quindi Trek non l’ha vista. Non c’è ancora nessun disegno.
+designs-behind-any = La pagina vera chiede di accedere, quindi Trek non l’ha vista. Non c’è ancora nessun disegno.
+designs-behind-do = Accedi nel Browser e aggiungila da lì, o aggiungi delle immagini.
+designs-real-brought = Ora c’è qualcosa da cui partire: riprova.
+designs-first = Questa è la prima di { $count } pagine. Mancano ancora: { $names }.
+designs-first-do = Se va bene, le altre seguiranno questa. Se no, descrivi qui sotto cosa modificare.
+designs-first-waits = Aspetta il tuo sì
+designs-first-hint = Descrivi cosa modificare, o scrivi che va bene
+designs-more-pages = Non ancora disegnate: { $names }.
+designs-more-do = Si possono disegnare adesso, in linea con queste.
+designs-names-more = { $names } e altre { $count }
+designs-do-rest = Continua con le altre
+designs-do-enough = Basta così
+designs-do-add = Aggiungi una pagina o immagini
+designs-do-unseen = Disegna senza
+designs-picture-hint = Descrivi cosa modificare: da { $name } nascerà una pagina
+designs-picture-hint-version = Descrivi cosa modificare: da questa versione nascerà una pagina
+designs-picture-hint-page = Descrivi cosa modificare: da questa pagina ne nascerà un’altra
+designs-point-page = Indica (serve una pagina)
+designs-point-picture = { $name } è un’immagine, quindi non ha parti da indicare. Prima migliorala: la copia è una pagina.

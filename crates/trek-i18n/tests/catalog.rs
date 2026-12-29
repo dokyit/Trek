@@ -543,6 +543,24 @@ fn italian_uses_the_selected_platform_and_day_count() {
     trek_i18n::test::preview(false);
 }
 
+#[test]
+fn what_was_put_together_comes_apart_in_each_language() {
+    use trek_i18n::{Said, said};
+    let why = said!("designs-real-silent");
+    let both = Said::from("lamps.example").and("\n", why.clone());
+    let (at, came) = both.split("\n").unwrap();
+    assert_eq!((at.as_str(), came.as_str()), ("lamps.example", &*why));
+    trek_i18n::set(trek_i18n::by_code("it").unwrap());
+    let (theirs, shown) = (why.shown().into_owned(), came.shown().into_owned());
+    trek_i18n::set(trek_i18n::english());
+    assert_eq!(shown, theirs);
+    assert_ne!(shown, *why);
+    // Read again from a file that has the English alone.
+    let plain = Said::from(both.to_string());
+    assert_eq!(plain.split("\n").unwrap().1, *why);
+    assert!(why.split("\n").is_none());
+}
+
 /// A saved text keeps its English and follows the language it's read in, through JSON, joined to
 /// other words, and with its secrets taken out.
 #[test]

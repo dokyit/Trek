@@ -3843,6 +3843,8 @@ impl Composer {
         } else {
             Vec::new()
         };
+        // A board's box: what a design can start from, and nothing that's for work in a project.
+        let on_board = self.on_board.is_some();
         let theme = cx.theme().clone();
         let restate = self.restate;
         let paper_on = self.workspace.read(cx).settings.tools.paper;
@@ -3876,7 +3878,40 @@ impl Composer {
                 // beside it (`photos::menu`).
                 let sources = crate::photos::menu();
                 let photos_beside = sources.contains(&Source::Photos);
+                if on_board {
+                    use crate::assets::Lucide;
+                    menu = menu.label(t!("designs-plus-board"));
+                    for (label, id, icon, browser) in [
+                        (
+                            t!("designs-bring-browser"),
+                            "plus-from-browser",
+                            Lucide::AppWindow,
+                            true,
+                        ),
+                        (
+                            t!("designs-bring-files"),
+                            "plus-from-files",
+                            Lucide::ImagePlus,
+                            false,
+                        ),
+                    ] {
+                        let me = me.clone();
+                        menu = menu.item(named(label, id).icon(icon).on_click(move |_, _, cx| {
+                            me.update(cx, |_, cx| {
+                                cx.emit(match browser {
+                                    true => BoardEvent::FromBrowser,
+                                    false => BoardEvent::PickFiles,
+                                })
+                            })
+                        }));
+                    }
+                    menu = menu.separator().label(t!("designs-plus-words"));
+                }
                 for &source in sources {
+                    // The agent of a design reads nothing outside its own folder.
+                    if on_board && source == Source::Folders {
+                        continue;
+                    }
                     use crate::assets::Lucide;
                     let me = a.clone();
                     let (label, icon) = match source {
@@ -3885,6 +3920,8 @@ impl Composer {
                             (t!("composer-attach-files"), Lucide::Paperclip)
                         }
                         Source::Files => (t!("composer-attach-photos-files"), Lucide::Image),
+                        // A design is drawn from pictures: its agent can't watch a video.
+                        Source::Photos if on_board => (t!("designs-plus-photos"), Lucide::Image),
                         Source::Photos => (t!("composer-attach-photos-videos"), Lucide::Image),
                         Source::Folders => (t!("composer-attach-folder"), Lucide::FolderOpen),
                     };
@@ -3897,6 +3934,9 @@ impl Composer {
                             })
                         },
                     ));
+                }
+                if on_board {
+                    return menu;
                 }
                 // What this platform's tool can take, and on Linux this session's: Snipping Tool
                 // and a desktop's portal have the window, area and screen choice in a picker of
@@ -4745,10 +4785,9 @@ impl Composer {
     // ---------- project + clone ----------
 
     fn project_label(&self, cx: &App) -> String {
-        (self.workspace.read(cx).draft_project_in(&self.scope))
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().to_string())
+        let ws = self.workspace.read(cx);
+        ws.draft_project_in(&self.scope)
+            .map(|p| ws.project_name(&p))
             .unwrap_or_else(|| t!("sidebar-no-project").into())
     }
 
@@ -4761,15 +4800,7 @@ impl Composer {
         let projects: Vec<(String, std::path::PathBuf)> = ws
             .workspace_projects()
             .into_iter()
-            .map(|p| {
-                (
-                    p.remote
-                        .clone()
-                        .map(|r| format!("{}  ·  {r}", p.name))
-                        .unwrap_or_else(|| p.name.clone()),
-                    p.path.clone(),
-                )
-            })
+            .map(|p| (p.label(), p.path.clone()))
             .collect();
         let ws_entity = self.workspace.clone();
         let composer = cx.entity();

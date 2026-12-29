@@ -1,6 +1,7 @@
 //! What hangs under the picked frame, and the box at the board's foot. What they're about and
 //! what can be done is `moment`; what stands at the frame's label is `label`.
 
+use super::chrome::Act;
 use super::label::said;
 use super::moment::{Do, Under};
 use super::{Area, DesignsView};
@@ -46,6 +47,8 @@ impl DesignsView {
                     this.leave_pointing(cx)
                 }
                 BoardEvent::Leave => this.focus.focus(window, cx),
+                BoardEvent::FromBrowser => this.act(Act::FromBrowser, window, cx),
+                BoardEvent::PickFiles => this.act(Act::PickFiles, window, cx),
                 BoardEvent::Walk(down) => {
                     this.focus.focus(window, cx);
                     this.walk_starters(*down, window, cx);
@@ -133,7 +136,7 @@ impl DesignsView {
         let (id, _, words) = said(what);
         // Return is the main one's, beside this.
         let key = match what.key() {
-            "↩" => String::new(), // `keys::shared` shows the others
+            "↩" | "" => String::new(), // `keys::shared` shows the others
             key => format!("  {}", crate::keys::shared(key)),
         };
         self.quiet(
@@ -155,6 +158,7 @@ impl DesignsView {
     /// What hangs under the picked frame: its new versions, or the one that's chosen's reason
     /// and what can be done with it. It moves with the frame, and keeps its own size.
     pub(super) fn hangs(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.hung = None;
         let under = self.under(cx)?;
         let f = self.one()?.clone();
         let pane = self.pane();
@@ -202,6 +206,15 @@ impl DesignsView {
         // box then, over the page.
         let foot = self.room.1 - super::chrome::FLOATS - self.floor(cx);
         let held = top + px(tall) > px(foot);
+        // Words held there stand with the box that answers them: as wide, and in line with it.
+        let (left, wide) = match held && !ready {
+            true => {
+                let wide = BOX.min(self.room.0 - 2. * BESIDE);
+                let left = (self.room.0 - wide) / 2. + space::M;
+                (px(left), wide - 2. * space::M - 2.)
+            }
+            false => (left, wide),
+        };
         let top = match held {
             true => px(foot - tall - 3. * space::M).max(px(space::M)),
             false => top,
@@ -211,11 +224,13 @@ impl DesignsView {
             origin: pane.origin + point(left, top),
             size: size(px(wide), px(tall)),
         };
+        self.hung = Some(spot);
         let covers = (self.frames().iter())
             .filter(|o| held || o.id != f.id)
             .any(|o| self.with_label(o, pane).intersects(&spot));
         let place = div()
             .id("designs-under")
+            .test_support()
             .absolute()
             .left(left)
             .top(top)

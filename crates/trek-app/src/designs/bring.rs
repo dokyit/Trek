@@ -8,6 +8,7 @@ use crate::workspace::{Route, WorkspaceEvent};
 use gpui_kit::*;
 use image::RgbaImage;
 use std::path::PathBuf;
+use trek_core::designs::real::Real;
 use trek_core::designs::style::Measured;
 use trek_core::designs::{self, Frame, Kind};
 use trek_i18n::{Said, said, t};
@@ -27,6 +28,8 @@ pub struct Page {
     pub part: bool,
     /// How the page looks, measured; nothing of a part.
     pub style: Option<Measured>,
+    /// What's on it, for an agent that's to draw it anew; nothing of a part.
+    pub real: Option<Box<Real>>,
 }
 
 /// What came of reading one: the frame, its place still to be found.
@@ -35,6 +38,7 @@ pub(super) struct Ready {
     pub base: Vec<u8>,
     pub small: Vec<u8>,
     pub style: Option<Measured>,
+    pub real: Option<Box<Real>>,
 }
 
 /// The longest name a frame is given, and the longest address kept with one.
@@ -182,6 +186,9 @@ impl DesignsView {
                 .background_spawn(async move {
                     let ready = read()?;
                     designs::keep_pictures(&dir, &ready.frame.id, &ready.base, &ready.small)?;
+                    if let Some(real) = ready.real {
+                        super::real::keep_later(*real, dir, ready.frame.id.clone());
+                    }
                     anyhow::Ok((ready.frame, ready.style))
                 })
                 .await;
@@ -319,13 +326,18 @@ pub(super) fn page_frame(page: Page) -> anyhow::Result<Ready> {
     ready.style = page.style;
     // A page that is its own address (`data:`) has none to go back to.
     ready.frame.from = where_from(&page.address);
+    ready.real = page.real.map(|mut real| {
+        real.address = ready.frame.from.clone().unwrap_or_default();
+        real.style = ready.style.clone();
+        real
+    });
     Ok(ready)
 }
 
 /// Where a page is, for the board to say and to go back to: the site and the path. What comes
 /// after them, and a name or a password before, can be a key to the page itself, and a board is
 /// kept, copied and handed on.
-fn where_from(address: &str) -> Option<String> {
+pub(super) fn where_from(address: &str) -> Option<String> {
     let (scheme, rest) = address.split_once("://")?;
     if !["http", "https"]
         .iter()
@@ -361,7 +373,7 @@ fn decoded(bytes: &[u8]) -> anyhow::Result<(RgbaImage, bool)> {
     Ok((whole.into_rgba8(), turned))
 }
 
-fn ready(
+pub(super) fn ready(
     name: &str,
     kind: Kind,
     size: (f32, f32),
@@ -396,6 +408,7 @@ fn ready(
         base,
         small,
         style: None,
+        real: None,
     })
 }
 
@@ -475,6 +488,7 @@ mod tests {
             width,
             part,
             style: None,
+            real: None,
         };
         let got = page_frame(page(390., false)).unwrap().frame;
         assert_eq!((got.w, got.h, got.kind), (390., 844., Kind::Phone));
@@ -494,6 +508,7 @@ mod tests {
             width: 390.,
             part: false,
             style: None,
+            real: None,
         };
         let got = page_frame(page(format!("data:text/html,{}", "x".repeat(50)))).unwrap();
         assert!(got.frame.name.chars().count() <= 120);

@@ -66,7 +66,7 @@ struct NotesView: View {
                                 .buttonStyle(.content)
                                 .disabled(link?.connection != .connected)
                         }
-                        .background(Trek.background)
+                        .background(PageGround())
                     }
                 }
             }
@@ -139,14 +139,16 @@ struct NotesView: View {
                 }
             }
             .navigationTitle("Notes")
+            .bringsSidebarBack()
             .searchable(text: $query, placement: .navigationBarDrawer, prompt: "Search notes")
             .refreshable { model.loadNotes(on: link) }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { MachinePicker() }
+                ToolbarItem(placement: .topBarTrailing) { MachinePicker() }.plainInBar()
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("New note", systemImage: "plus", action: newNote)
                         .disabled(link?.connection != .connected)
                 }
+                .plainInBar()
             }
             .task(id: link?.id) { model.loadNotes(on: link) }
             // Back in reach: ask again for what an unanswered ask left out.
@@ -275,12 +277,13 @@ struct NoteEditor: View {
             }
         }
         .animation(.snappy, value: writing)
-        .background(Trek.background)
+        .background(PageGround())
         .navigationTitle(NoteEditing.title(of: text))
         .navigationSubtitle(status)
         .navigationBarTitleDisplayMode(.inline)
         // On an iPhone the thread has the screen; beside a sidebar (an iPad) the tabs stay in reach.
         .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
+        .bringsSidebarBack()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if writing {
@@ -292,6 +295,7 @@ struct NoteEditor: View {
                         .disabled(!loaded)
                 }
             }
+            .plainInBar()
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
                     Button("Copy text", systemImage: "doc.on.doc") {
@@ -301,6 +305,7 @@ struct NoteEditor: View {
                     Button("Delete note", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 }
             }
+            .plainInBar()
         }
         .confirmationDialog("Delete this note?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {

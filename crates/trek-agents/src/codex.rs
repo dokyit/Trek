@@ -681,6 +681,13 @@ fn bot_config(servers: Value, own: &[String]) -> Value {
     json!({ "mcp_servers": map, "features": { "apps": false, "plugins": false } })
 }
 
+/// The person's hooks don't run, nor the program told of each turn's end. Codex 0.180 has the
+/// switch; an earlier one takes no notice of it.
+fn no_hooks(config: &mut Value) {
+    config["features"]["hooks"] = json!(false);
+    config["notify"] = json!([]);
+}
+
 /// `mcp_servers` for Codex's config: the shared shape for stdio servers, `url` and
 /// `http_headers` for remote ones, with a tool timeout where a server needs longer than Codex's
 /// default minute.
@@ -2625,6 +2632,9 @@ pub async fn run(
     if let Some(mode) = config.bot.as_ref().and_then(search_mode) {
         params["config"]["web_search"] = json!(mode);
     }
+    if config.ignore_project_config {
+        no_hooks(&mut params["config"]);
+    }
     let mut lost = false;
     // The thread couldn't be cut back or forked where asked: a new one, with the recap.
     let mut cut_off = false;
@@ -3024,6 +3034,21 @@ mod tests {
         assert!(
             out["fs"].get("tool_timeout_sec").is_none(),
             "others keep Codex's default"
+        );
+    }
+
+    #[test]
+    fn a_boards_session_runs_no_hooks_of_the_persons() {
+        // Beside what a thread's config has anyway, or where it has none.
+        let mut config = json!({ "mcp_servers": { "trek": {} }, "features": { "apps": false } });
+        no_hooks(&mut config);
+        assert_eq!(config["features"], json!({ "apps": false, "hooks": false }));
+        assert!(config["mcp_servers"]["trek"].is_object());
+        let mut none = json!({ "cwd": "/p" });
+        no_hooks(&mut none["config"]);
+        assert_eq!(
+            none["config"],
+            json!({ "features": { "hooks": false }, "notify": [] })
         );
     }
 

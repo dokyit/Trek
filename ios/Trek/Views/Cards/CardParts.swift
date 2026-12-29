@@ -181,14 +181,14 @@ struct StateMark: View {
     }
 }
 
-/// The section's label: "JOBS (3) · 2 of 3 passed".
+/// The section's label: "Jobs (3) · 2 of 3 passed".
 struct CardSectionLabel: View {
     var head: String
     var state: String?
 
     var body: some View {
         HStack(spacing: 5) {
-            Text(head).tracking(0.3)
+            Text(head)
             if let state, !state.isEmpty {
                 Text("·")
                 Text(state).contentTransition(.numericText())
@@ -281,8 +281,8 @@ struct CardButton: View {
             .foregroundStyle(foreground)
             .padding(.horizontal, isLink ? 12 : 16)
             .frame(minHeight: 34)
-            .background(background, in: Capsule())
-            .contentShape(Capsule())
+            .background(background, in: ControlLook.shape(height: 34))
+            .contentShape(ControlLook.shape(height: 34))
             .fixedSize()
         }
         .buttonStyle(CardPress())
@@ -391,6 +391,7 @@ struct CardFrame<Body: View, Footer: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(CardInk.fill, in: RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous))
+        .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous).strokeBorder(CardInk.hairline, lineWidth: 0.75))
         .clipShape(RoundedRectangle(cornerRadius: Trek.corner(14), style: .continuous))
         .contextMenu { CardMenu(card: card) }

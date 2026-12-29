@@ -19,39 +19,110 @@ struct PendingRequestCard: View {
     }
 }
 
-/// A request card as the Mac draws it: the icon in the card's colour (muted when it has none), the
-/// title in semibold, on the panel colour with a rim of the tint; an approval also gets a wash of it.
-/// Every request waits on you, so its tint is ember.
+/// A request card: what it asks as its title, in semibold, and who asks beside it in the muted ink,
+/// on the panel colour inside a line of the tint. Every request waits on you, so its tint is ember,
+/// and the line and the main button are all that say so: no wash under the card, no icon and no
+/// shadow. The computer's card has a breath of ember as its ground (docs/CONTROLS.md); a card
+/// that fills a phone's width would turn the screen orange with it.
 struct CardChrome<Content: View>: View {
     var tint: Color?
-    var wash = false
-    var symbol: String
     var title: String
+    /// Who asks, where the title doesn't say so: the agent.
+    var who: String? = nil
     @ViewBuilder var content: Content
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Trek.corner(16), style: .continuous) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(symbol: symbol)
-                    .font(.ui(size: 14, weight: .medium, relativeTo: .subheadline))
-                    .foregroundStyle(tint ?? Trek.muted)
-                    // Decoration: VoiceOver read the key as "Passwords".
-                    .accessibilityHidden(true)
-                Text(title).font(.ui(.subheadline).weight(.semibold))
-                Spacer()
+            // Who asks stands beside the title where both fit on a line, and under it where
+            // they don't (a narrow window, large text).
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    heading.lineLimit(1)
+                    Spacer(minLength: 0)
+                    asker.lineLimit(1)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    heading.fixedSize(horizontal: false, vertical: true)
+                    asker.lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             content
         }
-        .padding(14)
-        .background {
-            // The shadow is the shape's: on the whole card its words cast one too, over its own
-            // fill, and greyed it.
-            shape.fill(Trek.elevated).shadow(color: .black.opacity(0.1), radius: 16, y: 6)
-            if wash, let tint { shape.fill(tint.opacity(0.07)) }
+        .padding(16)
+        .background(Trek.elevated, in: shape)
+        .overlay(shape.strokeBorder(line, lineWidth: 1).allowsHitTesting(false))
+    }
+
+    private var heading: some View { Text(title).font(.ui(.headline).weight(.semibold)) }
+
+    @ViewBuilder
+    private var asker: some View {
+        if let who { Text(who).font(.ui(.footnote)).foregroundStyle(Trek.muted) }
+    }
+
+    private var line: Color {
+        guard let tint else { return Trek.foreground.opacity(0.12) }
+        return tint.opacity(contrast == .increased ? 1 : 0.6)
+    }
+}
+
+extension View {
+    /// The one ground for code, and for someone else's words quoted in a card: a tint of the ink
+    /// and no line, in a thread and in a card alike.
+    func codeGround(radius: CGFloat = 10) -> some View {
+        background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous))
+            .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous))
+    }
+}
+
+/// One answer to pick, in a question's card and in a connection's: a plain row with no box at
+/// rest. Picked, its mark wears the theme's accent (docs/COLOUR.md) and the row the firm fill of
+/// what's on, so colour isn't all that says so.
+struct ChoiceRow: View {
+    /// How far the row's ground reaches past its mark and words on each side.
+    static let inset: CGFloat = 10
+
+    var title: String
+    var detail: String = ""
+    /// The title in semibold: where rows have a second line under it.
+    var strong = false
+    var on: Bool
+    /// A box to tick, among several; a radio, for one.
+    var several: Bool
+    var tap: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: tap) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: on ? (several ? "checkmark.square.fill" : "largecircle.fill.circle") : (several ? "square" : "circle"))
+                    .foregroundStyle(on ? Trek.accent : Trek.muted)
+                    .font(.system(size: 17))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title).font(.ui(.subheadline).weight(strong ? .semibold : .regular)).foregroundStyle(Trek.foreground)
+                    if !detail.isEmpty {
+                        // A step firmer on the picked row's fill (docs/CONTROLS.md).
+                        Text(verbatim: detail).font(.ui(.caption)).foregroundStyle(on ? Trek.foreground.opacity(0.8) : Trek.muted)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(Self.inset)
+            .frame(minHeight: ControlLook.touch)
+            .background {
+                if on { ControlLook.shape(height: ControlLook.touch).fill(Trek.foreground.opacity(ControlLook.firm(scheme))) }
+            }
+            .contentShape(Rectangle())
         }
-        .overlay(shape.strokeBorder(tint.map { $0.opacity(wash ? 0.6 : 0.45) } ?? Trek.foreground.opacity(0.12), lineWidth: 1))
+        .buttonStyle(.press)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -60,6 +131,9 @@ struct PrimaryLabel: View {
     var title: String
     /// What it says where the whole title doesn't fit (never cut off with an ellipsis).
     var short: String? = nil
+    /// It takes all the width it's given. Off where buttons stand at their own width, at the
+    /// end of a wide card.
+    var fills = true
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
@@ -69,7 +143,7 @@ struct PrimaryLabel: View {
         }
         // Ember's ink on the grey an unavailable button turns: nothing to read on either theme.
         .foregroundStyle(enabled ? Trek.onEmber : Trek.muted)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: fills ? .infinity : nil)
     }
 }
 
@@ -79,6 +153,8 @@ struct ApprovalCard: View {
     var threadID: String
     var answer: (AnswerResponse) -> Void
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var expanded = false
     @State private var confirming = false
     @State private var detailHeight: CGFloat = 124
@@ -95,9 +171,37 @@ struct ApprovalCard: View {
         return "use \(title)"
     }
 
-    /// Who wants to do what. A bot's request, and Muse's, already says whose it is: the agent in
-    /// the thread isn't the one asking (`card_heading` on the Mac, by the same ids).
-    static func heading(_ agent: String, _ request: ApprovalRequest) -> String {
+    /// The agents' own names for a command or an edit, of more than one word.
+    private static let kinds: Set<String> = ["run command", "edit file", "write file", "apply patch"]
+
+    /// "Run command" → "Run this command?": what the card asks, as the question it is. A title of
+    /// several words already says what is asked ("Search the web", "Run a script in example.com")
+    /// and is the question as it stands; one word is a tool's name.
+    static func question(_ title: String) -> String {
+        var asked = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let last = asked.last, ".?!:".contains(last) { asked.removeLast() }
+        if asked.isEmpty { return "Allow this?" }
+        if asked.contains(" "), !kinds.contains(asked.lowercased()) { return "\(asked)?" }
+        return switch phrase(asked) {
+        case "run a command": "Run this command?"
+        case "change files": "Change these files?"
+        case "go online": "Go online?"
+        default: "Use \(asked)?"
+        }
+    }
+
+    /// What is asked, and who asks. A bot's request, and Muse's, already says whose it is: the
+    /// agent in the thread isn't the one asking (`card_heading` on the Mac, by the same ids).
+    static func heading(_ agent: String, _ request: ApprovalRequest) -> (title: String, who: String?) {
+        if request.requestId.hasPrefix("trek-browser-ask-each-time-no-session-bot-") {
+            return (request.title, nil)
+        }
+        return (question(request.title), agent)
+    }
+
+    /// The same in one sentence, where the card isn't in sight (the sheet that writes a rule
+    /// from it): "Codex wants to run a command".
+    static func sentence(_ agent: String, _ request: ApprovalRequest) -> String {
         request.requestId.hasPrefix("trek-browser-ask-each-time-no-session-bot-")
             ? request.title : "\(agent) wants to \(phrase(request.title))"
     }
@@ -145,7 +249,11 @@ struct ApprovalCard: View {
     private var isLong: Bool { estimatedLines > 7 }
 
     var body: some View {
-        CardChrome(tint: Trek.ember, wash: true, symbol: TrekSymbol.permissions, title: Self.heading(agentName, request)) {
+        let heading = Self.heading(agentName, request)
+        // On an iPad the buttons stand at their own width at the card's end; in a narrow window,
+        // and at the largest text, they share the width.
+        let fills = sizeClass != .regular || typeSize.isAccessibilitySize
+        CardChrome(tint: Trek.ember, title: heading.title, who: heading.who) {
             detail
 
             // Its agent's word for it, which nobody has checked: small, and over the warning.
@@ -175,11 +283,15 @@ struct ApprovalCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            BesideOrOver(overAlignment: .center, spacing: 10) {
+            BesideOrOver(overAlignment: .center, spacing: 8) {
+                if !fills { Spacer(minLength: 0) }
+                // The rarer answers first and quiet, so Deny and Allow are the two at the end.
+                if !typeSize.isAccessibilitySize { more }
+
                 Button {
                     answer(.approval(.deny))
                 } label: {
-                    Text("Deny").frame(maxWidth: .infinity)
+                    Text("Deny").frame(minWidth: 56).frame(maxWidth: fills ? .infinity : nil)
                 }
                 .buttonStyle(.content)
                 .controlSize(.large)
@@ -189,7 +301,7 @@ struct ApprovalCard: View {
                     Button {
                         answer(.approval(.allow, read: !isLong || expanded))
                     } label: {
-                        PrimaryLabel(title: request.sessionLabel == nil ? "Allow" : "Allow once")
+                        PrimaryLabel(title: request.sessionLabel == nil ? "Allow" : "Allow once", fills: fills).frame(minWidth: 56)
                     }
                     .buttonStyle(.contentProminent)
                     .tint(Trek.ember)
@@ -199,35 +311,15 @@ struct ApprovalCard: View {
                     Button {
                         answer(.approval(.allow, read: !isLong || expanded))
                     } label: {
-                        Text(request.sessionLabel == nil ? "Allow" : "Allow once").frame(maxWidth: .infinity)
+                        Text(request.sessionLabel == nil ? "Allow" : "Allow once").frame(minWidth: 56).frame(maxWidth: fills ? .infinity : nil)
                     }
                     .buttonStyle(.content)
                     .controlSize(.large)
                     .disabled(Self.mustOpen(request, isLong: isLong, expanded: expanded))
                 }
 
-                // Only where the Mac takes it (its Settings › Phone, the user's rules): it refuses
-                // otherwise.
-                let session = Self.offersSession(request, macAllows: model.link(for: threadID)?.macSettings?.sessionApprovals)
-                if session || offersRule {
-                    Menu {
-                        if session {
-                            Button("Allow for this session…", systemImage: "checkmark.seal") { allowForSession() }
-                        }
-                        if offersRule {
-                            Button("Always allow…", symbol: TrekSymbol.permissions) { writingRule = true }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis").frame(width: 22, height: 22)
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.content)
-                    .tint(Trek.foreground)
-                    .controlSize(.large)
-                    .fixedSize()
-                    .disabled(confirming)
-                    .accessibilityLabel("More options")
-                }
+                // One over the other, it comes last.
+                if typeSize.isAccessibilitySize { more }
             }
 
             // An hour of Muse's messages here. No Face ID: whoever holds the phone can send them.
@@ -235,12 +327,14 @@ struct ApprovalCard: View {
                 Button {
                     answer(.approval(.allowForSession, read: !isLong || expanded))
                 } label: {
-                    Text(label).frame(maxWidth: .infinity)
+                    Text(label).frame(maxWidth: fills ? .infinity : nil)
                 }
                 .buttonStyle(.content)
                 .controlSize(.large)
                 .disabled(Self.mustOpen(request, isLong: isLong, expanded: expanded))
                 .accessibilityIdentifier("allow-for-longer")
+                // At its own width on an iPad, under Deny and Allow at the card's end.
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .onAppear { if Launch.sheet == "always-allow", offersRule { writingRule = true } }
@@ -248,6 +342,30 @@ struct ApprovalCard: View {
             if let draft = request.alwaysAllow {
                 AlwaysAllowSheet(request: request, draft: draft, agentName: agentName, threadID: threadID)
             }
+        }
+    }
+
+    /// "Allow for this session…" and "Always allow…", only where the Mac takes them (its Settings ›
+    /// Phone, the user's rules): it refuses otherwise. A quiet control: the card has two buttons.
+    @ViewBuilder
+    private var more: some View {
+        let session = Self.offersSession(request, macAllows: model.link(for: threadID)?.macSettings?.sessionApprovals)
+        if session || offersRule {
+            Menu {
+                if session {
+                    Button("Allow for this session…", systemImage: "checkmark.seal") { allowForSession() }
+                }
+                if offersRule {
+                    Button("Always allow…", symbol: TrekSymbol.permissions) { writingRule = true }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Trek.foreground)
+                    .quietControl(height: ControlLook.touch)
+            }
+            .disabled(confirming)
+            .accessibilityLabel("More options")
         }
     }
 
@@ -278,7 +396,7 @@ struct ApprovalCard: View {
                                          startPoint: .top, endPoint: .bottom))
                 }
             }
-            .background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(8), style: .continuous))
+            .codeGround()
             if isLong {
                 Button(expanded ? "Show less" : "Show all \(estimatedLines) lines") {
                     withAnimation(.snappy) { expanded.toggle() }
@@ -335,33 +453,17 @@ struct QuestionCard: View {
     private func fieldID(_ qi: Int) -> String { "\(request.requestId)-answer-\(qi)" }
 
     var body: some View {
-        CardChrome(tint: Trek.ember, symbol: TrekSymbol.question, title: "\(agentName) has a question") {
+        CardChrome(tint: Trek.ember, title: request.questions.count == 1 ? "Question" : "\(request.questions.count) questions", who: agentName) {
             ForEach(Array(request.questions.enumerated()), id: \.offset) { qi, q in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(q.question).font(.ui(.body).weight(.medium))
                     ForEach(q.options, id: \.label) { option in
-                        let on = picks[qi]?.contains(option.label) == true
-                        Button {
+                        ChoiceRow(title: option.label, detail: option.description, strong: true,
+                                  on: picks[qi]?.contains(option.label) == true, several: q.multi) {
                             withAnimation(.snappy(duration: 0.15)) { toggle(qi, option.label, multi: q.multi) }
-                        } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: on ? (q.multi ? "checkmark.square.fill" : "largecircle.fill.circle") : (q.multi ? "square" : "circle"))
-                                    .foregroundStyle(on ? Trek.accent : Trek.muted)
-                                    .font(.system(size: 17))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.label).font(.ui(.subheadline).weight(.semibold)).foregroundStyle(Trek.foreground)
-                                    if !option.description.isEmpty {
-                                        Text(option.description).font(.ui(.caption)).foregroundStyle(Trek.muted)
-                                    }
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(10)
-                            .background(on ? Trek.accent.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous).strokeBorder(on ? Trek.accent.opacity(0.7) : Trek.foreground.opacity(0.1), lineWidth: 1))
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.press)
+                        // Its mark stands on the card's text edge.
+                        .padding(.horizontal, -ChoiceRow.inset)
                     }
                     AnswerField(secret: q.secret, text: Binding(get: { other[qi] ?? "" }, set: { other[qi] = $0 }))
                         .font(.ui(.subheadline))
@@ -421,7 +523,7 @@ struct PlanCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        CardChrome(tint: Trek.ember, symbol: TrekSymbol.plan, title: "\(agentName)'s plan") {
+        CardChrome(tint: Trek.ember, title: "Plan to review", who: agentName) {
             ScrollView {
                 MarkdownText(text: request.markdown, size: 15)
             }

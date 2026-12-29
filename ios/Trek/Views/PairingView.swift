@@ -351,7 +351,7 @@ struct PairingConfirmSheet: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Trek.background)
+        .presentationBackground { PageGround() }
     }
 }
 
@@ -416,10 +416,12 @@ struct ScannerSheet: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
                 }
+                .plainInBar()
                 if typing, cameraAvailable {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Scan") { withAnimation(.snappy) { typing = false } }
                     }
+                    .plainInBar()
                 }
             }
         }

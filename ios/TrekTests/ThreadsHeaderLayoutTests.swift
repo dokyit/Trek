@@ -78,20 +78,28 @@ struct ThreadsHeaderLayoutTests {
     }
 
     @Test func theFadeCoversTheBarsDownToTheFootOfTheScreen() {
-        let bars: CGFloat = 139  // the pill and the tab bar on a 393 pt iPhone
+        let bars: CGFloat = 83  // the tab bar on a 393 pt iPhone
         let cover = UIHostingController(rootView: BottomBarsFade.cover(color: Trek.background, fade: BottomBarsFade.fade,
                                                                        bars: bars + BottomBarsFade.lift))
             .sizeThatFits(in: CGSize(width: 393, height: 2000))
         #expect(cover.height == BottomBarsFade.fade + BottomBarsFade.lift + bars)
     }
 
-    /// The fade ends on solid ground a little above the pill, not at its edge (on iOS 27.2 a
-    /// section header read through the foot of the fade, just over the pill), and the last row
+    /// The fade ends on solid ground a little above the tab bar, not at its edge (on iOS 27.2 a
+    /// section header read through the foot of the fade, just over the bar), and the last row
     /// scrolls clear of all of it.
-    @Test func theBottomFadeIsSolidAboveThePill() {
-        #expect(BottomBarsFade.lift >= 8, "solid ground above the pill's top edge")
+    @Test func theBottomFadeIsSolidAboveTheBar() {
+        #expect(BottomBarsFade.lift >= 8, "solid ground above the bar's top edge")
         #expect(BottomBarsFade.fade >= 28)
         #expect(BottomBarsFade.clearance == BottomBarsFade.fade + BottomBarsFade.lift)
+    }
+
+    /// An iPhone's round "New thread" button stands over the foot of the list: the last row
+    /// scrolls out from under it, and elsewhere a list keeps its usual end.
+    @Test func theLastRowScrollsClearOfTheRoundNewThreadButton() {
+        #expect(BottomBarsFade.clearance(underButton: true) > NewThreadButton.size + NewThreadButton.foot)
+        #expect(BottomBarsFade.clearance(underButton: false) == BottomBarsFade.clearance)
+        #expect(NewThreadButton.size >= ControlLook.touch)
     }
 
     // MARK: The bar at the top
@@ -203,44 +211,5 @@ struct ThreadsHeaderLayoutTests {
         fresh.offset = -100
         fresh.inset = 113
         #expect(fresh.scrolled == 13)
-    }
-
-    /// The bottom fade follows the bars: its solid ground starts `lift` above the bars' top edge
-    /// whether they stand expanded (the pill over the tab bar, the safe area ending at the pill)
-    /// or folded (a small tab button, the pill and Search on one row, lower), wherever the safe
-    /// area ends meanwhile. Screens at 393 and 430 pt.
-    @Test func theBottomFadeTracksTheBarsInBothStates() {
-        struct Case { var name: String; var screen: CGFloat; var foot: CGFloat; var barsTop: CGFloat? }
-        var cases: [Case] = []
-        for screen: CGFloat in [852, 932] {  // 393 and 430 pt
-            let expanded = screen - 139, folded = screen - 76
-            cases += [
-                Case(name: "expanded", screen: screen, foot: expanded, barsTop: expanded),
-                // Folded, as iOS 27.0 has it: the safe area follows, nearly.
-                Case(name: "folded, safe area followed", screen: screen, foot: screen - 83, barsTop: folded),
-                // Folded, the safe area left where it was.
-                Case(name: "folded, safe area kept", screen: screen, foot: expanded, barsTop: folded),
-                // Folded, the safe area shrunk past the pill (rows read under and around it).
-                Case(name: "folded, safe area shrunk", screen: screen, foot: screen - 34, barsTop: folded),
-            ]
-        }
-        for c in cases {
-            let bars = c.screen - c.foot
-            let solid = BottomBarsFade.solidTop(listFoot: c.foot, bars: bars, barsTop: c.barsTop)
-            #expect(solid == c.barsTop! - BottomBarsFade.lift, "\(c.name) at \(c.screen)")
-            // The cover as drawn: hung from the screen's foot, its top the fade's.
-            let rise = BottomBarsFade.rise(listFoot: c.foot, bars: bars, barsTop: c.barsTop)
-            let cover = UIHostingController(rootView: BottomBarsFade.cover(color: Trek.background, fade: BottomBarsFade.fade,
-                                                                           bars: max(0, bars + rise) + BottomBarsFade.lift))
-                .sizeThatFits(in: CGSize(width: 393, height: 2000))
-            #expect(abs((c.screen - cover.height) - (solid - BottomBarsFade.fade)) < 0.5, "cover from \(c.name) at \(c.screen)")
-            // The last row still scrolls clear of the fade above the bars.
-            #expect(c.foot - (BottomBarsFade.clearance + max(0, rise)) <= solid - BottomBarsFade.fade + 0.5, "\(c.name)")
-        }
-        // No pill (a Mac that refused this iPhone), the keyboard up, or a pill measured before
-        // it was placed: the safe area's edge.
-        for (foot, bars, top) in [(CGFloat(713), CGFloat(139), CGFloat?.none), (516, 336, 713), (713, 139, 0), (713, 139, 20)] {
-            #expect(BottomBarsFade.solidTop(listFoot: foot, bars: bars, barsTop: top) == foot - BottomBarsFade.lift)
-        }
     }
 }

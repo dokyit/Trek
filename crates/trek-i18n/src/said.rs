@@ -183,6 +183,29 @@ impl Said {
         Said { text, value }
     }
 
+    /// What [`Said::and`] put together with `between`, apart again: at the first of them.
+    pub fn split(&self, between: &str) -> Option<(Said, Said)> {
+        let (first, more) = self.text.split_once(between)?;
+        let parts = match &self.value {
+            Some(Value::Parts(parts)) => parts.as_slice(),
+            _ => &[],
+        };
+        let is = |p: &Value| matches!(p, Value::Text(t) if t == between);
+        let (before, after) = match parts.iter().position(is) {
+            Some(at) => (&parts[..at], &parts[at + 1..]),
+            None => (parts, parts),
+        };
+        let side = |text: &str, parts: &[Value]| {
+            let value = Value::Parts(parts.to_vec());
+            let whole = value.text_in(0).as_deref() == Some(text);
+            Said {
+                text: text.into(),
+                value: whole.then_some(value),
+            }
+        };
+        Some((side(first, before), side(more, after)))
+    }
+
     /// The text in the language Trek is in: the English one where that lacks a message of it, or
     /// it lacks an argument.
     pub fn shown(&self) -> Cow<'_, str> {

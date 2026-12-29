@@ -49,7 +49,7 @@ struct ConsultSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Trek.grouped)
+            .background(PageGround(color: Trek.grouped))
             .navigationTitle("Consult")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -60,12 +60,14 @@ struct ConsultSheet: View {
                     }
                     .disabled(consult == nil && picked.isEmpty)
                 }
+                .plainInBar()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         consult = picked.isEmpty ? nil : ConsultRequest(with: order(picked), style: style, implement: implement)
                         dismiss()
                     }
                 }
+                .plainInBar()
             }
         }
         .presentationDetents([.medium, .large])
@@ -129,7 +131,7 @@ struct ConsultSheet: View {
     }
 }
 
-/// Over the composer while consultants are picked: who, and how; × drops them.
+/// A row at the message box's top while consultants are picked: who, and how; × drops them.
 struct ConsultLine: View {
     var consult: ConsultRequest
     var threadID: String
@@ -149,21 +151,25 @@ struct ConsultLine: View {
                         }
                     }
                     Text(parts.line(name: name)).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 4)
                 }
+                // The line to its ✕ changes who is asked: a finger's 44.
+                .frame(minHeight: ControlLook.touch)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Spacer(minLength: 4)
             Button(action: clear) {
-                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 28, height: 28)
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                    .frame(width: ControlLook.touch, height: ControlLook.touch)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Don't consult")
         }
         .font(.ui(.caption).weight(.medium))
         .foregroundStyle(Trek.muted)
-        .padding(.leading, 10)
-        .padding(.trailing, 2)
-        .glassPill(pressed: false)
+        .padding(.leading, 12)
+        .notice()
     }
 
     private var agents: [AgentOption] { model.link(for: threadID)?.agents ?? [] }

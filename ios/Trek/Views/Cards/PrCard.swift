@@ -79,7 +79,7 @@ struct PrCard: View {
         } else if showsChecks {
             CardDivider()
             VStack(spacing: 0) {
-                CardSectionLabel(head: "CHECKS (\(card.checks.count))", state: checksState)
+                CardSectionLabel(head: "Checks (\(card.checks.count))", state: checksState)
                 ForEach(card.checks, id: \.name) { c in
                     CardJobRow(state: c.state, label: c.name)
                 }
@@ -88,7 +88,7 @@ struct PrCard: View {
         } else if !card.history.isEmpty {
             CardDivider()
             VStack(spacing: 0) {
-                CardSectionLabel(head: "COMMITS (\(card.commits ?? card.history.count))", state: nil)
+                CardSectionLabel(head: "Commits (\(card.commits ?? card.history.count))", state: nil)
                 ForEach(card.history.prefix(3), id: \.oid) { c in commitRow(c) }
                 let more = (card.commits ?? card.history.count) - min(3, card.history.count)
                 if more > 0 {

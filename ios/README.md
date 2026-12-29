@@ -131,7 +131,7 @@ out a chat folder's branch: `t-chat`, `t-waiting`; `t-quiz` asks five questions 
 `-TrekDemoPC YES` (a second demo machine, a Windows PC),
 `-TrekDemoComputer YES` (debug builds: the demo Mac beside this device outside the demo, so what needs
 Trek Plus still does; with `-TrekPlus free|annual`),
-the bars over the composer (`-TrekOpen t-tailscale`: a failing pull request, and with `-TrekSheet diff`
+the notices in the message box (`-TrekOpen t-tailscale`: a failing pull request, and with `-TrekSheet diff`
 its files, one ticked viewed; `t-limit`: Continue on Work; `t-worktree`: the Compact chip;
 `-TrekOpen t-release -TrekDemoSwitch YES`: a switch held for the next message, with
 `-TrekSheet switch-preview` what goes with it; `-TrekOpen t-flaky -TrekSheet always-allow`: an
@@ -174,21 +174,21 @@ scripted. `ios/scripts/scroll-run.sh` swipes up a simulator with AXe, recording 
 
 ## Against a real server
 
-Until Trek itself serves the protocol, run the fake host from `crates/trek-remote`. It serves
+To try the app without a running Trek, use the fake host from `crates/trek-remote`. It serves
 `wss://` with a self-signed certificate (kept beside its devices file, so the fingerprint survives
 restarts) and prints the fingerprint and a pairing URL for the simulator:
 
 ```sh
 cargo run -p trek-remote --example demo_host        # listens on 0.0.0.0:7420, code K7Q2-9XMV
 #   Simulator     trek://pair?host=127.0.0.1:7420&code=K7Q2-9XMV&name=…&hid=…&fp=<64 hex>
-#   TLS           wss://, fingerprint B138-0087 (…)
+#   TLS           wss://, fingerprint B138-0087-… (<64 hex>)
 xcrun simctl openurl booted '<the Simulator URL it printed>'
 ```
 
 The app asks **"Pair with Trek Demo Mac?"** with the short fingerprint first; links never pair on
 their own. Or tap **Enter address and code** and type `127.0.0.1:7420`, `K7Q2-9XMV` and the short
-fingerprint (`B138-0087`). On a phone, use the Mac's LAN IP, tailnet IP or MagicDNS (`*.ts.net`)
-name. The device token and the full certificate fingerprint are kept in the Keychain, so the app
+fingerprint it printed (16 characters). On a phone, use the Mac's LAN IP, tailnet
+IP or MagicDNS (`*.ts.net`) name. The device token and the full certificate fingerprint are kept in the Keychain, so the app
 reconnects on its own, pinned, after that (Settings › Unpair to forget it).
 
 How the pinning works, and what happens when the certificate changes or a Mac has none:
@@ -249,7 +249,7 @@ paths:
 ## Layout
 
 ```
-Trek/App        TrekApp, RootView, tabs, the "New thread" accessory, the pairing-link sheet, launch arguments
+Trek/App        TrekApp, RootView, tabs, an iPhone's round "New thread" button, the pairing-link sheet, launch arguments
 Trek/Model      Protocol.swift (wire types, mirrors trek-remote/src/protocol.rs), AppModel (state + actions,
                 paired Mac in the Keychain), CommandRisk (destructive-command warnings), DeviceOwner (Face ID)
 Trek/Net        TrekClient: URLSessionWebSocketTask over pinned TLS (PinningDelegate), pair/hello,
@@ -273,15 +273,18 @@ Trek/Views      Threads, Thread (transcript grouping, tool rows, request cards, 
                 typed pairing, confirmation sheet), Settings, Search
 ```
 
-## Not done yet
+## Scanning, notifications and approvals
 
-QR scanning is wired (VisionKit) but only testable on a device. Push notifications come from the
-Mac through the user's own iCloud in App Store builds (`TrekCloud/CloudNotes.swift`, the
-`TrekNotify` extension, `docs/APP_STORE.md` › "iCloud"), or through ntfy. Diff view and
-attachments are phase 2, as is enforcing the "Allow for session" step-up
-on the Mac (today the phone requires Face ID or the passcode before it sends it; the Mac takes the
-phone's word). Typed pairing pins only an 8-hex-character prefix of the fingerprint (see the
-limitation in `docs/MOBILE.md`); scanning pins the whole thing. See `docs/MOBILE.md`.
+- **Scanning a pairing code** (VisionKit) works on a device only. In the simulator open the pairing
+  link, or type the address, the code and the short fingerprint.
+- **Notifications** come from the Mac through the user's own iCloud in App Store builds
+  (`TrekCloud/CloudNotes.swift`, the `TrekNotify` extension, `docs/APP_STORE.md` › "iCloud"), or
+  through ntfy.
+- **Allow for session** asks for Face ID or the passcode first, and is offered only where the Mac's
+  Settings › Phone & Machines allows it.
+- **Pairing:** scan the code when you can, since it carries the whole fingerprint. When you type it,
+  compare every character with the Mac's screen. See
+  [`docs/MOBILE.md`](../docs/MOBILE.md#tls-and-pinning-phone-side).
 
 ## On your iPhone
 

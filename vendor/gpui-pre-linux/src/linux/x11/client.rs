@@ -1824,6 +1824,20 @@ impl LinuxClient for X11Client {
 
     fn write_to_clipboard(&self, item: gpui::ClipboardItem) {
         let mut state = self.0.borrow_mut();
+        // Trek: a picture is copied as one, not as no text at all.
+        if let [gpui::ClipboardEntry::Image(image)] = item.entries() {
+            state
+                .clipboard
+                .set_image(
+                    image.clone(),
+                    clipboard::ClipboardKind::Clipboard,
+                    clipboard::WaitConfig::None,
+                )
+                .context("X11: Failed to write a picture to clipboard")
+                .log_with_level(log::Level::Debug);
+            state.clipboard_item.replace(item);
+            return;
+        }
         state
             .clipboard
             .set_text(

@@ -784,6 +784,18 @@ fn cli_args(config: &SessionConfig) -> Vec<String> {
     if config.bot.as_ref().is_some_and(|b| b.offline) {
         denied.extend(["WebFetch", "WebSearch", "Bash", "PowerShell", "Monitor"]);
     }
+    // A board's page is drawn with file tools alone. Being told so isn't enough: Claude Code lists
+    // a folder in a shell without asking anyone.
+    if config.ignore_project_config {
+        denied.extend([
+            "WebFetch",
+            "WebSearch",
+            "Bash",
+            "PowerShell",
+            "Monitor",
+            "Skill",
+        ]);
+    }
     if !config.claude_extra_tools {
         denied.extend(LEFT_OUT_TOOLS);
     }
@@ -805,6 +817,11 @@ fn cli_args(config: &SessionConfig) -> Vec<String> {
     // the user's files and settings stay as they are.
     if crate::has_computer_use(&config.mcp_servers) {
         settings.insert("skillOverrides".into(), json!({ "computer-use": "off" }));
+    }
+    // The person's hooks and their plugins'. Trek's own, which its rules go through, is handed over
+    // on the control channel and still runs (checked against Claude Code 2.1.358).
+    if config.ignore_project_config {
+        settings.insert("disableAllHooks".into(), json!(true));
     }
     if !denied.is_empty() {
         flag(&mut args, "--disallowedTools", &denied.join(","));
@@ -5447,6 +5464,23 @@ mod tests {
             c.rules().len(),
             trek_core::permission_rules::current().len() + 1
         );
+    }
+
+    #[test]
+    fn a_boards_session_runs_no_hooks_of_the_persons_and_no_commands() {
+        let settings = |c: &SessionConfig| {
+            let args = cli_args(c);
+            let at = args.iter().position(|a| a == "--settings");
+            at.map(|at| serde_json::from_str::<Value>(&args[at + 1]).unwrap())
+        };
+        assert!(settings(&config()).is_none_or(|s| s["disableAllHooks"].is_null()));
+        let mut c = config();
+        c.ignore_project_config = true;
+        assert_eq!(settings(&c).unwrap()["disableAllHooks"], true);
+        let args = cli_args(&c);
+        let at = args.iter().position(|a| a == "--disallowedTools").unwrap();
+        let mut denied = args[at + 1].split(',');
+        assert!(denied.any(|t| t == "Bash"), "nor any commands");
     }
 
     /// The owner's CV is read through Trek's tool alone, and a bot that looks for work searches

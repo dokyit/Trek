@@ -5,7 +5,8 @@
 //! The page is drawn by its own engine at the screen's sharpness, so a board has it as it is.
 //! A whole page is scrolled through and put together. What's fixed to the window would be there
 //! once per screenful, so a header is in the first only and a bar at the foot in the last; the
-//! page is put back as it was after.
+//! page is put back as it was after. It has no scrollbars meanwhile: a picture of the view has them
+//! wherever they take room of their own.
 
 use super::{BrowserPanel, agent, agent_core, isolated};
 use crate::designs::Page;
@@ -13,6 +14,8 @@ use gpui_kit::*;
 use image::RgbaImage;
 use serde_json::Value;
 use std::time::Duration;
+use trek_core::designs::real::{REAL_JS, Real};
+use trek_core::designs::still::{BARE_JS, FINISH_JS, UNBARE_JS};
 use trek_core::designs::style::{LEARN_JS, Measured};
 use trek_i18n::{Said, said};
 
@@ -29,12 +32,14 @@ pub enum Take {
 const LONGEST: f64 = 12_000.;
 /// A page draws itself in after a scroll (pictures loaded as they come into view).
 const SETTLES: Duration = Duration::from_millis(220);
+/// A frame or two.
+const DRAWS: Duration = Duration::from_millis(50);
 /// How long a page has to answer or draw.
 const ANSWERS: Duration = Duration::from_secs(8);
 
 const STATE_JS: &str = "(() => JSON.stringify({ w: innerWidth, h: innerHeight, x: scrollX, y: scrollY, \
     long: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), \
-    title: document.title.slice(0, 300) }))()";
+    sharp: devicePixelRatio, title: document.title.slice(0, 300) }))()";
 
 /// Set the page up for a screenful of it: what's fixed to the window hidden, but for what sits in
 /// its upper half in the first and in its lower half in the last. What sticks as it's scrolled
@@ -86,6 +91,78 @@ pub(super) fn crop(picture: &RgbaImage, wide: f64, part: [f64; 4]) -> Option<Rgb
     let (y0, y1) = (edge(y, picture.height()), edge(y + h, picture.height()));
     (x1 > x0 && y1 > y0)
         .then(|| image::imageops::crop_imm(picture, x0, y0, x1 - x0, y1 - y0).to_image())
+}
+
+/// A whole page as it's put together, in the pictures' own rows of pixels. A view is seldom a whole
+/// number of points tall on a display of 125 %, so each piece goes by where the page says it is
+/// and by how tall its picture turned out, and never by the points between two of them.
+struct Pieces {
+    all: RgbaImage,
+    /// Rows that are there, from the top.
+    done: u32,
+    /// Pixels a point.
+    k: f64,
+    /// How far down the last piece begins, in points.
+    end: f64,
+}
+
+impl Pieces {
+    /// Of a page `long` points long and `wide` points wide, which looks like `first` in view. The
+    /// page says how `sharp` it is.
+    fn of(first: &RgbaImage, wide: f64, long: f64, sharp: f64) -> Pieces {
+        // The width is rounded to whole points, which over a long page comes to a few rows.
+        let near = (sharp * wide - first.width() as f64).abs() <= sharp + 1.;
+        let k = if near {
+            sharp
+        } else {
+            first.width() as f64 / wide
+        };
+        Pieces {
+            all: RgbaImage::new(first.width(), (long * k).round() as u32),
+            done: 0,
+            k,
+            end: (long - first.height() as f64 / k).max(0.),
+        }
+    }
+
+    /// How far down the next piece is asked for, and whether it's the last. It begins where the one
+    /// before it ends or a little over it, on a point that's a whole row: between two, a page may be
+    /// drawn from either.
+    fn next(&self) -> (f64, bool) {
+        let from = (self.done as f64 / self.k).floor();
+        let whole = |y: &f64| ((y * self.k) - (y * self.k).round()).abs() < 0.01;
+        let back = (0..40).map(|n| from - n as f64).take_while(|y| *y >= 0.);
+        let y = back.into_iter().find(whole).unwrap_or(from);
+        match y < self.end {
+            true => (y, false),
+            false => (self.end, true),
+        }
+    }
+
+    /// `shot` is the view `at` points down, with something fixed at its foot from `foot` points on:
+    /// its rows that aren't there yet, and that foot, which may be taller than those. False: it
+    /// has none.
+    fn put(&mut self, shot: &RgbaImage, at: f64, foot: f64) -> bool {
+        let top = (at * self.k).round() as u32;
+        if top + shot.height() <= self.done {
+            return false;
+        }
+        let from = (self.done.saturating_sub(top)).min((foot * self.k) as u32);
+        let rows = shot.height().saturating_sub(from);
+        let rows = image::imageops::crop_imm(shot, 0, from, shot.width(), rows);
+        image::imageops::replace(&mut self.all, &*rows, 0, (top + from) as i64);
+        self.done = top + shot.height();
+        true
+    }
+
+    /// The page, as far as there is any.
+    fn whole(self) -> RgbaImage {
+        let rows = self.done.min(self.all.height());
+        match rows == self.all.height() {
+            true => self.all,
+            false => image::imageops::crop_imm(&self.all, 0, 0, self.all.width(), rows).to_image(),
+        }
+    }
 }
 
 /// Whichever tab was in front when it began: another one coming forward ends it.
@@ -178,47 +255,31 @@ impl Taking<'_> {
         if long <= h + 1. {
             return Ok(first);
         }
-        let k = first.width() as f64 / w;
-        let all = self.screenfuls(h, long, k, first.width()).await;
+        let sharp = number(state, "sharp", 1.);
+        let all = self.screenfuls(Pieces::of(&first, w, long, sharp)).await;
         // Whatever came of it, the page is as it was, in front or not.
         let _ = self.js_in(SHOW_JS, false).await;
-        let (x, y) = (number(state, "x", 0.), number(state, "y", 0.));
-        let _ = self.js_in(&scroll_js(x, y), false).await;
         all
     }
 
-    /// The page from its top to `long`, a view of `h` at a time, `k` pixels a point.
-    async fn screenfuls(
-        &mut self,
-        h: f64,
-        long: f64,
-        k: f64,
-        wide: u32,
-    ) -> Result<RgbaImage, Said> {
-        let row = |y: f64| (y * k).round() as u32;
-        let mut all = RgbaImage::new(wide, row(long));
-        let mut y = 0.;
-        while y < long {
-            let (first, last) = (y == 0., y + h >= long);
-            let at = self.js(&scroll_js(0., y.min(long - h))).await?;
+    /// The page from its top to its end, a view of it at a time.
+    async fn screenfuls(&mut self, mut pieces: Pieces) -> Result<RgbaImage, Said> {
+        loop {
+            let ((y, last), first) = (pieces.next(), pieces.done == 0);
+            let at = self.js(&scroll_js(0., y)).await?;
             let at = number(&at, "y", y);
-            if at + h <= y {
-                // It doesn't scroll as far as it said: what there is of it.
-                let rows = row(y);
-                return Ok(image::imageops::crop_imm(&all, 0, 0, wide, rows).to_image());
-            }
             let set = self.js(&format!("{FIXED_JS}({first}, {last})")).await?;
             self.sleep(SETTLES).await;
+            // What comes in as it's reached has arrived.
+            self.js(FINISH_JS).await?;
+            self.sleep(DRAWS).await;
             let shot = self.picture().await?;
-            // Its own rows only, as the last overlaps the one before it; and what's fixed at its
-            // foot, which may be taller than those.
-            let from = (y - at).max(0.).min(number(&set, "foot", h));
-            let rest = shot.height().saturating_sub(row(from));
-            let rows = image::imageops::crop_imm(&shot, 0, row(from), shot.width(), rest);
-            image::imageops::replace(&mut all, &*rows, 0, row(at + from) as i64);
-            y += h;
+            let foot = number(&set, "foot", f64::MAX);
+            // One that doesn't scroll as far as it said is there as far as it does.
+            if !pieces.put(&shot, at, foot) || last {
+                return Ok(pieces.whole());
+            }
         }
-        Ok(all)
     }
 }
 
@@ -295,7 +356,16 @@ impl BrowserPanel {
                 cx,
                 tab,
             };
+            // A part is where the user clicked it: nothing may move for that one.
+            let bares = take != Take::Part;
+            let was = match bares {
+                true => taking.js(BARE_JS).await.ok(),
+                false => None,
+            };
             let taken = async {
+                if bares {
+                    taking.sleep(DRAWS).await;
+                }
                 let state = taking.js(STATE_JS).await?;
                 let wide = number(&state, "w", 1.).max(1.);
                 // As it stands, before it's scrolled. One that won't say is brought in all the same.
@@ -311,6 +381,13 @@ impl BrowserPanel {
                     (_, Some((part, _))) => crop(&first, wide, *part)
                         .ok_or_else(|| said!("designs-cause-part-out-of-view"))?,
                     _ => first,
+                };
+                // Once it was scrolled through, as pictures come when they're scrolled to.
+                let real = match take {
+                    Take::Part => None,
+                    _ => (taking.js(REAL_JS).await.ok())
+                        .and_then(|said| Real::read(&said.to_string()))
+                        .map(Box::new),
                 };
                 let title = state["title"].as_str().unwrap_or_default().to_string();
                 let address = this
@@ -344,9 +421,18 @@ impl BrowserPanel {
                     width,
                     part: take == Take::Part,
                     style,
+                    real,
                 })
             }
             .await;
+            // Whatever came of it, the page is as it was, in front or not.
+            if bares {
+                let _ = taking.js_in(UNBARE_JS, false).await;
+                if let Some(was) = was.filter(|_| take == Take::Whole) {
+                    let (x, y) = (number(&was, "x", 0.), number(&was, "y", 0.));
+                    let _ = taking.js_in(&scroll_js(x, y), false).await;
+                }
+            }
             let _ = this.update(cx, |p, _| p.taking = false);
             let _ = tx.try_send(taken);
         });
@@ -358,8 +444,8 @@ impl BrowserPanel {
 #[cfg(test)]
 mod tests {
     // Named, not `super::*`: that would bring GPUI's `test` attribute over the standard one.
-    use super::{crop, number};
-    use image::RgbaImage;
+    use super::{Pieces, crop, number};
+    use image::{Rgba, RgbaImage};
 
     #[test]
     fn a_part_is_cut_out_at_the_pictures_own_sharpness() {
@@ -381,5 +467,69 @@ mod tests {
         assert_eq!(number(&v, "b", 1.), 1.);
         assert_eq!(number(&v, "c", 1.), 1.);
         assert_eq!(number(&v, "d", 1.), 700.);
+    }
+
+    /// A page whose every row of pixels is its own, looked at as an engine does on a display of
+    /// `k`: `tall` rows at a time, scrolled by whole rows. Its answers are in points.
+    fn put_together(k: f64, tall: u32, rows: u32, snaps: bool) -> RgbaImage {
+        let row = |y: u32| Rgba([(y >> 8) as u8, y as u8, 7, 255]);
+        let view = |top: u32| RgbaImage::from_fn(5, tall, |_, y| row(top + y));
+        // Points are whole where a page is asked how long and how wide it is.
+        let long = (rows as f64 / k).round();
+        let mut pieces = Pieces::of(&view(0), (5. / k).round(), long, k);
+        for _ in 0..200 {
+            let (y, last) = pieces.next();
+            let top = ((y * k).round() as u32).min(rows - tall);
+            let at = if snaps { top as f64 / k } else { y };
+            if !pieces.put(&view(top), at, f64::MAX) || last {
+                return pieces.whole();
+            }
+        }
+        panic!("{k} {tall}: no end");
+    }
+
+    /// No row is missing, black or there twice, whatever a point comes to in pixels.
+    #[test]
+    fn a_whole_page_has_every_row_once() {
+        for k in [1., 1.1, 1.25, 1.5, 1.75, 2., 2.25, 3.] {
+            for tall in [831, 832, 833, 835, 1001, 1665] {
+                for rows in [tall + 1, 2 * tall, 9_163, 10_497] {
+                    let all = put_together(k, tall, rows, true);
+                    let about = format!("{k} {tall} {rows}: {}", all.height());
+                    assert!(all.height().abs_diff(rows) <= 2, "{about}");
+                    for y in 0..all.height() {
+                        let is = all.get_pixel(2, y).0;
+                        assert_eq!(is, [(y >> 8) as u8, y as u8, 7, 255], "{about}, row {y}");
+                    }
+                }
+            }
+        }
+        // One that says only what it was asked: every seam but the last is where a row begins.
+        let all = put_together(1.25, 832, 9_160, false);
+        for y in 0..all.height() {
+            assert_eq!(all.get_pixel(2, y).0[..2], [(y >> 8) as u8, y as u8]);
+        }
+    }
+
+    /// What's fixed at the foot is whole in the last piece, though that adds fewer rows; and a page
+    /// that stops short is there as far as it goes.
+    #[test]
+    fn a_foot_is_whole_and_a_short_page_ends_where_it_does() {
+        let of = |v: u8| RgbaImage::from_pixel(4, 100, Rgba([v, 0, 0, 255]));
+        let mut pieces = Pieces::of(&of(1), 4., 110., 1.);
+        assert!(pieces.put(&of(1), 0., f64::MAX));
+        assert_eq!(pieces.next(), (10., true));
+        assert!(pieces.put(&of(2), 10., 60.));
+        let all = pieces.whole();
+        assert_eq!(all.height(), 110);
+        assert_eq!(
+            (all.get_pixel(0, 69).0[0], all.get_pixel(0, 70).0[0]),
+            (1, 2)
+        );
+
+        let mut pieces = Pieces::of(&of(1), 4., 900., 1.);
+        assert!(pieces.put(&of(1), 0., f64::MAX));
+        assert!(!pieces.put(&of(1), 0., f64::MAX));
+        assert_eq!(pieces.whole().height(), 100);
     }
 }

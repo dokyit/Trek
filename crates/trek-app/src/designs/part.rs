@@ -112,7 +112,7 @@ impl DesignsView {
         }
         let Some(at) = self.at().cloned() else { return };
         if !at.page {
-            let why = t!("designs-is-picture-parts", screen = &at.name);
+            let why = t!("designs-point-picture", name = &at.name);
             return self.tell(why, cx);
         }
         if (self.jobs.iter()).any(|j| j.frame == at.id && j.on.is_none()) {
@@ -156,7 +156,7 @@ impl DesignsView {
                 async move { numbered(&dir, &id) }
             });
             let said = async {
-                let files = Rc::new(read.await.map_err(|e| e.to_string())?);
+                let files = Rc::new(read.await.map_err(|e| said_by(&e))?);
                 let window = live::window(&workspace, cx)?;
                 live::said(files, (w, tall(w)), part::PARTS_JS, window, cx).await
             };

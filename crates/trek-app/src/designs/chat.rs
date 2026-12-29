@@ -72,7 +72,7 @@ pub(super) struct Seen {
 
 fn made_of(ask: &Ask) -> What {
     match ask {
-        Ask::Improve => What::Improve,
+        Ask::Improve | Ask::Redraw { .. } => What::Improve,
         Ask::New { .. } => What::New,
         Ask::Change(_) | Ask::Part { .. } => What::Change,
         // Its number comes with the job (`note_asked`).
@@ -141,7 +141,10 @@ impl DesignsView {
             Ask::Part {
                 name: part, words, ..
             } => (words.clone(), format!("{name} · {part}")),
-            Ask::Improve => (t!("designs-asked-improve", screen = of), name.to_string()),
+            Ask::Redraw { words } if !words.trim().is_empty() => (words.clone(), name.to_string()),
+            Ask::Improve | Ask::Redraw { .. } => {
+                (t!("designs-asked-improve", screen = of), name.to_string())
+            }
             Ask::New { words, .. } => (words.clone(), name.to_string()),
             Ask::Takes { shown } if shown.is_empty() => (
                 t!("designs-title-versions", screen = name),
@@ -163,6 +166,7 @@ impl DesignsView {
             set: job.set,
             here: Default::default(),
             came: false,
+            unseen: false,
             plan: String::new(),
             wrong: None,
         };
@@ -297,6 +301,15 @@ impl DesignsView {
         });
     }
 
+    /// The request `id` is to be done without what's there having been seen.
+    pub(super) fn note_unseen(&mut self, dir: &Path, id: &str) {
+        self.in_chat(dir, |chat| {
+            if let Some(left) = chat.note(id).and_then(|n| n.left.as_mut()) {
+                left.unseen = true;
+            }
+        });
+    }
+
     /// The job is done in `thread`.
     pub(super) fn note_worker(&mut self, id: &str, thread: &str) {
         let Some(dir) = self.job(id).map(|j| j.board.clone()) else {
@@ -330,7 +343,12 @@ impl DesignsView {
         cx: &mut Context<Self>,
     ) {
         let last = |thread: &String| {
-            let items = self.workspace.read(cx).transcript_items(thread);
+            let ws = self.workspace.read(cx);
+            let folder = ws.thread(thread).and_then(|t| t.cwd.clone());
+            if let Some(said) = folder.and_then(|f| trek_core::designs::work::said(&f)) {
+                return Some(said);
+            }
+            let items = ws.transcript_items(thread);
             items.into_iter().rev().find_map(|i| match i {
                 Item::Assistant { text } if !text.trim().is_empty() => Some(text),
                 _ => None,
@@ -356,6 +374,8 @@ impl DesignsView {
             if let Some(note) = chat.note(&job.id) {
                 note.took = job.took();
                 match (how, &mut note.left) {
+                    // There's more of it to come, if the person says so.
+                    (How::Made, Some(left)) if why.is_some() => left.wrong = why.cloned(),
                     (How::Failed, Some(left)) => left.wrong = why.cloned(),
                     (_, left) => *left = None,
                 }
@@ -678,12 +698,24 @@ impl DesignsView {
                         t!("designs-works-connection", screen = name)
                     }
                     _ if j.paused.is_some() => t!("designs-works-limit", screen = name),
-                    Ask::Improve => {
+                    _ if j.seeing.is_some() => {
+                        let what = j.seeing.clone().unwrap_or_default().to_string();
+                        t!("designs-real-looking", what = what)
+                    }
+                    Ask::Improve | Ask::Redraw { .. } => {
                         t!("designs-works-improving", screen = copied_from(&name))
                     }
-                    Ask::New { .. } if j.looking => t!("designs-works-looking", screen = name),
+                    Ask::New { .. } if j.looking => match j.here.iter().flatten().count() {
+                        n if n > 1 => t!("designs-chat-looking", count = n as i64),
+                        _ => t!("designs-works-looking", screen = name),
+                    },
                     Ask::New { .. } => match j.ideas.iter().flatten().count() {
-                        n if n > 1 => t!("designs-works-pages", count = n),
+                        n if n > 1 => match j.here.iter().flatten().count() {
+                            0 => t!("designs-chat-first", count = n as i64),
+                            here => {
+                                t!("designs-chat-drawn", here = here as i64, count = n as i64)
+                            }
+                        },
                         _ => t!("designs-works-page"),
                     },
                     Ask::Change(_) => t!("designs-works-changing", screen = name),

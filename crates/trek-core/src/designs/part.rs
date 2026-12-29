@@ -59,16 +59,16 @@ const NEVER: &[&str] = &[
 ];
 
 /// A tag in the text.
-struct Tag<'a> {
-    name: String,
-    at: Range<usize>,
-    kind: Kind,
+pub(super) struct Tag<'a> {
+    pub name: String,
+    pub at: Range<usize>,
+    pub kind: Kind,
     /// Between its name and its `>`.
-    attrs: &'a str,
+    pub attrs: &'a str,
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Kind {
+pub(super) enum Kind {
     Open,
     /// `<br>`, or `<path/>` in a drawing.
     Whole,
@@ -76,14 +76,14 @@ enum Kind {
 }
 
 /// Where `find` is in `text` from `at` on, whatever the case of its letters.
-fn find(text: &str, find: &str, at: usize) -> Option<usize> {
+pub(super) fn find(text: &str, find: &str, at: usize) -> Option<usize> {
     let (text, find) = (text.as_bytes(), find.as_bytes());
     (at..=text.len().checked_sub(find.len())?)
         .find(|n| text[*n..*n + find.len()].eq_ignore_ascii_case(find))
 }
 
 /// The tags of `html`, one after the other, as a browser finds them.
-fn tags(html: &str) -> Vec<Tag<'_>> {
+pub(super) fn tags(html: &str) -> Vec<Tag<'_>> {
     let bytes = html.as_bytes();
     let mut out: Vec<Tag> = vec![];
     let mut drawing = 0;
@@ -151,7 +151,7 @@ fn tag_end(bytes: &[u8], mut n: usize) -> Option<usize> {
 }
 
 /// The attributes of a tag: each name in small letters, and its value as it's written.
-fn attrs(of: &str) -> Vec<(String, &str)> {
+pub(super) fn attrs(of: &str) -> Vec<(String, &str)> {
     let mut out = vec![];
     let mut rest = of.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
     while !rest.is_empty() {

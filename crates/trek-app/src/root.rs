@@ -2531,8 +2531,8 @@ fn plugin_background(
 
 /// Sit `window`'s toasts `bottom` above its bottom edge, clear of the composer: they rise from
 /// the bottom of the window, away from the title bar, the tabs and the start of the transcript.
-pub fn place_toasts(bottom: Pixels, window: &Window, cx: &mut App) {
-    crate::toast::place(window, bottom, cx);
+pub fn place_toasts(bottom: Pixels, middle: Option<Pixels>, window: &Window, cx: &mut App) {
+    crate::toast::place(window, bottom, middle, cx);
 }
 
 /// How long a toast stays up: long enough to read it, and at least ten seconds when it offers
@@ -2854,6 +2854,7 @@ impl Render for TrekWindow {
                 .into_any_element();
         }
         // Toasts clear the composer on a thread, and the status bar in the editor.
+        let mut toasts_middle = None;
         let toast_bottom = match &route {
             _ if self.workspace.read(cx).ide() => px(40.),
             Route::Thread(_) => {
@@ -2869,10 +2870,14 @@ impl Render for TrekWindow {
                 None => px(24.),
             },
             // Over the board's strip, or the box in its place.
-            Route::Designs => self.designs.read(cx).toasts_over(cx),
+            Route::Designs => {
+                let (over, middle) = self.designs.read(cx).toasts_over(window, cx);
+                toasts_middle = Some(middle);
+                over
+            }
             _ => px(24.),
         };
-        place_toasts(toast_bottom, window, cx);
+        place_toasts(toast_bottom, toasts_middle, window, cx);
         let backdrop = self.workspace.read(cx).backdrop();
         let glass = self.workspace.read(cx).glass();
         crate::ui::apply_glass(

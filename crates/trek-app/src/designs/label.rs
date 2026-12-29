@@ -96,13 +96,13 @@ fn share(r: Rooms) -> (f32, bool, f32, Fold) {
 }
 
 /// What's pressed for it: its id, its icon and its words.
-pub(super) fn said(what: Do) -> (&'static str, Lucide, String) {
-    match what {
-        Do::Open => ("palette-open", Lucide::Frame, t!("palette-open")),
+pub(super) fn said(what: Do) -> (&'static str, Lucide, SharedString) {
+    let (id, icon, words) = match what {
+        Do::Open => ("designs-open", Lucide::Frame, t!("palette-open")),
         Do::Run => ("designs-run", Lucide::Play, t!("designs-run-again")),
         Do::Close => ("designs-close", Lucide::Frame, t!("designs-close")),
         Do::Archive => (
-            "thread-archive-confirm",
+            "designs-archive",
             Lucide::Archive,
             t!("thread-archive-confirm"),
         ),
@@ -125,23 +125,29 @@ pub(super) fn said(what: Do) -> (&'static str, Lucide, String) {
             Lucide::MessageSquare,
             t!("designs-answer"),
         ),
-        Do::Stop => ("composer-stop", Lucide::Square, t!("composer-stop")),
+        Do::Stop => ("designs-stop", Lucide::Square, t!("composer-stop")),
         Do::Look => ("designs-look", Lucide::Eye, t!("designs-look")),
-        Do::Later => ("updater-later", Lucide::Clock, t!("updater-later")),
+        Do::Later => ("designs-later", Lucide::Clock, t!("updater-later")),
         Do::Keep => ("designs-keep", Lucide::Check, t!("designs-keep")),
         Do::KeepNone => ("designs-none", Lucide::X, t!("designs-keep-none")),
         Do::GoOn => ("designs-go-on", Lucide::Play, t!("designs-go-on")),
         Do::Again => (
-            "connections-try-again",
+            "designs-again",
             Lucide::RefreshCw,
             t!("connections-try-again"),
         ),
         Do::Model => ("designs-model", Lucide::Sparkles, t!("designs-pick-model")),
-        Do::SignIn => ("settings-sign-in", Lucide::KeyRound, t!("settings-sign-in")),
+        Do::SignIn => ("designs-sign-in", Lucide::KeyRound, t!("settings-sign-in")),
         Do::LetGo => ("designs-let-go", Lucide::X, t!("designs-let-go")),
         Do::Remove => ("designs-let-go", Lucide::X, t!("designs-remove-page")),
         Do::AsItIs => ("designs-as-it-is", Lucide::Eye, t!("designs-as-it-is")),
-    }
+        Do::Export => ("designs-export", Lucide::Download, t!("designs-export")),
+        Do::Rest => ("designs-rest", Lucide::Check, t!("designs-do-rest")),
+        Do::Enough => ("designs-let-go", Lucide::X, t!("designs-do-enough")),
+        Do::Add => ("designs-add", Lucide::ImagePlus, t!("designs-do-add")),
+        Do::Unseen => ("designs-unseen", Lucide::Pencil, t!("designs-do-unseen")),
+    };
+    (id, icon, words.into())
 }
 
 /// How wide `words` are, at the label's size.
@@ -198,7 +204,7 @@ impl DesignsView {
         let rules = groups.len().saturating_sub(1) as f32 * (RULE + APART);
         let of = |words: bool| {
             let each = groups.iter().flatten().map(|what| {
-                let said = SharedString::from(said(*what).2);
+                let said = said(*what).2;
                 match words && !bare(*what) {
                     true => {
                         2. * space::M + ICON + space::S + wide(&said, font, window).as_f32() + APART
@@ -359,7 +365,7 @@ impl DesignsView {
                 .child(says.clone())
                 .tip(format!("{says}  {key}")),
             false if what == Do::AsItIs => (el.w(px(height::SMALL)).justify_center())
-                .tip(format!("{}  {key}", t!("designs-held", action = says))),
+                .tip(format!("{}  {key}", t!("designs-held", action = &*says))),
             false => (el.w(px(height::SMALL)).justify_center()).tip(format!("{says}  {key}")),
         };
         if what == Do::AsItIs {

@@ -127,6 +127,7 @@ pub fn init(cx: &mut App) {
         items: Vec::new(),
         stack: ToastStackState::default(),
         bottom: px(24.),
+        middle: None,
     });
 }
 
@@ -148,13 +149,13 @@ pub fn dismiss(window: &Window, key: &str, cx: &mut App) {
     }
 }
 
-/// Sit `window`'s toasts `bottom` above its bottom edge. Its view sets this as it draws, just
-/// before its toasts do.
-pub fn place(window: &Window, bottom: Pixels, cx: &mut App) {
+/// Sit `window`'s toasts `bottom` above its bottom edge, and over `middle` if that's given. Its
+/// view sets this as it draws, just before its toasts do.
+pub fn place(window: &Window, bottom: Pixels, middle: Option<Pixels>, cx: &mut App) {
     if let Some(layer) = layer(window, cx) {
         layer.update(cx, |t, cx| {
-            if t.bottom != bottom {
-                t.bottom = bottom;
+            if (t.bottom, t.middle) != (bottom, middle) {
+                (t.bottom, t.middle) = (bottom, middle);
                 cx.notify();
             }
         });
@@ -195,6 +196,8 @@ pub struct Toasts {
     items: Vec<Item>,
     stack: ToastStackState,
     bottom: Pixels,
+    /// The middle of what they stand over, from the window's left edge. None: the window's.
+    middle: Option<Pixels>,
 }
 
 impl RootPlugin for Toasts {}
@@ -414,6 +417,8 @@ impl Render for Toasts {
             stack = stack.item(item.toast.key.clone(), face);
         }
         let size = window.viewport_size();
+        let middle = self.middle.unwrap_or(size.width / 2.);
+        let left = (middle - width / 2.).min(size.width - width).max(px(0.));
         layer.child(
             stack
                 .v_flex()
@@ -421,8 +426,7 @@ impl Render for Toasts {
                 .max_h(size.height)
                 .absolute()
                 .bottom(self.bottom)
-                .left(relative(0.5))
-                .ml(-width / 2.),
+                .left(left),
         )
     }
 }

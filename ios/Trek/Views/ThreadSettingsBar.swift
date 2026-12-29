@@ -1,17 +1,20 @@
 import SwiftUI
 
-/// Above the composer: what the thread runs with, each a chip that changes it, as the Mac's
-/// composer does. The model (or another agent), its effort, how much the agent may do without
-/// asking, and plan mode. Full access, when the Mac allows it at all, asks for Face ID first.
+/// In the message box's last row: what the thread runs with, each a quiet control that changes
+/// it, as the Mac's composer has them: words at rest, a fill when on. The model (or another agent), its
+/// effort, how much the agent may do without asking, and plan mode. Full access, when the Mac
+/// allows it at all, asks for Face ID first.
 struct ThreadSettingsBar: View {
     var thread: ThreadSummary
     /// Bumped by the composer to open the model picker (the limit bar's Switch agent…).
     var pickRequest = 0
     /// Consultants for the next message (the consult pill), where the Mac takes them.
     var consult: Binding<ConsultRequest?>? = nil
-    /// Bumped to open the consult sheet (the line over the composer was tapped).
+    /// Bumped to open the consult sheet (its line in the message box was tapped).
     var consultRequest = 0
-    /// In a bot chat only the limit bar and a pending consult can request these sheets.
+    /// Off while the box is one line (a card waits, a command is being picked, a bot's chat):
+    /// nothing of it shows, and the sheets a notice asks for (the limit's "Switch…", a pending
+    /// consult) still open from it.
     var showsChips = true
     @State private var consulting = false
     @Environment(AppModel.self) private var model
@@ -33,7 +36,9 @@ struct ThreadSettingsBar: View {
     }
 
     var body: some View {
-        Group {
+        // One view whichever it shows: on a `Group` the sheets would belong to the branch, and a
+        // card coming up (which takes the chips away) would close an open one.
+        ZStack {
             if showsChips { chips }
             else { Color.clear.frame(width: 0, height: 0) }
         }
@@ -55,7 +60,7 @@ struct ThreadSettingsBar: View {
                 },
                 pickModel: { agentKey, modelID in
                     // A Mac that holds a move for the next message, as its own composer does (the
-                    // bar over the composer says so, and Stay on drops it); an older one moves now.
+                    // row in the message box says so, and Stay on drops it); an older one moves now.
                     let holds = model.serves(.switchPreview, on: thread.id)
                     if agentKey != thread.agent.key {
                         if holds {
@@ -85,18 +90,20 @@ struct ThreadSettingsBar: View {
     }
 
     private var chips: some View {
-        // All three in the width, never cut off at the screen's edge: the words go from the
-        // plan chip, then the access chip, before the row has to scroll.
-        GlassEffectContainer(spacing: GlassLook.gap) {
-            ViewThatFits(in: .horizontal) {
-                row(words: 4)
-                row(words: 3)
-                row(words: 2)
-                row(words: 1)
-                row(words: 0)
-                ScrollView(.horizontal, showsIndicators: false) { row(words: 0) }
-                    .scrollClipDisabled()
-            }
+        // All of them in the room between + and the buttons, never over either: the words go
+        // from the plan chip, then the access chip, then the effort, before the row has to scroll.
+        ViewThatFits(in: .horizontal) {
+            row(words: 4)
+            row(words: 3)
+            row(words: 2)
+            row(words: 1)
+            row(words: 0)
+            row(words: -1)
+            // A scroll view is touched only inside its own frame: here the row takes a finger's
+            // 44 itself, and the scroll view gives the 14 back. It clips at its edges: + stands
+            // before it and the buttons after.
+            ScrollView(.horizontal, showsIndicators: false) { row(words: -1).padding(.vertical, Self.reach) }
+                .padding(.vertical, -Self.reach)
         }
         .animation(.glass(motion), value: plan)
         .animation(.glass(motion), value: access)
@@ -105,10 +112,11 @@ struct ThreadSettingsBar: View {
 
     /// The chips; `words`: 4 all labelled, 3 the plan chip an icon, 2 the access chip's label
     /// shortened too ("Accept edits"), 1 the model's effort left out too, 0 the access chip an
-    /// icon (the effort back).
+    /// icon (the effort back), -1 an icon and no effort: what a phone's box has room for beside
+    /// the microphone and Send.
     private func row(words: Int) -> some View {
-        HStack(spacing: GlassLook.gap) {
-            modelChip(effort: words != 1)
+        HStack(spacing: Self.gap) {
+            modelChip(effort: words != 1 && words != -1)
             // A thread on this phone has no tools to gate or plan with.
             if model.link(for: thread.id)?.isPhone != true {
                 accessChip(label: words >= 3 ? access.label : words >= 1 ? access.shortLabel : nil)
@@ -117,8 +125,12 @@ struct ThreadSettingsBar: View {
             if consult != nil, model.serves(.consult, on: thread.id) { consultChip }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 2)
     }
+
+    /// Between two of them: with the room inside each, their words stand 20 apart.
+    private static let gap: CGFloat = 4
+    /// How far a finger reaches past one of them, above and below (`QuietControl`).
+    private static let reach: CGFloat = (ControlLook.touch - 30) / 2
 
     /// Logo, model and effort, like the Mac's composer pill; opens the model picker.
     private func modelChip(effort: Bool) -> some View {
@@ -130,7 +142,7 @@ struct ThreadSettingsBar: View {
                                account: effort ? agent?.account : nil, effort: effort ? thread.effort : nil)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuietButton())
         .growsSheet(.model, in: growing)
         .accessibilityLabel("Model: \(modelName)\(agent?.account.map { ", account \($0)" } ?? "")\(thread.effort.map { ", effort \(Effort.label($0))" } ?? "")")
     }
@@ -156,7 +168,9 @@ struct ThreadSettingsBar: View {
                 if let label { Text(label).fixedSize() }
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Trek.muted)
             }
+            .quietControl()
         }
+        .quietMenu()
         .accessibilityLabel("Access: \(access.label)")
         .task(id: confirmingFull) {
             guard confirmingFull else { return }
@@ -172,12 +186,12 @@ struct ThreadSettingsBar: View {
     private var consultChip: some View {
         let on = consult?.wrappedValue != nil
         return Button { consulting = true } label: {
-            chip(selected: on) {
+            chip {
                 Image(symbol: TrekSymbol.consult).font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(on ? Trek.accent : Trek.muted)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuietButton(on: on))
         .growsSheet(.consult, in: growing)
         .accessibilityLabel(on ? "Consulting other models" : "Consult other models")
     }
@@ -186,25 +200,21 @@ struct ThreadSettingsBar: View {
         Button {
             model.setPrefs(thread.id, plan: !plan)
         } label: {
-            chip(selected: plan) {
+            chip {
                 Image(symbol: TrekSymbol.plan).font(.system(size: 12, weight: .semibold)).foregroundStyle(plan ? Trek.plan : Trek.muted)
                 if labelled { Text("Plan").fixedSize() }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuietButton(on: plan))
         .accessibilityLabel(plan ? "Plan mode on" : "Plan mode off")
     }
 
-    /// A pill as the Mac's composer has them: neutral, its icon tinted where it means something,
-    /// a shade darker when `selected` (plan mode on).
-    private func chip<Content: View>(selected: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 5) { content() }
+    /// What one of them says: its icon tinted where it means something, its words in the ink. Its
+    /// shape is `QuietControl`'s: none at rest.
+    private func chip<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 6) { content() }
             .font(.ui(.footnote).weight(.medium))
             .foregroundStyle(Trek.foreground)
-            .padding(.horizontal, 10)
-            .frame(height: 30)
             .barText()
-            .glassEffect(selected ? .regular.tint(Trek.foreground.opacity(0.12)).interactive() : .regular.interactive(), in: Capsule())
-            .glassRim(Capsule())
     }
 }

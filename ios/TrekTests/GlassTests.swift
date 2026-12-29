@@ -5,7 +5,7 @@ import Testing
 /// The rules Trek's glass keeps (Design/Glass.swift).
 @MainActor
 struct GlassTests {
-    /// The composer's round buttons share its corner's centre: their radius and their inset make it.
+    /// The message box's corner follows its buttons: half a face (34) and how far it stands in (5).
     @Test func composerButtonsShareItsCorner() {
         #expect(GlassLook.corner == CGFloat(34) / 2 + 5)
     }

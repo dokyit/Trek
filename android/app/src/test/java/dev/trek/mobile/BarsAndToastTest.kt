@@ -150,6 +150,28 @@ class BarsAndToastTest {
         assertFalse(state.up)
     }
 
+    /** A window of its own opens over the app's while a toast is up: it goes on there, and back here. */
+    @Test fun aToastStaysUpAsNewThreadOpensAndCloses() {
+        val file = File(Files.createTempDirectory("trek").toFile(), "p.bin")
+        val model = AppModel(PairingStore(file, Plain), OkHttpClient(), scope, "toast", { "Phone" }).also { it.startDemo() }
+        compose.setContent { TrekTheme { TrekRoot(model) } }
+        compose.waitUntil(10_000) { model.ui.value.threads.isNotEmpty() }
+        compose.mainClock.autoAdvance = false
+        fun wait(ms: Long) = repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        model.show("Cloned trail", error = false)
+        wait(500)
+        compose.onNodeWithTag("shown").assertIsDisplayed()
+        compose.onNodeWithTag("new-thread").performClick()
+        wait(500)
+        compose.onAllNodesWithTag("shown").assertCountEquals(1)
+        compose.onNodeWithTag("back").performClick()
+        wait(600)
+        compose.onAllNodesWithTag("shown").assertCountEquals(1)
+        // Its time is what it was.
+        wait(4_000)
+        compose.onAllNodesWithTag("shown").assertCountEquals(0)
+    }
+
     @Test fun scrollingTheListFoldsTheTabsAndATapUnfoldsThem() {
         val file = File(Files.createTempDirectory("trek").toFile(), "p.bin")
         val model = AppModel(PairingStore(file, Plain), OkHttpClient(), scope, "bars", { "Phone" }).also { it.startDemo() }

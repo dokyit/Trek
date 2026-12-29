@@ -1,131 +1,137 @@
-# Trek on the phone, with no Mac
+# Trek on the phone, with no computer
 
-Status: plan, 2026-12-07. Phases 1 and 2a are on main since 2026-12-11; phase 2b (ChatGPT plans,
-the user's own servers, finding models on Hugging Face and its sign-in) was built on 2026-12-14.
-Later phases wait for a go.
+The iPhone and iPad app (`ios/`) is a remote for Trek on a computer ([MOBILE.md](MOBILE.md)), and it
+also works by itself: threads can run on the phone, with Apple's on-device model, a model downloaded
+to the phone, or a service the user has a key, a plan or an account with. This page says how that
+part works. File names are the iPhone app's (`ios/Trek/Phone/`) unless said otherwise; the Android
+app has the same design in `android/app/src/main/java/dev/trek/mobile/phone/`, without the models
+that run on the device.
 
-Today the iPhone and iPad app (`ios/`, TestFlight "Trek: Coding Agent Inbox") is a remote for Trek
-on a computer: every thread, transcript and answer comes over `crates/trek-remote`'s protocol from
-a paired Mac, or from the demo's pretend Mac (`ios/Trek/Demo/MockHost.swift`). With nothing paired
-the first screen is pairing. The goal: the app is fully useful on its own, still connects to the
-Mac and other machines, and a thread can move between them.
+## The phone is a host
 
-## The one design decision: the phone is a host
+The app holds several machines at once. `AppModel.links` is one `HostLink` per machine, each with a
+`Backend` (`TrekClient` for a real computer, `MockHost` for the demo), and every screen reads
+threads, transcripts, projects and agents from those links. Thread ids are qualified by host
+(`"host:thread"`), so machines never mix.
 
-The app already holds several machines at once. `AppModel.links` is one `HostLink` per paired
-machine, each with a `Backend` (`TrekClient` for a real Mac, `MockHost` for the demo), and every
-screen reads threads, transcripts, projects and agents from those links. Thread ids are qualified
-by host (`"host:thread"`), so machines never mix.
+"This iPhone" is one more `Backend`: `PhoneHost`. It answers the same `ClientMessage`s with the same
+`ServerMessage`s a computer sends, but calls the models itself and keeps the threads on the phone.
+So:
 
-So "This iPhone" is one more `Backend`: `PhoneHost` (`ios/Trek/Phone/`). It answers the same
-`ClientMessage`s with the same `ServerMessage`s a Mac sends, but runs the agents itself and keeps
-the threads on the phone. Consequences:
+- The list, transcript, composer, model picker and search are the same screens for phone threads.
+- Its `welcome` lists only the features it serves (`PhoneHost.features`, `MacFeature`), so nothing
+  it can't do is drawn.
 
-- Every existing screen (list, transcript, composer, model picker, approvals, Live Activity,
-  search, machine filter) works on phone threads with no second UI. The machine picker already
-  exists; "This iPhone" is a row in it.
-- The phone's `welcome` lists only the features it serves (`MacFeature`), so the app's existing
-  gating hides what a phone can't do (git, worktrees, basecamp, background tasks) with no
-  "coming soon" text anywhere.
-- Moving a thread between machines is a protocol question, not a UI one (see Data and sync).
-- The same split lets a future Android or web client reuse the design: a host is a host.
+What it serves: `subscribe`, `transcript_before`, `send`, `new_thread`, `interrupt`, `set_prefs`,
+`thread_action` (rename, pin, settle, archive, delete, try again, continue on another account),
+`turn_action` (undo, retry with another model, rewind or edit, fork), `queue_action`, `mark_seen`,
+notes (`notes`, `note`, `create_note`, `save_note`, `delete_note`), `machine_info` and `ping`.
+Anything else is refused as `not_found`.
+
+- `AppModel.boot` always attaches the phone's link (not in the demo), so the app opens on Threads.
+  Pairing is "Add a machine…" in Settings, and "Explore the demo" sits beside it while no computer
+  is paired. Leaving the last computer leaves this phone, not the pairing screen.
+- What only a computer has is shown only with one paired: Basecamp, Usage, the Settings header's
+  connection line. The Access and Plan chips aren't drawn on phone threads, and the new-thread sheet
+  shows only the model chip there (or "Set up a model on this iPhone" when there is none).
+
+### Messages while an answer streams
+
+- A steering message stops the answer and is answered with it in view.
+- A queued one waits in the row's `queued`, on the card over the composer (`queue_action`,
+  `queue_send`; Send now steers with it). It's saved with the thread (`waiting` in `thread.json`),
+  its pictures in the thread's folder.
+- After Stop, or when Trek was closed or ended meanwhile, a queued message never goes by itself. It's
+  in the composer, ahead of what's typed there, once the thread is open (`unsent` until then).
+
+### Where threads are kept
+
+`PhoneStore.swift` keeps a folder per thread under Application Support/PhoneThreads: `thread.json`
+(its row, its items and what the provider needs to carry on) and the pictures sent. Notes are in
+`PhoneNotes.json`. They stay on that phone. Anthropic's content blocks (thinking and signatures
+included) are kept per answer and sent back unchanged.
 
 ## Agents on the phone
 
-### Trek's loop: port it, don't link it
-
-Trek's own loop is the Direct harness, `crates/trek-agents/src/direct.rs` and `direct/*`
-(~17,000 lines) on top of `trek-core` (~73,000 lines). Compiling it for iOS is possible in
-principle but expensive in practice:
-
-- Nothing in `ios/` builds Rust today (no Rust↔Swift bridge exists, no iOS Rust targets are
-  installed, the app has no third-party dependencies). It would mean `aarch64-apple-ios` and
-  `-ios-sim` targets, an xcframework step in the Xcode build, a C ABI or UniFFI layer, and CI for it.
-- `trek-core` and `trek-agents` pull in desktop-only crates: `trash`, `keyring`,
-  `portable-pty`, process groups, `rusqlite` with the Mac's paths, `detect` reading env vars and
-  local ports. The loop's tools (`bash`, `exec_background`, `LocalExecutor`) are the part iOS
-  can't have anyway. Splitting a `trek-loop` crate out (wire adapters, `repair`, `failure`,
-  `LoopGuard`, permission rules) is a refactor of ~2 weeks that the desktop gains little from.
-- The wire formats are small and stable. What makes Direct good is mostly its repair and
-  failure handling, which the phone needs in a smaller form because it has fewer tools.
-
-Recommendation: port the loop to Swift (`ios/Trek/Phone/Loop/`), keeping the Rust code as the
-reference: same request shapes (`anthropic_turn`, `openai_turn`), same failure classes
-(`direct/failure.rs`: auth, rate limit, overloaded, context, network), same tool-call repair for
-the cases that occur on the wires the phone uses. Revisit linking Rust only if the two loops
-start to drift in ways tests can't catch; `docs/parity/ledger.toml` gets rows for the loop so a
-change on one side names the other.
+The loop is written in Swift. The desktop's Direct harness (`crates/trek-agents/src/direct.rs` and
+`direct/`) is its reference for request shapes. A turn (`PhoneHost.run`) is up to 12 rounds: each
+round's tool calls run on the phone and go back with their results.
 
 ### Providers
 
-One protocol, `PhoneProvider`: stream a turn (text, reasoning, tool calls) from a message list
-and tool list. Wires:
+`PhoneProvider` (`PhoneProviders.swift`) streams a turn (text, reasoning, tool calls) from a list of
+messages and a list of tools.
 
 | Provider | Wire | Notes |
 |---|---|---|
-| Anthropic | Messages API, SSE | Phase 1. Images, tool use, extended thinking, server-side `web_search` and `web_fetch` tools (billed to the user's key). |
-| OpenAI | Chat Completions, SSE (built) | The Responses API's built-in `web_search` later, if the phone gets search. |
-| Google Gemini | OpenAI-compatible endpoint (as `catalog.rs` uses) | Grounding with Search via the native API later if needed. |
-| OpenRouter | OpenAI Chat | Sign-in with OpenRouter's OAuth PKCE (made for apps: the user's key comes back without copying). |
-| DeepSeek, xAI, Mistral, Groq | OpenAI Chat | Same table as `catalog::DIRECT_PROVIDERS`. |
-| Hugging Face Inference Providers | OpenAI Chat (built) | Not one of the Mac's providers. A token, or Sign in with Hugging Face. |
-| Kimi Code, MiniMax, OpenCode Go, Ollama Cloud, Kilo, NanoGPT | OpenAI Chat (built) | Plans and accounts, phone only ("Subscription sign-ins" below). |
-| ChatGPT plan | Responses API, SSE (built) | "ChatGPT plans" below. Not the OpenAI row above: another bill, another consent, no key. |
-| Any OpenAI-compatible URL | OpenAI Chat (built) | Ollama, LM Studio, llama.cpp on the LAN or over Tailscale, or a company's gateway. "Servers of the user's own" below. |
-| Apple on-device | Foundation Models (iOS 26) | Phase 1. Free, offline, private; small context (4k tokens), so it gets a short system prompt and few tools. Shown only when `SystemLanguageModel.default.availability == .available`. |
+| Anthropic | Messages API, SSE | Pictures, tools, adaptive thinking, effort, prompt caching (`AnthropicProvider`). |
+| OpenAI, Google Gemini, DeepSeek, xAI, Mistral, Groq | Chat Completions, SSE | With a key (`OpenAIChatProvider.swift`). Gemini through its OpenAI-compatible endpoint. |
+| OpenRouter | Chat Completions, SSE | A key, or OpenRouter's sign-in, which returns one. |
+| Hugging Face Inference Providers | Chat Completions, SSE | Phone only. A token, or Sign in with Hugging Face. |
+| Kimi Code, MiniMax, OpenCode Go, Ollama Cloud, Kilo, NanoGPT | Chat Completions, SSE | Plans and accounts, phone only ("Subscription sign-ins" below). |
+| ChatGPT plan | Responses API, SSE | "ChatGPT plans" below. Apart from the OpenAI API: another bill, another consent, no key. |
+| Any OpenAI-compatible URL | Chat Completions, SSE | Ollama, LM Studio, llama.cpp or a company's gateway. "Servers of the user's own" below. |
+| Apple on-device | Foundation Models | Offline. The conversation is trimmed to its small window, and it gets no tools. Shown only when the device has it. |
+| Downloaded models | MLX | "Models that run on the phone" below. |
 
-The provider list (ids, names, URLs, wires) is `PhoneCatalog.desktop`, the cloud rows of
-`trek_core::catalog::DIRECT_PROVIDERS` in the same order, then the phone's own: Hugging Face and
-the plans above (`PhoneCatalog.plans`);
-`PhoneModelsTests` reads `catalog.rs` and fails when the two disagree. The Mac has no
-Anthropic-compatible custom address, so the phone has none either. Models come live from each provider's `/models`, as the Mac
-lists them (`parse_direct_models`), cached between launches.
+`OpenAIChatProvider` sends pictures, shows reasoning text, puts tool calls back together by index
+(keeping Gemini's thought signatures), reads usage, and says each provider's errors in words.
 
-Keys live in the iOS Keychain, one item per account, this device only
+The provider list (ids, names, URLs, wires) is in `PhoneCatalog.swift`: `PhoneCatalog.desktop` is the
+cloud rows of `trek_core::catalog::DIRECT_PROVIDERS` in the same order, then come the phone's own,
+Hugging Face and the plans (`PhoneCatalog.plans`). `PhoneModelsTests` reads `catalog.rs` and fails
+when the two disagree. Models come live from each provider's `/models`, as on the desktop (chat
+models only, newest first, efforts where the list says), cached between launches. The model picker
+searches once a provider lists more than 12.
+
+Keys live in the iOS Keychain (`PhoneKeys.swift`), one item per account, this device only
 (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not in backups) unless the user turns on
 "Sync with iCloud Keychain" for that key (`kSecAttrSynchronizable`, end-to-end encrypted). They
-never go to a Mac, to CloudKit, to Trek or into logs.
+never go to a computer, to CloudKit, to Trek or into logs. On Android they're in a file sealed with
+an Android Keystore key.
 
-### Subscription sign-ins: what the terms allow
+### Consent
 
-Checked against each provider's own pages on 2026-12-21. A row is built only where the provider
-lets any app use the plan, with nothing to apply for; Trek always says it's Trek (its own client,
-its own User-Agent) and never uses another app's client. On the phone there is no vendor CLI to
-drive, so a plan that works only in its maker's own app is used through a paired computer instead
-("On a computer" below).
+`SharingRecipient.onPhone` keeps a separate yes per provider. The question comes before the first
+message, and says it goes from this iPhone straight to that provider, under the user's own key or
+account. Consent is to the company, whichever account it goes to. Models on the device never ask.
 
-| Plan or account | On the phone | Why |
+### Subscription sign-ins
+
+A plan or account is offered on the phone only where its provider lets any app use it. Trek always
+says it's Trek (its own client, its own User-Agent) and never uses another app's client. A plan that
+works only in its maker's own app is used through a paired computer instead ("On a computer" below).
+
+| Plan or account | On the phone | How |
 |---|---|---|
-| ChatGPT | Yes: sign-in | OpenAI documents it for open-source apps: no application, no client secret, the first sign-in registers the app itself (`developers.openai.com/siwc`, "Token sharing for open source"). Free in Trek, always ("ChatGPT plans" below). Never Codex's client id. |
-| Hugging Face | Yes: sign-in | A public OAuth app with PKCE; the `inference-api` scope is made for running models on the user's own account and credits. |
-| OpenRouter | Yes: sign-in | PKCE for third-party apps; returns a normal key on the user's account. |
-| Kilo | Yes: sign-in | "No client secret and no app review step" (kilo.ai/docs/gateway/oauth). |
-| NanoGPT | Yes: sign-in | PKCE for local apps; returns a key of Trek's own (docs.nano-gpt.com, "OAuth PKCE"). |
-| Mistral | Yes: key | Its plans have their own monthly API allowance, used by the account's API keys. |
-| Kimi Code | Yes: key | The membership's key is for "third-party development tools"; a false User-Agent is a violation. |
-| MiniMax | Yes: key | The plan's key works in any tool that takes an address and a key. |
-| OpenCode Go | Yes: key | For OpenCode "and other coding agents"; asks for a session id with each request. |
-| Ollama Cloud | Yes: key | The hosted API, with a key from the account. |
-| Claude | On a computer | Claude Code's legal page: "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users." An API key works on the phone. |
-| Google AI plans (Gemini, Antigravity) | On a computer | Only the apps Google lists; another can cost the user their access (docs/google-agents.md). An AI Studio key works on the phone. |
-| Grok Build (The X Subscription, Cursor plans) | On a computer | The plan is for its maker's own apps; sign-in is for select partners. An xAI API key works on the phone. |
-| GitHub Copilot | On a computer | Its SDK drives the Copilot CLI, which iOS can't run. |
+| ChatGPT | Sign-in | OpenAI's sign-in for open-source apps ("ChatGPT plans" below). |
+| Hugging Face | Sign-in | A public OAuth app with PKCE, with the `inference-api` scope. |
+| OpenRouter | Sign-in | PKCE for third-party apps; returns a normal key on the user's account. |
+| Kilo | Sign-in | OAuth with PKCE, no client secret. |
+| NanoGPT | Sign-in | PKCE for local apps; returns a key of Trek's own. |
+| Mistral | Key | Its plans have an API allowance, used by the account's API keys. |
+| Kimi Code | Key | The membership's key, for third-party development tools. |
+| MiniMax | Key | The plan's key works in any tool that takes an address and a key. |
+| OpenCode Go | Key | For coding agents; takes a session id with each request. |
+| Ollama Cloud | Key | The hosted API, with a key from the account. |
+| Claude plans | On a computer | They work in Claude Code. An Anthropic API key works on the phone. |
+| Google AI plans (Gemini, Antigravity) | On a computer | They work in Google's own apps ([google-agents.md](google-agents.md)). An AI Studio key works on the phone. |
+| Grok Build | On a computer | The plan is for its maker's own apps. An xAI API key works on the phone. |
+| GitHub Copilot | On a computer | It runs through the Copilot CLI, which iOS can't run. |
 
-Plans that don't let any app in (Z.ai's, Alibaba's, Xiaomi's), or that no API draws on
-(Perplexity's, Microsoft Copilot's), aren't in the app at all.
+OpenRouter wants an https callback, so its sign-in (`PhoneSignIn.swift`) comes back to
+`trekdesktop.com/auth/openrouter`, which `site/_worker.js` turns into `trek-openrouter://` (plain
+values only, no-store, no-referrer). Hugging Face's client id is the address of a metadata file on
+the site, `trekdesktop.com/.well-known/oauth-cimd`, so there's no registration and no secret.
 
 ### ChatGPT plans
 
-Why it's free: OpenAI's open-source route doesn't cover offering plan usage as a paid feature. So
-everything on it is outside Trek Plus: signing in, starting a thread with it, every message, every
-model, switching accounts. `PlusTests.theUsersChatGPTPlanIsNeverBehindPlus` holds that. Where a
-thread is asked for without Plus, the paywall shows the plan first, as the free way.
-
-What may come with Plus is what Trek itself adds around the plan, never the plan: no cap on
-messages, threads, models or accounts, no delay, no other model. Today that's one thing, Trek's own
-tools in a thread (`PlusFeature.webPages`; "Trek Plus" under Phase 2b). Attachments, dictation,
-notes, search, approvals and notifications stay free. The app says the split in the same words
-everywhere (`PlusFeature.chatGPTSplit`).
+OpenAI's sign-in for open-source apps doesn't cover offering plan usage as a paid feature, so using a
+ChatGPT plan is free in Trek: signing in, starting a thread with it, every message, every
+model and switching accounts are outside Trek Plus, with no cap and no delay
+(`PlusTests.theUsersChatGPTPlanIsNeverBehindPlus`). Trek's own tools in a thread come with Plus on
+any model ("Trek Plus" below). The app says the split in the same words everywhere
+(`PlusFeature.chatGPTSplit`).
 
 - **Sign-in** (`ChatGPT.swift`): the first one goes out as `client_id=dynamic_agent_client` with
   `agent_name_hint=Trek`; OpenAI answers with a client id issued to this device's Trek, kept and
@@ -134,8 +140,7 @@ everywhere (`PlusFeature.chatGPTSplit`).
   are checked (`IDToken.swift`) before anything is kept.
 - **The callback** must be `http://127.0.0.1:<port>/auth/callback`. `LoopbackListener` listens on
   127.0.0.1 only, for one sign-in, while `ASWebAuthenticationSession` is up, and answers only a
-  request carrying that sign-in's `state`. Proved in the iOS 27.2 simulator, after 50 seconds with
-  the app in the background too.
+  request carrying that sign-in's `state`.
 - **Tokens** are in the Keychain, this device only: never synced, never in logs, CloudKit or on a
   paired computer. Renewed shortly before they end, once however many turns ask (a refresh token
   is good once). Signing out clears them here first, then revokes at OpenAI, and says so if OpenAI
@@ -202,7 +207,6 @@ account**, **Rename**, **Use for New Threads**, **Sign in again**, **Remove…**
   <account>** when another account of the same service has room, **Try again**, **Switch…**. For
   ChatGPT **Manage usage** comes first, as OpenAI asks. Nothing moves to another account, or spends
   on one, unless the user says so. The half answer goes along when they do.
-- Consent is to the company, whichever account it goes to.
 
 ### On a computer
 
@@ -210,8 +214,8 @@ account**, **Rename**, **Use for New Threads**, **Sign in again**, **Remove…**
 and GitHub Copilot, each through its maker's own app on a paired computer. One signed in there
 opens a new thread on it. Otherwise **Sign in** asks the computer (which one, where several can) to open that app's own sign-in
 (`agent_sign_in`, docs/MOBILE.md), which the user finishes there; the row turns to ready by itself.
-With no computer paired it opens the scanner,
-and these come after the ones that run on the phone; with one, before them. No code, page or token of it comes to the phone.
+With no computer paired it opens the scanner, and these come after the ones that run on the phone;
+with one, before them. No code, page or token of it comes to the phone.
 
 ### Servers of the user's own
 
@@ -227,10 +231,10 @@ for. Each address has its own consent, so a changed address asks again.
 ### Models that run on the phone
 
 Open models from Hugging Face, run with MLX (`mlx-swift-lm`: `MLXLLM`, `MLXVLM`; tokenizers from
-`swift-transformers`) on the device's GPU. MLX, not llama.cpp: mlx-community publishes quantised
-builds of each new model within days, MLX's Swift package parses tool calls for each family and
-runs vision models too. It doesn't run in the Simulator (no Metal features there); the app says
-so there rather than fail.
+`swift-transformers`) on the device's GPU (`LocalModels.swift`, `LocalModelStore.swift`,
+`LocalModelProvider.swift`, `LocalModelsView.swift`). MLX's Swift package parses each family's tool
+calls and runs vision models too. It doesn't run in the Simulator (no Metal features there), and the
+app says so.
 
 - A curated catalogue (`LocalModels.catalogue`, 14 models) grouped by need: fast chat, coding,
   reasoning, pictures, tiny/offline. Each is pinned to a commit with its exact size and licence
@@ -243,225 +247,62 @@ so there rather than fail.
 - Finding more (`HubSearch.swift`): a search of the Hub for MLX builds. Shown only when the
   architecture is one the bundled runtime knows and there's a chat template; with name, owner, size,
   licence and whether it fits. The ones that fit come first, the rest are folded away. Each is pinned
-  to the commit seen in the search and follows the same download, storage and delete rules. The 14
-  stay as the recommended ones.
+  to the commit seen in the search and follows the same download, storage and delete rules. The
+  catalogue's stay as the recommended ones.
 - Gated models need a Hugging Face account whose owner was let in: the row says so and links to the
   model's page, and the account's token goes only to huggingface.co.
-- Tools (with Plus, as everything a local model does): `web_fetch` for families whose tool-call format MLX parses (Qwen, Llama, SmolLM3);
-  others chat without tools.
-- App Review 2.5.2: weights are data read by the runtime compiled into the app; nothing
-  downloaded is executed (APP_STORE.md's review notes say so).
+- Tools: `web_fetch` for families whose tool-call format MLX parses (Qwen, Llama, SmolLM3); others
+  chat without tools.
+- Weights are data, read by the runtime compiled into the app. Nothing downloaded is executed.
 
 ## Tools without a shell
 
-App Review 2.5.2: no downloading or running code that changes the app's behaviour. So no
-interpreter, no JavaScriptCore running model-written code, no WebAssembly runtime for tools.
-Code runs only on other machines (next section). Tools that are fine, by phase:
+No tool runs code: there's no shell and no interpreter. A tool reads something and answers in text
+(`PhoneTools.swift`).
 
-| Tool | How | Phase |
-|---|---|---|
-| Web search | The provider's own server tool (Anthropic `web_search`, OpenAI `web_search`); no Trek-hosted search key, so no cost to Trek. For providers without one, an optional Brave/Exa/Jina key in Settings. | 2 |
-| Web fetch | `URLSession`, text extracted from HTML on the phone, the same size caps as `direct/web.rs`; Anthropic's server `web_fetch` where available. | 2 (built: `PhoneTools.webFetch`; comes with Plus) |
-| Files | A per-thread workspace folder in the app container (`read`, `write`, `edit`, `list`, `grep`, `glob` over it, ports of `direct/edit.rs` and `search.rs`); folders the user picks in Files (security-scoped bookmarks, so iCloud Drive, On My iPhone and third-party providers work); results visible in Files (`UIFileSharingEnabled`). | 2 |
-| Notes | The app's own notes become phone notes (same `notes`/`note` messages, served by `PhoneHost`). Apple Notes has no API; a "Share to Notes" export only. | 2 |
-| Remote MCP servers | Streamable HTTP client in Swift. The catalog comes from `trek_core::mcp_catalog` (exported to JSON at build, like providers). Sign-ins: OAuth PKCE via `ASWebAuthenticationSession` with a `trek://` callback (the Mac's `mcp_oauth` flow, dynamic client registration), device code where the catalog says so, tokens where it says so. Servers that only run locally (stdio: Softeria's Microsoft 365, the Google Workspace own-client flow's local helpers) are filtered out by the catalog's own fields, not hidden with a note. | 3 |
-| GitHub | REST/GraphQL with a GitHub App or OAuth app of Trek's own, device flow or web flow: browse repos, read and edit files, branches, commits via the Git Data API, open and review PRs, read Actions runs and logs, re-run jobs. That is real coding work without a Mac: the agent edits on a branch, CI is the test runner. GitHub's remote MCP server (`api.githubcopilot.com/mcp/`, already in the catalog) covers much of it; native tools are still worth it for diffs and PR cards the app already draws. | 3 |
-| Images, camera, dictation | The composer already attaches photos and files and dictates (`Speech.swift`); phase 1 sends images to Anthropic as image blocks. Camera capture is a picker option. | 1–2 |
+There is one, `web_fetch`. It reads public http(s) pages only: no private or local addresses, before
+or after redirects; text types, at most 3 MB, within 30 seconds. Anthropic gets `tool_use` and
+`tool_result` blocks, the other wires their own shape. A tool the turn wasn't given is never run.
 
-Approvals: phone tools use the same HandHolding levels and the existing approval cards (writes
-to a picked folder, a push to GitHub, an MCP tool marked destructive ask first under Supervised).
+## Settings
 
-## Other devices
+Settings › This iPhone (This iPad on an iPad), in this order: the subscriptions (ChatGPT first, then
+those set up, then Add a subscription); on this iPhone (Apple Intelligence, models from Hugging
+Face); API keys and servers. Each service has a page with its key or sign-in, sync, check and remove.
+The empty Threads screen opens the same page with "Set up this iPhone".
 
-| Host | Realistic? | How |
-|---|---|---|
-| Trek on a Mac | Yes, today | Unchanged. |
-| Trek on Windows or Linux | Yes | The same `trek-remote` server and protocol; the demo already shows a Windows machine (`-TrekDemoPC`). Needs a real pairing pass on each and a row in the release checks, nothing new in the app. |
-| Any machine over SSH | Yes, phase 4 | The phone's loop with its `bash`/file tools run over SSH (`swift-nio-ssh`, Apple's, the app's first dependency): the Direct loop's `ToolExecutor` split already models "tools run elsewhere". Keys made on the phone (Secure Enclave or Keychain), public key shown to copy. Code runs on the user's machine, so 2.5.2 is satisfied (Blink, Termius ship this). |
-| Cloud sandboxes | Yes for one, phase 4 | E2B or Daytona with the user's own key: REST to create a sandbox, run commands, read files. GitHub Codespaces is possible but its exec path is not a public REST API, so it's the worse first pick. Pick one, measure, add a second only if asked for. |
-| A Mac without Trek | No | Remote Login over SSH covers it. |
+## Trek Plus
 
-## Data and sync
+Running a thread on Apple Intelligence or on the user's ChatGPT plan needs no Plus. These need it:
 
-Phase 1 keeps phone threads on the phone: a folder per thread under Application
-Support/PhoneThreads (`thread.json`: summary + items; plus the pictures sent), written after each change, read at launch. Not in iCloud
-Backup's way: it's small and the user's.
+- **Any other model on the phone** (`PlusFeature.deviceModels`): a provider by key or sign-in, a
+  server of the user's own, or a downloaded model. All of them stay visible in the picker and in
+  Settings. Choosing one to run a thread, adding a key, signing in or downloading a model opens the
+  paywall without Plus.
+- **Starting a thread** (`PlusFeature.newThreads`), except on the ChatGPT plan.
+- **Trek's own tools in a thread** (`PlusFeature.webPages`). `PhoneHost.tools` is asked as each turn
+  starts (`AppModel.phoneTools`), so Plus bought mid-thread counts from the next message. A turn
+  without them is told, in the system text, that it can't open links and mustn't guess at a page.
 
-Sync has two different jobs, and they want different tools:
+`AppModel.request` holds every way in, before the sharing question. One mark (`PlusMark`) stands on
+what needs Plus, and a tap opens the paywall at that feature (`AppModel.plusFor`, `plusOffers`). A
+message with a public link in it, answered without Plus, gets one quiet row under the answer
+(`LinkNote`), once in a thread.
 
-1. Phone ↔ iPad ↔ another iPhone (same Apple Account): CloudKit private database, container
-   `iCloud.dev.trek.Trek`, a zone of its own (`PhoneThreads`), records `Thread` and `Item`,
-   change tokens for incremental fetch. The CloudKit push thread
-   (`push-via-icloud-cloudkit-no-serv`) owns the container, the entitlement and the
-   subscription/push plumbing; this work adds a zone and record types beside it and reuses its
-   subscription handling. Nothing is built here until that lands, to avoid two entitlement edits.
-2. Phone → Mac (and Windows, Linux): a thread started on the phone continues on a computer. The
-   computer is Rust and may be Windows, where CloudKit isn't, so this goes over the remote
-   protocol: a new `adopt_thread` request carries the transcript (and the workspace files) to the
-   chosen machine, which starts a thread there with that history (the Mac already has `handoff`
-   items and transcript import for this), and the phone's copy gets a `threadLink` to it. The
-   other way, "Continue on this iPhone" on a Mac thread copies its transcript into a phone
-   thread. CloudKit Web Services could let the Mac read the phone's zone later; not needed for
-   the first cut.
+## Trying and testing it
 
-Notes follow the same split (CloudKit between Apple devices, the protocol to computers).
-
-## UX
-
-- First launch opens the thread list with a composer, not pairing. "This iPhone" (or "This
-  iPad") is always a machine; "Add a machine…" in Settings pairs a computer, as today.
-- New thread: the machine picker leads with This iPhone, then each paired machine. On the phone
-  the agents are the providers set up (on-device first when available, then each provider with a
-  key), and the model picker lists that provider's models.
-- With no key and no on-device model (older iPhones, Apple Intelligence off), the new-thread
-  sheet shows the way to add a key (Settings › This iPhone › Models) as its content, not as a
-  disabled control with an explanation.
-- Settings gets a "This iPhone" section: models and keys, later tools, connections, GitHub.
-- iPad: the existing regular-width layout (sidebar + detail) applies as is. Later: a workspace
-  file browser as a third column on wide iPads.
-- No excuse text: anything a host doesn't serve is not drawn (features), and nothing says
-  "coming soon".
-
-## App Review
-
-| Guideline | Risk | Answer |
-|---|---|---|
-| 4.2 Minimum functionality | Lower than today: the app works with no other device. | Review notes describe on-device chat first (no key needed on a supported device), then keys, then pairing. Keep the demo for reviewers without Apple Intelligence. |
-| 2.5.2 Executable code | Only if the phone runs code. | It never does: no interpreter, no model-written JS. Code runs on paired computers, SSH hosts or cloud sandboxes the user owns. Rendering model-written HTML in a sandboxed `WKWebView` with JavaScript off is the safe line for artifacts. |
-| 5.1.2(i) Sharing with AI providers | Real: words, photos and files go to Anthropic, OpenAI, etc. | The existing `SharingConsent` sheet (one yes per company) runs before the first message to each provider, worded for "from this iPhone to Anthropic" instead of "to your computer". On-device and the user's own servers need none. Privacy policy names each provider. |
-| 5.1.1 / App Privacy labels | Moderate. | Trek's servers receive nothing; data goes from the device straight to the provider the user chose with their own key. Label as not collected by the developer, and say so in the policy. Confirm wording with Apple's App Privacy guidance before submission. |
-| 3.1.1 Payments | Low. | Bring-your-own-key unlocks no app feature and Trek sells nothing; the user pays the provider. Many BYO-key clients ship on this basis. No links to buy credits inside the app. |
-| 1.2 / generated content | Low–moderate for a general chat app. | A report button on answers (mailto support) and the providers' own safety layers; on-device model guardrails are Apple's. |
-| 4.7 / 2.5.6 | None: no mini-apps, WebKit only for rendering. | |
-
-## Costs
-
-- To Trek: none per use. Inference, search and sandboxes are on the user's keys; CloudKit's
-  private database counts against the user's iCloud storage; no Trek server is added. The
-  Apple Developer Program is already paid.
-- To the user: their provider's API prices (shown per thread with the existing Cost line, from
-  the same pricing table as the Mac, `trek_core::pricing`, exported with the catalog).
-- Engineering: sizes below.
-
-## Phases
-
-| Phase | What | Size |
-|---|---|---|
-| 1 | `PhoneHost` behind the `Backend` protocol, local thread store, "This iPhone" in the machine list from first launch, standalone composer, Anthropic (key in Keychain, streaming, images), Apple on-device model, consent wording for direct providers, tests. | M (~3 days) — built |
-| 2a | Every cloud provider of the Mac's (key, optional iCloud Keychain sync), OpenRouter sign-in, the Swift tool loop with web fetch, Hugging Face models on the device with MLX, the model picker's search. | built (below) |
-| 2b | ChatGPT plans, the user's own servers, search on Hugging Face, Sign in with Hugging Face and its Inference Providers. | built (below) |
-| 2 | The rest: web search, workspace files + Files/iCloud folders, phone notes as tools, pricing JSON, approvals for phone tools. | L (~1 week) |
-| 3 | Remote MCP over HTTP with the Mac's catalog and sign-ins; GitHub (sign-in, repos, files, branches, PRs, CI) as tools and cards. | L (~2 weeks) |
-| 4 | Handoff phone → Mac/Windows/Linux (`adopt_thread`) and back; CloudKit sync between Apple devices (after the push thread lands); SSH host; one cloud sandbox. | L (~2 weeks), SSH/sandbox M each |
-| 5 | iPad workspace column, Shortcuts/Siri intents for phone threads, Live Activity for phone turns. | M |
-
-Phase 1 is the base of every option: whichever tools, hosts or sync come next, they all need a
-phone host, a thread store, a provider path and the first screen not requiring a Mac.
-
-## Phase 1 as built
-
-- `ios/Trek/Phone/PhoneHost.swift`: the `Backend`. Serves `subscribe`, `transcript_before`,
-  `send`, `new_thread`, `interrupt`, `set_prefs`, `thread_action` (rename, pin, settle, archive,
-  delete), `turn_action` (undo, retry with another model, rewind/edit, fork), `mark_seen`, notes
-  (`notes`, `note`, `create_note`, `save_note`, `delete_note`), `machine_info`, `ping`. Anything
-  else is refused as `not_found`; its `welcome` lists only the optional features it serves
-  (`PhoneHost.features`), so nothing else is drawn. A message sent while an answer streams stops
-  that answer and is answered with it in view (the phone's "steer": there are no tools to steer
-  between yet). One queued for after it waits in the row's `queued`, on the card over the composer
-  (`queue_action`, `queue_send`; Send now steers with it). It's saved with the thread
-  (`waiting` in `thread.json`), its pictures in the thread's folder. After Stop, or when Trek was
-  closed or ended meanwhile, it never goes by itself: it's in the composer, ahead of what's typed
-  there, once the thread is open (`unsent` until then).
-- `ios/Trek/Phone/PhoneStore.swift`: a folder per thread under Application Support/PhoneThreads
-  (`thread.json` plus the pictures sent), notes in `PhoneNotes.json`. Anthropic's content blocks
-  (thinking and signatures included) are kept per answer and sent back unchanged.
-- `ios/Trek/Phone/PhoneProviders.swift`: `PhoneProvider`; `AnthropicProvider` (Messages API over
-  SSE, the body `direct.rs` builds without tools: adaptive thinking summarized, effort, server-side
-  fallbacks, prompt caching) and `OnDeviceProvider` (Foundation Models, conversation trimmed to
-  its window).
-- `ios/Trek/Phone/PhoneKeys.swift`: one Keychain item per provider, this device only.
-- `ios/Trek/Phone/PhoneModelsView.swift`: Settings › This iPhone: Apple Intelligence's state, the
-  Anthropic key.
-- `AppModel.boot` always attaches the phone's link (not in the demo), so the app opens on Threads;
-  pairing is "Add a machine…" in Settings, and "Explore the demo" sits beside it while no computer
-  is paired. Leaving the last computer leaves this phone, not the pairing screen.
-- What only a computer has is shown only with one paired: Basecamp, Usage, the Settings header's
-  connection line; Access and Plan chips aren't drawn on phone threads, and the new-thread sheet
-  shows only the model chip there (or "Set up a model on this iPhone" when there is none).
-- Consent: `SharingRecipient.onPhone` keeps a separate yes per provider (`phone:anthropic`), with
-  words saying it goes from this iPhone straight to the provider under the user's own key; the
-  on-device model never asks.
-- Tests: `ios/TrekTests/PhoneHostTests.swift` (host, store, turn actions, steering, Anthropic wire,
-  consent). Checked in the simulator: on-device answer streamed; a deliberately invalid Anthropic
-  key reached Anthropic and came back as "Anthropic refused the API key".
-
-Before App Store submission: `ios/docs/APP_STORE.md`'s description and review notes still call
-the app a companion; they need the standalone story (on-device first, then keys, then pairing).
-
-## Phase 2a as built
-
-- `ios/Trek/Phone/PhoneCatalog.swift`: the eight cloud providers (Anthropic, OpenAI, Google,
-  OpenRouter, DeepSeek, xAI, Mistral, Groq), each provider's live model list read as the Mac
-  reads it (chat models only, newest first, efforts where the list says), cached per provider.
-- `ios/Trek/Phone/OpenAIChatProvider.swift`: Chat Completions over SSE for the seven
-  OpenAI-compatible providers: pictures, reasoning text, tool calls put back together by index
-  (Gemini's thought signatures kept), usage, each provider's errors in words.
-- `ios/Trek/Phone/PhoneTools.swift` and `PhoneHost.run`: a turn is up to 12 rounds; each round's
-  tool calls run on the phone and go back with their results. `web_fetch` reads public http(s)
-  pages only (no private or local addresses, before or after redirects; 3 MB, text types).
-  Anthropic gets `tool_use`/`tool_result` blocks; Apple's on-device model gets no tools.
-- `ios/Trek/Phone/PhoneSignIn.swift`: OpenRouter's PKCE sign-in through
-  `ASWebAuthenticationSession`. OpenRouter wants an https callback, so it is
-  `trekdesktop.com/auth/openrouter`, which `site/_worker.js` turns into `trek-openrouter://`
-  (plain values only, no-store, no-referrer); no associated-domains entitlement needed. Also each
-  key's check (`/models`, and OpenRouter's `/auth/key`).
-- `ios/Trek/Phone/LocalModels.swift`, `LocalModelStore.swift`, `LocalModelProvider.swift`,
-  `LocalModelsView.swift`: the catalogue, downloads and runtime above.
-- Settings › This iPhone: Apple Intelligence and Local models, then a page per provider (key,
-  sync, check, remove; OpenRouter's sign-in). The model picker searches once a provider lists
-  more than 12 models.
-- Trek Plus (owner's decision, 2026-12-11): Apple Intelligence stays free; every other model on
-  the device, a provider (key or OpenRouter sign-in) or a local one, is `PlusFeature.deviceModels`
-  ("Any model on this iPhone"). All of them stay visible in the picker and in Settings; choosing
-  one to run a thread (a new thread, a message, a retry, a model change), adding a key, signing in
-  or downloading a model opens the paywall without Plus. `AppModel.request` holds every way in
-  (before the sharing question), and the picker, composer and Settings ask first. Starting a
-  thread is still `PlusFeature.newThreads` on its own.
-- Tests: `ios/TrekTests/PhoneModelsTests.swift` (catalogue parity with `catalog.rs`, model
-  lists, both wires with tools, Keychain sync, PKCE, `web_fetch`'s address rules, the local
-  catalogue and downloader rules, the picker's search) and new cases in `PhoneHostTests.swift`
-  (a tool round trip, the round cap, old threads still read). `script/site/test/openrouter.test.mjs`
-  for the callback.
-
-## Phase 2b as built
-
-- Settings › This iPhone, in this order: the subscriptions (ChatGPT first, those set up, Add a
-  subscription); on this iPhone (Apple Intelligence, models from Hugging Face); API keys and servers. The
-  empty Threads screen opens the same page with "Set up this iPhone".
-- ChatGPT: `ChatGPT.swift` (accounts, sign-in, tokens, sign out), `ChatGPTAccounts.swift` (what the
-  screens show), `ChatGPTView.swift`, `ResponsesProvider.swift`, `IDToken.swift`,
-  `LoopbackListener.swift`, `LoopbackSignIn.swift`, `KeychainBox.swift`, `BackgroundWork.swift`.
-- Hugging Face: `HuggingFace.swift` (sign-in, or a pasted token; Inference Providers is the ninth
-  row of `PhoneCatalog.providers`), `HubSearch.swift`. Its client id is the address of a metadata
-  file on the site, `trekdesktop.com/.well-known/oauth-cimd`, so there's no registration and no
-  secret. **The sign-in works only once that file is live**; a pasted token works without it.
-- Trek Plus: as in 2a for everything but ChatGPT. Own servers and Hugging Face are `deviceModels`.
-  Trek's own tools in a thread are `webPages` (owner's decision, 2026-12-15): `PhoneHost.tools` is
-  asked as each turn starts (`AppModel.phoneTools`), so Plus bought mid-thread counts from the next
-  message. A turn without them is told, in the system text, that it can't open links and mustn't
-  guess at a page; it's told nothing about Plus. A tool the turn wasn't given is never run.
-- Where Plus shows on the phone: one mark (`PlusMark`) on a model, a computer, a theme or a setting
-  that needs it, and a tap opens the paywall at that feature (`AppModel.plusFor`, `plusOffers`). In
-  the picker the ChatGPT plan's models come first, then what Plus adds; the new-thread sheet shows a
-  paired computer the same way. Nothing waits until a message is typed to say it needs Plus.
-- A message with a public link in it, answered without Plus, gets one quiet row under the answer
-  (`LinkNote`), once in a thread. Never a pop-up, never over the composer.
-- Trying it without an account: `ios/scripts/chatgpt-standin.py` stands in for OpenAI's sign-in and
-  Responses API, and for a model server of the user's own (ios/README.md);
-  `ios/scripts/providers-standin.py` for the other services.
-- Tests: `ChatGPTTests.swift` (sign-in, ID tokens, renewal, sign out, accounts, the wire, limits),
-  `OwnModelsTests.swift` (addresses, the server test, the Hub search, Hugging Face's sign-in) and new
-  cases in `PhoneModelsTests.swift`, `PlusTests.swift` and `SharingConsentTests.swift`.
-- Only a real iPhone or iPad can show: a downloaded model answering (MLX doesn't run in the
-  Simulator), the 127.0.0.1 callback outside the Simulator, the local-network question, and a server
-  over Wi-Fi or Tailscale.
+- With no account: `ios/scripts/chatgpt-standin.py` stands in for OpenAI's sign-in and Responses API,
+  and for a model server of the user's own; `ios/scripts/providers-standin.py` for the other services
+  ([ios/README.md](../ios/README.md)).
+- Tests, in `ios/TrekTests/`:
+  - `PhoneHostTests.swift`: the host, the store, turn actions, steering, the Anthropic wire, tool
+    round trips and the round cap, consent.
+  - `PhoneModelsTests.swift`: the catalogue against `catalog.rs`, model lists, both wires with tools,
+    Keychain sync, PKCE, `web_fetch`'s address rules, the local catalogue and its downloads.
+  - `ChatGPTTests.swift`: sign-in, ID tokens, renewal, sign out, accounts, the wire, limits.
+  - `PhoneAccountsTests.swift`: the other sign-ins and several accounts of one service.
+  - `OwnModelsTests.swift`: servers' addresses and their test, the Hub search, Hugging Face's sign-in.
+  - `PlusTests.swift` and `SharingTests.swift`: what needs Plus, and what's asked first.
+  - `script/site/test/openrouter.test.mjs`: OpenRouter's callback on the site.
+- Only a real iPhone or iPad can show a downloaded model answering, the 127.0.0.1 callback outside
+  the Simulator, the local-network question, and a server over Wi-Fi or Tailscale.
