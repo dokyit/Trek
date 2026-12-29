@@ -5,10 +5,10 @@
 //! left. A cancelled one does count, as it never said the change is fine. The phones count the same
 //! (`RemoteCard.checksCounted`).
 
-use super::{Act, Card, Check, CheckState, Hues, Ink, Kind, Phase, ring_spinner, tile};
+use super::{Card, Check, CheckState, Hues, Ink, Kind, Phase, ring_spinner, tile};
 use crate::fluent::ControlExt as _;
 use crate::scale::{space, text};
-use crate::ui::{KeyboardReachable as _, Tip as _};
+use crate::ui::KeyboardReachable as _;
 use gpui_kit::component::{Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -192,7 +192,7 @@ pub(super) fn tip(card: &Card) -> Option<String> {
 /// The card's list of checks: whether it's unfolded, and what folds it.
 pub struct Fold {
     pub open: bool,
-    pub toggle: Act,
+    pub toggle: std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
 }
 
 /// While checks run: how many passed of those that count, a line for it, and what still runs.
@@ -206,7 +206,13 @@ pub(super) fn section(
     cx: &App,
 ) -> Option<AnyElement> {
     let tally = Tally::of(&card.checks);
-    if card.kind != Kind::Pr || card.phase != Phase::Checking || tally.total() == 0 {
+    if card.kind != Kind::Pr
+        || !matches!(
+            card.phase,
+            Phase::Checking | Phase::Open | Phase::Ready | Phase::Merging | Phase::Merged
+        )
+        || tally.total() == 0
+    {
         return None;
     }
     let count = t!(
@@ -214,7 +220,10 @@ pub(super) fn section(
         passed = tally.passed,
         count = tally.total()
     );
-    let failure = failure(card);
+    // A finished failure already has a footer with its name and actions.
+    let failure = (card.phase == Phase::Checking)
+        .then(|| failure(card))
+        .flatten();
     let still_line = still(card, NAMED);
     let open = fold.is_some_and(|f| f.open);
     let spoken = [failure.clone(), Some(count.clone()), still_line.clone()]
@@ -244,7 +253,6 @@ pub(super) fn section(
     };
     let head = h_flex()
         .id(("pr-checks", ix))
-        .test_support()
         .aria_label(spoken)
         .mx(px(-8.))
         .px(px(8.))
@@ -267,7 +275,7 @@ pub(super) fn section(
                                 .test_support()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
+                                .whitespace_normal()
                                 .text_size(px(text::TITLE))
                                 .line_height(px(18.))
                                 .font_semibold()
@@ -301,7 +309,7 @@ pub(super) fn section(
                         .id(("pr-checks-still", ix))
                         .test_support()
                         .min_w_0()
-                        .truncate()
+                        .whitespace_normal()
                         .text_size(px(text::BODY))
                         .line_height(px(17.))
                         .text_color(ink.muted)
@@ -313,8 +321,9 @@ pub(super) fn section(
                 .aria_expanded(open)
                 .cursor_pointer()
                 .hover(|s| s.bg(ink.pill))
-                .on_click(move |_, window, cx| toggle(window, cx))
-        });
+                .on_click(move |event, window, cx| toggle(event, window, cx))
+        })
+        .test_support();
     Some(
         v_flex()
             .px(px(16.))
@@ -329,9 +338,8 @@ pub(super) fn section(
 /// The thin line under the count: what passed in the working blue, what failed in red.
 fn progress(tally: &Tally, hue: &Hues, ink: &Ink, cx: &App) -> AnyElement {
     let share = |n: usize| relative(n as f32 / tally.total().max(1) as f32);
-    let part = |n: usize, color: Hsla| {
-        (n > 0).then(|| div().h_full().flex_none().w(share(n)).bg(color))
-    };
+    let part =
+        |n: usize, color: Hsla| (n > 0).then(|| div().h_full().flex_none().w(share(n)).bg(color));
     h_flex()
         .w_full()
         .h(px(3.))
@@ -474,7 +482,6 @@ fn every(ix: usize, card: &Card, hue: &Hues, ink: &Ink, cx: &App) -> AnyElement 
     v_flex()
         .id(("pr-checks-all", ix))
         .test_support()
-        .pl(px(34.)) // scale: ok, under the words, past the mark
         .pt(px(8.))
         .gap(px(8.))
         .children(groups)
@@ -484,7 +491,7 @@ fn every(ix: usize, card: &Card, hue: &Hues, ink: &Ink, cx: &App) -> AnyElement 
 #[cfg(test)]
 mod tests {
     use super::super::demo;
-    use super::*;
+    use super::{Card, Check, CheckState, Kind, Phase, Tally, grouped, list, still, tip};
 
     fn check(name: &str, state: CheckState) -> Check {
         Check {
@@ -565,7 +572,10 @@ mod tests {
         assert_eq!(told(&["test 1/4", "test 2/4"]), "test 2");
         assert_eq!(told(&["test (3.11)", "test (3.12)"]), "test 2");
         assert_eq!(told(&["build", "build"]), "build 2");
-        assert_eq!(told(&["ci/circleci: build", "lint"]), "ci/circleci: build, lint");
+        assert_eq!(
+            told(&["ci/circleci: build", "lint"]),
+            "ci/circleci: build, lint"
+        );
         // Nothing to split, or nothing left once it's split.
         assert_eq!(told(&["(odd)", "", "a (", "b ()"]), "(odd), , a (, b");
         assert_eq!(told(&["テスト (macOS)", "テスト (Linux)"]), "テスト 2");
@@ -587,10 +597,7 @@ mod tests {
         assert_eq!(line(vec![]), None);
         assert_eq!(line(vec![check("a", CheckState::Pass)]), None);
         assert_eq!(line(vec![check("a", run)]).unwrap(), "Still running: a");
-        assert_eq!(
-            line(vec![check("a", wait)]).unwrap(),
-            "Waiting to start: a"
-        );
+        assert_eq!(line(vec![check("a", wait)]).unwrap(), "Waiting to start: a");
         assert_eq!(
             line(vec![check("a", run), check("b", wait), check("c", wait)]).unwrap(),
             "Still running: a · 2 waiting"

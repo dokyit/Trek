@@ -4558,7 +4558,15 @@ impl ThreadView {
                 if let Some(every) = crate::pr_card::words_change(&card) {
                     at.redraw_every(every);
                 }
+                let fold = SharedString::from(format!("checks:{row}"));
+                let checks = Some(crate::pr_card::checks::Fold {
+                    open: view
+                        .upgrade()
+                        .is_some_and(|v| v.read(cx).expanded.contains(fold.as_ref())),
+                    toggle: std::rc::Rc::new(toggle_row(view.clone(), fold, row_ix)),
+                });
                 let actions = crate::pr_card::Actions {
+                    checks,
                     merge,
                     resolve,
                     open,

@@ -42,6 +42,8 @@ pr-checks-failing = { $count ->
     [one] 1 check failing
    *[other] { $count } checks failing
 }
+# Beside a pull request's number: how many of its checks aren't over yet.
+pr-checks-left = { $count } left
 pr-checks-cancelled = Checks cancelled
 pr-checks-cancelled-mark = Cancelled
 
@@ -64,6 +66,15 @@ pr-job-failed-mark = { $job } · failed
 pr-job-skipped-mark = { $job } · skipped
 pr-job-publish = Publish
 
+## The card while its checks run
+
+pr-checks-passed-of = { $passed } of { $count } passed
+# $checks is a list of names, some with how many of their parts: "Test (macOS) 3, Live 3, iPhone app".
+pr-still-running = Still running: { $checks }
+pr-still-waiting = Waiting to start: { $checks }
+pr-still-running-and-waiting = Still running: { $checks } · { $count } waiting
+pr-check-skipped = Skipped
+
 ## The card's foot: how it went, and what to do next
 
 pr-conflicts-resolved = Conflicts resolved
@@ -74,7 +85,6 @@ pr-resolve = Resolve conflicts
 pr-merge = Merge
 pr-no-conflicts = No conflicts
 pr-no-conflicts-passed = No conflicts · { $checks } passed
-pr-no-conflicts-all-passed = No conflicts · all { $count } checks passed
 # After the branch's name. $ago is `time-when-now` or `time-ago`, here and below.
 pr-branch-deleted = was deleted · { $ago }
 pr-landed = { $count ->

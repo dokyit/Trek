@@ -32,6 +32,7 @@ use trek_core::store::{Item, ToolStatus};
 use trek_i18n::{Said, said, t};
 
 pub(crate) mod cancelled;
+pub(crate) mod checks;
 
 /// `Item::Tool` ids of this form are PR/release cards; the key after it is unique in the thread.
 pub const ROW: &str = "trek-pr:";
@@ -271,10 +272,14 @@ impl Card {
             Kind::Pr => match (self.resolving, self.phase, self.conflicts.len()) {
                 (true, ..) => t!("pr-resolving"),
                 (false, Phase::Conflicted, n) => t!("pr-conflicts", count = n),
-                (false, Phase::Open, _) if !failing(self).is_empty() => {
+                // A failure is said at once, though others still run.
+                (false, Phase::Open | Phase::Checking, _) if !failing(self).is_empty() => {
                     t!("pr-checks-failing", count = failing(self).len())
                 }
                 (false, Phase::Open, _) if checks_cancelled(self) => t!("pr-checks-cancelled"),
+                (false, Phase::Checking, _) if checks_left(self) > 0 => {
+                    t!("pr-checks-left", count = checks_left(self))
+                }
                 (false, phase, _) => phase.label().shown().into_owned(),
             },
             // What failed, by name; else how far it got ("Building 2 of 3", "2 of 3 passed").
@@ -311,6 +316,20 @@ pub fn failing(card: &Card) -> Vec<String> {
         .filter(|c| c.state == CheckState::Fail)
         .map(|c| c.name.clone())
         .collect()
+}
+
+/// How many of `card`'s checks aren't over yet.
+fn checks_left(card: &Card) -> usize {
+    checks::Tally::of(&card.checks).left()
+}
+
+/// "1 of 38 checks failing", of those that count.
+fn failing_of(card: &Card, count: usize) -> Said {
+    said!(
+        "pr-checks-failing-of",
+        failing = failing(card).len(),
+        count = count
+    )
 }
 
 /// How many of `card`'s checks were cancelled.
@@ -382,12 +401,14 @@ fn step_line(card: &Card) -> Said {
     if let Some(why) = step.strip_prefix(said!("pr-rerun-failed", why = "").as_str()) {
         return said!("pr-rerun-failed", why = line(why));
     }
-    let failing = said!(
-        "pr-checks-failing-of",
-        failing = failing(card).len(),
-        count = card.checks.len()
-    );
-    for what in [said!("pr-merge-failed"), failing] {
+    // A card an earlier Trek saved counted the skipped ones too.
+    let failing = |count| failing_of(card, count);
+    let counted = checks::Tally::of(&card.checks).total();
+    for what in [
+        said!("pr-merge-failed"),
+        failing(counted),
+        failing(card.checks.len()),
+    ] {
         let why = step.strip_prefix(what.as_str());
         if let Some(why) = why.and_then(|rest| rest.strip_prefix(": ")) {
             return what.and(": ", line(why));
@@ -405,6 +426,9 @@ fn was_cancelled(card: &Card) -> bool {
 /// grey, for work under way).
 fn chip_hue(card: &Card, cx: &App) -> Option<Hue> {
     let h = hues(cx);
+    if card.kind == Kind::Pr && card.phase == Phase::Checking && !failing(card).is_empty() {
+        return Some(h.red);
+    }
     if chip_busy(card) {
         return None;
     }
@@ -724,6 +748,7 @@ pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let hue = chip_hue(card, cx);
     let (what, state) = card.chip_parts();
+    let tip = checks::tip(card);
     let mark = if chip_busy(card) {
         ring_spinner(12., theme.muted_foreground, cx)
     } else if card.phase == Phase::Merged {
@@ -747,8 +772,20 @@ pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
         .child(
             div()
                 .text_color(hue.map_or(theme.muted_foreground, |h| h.text))
-                .child(state),
+                // "#596 · 9 left": two numbers side by side need something between them.
+                .child(
+                    if card.kind == Kind::Pr
+                        && card.phase == Phase::Checking
+                        && hue.is_none()
+                        && checks_left(card) > 0
+                    {
+                        format!("· {state}")
+                    } else {
+                        state
+                    },
+                ),
         )
+        .when_some(tip, |el, tip| el.tip(tip))
         .into_any_element()
 }
 
@@ -3211,13 +3248,11 @@ fn pr_from_view(card: &Card, view: PrView, run_cancelled: cancelled::RunCancelle
                 card.base
             ),
         },
-        Phase::Open if !failing.is_empty() => said!(
-            "pr-checks-failing-of",
-            failing = failing.len(),
-            count = card.checks.len()
-        )
-        .and(": ", failing.join(", "))
-        .into(),
+        Phase::Open if !failing.is_empty() => {
+            failing_of(&card, checks::Tally::of(&card.checks).total())
+                .and(": ", failing.join(", "))
+                .into()
+        }
         Phase::Open if cancelled > 0 => {
             said!("pr-checks-cancelled-count", count = cancelled).into()
         }
@@ -3474,6 +3509,8 @@ pub struct Actions {
     pub notes: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
     /// Failing checks offered to the thread's agent (`workspace::pr_checks`).
     pub send_failure: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    /// The list of checks, folded or not (`None`: it can't be unfolded here).
+    pub(crate) checks: Option<checks::Fold>,
 }
 
 type Act = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -3644,8 +3681,9 @@ pub fn card(ix: usize, card: &Card, actions: Actions, clock: f32, cx: &App) -> A
     let motion = crate::motion::enabled(cx);
     let head = header(ix, card, &actions, &hue, &ink, cx);
     let graph = graph(card, clock, motion, cx);
+    let checks = checks::section(ix, card, actions.checks.as_ref(), &hue, &ink, cx);
     let footer = footer(ix, card, &actions, &hue, &ink, cx);
-    let tail = footer.is_none();
+    let tail = footer.is_none() && checks.is_none();
     let frame = v_flex()
         .id(("pr-card", ix))
         .test_support()
@@ -3660,6 +3698,7 @@ pub fn card(ix: usize, card: &Card, actions: Actions, clock: f32, cx: &App) -> A
         .overflow_hidden()
         .child(head)
         .child(graph)
+        .children(checks)
         .children(footer)
         .when(tail, |el| el.child(div().h(px(7.))));
     if motion {
@@ -5665,9 +5704,9 @@ fn ready_detail(card: &Card) -> String {
         .map(|c| c.name.as_str())
         .collect();
     match names.len() {
-        0 => t!("pr-no-conflicts"),
         1..=3 => t!("pr-no-conflicts-passed", checks = and_list(&names)),
-        n => t!("pr-no-conflicts-all-passed", count = n),
+        // The checks section above already gives the count.
+        _ => t!("pr-no-conflicts"),
     }
 }
 
@@ -6244,6 +6283,8 @@ pub fn demo(state: &str) -> Card {
             let checks = demo_checks(state);
             let pending = checks.iter().filter(|c| c.state.pending()).count();
             Card {
+                number: Some(596),
+                url: Some("https://github.com/dokyit/Trek/pull/596".into()),
                 phase: match pending {
                     0 => Phase::Ready,
                     _ => Phase::Checking,

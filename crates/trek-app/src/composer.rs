@@ -116,6 +116,8 @@ pub struct Composer {
     chip_dismissed: Option<(String, crate::pr_card::Phase)>,
     /// When the chip took its current state, for its fade in (row, phase, then).
     chip_since: Option<(String, crate::pr_card::Phase, std::time::Instant)>,
+    /// How tall the strip of background tasks right above is (`Composer::element_under`).
+    strip_above: f32,
     /// Create PR was clicked and the turn it started is still going.
     creating_pr: bool,
     /// Models to consult with the next message, and how (see `trek_core::orchestrate`).
@@ -555,6 +557,7 @@ impl Composer {
             _chip_expiry: None,
             chip_dismissed: None,
             chip_since: None,
+            strip_above: 0.,
             creating_pr: false,
             consult: Consult {
                 implement: true,
@@ -1828,7 +1831,7 @@ impl Composer {
                 .bottom_full()
                 .right_0()
                 .pb(px(8.))
-                .when(checks_bar_up, |el| el.mb(px(37.))) // scale: ok, over the bar of checks
+                .mb(px(self.strip_above))
                 .gap(px(6.))
                 .items_center()
                 .children(muse_chip)
@@ -2497,6 +2500,8 @@ impl Composer {
     /// The composer as a window lays it out: cached at its last height on frames where it didn't
     /// change (the working animation's frames, chiefly), laid out from its content when it did.
     /// `changed` is the window's flag, set when the composer notifies and cleared here.
+    ///
+    /// Under a strip of background tasks it's [`Composer::element_under`].
     pub fn element(composer: &Entity<Composer>, changed: &mut bool, cx: &App) -> AnyElement {
         let height = composer.read(cx).height();
         if std::mem::take(changed) || height <= px(0.) {
@@ -2506,6 +2511,23 @@ impl Composer {
             .clone()
             .cached(StyleRefinement::default().w_full().flex_none().h(height))
             .into_any_element()
+    }
+
+    /// [`Composer::element`] right under `strip`. The chips float up from the composer's card, out
+    /// of the layout, to just where the strip is laid out: they're told how tall it is, and stand
+    /// above it.
+    pub fn element_under(
+        composer: &Entity<Composer>,
+        strip: &Entity<crate::background_strip::BackgroundStrip>,
+        changed: &mut bool,
+        cx: &mut App,
+    ) -> AnyElement {
+        let height = strip.read(cx).height();
+        if composer.read(cx).strip_above != height {
+            composer.update(cx, |composer, _| composer.strip_above = height);
+            *changed = true;
+        }
+        Self::element(composer, changed, cx)
     }
 
     pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {

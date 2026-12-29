@@ -71,7 +71,6 @@ pr-resolve = Risolvi conflitti
 pr-merge = Merge
 pr-no-conflicts = Nessun conflitto
 pr-no-conflicts-passed = Nessun conflitto · controlli riusciti: { $checks }
-pr-no-conflicts-all-passed = Nessun conflitto · tutti i { $count } controlli riusciti
 pr-branch-deleted = eliminato · { $ago }
 pr-landed = { $count ->
     [one] Merge di 1 commit
