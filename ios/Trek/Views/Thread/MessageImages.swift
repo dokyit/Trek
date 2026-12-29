@@ -32,11 +32,11 @@ struct MessageImages: View {
                                     .background(.black.opacity(0.45))
                             }
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                 }
                 .buttonStyle(.plain)
                 // What lifts under a long press is the tile, corners and all.
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                 .pictureMenu(.message(threadID: threadID, itemID: itemID, index: i))
                 .accessibilityLabel("Image \(i + 1) of \(count)")
                 .accessibilityHint("Opens it full screen")
@@ -683,7 +683,7 @@ struct ZoomableImage: UIViewRepresentable {
                 var shown = Self.fitted(size, in: view.bounds)
                 // Of a long one, what's on screen.
                 if long, let scroll { shown = shown.intersection(scroll.convert(scroll.bounds, to: view)) }
-                parameters.visiblePath = UIBezierPath(roundedRect: shown, cornerRadius: 14)
+                parameters.visiblePath = UIBezierPath(roundedRect: shown, cornerRadius: Trek.corner(.card))
             }
             return UITargetedPreview(view: view, parameters: parameters)
         }

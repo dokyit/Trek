@@ -353,7 +353,7 @@ struct FolderSharedLine: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
-        .font(.ui(.caption))
+        .font(.ui(.footnote))
         .foregroundStyle(Trek.muted)
         .padding(.horizontal, 12)
         .padding(.vertical, 9)

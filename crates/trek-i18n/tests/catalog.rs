@@ -543,6 +543,35 @@ fn italian_uses_the_selected_platform_and_day_count() {
     trek_i18n::test::preview(false);
 }
 
+/// The files a new worktree didn't get, one or several, up to three of them by name.
+#[test]
+fn files_a_worktree_didnt_get_are_named_and_counted() {
+    let said = |files: &str, more: usize, count: usize| {
+        trek_i18n::t!(
+            "notice-worktree-left-out",
+            files = files,
+            more = more,
+            count = count
+        )
+    };
+    assert_eq!(
+        said(".env, .env.local", 0, 2),
+        ".env, .env.local weren't copied into the worktree: they lead outside the project or are links to a folder."
+    );
+    assert_eq!(
+        said("a, b, c", 2, 5),
+        "a, b, c and 2 more weren't copied into the worktree: they lead outside the project or are links to a folder."
+    );
+    trek_i18n::test::preview(true);
+    trek_i18n::apply(Some("it"));
+    assert_eq!(
+        said("a, b, c", 1, 4),
+        "a, b, c e un altro non sono stati copiati nel worktree: portano fuori dal progetto o sono link a una cartella."
+    );
+    trek_i18n::set(trek_i18n::english());
+    trek_i18n::test::preview(false);
+}
+
 #[test]
 fn what_was_put_together_comes_apart_in_each_language() {
     use trek_i18n::{Said, said};

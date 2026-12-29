@@ -450,7 +450,7 @@ struct CatalogEntryView: View {
                                     .autocorrectionDisabled()
                             }
                             if let hint = ask.hint, !hint.isEmpty {
-                                Text(hint).font(.ui(.caption)).foregroundStyle(Trek.muted)
+                                Text(hint).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                             }
                         }
                     }

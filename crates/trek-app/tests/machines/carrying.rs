@@ -212,9 +212,23 @@ fn a_folder_changed_meanwhile_is_left_alone() {
         let link = serve_as_machine_b(&trek, cx);
         let id = worked(&trek, cx).await;
         pair(&trek, cx, link).await;
+        // A file a new worktree doesn't get, there or here: the thread says so in both.
+        #[cfg(unix)]
+        {
+            let shared = trek.project.with_extension("shared.env");
+            std::fs::write(&shared, "TOKEN=2\n").unwrap();
+            std::fs::remove_file(trek.project.join(".env")).unwrap();
+            std::os::unix::fs::symlink(&shared, trek.project.join(".env")).unwrap();
+        }
+        let told = |trek: &Trek, cx: &TestAppContext, id: &str| {
+            let said = |i: &Item| matches!(i, Item::Notice { text } if text.starts_with(".env wasn't copied"));
+            trek.items(cx, id).iter().filter(|i| said(i)).count()
+        };
         carry(&trek, cx, &id, B, "go on");
         let there = arrived(&trek, cx, &id).await;
         trek.wait_done(cx, &there, RunState::Idle).await;
+        assert_eq!(told(&trek, cx, &there), usize::from(cfg!(unix)));
+        assert_eq!(told(&trek, cx, &id), 0);
         write(&cwd(&trek, cx, &there), "README.md", "from there\n");
         write(&trek.project, "README.md", "typed here meanwhile\n");
         trek.update(cx, |ws, cx| ws.carry_bring_back(&id, cx));
@@ -223,6 +237,7 @@ fn a_folder_changed_meanwhile_is_left_alone() {
         assert_ne!(now, trek.project, "a worktree of its own");
         assert_eq!(read(&now, "README.md"), "from there\n");
         assert_eq!(read(&trek.project, "README.md"), "typed here meanwhile\n");
+        assert_eq!(told(&trek, cx, &id), usize::from(cfg!(unix)));
     });
 }
 
@@ -668,6 +683,24 @@ fn what_cant_go_says_why_and_an_older_trek_gets_the_words_alone() {
             matches!(&ready, CarryReady::Not(why) if *why == "Machine D needs a newer Trek for this."),
             "{ready:?}"
         );
+        // One it was paired with before devices said what they are says that instead.
+        let paired_again = |trek: &Trek, cx: &mut TestAppContext, on: bool| {
+            trek.update(cx, |ws, _| {
+                let m = ws.machines.list.iter_mut().find(|m| m.id() == "machine-d");
+                let features = &mut m.unwrap().entry.paired.features;
+                features.retain(|f| f != tr::feature::PAIR_AGAIN);
+                if !on {
+                    features.push(tr::feature::PAIR_AGAIN.into());
+                }
+            })
+        };
+        paired_again(&trek, cx, false);
+        let ready = trek.read(cx, |ws, _| ws.carry_ready(&id, "machine-d"));
+        assert!(
+            matches!(&ready, CarryReady::Not(why) if why.contains("Pair them again")),
+            "{ready:?}"
+        );
+        paired_again(&trek, cx, true);
         let refused = trek.update(cx, |ws, cx| ws.carry_to(&id, "machine-d", "go", &[], cx));
         assert!(refused.is_err());
         assert!(!trek.read(cx, |ws, _| ws.carry_closed(&id)));

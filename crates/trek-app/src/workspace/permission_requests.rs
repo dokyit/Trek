@@ -688,6 +688,7 @@ pub(super) fn scrub_event(ev: &mut AgentEvent, secrets: &[(String, String)]) {
         | AgentEvent::Billing(Billing::Local | Billing::Metered)
         | AgentEvent::ToolLines { .. }
         | AgentEvent::PermissionResolved { .. }
+        | AgentEvent::BackgroundGone
         | AgentEvent::DiffStat { .. }
         | AgentEvent::Context { .. }
         | AgentEvent::CompactsAt(_)

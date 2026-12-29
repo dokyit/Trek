@@ -67,7 +67,16 @@ notice-remote-servers-left-out = { $agent } can't connect to remote MCP servers,
 }.
 notice-lost-session = { $agent } couldn't reopen this conversation, so it continues in a new session without the earlier context.
 notice-lost-session-recap = { $agent } couldn't reopen this conversation, so it continues in a new session with a recap of it.
+notice-project-config-off = This project's own Claude Code setup (hooks, servers, skills or settings) is off until you allow it: in Trek on the computer it's on, over the message box or in Settings › Project. This folder's CLAUDE.md is still read.
+notice-project-config-changed = This project's Claude Code setup changed. The new one stays out of this thread until you allow it.
+notice-project-config-unchecked = Trek can't check all of this project's own Claude Code setup (hooks, servers, skills or settings), so all of it stays off. This folder's CLAUDE.md is still read.
+notice-project-config-changed-unchecked = This project's Claude Code setup changed, and Trek can't check all of it. All of it stays out of this thread.
+notice-project-local-off = What's new in this project's local Claude Code settings is off until you allow it: in Trek on the computer it's on, over the message box or in Settings › Project. The rest of its setup is on.
+notice-project-local-changed = This project's local Claude Code settings changed. What's new in them stays out of this thread until you allow it.
+notice-project-local-unchecked = Trek can't check all of this project's local Claude Code settings, so what it can't check stays off. The rest of its setup is on.
+notice-project-local-changed-unchecked = This project's local Claude Code settings changed, and Trek can't check all of them. What it can't check stays out of this thread.
 notice-claude-not-cut-back = Claude Code couldn't take its session back to that point, so it continues in a new session with a recap of this conversation.
+notice-codex-reads-anywhere = Codex can't be kept to the project's files here, so its commands may read others without asking. A newer Codex may change that.
 notice-codex-not-cut-back = Codex couldn't take its thread back to that point, so it continues in a new thread with a recap of this conversation.
 notice-image-left-out = Image left out: { $why }
 error-image-type = unsupported image type .{ $type } ({ $path })
@@ -220,6 +229,14 @@ notice-stopped-waiting = Stopped waiting for the connection. Send a message to c
 notice-recap = { $agent } can't take its own session back to this point, so your next message starts a new session with a recap of the conversation so far.
 notice-worktree-left = Runs in the project folder now. The agent starts a new session there; this transcript stays.
 notice-worktree-removed = Its worktree was removed. The thread runs in the project folder now, in a new agent session.
+# $files are the names of up to three, $more how many there are besides, $count how many in all.
+notice-worktree-left-out = { $files }{ $more ->
+    [0] {""}
+   *[other] {" "}and { $more } more
+} { $count ->
+    [one] wasn't copied into the worktree: it leads outside the project or is a link to a folder.
+   *[other] weren't copied into the worktree: they lead outside the project or are links to a folder.
+}
 notice-ci-still-failing = CI is still failing after { $tries } tries. Trek won't send it again by itself.
 # The end of a notice from another computer ($machine) with an older Trek.
 notice-machine-too-old = { $machine } needs Trek { $version } or later to take it from here.

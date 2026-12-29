@@ -35,7 +35,7 @@ struct ContextBreakdown: View {
                     .font(.ui(.footnote))
                 }
                 Text("Estimated from what Trek sends the agent; the total is the agent's own.")
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 compactButton(card)
@@ -91,7 +91,7 @@ struct ContextBreakdown: View {
             .disabled(busy || running)
             .accessibilityHint(busy ? "Waits for the turn to finish" : "Asks the agent to summarise the conversation so far")
             if busy {
-                Text("Compacting waits for the turn to finish.").font(.ui(.caption)).foregroundStyle(Trek.muted)
+                Text("Compacting waits for the turn to finish.").font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
         }
     }

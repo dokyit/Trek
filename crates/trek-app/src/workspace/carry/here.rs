@@ -159,14 +159,14 @@ impl Workspace {
                     }
                     let done = carry::receive(&project, &move_id, Way::Out, &into, &work)
                         .and_then(|()| carry::check_out(&project, &wt, &work, &copy))
-                        .and_then(|()| {
+                        .and_then(|left_out| {
                             let kept = carry::refs_now(&project).and_then(|refs| {
                                 Ok(trek_private::write(&files.join(REFS), refs.as_bytes())?)
                             });
                             if kept.is_err() {
                                 remove_worktree(&project, &wt);
                             }
-                            kept
+                            kept.map(|()| left_out)
                         })
                         .map_err(failed);
                     remove(&into);
@@ -180,7 +180,7 @@ impl Workspace {
             let taken = this.update(cx, |ws, cx| {
                 ws.carries.here.now.remove(&key);
                 (ws.carries.here.planned).retain(|w| w.path != plan.worktree.path);
-                put.and_then(|()| ws.carry_start(req, plan, cx))
+                put.and_then(|left_out| ws.carry_start(req, plan, &left_out, cx))
             });
             let _ = reply.send(taken.unwrap_or_else(|_| Err(tr::HostError::other("Trek closed"))));
         });
@@ -286,6 +286,7 @@ impl Workspace {
         &mut self,
         req: tr::CarryTake,
         plan: Plan,
+        left_out: &[String],
         cx: &mut Context<Self>,
     ) -> tr::HostResult<String> {
         let undo = (
@@ -350,6 +351,7 @@ impl Workspace {
             &format!("“{}” on {}", req.title.trim(), req.computer),
         );
         self.carry_say(&id, row, cx);
+        self.say_left_out(&id, left_out, cx);
         self.send_to(&id, req.message, vec![], cx);
         self.threads_gen += 1;
         cx.notify();

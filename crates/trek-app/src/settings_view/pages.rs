@@ -3310,8 +3310,7 @@ impl SettingsView {
                 Some(project.id.clone()),
                 move |id: String, cx| {
                     w.update(cx, |ws, cx| {
-                        ws.settings_project = Some(id);
-                        cx.notify();
+                        ws.show_settings_project(id, cx);
                     })
                 },
                 cx,
@@ -3589,6 +3588,21 @@ impl SettingsView {
                 cx,
             ));
         }
+        // Its own Claude Code setup, if it has one: what it would run, and whether it may.
+        self.workspace
+            .update(cx, |ws, cx| ws.look_at_setup_on_screen(false, cx));
+        let own_setup = match crate::project_setup::settings_rows(&self.workspace, &path, cx) {
+            Some((says, buttons, lines)) => {
+                let mut rows = vec![Self::row(t!("project-setup-row"), says, buttons, cx)];
+                rows.extend(lines);
+                v_flex()
+                    .w_full()
+                    .child(Self::heading(&t!("project-setup-heading"), cx))
+                    .child(ui::group(rows, cx))
+                    .into_any_element()
+            }
+            None => div().into_any_element(),
+        };
         // What happens to a pull request's failing checks; it's about git projects' threads alike,
         // old and new.
         let pull_requests = if project.is_repo {
@@ -3794,6 +3808,7 @@ impl SettingsView {
             Self::heading(&t!("settings-project-new-threads"), cx),
             Self::note(&t!("settings-project-new-threads-note"), cx),
             ui::group(new_thread_rows, cx),
+            own_setup,
             pull_requests,
             Self::heading(&t!("settings-project-actions"), cx),
             Self::note(&t!("settings-project-actions-note"), cx),

@@ -85,10 +85,21 @@ Trek's four modes, mapped per backend:
 
 | Trek mode | Meaning | Claude Code | Codex | ACP / Direct |
 |---|---|---|---|---|
-| **Supervised** | Ask before edits and commands | `default` | `read-only` + `on-request`, reviewer=user (a command that fits the read-only sandbox, no writes and no network, runs without a card: Codex asks only for what the sandbox blocks) | ask every tool |
+| **Supervised** | Ask before edits and commands | `default` | `read-only` + `on-request`, reviewer=user (a command that only reads the project, with no writes and no network, runs without a card: Codex asks for what its sandbox blocks, which on a Mac and Linux includes files outside the project, but for the system's and tools' folders and any the session is given to read, `codex_reads`; a Codex that doesn't take that profile starts without it, may read any file, and a notice says so; on Windows its sandbox reads any file) | ask every tool |
 | **Auto-accept edits** | File edits auto-applied; commands ask | `acceptEdits` | `workspace-write` + Trek auto-approves file-change requests inside the project and outside its `.git` folders | ACP: edits inside the project (outside `.git`) allowed when the request names its files, the rest ask; exec asks |
 | **Auto** | Runs freely; risky actions checked | `auto` | `workspace-write` + `approvals_reviewer=auto_review` | ACP: reads, searches and fetches allowed, edits as above, the rest ask (there is no deny-list or classifier of Trek's). Direct: runs a short allow-list of read-only commands unasked (never with `$`-expansions, a glob that could become a flag (one starting with `-`, or a leading one where a name in the folder starts with `-`), a path or glob into or above the places the user's keys live, or git in a folder that isn't a `.git` repository), asks for the rest |
 | **Full access** | No prompts, no sandbox | `bypassPermissions` | `danger-full-access` + `never` | allow all |
+
+A project's own Claude Code setup (hooks, MCP servers, variables, permission grants, helper commands,
+plugins, and skills or commands that bring any) is loaded only once the user has allowed exactly that,
+whatever the level. Trek asks once per project and again when a part changes; until then, and after a no,
+sessions start without it and nothing waits (`trek_core::project_config`, `trek_agents::claude`
+`ProjectParts`). Where all that waits is in `.claude/settings.local.json` (Claude Code adds a rule there
+for each "don't ask again" in its own terminal), only that waits: Claude Code leaves the file out, and
+Trek hands over what in it has a yes, checked value by value, since one that doesn't read would void all
+the settings handed over. The folder's CLAUDE.md is read either way, and the project's `deny` and `ask`
+rules hold. What Trek can't look at in full has no yes: it keeps the setup off, or in the local settings
+only itself, and Trek offers Allow only where that turns something on.
 
 At every level below Full access a Direct agent's read of the places keys and tokens live (`~/.ssh`,
 `~/.aws`, `~/.config/gh`, the home folder itself…) asks, as does the Browser opening a `file:` page

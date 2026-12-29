@@ -166,7 +166,7 @@ struct ConsultLine: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Don't consult")
         }
-        .font(.ui(.caption).weight(.medium))
+        .font(.ui(.footnote).weight(.medium))
         .foregroundStyle(Trek.muted)
         .padding(.leading, 12)
         .notice()

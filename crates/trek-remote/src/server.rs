@@ -32,7 +32,8 @@ use crate::pairing::{
 use crate::protocol::{
     CarryMove, ClientEnvelope, ClientMessage, ErrorCode, HostInfo, Item, MAX_PAGE,
     MAX_UPLOADS_IN_FLIGHT, PROTOCOL_VERSION, ServerEnvelope, ServerMessage, Snapshot, ThreadAction,
-    ThreadActionRequest, Transcript, WebPushRequest, WebPushState,
+    ThreadActionRequest, Transcript, WebPushRequest, WebPushState, features_for_a_phone,
+    refused_for_a_phone,
 };
 use crate::web::{self, WebCerts, WebConfig};
 
@@ -663,11 +664,10 @@ impl Inner {
         let _ = self.notices.send(notice);
     }
 
-    /// Whether a paired device said it's a phone, or never said what it is.
-    fn is_phone(&self, device_id: &str) -> bool {
-        (self.lock().registry.list().iter())
-            .find(|d| d.device_id == device_id)
-            .is_none_or(|d| d.is_phone())
+    /// Whether a paired device is a phone (`web`: it came over WebTransport, as only the web
+    /// remote does): it said so when it paired, or never said what it is.
+    fn is_phone(&self, device_id: &str, web: bool) -> bool {
+        web || (self.lock().registry.get(device_id)).is_none_or(|d| d.is_phone())
     }
 }
 
@@ -1298,6 +1298,8 @@ struct Authenticated {
     kick: oneshot::Receiver<Kick>,
     /// Over WebTransport: the web remote.
     web: bool,
+    /// A phone, which may send less than a computer (`protocol::PHONES`).
+    phone: bool,
 }
 
 /// The computer's Web Push key, when it serves the web remote with one.
@@ -1461,6 +1463,9 @@ async fn authenticate(
             return None;
         }
 
+        // Over WebTransport it's the web remote, whatever it says: its pairing is a phone's on any
+        // other link too.
+        let platform = if web { Some("web".into()) } else { platform };
         let (kick_tx, kick) = oneshot::channel();
         let (host, mut features, routes) = (
             inner.config.host.clone(),
@@ -1494,7 +1499,7 @@ async fn authenticate(
                         .and_then(|()| {
                             let token = state
                                 .registry
-                                .register(&device_id, &name, now_ms())
+                                .register_as(&device_id, &name, platform.as_deref(), now_ms())
                                 .map_err(|err| {
                                     HostError::other(format!(
                                         "Couldn't save the paired device: {err}"
@@ -1514,6 +1519,10 @@ async fn authenticate(
                 match outcome {
                     Ok((token, conn_id)) => {
                         tracing::info!(%peer, via, device_id, name, "device paired");
+                        let phone = inner.is_phone(&device_id, web);
+                        if phone {
+                            features_for_a_phone(&mut features);
+                        }
                         inner.notice(ServerNotice::Paired {
                             device_id: device_id.clone(),
                             name,
@@ -1532,6 +1541,7 @@ async fn authenticate(
                             conn_id,
                             kick,
                             web,
+                            phone,
                         })
                     }
                     Err(err) => {
@@ -1559,6 +1569,13 @@ async fn authenticate(
                 };
                 match conn_id {
                     Some(conn_id) => {
+                        let phone = inner.is_phone(&device_id, web);
+                        if phone {
+                            features_for_a_phone(&mut features);
+                        }
+                        if (inner.lock().registry.get(&device_id)).is_some_and(|d| d.pair_again) {
+                            features.push(crate::protocol::feature::PAIR_AGAIN.to_string());
+                        }
                         let welcome = ServerMessage::Welcome {
                             protocol: PROTOCOL_VERSION,
                             host,
@@ -1572,6 +1589,7 @@ async fn authenticate(
                             conn_id,
                             kick,
                             web,
+                            phone,
                         })
                     }
                     // Not Unauthorized: the phone would forget this computer and pair again,
@@ -1648,6 +1666,14 @@ impl BadMessage {
 
 /// Parse a text frame: its `id` (for the reply's `re`, even when the rest is bad) and message.
 fn parse_client(text: &str) -> (Option<String>, Result<ClientMessage, BadMessage>) {
+    parse_allowed(text, |_| None)
+}
+
+/// [`parse_client`], reading no more than the `type` of a message `refused` has a word against.
+fn parse_allowed(
+    text: &str,
+    refused: impl Fn(&str) -> Option<String>,
+) -> (Option<String>, Result<ClientMessage, BadMessage>) {
     let value: serde_json::Value = match serde_json::from_str(text) {
         Ok(value) => value,
         Err(err) => {
@@ -1686,6 +1712,15 @@ fn parse_client(text: &str) -> (Option<String>, Result<ClientMessage, BadMessage
             }),
         );
     };
+    if let Some(message) = refused(&kind) {
+        return (
+            re,
+            Err(BadMessage {
+                kind: Some(kind),
+                message,
+            }),
+        );
+    }
     match serde_json::from_value::<ClientEnvelope>(value) {
         Ok(envelope) => (re, Ok(envelope.msg)),
         Err(err) => {
@@ -2246,6 +2281,8 @@ struct Session {
     uploads: HashSet<String>,
     /// The upload each `upload_part` not answered yet is for, by its request id.
     upload_requests: HashMap<String, String>,
+    /// The device is a phone.
+    phone: bool,
 }
 
 impl Session {
@@ -2383,7 +2420,15 @@ impl Session {
         watchers: &Watchers,
     ) -> Vec<ServerEnvelope> {
         match done {
-            Done::Reply { envelope, query } => {
+            Done::Reply {
+                mut envelope,
+                query,
+            } => {
+                if self.phone
+                    && let ServerMessage::MachineInfo(info) = envelope.msg
+                {
+                    envelope.msg = ServerMessage::MachineInfo(info.for_a_phone());
+                }
                 if query {
                     self.queries_in_flight = self.queries_in_flight.saturating_sub(1);
                     if let Some((re, msg)) = self.queries_waiting.pop_front() {
@@ -2581,22 +2626,6 @@ fn signs_in_on_the_phone(inner: &Inner, web: bool) -> bool {
     inner.tls.is_some() && !web
 }
 
-/// Whether `msg` is one of the features `carry` and `schedules`.
-fn moves_work(msg: &ClientMessage) -> bool {
-    matches!(
-        msg,
-        ClientMessage::CarryAsk(_)
-            | ClientMessage::CarryTake(_)
-            | ClientMessage::CarryState(_)
-            | ClientMessage::CarryBack(_)
-            | ClientMessage::CarryPiece(_)
-            | ClientMessage::CarryDone(_)
-            | ClientMessage::CarryStay(_)
-            | ClientMessage::CarryApart(_)
-            | ClientMessage::Schedule(_)
-    )
-}
-
 /// `msg` with who asks filled in, where the host has to know.
 fn from_device(mut msg: ClientMessage, device_id: &str) -> ClientMessage {
     match &mut msg {
@@ -2614,7 +2643,10 @@ fn from_device(mut msg: ClientMessage, device_id: &str) -> ClientMessage {
 }
 
 async fn run_session<H: RemoteHost>(ws: &mut Ws, inner: &Inner, host: Arc<H>, auth: Authenticated) {
-    let mut session = Session::default();
+    let mut session = Session {
+        phone: auth.phone,
+        ..Session::default()
+    };
     session_loop(ws, inner, host, auth, &mut session).await;
     session.close(&inner.watchers);
 }
@@ -2653,7 +2685,10 @@ async fn session_loop<H: RemoteHost>(
                 last_heard = Instant::now();
                 match frame {
                     None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return,
-                    Some(Ok(Message::Text(text))) => match parse_client(&text) {
+                    // What only a computer may ask for isn't read when a phone sends it.
+                    Some(Ok(Message::Text(text))) => match parse_allowed(&text, |kind| {
+                        session.phone.then(|| refused_for_a_phone(kind)).flatten()
+                    }) {
                         // The device's own notifications: kept with its pairing, here.
                         (re, Ok(ClientMessage::WebPush(req))) => vec![web_push(inner, &device_id, web, re, req)],
                         // What comes back from a sign-in page goes over no link but the app's own
@@ -2664,10 +2699,6 @@ async fn session_loop<H: RemoteHost>(
                                 false => "This link isn't encrypted. Pair again to sign in from here.",
                             };
                             vec![error(re, ErrorCode::BadRequest, why)]
-                        }
-                        // Between two computers: the person starts it at the one the work is on.
-                        (re, Ok(msg)) if moves_work(&msg) && inner.is_phone(&device_id) => {
-                            vec![error(re, ErrorCode::BadRequest, "Only a computer can do this.")]
                         }
                         (re, Ok(msg)) => {
                             tracing::trace!(device_id, kind = msg.kind(), "request");

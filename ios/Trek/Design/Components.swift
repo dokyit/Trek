@@ -187,7 +187,7 @@ struct StatusPill: View {
 struct DiffStat: View {
     var additions: Int
     var deletions: Int
-    var font: Font = .ui(.caption).monospacedDigit()
+    var font: Font = .ui(.footnote).monospacedDigit()
 
     var body: some View {
         HStack(spacing: 4) {
@@ -417,8 +417,8 @@ struct ToastView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .groundsGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
+        .groundsGlass(RoundedRectangle(cornerRadius: Trek.corner(.panel), style: .continuous))
         .padding(.horizontal, 24)
     }
 }

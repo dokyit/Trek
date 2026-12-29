@@ -162,6 +162,14 @@ fn update_trek(name: &str, what: &str, so: &str) -> String {
     )
 }
 
+/// Why nothing goes to a machine that doesn't serve `agent_threads`, for the agent.
+fn not_served(m: &crate::machines::Machine, what: &str, so: &str) -> String {
+    match m.pair_again() {
+        Some(why) => format!("{why} {so}"),
+        None => update_trek(&m.entry.name, what, so),
+    }
+}
+
 /// A machine's refusal, for the agent: in its own words, or that it needs a newer Trek.
 fn refused(e: &ClientError, name: &str, what: &str, so: &str) -> String {
     match e {
@@ -486,7 +494,7 @@ impl Workspace {
             ));
         }
         if !m.entry.paired.serves(tr::feature::AGENT_THREADS) {
-            return Err(update_trek(&name, "start threads", "Nothing was started."));
+            return Err(not_served(m, "start threads", "Nothing was started."));
         }
         // Between connections the client would hold the request, and send it whenever it's back.
         let Some(client) = m.client.clone().filter(|c| connected(c)) else {
@@ -900,8 +908,8 @@ impl Workspace {
             )));
         }
         if !m.entry.paired.serves(tr::feature::AGENT_THREADS) {
-            return Some(Err(update_trek(
-                &name,
+            return Some(Err(not_served(
+                m,
                 "take messages",
                 "The message wasn't sent.",
             )));
@@ -1127,10 +1135,13 @@ impl Workspace {
                 "starts_threads": online && serves,
             });
             if !serves {
-                v["note"] = json!(format!(
-                    "Needs Trek {} or later to start threads for agents here.",
-                    tr::AGENT_THREADS_SINCE
-                ));
+                v["note"] = json!(match m.pair_again() {
+                    Some(why) => why.to_string(),
+                    None => format!(
+                        "Needs Trek {} or later to start threads for agents here.",
+                        tr::AGENT_THREADS_SINCE
+                    ),
+                });
             }
             machines.push(v);
             if online {

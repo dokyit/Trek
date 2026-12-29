@@ -1663,8 +1663,11 @@ impl Composer {
             let ws = self.workspace.read(cx);
             let id = thread.clone();
             // An approval, question or plan card sits right above the composer (the thread's
-            // live footer); the row would lie over its buttons, so it waits for the answer.
-            if ws.live.get(&id).is_some_and(|l| !l.permissions.is_empty()) {
+            // live footer), as does the one about a project's own setup; the row would lie over
+            // its buttons, so it waits for the answer.
+            if ws.live.get(&id).is_some_and(|l| !l.permissions.is_empty())
+                || ws.setup_card_over(&self.scope)
+            {
                 return None;
             }
             let keyed = ws.pr_chip_keyed(&id);

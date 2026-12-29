@@ -10,14 +10,15 @@
 //! value to the program it runs: `ps -E` (`ps eww`), `/proc/<pid>/environ`; nor reach the folder
 //! in Trek's data where Link's sign-in and one-time cards sit while link-cli runs, or change
 //! Trek's copy of a CLI it runs with a sign-in. It reads the line through the same shell parse as
-//! the user's rules (quoting, flag order, wrappers, `sh -c`, code in a string).
+//! the user's rules (quoting, flag order, wrappers, `sh -c`, code in a string), and again with
+//! the line's own variables written in (`P=ps; $P …`, see `written_in`).
 //!
 //! Unlike a deny the user writes, it doesn't count every line it can't read as a match (that
 //! would refuse half of what agents run): only one that is plainly about Trek's items, or whose
 //! Keychain command or item names something only known when it runs.
 
-use super::shell::{Line, Part, Word, WordKind, program_name};
-use super::{PermissionRule, RuleAction, RuleKind};
+use super::shell::{self, Line, Part, Word, WordKind, program_name};
+use super::{PermissionRule, RuleAction, RuleKind, written_in};
 
 /// The pattern that stands for this rule in a list. Settings refuses a command pattern with `<`
 /// in it, so no rule the user writes is this one.
@@ -166,6 +167,30 @@ type Caught = Option<&'static str>;
 /// What the rule caught on `line` (`raw` as the agent wrote it): the command, and why when that
 /// is only because something can't be read.
 pub(super) fn catches(line: &Line, raw: &str) -> Option<(Option<String>, Caught)> {
+    caught_on(line, raw)
+        .or_else(|| {
+            // A command the line names in a variable, as if it was written.
+            written_in::commands(raw, is_tool)
+                .iter()
+                .find_map(|raw| caught_on(&shell::parse(raw), raw))
+        })
+        .or_else(|| {
+            // A path in one, wherever it stands.
+            written_in::lines(raw).iter().find_map(|raw| {
+                let line = shell::parse(raw);
+                reads_environments(&line, raw)
+                    .or_else(|| line.parts.iter().any(copies_ps).then_some(COPIES_PS))
+                    .map(|why| (None, Some(why)))
+            })
+        })
+}
+
+/// Whether `program` is one whose words this rule reads.
+fn is_tool(program: &str) -> bool {
+    is_store_tool(program) || program == "ps"
+}
+
+fn caught_on(line: &Line, raw: &str) -> Option<(Option<String>, Caught)> {
     for part in &line.parts {
         if let Some(why) = part_reads(part) {
             return Some((Some(part.display()), why));
@@ -193,6 +218,9 @@ fn part_reads(part: &Part) -> Option<Caught> {
                 "It copies or links a Keychain tool under another name, which Trek can't follow.",
             ));
         }
+        if copies_ps(part) {
+            return Some(Some(COPIES_PS));
+        }
         // A wrapper (`sudo`, `env`, `xargs`) may run a command from any of its later words. So
         // may a program Trek doesn't know to be one (`script`, `xcrun`, `launchctl asuser`), so
         // any later word that is a Keychain tool counts as one, unless the program only prints
@@ -219,7 +247,401 @@ fn part_reads(part: &Part) -> Option<Caught> {
             }
         }
     }
-    part.code.as_deref().is_some_and(text_reads).then_some(None)
+    if part.code.as_deref().is_some_and(text_reads) {
+        return Some(None);
+    }
+    code_in(part).into_iter().find_map(code_reads).map(Some)
+}
+
+/// The code `part` hands an interpreter: as the shell's reading found it, and where that names
+/// none: the interpreter under another program (`uv run python -c …`), its flags together
+/// (`perl -we …`), or a shell variable in the code, which is then known in part.
+fn code_in(part: &Part) -> Vec<&str> {
+    let mut out: Vec<&str> = part.code.as_deref().into_iter().collect();
+    if part
+        .program()
+        .is_some_and(|p| ONLY_TEXT.contains(&p.as_str()))
+    {
+        return out;
+    }
+    let run = part.words.iter().enumerate().find_map(|(at, w)| {
+        let flags = shell::interpreter(&program_name(&w.text))?;
+        (w.kind == WordKind::Fixed).then_some((at, flags))
+    });
+    let Some((at, flags)) = run else { return out };
+    // `-c`, `-uc`, and with the code on it (`-c'…'`).
+    let takes_code = |text: &str| {
+        flags.contains(&text)
+            || text.strip_prefix('-').is_some_and(|given| {
+                given
+                    .chars()
+                    .take_while(char::is_ascii_alphabetic)
+                    .any(|c| {
+                        flags
+                            .iter()
+                            .any(|f| f.strip_prefix('-').is_some_and(|f| f.chars().eq([c])))
+                    })
+            })
+    };
+    let words = &part.words[at + 1..];
+    for (i, word) in words.iter().enumerate() {
+        if takes_code(&word.text) {
+            out.extend(words[i..].iter().take(2).map(|w| w.text.as_str()));
+        }
+    }
+    out
+}
+
+/// Why code is refused: it prints what the secret store holds, or other programs' environments.
+fn code_reads(code: &str) -> Option<&'static str> {
+    if code_shows_environments(code) {
+        return Some(ENVIRONMENTS);
+    }
+    code_prints_secrets(code)
+        .then_some("Its code runs a Keychain command that can print one of Trek's secrets.")
+}
+
+/// Whether another language's code runs `security` to print a secret without saying whose
+/// (`os.system('security find-generic-password -w')`).
+fn code_prints_secrets(code: &str) -> bool {
+    code_runs(code, "security", |words| {
+        let prints = words
+            .iter()
+            .any(|w| w.starts_with('-') && !w.starts_with("--") && w.contains(['w', 'g']));
+        prints
+            && words.first() == Some(&"find-generic-password")
+            && security(&fixed(words)).is_some()
+    })
+}
+
+fn fixed(words: &[&str]) -> Vec<Word> {
+    words.iter().map(|w| Word::fixed(*w)).collect()
+}
+
+/// Whether `code` runs `program` with words that `reads` says it of: as a command in a string
+/// (`os.system('ps aux')`), or as a list of them (`['ps', 'aux']`). Not what it only prints, nor
+/// anything in code that only handles text.
+fn code_runs(code: &str, program: &str, reads: impl Fn(&[&str]) -> bool) -> bool {
+    code.contains(program)
+        && !only_handles_text(code)
+        && strings_in(code).iter().any(|(string, after)| {
+            if is_printed(code, code.len() - after.len() - string.len() - 2) {
+                return false;
+            }
+            if program_name(string) == program {
+                return reads(&strings_listed(after));
+            }
+            string
+                .split([';', '|', '&', '\n', '(', '\\'])
+                .any(|command| {
+                    let mut words = command
+                        .split_whitespace()
+                        .skip_while(|w| matches!(*w, "sudo" | "exec" | "command" | "env"));
+                    words.next().is_some_and(|w| program_name(w) == program)
+                        && reads(&words.collect::<Vec<_>>())
+                })
+        })
+}
+
+/// Calls that hand their text to the terminal or a log.
+const PRINTS: &[&str] = &[
+    "print", "println", "puts", "say", "log", "info", "warn", "warning", "error", "debug",
+];
+
+/// What they're called on, where they are on something: another one's `puts` may be a shell's.
+const PRINTERS: &[&str] = &["console", "log", "logger", "logging", "stderr", "stdout"];
+
+/// Whether the string that starts at `at` in `code` is something the code prints: the call it's in
+/// is one of `PRINTS`, and nothing in that call may run it.
+fn is_printed(code: &str, at: usize) -> bool {
+    // (`` print(`ls`) `` prints what a command says.)
+    if code[at..].starts_with('`') {
+        return false;
+    }
+    let from = code[..at]
+        .char_indices()
+        .rev()
+        .take(MAX_CALL)
+        .last()
+        .map_or(at, |(from, _)| from);
+    let mut closed = 0;
+    for (n, c) in code[from..at].char_indices().rev() {
+        match c {
+            ')' | ']' | '}' => closed += 1,
+            '(' | '[' | '{' if closed > 0 => closed -= 1,
+            // One of a list's, which may be there to be gone through.
+            '[' | '{' => return false,
+            '(' => {
+                let before = code[from..from + n].trim_end();
+                let name = called(before);
+                // Brackets that only group (`(('a'))`): the call is further out.
+                if name.is_empty() && !calls_a_result(before) {
+                    continue;
+                }
+                let before = &before[..before.len() - name.len()];
+                let printer = match before.strip_suffix('.') {
+                    Some(on) => PRINTERS.contains(&called(on)),
+                    // (Not a call that is itself in quotes.)
+                    None => !before.ends_with(['\'', '"', '`']),
+                };
+                return PRINTS.contains(&name)
+                    && printer
+                    && given_to(&code[from + n + 1..]).is_some_and(|given| {
+                        let given = given.to_lowercase();
+                        // (`print(…, file = shell.stdin)`)
+                        !given
+                            .split_whitespace()
+                            .collect::<String>()
+                            .contains("file=")
+                            && !RUNS.iter().any(|w| *w != "|" && given.contains(w))
+                    });
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// What a call is given, up to the bracket that closes it, where that isn't far.
+fn given_to(code: &str) -> Option<&str> {
+    let mut open = 0;
+    let mut quote = None;
+    let mut escaped = false;
+    for (at, c) in code.char_indices().take(MAX_STRING) {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            c if quote.is_some() => quote = quote.filter(|q| *q != c),
+            '\'' | '"' | '`' => quote = Some(c),
+            '(' => open += 1,
+            ')' if open == 0 => return Some(&code[..at]),
+            ')' => open -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// How far back from a string the call it's in is looked for.
+const MAX_CALL: usize = 512;
+
+/// The name of what's called at the end of `code`, before its `(`.
+fn called(code: &str) -> &str {
+    let start = code
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| c.is_alphanumeric() || *c == '_')
+        .last()
+        .map_or(code.len(), |(at, _)| at);
+    &code[start..]
+}
+
+/// Whether a `(` after `code` calls what an earlier call gave (`f()(…)`).
+fn calls_a_result(code: &str) -> bool {
+    code.trim_end().ends_with([')', ']', '}'])
+}
+
+/// Calls that read, write or change text and run nothing: what a script that edits a file is
+/// made of.
+const TEXT_CALLS: &[&str] = &[
+    "Path",
+    "append",
+    "count",
+    "dict",
+    "dump",
+    "dumps",
+    "encode",
+    "decode",
+    "endswith",
+    "enumerate",
+    "exists",
+    "extend",
+    "find",
+    "findall",
+    "format",
+    "get",
+    "group",
+    "index",
+    "insert",
+    "int",
+    "isinstance",
+    "items",
+    "join",
+    "keys",
+    "len",
+    "list",
+    "load",
+    "loads",
+    "lower",
+    "lstrip",
+    "match",
+    "open",
+    "parse",
+    "range",
+    "read",
+    "readFileSync",
+    "read_text",
+    "readlines",
+    "replace",
+    "replaceAll",
+    "require",
+    "rfind",
+    "rstrip",
+    "search",
+    "set",
+    "sorted",
+    "split",
+    "splitlines",
+    "startswith",
+    "str",
+    "stringify",
+    "strip",
+    "sub",
+    "subn",
+    "sum",
+    "tuple",
+    "upper",
+    "values",
+    "write",
+    "writeFileSync",
+    "write_text",
+    "writelines",
+];
+
+/// Words in code that may run a command, whatever they're part of. (Where a language needs no
+/// brackets for it: Ruby's `system 'ls'`, Perl's `open F, 'ls|'`.)
+const RUNS: &[&str] = &[
+    "`",
+    "|",
+    "%x",
+    "child_process",
+    "exec",
+    "import_module",
+    "__import__",
+    "popen",
+    "pty",
+    "qx",
+    "spawn",
+    "subprocess",
+    "system",
+];
+
+/// Whether all that `code` calls are `TEXT_CALLS` and `PRINTS`: a string in it is text.
+fn only_handles_text(code: &str) -> bool {
+    let lower = code.to_lowercase();
+    if RUNS.iter().any(|w| lower.contains(w)) {
+        return false;
+    }
+    let words = [
+        "and", "assert", "else", "for", "if", "in", "not", "or", "return", "while",
+    ];
+    let texts =
+        |name: &str| PRINTS.contains(&name) || TEXT_CALLS.contains(&name) || words.contains(&name);
+    // A call is a name before a bracket, or before a string with a space between (`sh 'ls'`).
+    code.match_indices(['(', '\'', '"']).all(|(at, open)| {
+        let before = &code[..at];
+        let name = called(before.trim_end());
+        match open {
+            "(" => texts(name) || (name.is_empty() && !calls_a_result(before)),
+            _ => name.is_empty() || !before.ends_with([' ', '\t']) || texts(name),
+        }
+    })
+}
+
+/// Whether another language's code reads other programs' environments: it runs `ps` for them, as
+/// a command (`os.system('ps eww')`) or as words (`['ps', 'eww']`), or asks the system itself
+/// (`/proc` and `'environ'`, psutil's `environ`, macOS's `kern.procargs`).
+fn code_shows_environments(code: &str) -> bool {
+    let environ = || {
+        strings_in(code)
+            .iter()
+            .any(|(s, _)| *s == "environ" || s.ends_with("/environ"))
+    };
+    (code.contains("/proc") && environ())
+        || (code.contains("psutil") && (code.contains(".environ()") || environ()))
+        || (code.contains("sysctl") && code.to_lowercase().contains("procargs"))
+        || code_runs(code, "ps", string_ps_shows_environments)
+}
+
+/// The longest string of code looked at.
+const MAX_STRING: usize = 4096;
+
+/// What's between each quote of `code` and the next one like it, and the code after that. Each
+/// quote may open a string: which do depends on the language (`don't` in a comment opens none),
+/// and the text between two strings says nothing a string would.
+fn strings_in(code: &str) -> Vec<(&str, &str)> {
+    code.char_indices()
+        .filter(|(_, c)| matches!(c, '\'' | '"' | '`'))
+        .filter_map(|(at, quote)| {
+            let inside = &code[at + 1..];
+            let end = inside
+                .char_indices()
+                .take(MAX_STRING)
+                .find(|(_, c)| *c == quote)?
+                .0;
+            Some((&inside[..end], &inside[end + 1..]))
+        })
+        .collect()
+}
+
+/// The strings listed after the one `code` follows, up to the end of the list it's in:
+/// `, '-p', str(pid), '-o', 'comm'])`. What isn't a string stands as a `?`.
+fn strings_listed(code: &str) -> Vec<&str> {
+    let mut out = vec![];
+    if !code.trim_start().starts_with(',') {
+        return out;
+    }
+    let mut open = 0;
+    let mut from = 0;
+    // Where the item being read starts; none once it's known to be a string.
+    let mut item = Some(0);
+    while from < MAX_STRING
+        && let Some(at) = code[from..].find(['\'', '"', '[', ']', '(', ')', ','])
+    {
+        let at = from + at;
+        from = at + 1;
+        let bare = item.is_some_and(|item| !code[item..at].trim().is_empty());
+        match code.as_bytes()[at] {
+            b',' => {
+                if bare {
+                    out.push("?");
+                }
+                item = Some(from);
+            }
+            b'[' | b'(' => {
+                open += 1;
+                // A list, not a call.
+                if !bare {
+                    item = Some(from);
+                }
+            }
+            b']' | b')' if open == 0 => break,
+            b']' | b')' => open -= 1,
+            quote => {
+                item = None;
+                let Some(end) = code[from..].find(char::from(quote)) else {
+                    break;
+                };
+                out.push(&code[from..from + end]);
+                from += end + 1;
+            }
+        }
+    }
+    out
+}
+
+/// `ps_shows_environments`, for `ps` in a string that may be a sentence (`"ps else"`): its flags
+/// without a dash count only where they can't be a word.
+fn string_ps_shows_environments(words: &[&str]) -> bool {
+    let sentence = words.first().is_some_and(|first| {
+        !first.starts_with('-')
+            && first.contains(['e', 'E'])
+            && !((first.contains("ww") || first.contains('x') || matches!(*first, "e" | "ae"))
+                && first.char_indices().all(|(at, c)| {
+                    "aAceEfghjlmorsSTuvwxX".contains(c) && (c == 'w' || !first[..at].contains(c))
+                }))
+    });
+    !sentence && ps_shows_environments(&fixed(words))
 }
 
 /// Whether `word` names a program that reads a secret store: `security`, `/usr/bin/security`,
@@ -239,8 +661,31 @@ fn is_store_binary(word: &Word) -> bool {
         && (word.kind != WordKind::Fixed || word.text.to_lowercase().contains("bin/"))
 }
 
+const COPIES_PS: &str = "It copies or links `ps` under another name, which Trek can't follow.";
+
+/// Whether `part` puts the system's `ps` somewhere under another name.
+fn copies_ps(part: &Part) -> bool {
+    part.program()
+        .is_some_and(|p| COPIERS.contains(&p.as_str()))
+        && part.words[1..].iter().any(is_ps_binary)
+}
+
+/// Whether `word` is the system's `ps`: `/bin/ps`, `if=/bin/ps`. Not a project's own `bin/ps`.
+fn is_ps_binary(word: &Word) -> bool {
+    let path = word.text.strip_prefix("if=").unwrap_or(&word.text);
+    matches!(path, "/bin/ps" | "/usr/bin/ps")
+}
+
 fn command_reads(words: &[Word]) -> Option<Caught> {
     let (first, rest) = words.split_first()?;
+    // `"$ROOT/bin/ps"` is a `ps`, whatever `$ROOT` holds.
+    if first.kind == WordKind::Dynamic
+        && first.names_program()
+        && program_name(&first.text) == "ps"
+        && ps_shows_environments(rest)
+    {
+        return Some(Some(ENVIRONMENTS));
+    }
     if first.kind != WordKind::Fixed {
         // A program only known when it runs (`$S find-generic-password …`): what its words would
         // do to `security` or `secret-tool`. Not its leading flags: `$PAGER -i` is no Keychain.

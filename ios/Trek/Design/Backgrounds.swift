@@ -544,6 +544,9 @@ struct QuietGround: View {
 /// no edge stands where the sidebar's calmer ground ends.
 struct BesideSidebarFade: View {
     var on: Bool
+    /// It runs out to the window's edges by itself. Not where it is placed at the pane's start
+    /// in a picture that runs on under the sidebar: there it must begin where it is put.
+    var reaches = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -554,7 +557,7 @@ struct BesideSidebarFade: View {
             }
             Color.black
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: reaches ? .all : [])
     }
 }
 

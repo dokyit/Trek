@@ -179,7 +179,7 @@ struct SettingsHeader: View {
 struct SettingsLineLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 5) {
-            configuration.icon.font(.ui(.caption).weight(.semibold))
+            configuration.icon.font(.ui(.footnote).weight(.semibold))
             configuration.title
         }
     }

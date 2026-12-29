@@ -52,7 +52,7 @@ struct ShownPicture: View {
     var long: Bool
     var tallest: CGFloat
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous) }
 
     var body: some View {
         Box(size: image.size, long: long, tallest: tallest) {

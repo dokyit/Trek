@@ -130,7 +130,7 @@ struct GitSheet: View {
                 Image(symbol: TrekSymbol.branch)
                     .font(.system(size: 17, weight: .medium))
                     .frame(width: 38, height: 38)
-                    .background(Trek.foreground.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Trek.foreground.opacity(0.07), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(status?.branch ?? thread?.branch ?? "—")
@@ -139,7 +139,7 @@ struct GitSheet: View {
                             .truncationMode(.middle)
                         if let b = status?.branch, b == (status?.defaultBranch ?? thread?.git?.defaultBranch) {
                             Text("default")
-                                .font(.ui(.caption2).weight(.semibold))
+                                .font(.ui(.footnote).weight(.semibold))
                                 .foregroundStyle(Trek.muted)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
@@ -286,7 +286,7 @@ struct GitSheet: View {
                         HStack(spacing: 8) {
                             Text(b).font(.code(.subheadline)).lineLimit(1).truncationMode(.middle)
                             if b == branches.defaultBranch {
-                                Text("default").font(.ui(.caption2).weight(.semibold)).foregroundStyle(Trek.muted)
+                                Text("default").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
                             }
                             Spacer()
                             if current { Image(systemName: "checkmark").font(.ui(.subheadline).weight(.semibold)) }

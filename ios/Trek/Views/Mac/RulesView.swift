@@ -167,14 +167,14 @@ struct RuleRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(rule.action.label)
-                .font(.ui(.caption).weight(.semibold))
+                .font(.ui(.footnote).weight(.semibold))
                 .foregroundStyle(tint)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Trek.corner(6), style: .continuous))
+                .background(tint.opacity(0.12), in: SoftCorners(.small))
             VStack(alignment: .leading, spacing: 2) {
                 Text(rule.pattern).font(.code(.subheadline)).foregroundStyle(Trek.foreground).lineLimit(2)
-                Text(rule.kind.label).font(.ui(.caption)).foregroundStyle(Trek.muted)
+                Text(rule.kind.label).font(.ui(.footnote)).foregroundStyle(Trek.muted)
             }
         }
         .accessibilityElement(children: .combine)

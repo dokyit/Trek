@@ -677,6 +677,11 @@ impl SettingsView {
             } else {
                 seen
             };
+            let seen = if d.pair_again {
+                t!("mobile-pair-again", seen = seen)
+            } else {
+                seen
+            };
             let ws = self.workspace.clone();
             let id = d.device_id.clone();
             Self::row(
@@ -1192,7 +1197,10 @@ impl SettingsView {
                 // Where it stands: connected on which address, or since when it isn't, and
                 // why and what to do when Trek can tell.
                 let seen = match crate::machines::offline_note(m, &ws.machines.here) {
-                    None => t!("mobile-machine-connected", route = route),
+                    None => match m.pair_again() {
+                        Some(why) => why.shown().into_owned(),
+                        None => t!("mobile-machine-connected", route = route),
+                    },
                     Some(note) => note,
                 };
                 (
@@ -1300,6 +1308,7 @@ mod tests {
             app_version: None,
             platform: platform.map(str::to_string),
             can: vec![],
+            pair_again: false,
         };
         let (phones, machines) = phones_then_machines(vec![
             device("iphone", Some("ios")),

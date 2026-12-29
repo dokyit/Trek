@@ -198,6 +198,14 @@ Phone → Mac, first message, either:
 `connected` while the device is connected; the phone updater (`ios/scripts/phone-update.sh`) reads
 them to tell the iPhone's install apart and to wait while Trek is open on it.
 
+`platform` also says what kind of device it is, and that is settled when it pairs: `macos`,
+`windows` or `linux` is a computer, anything else or none a phone. A later `hello` can name another
+platform of the same kind; one of the other kind is ignored until the device pairs again. A phone
+is served the requests listed in `PHONES` (`crates/trek-remote/src/protocol/device_kind.rs`). Any
+other is refused by its `type`, before the rest of it is read, and the features that are only for
+computers aren't in a phone's `features`. A request added to the protocol goes into one of the two
+lists there; a test fails until it does.
+
 `can` (optional, a list) says what this app does that an older one couldn't, where the Mac has to
 know. `allow_muse`: it shows one of Muse's requests whole and can allow it, so Muse tells the person
 to say yes there as well as on the Mac ([muse.md](muse.md), "What Muse hears"). It's kept with the
@@ -264,7 +272,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `server_answer` | a row's `server` while a remote server asks the person something, and `answer` with a `server` response (0.4.82; see "What a server asks") |
 | `bots`, `connections` | the Mac's Bots and Connections (see "Bots and Connections" below) |
 | `phone_sign_in` | `phone_sign_in`: a connection's sign-in finished on the phone (see "Signing in to a connection on the phone"). Announced only over TLS, and not to the web remote |
-| `agent_threads` | `agent_thread` and `agent_send`: threads another Trek's agents start and message here (0.4.84; see "Threads another computer's agents start") |
+| `agent_threads` | `agent_thread` and `agent_send`: threads another Trek's agents start and message here (0.4.84; see "Threads another computer's agents start"). Not for phones |
 | `turn_diff` | `turn_diff`: what a turn did to one of its files (0.4.84; see "The rest of a turn") |
 | `tool_output` | `tool_output`: a call's output whole, when its row has only the end of it (0.4.84; see "The rest of a turn") |
 | `carry` | `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`, `carry_stay`, `carry_apart`: a thread's work moved from another Trek to this one, and back (see "Carrying a thread"). Not for phones |

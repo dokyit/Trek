@@ -32,7 +32,7 @@ struct CardChrome<Content: View>: View {
     @ViewBuilder var content: Content
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Trek.corner(16), style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -75,7 +75,7 @@ struct CardChrome<Content: View>: View {
 extension View {
     /// The one ground for code, and for someone else's words quoted in a card: a tint of the ink
     /// and no line, in a thread and in a card alike.
-    func codeGround(radius: CGFloat = 10) -> some View {
+    func codeGround(radius: Trek.Corner = .control) -> some View {
         background(Trek.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous))
             .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(radius), style: .continuous))
     }
@@ -109,7 +109,7 @@ struct ChoiceRow: View {
                     Text(verbatim: title).font(.ui(.subheadline).weight(strong ? .semibold : .regular)).foregroundStyle(Trek.foreground)
                     if !detail.isEmpty {
                         // A step firmer on the picked row's fill (docs/CONTROLS.md).
-                        Text(verbatim: detail).font(.ui(.caption)).foregroundStyle(on ? Trek.foreground.opacity(0.8) : Trek.muted)
+                        Text(verbatim: detail).font(.ui(.footnote)).foregroundStyle(on ? Trek.foreground.opacity(0.8) : Trek.muted)
                     }
                 }
                 Spacer(minLength: 0)

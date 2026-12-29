@@ -197,7 +197,8 @@ struct Voice {
         return (Self.statusWords(t, place: place(t), now: Date()), t)
     }
 
-    static func isDone(_ t: ThreadSummary) -> Bool { !t.atWork && !t.waitsOnYou }
+    /// Paused at its limit, it waits on nobody and isn't done either.
+    static func isDone(_ t: ThreadSummary) -> Bool { !t.atWork && !t.waitsOnYou && !t.pausedAtLimit }
 
     static func statusWords(_ t: ThreadSummary, place: String = "", now: Date) -> String {
         let name = "“\(t.title)”\(place)"
@@ -206,6 +207,7 @@ struct Voice {
                 ? "Not done: \(name) stopped with an error."
                 : "Not yet. It's waiting on you. " + about(t, place: place)
         }
+        if t.pausedAtLimit { return "Not yet. " + about(t, place: place) }
         if t.runState == .working {
             var s = "Not yet. \(name) is still working"
             if let since = t.workingSince { s += ", for \(span(from: since, to: now))" }

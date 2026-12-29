@@ -48,15 +48,15 @@ struct SubAgentCallRow: View {
                         Text(time).font(.ui(.footnote).monospacedDigit()).foregroundStyle(Trek.muted).fixedSize()
                     }
                     if opens {
-                        Image(systemName: "chevron.right").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
+                        Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .background(Trek.underCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+                .background(Trek.underCard, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.75))
+                .contentShape(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
             }
         }
         .buttonStyle(.plain)
@@ -196,15 +196,15 @@ struct SubAgentView: View {
     private func content(_ log: SubAgentLog) -> some View {
         if let prompt = log.prompt, !prompt.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Told to").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
+                Text("Told to").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
                 Text(prompt)
                     .font(.ui(.subheadline))
                     .foregroundStyle(Trek.foreground)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-                    .background(Trek.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
+                    .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous).strokeBorder(Trek.border, lineWidth: 0.5))
             }
         }
         if log.asking {
@@ -237,7 +237,7 @@ struct SubAgentView: View {
         }
         if let answer = log.answer, !answer.isEmpty, !log.link.live {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Its answer").font(.ui(.caption).weight(.semibold)).foregroundStyle(Trek.muted)
+                Text("Its answer").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
                 MarkdownText(text: answer, size: 15).equatable().textSelection(.enabled)
             }
             .padding(.top, 4)
@@ -258,7 +258,7 @@ struct SubAgentView: View {
                 .accessibilityIdentifier("sub-agent-to-thread")
         }
         .padding(12)
-        .background(Trek.ember.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Trek.ember.opacity(0.1), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
     }
 
     /// At the foot: a message for it, where it takes one; else why not, plainly.

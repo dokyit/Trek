@@ -15,6 +15,7 @@ mod carry;
 mod catch_up;
 mod composer_bars;
 mod designs;
+mod device_kind;
 mod from_here;
 mod integrations;
 mod look;
@@ -39,6 +40,7 @@ pub use carry::*;
 pub use catch_up::*;
 pub use composer_bars::*;
 pub use designs::*;
+pub use device_kind::*;
 pub use from_here::*;
 pub use integrations::*;
 pub use look::*;
@@ -910,6 +912,10 @@ pub mod feature {
     /// `web_push`: notifications to the web remote through its browser's push service
     /// (`crate::webpush`). Served over WebTransport alone.
     pub const WEB_PUSH: &str = "web_push";
+    /// Nothing it serves: this device says it's a computer, and it paired before devices said
+    /// what they are, so it's served as a phone until it pairs again. Told to that device alone,
+    /// for it to say so and how (`docs/MULTI-MACHINE.md`).
+    pub const PAIR_AGAIN: &str = "pair_again";
     /// Another Trek's composer attachments (Trek 0.4.61): `upload_part.from` and `.image`,
     /// `upload_progress.path`, an `image` upload named in `send.files` / `new_thread.files` going
     /// as an image, and user items' `image_paths` (`uploads.rs`). A machine without it can't be

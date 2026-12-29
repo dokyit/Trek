@@ -803,6 +803,7 @@ fn pair(trek: &Trek, cx: &mut TestAppContext, name: &str, can: &[&str]) {
             app_version: None,
             platform: Some("ios".into()),
             can: can.iter().map(|c| c.to_string()).collect(),
+            pair_again: false,
         }];
         cx.notify();
     });

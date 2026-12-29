@@ -28,8 +28,8 @@ struct TurnSignInRow: View {
                     .foregroundStyle(Trek.foreground)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 44)
-                    .background(Trek.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Trek.foreground.opacity(0.18), lineWidth: 1))
+                    .background(Trek.surface, in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous).strokeBorder(Trek.foreground.opacity(0.18), lineWidth: 1))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

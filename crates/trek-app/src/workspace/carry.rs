@@ -551,6 +551,8 @@ enum Came {
         place: Place,
         /// The end of the conversation there.
         talk: String,
+        /// The project's files its new worktree didn't get (`say_left_out`).
+        left_out: Vec<String>,
     },
     /// It's still there: `stay`, that computer is to hear so.
     Not {
@@ -1062,6 +1064,9 @@ impl Workspace {
             return not(why);
         }
         if let Some(why) = self.machine_unavailable_why(host) {
+            return not(why);
+        }
+        if let Some(why) = m.pair_again() {
             return not(why);
         }
         if !m.entry.paired.serves(tr::feature::CARRY) {
@@ -1714,8 +1719,14 @@ impl Workspace {
     fn carry_came(&mut self, id: &str, away: &Away, came: Came, cx: &mut Context<Self>) {
         self.carries.busy.remove(id);
         match came {
-            Came::Home { pack, place, talk } => {
-                return self.carry_is_home(id, away, *pack, place, talk, cx);
+            Came::Home {
+                pack,
+                place,
+                talk,
+                left_out,
+            } => {
+                self.carry_is_home(id, away, *pack, place, talk, cx);
+                return self.say_left_out(id, &left_out, cx);
             }
             Came::Not { why, stay } => {
                 cx.emit(WorkspaceEvent::Failure {
@@ -2335,22 +2346,25 @@ async fn come(
     let (away, project) = (away.clone(), project.to_path_buf());
     let placed = bg
         .spawn(async move {
-            let place = place(&away, &project, &back, &bundle, busy, &title, &taken, &copy)?;
-            anyhow::Ok((place, tail_of(&talk, SHOWN).unwrap_or_default()))
+            let (place, left_out) =
+                place(&away, &project, &back, &bundle, busy, &title, &taken, &copy)?;
+            anyhow::Ok((place, tail_of(&talk, SHOWN).unwrap_or_default(), left_out))
         })
         .await;
     match placed {
-        Ok((place, talk)) => Came::Home {
+        Ok((place, talk, left_out)) => Came::Home {
             pack: Box::new(pack),
             place,
             talk,
+            left_out,
         },
         Err(e) => not(format!("{e:#}").into()),
     }
 }
 
 /// Put the work that came back in the folder it left, when that's as it was, and in a worktree of
-/// its own otherwise: nothing changed here meanwhile is written over.
+/// its own otherwise: nothing changed here meanwhile is written over. With what of `copy` that
+/// worktree didn't get.
 #[allow(clippy::too_many_arguments)]
 fn place(
     away: &Away,
@@ -2361,7 +2375,7 @@ fn place(
     title: &str,
     taken: &[Worktree],
     copy: &[String],
-) -> anyhow::Result<Place> {
+) -> anyhow::Result<(Place, Vec<String>)> {
     let repo = match away.dir.is_dir() {
         true => away.dir.as_path(),
         false => project,
@@ -2375,12 +2389,12 @@ fn place(
     };
     if landing != Landing::Changed {
         carry::put_back(&away.dir, &away.move_id, landing, &away.sent, back)?;
-        return Ok(Place::Same);
+        return Ok((Place::Same, vec![]));
     }
     let wt =
         trek_core::worktree::plan(&trek_core::worktree::worktrees_dir(), project, title, taken)?;
-    carry::check_out(project, &wt, back, copy)?;
-    Ok(Place::Worktree(wt))
+    let left_out = carry::check_out(project, &wt, back, copy)?;
+    Ok((Place::Worktree(wt), left_out))
 }
 
 fn work_out(w: &Work) -> tr::CarryWork {

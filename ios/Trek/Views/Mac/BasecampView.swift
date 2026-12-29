@@ -10,92 +10,168 @@ enum BasecampRoute: Hashable {
     case study
 }
 
-/// Basecamp, the Mac's activity dashboard, for today, this week or all time: what needs the user
-/// and what's ready for review, then the range's totals, its turns over time and the tables by
-/// project and by model (`BasecampSections`). From a Mac before `basecamp_v2`, the older recap:
-/// the trek in sentences, the elevation profile and the stat tiles. Worded as the Mac words it.
+/// Which range's numbers stay on screen while another is read.
+nonisolated struct HeldRange: Equatable {
+    private(set) var range: BasecampRange?
+
+    /// A pick away from `old`. It is held if its numbers were on screen; a range that was never
+    /// read holds nothing, so after two quick picks the numbers shown last are still the ones held.
+    mutating func pick(from old: BasecampRange, shown: Bool) {
+        if shown { range = old }
+    }
+}
+
+/// Basecamp, the Mac's activity dashboard: what needs the user, what's ready for review and
+/// what's at work (`BasecampNow`), the plans' limits, then, for today, this week or all time, the
+/// range's totals, its turns over time and the tables by project and by model
+/// (`BasecampNumbers`). One column on a phone; in an iPad's pane what stands now takes the wide
+/// column and the figures the narrow one beside it. From a Mac before `basecamp_v2`, the older
+/// recap: the trek in sentences, the elevation profile and the stat tiles. Worded as the Mac
+/// words it.
 struct BasecampView: View {
     @Environment(AppModel.self) private var model
     @Binding var path: [BasecampRoute]
     @Binding var showNew: Bool
     @AppStorage("basecampRange") private var range = BasecampRange.today
+    /// The range whose numbers were on screen last: they stay until the picked one's are read.
+    @State private var before = HeldRange()
+    /// The picked range has been asked for longer than a moment.
+    @State private var slow = false
+    /// The pane's width.
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Rows answered in place closed up a moment ago: what stood under them moved, and for
+    /// that moment nothing on the page takes a tap (`BasecampNow`).
+    @State private var closing = 0
+    /// What was answered from the rows of the computer shown.
+    @State private var answers = BasecampAnswers()
+
+    /// The figures' column in a wide pane, and the least pane that has two columns.
+    static let figures: CGFloat = 264
+    static let twoColumns: CGFloat = 680
+    /// The widest the two columns run, and their margin.
+    static let widest: CGFloat = 1000
+    static let margin: CGFloat = 24
 
     /// The machine shown (the picked one, else the first connected).
     /// A computer's: this phone keeps no Basecamp of its own.
     private var link: HostLink? { model.computer }
     private var recap: Basecamp? { link?.basecamp[range] }
+    /// The range read last, whichever it is: what needs the user is the same in each, so the
+    /// newest read has it right.
+    private var loaded: Basecamp? { link?.basecamp.values.max { $0.updatedAt < $1.updatedAt } }
+    private var v2: Bool { link?.serves(.basecampV2) == true }
+    /// The rows that wait: what needs the user, then what's finished and unread
+    /// (`Basecamp.waiting`, as the count beside "Basecamp" reads it).
+    private var review: [ReviewRow] { link?.waiting(range) ?? [] }
+    /// The computer's own threads at work or running something, the longest at it last.
+    private var working: [ThreadSummary] {
+        guard let link else { return [] }
+        return (model.working + model.inBackground).filter { $0.parentId == nil && model.link(for: $0.id) === link }
+    }
+    /// The computer's name, while threads wait that aren't its own: Basecamp is one computer's,
+    /// and its "Nothing needs you" then says whose, so it never stands against a list that has some.
+    private var apart: String? {
+        guard let link, BasecampQuiet.elsewhere(model.threads, owns: { link.owns($0) }) > 0 else { return nil }
+        return link.name
+    }
+    /// Two columns: an iPad's pane, wide enough for both.
+    /// (At the accessibility text sizes the column of figures is too narrow for its words.)
+    private var wide: Bool { sizeClass == .regular && width >= Self.twoColumns && v2 && !typeSize.isAccessibilitySize }
+    /// Nothing waits and nothing runs, in a wide pane with art behind it: the art comes up.
+    private var idle: Bool {
+        wide && loaded != nil && review.isEmpty && working.isEmpty && ArtBackdrop.fills(.pane)
+    }
+    /// The numbers that stay while the picked range is read: the range before it, and only while
+    /// the computer is still expected to answer. Once it's away or didn't answer they'd stand
+    /// under another range's title for good.
+    private var held: Basecamp? {
+        guard recap == nil, link?.connection == .connected, link?.unanswered[.basecamp] == nil else { return nil }
+        return before.range.flatMap { link?.basecamp[$0] }
+    }
+    /// The range, and with a pick the one it replaces, in the same pass: set a pass later, the
+    /// numbers would go and come back.
+    private var picked: Binding<BasecampRange> {
+        Binding { range } set: { new in
+            before.pick(from: range, shown: recap != nil)
+            range = new
+        }
+    }
+
+    /// The computer is being asked for the range, or can't be: the line that says so.
+    private var asking: some View {
+        MachineAsk(link: link, asking: "Reading the trail…", ask: .basecamp) { model.loadBasecamp(range, on: link) }
+            .font(.ui(.subheadline))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    // On an iPhone the tab bar has no room for them: Bots and Study open from
-                    // here, the computer's own page. An iPad has them in its sidebar.
-                    if sizeClass != .regular {
-                        BasecampPlaceRows { path.append($0) }
-                    }
-                    Picker("Range", selection: $range.animation(.snappy)) {
-                        ForEach(BasecampRange.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.bottom, 2)
-
-                    if let recap, link?.serves(.basecampV2) == true {
-                        BasecampSections(recap: recap) { showNew = true }
-                    } else if let recap {
-                        // A Mac from before `basecamp_v2`: its recap, profile and tiles.
-                        if recap.empty == true {
-                            if !recap.review.isEmpty { ReviewCard(rows: recap.review) }
-                            EmptyTrekCard(recap: recap) { showNew = true }
-                        } else {
-                            if !recap.review.isEmpty { ReviewCard(rows: recap.review) }
-                            TrekCard(recap: recap, loading: link?.basecampLoading.contains(range) == true)
-                            TileGrid(tiles: recap.tiles)
-                            if recap.review.isEmpty {
-                                Label("Nothing waiting on you. Every thread is read.", symbol: TrekSymbol.done)
-                                    .font(.ui(.subheadline))
-                                    .foregroundStyle(Trek.muted)
-                                    .padding(.horizontal, 4)
-                            }
-                        }
-                    } else {
-                        MachineAsk(link: link, asking: "Reading the trail…", ask: .basecamp) { model.loadBasecamp(range, on: link) }
-                            .font(.ui(.subheadline))
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 60)
-                    }
+                Group {
+                    if !v2 { older } else if wide { columns } else { column }
                 }
-                .padding(.horizontal, 16)
+                .environment(\.basecampWide, wide)
                 .padding(.bottom, 24)
-                .id(range)
-                .transition(.opacity)
+                // The limits and the figures move up with the rows, as the next row does.
+                .allowsHitTesting(closing == 0)
             }
             .fadesUnderBottomBars()
-            .readableMargins()
-            .background(RidgeBackdrop(height: 300, surface: .pane, yields: true))
+            .readableMargins(wide ? Self.widest : 820)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .background {
+                if idle {
+                    BasecampIdleGround(figures: max(0, (width - Self.widest) / 2) + Self.margin + Self.figures)
+                        .transition(.opacity)
+                } else {
+                    RidgeBackdrop(height: 300, surface: .pane, yields: true)
+                }
+            }
             .clearsColumn()
             .navigationTitle("Basecamp")
-            .navigationSubtitle(link?.serves(.basecampV2) == true ? "" : recap?.greeting ?? "")
+            .navigationSubtitle(v2 ? "" : recap?.greeting ?? "")
+            .toolbarTitleDisplayMode(sizeClass == .regular ? .inline : .automatic)
+            // In an iPad's pane the title stands in the bar, at its start: the page begins
+            // with what needs the user.
+            .paneTitle("Basecamp", on: sizeClass == .regular, inset: Self.margin - 10)
             .bringsSidebarBack()
             .refreshable { await reload() }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     // Spelled out, and only while there's something unread: as a lone checkmark it
                     // read as Settle.
-                    if recap?.review.contains(where: { $0.unseen == true }) == true {
+                    if review.contains(where: { $0.unseen == true }) {
                         Button("Mark all read") {
-                            for row in recap?.review ?? [] where row.unseen == true { model.markSeen(row.threadId) }
+                            for row in review where row.unseen == true { model.markSeen(row.threadId) }
                             model.loadBasecamp(range, on: link)
                         }
                     }
                     MachinePicker(computersOnly: true)
-                    UsageButton { path.append(.usage) }
+                    // The limits stand on a wide page itself, with the way to Usage.
+                    if !wide { UsageButton { path.append(.usage) } }
                 }
                 .plainInBar()
             }
-            .task(id: "\(range)-\(link?.id ?? "")") { model.loadBasecamp(range, on: link) }
+            // Another computer's page: what was answered on this one isn't drawn there.
+            .onChange(of: link?.id) { answers = BasecampAnswers() }
+            .task(id: "\(range)-\(link?.id ?? "")") {
+                slow = false
+                model.loadBasecamp(range, on: link)
+                if link?.usage == nil { model.loadUsage(quiet: true, on: link) }
+                // A read that takes longer than a moment is said at the title: the numbers of
+                // the range before give no sign of it to VoiceOver.
+                try? await Task.sleep(for: .milliseconds(700))
+                if !Task.isCancelled { slow = true }
+            }
+            // A thread began or stopped waiting (answered here, or anywhere): the list of what
+            // needs the user is read again.
+            .onChange(of: model.waitingThreads) {
+                // (Which threads, not how many: one answered as another asks leaves the count
+                // as it was. They are every computer's: only one that can answer is asked.)
+                if loaded != nil, link?.connection == .connected { model.loadBasecamp(range, on: link) }
+            }
             .asksAgainOnConnect(link) { if recap == nil { model.loadBasecamp(range, on: link) } }
             .onAppear { if Launch.sheet == "usage", path.isEmpty { path.append(.usage) } }
             .navigationDestination(for: BasecampRoute.self) { route in
@@ -107,6 +183,118 @@ struct BasecampView: View {
                 }
             }
         }
+    }
+
+    /// What stands now: what needs the user, what's ready, what's at work.
+    @ViewBuilder
+    private var now: some View {
+        if loaded != nil {
+            BasecampNow(rows: review, working: working, apart: apart, answers: $answers, closing: $closing) { model.loadBasecamp(range, on: link) }
+        }
+    }
+
+    /// The picked range's numbers; until they're read, the range before it stays, quiet: the
+    /// page keeps its length, so it doesn't jump under the finger.
+    @ViewBuilder
+    private func numbers(asks: Bool) -> some View {
+        if asks, recap == nil, held == nil { asking }
+        if let numbers = recap ?? held {
+            VStack(alignment: .leading, spacing: 24) {
+                BasecampNumbers(recap: numbers) { showNew = true }
+            }
+            .opacity(recap == nil ? 0.4 : 1)
+            .allowsHitTesting(recap != nil)
+            .accessibilityHidden(recap == nil)
+            .id(numbers.range)
+            .transition(.opacity)
+        }
+    }
+
+    /// A phone, or a narrow window: one column. What needs the user is the same in every range,
+    /// so it stands first and stays while another range is read; the range is picked where the
+    /// numbers it changes start, and before the first read too (a range that can't be read
+    /// mustn't be the only one on offer).
+    private var column: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            // On an iPhone the tab bar has no room for them: Bots and Study open from here, the
+            // computer's own page. An iPad has them in its sidebar.
+            if sizeClass != .regular {
+                BasecampPlaceRows { path.append($0) }
+                    .padding(.vertical, -10)
+            }
+            now
+            BasecampLimits(link: link) { path.append(.usage) }
+            VStack(alignment: .leading, spacing: 14) {
+                BasecampRangeTitle(range: picked, reading: slow && held != nil)
+                numbers(asks: true)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+    }
+
+    /// An iPad's pane: what stands now in the wide column, the limits and the range's figures in
+    /// the narrow one beside it.
+    private var columns: some View {
+        HStack(alignment: .top, spacing: 40) {
+            VStack(alignment: .leading, spacing: 28) {
+                // Before the first read, the line that says it's being read, once.
+                if loaded == nil { asking.padding(.top, 40) } else { now }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 28) {
+                BasecampLimits(link: link) { path.append(.usage) }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        BasecampTitle(title: "Usage")
+                        if slow, held != nil { ProgressView().controlSize(.small) }
+                    }
+                    BasecampRangeTabs(range: picked, reading: slow && held != nil)
+                    numbers(asks: loaded != nil)
+                }
+            }
+            .frame(width: Self.figures, alignment: .leading)
+        }
+        .padding(.horizontal, Self.margin)
+        .padding(.top, 12)
+    }
+
+    /// A Mac from before `basecamp_v2`: its recap, profile and tiles, and the range over all of it.
+    private var older: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if sizeClass != .regular {
+                BasecampPlaceRows { path.append($0) }
+            }
+            Picker("Range", selection: $range.animation(.snappy)) {
+                ForEach(BasecampRange.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.bottom, 2)
+            Group {
+                if let recap {
+                    if !recap.review.isEmpty { ReviewCard(rows: recap.review) }
+                    if recap.empty == true {
+                        EmptyTrekCard(recap: recap) { showNew = true }
+                    } else {
+                        TrekCard(recap: recap, loading: link?.basecampLoading.contains(range) == true)
+                        TileGrid(tiles: recap.tiles)
+                        if recap.review.isEmpty {
+                            // As the newer page's line: it says whose, while threads wait elsewhere.
+                            Label(apart.map { "Nothing waiting on you on \($0). Every thread there is read." }
+                                  ?? "Nothing waiting on you. Every thread is read.", symbol: TrekSymbol.done)
+                                .font(.ui(.subheadline))
+                                .foregroundStyle(Trek.muted)
+                                .padding(.horizontal, 4)
+                        }
+                    }
+                } else {
+                    asking.padding(.top, 60)
+                }
+            }
+            .id(range)
+            .transition(.opacity)
+        }
+        .padding(.horizontal, 16)
     }
 
     /// Ask again and wait (a little) for the answer, for pull to refresh.
@@ -173,11 +361,11 @@ struct ReviewRowView: View {
                 .foregroundStyle(row.status == .needsYou ? Trek.ember : look.color)
                 .frame(width: 20)
                 .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 4) {
+            TitleAndState(stacked: typeSize.isAccessibilitySize) {
                 Text(row.title)
                     .font(.ui(.body).weight(row.unseen == true ? .semibold : .regular))
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                if typeSize.isAccessibilitySize { state }
+                state
                 if showsAgent || row.project != nil || row.additions + row.deletions > 0 {
                     WordFlow(spacing: 6, lineSpacing: 2) {
                         if showsAgent { AgentGlyph(row.agent, size: 14) }
@@ -192,10 +380,6 @@ struct ReviewRowView: View {
                     .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                 }
-            }
-            if !typeSize.isAccessibilitySize {
-                Spacer(minLength: 6)
-                state.padding(.top, 2)
             }
         }
         .padding(.vertical, 9)
@@ -215,6 +399,75 @@ struct ReviewRowView: View {
         .font(.ui(.footnote))
         .lineLimit(1)
         .fixedSize()
+    }
+}
+
+/// A row's title, what it waits on, and the line under the title, in that order. What it waits on
+/// stands at the title's right while it is short. Longer words ("CI failed: test and 1 more") go
+/// under the title, whole: beside it they left the title a few letters.
+struct TitleAndState: Layout {
+    /// Always one under the other, as at the accessibility text sizes.
+    var stacked = false
+    /// Between the lines.
+    var lineSpacing: CGFloat = 4
+    /// Between the title and what stands beside it.
+    var gap: CGFloat = 6
+    /// What stands beside the title sits this far down, on the title's line.
+    var drop: CGFloat = 2
+
+    /// Whether the state stands beside the title: it takes at most 0.4 of the row, or the whole
+    /// title fits beside it.
+    nonisolated static func beside(state: CGFloat, title: CGFloat, width: CGFloat, gap: CGFloat) -> Bool {
+        state <= width * 0.4 || title + gap + state <= width
+    }
+
+    private struct Plan {
+        var beside: Bool
+        var title: CGSize
+        var state: CGSize
+        var rest: CGSize
+        var size: CGSize
+    }
+
+    private func plan(width proposed: CGFloat?, subviews: Subviews) -> Plan {
+        guard subviews.count >= 2 else {
+            let only = subviews.first?.sizeThatFits(ProposedViewSize(width: proposed, height: nil)) ?? .zero
+            return Plan(beside: false, title: only, state: .zero, rest: .zero, size: only)
+        }
+        let state = subviews[1].sizeThatFits(.unspecified)
+        let ideal = subviews[0].sizeThatFits(.unspecified).width
+        let width = proposed.map { $0.isFinite ? $0 : ideal + gap + state.width } ?? ideal + gap + state.width
+        let beside = !stacked && Self.beside(state: state.width, title: ideal, width: width, gap: gap)
+        let title = subviews[0].sizeThatFits(ProposedViewSize(width: beside ? max(0, width - gap - state.width) : width, height: nil))
+        let rest = subviews.count > 2 ? subviews[2].sizeThatFits(ProposedViewSize(width: width, height: nil)) : .zero
+        var height = beside ? max(title.height, state.height + drop) : title.height + lineSpacing + state.height
+        if subviews.count > 2 { height += lineSpacing + rest.height }
+        return Plan(beside: beside, title: title, state: state, rest: rest, size: CGSize(width: width, height: height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        plan(width: proposal.width, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let p = plan(width: bounds.width, subviews: subviews)
+        guard subviews.count >= 2 else {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(p.title))
+            return
+        }
+        var y = bounds.minY
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(p.title))
+        if p.beside {
+            subviews[1].place(at: CGPoint(x: bounds.maxX - p.state.width, y: y + drop), proposal: ProposedViewSize(p.state))
+            y += max(p.title.height, p.state.height + drop)
+        } else {
+            y += p.title.height + lineSpacing
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(p.state))
+            y += p.state.height
+        }
+        if subviews.count > 2 {
+            subviews[2].place(at: CGPoint(x: bounds.minX, y: y + lineSpacing), proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
     }
 }
 
@@ -240,7 +493,7 @@ private struct TrekCard: View {
                 Text(recap.title).font(.ui(.subheadline).weight(.semibold))
                 Spacer()
                 Text(loading ? "Updating…" : "Updated \(Resets.clock(recap.updatedAt))")
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
             }
             Narrative(spans: recap.narrative)
@@ -397,19 +650,19 @@ private struct TileView: View {
             figure
             Spacer(minLength: 0)
             Text(tile.note)
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
                 .lineLimit(2, reservesSpace: true)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
-        .card(radius: 14, padding: 14)
+        .card(radius: .card, padding: 14)
         .accessibilityElement(children: .combine)
     }
 
     private var figureText: some View {
         Text(tile.figure)
-            .scaledFont(21)
+            .scaledFont(20)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .monospacedDigit()

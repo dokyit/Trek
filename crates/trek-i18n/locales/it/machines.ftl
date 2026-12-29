@@ -141,13 +141,15 @@ machine-pair-code = Codice
 machine-pair-fingerprint = Impronta digitale (intera, come nel link)
 machine-pair-link = Link di abbinamento
 machine-pair-title = Aggiungi un computer
-machine-pair-how = Sull’altro computer, apri Impostazioni › { settings-page-mobile }, consenti ai telefoni di connettersi e scegli «{ mobile-pair-show }». Copia il link sotto «{ mobile-pair-machine }» e incollalo qui. I thread che avvii lì compaiono poi anche qui, nella sidebar, sotto il suo nome. Puoi anche abbinare { -this-computer } a sé stesso.
+machine-pair-how = Sull’altro computer, apri Impostazioni › { settings-page-mobile }, consenti ai telefoni di connettersi e scegli «{ mobile-pair-show }». Se propone «{ mobile-pair-iphone }», sceglilo. Copia il link sotto «{ mobile-pair-machine }» e incollalo qui. I thread che avvii lì compaiono poi anche qui, nella sidebar, sotto il suo nome. Puoi anche abbinare { -this-computer } a sé stesso.
 machine-pair-typed = Indirizzo e codice
 machine-pair-submit = Abbina
 machine-pairing = Abbinamento in corso…
 machine-pair-done = Abbinamento con { $name } riuscito
 machine-pair-closed = la connessione è stata chiusa
 machine-pair-no-answer = Nessuna risposta da { $address }. Lì «{ mobile-connect }» di Trek è attivo, e { -this-computer } è sulla stessa rete o tailnet?
+# The two were paired before Trek told computers from phones. Shown on the computer that asks.
+machine-pair-again = { $machine } considera { -this-computer } un telefono, perché i due sono stati abbinati con una versione molto vecchia di Trek. Abbinali di nuovo: non perdi nulla. Su { $machine }, apri Impostazioni › { settings-page-mobile } e scegli «{ mobile-pair-show }». Se propone «{ mobile-pair-iphone }», sceglilo. Copia il link sotto «{ mobile-pair-machine }», poi scegli «{ mobile-machine-add }» nella stessa pagina qui e incollalo.
 machine-link-not-one = Non è un link di abbinamento: inizia con trek://pair?
 machine-link-no-address = Il link non indica un indirizzo (host=)
 machine-link-no-code = Il link non ha un codice di abbinamento (code=)

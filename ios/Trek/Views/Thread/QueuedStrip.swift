@@ -57,7 +57,7 @@ struct QueuedStrip: View {
                     .foregroundStyle(Trek.foreground.opacity(0.9))
                     .lineLimit(1)
                 Text(Self.caption(q))
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                     .lineLimit(1)
             }
@@ -147,7 +147,7 @@ struct SteersStrip: View {
                     .foregroundStyle(Trek.foreground.opacity(0.9))
                     .lineLimit(1)
                 Text(s.says)
-                    .font(.ui(.caption))
+                    .font(.ui(.footnote))
                     .foregroundStyle(Trek.muted)
                     .lineLimit(2)
             }

@@ -639,7 +639,7 @@ private struct ConflictSheet: View {
                     .padding(14)
             }
             .frame(maxHeight: .infinity)
-            .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Trek.foreground.opacity(0.04), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
             VStack(spacing: 10) {
                 Button(action: keepMine) {
                     Text("Keep mine").fontWeight(.semibold).foregroundStyle(Trek.background).frame(maxWidth: .infinity)

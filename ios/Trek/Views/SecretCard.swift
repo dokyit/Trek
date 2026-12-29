@@ -131,8 +131,8 @@ struct SecretCard: View {
         .padding(.leading, 12)
         .padding(.trailing, 5)
         .frame(minHeight: 46)
-        .fieldGround(radius: 10)
-        .overlay(RoundedRectangle(cornerRadius: Trek.corner(10), style: .continuous)
+        .fieldGround(radius: .control)
+        .overlay(RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous)
             .strokeBorder(typing ? Trek.accent.opacity(0.7) : Trek.foreground.opacity(0.12), lineWidth: 1))
         .id(fieldID)
     }

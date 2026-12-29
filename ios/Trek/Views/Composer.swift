@@ -143,7 +143,7 @@ struct Composer: View {
                         Text(mode == .steer ? "Steer the running turn" : "Queue for after this turn")
                         Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                     }
-                    .font(.ui(.caption2).weight(.semibold))
+                    .font(.ui(.footnote).weight(.semibold))
                     .foregroundStyle(Trek.muted)
                     // A menu is touched only in its own frame: the label takes a finger's 44, the
                     // room over the words being part of it.

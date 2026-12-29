@@ -10,6 +10,14 @@ notice-stopped-waiting = Trek non aspetta più la connessione. Invia un messaggi
 notice-recap = { $agent } non può riportare la sua sessione a questo punto, quindi il tuo prossimo messaggio avvia una nuova sessione con un riepilogo della conversazione fin qui.
 notice-worktree-left = Ora il thread lavora nella cartella del progetto. L’agente vi avvia una nuova sessione. Questa trascrizione resta.
 notice-worktree-removed = Il suo worktree è stato rimosso. Ora il thread lavora nella cartella del progetto, in una nuova sessione dell’agente.
+notice-worktree-left-out = { $files }{ $more ->
+    [0] {""}
+    [one] {" "}e un altro
+   *[other] {" "}e altri { $more }
+} { $count ->
+    [one] non è stato copiato nel worktree: porta fuori dal progetto o è un link a una cartella.
+   *[other] non sono stati copiati nel worktree: portano fuori dal progetto o sono link a una cartella.
+}
 notice-ci-still-failing = La CI fallisce ancora dopo { $tries } tentativi. Trek non invierà più da solo gli errori all’agente.
 notice-machine-too-old = Per farlo da qui, su { $machine } serve Trek { $version } o successivo.
 error-agent-stopped = L’agente si è fermato in modo imprevisto.
@@ -218,7 +226,16 @@ notice-remote-servers-left-out = { $agent } non può connettersi a server MCP re
 }.
 notice-lost-session = { $agent } non ha potuto riaprire questa conversazione, quindi continua in una nuova sessione senza il contesto precedente.
 notice-lost-session-recap = { $agent } non ha potuto riaprire questa conversazione, quindi continua in una nuova sessione con un suo riepilogo.
+notice-project-config-off = La configurazione di Claude Code di questo progetto (hook, server, skill o impostazioni) resta disattivata finché non la consenti: in Trek sul computer in cui si trova, sopra il composer o in Impostazioni › Progetto. Il CLAUDE.md di questa cartella viene comunque letto.
+notice-project-config-changed = La configurazione di Claude Code di questo progetto è cambiata. Quella nuova resta fuori da questo thread finché non la consenti.
+notice-project-config-unchecked = Trek non può controllare per intero la configurazione di Claude Code di questo progetto (hook, server, skill o impostazioni), quindi resta tutta disattivata. Il CLAUDE.md di questa cartella viene comunque letto.
+notice-project-config-changed-unchecked = La configurazione di Claude Code di questo progetto è cambiata e Trek non può controllarla per intero. Resta tutta fuori da questo thread.
+notice-project-local-off = Le novità nelle impostazioni locali di Claude Code di questo progetto restano disattivate finché non le consenti: in Trek sul computer in cui si trova, sopra il composer o in Impostazioni › Progetto. Il resto della configurazione è attivo.
+notice-project-local-changed = Le impostazioni locali di Claude Code di questo progetto sono cambiate. Le novità restano fuori da questo thread finché non le consenti.
+notice-project-local-unchecked = Trek non può controllare per intero le impostazioni locali di Claude Code di questo progetto, quindi ciò che non può controllare resta disattivato. Il resto della configurazione è attivo.
+notice-project-local-changed-unchecked = Le impostazioni locali di Claude Code di questo progetto sono cambiate e Trek non può controllarle per intero. Ciò che non può controllare resta fuori da questo thread.
 notice-claude-not-cut-back = Claude Code non ha potuto riportare la sessione a quel punto, quindi continua in una nuova sessione con un riepilogo di questa conversazione.
+notice-codex-reads-anywhere = Qui Codex non può essere limitato ai file del progetto, quindi i suoi comandi possono leggerne altri senza chiedere. Una versione più recente di Codex potrebbe evitarlo.
 notice-codex-not-cut-back = Codex non ha potuto riportare il suo thread a quel punto, quindi continua in un nuovo thread con un riepilogo di questa conversazione.
 notice-image-left-out = Immagine esclusa: { $why }
 error-image-type = tipo di immagine .{ $type } non supportato ({ $path })

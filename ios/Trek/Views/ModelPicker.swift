@@ -202,12 +202,12 @@ struct ModelPickerSheet: View {
                         AgentGlyph(a.ref, size: 26)
                             .frame(width: 50, height: 50)
                             .background {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                SoftCorners(.card)
                                     .fill(browsing ? Trek.foreground.opacity(0.09) : .clear)
                             }
                             .overlay {
                                 if browsing {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    SoftCorners(.card)
                                         .strokeBorder(Trek.foreground.opacity(0.12), lineWidth: 0.75)
                                 }
                             }
@@ -273,7 +273,7 @@ struct ModelPickerSheet: View {
                         .font(.ui(.subheadline))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
                         .padding(.horizontal, 2)
                         .padding(.bottom, 4)
                     }
@@ -307,7 +307,7 @@ struct ModelPickerSheet: View {
                 Image(symbol: TrekSymbol.agents).foregroundStyle(Trek.muted)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(shown.account ?? shown.name).lineLimit(1).truncationMode(.middle)
-                    if out.contains(shown.key) { Text("Limit reached").font(.ui(.caption)).foregroundStyle(Trek.caution) }
+                    if out.contains(shown.key) { Text("Limit reached").font(.ui(.footnote)).foregroundStyle(Trek.caution) }
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Trek.muted)
@@ -316,7 +316,7 @@ struct ModelPickerSheet: View {
             .foregroundStyle(Trek.foreground)
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
-            .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: Trek.corner(.control), style: .continuous))
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Account: \(shown.account ?? shown.name)\(out.contains(shown.key) ? ", limit reached" : "")")
@@ -357,7 +357,7 @@ struct ModelPickerSheet: View {
                         .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(o.name).font(.ui(.subheadline).weight(.medium)).foregroundStyle(Trek.foreground)
-                            Text(o.words).font(.ui(.caption)).foregroundStyle(Trek.muted)
+                            Text(o.words).font(.ui(.footnote)).foregroundStyle(Trek.muted)
                         }
                         .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
@@ -395,7 +395,7 @@ struct ModelPickerSheet: View {
                     Text(m.label).font(.ui(.body).weight(selected ? .semibold : .regular)).foregroundStyle(Trek.foreground)
                     if isDefault {
                         Text("Default")
-                            .font(.ui(.caption2).weight(.semibold))
+                            .font(.ui(.footnote).weight(.semibold))
                             .foregroundStyle(Trek.muted)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -411,7 +411,7 @@ struct ModelPickerSheet: View {
             .padding(.vertical, 14)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Trek.foreground.opacity(0.06))
+                    SoftCorners(.card).fill(Trek.foreground.opacity(0.06))
                 }
             }
             .contentShape(Rectangle())
@@ -448,7 +448,7 @@ struct ModelPickerSheet: View {
                     Text("Smarter").fixedSize()
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .font(.ui(.caption))
+                .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
             }
             EffortPicker(efforts: currentEfforts, selection: effort, pick: pickEffort)
@@ -537,10 +537,10 @@ struct EffortPicker: View {
                     .padding(.vertical, 9)
                     .background {
                         if on {
-                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            RoundedRectangle(cornerRadius: max(Trek.corner(.card) - 3, 0), style: .continuous)
                                 .fill(Trek.elevated)
                                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Trek.foreground.opacity(0.1), lineWidth: 0.75))
+                                .overlay(RoundedRectangle(cornerRadius: max(Trek.corner(.card) - 3, 0), style: .continuous).strokeBorder(Trek.foreground.opacity(0.1), lineWidth: 0.75))
                                 .matchedGeometryEffect(id: "plate", in: plate)
                         }
                     }
@@ -552,7 +552,7 @@ struct EffortPicker: View {
             }
         }
         .padding(3)
-        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: Trek.corner(.card), style: .continuous))
         // Five across the sheet: bigger than this, each is a letter or two. VoiceOver says them whole.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }

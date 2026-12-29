@@ -622,10 +622,19 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
 }
 
 extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
-    /// `ContentUnavailableView(_:systemImage:description:)` that takes one of Trek's own symbols too.
+    /// `ContentUnavailableView(_:systemImage:description:)` that takes one of Trek's own symbols
+    /// too, with its words in the look's face.
     init(_ title: String, symbol: String, description: Text? = nil) {
-        self.init { SwiftUI.Label(title, symbol: symbol) } description: { description }
+        self.init { SwiftUI.Label { Text(title).emptyTitle() } icon: { Image(symbol: symbol) } } description: { description?.emptyWords() }
     }
+}
+
+extension Text {
+    /// An empty state's title in the look's own face, at the size and weight the system gives
+    /// it. (`ContentUnavailableView` sets its words in the system's face, whatever the look.)
+    func emptyTitle() -> Text { font(.ui(.title2)).fontWeight(.bold) }
+    /// What an empty state says under its title, in the look's own face.
+    func emptyWords() -> Text { font(.ui(.callout)) }
 }
 
 // MARK: Agents

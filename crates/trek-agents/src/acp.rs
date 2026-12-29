@@ -112,7 +112,8 @@ fn launch_env(agent: &AgentId, cwd: &Path, no_project: bool) -> Vec<(String, Str
     match agent {
         AgentId::OpenCode => crate::opencode::launch_env(cwd, no_project),
         // It runs what the person set up for other agents too. Its own hooks have no switch.
-        AgentId::Acp(id) if no_project && id == "grok" => ["CLAUDE", "CODEX", "CURSOR"]
+        // (Under either of its ids: a thread on the old one runs on the same program.)
+        agent if no_project && grok_build::is(agent) => ["CLAUDE", "CODEX", "CURSOR"]
             .map(|of| (format!("GROK_{of}_HOOKS_ENABLED"), "false".to_string()))
             .into(),
         // An added agent's own variables, secrets from the Keychain.
@@ -5437,6 +5438,25 @@ mod tests {
             "1".to_string(),
         );
         assert!(env.contains(&off), "{env:?}");
+    }
+
+    /// Grok Build runs the hooks the person set up for other agents, but for a board: under the id
+    /// it has, and under the one threads from before Cursor was renamed hold.
+    #[test]
+    fn grok_build_leaves_hooks_out_for_a_board_under_either_id() {
+        let hooks = |id: &str, board: bool| {
+            let env = launch_env(&AgentId::Acp(id.into()), Path::new("/"), board);
+            let off = |of: &str| {
+                let name = format!("GROK_{of}_HOOKS_ENABLED");
+                env.iter().any(|(k, v)| *k == name && v == "false")
+            };
+            ["CLAUDE", "CODEX", "CURSOR"].map(off)
+        };
+        for id in [grok_build::ID, grok_build::OLD_ID] {
+            assert_eq!(hooks(id, true), [true; 3], "{id}");
+            assert_eq!(hooks(id, false), [false; 3], "{id}");
+        }
+        assert_eq!(hooks("another-agent", true), [false; 3]);
     }
 
     #[test]

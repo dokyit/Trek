@@ -227,6 +227,8 @@ mobile-paired = Telefoni abbinati
 mobile-paired-none = Ancora nessuno. Un telefono abbinato mostra i tuoi thread e ti permette di rispondere alle loro richieste, da Trek per iPhone o dal browser, mentre gli agenti continuano a lavorare su { -this-computer }. Scegli «{ mobile-pair-show }» qui sopra e scansiona il codice con il telefono.
 mobile-paired-none-off = Ancora nessuno. Un telefono abbinato mostra i tuoi thread e ti permette di rispondere alle loro richieste, da Trek per iPhone o dal browser, mentre gli agenti continuano a lavorare su { -this-computer }. Per abbinarne uno, attiva «{ mobile-connect }» qui sopra, poi scegli «{ mobile-pair-show }».
 mobile-unpair = Annulla abbinamento
+# Under a device listed as a phone that says it's a computer. $seen: "Connected now".
+mobile-pair-again = { $seen }. Dice di essere un computer, ma è stato abbinato con una versione molto vecchia di Trek, quindi viene trattato come un telefono. Se è tuo, abbinalo di nuovo: scegli «{ mobile-pair-show }» qui, poi «{ mobile-pair-iphone }» se è proposto, e copia il link sotto «{ mobile-pair-machine }». Su quel computer, scegli «{ mobile-machine-add }» in Impostazioni › { settings-page-mobile } e incollalo.
 mobile-unpair-offline = «{ mobile-connect }» è disattivato, quindi un telefono o un computer di cui annulli l’abbinamento non riceve subito l’avviso. Trek lo rifiuterà al prossimo tentativo di connessione.
 mobile-paired-machines = Computer abbinati a { -this-computer }
 mobile-agent-threads = Consenti agli agenti di avviare thread qui

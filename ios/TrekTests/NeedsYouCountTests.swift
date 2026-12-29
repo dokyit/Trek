@@ -28,4 +28,32 @@ struct NeedsYouCountTests {
         // A sub-agent waiting is counted once, as its parent.
         #expect(!inbox.contains("demo:t-profile-bench") && inbox.contains("demo:t-profile"))
     }
+
+    /// A thread paused at its usage limit asks nothing of anyone, as on the Mac, whose badge and
+    /// "Needs you" leave it out and whose Basecamp lists it for review. (Counted here, the
+    /// sidebar and the tab said one more than Basecamp's page.) Its row still says "Paused".
+    @Test func aThreadPausedAtItsLimitWaitsOnNobody() {
+        func thread(_ id: String, _ state: RunState = .idle, needs: Needs? = nil) -> ThreadSummary {
+            ThreadSummary(id: "h:\(id)", title: id, project: ProjectRef(id: "p", name: "trek", hue: 24, monogram: "TR"),
+                          agent: AgentRef(key: "codex", name: "Codex"), model: nil, modelLabel: nil, runState: state, needs: needs,
+                          section: .inbox, unseen: false, pinned: false, branch: nil, worktree: false, activity: nil,
+                          workingSince: nil, updatedAt: 1_791_020_400_000, additions: 0, deletions: 0)
+        }
+        let paused = thread("paused", needs: Needs(kind: .limit, text: "Paused at its usage limit"))
+        let asking = thread("asking", .needsYou, needs: Needs(kind: .approval, text: "Run ./migrate"))
+        let broke = thread("broke", .failed, needs: Needs(kind: .failed, text: "It broke"))
+        #expect(!paused.waitsOnYou && paused.pausedAtLimit && asking.waitsOnYou && broke.waitsOnYou)
+        // Neither under "Needs you" nor among the threads at work: an ordinary row, which says why.
+        #expect(!paused.isActive && !paused.atWork)
+        #expect(StatusLook.of(paused)?.label == "Paused")
+        // What Siri and the widgets say: not waiting on the user, and not finished.
+        #expect(Voice.waiting([paused, asking, broke]).map(\.id).sorted() == ["h:asking", "h:broke"])
+        #expect(!Voice.isDone(paused))
+        #expect(Voice.statusWords(paused, now: Date(timeIntervalSince1970: 1_791_020_460)) == "Not yet. “paused”: Paused at its usage limit.")
+        let entity = ThreadEntity(paused)
+        #expect(!entity.needsYou && !entity.done && entity.status == "Paused at its usage limit")
+        // The limit was lifted while its turn failed: that is a failure, and counts.
+        var both = paused; both.runState = .failed
+        #expect(both.waitsOnYou)
+    }
 }
