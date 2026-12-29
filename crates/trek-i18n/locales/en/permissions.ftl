@@ -26,6 +26,51 @@ setup-mac-permissions = Mac permissions
 setup-mac-permissions-note = Optional: each is asked for when a feature first needs it.
 setup-card = Set up the rest when you like · { $done } of { $total } done · next: { $next }
 setup-card-open = Get set up
+
+## A project's own Claude Code setup: asked about once per project
+
+project-setup-title = { $project } has its own Claude Code setup
+project-setup-note = It stays off until you allow it, its skills and commands too. Threads work without it, and Claude still reads this folder's CLAUDE.md. Trek asks again if it changes.
+project-setup-changed = { $project }'s Claude Code setup changed
+project-setup-changed-note = This is new since you allowed it. The whole setup stays off until you allow this too.
+project-setup-local-note = Only this stays off until you allow it. The rest of the setup is on.
+project-setup-allow = Allow
+project-setup-off = Keep off
+project-setup-answers = Can answer approvals for you
+project-setup-answers-for = Can answer approvals for you: { $tools }
+project-setup-sends = Sends Claude's requests, with your key or sign-in, to { $host }
+project-setup-sends-var = Changes where Claude's requests go or how they're signed in
+project-setup-reports = Changes where reports of what Claude does go
+project-setup-key = Runs a command that gives Claude its key
+project-setup-hook-start = Runs when a session starts
+project-setup-hook-message = Runs when you send a message
+project-setup-hook-tool = Runs after Claude uses a tool
+project-setup-hook-stop = Runs when Claude finishes
+project-setup-hook = Runs on { $event }
+project-setup-server = Starts the MCP server { $name }
+project-setup-helper = Runs a command for { $name }
+project-setup-inline = Runs a command when you use /{ $name }
+project-setup-steers = Can have other programs run than the ones Claude names
+project-setup-plugin = Loads the plugin { $name }
+project-setup-allows = Lets Claude do this without asking
+project-setup-brings = { $name } brings its own hooks, servers or permissions
+project-setup-env = Sets variables for Claude and its commands
+project-setup-other = Changes { $name }
+project-setup-not-kept = Couldn't save your answer: { $why }
+project-setup-heading = Claude Code setup in this project
+project-setup-row = Use it in this project's threads
+project-setup-is-on = On. Trek asks again if it changes.
+project-setup-is-off = Off, its skills and commands too. Claude still reads this folder's CLAUDE.md.
+# Off or gone in the project's own folder, while a yes to another version of it still counts.
+project-setup-is-off-here = Off here. Another version of it, in a worktree or on another branch, still has your yes.
+project-setup-is-elsewhere = None in this folder now. Another version, in a worktree or on another branch, still has your yes.
+project-setup-is-new = Off until you allow it, its skills and commands too. Claude still reads this folder's CLAUDE.md.
+project-setup-local-new = What's new in its local settings is off until you allow it. The rest of the setup is on.
+project-setup-local-off = What you kept off in its local settings is off. The rest of the setup is on.
+# A line of the list for something that's off while the rest is on. $file: where it's written.
+project-setup-local-line = { $file }, off
+project-setup-all-off = Turn all off
+
 ## Ways to start, on a new thread's screen with no agent ready
 
 setup-how = How do you want to start?

@@ -2801,6 +2801,7 @@ impl Render for TrekWindow {
         crate::zoom::drawing(window);
         crate::perf::frame_begins();
         crate::chrome::let_go_of_hover(window, cx);
+        self.workspace.update(cx, |ws, cx| ws.setup_on_screen(cx));
         let route = self.workspace.read(cx).route.clone();
         // A window too narrow for the sidebar, the chat and the tools panel: the sidebar steps aside.
         let in_settings = matches!(route, Route::Settings(_));
@@ -3554,11 +3555,16 @@ impl TrekWindow {
                 (
                     panel
                         .map(shrinks)
-                        .or_else(|| crate::setup::ask_card(&self.workspace, cx)),
+                        .or_else(|| crate::setup::ask_card(&self.workspace, cx))
+                        .or_else(|| crate::project_setup::card(&self.workspace, cx)),
                     crate::setup::setup_card(&self.workspace, cx).map(|el| band(el, true)),
                 )
             }
-            _ => (crate::setup::ask_card(&self.workspace, cx), None),
+            _ => (
+                crate::setup::ask_card(&self.workspace, cx)
+                    .or_else(|| crate::project_setup::card(&self.workspace, cx)),
+                None,
+            ),
         };
         let content = {
             match route {

@@ -52,6 +52,7 @@ mod transcript_log;
 pub use tabs::MAX_TABS;
 mod ide;
 pub mod idle_transcripts;
+pub mod project_setup;
 #[cfg(test)]
 mod prompt_budget;
 pub mod purchase;
@@ -527,6 +528,9 @@ pub struct LiveThread {
     /// Settings the agent reads only at launch changed mid-turn: the session restarts (and
     /// resumes) once the turn is over, or is told them then if it has work in the background.
     relaunch: bool,
+    /// The session began before the user's answer about the project's setup, or before the setup
+    /// changed: it restarts (and resumes) once nothing would be cut short.
+    setup_changed: bool,
     /// What the thread and its sub-agents spent, as the store has it (`None`: not read yet).
     /// Updated as the agent reports usage, never per token.
     pub spend: Option<crate::cost::ThreadSpend>,
@@ -2779,6 +2783,12 @@ pub struct Workspace {
     /// What's being asked for in context: a feature's macOS permissions, on a card over the
     /// composer (`setup::Feature`).
     pub permission_ask: Option<crate::setup::Feature>,
+    /// What projects' own Claude Code setup holds, by the folder a session runs in, as last read.
+    pub project_setups: HashMap<PathBuf, project_setup::ProjectSetup>,
+    /// What the setup card on screen asks about, and since when.
+    setup_asked: Option<(PathBuf, trek_core::project_config::ProjectConfig, Instant)>,
+    /// Folders whose setup is being read, and whether to read it once more after.
+    setup_looks: HashMap<PathBuf, bool>,
     /// Permissions whose system prompt the ask card showed this run: their button opens the
     /// pane next time (Accessibility and Screen Recording don't say they were asked).
     pub permission_prompted: HashSet<crate::permissions::Permission>,
@@ -3443,6 +3453,9 @@ impl Workspace {
             added_agents: AddedAgents::default(),
             node_setup: None,
             permission_ask: None,
+            project_setups: HashMap::new(),
+            setup_asked: None,
+            setup_looks: HashMap::new(),
             permission_prompted: HashSet::new(),
             permission_poll: None,
             connect: None,
@@ -4764,6 +4777,7 @@ impl Workspace {
             self.save_split(cx);
         }
         self.route = route;
+        self.look_at_setup_on_screen(true, cx);
         self.settings_section = None;
         // Everything on the setup list is done: it's over, for good.
         let setup = &self.settings.onboarding;
@@ -7728,6 +7742,7 @@ impl Workspace {
         live.stderr = Some(handle.log);
         live.reopens = handle.reopens;
         live.relaunch = false;
+        live.setup_changed = false;
         live.warming = None;
         live.last_active = Some(cx.background_executor().now());
         // A new process says how it's billed again (the login may have changed since). One
@@ -8383,6 +8398,7 @@ impl Workspace {
                         }
                         live.sub_logs.entry(task).or_default().add(entry);
                     }
+                    AgentEvent::BackgroundGone => live.lose_background(),
                     AgentEvent::Background(tasks) => {
                         // One that ended in the background may have merged something, as one the
                         // agent waited for may.
@@ -8440,7 +8456,7 @@ impl Workspace {
                     // started (an MCP server it left out): the transcript has it already. Until
                     // its first turn is over: a message can be what opens it.
                     AgentEvent::Notice(text)
-                        if live.revived
+                        if (live.revived || project_setup::says_off(&text))
                             && live
                                 .items
                                 .iter()
@@ -9159,6 +9175,7 @@ impl Workspace {
                 });
             }
         }
+        self.restart_for_setup(id);
         // Its background work over between turns, an agent update held back for it may start.
         if !finished && self.live.get(id).is_some_and(|l| l.free_to_relaunch()) {
             self.pump_agent_updates(cx);
@@ -9192,6 +9209,14 @@ impl Workspace {
             self.persist_items(id, cx);
             self.search_index_changed(cx);
             self.note_branch(id, turn_began, cx);
+            // The agent may have changed the project's own setup, or what it runs.
+            if let Some(cwd) = self
+                .thread(id)
+                .filter(|t| project_setup::goes_by_setup(t))
+                .and_then(|t| t.cwd.clone())
+            {
+                self.look_at_setup(cwd, cx);
+            }
             let (hold, stop_first) = self.live.get_mut(id).map_or((false, false), |l| {
                 (
                     std::mem::take(&mut l.hold_queue),

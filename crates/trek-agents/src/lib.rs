@@ -7,6 +7,7 @@ pub use title::{generate_commit_message, generate_title};
 mod acp;
 mod claude;
 mod codex;
+mod codex_reads;
 mod direct;
 pub mod free_start;
 pub mod limits;
@@ -97,7 +98,7 @@ pub struct SessionConfig {
     /// first message, so Trek gives a session that resumes only notes it hasn't told the thread.
     pub instructions: Option<String>,
     /// Folders outside `cwd` the agent may read without asking (the guides Trek ships): Claude
-    /// Code gets them with `--add-dir`; Codex reads anywhere already.
+    /// Code gets them with `--add-dir`, Codex in what its commands may read (`codex_reads`).
     pub read_dirs: Vec<PathBuf>,
     /// Claude Code keeps the built-in tools Trek does its own way or can't show
     /// (`claude::LEFT_OUT_TOOLS`); without it they're left out of the session. Other agents
@@ -990,6 +991,9 @@ pub enum AgentEvent {
     /// The work the agent has running in the background now, all of it: it replaces the last
     /// set. A turn can end with some still running.
     Background(Vec<BackgroundTask>),
+    /// The session goes on in a new process, and what the last one had running in the background
+    /// ended with it.
+    BackgroundGone,
     /// The end of background task `id`'s output, as it stands (the answer to `Command::ReadTask`).
     TaskOutput {
         id: String,

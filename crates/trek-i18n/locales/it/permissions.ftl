@@ -26,6 +26,49 @@ setup-mac-permissions = Autorizzazioni del Mac
 setup-mac-permissions-note = Facoltative: ognuna viene chiesta la prima volta che serve a una funzione.
 setup-card = Completa la configurazione quando vuoi · { $done } di { $total } completati · prossimo passo: { $next }
 setup-card-open = Configura
+
+## A project's own Claude Code setup: asked about once per project
+
+project-setup-title = { $project } ha una propria configurazione di Claude Code
+project-setup-note = Resta disattivata finché non la consenti, skill e comandi compresi. I thread funzionano anche senza e Claude legge comunque il CLAUDE.md di questa cartella. Trek te lo chiede di nuovo se cambia.
+project-setup-changed = La configurazione di Claude Code di { $project } è cambiata
+project-setup-changed-note = Queste sono le novità da quando l’hai consentita. Tutta la configurazione resta disattivata finché non consenti anche queste.
+project-setup-local-note = Solo questo resta disattivato finché non lo consenti. Il resto della configurazione è attivo.
+project-setup-allow = Consenti
+project-setup-off = Lascia disattivata
+project-setup-answers = Può rispondere alle approvazioni al posto tuo
+project-setup-answers-for = Può rispondere alle approvazioni al posto tuo: { $tools }
+project-setup-sends = Invia le richieste di Claude, con la tua chiave o il tuo accesso, a { $host }
+project-setup-sends-var = Cambia dove vanno le richieste di Claude o come accedono
+project-setup-reports = Cambia dove vanno i resoconti di ciò che fa Claude
+project-setup-key = Esegue un comando che dà a Claude la sua chiave
+project-setup-hook-start = Si esegue all’avvio di una sessione
+project-setup-hook-message = Si esegue quando invii un messaggio
+project-setup-hook-tool = Si esegue dopo che Claude usa un tool
+project-setup-hook-stop = Si esegue quando Claude finisce
+project-setup-hook = Si esegue su { $event }
+project-setup-server = Avvia il server MCP { $name }
+project-setup-helper = Esegue un comando per { $name }
+project-setup-inline = Esegue un comando quando usi /{ $name }
+project-setup-steers = Può far eseguire programmi diversi da quelli che Claude indica
+project-setup-plugin = Carica il plugin { $name }
+project-setup-allows = Permette a Claude di farlo senza chiedere
+project-setup-brings = { $name } porta con sé hook, server o permessi propri
+project-setup-env = Imposta variabili per Claude e i suoi comandi
+project-setup-other = Cambia { $name }
+project-setup-not-kept = Impossibile salvare la risposta: { $why }
+project-setup-heading = Configurazione di Claude Code in questo progetto
+project-setup-row = Usala nei thread di questo progetto
+project-setup-is-on = Attiva. Trek te lo chiede di nuovo se cambia.
+project-setup-is-off = Disattivata, skill e comandi compresi. Claude legge comunque il CLAUDE.md di questa cartella.
+project-setup-is-off-here = Disattivata qui. Un’altra versione, in un worktree o su un altro branch, ha ancora il tuo consenso.
+project-setup-is-elsewhere = Ora non ce n’è una in questa cartella. Un’altra versione, in un worktree o su un altro branch, ha ancora il tuo consenso.
+project-setup-is-new = Disattivata finché non la consenti, skill e comandi compresi. Claude legge comunque il CLAUDE.md di questa cartella.
+project-setup-local-new = Le novità nelle sue impostazioni locali restano disattivate finché non le consenti. Il resto della configurazione è attivo.
+project-setup-local-off = Ciò che non hai consentito nelle sue impostazioni locali è disattivato. Il resto della configurazione è attivo.
+project-setup-local-line = { $file }, disattivato
+project-setup-all-off = Disattiva tutto
+
 ## Ways to start, on a new thread's screen with no agent ready
 
 setup-how = Come vuoi iniziare?

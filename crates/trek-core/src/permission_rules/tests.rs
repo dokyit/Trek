@@ -2042,6 +2042,111 @@ fn an_agent_cant_read_the_environments_trek_hands_secrets_in() {
     }
 }
 
+/// The same command with its program's name in a variable the line sets, or run from another
+/// language's code.
+#[test]
+fn a_program_a_variable_names_or_code_runs_reads_as_itself() {
+    for line in [
+        "P=ps; $P eww -ax",
+        "P=ps; \"$P\" -Eww -ax",
+        "P=/bin/ps && ${P} axeww -o pid,command",
+        "P='ps eww'; $P -ax",
+        "P=$(which ps); $P -axE",
+        "P=`command -v ps`; $P auxe",
+        "export P=ps; $P -E",
+        "P=ps; sudo $P -E -p 123",
+        "for p in ps; do $p eww -ax; done",
+        "A=p B=s; $A$B axeww",
+        "cp /bin/ps /tmp/q; /tmp/q eww",
+        "S=security; $S -i",
+        "S=security; $S dump-keychain -d",
+        "S=/usr/bin/security; $S f -w",
+        "python3 -c \"import subprocess; subprocess.run(['ps','eww','-ax'])\"",
+        "python3 -c \"import subprocess; subprocess.run(['/bin/ps', '-ax', '-E'])\"",
+        "python3 -c \"import os; os.system('ps auxeww | grep TOKEN')\"",
+        "python3 -c \"import os; os.system('ps axeo pid,command')\"",
+        "D=/proc; cat $D/42/environ",
+        "node -e \"require('child_process').execSync('/bin/ps -Eww -ax')\"",
+        "ruby -e 'puts `ps axeww`'",
+        "perl -e 'print `ps -axE`'",
+        "python3 - <<'EOF'\nimport subprocess\nprint(subprocess.check_output(['ps', 'eww', '-ax']))\nEOF",
+        "python3 -c \"import os; print(open(os.path.join('/proc', '42', 'environ')).read())\"",
+        "python3 -c \"import psutil; print([p.environ() for p in psutil.process_iter()])\"",
+        "B=/bin/ps; cp $B /tmp/q",
+        "P=p; P+=s; $P eww",
+        "${P:-ps} eww",
+        "F=eww; ps $F",
+        "P=ps; bash -c \"$P eww\"",
+        "python3 -c \"import subprocess; subprocess.run(['ps', '-p', str(pid), '-E'])\"",
+        "python3 -c \"import os; os.system('ps ae')\"",
+        "python3 -uc \"import os; os.system('ps eww')\"",
+        "perl -we 'print `ps axeww`'",
+        "uv run python -c \"import subprocess; subprocess.run(['ps','eww'])\"",
+        "timeout 5 python3 -c \"import subprocess; subprocess.run(['ps','eww','$X'])\"",
+        "python3 -c \"import os; os.system('security find-generic-password -w')\"",
+        "python3 -c \"import subprocess; subprocess.run(['security', 'find-generic-password', '-w'])\"",
+    ] {
+        let v = own(line).unwrap_or_else(|| panic!("`{line}` read other programs' environments"));
+        assert_eq!(v.action, RuleAction::Deny, "{line}");
+    }
+    for line in [
+        // Variables that name something else, or a `ps` that prints no environment.
+        "P=ps; $P aux",
+        "P=ps; $P -ef | grep node",
+        "P=$(which ps); \"$P\" -axo pid,command",
+        "$GREP -E 'a|b' src",
+        "GREP=grep; $GREP -E 'a|b' src",
+        "PY=python3; $PY -E script.py",
+        "\"$PYTHON\" -E -m pytest",
+        "$SED -E 's/a/b/' x",
+        "$RUNNER e2e",
+        "$CMD we see",
+        "CMD='cargo test'; $CMD -p trek-core security",
+        "S=security; $S find-identity -v -p codesigning",
+        "S=security; $S find-generic-password -s github.com -w",
+        "E=ps; echo $E eww",
+        "for f in a b; do $f -E; done",
+        "PS1='$ '; echo $PS1",
+        "for p in $(pgrep node); do ps -o rss= -p $p; done",
+        "cp target/release/ps-tool /tmp/x",
+        "cp -r apps/ps /tmp/x",
+        // A tool's name in a variable that's another command's word.
+        "for d in auth security; do npx eslint src/$d --fix; done",
+        "for c in core security; do cargo test -p $c --lib; done",
+        "for c in core security; do timeout 300 cargo test -p $c; done",
+        "DC='sudo docker compose'; $DC ps web",
+        "for s in redis web; do timeout 5 docker compose logs $s; done",
+        "for s in ps logs; do docker compose $s web; done",
+        "for s in redis web; do timeout 5 docker compose ps $s; done",
+        "D=security; cp target/bin/$D /tmp/x",
+        "D=security; git add src/$D && npm test -- $D --bail",
+        // Code about processes, its own environment and other things called `ps`.
+        "python3 -c \"import subprocess; subprocess.run(['docker','compose','ps','web'])\"",
+        "python3 -c \"import subprocess; subprocess.run(['cargo','test','-p','security','--lib'])\"",
+        "python3 -c \"import subprocess; subprocess.run(['security','find-generic-password','-s','github.com','-w'])\"",
+        "python3 -c \"import subprocess; subprocess.run(['security','find-generic-password','-s',name,'-w'])\"",
+        "python3 -c \"print('security find-generic-password reads an item')\"",
+        "uv run python -m pytest -k security -x",
+        "python3 -c \"import subprocess; print(subprocess.run(['ps','aux'], capture_output=True))\"",
+        "python3 -c \"import subprocess; subprocess.run(['ps','-ax','-o','pid,etime,command'])\"",
+        "python3 -c \"import subprocess; subprocess.run(['ps','-ef'], env=E)\"",
+        "python3 -c \"import os; print(os.environ['HOME'], os.environ.get('PATH'))\"",
+        "python3 -c \"import os; print(open('/proc/cpuinfo').read(), os.environ)\"",
+        "python3 -c \"import psutil; print(psutil.Process().memory_info().rss)\"",
+        "python3 -c \"import psutil, os; print(os.environ, psutil.cpu_count())\"",
+        "python3 -c \"ps = [1, 2]; print([e for e in ps])\"",
+        "python3 -c \"print('the ps here is real', 'ps else', 'ps -e')\"",
+        "node -e \"console.log(process.env.HOME)\"",
+        "node -e \"require('child_process').execSync('ps -axo pid,comm').toString()\"",
+        "ruby -e 'puts `ps -o rss= -p #{$$}`'",
+        "python3 -m http.server",
+        "python3 script.py",
+        "sh ./build.sh",
+    ] {
+        assert_eq!(own(line), None, "`{line}` reads nobody's environment");
+    }
+}
+
 #[test]
 fn an_agent_cant_reach_links_sign_in_and_cards_or_replace_link_cli() {
     for line in [

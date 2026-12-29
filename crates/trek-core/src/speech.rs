@@ -1241,6 +1241,7 @@ mod tests {
 
         #[test]
         fn stopping_speech_dispatcher_tells_its_server_too() {
+            let _registry = crate::procs::registry();
             let dir = Dir::new();
             let at = |name: &str| std::fs::read_to_string(dir.0.join(name)).unwrap_or_default();
             // `-C` is the cancel; anything else reads a line and then speaks for a long time.
@@ -1267,6 +1268,7 @@ mod tests {
 
         #[test]
         fn a_reading_stopped_before_it_starts_never_does() {
+            let _registry = crate::procs::registry();
             let dir = Dir::new();
             let voice = script(&dir.0, "echo spoke >> log; exec sleep 60");
             let s = Speaker::new();
@@ -1280,6 +1282,7 @@ mod tests {
 
         #[test]
         fn a_voice_that_fails_is_said_once_and_one_that_ends_is_over() {
+            let _registry = crate::procs::registry();
             let dir = Dir::new();
             let voice = script(
                 &dir.0,
@@ -1310,6 +1313,7 @@ mod tests {
 
         #[test]
         fn a_voice_that_cant_start_says_so() {
+            let _registry = crate::procs::registry();
             let dir = Dir::new();
             let s = Speaker::new();
             let e = s

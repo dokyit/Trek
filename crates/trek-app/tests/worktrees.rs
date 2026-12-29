@@ -105,6 +105,48 @@ fn a_new_thread_can_run_in_a_worktree_of_its_own() {
     });
 }
 
+/// An `.env` that's a link to a file outside the project isn't copied, and the thread says so, in
+/// the language Trek is in.
+#[cfg(unix)]
+#[test]
+fn a_linked_file_a_worktree_didnt_get_is_named_in_the_thread() {
+    run(async |cx| {
+        let trek = open(cx);
+        make_repo(&trek, cx);
+        let shared = trek.project.with_extension("shared.env");
+        std::fs::write(&shared, "TOKEN=2\n").unwrap();
+        std::fs::remove_file(trek.project.join(".env")).unwrap();
+        std::os::unix::fs::symlink(&shared, trek.project.join(".env")).unwrap();
+        use_worktree(&trek, cx);
+        let id = trek.send(cx, "mock:write");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        let wt = trek
+            .read(cx, |ws, _| ws.thread(&id).and_then(|t| t.worktree.clone()))
+            .expect("a worktree");
+        assert!(wt.path.join("NOTES.md").exists() && !wt.path.join(".env").exists());
+        let notices: Vec<_> = (trek.items(cx, &id).into_iter())
+            .filter_map(|i| match i {
+                Item::Notice { text } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(
+            notices[0].shown(),
+            ".env wasn't copied into the worktree: it leads outside the project or is a link to a folder."
+        );
+        trek_i18n::test::preview(true);
+        trek_i18n::apply(Some("it"));
+        let there = notices[0].shown().into_owned();
+        trek_i18n::set(trek_i18n::english());
+        trek_i18n::test::preview(false);
+        assert_eq!(
+            there,
+            ".env non è stato copiato nel worktree: porta fuori dal progetto o è un link a una cartella."
+        );
+    });
+}
+
 /// What's picked for a new thread stays with it until it's sent: a look at Settings, or at another
 /// thread, put the project's defaults back, and two agents could end up in one folder.
 #[test]

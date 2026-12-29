@@ -263,8 +263,9 @@ has answered. **From Muse** in the thread says where it came from.
 
 Everything the sensitive writes do, but for three things on **Run Trek for me**: starting a
 thread that asks before it acts, messaging one, and messaging a bot that does. "Asks before it acts" is
-**Supervised** on an agent Trek holds to the project. A start on Codex always has a card, since its
-sandbox lets it read any file on the computer unasked, and so has a message to a thread or a bot there.
+**Supervised** on an agent Trek holds to the project. A start on Codex always has a card, since not
+every Codex can be held to the project's files (not on Windows, nor an old version), and so has a message to a
+thread or a bot there.
 So has one to a thread of the person's where Trek's Browser, a connection or a rule of theirs acts
 without asking, and one to a bot that's connected to something, or that a rule of its own or of the
 person's lets act.
@@ -293,7 +294,7 @@ what's done with one. There's no way to change the daily limits themselves, from
   words between marks, as a thread's agent does. Every bot that works on it is at **Supervised** from the
   start, whatever its own access or the person's rules say, as one that has heard from outside is. On
   Claude Code that asks before each edit, command that isn't only reading, and web page. Codex's sandbox
-  runs commands that change nothing, which can read any file on the computer, and its searches go to
+  runs commands that change nothing, which on Windows can read any file on the computer, and its searches go to
   OpenAI's index and to no site. A bot's connections read and change what's the person's there, and ask
   before anything is sent, deleted or paid. The Staff page shows the request under **From Muse**, and
   **Turn off** and **Replace** stop it and end its bots' sessions there.

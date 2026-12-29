@@ -942,6 +942,15 @@ mod win {
     }
 }
 
+/// For every test in this crate that has a group registered: the list is the whole process's, so
+/// `end_all` in one test ends another's groups, and another's are still there after it. Held for
+/// as long as the test has any.
+#[cfg(test)]
+pub(crate) fn registry() -> std::sync::MutexGuard<'static, ()> {
+    static REGISTRY: Mutex<()> = Mutex::new(());
+    REGISTRY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::*;
@@ -1075,14 +1084,6 @@ mod tests {
             None,
             "never group 1 (launchd)"
         );
-    }
-
-    /// For tests that register groups: the registry is the whole process's, and `end_all` in one
-    /// test would end another's.
-    static REGISTRY: Mutex<()> = Mutex::new(());
-
-    fn registry() -> std::sync::MutexGuard<'static, ()> {
-        REGISTRY.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     #[test]

@@ -464,6 +464,13 @@ impl Machine {
         self.reach == Reach::Connected && !self.asleep.is()
     }
 
+    /// Why it serves this computer as it does a phone, and what to do: the two were paired before
+    /// a device said what it is (`trek_remote::protocol::feature::PAIR_AGAIN`).
+    pub fn pair_again(&self) -> Option<Said> {
+        (self.entry.paired.serves(tr::feature::PAIR_AGAIN))
+            .then(|| said!("machine-pair-again", machine = &self.entry.name))
+    }
+
     /// Its rows as Trek's threads. A machine that can't be reached can't say what its threads
     /// are doing: each shows as it last was, but none as running (no spinner, no turn clock).
     fn refresh_threads(&mut self) {
@@ -3323,7 +3330,14 @@ impl Workspace {
                     }
                 };
                 if let Err(e) = client.put_files(&project_id, &uploads).await {
-                    return fail(&this, cx, said!("machine-clone-not-copied", why = e.said()));
+                    let again = this
+                        .update(cx, |ws, _| {
+                            ws.machines.get(&host).and_then(|m| m.pair_again())
+                        })
+                        .ok()
+                        .flatten();
+                    let why = again.unwrap_or_else(|| e.said());
+                    return fail(&this, cx, said!("machine-clone-not-copied", why = why));
                 }
             }
             let _ = this.update(cx, |ws, cx| {

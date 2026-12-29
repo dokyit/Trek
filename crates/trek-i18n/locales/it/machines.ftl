@@ -148,6 +148,8 @@ machine-pairing = Abbinamento in corso…
 machine-pair-done = Abbinamento con { $name } riuscito
 machine-pair-closed = la connessione è stata chiusa
 machine-pair-no-answer = Nessuna risposta da { $address }. Lì «{ mobile-connect }» di Trek è attivo, e { -this-computer } è sulla stessa rete o tailnet?
+# The two were paired before Trek told computers from phones. Shown on the computer that asks.
+machine-pair-again = { $machine } considera { -this-computer } un telefono, perché i due sono stati abbinati con una versione molto vecchia di Trek. Abbinali di nuovo: non perdi nulla. Su { $machine }, apri Impostazioni › { settings-page-mobile } e scegli «{ mobile-pair-show }». Poi scegli «{ mobile-machine-add }» nella stessa pagina qui e incolla il link.
 machine-link-not-one = Non è un link di abbinamento: inizia con trek://pair?
 machine-link-no-address = Il link non indica un indirizzo (host=)
 machine-link-no-code = Il link non ha un codice di abbinamento (code=)

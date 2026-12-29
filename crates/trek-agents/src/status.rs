@@ -134,6 +134,10 @@ async fn claude_read(cwd: &Path, with_usage: bool) -> Result<AgentStatus> {
         .stderr(Stdio::piped());
     crate::strip_channel_env(&mut command);
     crate::sign_in_as_account(&mut command);
+    // Asking for a status starts the project's hooks and servers as a session does.
+    crate::claude::ProjectParts::now(cwd)
+        .await
+        .apply(&mut command, cwd);
     let mut child = crate::spawn_group(&mut command).context("failed to start claude")?;
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();

@@ -163,12 +163,16 @@ used to be offered and change nothing).
 ## Protocol additions (v1, additive)
 
 - `machine_info` → `{name, platform, trek_version, home}`: so A can name B and default the folder.
+  A phone gets it with an empty `home`.
 - `clone_project {url, folder, name}` → `ack {project_id}` after `git clone`, with
   `clone_progress {folder, line}` events while it runs and `error {code: clone_failed, detail}` on
   failure. Refuses a folder that exists and is not empty.
 - `put_files {project_id, files: [{path, bytes_b64, mode}]}` → `ack`: writes under the project
   folder only (no `..`, no absolute paths, no symlink targets), total under the 8 MiB frame limit;
   A sends several messages for more.
+- `welcome.features` has `pair_again` when A says it's a computer and paired before devices said
+  what they are (before Trek 0.4.21, and not connected since): B serves it as a phone. Both say so
+  in Settings › Phone & Machines, and what to do: pair again, which replaces the old pairing.
 - Bonjour TXT gains `name`. `welcome.features` gains `machines` so an old B is recognised.
 
 ## Rust client (`crates/trek-remote/src/client.rs`)

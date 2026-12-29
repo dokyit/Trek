@@ -2459,6 +2459,29 @@ code = ["crates/trek-agents/src/codex.rs", "crates/trek-app/src/thread_view.rs"]
 tests = ["crates/trek-agents/src/codex.rs", "crates/trek-app/src/thread_view.rs"]
 
 [[feature]]
+id = "codex-project-reads"
+area = "Agents"
+what = "At Supervised, Codex's commands read the project's files, and any other file only once the user has allowed it"
+macos = "yes"
+windows = "no"
+linux = "yes"
+live_skip = "Codex's sandbox is the real Codex CLI's, which an isolated run never starts (rules_live.rs runs the real CLI against a stand-in: codex_asks_before_it_reads_outside_the_project_at_supervised)."
+note = "Windows: Codex's sandbox there runs as the user and can't keep them from a file, so a command reads any file without asking, as before. It would take a sandbox of Codex's own that can."
+code = ["crates/trek-agents/src/codex_reads.rs", "crates/trek-agents/src/codex.rs"]
+tests = ["crates/trek-agents/src/codex_reads.rs", "crates/trek-agents/tests/rules_live.rs"]
+
+[[feature]]
+id = "project-setup"
+area = "Agents"
+what = "A project's own Claude Code setup (hooks, MCP servers, variables, permissions, helper commands, plugins) is off until the user allows it: one question per project over the composer that lists what it would run or change, asked again when that changes, and turned off again in Settings › Project"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["project-setup demo", "wait 1200", "count project-setup 1", "count project-setup-line* 5+", "click project-setup-allow", "wait 1200", "count project-setup 0", "project-setup change", "wait 1200", "count project-setup-line* 1", "click project-setup-off", "wait 1200", "count project-setup 0"]
+code = ["crates/trek-core/src/project_config.rs", "crates/trek-agents/src/claude.rs", "crates/trek-app/src/project_setup.rs", "crates/trek-app/src/workspace/project_setup.rs"]
+tests = ["crates/trek-core/src/project_config/tests.rs", "crates/trek-agents/tests/rules_live.rs", "crates/trek-app/src/project_setup.rs", "crates/trek-app/tests/project_setup.rs"]
+
+[[feature]]
 id = "verification-skills"
 area = "Agents"
 what = "A verification skill: the agent checks its work with the project's own CLI, and the turn is marked Verified"
@@ -2578,6 +2601,18 @@ live = ["route project:{project}", "pace 0", "send Show a short answer", "wait i
 how = { macos = "The git on the login PATH; with none, Trek names the Xcode command line tools or Homebrew. Its own read-only calls run no hooks (core.hooksPath=/dev/null). A file's executable bit is read from the disk; a hook runs when it's executable.", windows = "The git on the PATH; with none, Trek names Git for Windows or WinGet. Trek's own calls point hooks at an empty folder (git won't take /dev/null for one), and a hook that starts with #! runs through Git's own sh. A file's executable bit, which Windows files lack, comes from git's index, so a checkpoint or a hunk taken back out keeps a script executable." }
 code = ["crates/trek-core/src/git.rs", "crates/trek-core/src/checkpoint.rs"]
 tests = ["crates/trek-core/src/git.rs", "crates/trek-core/src/checkpoint.rs", "crates/trek-core/src/worktree.rs", "crates/trek-app/tests/worktrees.rs"]
+
+[[feature]]
+id = "worktree-copied-files"
+area = "Threads"
+what = "A new worktree gets the files you chose to copy when they're the project's own; what leads outside the project, and a link to a folder, is left out, and the thread names it"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live_skip = "It takes a project with a link that leads out of it, which the driver's project has none of; the tests make one."
+how = { macos = "Symbolic links are followed to where they lead.", windows = "Junctions and symbolic links are followed the same way; making a junction needs no rights, so that's what the test uses." }
+code = ["crates/trek-core/src/worktree.rs", "crates/trek-core/src/carry.rs", "crates/trek-app/src/workspace/worktrees.rs"]
+tests = ["crates/trek-core/src/worktree.rs", "crates/trek-app/tests/worktrees.rs", "crates/trek-app/tests/machines/carrying.rs"]
 
 [[feature]]
 id = "import-threads"

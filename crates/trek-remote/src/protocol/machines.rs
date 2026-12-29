@@ -16,7 +16,18 @@ pub struct MachineInfo {
     /// Trek's version there ("0.4.7").
     pub trek_version: String,
     /// The user's home folder there (`/Users/jordan`): a clone goes to `<home>/<repo>` by default.
+    /// Empty for a phone: only a computer that clones here has a use for it.
     pub home: String,
+}
+
+impl MachineInfo {
+    /// As a phone is told it: what the computer is, not where its user's files are.
+    pub(crate) fn for_a_phone(self) -> Self {
+        Self {
+            home: String::new(),
+            ..self
+        }
+    }
 }
 
 /// `clone_project`: `git clone <url> <folder>` on B, then the folder registered as a project

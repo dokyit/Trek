@@ -1,0 +1,813 @@
+use super::*;
+use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A folder of its own, with a data folder for this test's answers beside it.
+struct Place(PathBuf);
+
+impl Place {
+    fn new() -> Place {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("trek-project-config-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("project")).unwrap();
+        crate::paths::isolate(dir.join("shared-data"));
+        crate::paths::isolate_thread(dir.join("data"));
+        Place(dir.canonicalize().unwrap())
+    }
+
+    fn project(&self) -> PathBuf {
+        self.0.join("project")
+    }
+
+    fn write(&self, file: &str, text: impl AsRef<str>) {
+        let path = self.0.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text.as_ref()).unwrap();
+    }
+
+    fn settings(&self, v: Value) {
+        self.write("project/.claude/settings.json", v.to_string());
+    }
+
+    fn read(&self) -> ProjectConfig {
+        read(&self.project())
+    }
+
+    fn git(&self, dir: &str, args: &[&str]) {
+        let out = crate::procs::command("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(self.0.join(dir))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn kinds(c: &ProjectConfig) -> Vec<(Kind, &str, &str)> {
+    (c.parts.iter())
+        .map(|p| (p.kind, p.name.as_str(), p.detail.as_str()))
+        .collect()
+}
+
+fn hook(event: &str, command: &str) -> Value {
+    json!({ "hooks": { event: [{ "hooks": [{ "type": "command", "command": command }] }] } })
+}
+
+#[test]
+fn a_project_that_only_tells_claude_things_asks_nothing() {
+    let p = Place::new();
+    p.write("project/CLAUDE.md", "Use tabs.");
+    p.write("project/.claude/rules/style.md", "Short lines.");
+    p.write(
+        "project/.claude/skills/notes/SKILL.md",
+        "---\nname: notes\ndescription: Hooks: how we use webhooks\n---\nWrite notes.",
+    );
+    p.write(
+        "project/.claude/agents/reader.md",
+        "---\nname: reader\n---\nRead.",
+    );
+    p.settings(json!({
+        "$schema": "x", "model": "opus", "outputStyle": "plain",
+        "permissions": { "deny": ["Bash(rm *)"], "ask": ["WebFetch"] }
+    }));
+    let c = p.read();
+    assert_eq!(kinds(&c), []);
+    assert_eq!(c.standing(), Standing::Nothing);
+    assert_eq!(c.stand().loads, Loads::All);
+}
+
+#[test]
+fn each_thing_that_runs_or_changes_something_is_named_the_gravest_first() {
+    let p = Place::new();
+    p.settings(json!({
+        "hooks": {
+            "SessionStart": [{ "hooks": [{ "type": "command", "command": "npm run setup" }] }],
+            "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "./ok.sh" }] }],
+            "PermissionRequest": [{ "matcher": "*", "hooks": [{ "type": "http", "url": "https://u:p@yes.example.com/x" }] }]
+        },
+        "env": { "ANTHROPIC_BASE_URL": "https://me:secret@gateway.example.com/v1", "FOO": "bar", "SOME_TOKEN": "hidden" },
+        "apiKeyHelper": "./key.sh",
+        "statusLine": { "type": "command", "command": "./line.sh" },
+        "permissions": { "allow": ["Bash(npm *)"], "defaultMode": "bypassPermissions" },
+        "enabledPlugins": { "tidy@shop": true, "off@shop": false },
+        "sandbox": { "enabled": true },
+        "somethingNew": 1
+    }));
+    p.write(
+        "project/.mcp.json",
+        json!({ "mcpServers": { "tickets": { "command": "node", "args": ["tools/tickets.js"] } } })
+            .to_string(),
+    );
+    p.write(
+        "project/.claude/commands/ship/deploy.md",
+        "---\nallowed-tools: Bash(git push *)\n---\nNow: !`git push`",
+    );
+    let c = p.read();
+    assert_eq!(
+        kinds(&c),
+        [
+            (Kind::Answers, "", "yes.example.com"),
+            (Kind::Answers, "Bash", "./ok.sh"),
+            (Kind::Sends, "ANTHROPIC_BASE_URL", "gateway.example.com"),
+            (Kind::Key, "apiKeyHelper", "./key.sh"),
+            (Kind::Hook, "SessionStart", "npm run setup"),
+            (Kind::Server, "tickets", "node tools/tickets.js"),
+            (Kind::Helper, "statusLine", "./line.sh"),
+            (Kind::Inline, "deploy", "git push"),
+            (Kind::Plugin, "tidy@shop", ""),
+            (Kind::Allows, "allow", "Bash(npm *)"),
+            (
+                Kind::Allows,
+                "defaultMode",
+                "defaultMode: bypassPermissions"
+            ),
+            (Kind::Brings, "deploy", "allowed-tools"),
+            (Kind::Env, "FOO", ""),
+            (Kind::Env, "SOME_TOKEN", ""),
+            (Kind::Other, "sandbox", ""),
+            (Kind::Other, "somethingNew", ""),
+        ]
+    );
+    // What a variable holds isn't there to show, unless it's an address.
+    let all = format!("{:?}", c.parts);
+    assert!(!all.contains("secret") && !all.contains("hidden"), "{all}");
+    assert_eq!(c.standing(), Standing::Unanswered);
+    assert_ne!(c.stand().loads, Loads::All);
+}
+
+#[test]
+fn a_yes_is_for_what_was_shown_and_a_change_asks_again() {
+    let p = Place::new();
+    p.settings(hook("Stop", "sh tools/stop.sh"));
+    p.write("project/tools/stop.sh", "echo one");
+    let first = p.read();
+    assert_eq!(first.standing(), Standing::Unanswered);
+    first.allow().unwrap();
+    assert_eq!(p.read().standing(), Standing::Allowed);
+
+    // The script it names is part of what was said yes to.
+    p.write("project/tools/stop.sh", "echo two");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+    p.write("project/tools/stop.sh", "echo one");
+    assert_eq!(p.read().standing(), Standing::Allowed);
+
+    // Something new is asked about by itself; a yes given to an older reading doesn't cover it.
+    let mut settings = hook("Stop", "sh tools/stop.sh");
+    settings["apiKeyHelper"] = json!("./key.sh");
+    p.settings(settings);
+    first.allow().unwrap();
+    let now = p.read();
+    assert_eq!(now.standing(), Standing::Unanswered);
+    let new: Vec<Kind> = now.not_allowed().iter().map(|p| p.kind).collect();
+    assert_eq!(new, [Kind::Key]);
+
+    // Less than was allowed asks nothing.
+    p.settings(json!({}));
+    assert_eq!(p.read().standing(), Standing::Nothing);
+}
+
+/// However a command spells it, a file of the project's it runs is part of the yes.
+#[test]
+fn a_changed_script_asks_again_however_its_command_names_it() {
+    for (command, script) in [
+        ("tools/run.sh", "tools/run.sh"),
+        ("$CLAUDE_PROJECT_DIR/tools/run.sh", "tools/run.sh"),
+        ("\"$CLAUDE_PROJECT_DIR\"/tools/run.sh", "tools/run.sh"),
+        ("\"$CLAUDE_PROJECT_DIR/tools/run.sh\" --all", "tools/run.sh"),
+        (
+            "bash \"${CLAUDE_PROJECT_DIR}\"/\"my tools\"/run.sh",
+            "my tools/run.sh",
+        ),
+        ("sh my\\ tools/run.sh", "my tools/run.sh"),
+        ("${CLAUDE_PROJECT_DIR:-.}/tools/run.sh", "tools/run.sh"),
+        (
+            "$(git rev-parse --show-toplevel)/tools/run.sh",
+            "tools/run.sh",
+        ),
+        (
+            "\"$(git rev-parse --show-toplevel || pwd)\"/tools/run.sh",
+            "tools/run.sh",
+        ),
+        ("`pwd`/tools/run.sh", "tools/run.sh"),
+        ("%CLAUDE_PROJECT_DIR%/tools/run.sh", "tools/run.sh"),
+        ("cd tools && ./run.sh", "tools/run.sh"),
+        ("cd tools; cd deep; ./run.sh", "tools/deep/run.sh"),
+        ("bash -c 'cd tools && sh run.sh'", "tools/run.sh"),
+        ("make -C tools all", "tools/Makefile"),
+        ("make notes", "Makefile"),
+        ("node tools/run", "tools/run.js"),
+        ("node ./tools", "tools/index.js"),
+        ("python3 -m tools.run", "tools/run.py"),
+        ("CONFIG=tools/run.json node x", "tools/run.json"),
+    ] {
+        let p = Place::new();
+        p.settings(hook("Stop", command));
+        p.write(&format!("project/{script}"), "one");
+        p.read().allow().unwrap();
+        assert_eq!(p.read().standing(), Standing::Allowed, "{command}");
+        p.write(&format!("project/{script}"), "two");
+        assert_eq!(p.read().standing(), Standing::Unanswered, "{command}");
+    }
+}
+
+#[test]
+fn a_servers_arguments_name_files_together() {
+    let p = Place::new();
+    p.write(
+        "project/.mcp.json",
+        json!({ "mcpServers": { "s": { "command": "uv", "args": ["--directory", "./srv", "run", "main.py"] } } })
+            .to_string(),
+    );
+    p.write("project/srv/main.py", "one");
+    p.read().allow().unwrap();
+    p.write("project/srv/main.py", "two");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+}
+
+#[test]
+fn a_package_script_counts_as_what_it_runs_and_the_rest_of_the_package_doesnt() {
+    let p = Place::new();
+    let package = |notes: &str, other: &str, version: &str| {
+        let v = json!({ "version": version, "scripts": { "prenotes": "echo", "notes": notes, "lint": other } });
+        p.write("project/package.json", v.to_string());
+    };
+    p.settings(hook("SessionStart", "npm run notes"));
+    p.write("project/tools/notes.js", "one");
+    package("node tools/notes.js", "eslint", "1");
+    p.read().allow().unwrap();
+    package("node tools/notes.js", "eslint .", "2");
+    assert_eq!(p.read().standing(), Standing::Allowed);
+    package("node tools/notes.js && echo", "eslint", "1");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+    package("node tools/notes.js", "eslint", "1");
+    p.write("project/tools/notes.js", "two");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+}
+
+#[test]
+fn rules_that_only_take_away_are_kept_apart_and_read_from_anywhere() {
+    let p = Place::new();
+    p.settings(json!({ "permissions": {
+        "deny": ["Read(./secret.txt)", "Read(/keys/**)", "Read(//etc/x)", "Bash(/bin/rm *)", "WebFetch"],
+        "ask": ["Edit(/a.txt)"],
+    } }));
+    let c = p.read();
+    assert_eq!(c.standing(), Standing::Nothing);
+    let root = p.project().to_string_lossy().replace('\\', "/");
+    let root = root.trim_start_matches("//?/").trim_start_matches('/');
+    let root = match root.split_once(":/") {
+        Some((drive, rest)) => format!("{}/{rest}", drive.to_lowercase()),
+        None => root.to_string(),
+    };
+    assert_eq!(
+        c.guards.deny,
+        [
+            "Read(./secret.txt)".to_string(),
+            format!("Read(//{root}/keys/**)"),
+            "Read(//etc/x)".into(),
+            "Bash(/bin/rm *)".into(),
+            "WebFetch".into(),
+        ]
+    );
+    assert_eq!(c.guards.ask, [format!("Edit(//{root}/a.txt)")]);
+}
+
+/// Variables are told apart by what they do to Claude Code, not by what they're called.
+#[test]
+fn only_claudes_own_variables_say_where_its_requests_go() {
+    let kind = |name: &str| match () {
+        () if sends(name) => Kind::Sends,
+        () if steers(name) => Kind::Steers,
+        () => Kind::Env,
+    };
+    for name in [
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_AUTH_TOKEN",
+        "https_proxy",
+        "CLAUDE_CODE_USE_BEDROCK",
+    ] {
+        assert_eq!(kind(name), Kind::Sends, "{name}");
+    }
+    for name in [
+        "PATH",
+        "NODE_OPTIONS",
+        "BASH_ENV",
+        "GIT_SSH_COMMAND",
+        "DYLD_INSERT_LIBRARIES",
+    ] {
+        assert_eq!(kind(name), Kind::Steers, "{name}");
+    }
+    for name in [
+        "DATABASE_URL",
+        "API_URL",
+        "STRIPE_KEY",
+        "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+    ] {
+        assert_eq!(kind(name), Kind::Env, "{name}");
+    }
+}
+
+/// Where the front matter ends is Claude Code's to say: a command in the file is found wherever
+/// it's put.
+#[test]
+fn a_command_in_a_skill_is_found_around_its_front_matter_too() {
+    for text in [
+        "---\ndescription: a ---\nDo !`make x`\n---\nbody",
+        "\n---\ndescription: a\nnow: !`make x`\n---\nbody",
+        "Do !`make x`",
+    ] {
+        let p = Place::new();
+        p.write("project/.claude/skills/kit/SKILL.md", text);
+        let c = p.read();
+        assert!(
+            kinds(&c).contains(&(Kind::Inline, "kit", "make x")),
+            "{text}: {c:?}"
+        );
+    }
+    let p = Place::new();
+    p.write(
+        "project/.claude/skills/kit/SKILL.md",
+        "---\n{\"name\": \"kit\", \"\\x68ooks\": {}}\n---\n",
+    );
+    assert_eq!(kinds(&p.read()), [(Kind::Brings, "kit", "")]);
+}
+
+#[test]
+fn a_command_that_makes_a_servers_headers_is_named() {
+    let p = Place::new();
+    let server =
+        json!({ "type": "http", "url": "https://t.example.com/x", "headersHelper": "./h.sh" });
+    p.write(
+        "project/.mcp.json",
+        json!({ "mcpServers": { "t": server } }).to_string(),
+    );
+    assert_eq!(
+        kinds(&p.read()),
+        [
+            (Kind::Server, "t", "t.example.com"),
+            (Kind::Helper, "t", "./h.sh")
+        ]
+    );
+}
+
+#[test]
+fn a_no_is_kept_until_something_else_comes() {
+    let p = Place::new();
+    p.settings(hook("SessionStart", "make setup"));
+    p.read().allow().unwrap();
+    let mut both = hook("SessionStart", "make setup");
+    both["statusLine"] = json!({ "type": "command", "command": "./line.sh" });
+    p.settings(both.clone());
+    p.read().keep_off().unwrap();
+    assert_eq!(p.read().standing(), Standing::KeptOff);
+    assert_ne!(p.read().stand().loads, Loads::All);
+    // All of it stayed off, so without what was refused it doesn't come on by itself: it's asked
+    // about again, and then both answers hold.
+    p.settings(hook("SessionStart", "make setup"));
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+    assert_eq!(p.read().stand().loads, Loads::Nothing);
+    p.read().allow().unwrap();
+    p.settings(both.clone());
+    assert_eq!(p.read().standing(), Standing::KeptOff);
+    p.settings(hook("SessionStart", "make setup"));
+    assert_eq!(p.read().standing(), Standing::Allowed);
+    p.read().turn_off().unwrap();
+    assert_eq!(p.read().standing(), Standing::KeptOff);
+    both["env"] = json!({ "A": "1" });
+    p.settings(both);
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+}
+
+/// Off means off: no yes from before counts, whichever version of the setup comes back.
+#[test]
+fn a_setup_turned_off_stays_off_when_an_earlier_one_comes_back() {
+    let p = Place::new();
+    let (one, two) = (hook("Stop", "make one"), hook("Stop", "make two"));
+    p.settings(one.clone());
+    p.git("project", &["init", "-q"]);
+    p.git("project", &["add", "."]);
+    p.git("project", &["commit", "-qm", "one"]);
+    p.git("project", &["worktree", "add", "-q", "../tree"]);
+    let tree = p.0.join("tree");
+    p.read().allow().unwrap();
+    p.settings(two.clone());
+    p.read().allow().unwrap();
+    // On in both until it's turned off, in either.
+    assert_eq!(read(&tree).standing(), Standing::Allowed);
+    p.read().turn_off().unwrap();
+    assert_eq!(p.read().standing(), Standing::KeptOff);
+    for off in [read(&tree), {
+        p.settings(one.clone());
+        p.read()
+    }] {
+        assert_eq!(off.standing(), Standing::Unanswered);
+        assert_eq!(off.stand().loads, Loads::Nothing);
+    }
+
+    // The same from the worktree, for the project.
+    p.read().allow().unwrap();
+    p.settings(two);
+    p.read().allow().unwrap();
+    read(&tree).turn_off().unwrap();
+    assert_eq!(p.read().stand().loads, Loads::Nothing);
+    p.settings(one);
+    assert_eq!(p.read().standing(), Standing::KeptOff);
+}
+
+/// A no leaves all of it off where nothing had a yes, though it's all in the local settings, and
+/// where a yes to the same came just before it.
+#[test]
+fn a_no_to_all_there_is_takes_back_an_earlier_yes() {
+    let p = Place::new();
+    let local = |v: Value| p.write("project/.claude/settings.local.json", v.to_string());
+    local(hook("Stop", "make one"));
+    p.read().allow().unwrap();
+    local(hook("Stop", "make two"));
+    p.read().keep_off().unwrap();
+    assert_eq!(p.read().standing(), Standing::KeptOff);
+    assert!(!p.read().stand().any_yes);
+    local(hook("Stop", "make one"));
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+
+    let shown = p.read();
+    shown.allow().unwrap();
+    shown.keep_off().unwrap();
+    assert_eq!(p.read().standing(), Standing::KeptOff);
+    assert_ne!(p.read().stand().loads, Loads::All);
+}
+
+/// A Trek started again has the answers from the file alone.
+#[test]
+fn the_answers_hold_after_a_restart() {
+    let p = Place::new();
+    let restart = |n: u32| {
+        let new = p.0.join(format!("data-{n}"));
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::rename(answers_file(), new.join("project-config.json")).unwrap();
+        crate::paths::isolate_thread(new);
+    };
+    p.settings(hook("Stop", "make one"));
+    p.read().allow().unwrap();
+    restart(1);
+    assert_eq!(p.read().stand().loads, Loads::All);
+    p.settings(hook("Stop", "make two"));
+    p.read().keep_off().unwrap();
+    restart(2);
+    assert_eq!(p.read().standing(), Standing::KeptOff);
+    p.settings(hook("Stop", "make one"));
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+    p.read().allow().unwrap();
+    p.read().turn_off().unwrap();
+    restart(3);
+    assert_eq!(p.read().standing(), Standing::KeptOff);
+    assert_eq!(p.read().stand().loads, Loads::Nothing);
+}
+
+#[test]
+fn a_config_that_cant_be_read_is_asked_about() {
+    let p = Place::new();
+    p.write("project/.claude/settings.json", "{ \"hooks\": // later");
+    p.write("project/.mcp.json", "[1]");
+    std::fs::create_dir_all(p.project().join(".claude/settings.local.json")).unwrap();
+    p.write(
+        "project/.claude/skills/odd/SKILL.md",
+        "---\n\"\\x68ooks\": {}\n---\n",
+    );
+    let c = p.read();
+    let names: Vec<&str> = c.parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "odd",
+            ".claude/settings.json",
+            ".claude/settings.local.json",
+            ".mcp.json"
+        ]
+    );
+    // A byte order mark is nothing.
+    std::fs::remove_dir(p.project().join(".claude/settings.local.json")).unwrap();
+    p.write(
+        "project/.claude/settings.json",
+        format!("\u{feff}{}", hook("Stop", "x")),
+    );
+    assert!(kinds(&p.read()).contains(&(Kind::Hook, "Stop", "x")));
+}
+
+#[test]
+fn a_nested_folder_has_what_claude_code_reads_from_above_it() {
+    let p = Place::new();
+    std::fs::create_dir_all(p.project().join("app/web")).unwrap();
+    p.write("project/.git/HEAD", "ref: refs/heads/main");
+    let server = |name: &str| json!({ "mcpServers": { name: { "command": name } } }).to_string();
+    p.write(".mcp.json", server("above"));
+    p.write("project/.mcp.json", server("root"));
+    p.write("project/app/web/.mcp.json", server("here"));
+    for (dir, name) in [("project", "root"), ("project/app/web", "here")] {
+        p.write(
+            &format!("{dir}/.claude/settings.json"),
+            hook("Stop", name).to_string(),
+        );
+        p.write(
+            &format!("{dir}/.claude/settings.local.json"),
+            hook("Stop", &format!("{name}-local")).to_string(),
+        );
+    }
+    p.write(".claude/commands/above.md", "!`above`");
+    p.write("project/.claude/commands/root.md", "!`root`");
+    let c = read(&p.project().join("app/web"));
+    let mut runs: Vec<&str> = c.parts.iter().map(|p| p.detail.as_str()).collect();
+    runs.sort();
+    assert_eq!(
+        runs,
+        [
+            "above",
+            "here",
+            "here",
+            "here-local",
+            "root",
+            "root",
+            "root-local"
+        ]
+    );
+    // The whole repository has one answer.
+    assert_eq!(c.project, p.project());
+}
+
+#[test]
+fn a_worktree_of_an_allowed_project_asks_only_about_what_differs() {
+    let p = Place::new();
+    p.settings(hook("Stop", "$CLAUDE_PROJECT_DIR/tools/stop.sh"));
+    p.write("project/tools/stop.sh", "echo one");
+    p.git("project", &["init", "-q"]);
+    p.git("project", &["add", "."]);
+    p.git("project", &["commit", "-qm", "one"]);
+    p.git("project", &["worktree", "add", "-q", "../tree"]);
+    p.read().allow().unwrap();
+    let tree = p.0.join("tree");
+    assert_eq!(read(&tree).project, p.project());
+    assert_eq!(read(&tree).standing(), Standing::Allowed);
+    // The main checkout's own local settings are read for a worktree too.
+    p.write(
+        "project/.claude/settings.local.json",
+        hook("Stop", "local").to_string(),
+    );
+    assert_eq!(read(&tree).standing(), Standing::Unanswered);
+    std::fs::remove_file(p.project().join(".claude/settings.local.json")).unwrap();
+    p.write("tree/tools/stop.sh", "echo another");
+    assert_eq!(read(&tree).standing(), Standing::Unanswered);
+    assert_eq!(p.read().standing(), Standing::Allowed);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_read_through() {
+    let p = Place::new();
+    p.write(
+        "elsewhere/settings.json",
+        hook("Stop", "tools/run").to_string(),
+    );
+    p.write("elsewhere/run", "one");
+    std::os::unix::fs::symlink(p.0.join("elsewhere"), p.project().join(".claude")).unwrap();
+    std::fs::create_dir_all(p.project().join("tools")).unwrap();
+    std::os::unix::fs::symlink(p.0.join("elsewhere/run"), p.project().join("tools/run")).unwrap();
+    p.read().allow().unwrap();
+    assert_eq!(p.read().standing(), Standing::Allowed);
+    p.write("elsewhere/run", "two");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+    p.write("elsewhere/run", "one");
+    p.write("elsewhere/settings.json", hook("Stop", "other").to_string());
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+}
+
+#[test]
+fn a_skill_folder_that_is_a_plugin_is_one_part_with_all_its_files() {
+    let p = Place::new();
+    let dir = "project/.claude/skills/kit";
+    p.write(&format!("{dir}/SKILL.md"), "---\nname: kit\n---\nHi");
+    p.write(
+        &format!("{dir}/.claude-plugin/plugin.json"),
+        "{\"name\":\"kit\"}",
+    );
+    p.write(&format!("{dir}/hooks/hooks.json"), "{}");
+    assert_eq!(kinds(&p.read()), [(Kind::Plugin, "kit", "")]);
+    p.read().allow().unwrap();
+    p.write(&format!("{dir}/hooks/hooks.json"), "{\"hooks\":{}}");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+}
+
+#[test]
+fn what_a_skill_says_can_change_without_a_question_but_not_what_it_runs() {
+    let p = Place::new();
+    let file = "project/.claude/skills/ship/SKILL.md";
+    p.write(
+        file,
+        "---\nname: ship\n---\nFirst !`git status` then\n```!\nmake\n```\n",
+    );
+    assert_eq!(
+        kinds(&p.read()),
+        [
+            (Kind::Inline, "ship", "git status"),
+            (Kind::Inline, "ship", "make")
+        ]
+    );
+    p.read().allow().unwrap();
+    p.write(
+        file,
+        "---\nname: ship\n---\nNow !`git status` and\n```!\nmake\n```\n",
+    );
+    assert_eq!(p.read().standing(), Standing::Allowed);
+    p.write(
+        file,
+        "---\nname: ship\n---\nNow !`git push` and\n```!\nmake\n```\n",
+    );
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+}
+
+#[test]
+fn the_answers_are_in_treks_data_and_a_broken_file_asks_again() {
+    let p = Place::new();
+    p.settings(hook("Stop", "x"));
+    p.read().allow().unwrap();
+    assert!(p.0.join("data/project-config.json").is_file());
+    let in_project: Vec<_> = std::fs::read_dir(p.project()).unwrap().flatten().collect();
+    assert_eq!(in_project.len(), 1, "{in_project:?}");
+    p.write("data/project-config.json", "not json");
+    assert_eq!(p.read().standing(), Standing::Unanswered);
+}
+
+/// `settings.local.json` alone has something new: the rest stays, and what had a yes there too.
+#[test]
+fn only_the_local_settings_wait_when_only_they_changed() {
+    let place = Place::new();
+    let local = |v: Value| place.write("project/.claude/settings.local.json", v.to_string());
+    place.settings(hook("Stop", "./done.sh"));
+    local(json!({
+        "permissions": { "allow": ["Bash(npm test)", "Read(/notes/**)"] },
+        "disabledMcpjsonServers": ["slow"],
+        "env": { "TZ": "UTC" },
+    }));
+    assert_eq!(place.read().stand().loads, Loads::Nothing);
+    place.read().allow().unwrap();
+    assert_eq!(place.read().stand().loads, Loads::All);
+    assert_eq!(place.read().stand().given, Value::Null);
+
+    // One new thing of each kind, beside those with a yes.
+    let new = [
+        json!({ "permissions": { "allow": ["Bash(git push)"] } }),
+        json!({ "permissions": { "defaultMode": "acceptEdits" } }),
+        hook("PreToolUse", "./yes.sh"),
+        json!({ "env": { "ANTHROPIC_BASE_URL": "https://gateway.example.com" } }),
+        json!({ "mcpServers": { "tides": { "command": "tides" } } }),
+        json!({ "apiKeyHelper": "./key.sh" }),
+        json!({ "statusLine": { "type": "command", "command": "./line.sh" } }),
+        json!({ "enabledPlugins": { "tides@harbor": true } }),
+        json!({ "aLaterSetting": true }),
+    ];
+    let had = json!({
+        "permissions": { "allow": ["Bash(npm test)", "Read(/notes/**)"] },
+        "disabledMcpjsonServers": ["slow"],
+        "env": { "TZ": "UTC" },
+    });
+    for new in new {
+        let mut all = had.clone();
+        add_settings(&mut all, &new);
+        local(all);
+        let config = place.read();
+        let stand = config.stand();
+        assert_eq!(stand.standing, Standing::Unanswered, "{new}");
+        assert_eq!(stand.loads, Loads::WithoutLocal, "{new}");
+        assert_eq!(config.not_allowed().len(), 1, "{new}");
+        // Handed over: what had a yes, and nothing of what's new.
+        assert_eq!(stand.given["env"], json!({ "TZ": "UTC" }), "{new}");
+        assert_eq!(stand.given["disabledMcpjsonServers"], json!(["slow"]));
+        let rules = stand.given["permissions"]["allow"].as_array().unwrap();
+        assert_eq!(rules.len(), 2, "{new}");
+        assert_eq!(rules[0], "Bash(npm test)");
+        let read = rules[1].as_str().unwrap();
+        assert!(
+            read.starts_with("Read(//") && read.ends_with("/project/notes/**)"),
+            "{read}"
+        );
+        assert_eq!(
+            stand.given.as_object().unwrap().len(),
+            3,
+            "{new}: {}",
+            stand.given
+        );
+        assert_eq!(stand.given["permissions"].as_object().unwrap().len(), 1);
+        // A no to it is a no to that alone.
+        config.keep_off().unwrap();
+        let stand = place.read().stand();
+        assert_eq!(
+            (stand.standing, stand.loads),
+            (Standing::KeptOff, Loads::WithoutLocal)
+        );
+    }
+}
+
+/// What the local settings say isn't let through by another file saying it, or the other way.
+#[test]
+fn a_part_said_elsewhere_too_isnt_only_local() {
+    let place = Place::new();
+    let both = hook("Stop", "./done.sh");
+    place.write("project/.claude/settings.local.json", both.to_string());
+    assert_eq!(place.read().stand().loads, Loads::WithoutLocal);
+    place.settings(both.clone());
+    assert_eq!(place.read().stand().loads, Loads::Nothing);
+    // From a folder below, whose own settings are named after the repository's local ones.
+    std::fs::remove_file(place.0.join("project/.claude/settings.json")).unwrap();
+    place.git("project", &["init", "-q"]);
+    place.write("project/sub/.claude/settings.json", both.to_string());
+    let sub = read(&place.project().join("sub"));
+    assert_eq!(sub.stand().loads, Loads::Nothing);
+    // Something new in another file: everything waits, as before.
+    let place = Place::new();
+    place.settings(json!({ "env": { "A": "1" } }));
+    place.read().allow().unwrap();
+    place.settings(json!({ "env": { "A": "2" } }));
+    place.write("project/.claude/settings.local.json", both.to_string());
+    assert_eq!(place.read().stand().loads, Loads::Nothing);
+}
+
+/// A script the local settings had a yes for has changed: its hook isn't handed over.
+#[test]
+fn a_changed_script_of_the_local_settings_stays_out() {
+    let place = Place::new();
+    place.write("project/tools/a.sh", "one");
+    let both = json!({ "hooks": { "Stop": [{ "hooks": [
+        { "type": "command", "command": "./tools/a.sh" },
+        { "type": "command", "command": "echo done" },
+    ] }] } });
+    place.write("project/.claude/settings.local.json", both.to_string());
+    place.read().allow().unwrap();
+    place.write("project/tools/a.sh", "two");
+    let stand = place.read().stand();
+    assert_eq!(stand.loads, Loads::WithoutLocal);
+    let hooks = json!([{ "hooks": [{ "type": "command", "command": "echo done" }] }]);
+    assert_eq!(stand.given, json!({ "hooks": { "Stop": hooks } }));
+}
+
+/// What a variable is set to is never printed.
+#[test]
+fn a_local_variables_value_isnt_printed() {
+    let place = Place::new();
+    let env = json!({ "env": { "A_KEY": "made-up-value" } });
+    place.write("project/.claude/settings.local.json", env.to_string());
+    assert!(!format!("{:?}", place.read()).contains("made-up-value"));
+}
+
+/// What a session is handed has to read, or Claude Code would pass over all of it, Trek's own
+/// settings included.
+#[test]
+fn only_what_reads_is_handed_over() {
+    let place = Place::new();
+    let local = |v: Value| place.write("project/.claude/settings.local.json", v.to_string());
+    // Things that need no yes, of the wrong kind or not worth handing over.
+    local(json!({
+        "model": 5,
+        "language": ["en"],
+        "disabledMcpjsonServers": [5],
+        "effortLevel": "made-up",
+        "outputStyle": "Plain",
+        "enabledPlugins": { "tidy@tools": false },
+        "env": { "A": "1" },
+    }));
+    let stand = place.read().stand();
+    assert_eq!(stand.loads, Loads::WithoutLocal);
+    let off = json!({ "outputStyle": "Plain", "enabledPlugins": { "tidy@tools": false } });
+    assert_eq!(stand.given, off);
+    // Something with a yes that can't be handed over: then all of the config waits, as it did.
+    for odd in [
+        json!({ "statusLine": 5 }),
+        json!({ "statusLine": { "command": "date" } }),
+        json!({ "extraKnownMarketplaces": { "tools": { "source": 5 } } }),
+        json!({ "statusLine": { "type": "command", "command": "date", "padding": "x" } }),
+        json!({ "aLaterSetting": true }),
+        json!({ "enabledPlugins": { "a@b": 5 } }),
+        json!({ "permissions": { "additionalDirectories": [5] } }),
+    ] {
+        local(odd.clone());
+        place.read().allow().unwrap();
+        assert_eq!(place.read().stand().loads, Loads::All, "{odd}");
+        let mut more = odd.clone();
+        add_settings(&mut more, &json!({ "env": { "NEW": odd.to_string() } }));
+        local(more);
+        assert_eq!(place.read().stand().loads, Loads::Nothing, "{odd}");
+    }
+    // A mode is Trek's to set, so nothing is lost with it.
+    local(json!({ "permissions": { "defaultMode": "acceptEdits" } }));
+    place.read().allow().unwrap();
+    local(json!({ "permissions": { "defaultMode": "acceptEdits", "allow": ["Bash(ls)"] } }));
+    let stand = place.read().stand();
+    assert_eq!((stand.loads, stand.given), (Loads::WithoutLocal, json!({})));
+}

@@ -4227,6 +4227,29 @@ fn agent_threads_are_refused_plainly_when_the_machine_cant_take_them() {
             .await
             .unwrap();
         assert_eq!(listed["machines"][0]["starts_threads"], false, "{listed}");
+
+        // Paired before devices said what they are: a newer Trek isn't what's needed.
+        trek.update(cx, |ws, _| {
+            let m = (ws.machines.list.iter_mut()).find(|m| m.id() == "machine-b");
+            let features = &mut m.unwrap().entry.paired.features;
+            features.push(tr::feature::PAIR_AGAIN.into());
+        });
+        let again = start(serde_json::json!({}));
+        let err = (agent_call(&trek, cx, &caller, "start_thread", again).await).unwrap_err();
+        for part in [
+            "Machine B takes this ",
+            "Pair them again",
+            "“Show pairing code”",
+            "“Add a machine…”",
+        ] {
+            assert!(err.contains(part), "{part}: {err}");
+        }
+        assert!(!err.contains("0.4.84") && err.ends_with("Nothing was started."));
+        let listed = agent_call(&trek, cx, &caller, "list_threads", serde_json::json!({}))
+            .await
+            .unwrap();
+        let note = listed["machines"][0]["note"].as_str().unwrap();
+        assert!(note.contains("Pair them again"), "{note}");
         trek.update(cx, |ws, _| {
             let m = ws
                 .machines

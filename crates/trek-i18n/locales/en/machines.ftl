@@ -151,6 +151,8 @@ machine-pairing = Pairing…
 machine-pair-done = Paired with { $name }
 machine-pair-closed = the connection closed
 machine-pair-no-answer = No answer from { $address }. Is Trek's phone server on there, and { -this-computer } on the same network or tailnet?
+# The two were paired before Trek told computers from phones. Shown on the computer that asks.
+machine-pair-again = { $machine } takes { -this-computer } for a phone, because the two were paired with a very old Trek. Pair them again; you lose nothing. On { $machine }, open Settings › Phone & Machines and choose “{ mobile-pair-show }”. Then choose “{ mobile-machine-add }” in the same place here, and paste the link.
 machine-link-not-one = That isn't a pairing link: it starts with trek://pair?
 machine-link-no-address = The link names no address (host=)
 machine-link-no-code = The link has no pairing code (code=)

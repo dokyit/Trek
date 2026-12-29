@@ -227,7 +227,8 @@ async fn signing_in_on_the_phone_is_announced_over_tls() {
         }
     };
     let paired = said("paired", None).await;
-    assert_eq!(paired["features"], json!(feature::ALL));
+    let told = paired["features"].as_array().unwrap();
+    assert!(told.contains(&json!(feature::PHONE_SIGN_IN)), "{told:?}");
     // It reaches the host, which here does none.
     let begin = json!({"type": "phone_sign_in", "id": "2", "step": "begin", "ask": {"action": "sign_in", "name": "linear"}});
     let refused = said("error", Some(begin)).await;

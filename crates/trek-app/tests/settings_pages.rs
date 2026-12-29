@@ -335,6 +335,7 @@ fn an_iphones_updates_come_from_the_app_store_unless_this_mac_builds_them() {
                 app_version: Some("0.4.80 (900)".into()),
                 platform: Some("ios".into()),
                 can: vec![],
+                pair_again: false,
             });
             ws.navigate(Route::Settings(SettingsPage::Mobile), cx)
         });

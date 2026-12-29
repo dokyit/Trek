@@ -231,6 +231,24 @@ pub fn remove_folder(dir: &Path) -> std::io::Result<()> {
 /// for every folder and that folder's own. They're kept in the file its login is (`.claude.json`),
 /// so an account can't link to it: the session is handed them instead. `None`: there are none.
 pub fn claude_user_mcp_servers(cwd: &Path) -> Option<serde_json::Value> {
+    mcp_servers_in(&claude_json()?, cwd)
+}
+
+/// Those of them the user gave it for `cwd` alone.
+pub fn claude_folder_mcp_servers(cwd: &Path) -> Option<serde_json::Map<String, serde_json::Value>> {
+    folder_servers_in(&serde_json::from_str(&claude_json()?).ok()?, cwd)
+}
+
+fn folder_servers_in(
+    v: &serde_json::Value,
+    cwd: &Path,
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let servers = v["projects"][cwd.display().to_string().as_str()]["mcpServers"].as_object()?;
+    (!servers.is_empty()).then(|| servers.clone())
+}
+
+/// What's in Claude Code's own `.claude.json`, for the user's normal login.
+fn claude_json() -> Option<String> {
     let home = default_home(&AgentId::ClaudeCode)?;
     // Beside the config folder for the default one, in it for one the user set.
     let file = if home == paths::agents_home().join(".claude") {
@@ -238,21 +256,13 @@ pub fn claude_user_mcp_servers(cwd: &Path) -> Option<serde_json::Value> {
     } else {
         home.join(".claude.json")
     };
-    mcp_servers_in(&std::fs::read_to_string(file).ok()?, cwd)
+    std::fs::read_to_string(file).ok()
 }
 
 fn mcp_servers_in(text: &str, cwd: &Path) -> Option<serde_json::Value> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
-    let folder = cwd.display().to_string();
-    let mut servers = serde_json::Map::new();
-    for found in [
-        &v["mcpServers"],
-        &v["projects"][folder.as_str()]["mcpServers"],
-    ] {
-        if let Some(found) = found.as_object() {
-            servers.extend(found.clone());
-        }
-    }
+    let mut servers = v["mcpServers"].as_object().cloned().unwrap_or_default();
+    servers.extend(folder_servers_in(&v, cwd).unwrap_or_default());
     (!servers.is_empty()).then_some(serde_json::Value::Object(servers))
 }
 
