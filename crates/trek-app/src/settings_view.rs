@@ -1822,7 +1822,8 @@ impl SettingsView {
                     )
                 }
                 (_, _, Some(Err(e))) => (
-                    e.lines()
+                    e.shown()
+                        .lines()
                         .next()
                         .map_or_else(|| t!("settings-agents-start-failed"), str::to_string),
                     true,
@@ -1869,6 +1870,8 @@ impl SettingsView {
                 Some(true) => t!("settings-agents-just-signed-in", account = account),
                 None => account,
             };
+            #[cfg(any(test, feature = "test-support"))]
+            shown::text(&account);
             let account_line = div()
                 .id(SharedString::from(format!("account-{key}")))
                 .test_support()
