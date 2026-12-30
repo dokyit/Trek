@@ -9,6 +9,45 @@ use gpui_kit::*;
 use trek_core::AgentId;
 use trek_i18n::t;
 
+/// Providers report spent quota. Plan indicators show the remaining allowance.
+pub fn remaining(used: f32) -> f32 {
+    (100. - used).clamp(0., 100.)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Warning {
+    Low,
+    Critical,
+}
+
+fn warning(left: f32) -> Option<Warning> {
+    if left <= 10. {
+        Some(Warning::Critical)
+    } else if left <= 30. {
+        Some(Warning::Low)
+    } else {
+        None
+    }
+}
+
+pub fn tint(left: f32, normal: Hsla, cx: &App) -> Hsla {
+    match warning(left) {
+        Some(Warning::Critical) => crate::palette::red(cx),
+        Some(Warning::Low) => crate::palette::caution(cx),
+        None => normal,
+    }
+}
+
+pub fn pause_tint(cleared: bool, wrapped: bool, cx: &App) -> Hsla {
+    if cleared {
+        cx.theme().muted_foreground
+    } else if wrapped {
+        crate::palette::caution(cx)
+    } else {
+        crate::palette::red(cx)
+    }
+}
+
 /// The most of a header its plan takes beside an account's label, which gives way first.
 const PLAN_SHARE: f32 = 0.4;
 
@@ -66,7 +105,7 @@ pub fn pace_mark_colors(cx: &App) -> (Hsla, Hsla) {
 }
 
 /// Where an even pace would have a limit's window by now (`trek_agents::limits::pace`), as a
-/// share of its bar: a fill past it is running ahead. For a bar positioned `relative`. A wider
+/// share of its bar. Mirror it for a bar showing what remains. For a `relative` bar. A wider
 /// place than the line to hover, with a tip. `id` is the bar's own (its row and window), as bars
 /// under one parent would otherwise share one tip.
 pub fn pace_mark(id: impl Into<SharedString>, pace: f32, cx: &App) -> impl IntoElement {
@@ -93,4 +132,40 @@ pub fn pace_mark(id: impl Into<SharedString>, pace: f32, cx: &App) -> impl IntoE
                 .justify_center()
                 .child(div().h_full().w(px(1.5)).rounded_full().bg(line)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Warning, warning};
+
+    #[test]
+    fn warnings_follow_remaining_allowance() {
+        assert_eq!(warning(31.), None);
+        assert_eq!(warning(30.), Some(Warning::Low));
+        assert_eq!(warning(11.), Some(Warning::Low));
+        assert_eq!(warning(10.), Some(Warning::Critical));
+        assert_eq!(warning(0.), Some(Warning::Critical));
+    }
+
+    #[test]
+    fn saved_usage_notices_keep_their_original_translations() {
+        use trek_i18n::{Said, said};
+        for note in [
+            said!("notice-usage-limit", limit = "Weekly", percent = "91"),
+            said!(
+                "notice-usage-limit-resets",
+                limit = "Weekly",
+                percent = "91",
+                at = "12:00"
+            ),
+        ] {
+            let saved = serde_json::to_string(&note).unwrap();
+            let restored: Said = serde_json::from_str(&saved).unwrap();
+            assert!(
+                restored
+                    .everywhere()
+                    .any(|text| text.contains("91% utilizzato"))
+            );
+        }
+    }
 }

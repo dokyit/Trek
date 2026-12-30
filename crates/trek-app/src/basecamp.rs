@@ -2021,67 +2021,71 @@ impl Basecamp {
             .collect();
         agents.sort_by(|a, b| a.0.cmp(&b.0));
         let line = theme.foreground.opacity(0.07);
-        let cards = agents.into_iter().enumerate().map(|(n, (key, status))| {
-            let agent = AgentId::from_key(&key);
-            let name = status.plan.clone().unwrap_or_else(|| agent.display_name());
-            v_flex()
-                .id(("basecamp-plan", n))
-                .test_support()
-                .flex_1()
-                .min_w(px(260.))
-                .p(px(12.))
-                .gap(px(8.))
-                .rounded(px(crate::fluent::surface(radius::CARD)))
-                .border_1()
-                .border_color(line)
-                .child(
-                    h_flex()
-                        .gap(px(8.))
-                        .text_size(px(text::BODY))
-                        .font_medium()
-                        .child(ui::agent_logo(&agent, px(14.), cx))
-                        .child(name),
-                )
-                .children(status.limits.iter().map(|l| {
-                    let used = l.percent.clamp(0., 100.);
-                    let percent = format!("{used:.0}");
-                    let used_note = match l.resets_at {
-                        Some(at) => t!(
-                            "basecamp-plan-used-resets",
-                            percent = percent,
-                            when = crate::time::until(at).shown()
-                        ),
-                        None => t!("basecamp-plan-used", percent = percent),
-                    };
-                    v_flex()
-                        .gap(px(4.))
-                        .child(
-                            h_flex()
-                                .gap(px(8.))
-                                .text_size(px(text::LABEL))
-                                .child(
-                                    div().flex_1().truncate().child(
+        let cards =
+            agents.into_iter().enumerate().map(|(n, (key, status))| {
+                let agent = AgentId::from_key(&key);
+                let name = status.plan.clone().unwrap_or_else(|| agent.display_name());
+                v_flex()
+                    .id(("basecamp-plan", n))
+                    .test_support()
+                    .flex_1()
+                    .min_w(px(260.))
+                    .p(px(12.))
+                    .gap(px(8.))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
+                    .border_1()
+                    .border_color(line)
+                    .child(
+                        h_flex()
+                            .gap(px(8.))
+                            .text_size(px(text::BODY))
+                            .font_medium()
+                            .child(ui::agent_logo(&agent, px(14.), cx))
+                            .child(name),
+                    )
+                    .children(status.limits.iter().map(|l| {
+                        let left = crate::limit_bar::remaining(l.percent);
+                        let percent = format!("{left:.0}");
+                        let tint = crate::limit_bar::tint(left, theme.muted_foreground, cx);
+                        let left_note = match l.resets_at {
+                            Some(at) => t!(
+                                "hub-usage-resets",
+                                left = percent,
+                                when = crate::time::until(at).shown()
+                            ),
+                            None => t!("usage-left", left = percent),
+                        };
+                        v_flex()
+                            .gap(px(4.))
+                            .child(
+                                h_flex()
+                                    .gap(px(8.))
+                                    .text_size(px(text::LABEL))
+                                    .child(div().flex_1().truncate().child(
                                         trek_agents::limits::limit_name(l).shown().into_owned(),
+                                    ))
+                                    .child(div().text_color(tint).child(left_note)),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h(px(6.))
+                                    .rounded(px(radius::FULL))
+                                    .bg(theme.foreground.opacity(0.07))
+                                    .child(
+                                        div()
+                                            .h_full()
+                                            .w(relative(left / 100.))
+                                            .rounded(px(radius::FULL))
+                                            .bg(crate::limit_bar::tint(
+                                                left,
+                                                theme.foreground.opacity(0.7),
+                                                cx,
+                                            )),
                                     ),
-                                )
-                                .child(div().text_color(theme.muted_foreground).child(used_note)),
-                        )
-                        .child(
-                            div()
-                                .w_full()
-                                .h(px(6.))
-                                .rounded(px(radius::FULL))
-                                .bg(theme.foreground.opacity(0.07))
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .w(relative(used / 100.))
-                                        .rounded(px(radius::FULL))
-                                        .bg(theme.foreground.opacity(0.7)),
-                                ),
-                        )
-                }))
-        });
+                            )
+                    }))
+            });
         let cards: Vec<_> = cards.collect();
         let when = during(self.range);
         let cache = self.tile(
@@ -3656,7 +3660,7 @@ pub fn tile_data(recap: &Recap, ws: &Workspace) -> Vec<TileData> {
             continue;
         };
         let agent = AgentId::from_key(key);
-        let left = (100. - limit.percent).clamp(0., 100.);
+        let left = crate::limit_bar::remaining(limit.percent);
         let label = format!(
             "Left on {}",
             status.plan.clone().unwrap_or_else(|| agent.display_name())

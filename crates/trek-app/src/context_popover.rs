@@ -143,8 +143,6 @@ struct Ink {
     arc: Hsla,
     /// A limit's fill (#4281ED).
     fill: Hsla,
-    /// A split's second share (#9EC6F6).
-    fill_soft: Hsla,
     /// The message chunk being summarized (#3D6BDF).
     processing: Hsla,
     /// What summarizing has folded (#2F4FB0).
@@ -199,7 +197,6 @@ fn ink(cx: &App) -> Ink {
         free_edge: fg(if dark { 0.24 } else { 0.19 }),
         arc: pick(cx, (0x5B92F2, 0x4A7FE5)),
         fill: blue,
-        fill_soft: pick(cx, (0x3D5F9E, 0x9EC6F6)),
         processing: pick(cx, (0x8DB0F8, 0x3D6BDF)),
         stripe: pick(cx, (0xA9C2F5, 0x2F4FB0)),
         action: if dark {
@@ -553,11 +550,11 @@ struct Part {
 struct LimitRow {
     id: &'static str,
     label: String,
-    percent: f32,
+    left: f32,
     resets: String,
     /// Where an even pace would have the window by now (`trek_agents::limits::pace`).
     pace: Option<f32>,
-    /// What fills the window when the agent breaks it down (the weekly's per-model shares, say).
+    /// Independent remaining percentages for the plan’s per-model windows.
     /// Empty where the agent doesn't say: the row then keeps its plain bar on hover.
     split: Vec<(String, f32)>,
 }
@@ -569,7 +566,7 @@ struct Limits {
     session: Option<LimitRow>,
     weekly: Option<LimitRow>,
     /// The thread is paused at a limit right now.
-    paused: Option<String>,
+    paused: Option<(String, bool, bool)>,
     /// And the limit hasn't reset since.
     held: bool,
 }
@@ -1483,6 +1480,11 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+// An offline turn is waiting for a connection, not out of quota.
+fn pause_needs_caution(pause: &trek_core::limit::Pause) -> bool {
+    pause.offline || pause.wrapped
+}
+
 impl Limits {
     fn of(ws: &Workspace, scope: &Scope, thread: Option<&Thread>) -> Limits {
         let Some(thread) = thread else {
@@ -1509,13 +1511,19 @@ impl Limits {
                 s.plan.clone(),
             )
         });
-        let paused = ws.pause(&thread.id).map(|p| match p.resets_at {
-            Some(at) => t!(
-                "context-paused-until",
-                time = crate::time::reset_clock(at, now).shown()
-            ),
-            None if p.cleared => t!("context-limit-was-reset"),
-            None => t!("context-paused"),
+        let paused = ws.pause(&thread.id).map(|p| {
+            (
+                match p.resets_at {
+                    Some(at) => t!(
+                        "context-paused-until",
+                        time = crate::time::reset_clock(at, now).shown()
+                    ),
+                    None if p.cleared => t!("context-limit-was-reset"),
+                    None => t!("context-paused"),
+                },
+                p.cleared,
+                pause_needs_caution(p),
+            )
         });
         let session = limits
             .iter()
@@ -1545,7 +1553,7 @@ impl Limits {
                         .unwrap_or(&l.label)
                         .trim()
                         .to_string(),
-                    l.percent,
+                    crate::limit_bar::remaining(l.percent),
                 )
             })
             .collect();
@@ -1604,8 +1612,12 @@ impl Limits {
                         .iter()
                         .map(|row| limit_row(row, hovered, hover.clone(), me.clone(), window, cx)),
                 )
-                .when_some(self.paused.clone(), |el, paused| {
-                    el.child(small(div()).text_color(palette::caution(cx)).child(paused))
+                .when_some(self.paused.clone(), |el, (paused, cleared, caution)| {
+                    el.child(
+                        small(div())
+                            .text_color(crate::limit_bar::pause_tint(cleared, caution, cx))
+                            .child(paused),
+                    )
                 })
                 .into_any_element(),
         )
@@ -1631,9 +1643,9 @@ fn row(limit: &UsageLimit, now: i64, weekly: bool) -> LimitRow {
         } else {
             t!("context-session")
         },
-        percent: limit.percent,
+        left: crate::limit_bar::remaining(limit.percent),
         resets,
-        pace: trek_agents::limits::pace(limit, now),
+        pace: trek_agents::limits::pace(limit, now).map(|elapsed| 1. - elapsed),
         split: vec![],
     }
 }
@@ -1689,20 +1701,14 @@ fn limit_row(
     let label_fade = fade(row.id, "-label", dimmed, DIM_LABEL, window, cx);
     let value_fade = fade(row.id, "-value", dimmed, DIM_VALUE, window, cx);
     let bar_fade = fade(row.id, "-bar", dimmed, DIM_BAR, window, cx);
-    let color = if row.percent >= 95. {
-        palette::red(cx)
-    } else if row.percent >= 85. {
-        palette::caution(cx)
-    } else {
-        ink.fill
-    };
+    let color = crate::limit_bar::tint(row.left, ink.fill, cx);
     let percent = |value: f32| {
         div()
             .font_medium()
             .font_features(figures())
             .opacity(value_fade)
-            .text_color(ink.text)
-            .child(format!("{value:.0}%"))
+            .text_color(crate::limit_bar::tint(value, ink.text, cx))
+            .child(t!("usage-left", left = format!("{value:.0}")))
     };
     let expanded = on && !row.split.is_empty();
     let header = if expanded {
@@ -1710,12 +1716,20 @@ fn limit_row(
             .w_full()
             .items_center()
             .justify_between()
-            .children(row.split.iter().enumerate().map(|(i, (name, share))| {
+            .gap(px(8.))
+            .children(row.split.iter().map(|(name, left)| {
                 h_flex()
+                    .flex_1()
+                    .min_w_0()
                     .items_center()
-                    .child(dash(split_tone(i, color, &ink)))
-                    .child(div().ml(px(6.)).text_color(ink.muted).child(name.clone()))
-                    .child(percent(*share).ml(px(8.)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(ink.muted)
+                            .child(name.clone()),
+                    )
+                    .child(percent(*left).ml(px(8.)).flex_none())
             }))
             .into_any_element()
     } else {
@@ -1731,7 +1745,7 @@ fn limit_row(
                     .text_color(ink.muted)
                     .child(row.label.clone()),
             )
-            .child(percent(row.percent).flex_none())
+            .child(percent(row.left).flex_none())
             .child(div().flex_1())
             .child(
                 div()
@@ -1743,24 +1757,33 @@ fn limit_row(
             )
             .into_any_element()
     };
-    let target = (row.percent / 100.).clamp(0., 1.);
+    let target = (row.left / 100.).clamp(0., 1.);
     let bar = div()
         .relative()
         .w_full()
         .h(px(6.))
         .rounded_full()
         .opacity(bar_fade)
-        .bg(ink.track)
+        .when(!expanded, |el| el.bg(ink.track))
         .child(if expanded {
+            // Each model has its own allowance. The percentages need not add up to 100.
             h_flex()
                 .size_full()
-                .gap(px(2.))
-                .children(row.split.iter().enumerate().map(|(i, (_, share))| {
+                .gap(px(8.))
+                .children(row.split.iter().map(|(_, left)| {
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .h_full()
                         .rounded_full()
-                        .w(relative((share / 100.).clamp(0., 1.)))
-                        .bg(split_tone(i, color, &ink))
+                        .bg(ink.track)
+                        .child(
+                            div()
+                                .h_full()
+                                .rounded_full()
+                                .w(relative(*left / 100.))
+                                .bg(crate::limit_bar::tint(*left, ink.fill, cx)),
+                        )
                 }))
                 .into_any_element()
         } else {
@@ -1800,17 +1823,6 @@ fn limit_row(
         .child(header)
         .child(bar)
         .into_any_element()
-}
-
-/// The split's tones: the first share the row's colour, the second a light blue, the rest
-/// fainter still.
-fn split_tone(i: usize, color: Hsla, ink: &Ink) -> Hsla {
-    match i {
-        0 => color,
-        1 if color == ink.fill => ink.fill_soft,
-        1 => color.opacity(0.45),
-        _ => color.opacity(0.25),
-    }
 }
 
 /// The agent's `used` tokens, split by what fills them.
@@ -1890,6 +1902,34 @@ mod tests {
         reserve, split, transcript,
     };
     use trek_core::store::Item;
+
+    #[test]
+    fn offline_pause_uses_caution_instead_of_the_exhausted_limit_color() {
+        let mut pause = trek_core::limit::Pause::offline(String::new(), 0, 1_000, 1);
+        assert!(super::pause_needs_caution(&pause));
+        pause.offline = false;
+        assert!(!super::pause_needs_caution(&pause));
+    }
+
+    #[test]
+    fn plan_rows_show_remaining_quota_and_remaining_time() {
+        let mut limit = trek_agents::UsageLimit {
+            label: "5-hour limit".into(),
+            window: "5h".into(),
+            percent: 91.,
+            resets_at: Some(3_600_000),
+        };
+        let row = super::row(&limit, 0, false);
+        assert_eq!(row.left, 9.);
+        assert!((row.pace.unwrap() - 0.2).abs() < 0.0001);
+        limit.resets_at = None;
+        for (used, left) in [(0., 100.), (12., 88.), (100., 0.), (110., 0.), (-1., 100.)] {
+            limit.percent = used;
+            let row = super::row(&limit, 0, false);
+            assert_eq!(row.left, left);
+            assert_eq!(row.pace, None);
+        }
+    }
 
     /// "Until auto-compact" is what's free below the reserve: counted to where the agent says
     /// it compacts, or to a thirtieth below the window's end for one that doesn't say.
