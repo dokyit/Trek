@@ -15,26 +15,26 @@
 <meta property="og:url" content="https://trekdesktop.com/guides/undo-claude-code-changes/">
 <meta property="og:title" content="Undo changes made by Claude Code or Codex">
 <meta property="og:description" content="Undo a turn with a button in Trek, use /rewind in Claude Code, or Git for Codex. We tested what a rewind puts back, and which files stay gone.">
-<meta property="og:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
+<meta property="og:image" content="https://trekdesktop.com/assets/img/og.jpg?v=8ae3a926">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+<meta property="og:image:alt" content="Run your coding agents side by side, over a painting of a mountain valley. Below, Trek on a Mac with two threads side by side and one waiting in the Inbox.">
 <meta property="article:published_time" content="2026-12-26">
 <meta property="article:modified_time" content="2026-12-27">
-<script src="/assets/ask/docs-search.js?v=a2f114da" defer></script>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Undo changes made by Claude Code or Codex">
 <meta name="twitter:description" content="Undo a turn with a button in Trek, use /rewind in Claude Code, or Git for Codex. We tested what a rewind puts back, and which files stay gone.">
-<meta name="twitter:image" content="https://trekdesktop.com/assets/img/og.jpg?v=03d600c4">
-<meta name="twitter:image:alt" content="Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox.">
+<meta name="twitter:image" content="https://trekdesktop.com/assets/img/og.jpg?v=8ae3a926">
+<meta name="twitter:image:alt" content="Run your coding agents side by side, over a painting of a mountain valley. Below, Trek on a Mac with two threads side by side and one waiting in the Inbox.">
 
 <link rel="icon" href="/favicon.ico?v=8bcf0ae8" sizes="48x48">
 <link rel="icon" href="/favicon.svg?v=acedc7a9" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=23e32ebb">
 <link rel="manifest" href="/site.webmanifest?v=02e339f4">
-<link rel="stylesheet" href="/assets/ask/ask.css?v=d202dec8">
-<script src="/assets/ask/pre.js?v=5e9f31db"></script>
-<script src="/assets/ask/ask.js?v=212ea69b" defer></script>
+<link rel="stylesheet" href="/assets/ask/site.css?v=f59ac1cd">
+<link rel="stylesheet" href="/assets/ask/ask.css?v=68eb0ab5">
+<script src="/assets/ask/site.js?v=c1140116" defer></script>
+<script src="/assets/ask/ask.js?v=47040665" defer></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -78,9 +78,9 @@
   "softwareRequirements": "macOS 13 or later (Apple silicon or Intel), Windows 11 (x64), or Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later)",
   "url": "https://trekdesktop.com/",
   "image": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
-  "screenshot": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "screenshot": "https://trekdesktop.com/assets/img/og.jpg?v=8ae3a926",
   "downloadUrl": "https://github.com/dokyit/Trek/releases/latest",
-  "installUrl": "https://trekdesktop.com/#install",
+  "installUrl": "https://trekdesktop.com/#download",
   "releaseNotes": "https://github.com/dokyit/Trek/releases",
   "license": {
     "@type": "CreativeWork",
@@ -100,7 +100,7 @@
     "https://github.com/dokyit/Trek",
     "https://www.npmjs.com/package/trek-desktop"
   ],
-  "softwareVersion": "0.4.83"
+  "softwareVersion": "0.4.84"
 }
 </script>
 <script type="application/ld+json">
@@ -139,7 +139,7 @@
   "inLanguage": "en",
   "datePublished": "2026-12-26",
   "dateModified": "2026-12-27",
-  "image": "https://trekdesktop.com/assets/img/og.jpg?v=03d600c4",
+  "image": "https://trekdesktop.com/assets/img/og.jpg?v=8ae3a926",
   "author": {
     "@type": "Person",
     "name": "Toby Dokyi",
@@ -242,15 +242,19 @@
 }
 </script>
 </head>
-<body class="manual">
+<body class="d-ask manual">
 <a href="#main" class="skip">Skip to the page</a>
-<header class="manual-bar">
+<header class="head">
+    <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" width="22" height="22" aria-hidden="true"><path d="M41.24 19.86A1.26 1.26 0 0 1 41.94 18.73L49.5 14.95A1.26 1.26 0 0 1 51.32 16.08L51.32 79.92A1.26 1.26 0 0 1 50.06 81.18L42.5 81.18A1.26 1.26 0 0 1 41.24 79.92Z"/><path fill-rule="evenodd" d="M29.25 26.65A1.26 1.26 0 0 1 30.37 25.27L74.65 20.62A1.26 1.26 0 0 1 75.97 22.29L70.77 37.19A1.26 1.26 0 0 1 69.71 38.02L32.12 41.97A1.26 1.26 0 0 1 30.74 40.85ZM59.58 26L62.93 25.65L63.89 34.83L60.55 35.19Z"/><path fill-rule="evenodd" d="M20.33 50.67A1.26 1.26 0 0 1 21.04 48.53L56.81 43.5A1.26 1.26 0 0 1 58.24 44.57L60.11 57.88A1.26 1.26 0 0 1 59.04 59.31L23.28 64.33A1.26 1.26 0 0 1 22 62.47L25.59 55.95Z"/></svg><span>trek</span></a>
+    <button type="button" class="menu" popovertarget="site-nav">Menu</button>
+    <nav id="site-nav" class="nav" aria-label="Main" popover><a href="/features/">Features</a><a href="/compare/">Compare</a><a href="/docs/" aria-current="page">Docs</a><a href="/support/">Support</a></nav>
+    <a class="head-get" href="/#download">Download</a>
+  </header>
+<div class="manual-bar">
   <button class="pages-menu" popovertarget="pages" aria-label="Browse docs">☰</button>
-  <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg?v=7cbb7d26#post"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-a"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-b"/></svg><span>trek</span></a>
   <a href="/docs/" class="manual-name">Docs</a>
   <button class="find" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" class="stroke"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg>Search<span> docs</span><kbd>/</kbd></button>
-  <a href="/#install">Download ↓</a>
-</header>
+</div>
 <div class="manual-grid" id="top">
   <nav id="pages" aria-label="Documentation" popover><div><strong>Get started</strong><a href="/docs/">Your first thread</a><a href="/docs/agents/">Agents and accounts</a></div><div><strong>Working in Trek</strong><a href="/docs/worktrees/">Worktrees and changes</a><a href="/docs/phone/">Pair a phone</a><a href="/docs/machines/">Other computers</a><a href="/docs/bots/">Bots</a></div><div><strong>Preferences and help</strong><a href="/docs/settings/">Settings and permissions</a><a href="/docs/troubleshooting/">Troubleshooting</a></div><div><strong>Guides</strong><a href="/guides/run-multiple-claude-code-sessions/">Multiple sessions</a><a href="/guides/claude-code-and-codex-side-by-side/">Claude Code and Codex</a><a href="/guides/codex-review-claude-code/">Codex reviews Claude</a><a href="/guides/undo-claude-code-changes/" aria-current="page">Undo an agent’s changes</a><a href="/guides/two-claude-code-accounts/">Two accounts</a><a href="/guides/parallel-coding-agents-git-worktrees/">Parallel worktrees</a><a href="/guides/coding-agent-waiting-for-approval/">Waiting for approval</a><a href="/guides/approve-coding-agent-from-phone/">Phone approvals</a><a href="/guides/claude-code-phone-notifications/">Notifications</a><a href="/guides/agent-checks-its-change-in-a-browser/">Browser checks</a><a href="/guides/run-claude-code-and-codex-on-windows-and-linux/">Windows and Linux</a><a href="/guides/claude-code-desktop-app-windows/">Claude Code on Windows</a><a href="/guides/claude-code-desktop-app-linux/">Claude Code on Linux</a></div>
     <a href="/support/">Contact support ↗</a>
@@ -263,12 +267,12 @@
 
 <h2 id="with-trek">In Trek</h2>
 <p>Trek ADE is a free desktop app, made by us, that runs Claude Code, Codex and other agents. In a Git project it takes a snapshot before each message you send. It covers every file Git tracks and every new file Git doesn’t ignore, whether the agent used an editing tool or a command.</p>
-<ol class="steps"><li id="trek-step-1">Point at the end of the turn you want gone and click <strong>Undo this turn</strong>.<figure class="crop fig crop-ui"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-button-narrow-night@1x.webp?v=5a31ef70 1x, /assets/img/ask/g-undo-button-narrow-night.webp?v=8edf929e 2x" width="360" height="232"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-undo-button-narrow-paper@1x.webp?v=7f254aca 1x, /assets/img/ask/g-undo-button-narrow-paper.webp?v=b72f05e0 2x" width="360" height="232"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-button-night@1x.webp?v=277ffaf0 1x, /assets/img/ask/g-undo-button-night.webp?v=20829a84 2x" width="640" height="232"><img src="/assets/img/ask/g-undo-button-paper.webp?v=501d8581" srcset="/assets/img/ask/g-undo-button-paper@1x.webp?v=e65737e8 1x, /assets/img/ask/g-undo-button-paper.webp?v=501d8581 2x" width="640" height="232" alt="The end of an agent&#x27;s turn in Trek, with three edited files. The pointer is on the arrow below them, Undo this turn." loading="lazy" decoding="async"></picture><figcaption>Undo this turn, at the end of the agent’s answer.</figcaption></figure></li><li id="trek-step-2">Keep <strong>Also restore files</strong> on, and look at the list below it. It says what happens to each file: revert, bring back or delete.<figure class="crop fig crop-ui"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-narrow-night@1x.webp?v=2fc969ee 1x, /assets/img/ask/g-undo-narrow-night.webp?v=e0552a8f 2x" width="356" height="286"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-undo-narrow-paper@1x.webp?v=9ed1d0d0 1x, /assets/img/ask/g-undo-narrow-paper.webp?v=ee5c8d49 2x" width="356" height="286"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-night@1x.webp?v=f1afa0f8 1x, /assets/img/ask/g-undo-night.webp?v=0fcd3ea0 2x" width="640" height="292"><img src="/assets/img/ask/g-undo-paper.webp?v=b00e30fe" srcset="/assets/img/ask/g-undo-paper@1x.webp?v=3b9151fd 1x, /assets/img/ask/g-undo-paper.webp?v=b00e30fe 2x" width="640" height="292" alt="Trek&#x27;s question, Undo this turn? Also restore files is on, over three files: legacy-login.ts, bring back; login.test.ts, delete; login.ts, revert. Below are Cancel and Undo turn." loading="lazy" decoding="async"></picture><figcaption>Trek lists what it will do with each file before you agree.</figcaption></figure></li><li id="trek-step-3">Click <strong>Undo turn</strong>. That turn and every turn after it leave the conversation, the agent forgets them, and your message comes back to edit.</li></ol>
+<ol class="steps"><li id="trek-step-1">Point at the end of the turn you want gone and click <strong>Undo this turn</strong>.<figure class="crop fig crop-ui"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-button-narrow-night@1x.webp?v=84972da7 1x, /assets/img/ask/g-undo-button-narrow-night.webp?v=eb2d6f4e 2x" width="360" height="187"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-undo-button-narrow-paper@1x.webp?v=f1b1b16b 1x, /assets/img/ask/g-undo-button-narrow-paper.webp?v=cf35d7b9 2x" width="360" height="187"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-button-night@1x.webp?v=97e1e261 1x, /assets/img/ask/g-undo-button-night.webp?v=30a928ee 2x" width="640" height="187"><img src="/assets/img/ask/g-undo-button-paper.webp?v=8ba35782" srcset="/assets/img/ask/g-undo-button-paper@1x.webp?v=67ba3d9c 1x, /assets/img/ask/g-undo-button-paper.webp?v=8ba35782 2x" width="640" height="187" alt="The end of an agent&#x27;s turn in Trek, with three edited files. The pointer is on the arrow below them, Undo this turn." loading="lazy" decoding="async"></picture><figcaption>Undo this turn, at the end of the agent’s answer.</figcaption></figure></li><li id="trek-step-2">Keep <strong>Also restore files</strong> on, and look at the list below it. It says what happens to each file: revert, bring back or delete.<figure class="crop fig crop-ui"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-narrow-night@1x.webp?v=bd66ea73 1x, /assets/img/ask/g-undo-narrow-night.webp?v=b113f8fa 2x" width="348" height="260"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-undo-narrow-paper@1x.webp?v=523262fd 1x, /assets/img/ask/g-undo-narrow-paper.webp?v=902543d3 2x" width="348" height="260"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-undo-night@1x.webp?v=0712f2aa 1x, /assets/img/ask/g-undo-night.webp?v=d2c4c22f 2x" width="640" height="301"><img src="/assets/img/ask/g-undo-paper.webp?v=cea233c4" srcset="/assets/img/ask/g-undo-paper@1x.webp?v=6806ae83 1x, /assets/img/ask/g-undo-paper.webp?v=cea233c4 2x" width="640" height="301" alt="Trek&#x27;s question, Undo this turn? Also restore files is on, over three files: legacy-login.ts, bring back; login.test.ts, delete; login.ts, revert. Below are Cancel and Undo turn." loading="lazy" decoding="async"></picture><figcaption>Trek lists what it will do with each file before you agree.</figcaption></figure></li><li id="trek-step-3">Click <strong>Undo turn</strong>. That turn and every turn after it leave the conversation, the agent forgets them, and your message comes back to edit.</li></ol>
 <p>What it can’t do: bring back ignored files or new files over 8 MB, undo anything in a folder without Git, or restore files while any agent is working in the same folder. It keeps snapshots for about the last 100 turns of a thread. Only files those turns changed go back. If you edited one of them afterwards, that edit goes too, and you can click <strong>Undo</strong> in the note that follows to take the restore back.</p>
 <h3 id="one-file-in-trek">One file, or every change you haven’t staged</h3>
 <ol>
 <li>Click <strong>Editor</strong> at the top of the window, then the branch icon on the left, <strong>Source Control</strong>.</li>
-<li>Point at the file under <strong>Changes</strong> and click <strong>Discard Changes</strong>. It goes back to your last commit, or to what you staged if you have staged some of it. For all of them, click <strong>Discard All Changes</strong> on the heading.<figure class="crop fig crop-mid"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-discard-narrow-night@1x.webp?v=ccb039ec 1x, /assets/img/ask/g-discard-narrow-night.webp?v=f218716d 2x" width="260" height="250"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-discard-narrow-paper@1x.webp?v=85e4c851 1x, /assets/img/ask/g-discard-narrow-paper.webp?v=6dae0131 2x" width="260" height="250"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-discard-night@1x.webp?v=6ae223b0 1x, /assets/img/ask/g-discard-night.webp?v=d6c584bc 2x" width="820" height="296"><img src="/assets/img/ask/g-discard-paper.webp?v=8fa3efe0" srcset="/assets/img/ask/g-discard-paper@1x.webp?v=16a7e581 1x, /assets/img/ask/g-discard-paper.webp?v=8fa3efe0 2x" width="820" height="296" alt="Source Control in Trek&#x27;s Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list." loading="lazy" decoding="async"></picture><figcaption>Discard Changes, on a file in Source Control.</figcaption></figure></li>
+<li>Point at the file under <strong>Changes</strong> and click <strong>Discard Changes</strong>. It goes back to your last commit, or to what you staged if you have staged some of it. For all of them, click <strong>Discard All Changes</strong> on the heading.<figure class="crop fig crop-mid"><picture><source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/g-discard-narrow-night@1x.webp?v=d1b67cff 1x, /assets/img/ask/g-discard-narrow-night.webp?v=e7de871c 2x" width="260" height="250"><source media="(max-width: 720px)" srcset="/assets/img/ask/g-discard-narrow-paper@1x.webp?v=1c0bfd41 1x, /assets/img/ask/g-discard-narrow-paper.webp?v=05b79b5c 2x" width="260" height="250"><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/g-discard-night@1x.webp?v=307917e4 1x, /assets/img/ask/g-discard-night.webp?v=f7b684e5 2x" width="829" height="286"><img src="/assets/img/ask/g-discard-paper.webp?v=2df8deeb" srcset="/assets/img/ask/g-discard-paper@1x.webp?v=472062c8 1x, /assets/img/ask/g-discard-paper.webp?v=2df8deeb 2x" width="829" height="286" alt="Source Control in Trek&#x27;s Editor. Three files are under Changes and the pointer is on Discard Changes for login.ts, whose diff is open beside the list." loading="lazy" decoding="async"></picture><figcaption>Discard Changes, on a file in Source Control.</figcaption></figure></li>
 </ol>
 <p>Trek asks before it discards anything, and it can’t bring the changes back afterwards. A file that is new to Git goes to the Trash. To save a point to go back to before a task, write a message in the same place and click <strong>Commit all</strong>. If you have staged files, the button says <strong>Commit</strong> and takes only those.</p>
 
@@ -319,8 +323,21 @@ git clean -nd</code></pre>
     <nav class="adjacent" aria-label="More docs"><a rel="prev" href="/guides/codex-review-claude-code/"><span>← Previous</span>Codex reviews Claude</a><a rel="next" href="/guides/two-claude-code-accounts/"><span>Next →</span>Two accounts</a></nav>
   </main>
 </div>
-<footer><a href="/compare/">Compare</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="https://github.com/sponsors/dokyit">Sponsor Trek</a></footer>
-<dialog class="search" aria-label="Search docs">
+<footer class="foot">
+  <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" width="22" height="22" aria-hidden="true"><path d="M41.24 19.86A1.26 1.26 0 0 1 41.94 18.73L49.5 14.95A1.26 1.26 0 0 1 51.32 16.08L51.32 79.92A1.26 1.26 0 0 1 50.06 81.18L42.5 81.18A1.26 1.26 0 0 1 41.24 79.92Z"/><path fill-rule="evenodd" d="M29.25 26.65A1.26 1.26 0 0 1 30.37 25.27L74.65 20.62A1.26 1.26 0 0 1 75.97 22.29L70.77 37.19A1.26 1.26 0 0 1 69.71 38.02L32.12 41.97A1.26 1.26 0 0 1 30.74 40.85ZM59.58 26L62.93 25.65L63.89 34.83L60.55 35.19Z"/><path fill-rule="evenodd" d="M20.33 50.67A1.26 1.26 0 0 1 21.04 48.53L56.81 43.5A1.26 1.26 0 0 1 58.24 44.57L60.11 57.88A1.26 1.26 0 0 1 59.04 59.31L23.28 64.33A1.26 1.26 0 0 1 22 62.47L25.59 55.95Z"/></svg><span>trek</span></a>
+  <nav aria-label="Footer"><a href="/features/">Features</a><a href="/compare/">Compare</a><a href="/docs/">Docs</a><a href="/support/">Support</a><a href="/#download">Download</a></nav>
+  <p>© 2026 Trek. Apache-2.0.</p>
+  <nav class="more-links" aria-label="More">
+    <a href="https://github.com/dokyit/Trek">GitHub</a>
+    <a href="https://github.com/dokyit/Trek/releases">Releases</a>
+    <a href="/privacy/">Privacy</a>
+    <a href="/terms/">Terms</a><a href="https://github.com/sponsors/dokyit">Sponsor Trek</a>
+    <a href="https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022">Trek for iPhone and iPad</a>
+    <!--email_off--><a href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off-->
+  </nav>
+  <p class="credit">Apple, the Apple logo, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc.</p>
+</footer>
+<dialog class="search" aria-label="Search docs" data-index="/assets/ask/docs-search.js?v=34b96d70">
   <div><input type="search" placeholder="Search docs" aria-label="Search docs" autofocus><button>Close</button></div>
   <nav aria-label="Search results"><a href="/docs/#what-you-need"><span>Your first thread</span>What you need</a>
 <a href="/docs/#install-trek"><span>Your first thread</span>Install Trek</a>

@@ -11,9 +11,69 @@ Updated: 2026-12-16
 
 # Run your coding agents side by side.
 
-Trek is a free, open-source desktop app for Claude Code, Codex and more. Check [one Inbox](https://trekdesktop.com#inbox) for questions and approvals instead of watching every thread.
+Trek is a free, open-source desktop app for Claude Code, Codex and more. Check one Inbox for questions and approvals instead of watching every thread.
 
-Codex fixed checkout. Three threads are still running. Four projects. One question in your Inbox. Claude Code asks what the dashboard should show first. Question answered. Two threads still running. You’re caught up.
+macOSWindowsLinuxpreviewTerminal
+
+Apple silicon · macOS 13 or later · 68 MB Other chip: [Intel](https://github.com/dokyit/Trek/releases/latest)
+
+Installer, x64 · Windows 11 · 52 MB Other file: [Zip, no installer](https://github.com/dokyit/Trek/releases/latest)
+
+x86_64 AppImage · Preview · 70 MB Other files: [.deb](https://github.com/dokyit/Trek/releases/latest) [.rpm](https://github.com/dokyit/Trek/releases/latest) [Arm AppImage](https://github.com/dokyit/Trek/releases/latest) [Arm .deb](https://github.com/dokyit/Trek/releases/latest)
+
+- Homebrew (macOS)`brew install --cask dokyit/trek/trek`Copy
+
+- npm`npx trek-desktop`Copy
+
+- Shell (macOS, Linux)`curl -fsSL https://trekdesktop.com/install.sh | sh`Copy
+
+- PowerShell (Windows)`irm https://trekdesktop.com/install.ps1 | iex`Copy
+
+Trek installs on a Mac, a Windows PC or Linux. [Trek for iPhone and iPad on the App Store](https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022)
+
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
+## Trek opens fast and uses little memory.
+
+65 MB
+
+Memory at rest, with no agent running.
+
+197 ms
+
+To open, with 100 threads in the list.
+
+Trek 65 MB
+
+Claude desktop 489 MB
+
+T3 Code 720 MB
+
+Orca 798 MB
+
+Conductor 1,490 MB
+
+Codex app 2,911 MB
+
+The area of each square is that app’s memory at rest, and each cell is Trek’s 65 MB. Trek 0.4.72 with 100 threads in its list, on one Mac (Apple M5, 24 GB), 27 to 29 November 2026, as Activity Monitor counts it. [How we measured](https://trekdesktop.com/compare/#numbers)
+
+## Agents hand off work and check it themselves.
+
+An agent can hand parts of a job to other agents and models, and their results come back to its own thread. With Trek’s Browser it opens the page it changed and tries it before it says it’s done.
+
+## What needs you waits in the Inbox.
+
+A question or a request for approval moves its thread to the Inbox. Answer it there. Everything else keeps running.
+
+## Put your other computer to work.
+
+Start a thread from your laptop and run it on a paired computer. The files and tools stay on that machine.
+
+[Pair a computer](https://trekdesktop.com/docs/machines/)
+
+MacBook Air You ask here.
+
+Mac mini The work runs here.
 
 ## Supported agents
 
@@ -45,79 +105,15 @@ Keep the same logins and subscriptions you use in the terminal.
 
 Also supports Antigravity CLI and other agents that speak ACP.
 
-## A second pair of eyes.
-
-Ask Claude Code to build a music player and have Codex review it. The review comes back to the same thread.
-
-Claude Code
-
-“I added keyboard controls. Can you check them?”
-
-Codex
-
-“Space pauses the song, but it scrolls the page too.”
-
-Claude Code
-
-“Fixed. Now Space only pauses the song.”
-
-[How agents work together →](https://trekdesktop.com/features/delegation/)
-
-## One project. Two takes.
-
-Give each agent a Git worktree. They can edit the same files without overwriting each other’s work.
-
-Switch between Claude Code’s record and Codex’s cassette. Which would you ship?
-
-[Set up worktrees →](https://trekdesktop.com/docs/worktrees/)
-
-## Point to the part you mean.
-
-Pick an element in Trek’s Browser and send it to the agent. It can edit the code and check the result on the page.
-
-[Explore the Browser →](https://trekdesktop.com/features/browser/)
-
-## Put your other computer to work.
-
-Start a thread from your laptop and run it on a paired computer. The files and tools stay on that machine.
-
-[Pair a computer →](https://trekdesktop.com/docs/machines/)
-
-## Four agents. One Inbox.
-
-Questions and approvals from every project land here.
-
-[How the Inbox works →](https://trekdesktop.com/features/inbox/)
-
 ## Trek for iPhone and iPad
 
-Your agents keep running on your computer. Your phone is your inbox and remote. Read a thread, send a follow-up or answer a question away from your desk.
+Your agents keep running on your computer. Read a thread, answer a question or approve a command from your iPhone or iPad.
 
 (https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022)
 
-Pair one computer for free. See [what Trek Plus adds](https://trekdesktop.com/support/#trek-plus).
-
 On Android or another phone, open [Trek’s web remote](https://trekdesktop.com/remote/) in your browser.
 
-### Study
-
-Bring a paper or your notes. Ask an agent to teach you one idea at a time, then quiz you on it.
-
-[   Enlarge Study screenshot ↗ ](https://trekdesktop.com/assets/img/ask/w-study-paper.webp)
-
-### Basecamp
-
-See what finished, what failed and where the tokens went. Open a total to see the threads behind it. API cost uses API rates, separate from your subscription.
-
-[   Enlarge Basecamp screenshot ↗ ](https://trekdesktop.com/assets/img/ask/w-basecamp-paper.webp)
-
-### Connections
-
-Connect GitHub, Google Workspace, Microsoft 365 and more. The tools you enable are available to every agent in new sessions.
-
-[   Enlarge Connections screenshot ↗ ](https://trekdesktop.com/assets/img/ask/w-connections-paper.webp)
-
-## Using Trek
+## Common questions
 
 ### What does ADE mean?
 
@@ -137,159 +133,15 @@ Trek runs on macOS 13 or later and Windows 11. Linux is available as a preview.
 
 ### How does Trek compare?
 
-Compare agents, platforms and licences side by side. [See the comparison →](https://trekdesktop.com/compare/)
+Compare agents, platforms and licences side by side. [See the comparison](https://trekdesktop.com/compare/)
 
-### What else can Trek do?
+[Everything Trek does](https://trekdesktop.com/features/) [Get support](https://trekdesktop.com/support/)
 
-### Agents
+## Start free.
 
-- Your CLI agents, with the logins you have
+Trek is free and [open source](https://github.com/dokyit/Trek). Sign in to each agent as you would in a terminal. You don’t need a Trek account.
 
-- Any ACP agent, from the registry or your own
-
-- API keys and local models
-
-- Several accounts for Claude Code, Codex or Grok
-
-- Agents ask agents for a second opinion
-
-- Sub-agents, shown in their thread
-
-- Hand work off to a fresh thread
-
-- Four hand-holding levels, plus Plan mode
-
-- Rules that allow, ask or deny commands, edits and tools
-
-- Your MCP servers and skills, for every agent
-
-- Gmail, Notion, GitHub and over 180 more to connect
-
-- Secrets from 1Password or Bitwarden, used with your OK
-
-- Bots, with only the access you give them
-
-- Agent CLI updates, one click away
-
-### Inbox and threads
-
-- One inbox, with what needs you on top
-
-- The reason in words: a question, a plan, a command
-
-- Answer an approval from the keyboard
-
-- Pin, snooze, rename and settle
-
-- Search everything, and a command palette
-
-- Undo any turn, and in git its files go back
-
-- Edit, retry or fork a turn
-
-- Two threads side by side
-
-- A side chat that leaves the thread alone
-
-- Your history from Claude Code, Codex and OpenCode
-
-- Share a thread as a link
-
-- Basecamp, today across every agent
-
-- Notes, with pictures
-
-- What an agent left running, with its output
-
-- Agents keep working with the window closed
-
-### Code and review
-
-- Each turn’s changes, to review or undo
-
-- Comment on lines and send them to the agent
-
-- Keep or undo hunk by hunk, in the editor
-
-- A worktree for a thread
-
-- Commit, push, and pull requests from worktrees
-
-- Failing checks go back to the agent
-
-- Live cards for pull requests and CI runs
-
-- An editor with language servers
-
-- A file explorer and a real terminal
-
-### Tools
-
-- A browser your agents can drive
-
-- Devtools and element picking
-
-- Tracker blocking and extensions Mac and Windows
-
-- The iOS Simulator Mac
-
-- An Android emulator or phone
-
-- Your real iPhone, for you and your agents Not on Linux
-
-- Computer use, by element or screenshot X11 on Linux
-
-- Computer use in the background Mac
-
-- Agents watch videos, with a transcript Linux needs whisper
-
-- Charts, math and live pages in answers
-
-- Dictation Not on Linux
-
-- Snapshots of a window or the screen
-
-### Make it yours
-
-- Four themes, Paper or Night
-
-- Glass, and painted or ASCII backgrounds
-
-- Plugins. Ask an agent for one
-
-- Every shortcut can change
-
-- Zoom the whole window
-
-- One setting turns motion off
-
-- Study, with an agent as your tutor
-
-### Native
-
-- A menu bar or tray icon: idle, working, needs you
-
-- A badge and notifications
-
-- Updates itself, never mid-turn (not a Linux .deb or tarball)
-
-- Rust, drawn on the GPU
-
-- macOS 13 or later, Apple silicon and Intel
-
-- Windows 11, x64
-
-- Linux Preview
-
-- Delete all Trek data in one step
-
-[Explore features →](https://trekdesktop.com/features/)[Get support →](https://trekdesktop.com/support/)
-
-## Support Trek
-
-Sponsoring Trek helps pay for the time and costs of building it. The desktop app stays free and open source either way.
-
-[Sponsor Trek on GitHub →](https://github.com/sponsors/dokyit)
+macOS, Windows and Linux preview [Other downloads](https://trekdesktop.com#download)
 
 ---
 
@@ -3110,11 +2962,11 @@ Threads, approvals, worktrees, diffs and the terminal are in Trek on both. These
 
 In Trek | Windows 11 | Linux, a preview
 
-Dictation | Yes, on the PC itself | No
+Dictation | Yes, on the PC itself | Yes, on the computer itself
 
 Computer use | In front, with your real pointer | In front, in an X11 session only
 
-Browser | Yes, with some extensions, and uBlock Origin if you import it | Yes, without the ad blocker and extensions
+Browser | Yes, with some extensions, and uBlock Origin if you import it | Yes, with an ad blocker you turn on, and no extensions
 
 iPhone tool | Yes, without the live screen | No
 
@@ -3434,7 +3286,11 @@ Trek needs GTK 3 and WebKitGTK 4.1 from your package manager, and this script na
 
 Some parts are missing or limited on Linux.
 
-- Dictation, browser extensions and the ad blocker aren’t there. The iOS Simulator needs a Mac.
+- Browser extensions aren’t there. The iOS Simulator needs a Mac.
+
+- Dictation runs on your computer. The first click of the mic asks before it downloads a 141 MB speech model.
+
+- The Browser’s ad blocker is off until you turn it on in its ⋯ menu, because it downloads about 46 MB of lists.
 
 - Computer use works only in an X11 session, and in front of your other windows.
 
@@ -3636,7 +3492,7 @@ Updated: 2026-12-26
 
 Trek ADE runs Claude Code, Codex and other coding agents side by side in one desktop window. Threads that need you rise into one Inbox. Each can work in its own git worktree, use a browser beside the chat or ask another agent for a review.
 
-Updated 26 December 2026, for Trek 0.4.83
+Updated 26 December 2026, for Trek 0.4.84
 
 [Compare](https://trekdesktop.com/compare/) · [Docs](https://trekdesktop.com/docs/)
 
@@ -3648,6 +3504,8 @@ Updated: 2026-12-26
 # One inbox for every agent that needs you
 
 Trek lists every thread waiting on you in an Inbox above your projects, with the reason on each row. You answer Claude Code, Codex and every other agent in the same card.
+
+[Features](https://trekdesktop.com/features/)
 
 Updated 26 December 2026
 
@@ -3768,6 +3626,8 @@ Updated: 2026-12-26
 
 Trek’s Browser is a web view beside the chat that your agents can use too. An agent opens your page, clicks, types and reads the result while you watch, and you can pick an element on the page and send it to the chat.
 
+[Features](https://trekdesktop.com/features/)
+
 Updated 26 December 2026
 
 ## Open it
@@ -3834,7 +3694,7 @@ While an agent works in the Browser, a strip above the page says Agent is using 
 
 - Windows: WebView2. Extensions without toolbar buttons or popups, tracker blocking, and ad blocking with your own uBlock Origin.
 
-- Linux: WebKitGTK in an X11 window. No extensions or blocking.
+- Linux: WebKitGTK in an X11 window. Tracker blocking, and an ad blocker you turn on in the Browser’s ⋯ menu, which downloads about 46 MB of lists. No extensions or passkeys.
 
 Picking elements, screenshots, developer tools, tabs and the agent tools work on all three.
 
@@ -3880,6 +3740,8 @@ Updated: 2026-12-26
 # Background computer use on a Mac for coding agents
 
 On a Mac, an agent in Trek can click and type in one app window behind yours while you keep the pointer and keyboard. On Windows, and on Linux in an X11 session, it works in front. It is off until you turn it on.
+
+[Features](https://trekdesktop.com/features/)
 
 Updated 26 December 2026
 
@@ -3975,6 +3837,8 @@ Updated: 2026-12-26
 # Get a second opinion from another coding agent
 
 In Trek, Claude Code can ask Codex, or another agent or model you have set up, to review its plan before it changes a file. The other agent only reads, and its advice comes back into the same thread.
+
+[Features](https://trekdesktop.com/features/)
 
 Updated 26 December 2026
 
@@ -4102,6 +3966,8 @@ Updated: 2026-12-26
 # A git worktree for each thread
 
 Pick New worktree when you start a thread, and Trek gives it a folder and a branch of its own. Two agents can then change the same project at once without editing each other’s files.
+
+[Features](https://trekdesktop.com/features/)
 
 Updated 26 December 2026
 
@@ -4260,7 +4126,7 @@ Runs with your computer off | No. Your own computers only | Yes. Cloud sessions 
 
 - Not stated
 
-Each mark restates a line of that app’s comparison page, where the reason and its source are. Trek’s column is for Trek 0.4.83, made by one developer, Toby Dokyi.
+Each mark restates a line of that app’s comparison page, where the reason and its source are. Trek’s column is for Trek 0.4.84, made by one developer, Toby Dokyi.
 
 ## Measurements
 
@@ -4306,13 +4172,13 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 Launch to the first frame
 
-No threads | 201 ms
+No threads | 221 ms
 
-10 threads | 191 ms
+10 threads | 213 ms
 
-100 threads | 186 ms
+100 threads | 197 ms
 
-Warm launch on a MacBook Air (M5), the median of five, measured 2026-11-05. It doesn’t grow with the number of threads. [docs/PERFORMANCE.md](https://github.com/dokyit/Trek/blob/main/docs/PERFORMANCE.md)
+Warm launch of Trek 0.4.72 on the same Mac (Apple M5, 24 GB), the median of five, measured 29 November 2026. It doesn’t grow with the number of threads. [Trek’s numbers](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json)
 
 10 Claude Code threads, every turn endedLower is lighter
 
@@ -4354,6 +4220,8 @@ Updated: 2026-12-16
 # Trek vs the Claude desktop app and agent view
 
 The Claude desktop app and `claude agents` both let you follow several Claude Code sessions. Trek runs Claude Code alongside other agents on your computer. The desktop app can also run Claude Code in Anthropic’s cloud.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
 
@@ -4489,6 +4357,8 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Apache-2.0, where [Claude Code is all rights reserved](https://github.com/anthropics/claude-code/blob/main/LICENSE.md). Trek has no account and no server between you and Claude, and sends usage data to PostHog only with your yes ([what is sent](https://trekdesktop.com/privacy/)).
 
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
 ## Where they are alike
 
 Each runs several Claude Code sessions at once and shows which ones wait on you. In either, you get a diff of what the agent changed, with line comments that go back to it. Either one can put a session in its own git worktree. The desktop app and Trek each have a terminal, a browser the agent drives and an editor beside the chat. On a Mac with Xcode, each has an iOS Simulator, and computer use works on macOS and Windows in both.
@@ -4561,6 +4431,8 @@ Updated: 2026-12-16
 # Trek vs the Codex app
 
 The Codex app [merged into the ChatGPT desktop app on 9 July 2026](https://learn.chatgpt.com/docs/whats-new), and OpenAI now documents Codex as one view of that app, beside ChatGPT. A Codex chat runs in your project folder, in a git worktree or in OpenAI’s cloud. In Trek, which is free and open source, Codex is one agent among several, each in a thread of its own.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
 
@@ -4696,6 +4568,8 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Trek’s code is open under Apache-2.0, while [OpenAI’s list of open-source parts leaves out the desktop app](https://learn.chatgpt.com/docs/open-source). Nothing you type passes through a Trek server, and usage data goes to PostHog only if you agree ([what is sent](https://trekdesktop.com/privacy/)).
 
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
 ## Where they are alike
 
 Codex runs with the sign-in you already have in either app. Each shows what changed and takes line comments back to the agent. In both, git worktrees keep one piece of work apart from another. Each has a terminal and a browser beside the chat, and each offers computer use on macOS and Windows, which for Codex is [in supported regions](https://learn.chatgpt.com/docs/computer-use).
@@ -4798,6 +4672,8 @@ Updated: 2026-12-16
 # Trek vs Conductor
 
 Conductor is a Mac app that runs coding agents in parallel, each task in its own workspace, with paid cloud workspaces that keep going with the app closed. Its team [joined Meta in November 2026](https://www.conductor.build/changelog/0.93.0-conductor-is-joining-meta) and says it is still building Conductor. Trek is open source, runs on Windows too, and gives a worktree only to the threads you choose.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
 
@@ -4933,6 +4809,8 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Any agent can use other apps on your computer through [computer use](https://trekdesktop.com/features/computer-use/). Conductor’s pages describe [a remote desktop only in its cloud workspaces](https://www.conductor.build/changelog/0.84.0-edit-files-directly-in-diffs).
 
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
 ## Where they are alike
 
 Agents run on your own computer in either app, with the logins you already have, and [neither resells model usage](https://www.conductor.build/docs/reference/harnesses). Each keeps parallel work apart with git worktrees. You can see what an agent changed, send line comments back to it, and follow a pull request’s checks before a merge in both. Each has a terminal and a browser beside the chat, and [can show an iOS Simulator](https://www.conductor.build/changelog/0.105.0-gpt-6-3-astra) on a Mac.
@@ -5027,6 +4905,8 @@ Updated: 2026-12-16
 # Trek vs Paradev (formerly Superset)
 
 [Superset became Paradev on 26 October 2026](https://paradev.com/blog/a-new-name). Paradev is an open-source desktop workspace, under the MIT License since 4 November 2026, that runs CLI coding agents with each task in its own git worktree and branch. They differ most on Windows, where Trek runs and Paradev doesn’t yet, and on Paradev’s paid remote and cloud options. Trek’s threads work in the project folder or in a new worktree, as you choose.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
 
@@ -5150,6 +5030,8 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Computer use is built in, on macOS, Windows and Linux X11 ([how it works](https://trekdesktop.com/features/computer-use/)). [Paradev’s computer skill needs a driver you install separately](https://docs.paradev.com/computer), such as Cua Driver.
 
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
 ## Where they are alike
 
 Trek and Paradev are open source. Trek is free, and Paradev is free for one person working locally. Each drives the agent CLIs you already have, with your own subscriptions, and [neither resells model usage](https://docs.paradev.com/supported-agents). Either keeps parallel work apart with git worktrees, and each follows a pull request’s checks. Both have a terminal, an editor and a browser agents can drive. Each offers computer use.
@@ -5252,6 +5134,8 @@ Updated: 2026-12-16
 # Trek vs Nimbalyst
 
 Nimbalyst is an open-source visual workspace for Claude Code, Codex and other agents, with editors for Markdown, mockups, diagrams and spreadsheets beside the agent sessions. Its sessions run in parallel, each one in its own git worktree if you ask. Trek, also open source, is built around agent threads and one inbox rather than documents.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
 
@@ -5373,6 +5257,8 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Every agent gets [computer use](https://trekdesktop.com/features/computer-use/), on Linux X11 as well as macOS and Windows. On a Mac with Xcode, an iOS Simulator opens in the window.
 
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
 ## Where they are alike
 
 Both are open source, with builds for Mac, Windows and Linux, though Trek’s Linux build is a preview. Each uses your own agent subscriptions or API keys. Either can give a session its own git worktree, show what the agent changed and let you undo it. Each has a terminal and an editor beside the agents, and a browser agents can drive. Each lets one agent bring in others.
@@ -5467,6 +5353,8 @@ Updated: 2026-12-16
 # Trek vs T3 Code
 
 T3 Code is a free, open-source app from T3 Tools that runs the coding agents on your machine behind one server, with desktop, web and phone clients. Trek runs those agents in one desktop window instead. Both drive the agents you are already signed in to. They differ most on T3 Code’s server and clients, and Trek’s local models.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
 
@@ -5592,6 +5480,8 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Undo works on any turn, in worktree threads and the project folder alike, when the project is a git repository. [T3 Code reverts files only in worktree threads no other thread shares](https://t3.codes/docs/composer).
 
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
 ## Where they are alike
 
 Both are free and open source, with desktop builds for macOS, Windows and Linux, where Trek’s is a preview. Each drives the agent CLIs you have installed, and [neither resells model usage](https://t3.codes/docs). A thread can work in the project folder or in a new worktree in either app. Each shows the diff, takes line comments back to the agent, and commits and pushes from the app. You can change model in a thread in both, and each has a terminal and a browser that agents can drive. Each also puts [an iOS Simulator, an Android emulator or an Android phone beside a thread](https://t3.codes/docs/devices) for agents to use. The Simulator needs a Mac with Xcode.
@@ -5680,6 +5570,8 @@ Updated: 2026-12-16
 # Trek vs Orca
 
 Orca is a free, open-source agent IDE from Stably AI for macOS, Windows and Linux. It runs Claude Code, Codex and other CLI agents side by side, each task in its own git worktree, with terminals, diff review and a built-in browser. Trek, also free and open source, runs API keys and local models as well as agent CLIs. By default Trek asks before an agent runs a command, except inside Codex’s own sandbox. [Orca pre-fills each agent’s permission-bypass flag for new launches](https://orca.dev/docs/agents/supported).
+
+[Compare](https://trekdesktop.com/compare/)
 
 Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
 
@@ -5807,6 +5699,8 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Its iPhone and iPad app is a full release on the App Store. [Orca’s mobile companion is in beta](https://orca.dev/docs/mobile), though it covers Android as well.
 
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
 ## Where they are alike
 
 Both are free and open source, for macOS, Windows and Linux, with Trek’s Linux build in preview. Each drives the agent CLIs you already use with your own logins, and [neither resells model usage](https://orca.dev/docs). Either can put work in its own git worktree, show the diff, take line comments back to the agent and open a pull request. Each has a terminal and a browser that agents can drive. Agents can use desktop apps through computer use in both, [in beta in Orca](https://orca.dev/docs/cli/computer-use). [Each can put an iOS Simulator or an Android emulator beside the agent](https://orca.dev). In Trek the Simulator needs a Mac with Xcode.
@@ -5913,6 +5807,8 @@ Updated: 2026-12-16
 # Trek vs cmux and tmux
 
 cmux and tmux are terminals, so any coding agent that runs in a terminal runs in them. cmux is a native macOS app of Ghostty terminals and browser tabs, with notifications for agents. [Its main download is now cmux NEXT](https://cmux.com), a rewrite that adds agent chats and that [its docs still call a preview](https://cmux.com/docs/nightly/next). The app before it is still offered as [cmux classic](https://cmux.com/classic). tmux is a terminal multiplexer whose sessions keep running after you disconnect. Trek is an app rather than a terminal. It runs the agent CLIs itself and shows their work as threads, with a terminal beside each one.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
 
@@ -6028,6 +5924,8 @@ Terminal, browser, editor | A terminal, an editor and a [browser agents can driv
 
 - Trek runs API-key and local models in its own agent loop, so no agent CLI is needed. [cmux NEXT runs a local model server through OpenCode, which you install first](https://cmux.com/docs/nightly/next/open-models).
 
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
 ## Where they are alike
 
 All three run the agent CLIs you install, and all three are open source. In each, an agent can run on a remote machine as well as your own. cmux and Trek each have a browser pane that agents can drive, and line comments on a diff that go back to an agent. Both also offer computer use on a Mac, which [cmux gives to Claude Code and Codex sessions](https://cmux.com/docs/computer-use).
@@ -6118,6 +6016,8 @@ Updated: 2026-12-16
 # Trek vs Vibe Kanban
 
 Vibe Kanban is a free, open-source app that runs coding agents in parallel, each workspace in its own git worktree. Its company, Bloop, [closed on 10 April 2026](https://www.vibekanban.com/blog/shutdown), and one maintainer keeps it going. Vibe Kanban runs as a local server that you use in your browser. Trek is a desktop app, and its threads take a worktree only when you choose.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Checked against each product’s own pages on 16 December 2026, with Trek 0.4.81
 
@@ -6239,6 +6139,8 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Trek’s agents can work in other desktop apps ([computer use](https://trekdesktop.com/features/computer-use/)), and a Mac with Xcode adds an iOS Simulator beside them.
 
+Claude Code adds a CSV export while Codex fixes the sign-up form.
+
 ## Where they are alike
 
 Both are free and open source under Apache-2.0, and each runs on macOS, Windows and Linux. Trek’s Linux build is a preview. Each drives agent CLIs you have installed and signed in to. Either can put work in its own git worktree, show a diff and take line comments back to the agent, and each flags work that waits on your approval.
@@ -6323,6 +6225,8 @@ Updated: 2026-12-26
 # The best apps to run several coding agents at once (2026)
 
 Orca scores highest, 14 of 14. Emdash Classic, Pane, T3 Code and Trek follow with 13. Trek’s maker scored 15 apps on seven criteria from each app’s own pages, on 4 December 2026. Orca, Paradev and cmux were checked again on 16 December.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Updated 26 December 2026
 
@@ -6851,6 +6755,8 @@ Updated: 2026-12-27
 
 Stay with T3 Code if it already runs your agents on a server and you follow them from a browser or phone. Look at Orca for a cloud machine per task, Pane for real terminals, Paseo for talking to your agents, and Trek for local models. Trek is ours, so check what we say about it.
 
+[Compare](https://trekdesktop.com/compare/)
+
 Updated 27 December 2026
 
 ## Who should stay with T3 Code
@@ -6927,7 +6833,7 @@ You would give some things up.
 
 - Trek opens pull requests through the GitHub CLI, so only on GitHub.
 
-- The Linux build is a preview, and dictation isn’t in it.
+- The Linux build is a preview, and its browser can’t run extensions.
 
 [Trek and T3 Code, fact by fact](https://trekdesktop.com/compare/t3-code/), has the rest with sources.
 
@@ -7059,6 +6965,8 @@ Updated: 2026-12-27
 # Open-source Conductor alternatives for Mac, Windows and Linux
 
 Trek ADE, Orca, Emdash Classic and others run Claude Code and Codex in parallel, as Conductor does on a Mac. Trek is free, open source under Apache 2.0, and runs on macOS and Windows 11, with Linux as a preview. It gives a thread its own git worktree when you choose. Trek is ours, so check what we say.
+
+[Compare](https://trekdesktop.com/compare/)
 
 Updated 27 December 2026
 
@@ -7509,7 +7417,7 @@ Requests Trek makes itself name the app and its version, and nothing else about 
 
 - Updates. Every 15 minutes while it runs, Trek checks its releases on GitHub for a new version of itself and gets it ready in the background. At launch and every 12 hours it checks the public sources of your agents’ command-line tools for new versions: npm, Homebrew, GitHub and the makers’ own download pages, and which of them it asks follows from which agents you have. Check automatically, in Settings, Updates, stops Trek’s own check. Check for agent updates, in Settings, Agents & Subscriptions, stops the agent checks.
 
-- Things you ask for. Add agent reads a public list of agents from `cdn.agentclientprotocol.com` when you open it. Setting up Node.js downloads it from nodejs.org, yt-dlp from its GitHub releases, and ffmpeg from a third-party build. Installing a browser extension downloads it from the Chrome or Edge store. Asking an agent to watch a video fetches it from the site it is on. The Windows dictation model comes from Hugging Face. On the iPhone and iPad, searching for a model and downloading one go to Hugging Face. The Android tool’s SDK comes from Google (`dl.google.com`). Each of these starts when you click.
+- Things you ask for. Add agent reads a public list of agents from `cdn.agentclientprotocol.com` when you open it. Setting up Node.js downloads it from nodejs.org, yt-dlp from its GitHub releases, and ffmpeg from a third-party build. Installing a browser extension downloads it from the Chrome or Edge store. Asking an agent to watch a video fetches it from the site it is on. The dictation model for Windows and Linux comes from Hugging Face. On the iPhone and iPad, searching for a model and downloading one go to Hugging Face. The Android tool’s SDK comes from Google (`dl.google.com`). Each of these starts when you click.
 
 - Connections. A service you add in Settings, Connections receives what your agents send it, from your computer, under the sign-in or key you gave it. Trek keeps the sign-ins it makes itself in your system’s secret store. A service that runs as a program of its own on your computer, as Microsoft 365’s does, keeps its own there, or in files in Trek’s data folder for a second account. If you connect Link, on a Mac, Trek downloads Stripe’s command-line tool from GitHub, or from npm on an Intel Mac. That tool then talks to Link and Stripe about your wallet and each purchase you approve. Shop is off until you turn it on. Shopify then gets what your agents search for and put in a cart, with a country and postcode if the agent gives them. You type your name, address and card on the shop’s own page. With Google Colab, what an agent writes in a notebook goes to Google from a Colab page in your browser.
 
@@ -7533,9 +7441,9 @@ Requests Trek makes itself name the app and its version, and nothing else about 
 
 - Muse. If you add Meta’s Muse in Bots, its page opens in Trek as it would in a browser, and what you type there goes to Meta. Letting Muse use Trek is a separate switch, off until you turn it on. Muse then asks Trek its questions through a small program in your own Cloudflare account, which keeps none of them. What Trek answers goes to Meta: the threads in the projects you share, with their messages, steps and changed files, and Trek’s settings, usage, bots and connections, with the address of each connected account. Your notes go only if you share them too. Trek takes out the secrets it recognises first. It can’t recognise every one, so share only projects you would show Meta.
 
-- In the background. Installed browser extensions are checked with their store once a day. On a Mac, the browser’s ad blocker fetches its filter lists.
+- In the background. Installed browser extensions are checked with their store once a day. On a Mac, the browser’s ad blocker fetches its filter lists. On Linux it does so only once you turn it on.
 
-- Dictation. On a Mac it uses Apple’s speech recognition, on the Mac where the system can and on Apple’s servers where it can’t. On Windows it runs Whisper on your PC, and the 141 MB model downloads once, the first time you click the mic. A Trek installed as a Windows package uses Windows’ online speech instead, which goes to Microsoft. For the iPhone and the phone remote, see below.
+- Dictation. On a Mac it uses Apple’s speech recognition, on the Mac where the system can and on Apple’s servers where it can’t. On Windows and Linux it runs Whisper on your computer. The first click of the mic asks before it downloads the 141 MB model, once. A Trek installed as a Windows package uses Windows’ online speech instead, which goes to Microsoft. For the iPhone and the phone remote, see below.
 
 - The built-in browser. Its start page asks Google for the icons of its six sites, and text you type in its address bar that isn’t an address is searched on Google. Pages you open load from their own sites, as in any browser.
 

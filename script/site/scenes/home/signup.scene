@@ -1,0 +1,11 @@
+# Codex fixes the sign-up form's errors beside it, and works until the cue `signup`.
+say I'll look at how the form reports a bad field first.
+search "Something went wrong" => src/sign-up/SignUpForm.tsx:58
+read src/sign-up/SignUpForm.tsx
+edit src/sign-up/SignUpForm.tsx +31 -12
+edit src/sign-up/errors.ts +24 -0
+say Each field now shows its own message:\n\n- **Email:** This address already has an account.\n- **Password:** Use at least 12 characters.
+run pnpm test sign-up => 17 passed
+say All 17 tests pass. Next I'll try a narrow screen.
+hold @CUE@/signup
+say The messages fit a narrow screen too. The fix is ready for review.

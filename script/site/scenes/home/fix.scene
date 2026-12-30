@@ -1,0 +1,5 @@
+# A fix that finished earlier, for the list of threads.
+read src/checkout/pay.rs
+edit src/checkout/pay.rs +22 -9
+run cargo test checkout => 18 passed
+say Fixed. The payment call now retries once, with a 2 second limit. All 18 checkout tests pass.

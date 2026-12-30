@@ -1,0 +1,4 @@
+search "unwrap()" => 12 matches
+read src/payments/retry.rs
+hold @CUE@/scouts
+say Every error reaches the log.

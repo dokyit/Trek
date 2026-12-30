@@ -1,0 +1,8 @@
+/* Written by script/site/ask/build.py from performance.json: change the figures there, not here. */
+.draw { --sum: 177.812; --sum-phone: 92.554; --gaps: 5; --trek: 8.062; }
+.a-trek { --side: 8.062; }
+.a-claude-desktop { --side: 22.113; }
+.a-t3-code { --side: 26.833; }
+.a-orca { --side: 28.249; }
+.a-conductor { --side: 38.601; }
+.a-codex-app { --side: 53.954; }

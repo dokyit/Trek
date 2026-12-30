@@ -1,0 +1,4 @@
+# The third helper works until the cue `old`.
+run pnpm vitest sign-in => running
+hold @CUE@/old
+say All 212 password sign-ins still work.

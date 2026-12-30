@@ -1,0 +1,4 @@
+# Another thread of the second computer's own, for its list. It ends at the cue `mini`.
+run ./scripts/restore-check.sh => last night's backup restored
+hold @CUE@/mini
+say Last night's backup restores without errors.

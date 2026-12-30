@@ -1,0 +1,7 @@
+# A lead that sends two sub-agents ahead. Both work until the cue `scouts`.
+say I'll send two scouts ahead. One maps the HTTP routes, the other checks how errors are handled.
+dispatch site:codex=GPT-6.3 Astra:Map the HTTP routes | List every HTTP route and who calls it. mock:scene @SCENES@/scout-routes.scene
+dispatch site:claude=claude-haiku-5-5:Check error handling | Find every place an error is dropped. mock:scene @SCENES@/scout-errors.scene
+say Both are out. I'll put their findings together when they report back.
+hold @CUE@/scouts
+say No route drops an error.

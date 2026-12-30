@@ -1,0 +1,8 @@
+# A turn that really changes three files: inner.sh writes them before it gives the cue `login`.
+say I'll move login over to the session code first.
+read src/auth/login.ts
+hold @CUE@/login
+edit src/auth/login.ts +3 -2
+edit src/auth/login.test.ts +6 -0
+run pnpm test auth => 31 passed
+say Login uses the session code now. I removed the old file and added a test for a wrong password.

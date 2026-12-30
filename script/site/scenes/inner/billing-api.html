@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billing API</title>
+<style>
+  :root { color-scheme: light dark; --ink: #12161c; --soft: #59626e; --line: #dfe3e8; --fill: #f4f6f8; --page: #fff; --blue: #2463d1; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #eef1f5; --soft: #a3acb8; --line: #333a44; --fill: #1d2229; --page: #14171c; --blue: #7fb0ff; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 18px 16px; background: var(--page); color: var(--ink); font: 15px/1.5 -apple-system, system-ui, sans-serif; }
+  header { padding-bottom: 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
+  h1 { margin: 16px 0 6px; font-size: 27px; line-height: 1.15; letter-spacing: -.02em; }
+  code { font: 14px/1.5 ui-monospace, Menlo, monospace; }
+  b { color: var(--blue); font-weight: 600; }
+  p { margin: 12px 0 14px; color: var(--soft); }
+  button { height: 36px; padding: 0 16px; border: 0; border-radius: 7px; background: #2463d1; color: #fff; font: 600 15px/1 -apple-system, system-ui, sans-serif; }
+  output { display: block; margin-top: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--fill); }
+  output[hidden] { display: none; }
+</style>
+<header>Billing API</header>
+<h1>List invoices</h1>
+<code><b>GET</b> &nbsp;/v1/invoices</code>
+<p>Newest invoices first.</p>
+<button type="button">Send request</button>
+<output hidden><code><b>200 OK</b> &nbsp;{ "invoices": [] }</code></output>
+<script>
+  const button = document.querySelector("button"), answer = document.querySelector("output");
+  button.onclick = () => { answer.hidden = !answer.hidden; button.textContent = answer.hidden ? "Send request" : "Reset"; };
+</script>
+</html>
