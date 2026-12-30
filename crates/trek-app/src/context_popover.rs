@@ -1480,6 +1480,11 @@ fn flyout(part: &Part, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+// An offline turn is waiting for a connection, not out of quota.
+fn pause_needs_caution(pause: &trek_core::limit::Pause) -> bool {
+    pause.offline || pause.wrapped
+}
+
 impl Limits {
     fn of(ws: &Workspace, scope: &Scope, thread: Option<&Thread>) -> Limits {
         let Some(thread) = thread else {
@@ -1517,7 +1522,7 @@ impl Limits {
                     None => t!("context-paused"),
                 },
                 p.cleared,
-                p.wrapped,
+                pause_needs_caution(p),
             )
         });
         let session = limits
@@ -1607,10 +1612,10 @@ impl Limits {
                         .iter()
                         .map(|row| limit_row(row, hovered, hover.clone(), me.clone(), window, cx)),
                 )
-                .when_some(self.paused.clone(), |el, (paused, cleared, wrapped)| {
+                .when_some(self.paused.clone(), |el, (paused, cleared, caution)| {
                     el.child(
                         small(div())
-                            .text_color(crate::limit_bar::pause_tint(cleared, wrapped, cx))
+                            .text_color(crate::limit_bar::pause_tint(cleared, caution, cx))
                             .child(paused),
                     )
                 })
@@ -1897,6 +1902,14 @@ mod tests {
         reserve, split, transcript,
     };
     use trek_core::store::Item;
+
+    #[test]
+    fn offline_pause_uses_caution_instead_of_the_exhausted_limit_color() {
+        let mut pause = trek_core::limit::Pause::offline(String::new(), 0, 1_000, 1);
+        assert!(super::pause_needs_caution(&pause));
+        pause.offline = false;
+        assert!(!super::pause_needs_caution(&pause));
+    }
 
     #[test]
     fn plan_rows_show_remaining_quota_and_remaining_time() {
