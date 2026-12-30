@@ -566,7 +566,7 @@ struct Limits {
     session: Option<LimitRow>,
     weekly: Option<LimitRow>,
     /// The thread is paused at a limit right now.
-    paused: Option<String>,
+    paused: Option<(String, bool, bool)>,
     /// And the limit hasn't reset since.
     held: bool,
 }
@@ -1506,13 +1506,19 @@ impl Limits {
                 s.plan.clone(),
             )
         });
-        let paused = ws.pause(&thread.id).map(|p| match p.resets_at {
-            Some(at) => t!(
-                "context-paused-until",
-                time = crate::time::reset_clock(at, now).shown()
-            ),
-            None if p.cleared => t!("context-limit-was-reset"),
-            None => t!("context-paused"),
+        let paused = ws.pause(&thread.id).map(|p| {
+            (
+                match p.resets_at {
+                    Some(at) => t!(
+                        "context-paused-until",
+                        time = crate::time::reset_clock(at, now).shown()
+                    ),
+                    None if p.cleared => t!("context-limit-was-reset"),
+                    None => t!("context-paused"),
+                },
+                p.cleared,
+                p.wrapped,
+            )
         });
         let session = limits
             .iter()
@@ -1601,8 +1607,12 @@ impl Limits {
                         .iter()
                         .map(|row| limit_row(row, hovered, hover.clone(), me.clone(), window, cx)),
                 )
-                .when_some(self.paused.clone(), |el, paused| {
-                    el.child(small(div()).text_color(palette::caution(cx)).child(paused))
+                .when_some(self.paused.clone(), |el, (paused, cleared, wrapped)| {
+                    el.child(
+                        small(div())
+                            .text_color(crate::limit_bar::pause_tint(cleared, wrapped, cx))
+                            .child(paused),
+                    )
                 })
                 .into_any_element(),
         )
@@ -1692,7 +1702,7 @@ fn limit_row(
             .font_medium()
             .font_features(figures())
             .opacity(value_fade)
-            .text_color(ink.text)
+            .text_color(crate::limit_bar::tint(value, ink.text, cx))
             .child(t!("usage-left", left = format!("{value:.0}")))
     };
     let expanded = on && !row.split.is_empty();

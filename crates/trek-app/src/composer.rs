@@ -1984,8 +1984,7 @@ impl Composer {
             return Some(self.offline_bar(id, &pause, compact, now, cx));
         }
         let theme = cx.theme().clone();
-        // A limit stops the turn until it resets: a caution in the ink, its words saying what to do.
-        let tone = palette::caution(cx);
+        let tone = crate::limit_bar::pause_tint(pause.cleared, pause.wrapped, cx);
         // Another account of the agent with room: the quickest way on, and the user's to take. The
         // bar says less of the rest then, so there's still room for when the limit resets.
         let next = self.workspace.read(cx).next_account(id);

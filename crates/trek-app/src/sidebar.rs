@@ -2294,7 +2294,11 @@ impl Sidebar {
                                     .id("usage-left")
                                     .test_support()
                                     .text_size(to_rems(text::META))
-                                    .text_color(theme.muted_foreground)
+                                    .text_color(crate::limit_bar::tint(
+                                        left,
+                                        theme.muted_foreground,
+                                        cx,
+                                    ))
                                     .child(t!("usage-left", left = format!("{:.0}", left))),
                             ),
                         None => p.child(
@@ -2706,7 +2710,11 @@ impl Sidebar {
                                             .min_w(px(160.))
                                             .whitespace_nowrap()
                                             .text_right()
-                                            .text_color(theme.muted_foreground)
+                                            .text_color(crate::limit_bar::tint(
+                                                left,
+                                                theme.muted_foreground,
+                                                cx,
+                                            ))
                                             .child(reset),
                                     )
                                     .into_any_element();
@@ -2721,10 +2729,18 @@ impl Sidebar {
                                     h_flex()
                                         .text_size(to_rems(text::META))
                                         .child(div().flex_1().child(name))
-                                        .child(div().text_color(theme.muted_foreground).child(t!(
-                                            "usage-left",
-                                            left = format!("{:.0}", left)
-                                        ))),
+                                        .child(
+                                            div()
+                                                .text_color(crate::limit_bar::tint(
+                                                    left,
+                                                    theme.muted_foreground,
+                                                    cx,
+                                                ))
+                                                .child(t!(
+                                                    "usage-left",
+                                                    left = format!("{:.0}", left)
+                                                )),
+                                        ),
                                 )
                                 .child(bar(format!("pace-{row_id}-{}", l.label), left, pace, cx))
                                 .when(!resets.is_empty(), |el| {
