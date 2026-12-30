@@ -63,7 +63,7 @@ settings-blurb-privacy = What Trek shares with its developer, if you let it, and
 ## General
 
 settings-general-language = Language
-settings-general-language-note = Trek's menus and settings. Agents answer in whatever language you write to them.
+settings-general-language-note = The language of Trek's own words. Agents answer in whatever language you write to them.
 settings-general-language-system = Same as system
 settings-general-language-system-is = Same as system ({ $language })
 
@@ -919,3 +919,29 @@ settings-adblock-note = { -os.kind ->
 }
 settings-material = Material
 settings-about-legal = Trek isn't affiliated with or endorsed by the makers of the agents it runs. Agent and provider names and logos are trademarks of their respective owners, shown only to identify which agent a thread uses.
+
+## Why a skill couldn't be added, moved or made (Settings › Skills)
+
+skill-err-no-name = Give the skill a name
+skill-err-name-taken = A skill named { $name } already exists
+skill-err-name-there = A skill named { $name } is already there
+skill-err-there = A skill already exists at { $path }
+skill-err-exists = { $path } already exists
+skill-err-no-md = That folder has no SKILL.md
+skill-err-not-folder = Not a folder
+skill-err-trash = Couldn't move { $path } to the Trash
+skill-err-copy = Couldn't copy the skill: { $why }
+skill-err-move = Couldn't move { $path }: { $why }
+skill-err-move-link = Couldn't move { $path }: it { $why }
+skill-err-link-unread = is a link that can't be read: { $error }
+skill-err-link-folder = is a link to the folder { $target }, which can't be kept: { $why }
+skill-err-link-file = is a link to the file { $target }, which can't be kept: it can't be copied in its place ({ $error }), and Windows makes links only in Developer Mode
+skill-err-junction = this Windows goes through no junction made without an administrator (Redirection Guard), and makes links only in Developer Mode
+mobile-no-avahi = When this computer's address changes, a paired phone can't find it again by itself: Avahi, which announces it on your network, isn't running. To have it, install Avahi (Ubuntu or Debian: sudo apt install avahi-daemon; Fedora: sudo dnf install avahi; Arch: sudo pacman -S avahi) and start it with sudo systemctl enable --now avahi-daemon. Until then the phone keeps the addresses it was paired with.
+mobile-start-failed = Couldn't start the phone server: { $error }. Trying again.
+mobile-unpair-failed = Couldn't unpair it: { $error }.
+mobile-phone-not-saved = Couldn't save the phone: { $error }.
+mobile-update-not-started = Couldn't start the update: { $error }
+keyring-none = No keyring answered: Trek keeps keys in your desktop's keyring (GNOME Keyring or KWallet, through the Secret Service), and none is running in this session. Start one, or export the key in the shell Trek starts from ({ $error })
+keychain-shut-save = { $account } can't be saved until this Mac is unlocked
+keychain-shut-delete = { $account } can't be deleted until this Mac is unlocked

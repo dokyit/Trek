@@ -42,13 +42,6 @@ pub const LINK_EXT: &str = "link";
 pub const RELOAD_FILE: &str = "reload";
 /// The built-in skill that tells an agent how to make one.
 pub const SKILL: &str = "trek-plugin";
-/// What Settings › Plugins offers first: sentences to ask an agent for a plugin with (each one
-/// is how an example was made, as its README says).
-pub const ASK_EXAMPLES: [&str; 3] = [
-    "Make Trek feel like a campfire: warm ember colours, answers in a serif, soft round corners, a little tent as my prompt, and give the hiker a canvas pack.",
-    "Put a little marmot at the bottom of my sidebar that naps when nothing's running, keeps watch while agents work, and whistles when one needs me.",
-    "Play a soft chime when an agent finishes and a gentle knock when one needs me, and let me pick other sounds.",
-];
 /// What every agent is told, so "make Trek…" finds the skill, and which folder is Trek's: a
 /// theme is a plugin with a look, and Claude Code's own "mods" and plugins are not Trek's (an
 /// agent that took them for Trek's wrote into the user's `~/.claude`).
@@ -149,17 +142,16 @@ impl Permission {
     }
 
     /// What it allows, as the user is asked.
-    pub fn words(&self) -> String {
+    pub fn words(&self) -> trek_i18n::Said {
+        use trek_i18n::said;
         match self {
-            Permission::ThreadsRead => {
-                "See your threads' titles, states, agents and times (not what's in them)".into()
-            }
-            Permission::UsageRead => "See tokens and cost, per thread and per day".into(),
-            Permission::GitRead => "Read the open project's branch and commit history".into(),
-            Permission::NotesRead => "Read your notes".into(),
-            Permission::ThreadsOpen => "Open threads and start new ones".into(),
-            Permission::ThreadsSend => "Send messages to your threads' agents".into(),
-            Permission::Network(h) => format!("Reach {h} over the internet"),
+            Permission::ThreadsRead => said!("plugins-may-see-threads"),
+            Permission::UsageRead => said!("plugins-may-see-usage"),
+            Permission::GitRead => said!("plugins-may-read-git"),
+            Permission::NotesRead => said!("plugins-may-read-notes"),
+            Permission::ThreadsOpen => said!("plugins-may-open-threads"),
+            Permission::ThreadsSend => said!("plugins-may-send"),
+            Permission::Network(h) => said!("plugins-may-reach", host = h),
         }
     }
 

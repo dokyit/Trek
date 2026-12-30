@@ -897,10 +897,10 @@ impl Store for NotNow {
         Read::Locked
     }
     fn add(&self, account: &str, _: &str) -> anyhow::Result<()> {
-        anyhow::bail!("{account} can't be saved until this Mac is unlocked")
+        anyhow::bail!(trek_i18n::said!("keychain-shut-save", account = account))
     }
     fn delete(&self, account: &str) -> anyhow::Result<()> {
-        anyhow::bail!("{account} can't be deleted until this Mac is unlocked")
+        anyhow::bail!(trek_i18n::said!("keychain-shut-delete", account = account))
     }
     fn overwrite(&self, account: &str, value: &str) -> anyhow::Result<()> {
         self.add(account, value)
@@ -1677,10 +1677,6 @@ mod platform {
     use super::{Access, Read, Store};
     use std::collections::BTreeSet;
 
-    /// What saving a secret says on Linux when no keyring answers.
-    #[cfg(target_os = "linux")]
-    const NO_KEYRING: &str = "No keyring answered: Trek keeps keys in your desktop's keyring (GNOME Keyring or KWallet, through the Secret Service), and none is running in this session. Start one, or export the key in the shell Trek starts from";
-
     /// Whether a keyring answers, for a name nothing is kept under.
     #[cfg(target_os = "linux")]
     pub(super) fn answers() -> bool {
@@ -1742,7 +1738,7 @@ mod platform {
                 e @ (keyring::Error::PlatformFailure(_) | keyring::Error::NoStorageAccess(_)),
             ) = saved
             {
-                anyhow::bail!("{NO_KEYRING} ({e})");
+                anyhow::bail!(trek_i18n::said!("keyring-none", error = e.to_string()));
             }
             saved?;
             Ok(())

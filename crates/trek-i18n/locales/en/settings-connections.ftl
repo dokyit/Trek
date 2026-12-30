@@ -180,6 +180,19 @@ mobile-tailnet-phone-off = Your iPhone is in your tailnet{ $account ->
    *[other] { " " }({ $account })
 }, but Tailscale isn't on on it right now. Turn it on in the Tailscale app to reach { -this-computer } away from this Wi-Fi.
 mobile-firewall = Windows Firewall
+mobile-firewall-and = { $first } and { $second }
+# $kind is Windows' kind of network: domain, private or public.
+mobile-firewall-networks = { $count ->
+    [0] this PC's { $kind } network
+    [one] { $names } (a { $kind } network)
+   *[other] { $names } ({ $kind } networks)
+}
+mobile-firewall-not-asked = Windows Firewall keeps phones out on { $networks } until its question is answered with Allow.
+mobile-firewall-blocked = Windows Firewall keeps phones out on { $networks }, so one there can't reach this PC. Allow Trek on { $kind } networks in the firewall settings.
+mobile-firewall-blocked-public = { $count ->
+    [0] Windows Firewall keeps phones out on { $networks }, so one there can't reach this PC. Allow Trek on public networks in the firewall settings, or make it a private network in Windows' network settings.
+   *[other] Windows Firewall keeps phones out on { $networks }, so one there can't reach this PC. Allow Trek on public networks in the firewall settings, or make { $name } a private network in Windows' network settings.
+}
 mobile-firewall-open = Open firewall settings
 mobile-pair-note = Connections are encrypted, and each phone checks it's talking to { -this-computer } (its certificate is in the pairing code). A phone can answer and steer threads but can't change how much agents may do or run Trek's own commands, and nothing is ever answered for you.
 mobile-pair-too-long = The pairing link is too long for a QR code.
@@ -645,6 +658,13 @@ plugins-folder = Plugins are folders in
 plugins-folder-agent = · an agent can install one from a folder or a git URL
 plugins-waiting = { $name } asks to be turned on
 plugins-waiting-may = It may then:
+plugins-may-see-threads = See your threads' titles, states, agents and times (not what's in them)
+plugins-may-see-usage = See tokens and cost, per thread and per day
+plugins-may-read-git = Read the open project's branch and commit history
+plugins-may-read-notes = Read your notes
+plugins-may-open-threads = Open threads and start new ones
+plugins-may-send = Send messages to your threads' agents
+plugins-may-reach = Reach { $host } over the internet
 plugins-allow = Allow and turn on
 plugins-linked = Linked
 plugins-themes = { $count ->
@@ -693,6 +713,10 @@ plugins-look-in-use = A look · in use
 plugins-look-not-in-use = A look · not in use
 plugins-ask = Make Trek yours: ask an agent
 plugins-ask-note = Say what you'd like in one sentence: a look, a pet in the sidebar, sounds, a screen of your own. The agent writes the plugin, Trek loads it while you watch, and it shows up below. Click one to start from it:
+# What to ask an agent for a plugin with, sent as it is: each is how an example was made, as its README says.
+plugins-ask-campfire = Make Trek feel like a campfire: warm ember colours, answers in a serif, soft round corners, a little tent as my prompt, and give the hiker a canvas pack.
+plugins-ask-marmot = Put a little marmot at the bottom of my sidebar that naps when nothing's running, keeps watch while agents work, and whistles when one needs me.
+plugins-ask-chime = Play a soft chime when an agent finishes and a gentle knock when one needs me, and let me pick other sounds.
 plugins-made-from = Made from “{ $sentence }”
 ## Connections: shared by its rows
 
@@ -1069,3 +1093,124 @@ endpoint-address-unread-example = That isn't an address Trek can read. It looks 
 endpoint-address-scheme = The address starts with https://, or http:// for a server on your own network.
 endpoint-address-password = Leave the name and password out of the address. A key goes in its own field.
 endpoint-address-public = { $host } isn't on your own network, so it needs https://. Over http:// anyone on the way could read your messages.
+
+## Password managers: what went wrong
+
+managers-service-account = a service account
+managers-account-on = { $email } on { $server }
+managers-err-no-install = Trek can't install { $name }'s CLI here: get it from { $name }'s page.
+managers-err-no-installer = { $installer } isn't on this computer.
+managers-err-not-on-path = { $installer } finished, but { $program } isn't on the PATH yet. Restart Trek, then check again.
+managers-err-folder = Trek couldn't make a private folder ({ $error }).
+managers-err-copy-changed = Trek's copy of it was changed, so Trek removed it: the user installs it again in Settings › Passwords & Keys.
+managers-err-not-started = Trek couldn't start { $program }: { $error }
+managers-err-silent = { $program } didn't answer within { $seconds } seconds.
+managers-err-stopped = { $program } stopped with code { $code }.
+managers-err-stopped-signal = { $program } stopped with a signal.
+managers-err-key-name = A name is a variable's: letters, digits and _, not starting with a digit.
+managers-err-key-empty = There's no value to save.
+managers-err-not-json = { $name }'s answer wasn't JSON.
+managers-err-no-cli = { $name }'s CLI isn't installed.
+managers-err-no-program = { $name }'s CLI ({ $program }) isn't installed.
+managers-err-no-bws = Bitwarden's Secrets Manager CLI (bws) isn't installed.
+managers-err-not-taken = { $name } didn't take it: { $why }
+managers-err-unchecked = Trek couldn't check it.
+managers-err-server = A server's address looks like https://secrets.example.com.
+managers-err-1password-token = A service account's token starts with ops_.
+managers-err-bitwarden-status = Bitwarden's status wasn't JSON.
+managers-err-bitwarden-unclear = Bitwarden didn't say where it stands.
+managers-err-bitwarden-empty = Type your master password.
+managers-err-bitwarden-password = Trek couldn't hand Bitwarden the password ({ $error }).
+managers-err-bitwarden-locked = Bitwarden didn't unlock: { $why }
+managers-err-bitwarden-session = Bitwarden didn't hand over a session.
+managers-err-bws-token = Paste the machine account's access token.
+managers-err-doppler-token = Paste a service token (dp.st.…).
+managers-err-doppler-own = That's your own token: it reaches every project you can. Make a service token for the one config agents may use (the config's Access tab).
+managers-err-doppler-other = A service token starts with dp.st., and a service account's with dp.sa.
+managers-err-doppler-unclear = Doppler didn't say which project and config it's for.
+managers-err-doppler-most = Trek keeps tokens for at most { $most } configs: remove one first.
+managers-err-infisical-unknown = it doesn't know that client ID and secret
+managers-err-infisical-no-token = it didn't hand over an access token
+managers-err-infisical-not-taken = Infisical didn't take it: { $why }.
+managers-err-infisical-copy = Trek's copy of the machine identity can't be read: the user adds it again in Settings › Passwords & Keys.
+managers-err-infisical-empty = Paste the machine identity's client ID and client secret.
+managers-err-infisical-spaces = A client ID or secret has no spaces in it.
+managers-err-no-download = { $name } has no download for this computer.
+managers-err-unreachable = Couldn't reach GitHub to download { $name }'s CLI. Check your connection, then try again.
+managers-err-checksum = The download isn't the { $name } CLI { $version } Trek expects (its checksum differs), so Trek didn't keep it.
+managers-err-other-program = The download has another { $program } in it than Trek expects.
+download-missing = The download isn't there ({ $error }).
+download-cut-off = The download was cut off.
+download-larger-than-its = The download is larger than { $name }'s.
+
+## Why Link or Shop didn't answer (Settings › Connections › Payments)
+
+link-err-no-build = Stripe has no link-cli for this computer.
+link-err-unreachable = Couldn't reach GitHub to download Link. Check your connection, then try again.
+link-err-checksum = The download isn't the link-cli { $version } Trek expects (its checksum differs), so Trek didn't keep it.
+link-err-node = Trek couldn't set up its Node for Link: { $error }
+link-err-npm = Trek couldn't run npm: { $error }
+link-err-npm-install = npm couldn't install Link.
+link-err-npm-lockfile = npm left no lockfile to check Link against.
+link-err-npm-other = npm installed a link-cli other than the { $version } Trek pinned, so Trek removed it.
+link-err-tampered = Trek's copy of link-cli isn't the one it downloaded (its checksum differs), so Trek removed it without running it. The user connects Link again in Settings › Connections › Link to download it afresh.
+link-err-not-installed = Link isn't installed in Trek. The user connects it in Settings › Connections › Link.
+link-err-locked = Trek can't read its Link sign-in until the user allows it (Settings › Connections › Link, Allow access).
+link-err-start = Trek couldn't start link-cli: { $error }
+link-err-timeout = Link didn't answer within { $seconds } seconds.
+link-err-silent = link-cli failed without saying why.
+link-err-refused = Link refused.
+link-err-sign-in = The sign-in didn't finish in Link. Try again.
+link-limits-no-key = Trek couldn't read its key in the Keychain, so it can't keep limits safe from edits.
+link-limits-zero = Each limit needs an amount above zero.
+link-limits-order = A purchase's limit can't be more than a day's, nor a day's more than 30 days'.
+shop-err-wait = Shop asked Trek to slow down: try again in { $seconds } seconds.
+shop-err-timeout = Shop didn't answer in time.
+shop-err-unreachable = Trek can't reach Shop: { $error }
+shop-err-too-long = Shop's answer was too long.
+shop-err-refused = Shop didn't take it: { $why }
+shop-err-no-reason = no reason given
+shop-err-http = Can't reach Shop (HTTP { $code }).
+
+## Why what was typed or pasted isn't an MCP server (Settings › Connections)
+
+mcp-read-empty = Type a command or a URL, or paste a server's JSON config.
+mcp-read-name = Give the server a name.
+mcp-read-quote = A quote isn't closed.
+mcp-read-json = That JSON doesn't read: { $error }.
+mcp-read-not-config = That JSON isn't an MCP server config.
+mcp-read-no-servers = That JSON has no MCP servers in it: no command or url.
+mcp-read-not-server = { $name } isn't a server config.
+mcp-read-none-listed = That config lists no servers.
+mcp-read-the-server = The server
+mcp-read-url = { $server }'s url isn't an http(s) address.
+mcp-read-no-command = { $server } has no command or url.
+mcp-read-line-no-name = That { $line } line has no server name.
+mcp-read-claude-no-command = That claude mcp add line gives { $name } no command or URL.
+mcp-read-codex-no-command = That codex mcp add line gives { $name } no command.
+mcp-read-add-json = That claude mcp add-json line needs a name and the JSON.
+
+## Why App Store Connect's key or program wasn't taken (Settings › Connections)
+
+asc-err-issuer = The issuer ID is a UUID, like 57246542-96fe-1a63-e053-0824d011072a. It's above the keys in App Store Connect › Users and Access › Integrations.
+asc-err-key-id = The key ID is 10 letters and digits, as in the key's file name (AuthKey_<key ID>.p8).
+asc-err-key = That isn't an App Store Connect key: the .p8 file holds a private key (-----BEGIN PRIVATE KEY-----).
+asc-err-no-issuer = Type the issuer ID: no script names it.
+asc-err-unread = { $path } can't be read: { $error }
+asc-err-too-big = { $path } is too big to be a key.
+asc-err-checksum = The download doesn't match asc-mcp { $version }'s checksum (expected { $expected }, got { $got }), so nothing was installed.
+asc-err-unsafe-path = The archive has an unsafe path: { $path }
+asc-err-no-xcode = Building asc-mcp needs Xcode (Swift 6.2 or later). Install Xcode from the App Store, open it once, then try again.
+asc-err-download = Couldn't download asc-mcp { $version }: { $error }
+asc-err-too-large = it's far bigger than the release
+asc-err-swift = Couldn't run swift build: { $error }
+asc-err-build = swift build failed. asc-mcp needs Xcode 26 or later (Swift 6.2).
+asc-err-build-said = swift build failed: { $why }
+asc-err-copy = Couldn't copy the program: { $error }
+asc-err-copy-resources = Couldn't copy its resources: { $error }
+
+## Connections: Paper's first prompts
+
+connect-paper-prompt-frame = Create a basic Hello World frame in Paper
+connect-paper-prompt-tokens = Create 3 color tokens and make a swatch in Paper
+connect-paper-prompt-card = Design a pricing card in Paper, then show me the frame

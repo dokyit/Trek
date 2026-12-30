@@ -15,10 +15,6 @@
 #[cfg(target_os = "linux")]
 pub mod avahi;
 
-/// Said in the phone's settings while Avahi doesn't answer.
-#[cfg(target_os = "linux")]
-const AVAHI_NOTE: &str = "When this computer's address changes, a paired phone can't find it again by itself: Avahi, which announces it on your network, isn't running. To have it, install Avahi (Ubuntu or Debian: sudo apt install avahi-daemon; Fedora: sudo dnf install avahi; Arch: sudo pacman -S avahi) and start it with sudo systemctl enable --now avahi-daemon. Until then the phone keeps the addresses it was paired with.";
-
 /// The service type phones browse for.
 pub const SERVICE: &str = "_trek._tcp";
 
@@ -113,10 +109,10 @@ impl Advert {
         })
     }
 
-    /// What to install for the announcement, where the system has nothing to announce with.
+    /// Whether the system has nothing to announce with: Avahi isn't running.
     #[cfg(target_os = "linux")]
-    pub fn needs(&self) -> Option<&'static str> {
-        self.registration.unheard().then_some(AVAHI_NOTE)
+    pub fn unheard(&self) -> bool {
+        self.registration.unheard()
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]

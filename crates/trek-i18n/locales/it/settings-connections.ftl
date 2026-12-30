@@ -175,6 +175,35 @@ mobile-tailnet-phone-off = Il tuo iPhone è nella tua tailnet{ $account ->
    *[other] { " " }({ $account })
 }, ma ora Tailscale non è attivo. Attivalo nell’app Tailscale per raggiungere { -this-computer } lontano da questo Wi-Fi.
 mobile-firewall = Windows Firewall
+mobile-firewall-and = { $first } e { $second }
+# $kind is Windows' kind of network: domain, private or public.
+mobile-firewall-networks = { $count ->
+    [0] { $kind ->
+        [domain] una rete di dominio di questo PC
+        [private] una rete privata di questo PC
+       *[other] una rete pubblica di questo PC
+    }
+    [one] { $kind ->
+        [domain] { $names } (rete di dominio)
+        [private] { $names } (rete privata)
+       *[other] { $names } (rete pubblica)
+    }
+   *[other] { $kind ->
+        [domain] { $names } (reti di dominio)
+        [private] { $names } (reti private)
+       *[other] { $names } (reti pubbliche)
+    }
+}
+mobile-firewall-not-asked = Windows Firewall blocca i telefoni su { $networks } finché non scegli Consenti nella sua richiesta.
+mobile-firewall-blocked = Windows Firewall blocca i telefoni su { $networks }, quindi da lì non raggiungono questo PC. Nelle impostazioni del firewall consenti Trek sulle { $kind ->
+    [domain] reti di dominio.
+    [private] reti private.
+   *[other] reti pubbliche.
+}
+mobile-firewall-blocked-public = { $count ->
+    [0] Windows Firewall blocca i telefoni su { $networks }, quindi da lì non raggiungono questo PC. Nelle impostazioni del firewall consenti Trek sulle reti pubbliche, oppure rendila privata nelle impostazioni di rete di Windows.
+   *[other] Windows Firewall blocca i telefoni su { $networks }, quindi da lì non raggiungono questo PC. Nelle impostazioni del firewall consenti Trek sulle reti pubbliche, oppure rendi { $name } una rete privata nelle impostazioni di rete di Windows.
+}
 mobile-firewall-open = Apri impostazioni del firewall
 mobile-pair-note = Le connessioni sono crittografate e ogni telefono verifica di comunicare con { -this-computer } (il certificato è nel codice di abbinamento). Dal telefono puoi rispondere ai thread e guidarli, ma non cambiare l’autonomia degli agenti né eseguire i comandi di Trek. Nessuna risposta viene data al posto tuo.
 mobile-pair-too-long = Il link di abbinamento è troppo lungo per un codice QR.
@@ -636,6 +665,13 @@ plugins-folder = I plugin sono cartelle in
 plugins-folder-agent = · un agente può installarne uno da una cartella o da un URL git
 plugins-waiting = { $name } chiede di essere attivato
 plugins-waiting-may = Potrà quindi:
+plugins-may-see-threads = Vedere titoli, stati, agenti e orari dei thread (non il contenuto)
+plugins-may-see-usage = Vedere token e costi, per thread e per giorno
+plugins-may-read-git = Leggere il branch e la cronologia dei commit del progetto aperto
+plugins-may-read-notes = Leggere le tue note
+plugins-may-open-threads = Aprire thread e avviarne di nuovi
+plugins-may-send = Inviare messaggi agli agenti dei thread
+plugins-may-reach = Raggiungere { $host } su internet
 plugins-allow = Consenti e attiva
 plugins-linked = Collegato
 plugins-themes = { $count ->
@@ -684,6 +720,10 @@ plugins-look-in-use = Uno stile · in uso
 plugins-look-not-in-use = Uno stile · non in uso
 plugins-ask = Personalizza Trek: chiedi a un agente
 plugins-ask-note = Descrivi ciò che vuoi in una frase: uno stile, un animaletto nella sidebar, suoni, una schermata tutta tua. L’agente scrive il plugin, Trek lo carica mentre guardi e lo vedi comparire qui sotto. Fai clic su una frase per iniziare:
+# What to ask an agent for a plugin with, sent as it is: each is how an example was made, as its README says.
+plugins-ask-campfire = Trasforma Trek in un falò: colori caldi come la brace, risposte in un carattere con grazie, angoli morbidi e arrotondati, una piccola tenda come simbolo del prompt e uno zaino di tela per l’escursionista.
+plugins-ask-marmot = Metti in fondo alla sidebar una piccola marmotta che sonnecchia quando non c’è niente in esecuzione, sta di guardia mentre gli agenti lavorano e fischia quando uno ha bisogno di me.
+plugins-ask-chime = Riproduci un campanello leggero quando un agente finisce e un colpetto delicato quando uno ha bisogno di me, e lasciami scegliere altri suoni.
 plugins-made-from = Creato da «{ $sentence }»
 ## Connections: shared by its rows
 
@@ -1062,3 +1102,124 @@ endpoint-address-unread-example = Trek non riesce a leggere questo indirizzo. Do
 endpoint-address-scheme = L’indirizzo inizia con https://, oppure con http:// per un server sulla tua rete.
 endpoint-address-password = Non inserire nome e password nell’indirizzo. La chiave ha un campo a parte.
 endpoint-address-public = { $host } non è sulla tua rete, quindi serve https://. Con http:// chiunque lungo il percorso potrebbe leggere i tuoi messaggi.
+
+## Password managers: what went wrong
+
+managers-service-account = un service account
+managers-account-on = { $email } su { $server }
+managers-err-no-install = Trek non può installare qui la CLI di { $name }: scaricala dalla pagina di { $name }.
+managers-err-no-installer = { $installer } non è su questo computer.
+managers-err-not-on-path = { $installer } ha finito, ma { $program } non è ancora nel PATH. Riavvia Trek, poi ricontrolla.
+managers-err-folder = Trek non è riuscito a creare una cartella privata ({ $error }).
+managers-err-copy-changed = La copia di Trek è stata modificata, quindi Trek l’ha rimossa: installala di nuovo in Impostazioni › { settings-page-passwords }.
+managers-err-not-started = Trek non è riuscito ad avviare { $program }: { $error }
+managers-err-silent = { $program } non ha risposto entro { $seconds } secondi.
+managers-err-stopped = { $program } si è interrotto con il codice { $code }.
+managers-err-stopped-signal = { $program } è stato interrotto da un segnale.
+managers-err-key-name = Un nome è quello di una variabile: lettere, cifre e _, senza iniziare con una cifra.
+managers-err-key-empty = Non c’è alcun valore da salvare.
+managers-err-not-json = La risposta di { $name } non era in JSON.
+managers-err-no-cli = La CLI di { $name } non è installata.
+managers-err-no-program = La CLI di { $name } ({ $program }) non è installata.
+managers-err-no-bws = La CLI di Bitwarden Secrets Manager (bws) non è installata.
+managers-err-not-taken = { $name } non l’ha accettato: { $why }
+managers-err-unchecked = Trek non è riuscito a controllarlo.
+managers-err-server = L’indirizzo di un server è simile a https://secrets.example.com.
+managers-err-1password-token = Il token di un service account inizia con ops_.
+managers-err-bitwarden-status = Lo stato di Bitwarden non era in JSON.
+managers-err-bitwarden-unclear = Bitwarden non ha comunicato il suo stato.
+managers-err-bitwarden-empty = Digita la tua password principale.
+managers-err-bitwarden-password = Trek non è riuscito a passare la password a Bitwarden ({ $error }).
+managers-err-bitwarden-locked = Bitwarden non si è sbloccato: { $why }
+managers-err-bitwarden-session = Bitwarden non ha aperto una sessione.
+managers-err-bws-token = Incolla il token di accesso dell’account macchina.
+managers-err-doppler-token = Incolla un service token (dp.st.…).
+managers-err-doppler-own = Questo è il tuo token personale: raggiunge tutti i tuoi progetti. Crea un service token per la sola configurazione che gli agenti possono usare (scheda «Access» della configurazione).
+managers-err-doppler-other = Un service token inizia con dp.st., quello di un service account con dp.sa.
+managers-err-doppler-unclear = Doppler non ha indicato per quale progetto e configurazione è.
+managers-err-doppler-most = Trek conserva i token di { $most } configurazioni al massimo: prima rimuovine uno.
+managers-err-infisical-unknown = non riconosce quel client ID e quel client secret
+managers-err-infisical-no-token = non ha fornito un token di accesso
+managers-err-infisical-not-taken = Infisical non l’ha accettato: { $why }.
+managers-err-infisical-copy = La copia della machine identity conservata da Trek non è leggibile: aggiungila di nuovo in Impostazioni › { settings-page-passwords }.
+managers-err-infisical-empty = Incolla il client ID e il client secret della machine identity.
+managers-err-infisical-spaces = Un client ID o un client secret non contiene spazi.
+managers-err-no-download = { $name } non ha una versione per questo computer.
+managers-err-unreachable = Impossibile raggiungere GitHub per scaricare la CLI di { $name }. Controlla la connessione, poi riprova.
+managers-err-checksum = Il file scaricato non è la CLI di { $name } { $version } che Trek si aspetta (il checksum è diverso), quindi Trek non l’ha conservato.
+managers-err-other-program = Il file scaricato contiene un { $program } diverso da quello che Trek si aspetta.
+download-missing = Il file da scaricare non c’è ({ $error }).
+download-cut-off = Il download si è interrotto.
+download-larger-than-its = Il download è più grande di quello di { $name }.
+
+## Why Link or Shop didn't answer (Settings › Connections › Payments)
+
+link-err-no-build = Stripe non ha una versione di link-cli per questo computer.
+link-err-unreachable = Impossibile raggiungere GitHub per scaricare Link. Controlla la connessione, poi riprova.
+link-err-checksum = Il file scaricato non è link-cli { $version } che Trek si aspetta (il checksum è diverso), quindi Trek non l’ha conservato.
+link-err-node = Trek non è riuscito a preparare il suo Node per Link: { $error }
+link-err-npm = Trek non è riuscito a eseguire npm: { $error }
+link-err-npm-install = npm non è riuscito a installare Link.
+link-err-npm-lockfile = npm non ha lasciato un lockfile con cui controllare Link.
+link-err-npm-other = npm ha installato una versione di link-cli diversa dalla { $version } richiesta da Trek, quindi Trek l’ha rimossa.
+link-err-tampered = La copia di link-cli di Trek non è quella che ha scaricato (il checksum è diverso), quindi Trek l’ha rimossa senza eseguirla. Collega di nuovo Link in Impostazioni › { settings-page-connections } › Link per riscaricarla.
+link-err-not-installed = Link non è installato in Trek. Collegalo in Impostazioni › { settings-page-connections } › Link.
+link-err-locked = Trek non può leggere il suo accesso a Link finché non lo consenti (Impostazioni › { settings-page-connections } › Link, «{ managers-allow-access }»).
+link-err-start = Trek non è riuscito ad avviare link-cli: { $error }
+link-err-timeout = Link non ha risposto entro { $seconds } secondi.
+link-err-silent = link-cli si è interrotto senza indicare il motivo.
+link-err-refused = Link ha rifiutato.
+link-err-sign-in = L’accesso non è stato completato in Link. Riprova.
+link-limits-no-key = Trek non è riuscito a leggere la sua chiave nel portachiavi, quindi non può proteggere i limiti dalle modifiche.
+link-limits-zero = Ogni limite deve essere maggiore di zero.
+link-limits-order = Il limite per acquisto non può superare quello giornaliero, né quello giornaliero quello di 30 giorni.
+shop-err-wait = Shop ha chiesto a Trek di rallentare: riprova tra { $seconds } secondi.
+shop-err-timeout = Shop non ha risposto in tempo.
+shop-err-unreachable = Trek non riesce a raggiungere Shop: { $error }
+shop-err-too-long = La risposta di Shop era troppo lunga.
+shop-err-refused = Shop non l’ha accettato: { $why }
+shop-err-no-reason = nessun motivo indicato
+shop-err-http = Impossibile raggiungere Shop (HTTP { $code }).
+
+## Why what was typed or pasted isn't an MCP server (Settings › Connections)
+
+mcp-read-empty = Digita un comando o un URL, oppure incolla la configurazione JSON di un server.
+mcp-read-name = Dai un nome al server.
+mcp-read-quote = Manca la chiusura di un paio di virgolette.
+mcp-read-json = Questo JSON non è leggibile: { $error }.
+mcp-read-not-config = Questo JSON non è la configurazione di un server MCP.
+mcp-read-no-servers = Questo JSON non contiene server MCP: non c’è né command né url.
+mcp-read-not-server = { $name } non è la configurazione di un server.
+mcp-read-none-listed = Questa configurazione non elenca alcun server.
+mcp-read-the-server = Il server
+mcp-read-url = { $server } ha un url che non è un indirizzo http(s).
+mcp-read-no-command = { $server } non ha né command né url.
+mcp-read-line-no-name = In questa riga { $line } manca il nome del server.
+mcp-read-claude-no-command = Questa riga claude mcp add non dà a { $name } né un comando né un URL.
+mcp-read-codex-no-command = Questa riga codex mcp add non dà un comando a { $name }.
+mcp-read-add-json = Questa riga claude mcp add-json richiede un nome e il JSON.
+
+## Why App Store Connect's key or program wasn't taken (Settings › Connections)
+
+asc-err-issuer = L’issuer ID è un UUID, come 57246542-96fe-1a63-e053-0824d011072a. Si trova sopra le chiavi in App Store Connect › Users and Access › Integrations.
+asc-err-key-id = Il key ID è di 10 lettere e cifre, come nel nome del file della chiave (AuthKey_<key ID>.p8).
+asc-err-key = Questa non è una chiave di App Store Connect: il file .p8 contiene una chiave privata (-----BEGIN PRIVATE KEY-----).
+asc-err-no-issuer = Digita l’issuer ID: nessuno script lo indica.
+asc-err-unread = Impossibile leggere { $path }: { $error }
+asc-err-too-big = { $path } è troppo grande per essere una chiave.
+asc-err-checksum = Il file scaricato non corrisponde al checksum di asc-mcp { $version } (atteso { $expected }, ottenuto { $got }), quindi non è stato installato nulla.
+asc-err-unsafe-path = L’archivio contiene un percorso non sicuro: { $path }
+asc-err-no-xcode = Per compilare asc-mcp serve Xcode (Swift 6.2 o successivo). Installa Xcode dall’App Store, aprilo una volta, poi riprova.
+asc-err-download = Impossibile scaricare asc-mcp { $version }: { $error }
+asc-err-too-large = è molto più grande della versione pubblicata
+asc-err-swift = Impossibile eseguire swift build: { $error }
+asc-err-build = swift build non è riuscito. Per asc-mcp serve Xcode 26 o successivo (Swift 6.2).
+asc-err-build-said = swift build non è riuscito: { $why }
+asc-err-copy = Impossibile copiare il programma: { $error }
+asc-err-copy-resources = Impossibile copiare le risorse del programma: { $error }
+
+## Connections: Paper's first prompts
+
+connect-paper-prompt-frame = Crea un semplice frame Hello World in Paper
+connect-paper-prompt-tokens = Crea 3 token di colore e una palette in Paper
+connect-paper-prompt-card = Progetta una scheda dei prezzi in Paper, poi mostrami il frame

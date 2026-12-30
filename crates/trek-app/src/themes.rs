@@ -167,11 +167,9 @@ fn colours(palette: &Palette, dark: bool) -> Map<String, Value> {
             "sidebar.accent.foreground",
             "tab.active.foreground",
             "group_box.foreground",
+            "slider.background",
         ] {
             set!(key, text);
-        }
-        if dark {
-            set!("slider.background", text);
         }
     }
     if let Some(muted) = palette.muted.map(opaque) {
@@ -242,6 +240,17 @@ fn colours(palette: &Palette, dark: bool) -> Map<String, Value> {
     let window = get(&colours, "background").unwrap_or(0x000000FF);
     let text = get(&colours, "foreground").unwrap_or(0xFFFFFFFF);
     let sidebar = get(&colours, "sidebar.background").unwrap_or(window);
+    // The veil behind a dialog darkens the page in the theme's own tone, as opaque as the base's.
+    let moved = palette.window.is_some() || palette.text.is_some();
+    if let Some(veil) = get(&colours, "overlay").filter(|_| moved) {
+        let light = |c: u32| core::contrast(c >> 8, 0x000000);
+        let tone = if light(text) < light(window) {
+            text
+        } else {
+            mix(window, 0x000000FF, 0.6)
+        };
+        set!("overlay", (tone & !0xFF) | (veil & 0xFF));
+    }
     if let Some(surface) = palette.surface.map(opaque) {
         let hover = mix(surface, text, 0.035);
         let pressed = mix(surface, text, 0.07);
@@ -1649,6 +1658,27 @@ mod tests {
         assert!(named.len() > 40, "{}", named.len());
         for k in named {
             assert!(keys.iter().any(|have| have == k), "the skill names {k}");
+        }
+    }
+
+    /// The veil behind a dialog and a slider's bar are the theme's, not Trek's navy, dark and light.
+    #[test]
+    fn the_veil_and_the_slider_follow_the_theme() {
+        for t in core::built_in().into_iter().filter(|t| t.id != "trek") {
+            for dark in [true, false] {
+                let c = colours(t.palette(dark), dark);
+                let get = |k: &str| rgba(&c[k]).unwrap();
+                let who = format!("{} dark={dark}", t.id);
+                assert_eq!(c["slider.background"], c["foreground"], "{who}");
+                let shipped = rgba(&base(dark)["colors"]["overlay"]).unwrap();
+                let tone = if dark {
+                    mix(get("background"), 0x000000FF, 0.6)
+                } else {
+                    get("foreground")
+                };
+                assert_eq!(get("overlay") >> 8, tone >> 8, "{who}");
+                assert_eq!(get("overlay") & 0xFF, shipped & 0xFF, "{who}");
+            }
         }
     }
 
