@@ -25,7 +25,7 @@ concurrency:
 #
 # How the jobs are fast (docs/CI.md has the measurements): one cache per kind of job that keeps the
 # dependencies and the workspace's libraries, with what didn't change dated so Cargo finds it fresh
-# (script/ci-cache.py); trek-app's 87 test binaries split across jobs (script/ci-shard.py);
+# (script/ci-cache.py); trek-app's test binaries split across jobs (script/ci-shard.py);
 # `cargo nextest`, which runs a job's test binaries side by side (.config/nextest.toml); no debug
 # info in CI's builds; and doc tests on Linux (all three platforms on a full run).
 #
@@ -122,7 +122,7 @@ jobs:
       # trek-app's test targets all land in a shard, on each runner (prints the split).
       - name: trek-app shards
         run: |
-          python3 script/ci-shard.py --check "$APP_SHARDS_MACOS"
+          python3 script/ci-shard.py --macos --check "$APP_SHARDS_MACOS"
           python3 script/ci-shard.py --check "$APP_SHARDS_WINDOWS"
           python3 script/ci-shard.py --check "$APP_SHARDS_LINUX"
 
@@ -334,7 +334,7 @@ jobs:
 
       - name: Test (trek-app)
         run: |
-          targets=$(python3 script/ci-shard.py ${{ matrix.shard }} "$APP_SHARDS_MACOS")
+          targets=$(python3 script/ci-shard.py --macos ${{ matrix.shard }} "$APP_SHARDS_MACOS")
           echo "targets: $targets"
           cargo nextest run --config "$CI_PROFILE" -p trek-app --locked --profile ci --no-tests=warn $targets
 
