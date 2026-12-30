@@ -163,8 +163,6 @@ basecamp-heat = When you work
 ## Plans and the cache
 
 basecamp-plans = Plans and limits
-basecamp-plan-used = { $percent }% used
-basecamp-plan-used-resets = { $percent }% used · resets { $when }
 basecamp-plans-none = No signed-in plan has reported its limits yet (Claude Code and Codex do once they've run).
 basecamp-cache = Read from cache
 basecamp-cache-reads = Cache reads

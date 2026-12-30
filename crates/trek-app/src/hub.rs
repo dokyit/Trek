@@ -1630,7 +1630,9 @@ fn card(
         }
         if let Some((agent, limit)) = m.usage.clone() {
             rows += 1;
-            let left = format!("{:.0}", (100. - limit.percent).clamp(0., 100.));
+            let remaining = crate::limit_bar::remaining(limit.percent);
+            let tint = crate::limit_bar::tint(remaining, theme.muted_foreground, cx);
+            let left = format!("{remaining:.0}");
             let left = match limit.resets_at {
                 Some(at) => t!(
                     "hub-usage-resets",
@@ -1638,11 +1640,6 @@ fn card(
                     when = crate::time::until(at).shown()
                 ),
                 None => t!("usage-left", left = left),
-            };
-            let tint = match limit.percent {
-                p if p >= 95. => crate::palette::red(cx),
-                p if p >= 80. => crate::palette::caution(cx),
-                _ => theme.muted_foreground,
             };
             this = this.child(
                 plain_row("hub-usage")

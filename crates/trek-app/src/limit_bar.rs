@@ -9,6 +9,21 @@ use gpui_kit::*;
 use trek_core::AgentId;
 use trek_i18n::t;
 
+/// Providers report spent quota. Plan indicators show the remaining allowance.
+pub fn remaining(used: f32) -> f32 {
+    (100. - used).clamp(0., 100.)
+}
+
+pub fn tint(left: f32, normal: Hsla, cx: &App) -> Hsla {
+    if left <= 10. {
+        crate::palette::red(cx)
+    } else if left <= 30. {
+        crate::palette::caution(cx)
+    } else {
+        normal
+    }
+}
+
 /// The most of a header its plan takes beside an account's label, which gives way first.
 const PLAN_SHARE: f32 = 0.4;
 

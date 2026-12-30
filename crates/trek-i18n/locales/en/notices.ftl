@@ -329,9 +329,6 @@ error-full-access-off = Full access is off. Turn on “Allow Full access” in S
 error-bot-level = This is { $bot }'s thread: it runs at the bot's own level ({ $level }). Change it in the bot's settings › Access.
 notice-usage-unknown = { $agent } hasn't reported its usage yet.
 notice-no-plan = no plan reported
-notice-usage-limit = { $limit }: { $percent }% used
-# $at is one of the messages of `time-under-a-minute` and on.
-notice-usage-limit-resets = { $limit }: { $percent }% used, resets { $at }
 notice-context = { $used } of { $window } tokens in context ({ $percent }%).
 notice-context-empty = Nothing is in context yet: this thread hasn't started.
 notice-default-model = default model

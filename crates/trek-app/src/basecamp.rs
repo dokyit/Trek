@@ -2043,15 +2043,15 @@ impl Basecamp {
                         .child(name),
                 )
                 .children(status.limits.iter().map(|l| {
-                    let used = l.percent.clamp(0., 100.);
-                    let percent = format!("{used:.0}");
-                    let used_note = match l.resets_at {
+                    let left = crate::limit_bar::remaining(l.percent);
+                    let percent = format!("{left:.0}");
+                    let left_note = match l.resets_at {
                         Some(at) => t!(
-                            "basecamp-plan-used-resets",
-                            percent = percent,
+                            "hub-usage-resets",
+                            left = percent,
                             when = crate::time::until(at).shown()
                         ),
-                        None => t!("basecamp-plan-used", percent = percent),
+                        None => t!("usage-left", left = percent),
                     };
                     v_flex()
                         .gap(px(4.))
@@ -2064,7 +2064,7 @@ impl Basecamp {
                                         trek_agents::limits::limit_name(l).shown().into_owned(),
                                     ),
                                 )
-                                .child(div().text_color(theme.muted_foreground).child(used_note)),
+                                .child(div().text_color(theme.muted_foreground).child(left_note)),
                         )
                         .child(
                             div()
@@ -2075,9 +2075,13 @@ impl Basecamp {
                                 .child(
                                     div()
                                         .h_full()
-                                        .w(relative(used / 100.))
+                                        .w(relative(left / 100.))
                                         .rounded(px(radius::FULL))
-                                        .bg(theme.foreground.opacity(0.7)),
+                                        .bg(crate::limit_bar::tint(
+                                            left,
+                                            theme.foreground.opacity(0.7),
+                                            cx,
+                                        )),
                                 ),
                         )
                 }))
@@ -3656,7 +3660,7 @@ pub fn tile_data(recap: &Recap, ws: &Workspace) -> Vec<TileData> {
             continue;
         };
         let agent = AgentId::from_key(key);
-        let left = (100. - limit.percent).clamp(0., 100.);
+        let left = crate::limit_bar::remaining(limit.percent);
         let label = format!(
             "Left on {}",
             status.plan.clone().unwrap_or_else(|| agent.display_name())

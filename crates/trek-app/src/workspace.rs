@@ -13360,17 +13360,16 @@ impl Workspace {
                     Said::from(format!("**{}**", agent.display_name())).and(" · ", plan);
                 for l in &st.limits {
                     let limit = trek_agents::limits::limit_name(l);
-                    let percent = format!("{:.0}", l.percent);
-                    let line = match l.resets_at {
+                    let left = format!("{:.0}", crate::limit_bar::remaining(l.percent));
+                    let allowance = match l.resets_at {
                         Some(at) => said!(
-                            "notice-usage-limit-resets",
-                            limit = limit,
-                            percent = percent,
-                            at = crate::time::until(at)
+                            "hub-usage-resets",
+                            left = left,
+                            when = crate::time::until(at)
                         ),
-                        None => said!("notice-usage-limit", limit = limit, percent = percent),
+                        None => said!("usage-left", left = left),
                     };
-                    reply = reply.and("\n- ", line);
+                    reply = reply.and("\n- ", limit.and(": ", allowance));
                 }
                 if let Some(note) = &st.note {
                     reply = reply.and("\n", note.clone());
