@@ -94,6 +94,23 @@ test('the pictures on the first screen change by themselves, load only when they
       }, 50);
     })`, 45000);
     assert.deepEqual(result, [['0', '1', '2'], 'BODY', '3', '3', 0]);
+    // The window and its cards on a phone are different pictures: at a phone's width, the one now on
+    // show is asked for, also when the loop doesn't move by itself.
+    await browser.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+    });
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
+    const narrow = await browser.run(`new Promise(resolve => {
+      const from = Date.now();
+      const wait = setInterval(() => {
+        const imgs = [...document.querySelectorAll('[data-loop] .frame.is-on img')].filter(i => i.offsetParent);
+        const here = imgs.length > 0 && imgs.every(i => i.complete && i.naturalWidth);
+        if (!here && Date.now() - from < 8000) return;
+        clearInterval(wait);
+        resolve(here);
+      }, 50);
+    })`, 15000);
+    assert.equal(narrow, true, 'the picture on show at a phone\u2019s width');
   } finally {
     await browser?.close();
     server.close();

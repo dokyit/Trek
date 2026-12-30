@@ -8,6 +8,7 @@
   // The windows: 2.8 s a picture, 4.4 s on the last, for ever. ?frame=N holds one picture for stills.
   const still = query.has("frame") ? Math.max(0, parseInt(query.get("frame"), 10) || 0) : null;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const narrow = matchMedia("(max-width: 860px)");
   for (const loop of all("[data-loop]")) {
     const frames = all(".frame", loop), says = all(".say", loop), marks = all(".mark-btn", loop);
     let at = 0, timer = 0, cover = 0, inView = false, hover = false, focus = false;
@@ -50,10 +51,21 @@
         if (i === n) s.removeAttribute("aria-hidden"); else s.setAttribute("aria-hidden", "true");
       });
       marks.forEach((m, i) => { if (i === n) m.setAttribute("aria-current", "true"); else m.removeAttribute("aria-current"); });
+      const before = at;
       at = n;
-      // Once the new picture covers it, the old one goes, so it can fade in again next time.
+      // Once the new picture covers it, the old one goes, so it can fade in again next time. A
+      // picture asked for by its mark may still be on its way: the old one stays under it until then,
+      // and comes back if the new one never arrives.
       clearTimeout(cover);
-      cover = setTimeout(() => frames.forEach((f) => f.classList.remove("was-on")), 300);
+      const imgs = all("img", frames[n]).filter((i) => i.offsetParent);
+      const here = () => imgs.every((i) => i.complete && i.naturalWidth);
+      const until = Date.now() + 10000;
+      const uncover = () => {
+        if (here() || before === n || still !== null) { frames.forEach((f) => f.classList.remove("was-on")); return; }
+        if (Date.now() < until) { cover = setTimeout(uncover, 200); return; }
+        giveUp(n); gone.add(n); if (!gone.has(before)) show(before); plan();
+      };
+      cover = setTimeout(uncover, 300);
     };
     const plan = () => {
       clearTimeout(timer);
@@ -82,6 +94,8 @@
     document.addEventListener("visibilitychange", plan);
     if (document.readyState !== "complete") addEventListener("load", () => setTimeout(plan, 0), { once: true });
     calm.addEventListener("change", plan);
+    // The window and its cards on a phone are different pictures: at another width, ask for the one shown.
+    narrow.addEventListener("change", () => { if (document.readyState === "complete") ready(at); plan(); });
     new IntersectionObserver(([e]) => { inView = e.isIntersecting; plan(); }, { threshold: 0.15 }).observe(stage);
     if (still !== null) { root.classList.add("still"); show(still % frames.length); }
   }

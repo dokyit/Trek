@@ -100,7 +100,7 @@
     "https://github.com/dokyit/Trek",
     "https://www.npmjs.com/package/trek-desktop"
   ],
-  "softwareVersion": "0.4.83"
+  "softwareVersion": "0.4.84"
 }
 </script>
 <script type="application/ld+json">
@@ -283,7 +283,9 @@
 <p>Trek needs GTK 3 and WebKitGTK 4.1 from your package manager, and this script names them if they’re missing.</p>
 <p>Some parts are missing or limited on Linux.</p>
 <ul>
-<li>Dictation, browser extensions and the ad blocker aren’t there. The iOS Simulator needs a Mac.</li>
+<li>Browser extensions aren’t there. The iOS Simulator needs a Mac.</li>
+<li>Dictation runs on your computer. The first click of the mic asks before it downloads a 141 MB speech model.</li>
+<li>The Browser’s ad blocker is off until you turn it on in its ⋯ menu, because it downloads about 46 MB of lists.</li>
 <li>Computer use works only in an X11 session, and in front of your other windows.</li>
 <li>Trek saves API keys in GNOME Keyring or KWallet. Without a keyring running it can’t save them, and it says so.</li>
 </ul>
@@ -385,7 +387,7 @@ sudo dnf install claude-code</code></pre>
   </nav>
   <p class="credit">Apple, the Apple logo, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc.</p>
 </footer>
-<dialog class="search" aria-label="Search docs" data-index="/assets/ask/docs-search.js?v=a2f114da">
+<dialog class="search" aria-label="Search docs" data-index="/assets/ask/docs-search.js?v=34b96d70">
   <div><input type="search" placeholder="Search docs" aria-label="Search docs" autofocus><button>Close</button></div>
   <nav aria-label="Search results"><a href="/docs/#what-you-need"><span>Your first thread</span>What you need</a>
 <a href="/docs/#install-trek"><span>Your first thread</span>Install Trek</a>

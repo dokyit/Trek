@@ -15,11 +15,11 @@ Trek is a free, open-source desktop app for Claude Code, Codex and more. Check o
 
 macOSWindowsLinuxpreviewTerminal
 
-Apple silicon · macOS 13 or later · 61 MB Other chip: [Intel](https://github.com/dokyit/Trek/releases/latest)
+Apple silicon · macOS 13 or later · 68 MB Other chip: [Intel](https://github.com/dokyit/Trek/releases/latest)
 
-Installer, x64 · Windows 11 · 46 MB Other file: [Zip, no installer](https://github.com/dokyit/Trek/releases/latest)
+Installer, x64 · Windows 11 · 52 MB Other file: [Zip, no installer](https://github.com/dokyit/Trek/releases/latest)
 
-x86_64 AppImage · Preview · 61 MB Other files: [.deb](https://github.com/dokyit/Trek/releases/latest) [.rpm](https://github.com/dokyit/Trek/releases/latest) [Arm AppImage](https://github.com/dokyit/Trek/releases/latest) [Arm .deb](https://github.com/dokyit/Trek/releases/latest)
+x86_64 AppImage · Preview · 70 MB Other files: [.deb](https://github.com/dokyit/Trek/releases/latest) [.rpm](https://github.com/dokyit/Trek/releases/latest) [Arm AppImage](https://github.com/dokyit/Trek/releases/latest) [Arm .deb](https://github.com/dokyit/Trek/releases/latest)
 
 - Homebrew (macOS)`brew install --cask dokyit/trek/trek`Copy
 
@@ -2962,11 +2962,11 @@ Threads, approvals, worktrees, diffs and the terminal are in Trek on both. These
 
 In Trek | Windows 11 | Linux, a preview
 
-Dictation | Yes, on the PC itself | No
+Dictation | Yes, on the PC itself | Yes, on the computer itself
 
 Computer use | In front, with your real pointer | In front, in an X11 session only
 
-Browser | Yes, with some extensions, and uBlock Origin if you import it | Yes, without the ad blocker and extensions
+Browser | Yes, with some extensions, and uBlock Origin if you import it | Yes, with an ad blocker you turn on, and no extensions
 
 iPhone tool | Yes, without the live screen | No
 
@@ -3286,7 +3286,11 @@ Trek needs GTK 3 and WebKitGTK 4.1 from your package manager, and this script na
 
 Some parts are missing or limited on Linux.
 
-- Dictation, browser extensions and the ad blocker aren’t there. The iOS Simulator needs a Mac.
+- Browser extensions aren’t there. The iOS Simulator needs a Mac.
+
+- Dictation runs on your computer. The first click of the mic asks before it downloads a 141 MB speech model.
+
+- The Browser’s ad blocker is off until you turn it on in its ⋯ menu, because it downloads about 46 MB of lists.
 
 - Computer use works only in an X11 session, and in front of your other windows.
 
@@ -3488,7 +3492,7 @@ Updated: 2026-12-26
 
 Trek ADE runs Claude Code, Codex and other coding agents side by side in one desktop window. Threads that need you rise into one Inbox. Each can work in its own git worktree, use a browser beside the chat or ask another agent for a review.
 
-Updated 26 December 2026, for Trek 0.4.83
+Updated 26 December 2026, for Trek 0.4.84
 
 [Compare](https://trekdesktop.com/compare/) · [Docs](https://trekdesktop.com/docs/)
 
@@ -3690,7 +3694,7 @@ While an agent works in the Browser, a strip above the page says Agent is using 
 
 - Windows: WebView2. Extensions without toolbar buttons or popups, tracker blocking, and ad blocking with your own uBlock Origin.
 
-- Linux: WebKitGTK in an X11 window. No extensions or blocking.
+- Linux: WebKitGTK in an X11 window. Tracker blocking, and an ad blocker you turn on in the Browser’s ⋯ menu, which downloads about 46 MB of lists. No extensions or passkeys.
 
 Picking elements, screenshots, developer tools, tabs and the agent tools work on all three.
 
@@ -4122,7 +4126,7 @@ Runs with your computer off | No. Your own computers only | Yes. Cloud sessions 
 
 - Not stated
 
-Each mark restates a line of that app’s comparison page, where the reason and its source are. Trek’s column is for Trek 0.4.83, made by one developer, Toby Dokyi.
+Each mark restates a line of that app’s comparison page, where the reason and its source are. Trek’s column is for Trek 0.4.84, made by one developer, Toby Dokyi.
 
 ## Measurements
 
@@ -6829,7 +6833,7 @@ You would give some things up.
 
 - Trek opens pull requests through the GitHub CLI, so only on GitHub.
 
-- The Linux build is a preview, and dictation isn’t in it.
+- The Linux build is a preview, and its browser can’t run extensions.
 
 [Trek and T3 Code, fact by fact](https://trekdesktop.com/compare/t3-code/), has the rest with sources.
 
@@ -7413,7 +7417,7 @@ Requests Trek makes itself name the app and its version, and nothing else about 
 
 - Updates. Every 15 minutes while it runs, Trek checks its releases on GitHub for a new version of itself and gets it ready in the background. At launch and every 12 hours it checks the public sources of your agents’ command-line tools for new versions: npm, Homebrew, GitHub and the makers’ own download pages, and which of them it asks follows from which agents you have. Check automatically, in Settings, Updates, stops Trek’s own check. Check for agent updates, in Settings, Agents & Subscriptions, stops the agent checks.
 
-- Things you ask for. Add agent reads a public list of agents from `cdn.agentclientprotocol.com` when you open it. Setting up Node.js downloads it from nodejs.org, yt-dlp from its GitHub releases, and ffmpeg from a third-party build. Installing a browser extension downloads it from the Chrome or Edge store. Asking an agent to watch a video fetches it from the site it is on. The Windows dictation model comes from Hugging Face. On the iPhone and iPad, searching for a model and downloading one go to Hugging Face. The Android tool’s SDK comes from Google (`dl.google.com`). Each of these starts when you click.
+- Things you ask for. Add agent reads a public list of agents from `cdn.agentclientprotocol.com` when you open it. Setting up Node.js downloads it from nodejs.org, yt-dlp from its GitHub releases, and ffmpeg from a third-party build. Installing a browser extension downloads it from the Chrome or Edge store. Asking an agent to watch a video fetches it from the site it is on. The dictation model for Windows and Linux comes from Hugging Face. On the iPhone and iPad, searching for a model and downloading one go to Hugging Face. The Android tool’s SDK comes from Google (`dl.google.com`). Each of these starts when you click.
 
 - Connections. A service you add in Settings, Connections receives what your agents send it, from your computer, under the sign-in or key you gave it. Trek keeps the sign-ins it makes itself in your system’s secret store. A service that runs as a program of its own on your computer, as Microsoft 365’s does, keeps its own there, or in files in Trek’s data folder for a second account. If you connect Link, on a Mac, Trek downloads Stripe’s command-line tool from GitHub, or from npm on an Intel Mac. That tool then talks to Link and Stripe about your wallet and each purchase you approve. Shop is off until you turn it on. Shopify then gets what your agents search for and put in a cart, with a country and postcode if the agent gives them. You type your name, address and card on the shop’s own page. With Google Colab, what an agent writes in a notebook goes to Google from a Colab page in your browser.
 
@@ -7437,9 +7441,9 @@ Requests Trek makes itself name the app and its version, and nothing else about 
 
 - Muse. If you add Meta’s Muse in Bots, its page opens in Trek as it would in a browser, and what you type there goes to Meta. Letting Muse use Trek is a separate switch, off until you turn it on. Muse then asks Trek its questions through a small program in your own Cloudflare account, which keeps none of them. What Trek answers goes to Meta: the threads in the projects you share, with their messages, steps and changed files, and Trek’s settings, usage, bots and connections, with the address of each connected account. Your notes go only if you share them too. Trek takes out the secrets it recognises first. It can’t recognise every one, so share only projects you would show Meta.
 
-- In the background. Installed browser extensions are checked with their store once a day. On a Mac, the browser’s ad blocker fetches its filter lists.
+- In the background. Installed browser extensions are checked with their store once a day. On a Mac, the browser’s ad blocker fetches its filter lists. On Linux it does so only once you turn it on.
 
-- Dictation. On a Mac it uses Apple’s speech recognition, on the Mac where the system can and on Apple’s servers where it can’t. On Windows it runs Whisper on your PC, and the 141 MB model downloads once, the first time you click the mic. A Trek installed as a Windows package uses Windows’ online speech instead, which goes to Microsoft. For the iPhone and the phone remote, see below.
+- Dictation. On a Mac it uses Apple’s speech recognition, on the Mac where the system can and on Apple’s servers where it can’t. On Windows and Linux it runs Whisper on your computer. The first click of the mic asks before it downloads the 141 MB model, once. A Trek installed as a Windows package uses Windows’ online speech instead, which goes to Microsoft. For the iPhone and the phone remote, see below.
 
 - The built-in browser. Its start page asks Google for the icons of its six sites, and text you type in its address bar that isn’t an address is searched on Google. Pages you open load from their own sites, as in any browser.
 
