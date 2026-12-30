@@ -831,12 +831,12 @@ mod tests {
         write(&record.join("commondir"), "../../../../tree");
         assert_eq!(claude_folder_key(&tree), key(&tree));
         write(&record.join("commondir"), "../..");
-        #[cfg(unix)]
-        {
-            std::fs::rename(&marker, tree.join("link")).unwrap();
-            std::os::unix::fs::symlink("link", &marker).unwrap();
-            assert_eq!(claude_folder_key(&tree), key(&tree));
-        }
+        let original = tree.join("link");
+        std::fs::rename(&marker, &original).unwrap();
+        link(&original, &marker).unwrap();
+        // On Windows without Developer Mode, link makes a regular file instead.
+        let expected = if marker.is_symlink() { &tree } else { &repo };
+        assert_eq!(claude_folder_key(&tree), key(expected));
         std::fs::remove_file(&marker).unwrap();
         std::fs::create_dir(&marker).unwrap();
         write(&marker.join("commondir"), "../../repo/.git");
