@@ -2475,7 +2475,7 @@ pub async fn acp_probe_fresh(id: &str) -> Result<AcpInfo> {
 /// `acp_probe` with the agent run in `home` and its answer kept in `cache`.
 async fn probe_at(agent_id: &AgentId, home: &Path, cache: &Path) -> Result<AcpInfo> {
     let agent_id = agent_id.clone();
-    let (bin, _, _) = launch_spec(&agent_id)?;
+    let (bin, _, name) = launch_spec(&agent_id)?;
     if let Some(info) = ProbeCache::load(cache, &agent_id, &bin).filter(|i| !i.needs_auth) {
         return Ok(info);
     }
@@ -2544,11 +2544,13 @@ async fn probe_at(agent_id: &AgentId, home: &Path, cache: &Path) -> Result<AcpIn
     };
     // Room for each step's own limit (initialize 30s, session/new 30s), so a slow cold start
     // fails at a step rather than partway through one.
-    let probed = tokio::time::timeout(Duration::from_secs(90), probe).await;
+    let wait = Duration::from_secs(90);
+    let probed = tokio::time::timeout(wait, probe).await;
     if let Some(session) = opened {
         discard_session(&agent_id, &session, &home).await;
     }
-    let info = probed.map_err(|_| anyhow!("{} didn't respond in 90s", agent_id.key()))??;
+    let info = probed
+        .map_err(|_| said!("registry-no-answer", agent = name, seconds = wait.as_secs()))??;
     ProbeCache::store(cache, &agent_id, &bin, &info);
     Ok(info)
 }
@@ -2644,7 +2646,7 @@ pub async fn acp_authenticate(id: &str, method_id: Option<&str>) -> Result<AcpIn
     if let Some(session) = opened {
         discard_session(&agent_id, &session, &home).await;
     }
-    let info = run.map_err(|_| anyhow!("{id} authentication timed out"))??;
+    let info = run.map_err(|_| said!("usage-timed-out"))??;
     let cache = ProbeCache::dir();
     ProbeCache::store(&cache, &agent_id, &bin, &info);
     Ok(info)
