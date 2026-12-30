@@ -69,6 +69,9 @@ pr-job-publish = Publish
 ## The card while its checks run
 
 pr-checks-passed-of = { $passed } of { $count } passed
+pr-checks-running-count = { $count } running
+pr-checks-waiting-count = { $count } waiting
+pr-checks-skipped-count = { $count } skipped
 # $checks is a list of names, some with how many of their parts: "Test (macOS) 3, Live 3, iPhone app".
 pr-still-running = Still running: { $checks }
 pr-still-waiting = Waiting to start: { $checks }

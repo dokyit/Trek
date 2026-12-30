@@ -272,14 +272,13 @@ impl Card {
             Kind::Pr => match (self.resolving, self.phase, self.conflicts.len()) {
                 (true, ..) => t!("pr-resolving"),
                 (false, Phase::Conflicted, n) => t!("pr-conflicts", count = n),
-                // A failure is said at once, though others still run.
+                (false, Phase::Checking, _) if checks_left(self) > 0 => {
+                    t!("pr-checks-left", count = checks_left(self))
+                }
                 (false, Phase::Open | Phase::Checking, _) if !failing(self).is_empty() => {
                     t!("pr-checks-failing", count = failing(self).len())
                 }
                 (false, Phase::Open, _) if checks_cancelled(self) => t!("pr-checks-cancelled"),
-                (false, Phase::Checking, _) if checks_left(self) > 0 => {
-                    t!("pr-checks-left", count = checks_left(self))
-                }
                 (false, phase, _) => phase.label().shown().into_owned(),
             },
             // What failed, by name; else how far it got ("Building 2 of 3", "2 of 3 passed").
@@ -749,7 +748,14 @@ pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
     let hue = chip_hue(card, cx);
     let (what, state) = card.chip_parts();
     let tip = checks::tip(card);
-    let mark = if chip_busy(card) {
+    let mark = if card.kind == Kind::Pr && card.phase == Phase::Checking && hue.is_some() {
+        div()
+            .size(px(9.))
+            .rounded_full()
+            .border_2()
+            .border_color(hues(cx).red.mark)
+            .into_any_element()
+    } else if chip_busy(card) {
         ring_spinner(12., theme.muted_foreground, cx)
     } else if card.phase == Phase::Merged {
         Icon::new(crate::assets::Lucide::GitMerge)
@@ -776,7 +782,6 @@ pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
                 .child(
                     if card.kind == Kind::Pr
                         && card.phase == Phase::Checking
-                        && hue.is_none()
                         && checks_left(card) > 0
                     {
                         format!("· {state}")
@@ -3680,8 +3685,8 @@ pub fn card(ix: usize, card: &Card, actions: Actions, clock: f32, cx: &App) -> A
     let hue = hues(cx);
     let motion = crate::motion::enabled(cx);
     let head = header(ix, card, &actions, &hue, &ink, cx);
-    let graph = graph(card, clock, motion, cx);
-    let checks = checks::section(ix, card, actions.checks.as_ref(), &hue, &ink, cx);
+    let graph = graph(ix, card, actions.checks.as_ref(), clock, motion, cx);
+    let checks = checks::section(ix, card, actions.checks.as_ref(), &ink, cx);
     let footer = footer(ix, card, &actions, &hue, &ink, cx);
     let tail = footer.is_none() && checks.is_none();
     let frame = v_flex()
@@ -4488,12 +4493,25 @@ fn pr_scene(card: &Card, w: f32, draw: f32, hue: &Hues, ink: &Ink) -> Scene {
             if fluent::WINDOWS {
                 p.push(pending);
             }
+            if checks_left(card) > 0 {
+                p.push(Prim::Dot {
+                    at: end,
+                    r: 8.5,
+                    color: ink.surface,
+                });
+            }
             p.push(Prim::Spinner {
                 at: end,
                 r: 8.5,
-                color: ink.dot,
+                color: if checks_left(card) > 0 {
+                    hue.blue.mark
+                } else {
+                    ink.dot
+                },
             });
-            p.push(white_pill(&t!("pr-checking")));
+            if checks_left(card) == 0 {
+                p.push(white_pill(&t!("pr-checking")));
+            }
             live = true;
         }
         Phase::Conflicted => {
@@ -4524,7 +4542,9 @@ fn pr_scene(card: &Card, w: f32, draw: f32, hue: &Hues, ink: &Ink) -> Scene {
                 color: hue.green.mark,
                 glyph: Some(Glyph::Check),
             });
-            p.push(verdict_pill(&t!("pr-ready"), hue.green));
+            if card.checks.is_empty() {
+                p.push(verdict_pill(&t!("pr-ready"), hue.green));
+            }
         }
         Phase::Merged => {
             p.push(Prim::Dot {
@@ -5071,11 +5091,20 @@ fn graph_height(card: &Card) -> f32 {
 }
 
 /// The graph band: feathered, with the scene painted over it.
-fn graph(card: &Card, clock: f32, motion: bool, cx: &App) -> AnyElement {
+fn graph(
+    ix: usize,
+    card: &Card,
+    fold: Option<&checks::Fold>,
+    clock: f32,
+    motion: bool,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let ink = ink(cx);
     let hue = hues(cx);
-    let height = graph_height(card);
+    let tracks = checks::Tracks::new(card, fold);
+    let overlay = tracks.overlay(ix, card, fold, &hue, &ink, cx);
+    let height = graph_height(card).max(tracks.height);
     let draw = phase_progress(card, motion, 420.);
     let mono = theme.mono_font_family.clone();
     let sans = theme.font_family.clone();
@@ -5085,7 +5114,13 @@ fn graph(card: &Card, clock: f32, motion: bool, cx: &App) -> AnyElement {
         move |bounds, _, window, cx| {
             let w = bounds.size.width.as_f32();
             let scene = match painted.kind {
-                Kind::Pr => pr_scene(&painted, w, draw, &hue, &ink),
+                Kind::Pr => {
+                    let mut scene = pr_scene(&painted, w, draw, &hue, &ink);
+                    let mut rails = tracks.draw(&painted, w, &hue, &ink, cx.theme().mode.is_dark());
+                    rails.append(&mut scene.prims);
+                    scene.prims = rails;
+                    scene
+                }
                 Kind::Release | Kind::Run => {
                     let measure = |s: &str| {
                         window
@@ -5163,6 +5198,7 @@ fn graph(card: &Card, clock: f32, motion: bool, cx: &App) -> AnyElement {
         .h(px(height))
         .child(band)
         .child(scene)
+        .children(overlay)
         .into_any_element()
 }
 
@@ -5681,9 +5717,6 @@ fn footer(
                         )
                     }),
             )
-            .when(finished.is_some_and(|fold| fold.open), |el| {
-                el.child(checks::every(ix, card, hue, ink, cx))
-            })
             .when(!chips.is_empty(), |el| {
                 el.child(
                     h_flex()
@@ -6141,6 +6174,15 @@ fn demo_checks(state: &str) -> Vec<Check> {
         state,
         ..Default::default()
     };
+    if state == "checks-five" {
+        return vec![
+            check("Build (macOS)", Pass),
+            check("Test (Windows)", Running),
+            check("Lint (Linux)", Pass),
+            check("iPhone app", Running),
+            check("Release", Queued),
+        ];
+    }
     if state == "checks-one" {
         return vec![check("test", Running)];
     }
@@ -6296,7 +6338,8 @@ pub fn demo(state: &str) -> Card {
             checks,
             ..base
         },
-        "checks-running" | "checks-failed" | "checks-passed" | "checks-one" | "checks-waiting" => {
+        "checks-running" | "checks-failed" | "checks-passed" | "checks-one" | "checks-five"
+        | "checks-waiting" => {
             let checks = demo_checks(state);
             let pending = checks.iter().filter(|c| c.state.pending()).count();
             Card {

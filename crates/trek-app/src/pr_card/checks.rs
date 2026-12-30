@@ -1,21 +1,17 @@
-//! How far a pull request's checks are: the count, what is still running with its parts told as
-//! one ("Test (macOS) 3"), and the card's section that says both and unfolds to every check.
+//! Check tracks on the branch graph. The chip tooltip groups shards of the same job.
+//! Each individual job still has a mark and an accessible name in the card.
 //!
 //! A skipped check counts nowhere: it was never going to run here, so it's neither passed nor
 //! left. A cancelled one does count, as it never said the change is fine. The phones count the same
 //! (`RemoteCard.checksCounted`).
 
-use super::{Card, Check, CheckState, Hues, Ink, Kind, Phase, ring_spinner, tile};
-use crate::fluent::ControlExt as _;
-use crate::scale::{space, text};
+use super::{Card, Check, CheckState, Hues, Ink, Kind, Phase, ring_spinner};
+use crate::scale::text;
 use crate::ui::KeyboardReachable as _;
-use gpui_kit::component::{Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_i18n::t;
-
-/// How many names the card's line gives before it says how many more there are.
-const NAMED: usize = 3;
 
 /// A pull request's checks by where they stand.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -192,11 +188,13 @@ pub(super) fn tip(card: &Card) -> Option<String> {
 /// The card's list of checks: whether it's unfolded, and what folds it.
 pub struct Fold {
     pub open: bool,
+    pub passed: bool,
+    pub toggle_passed: std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
     pub toggle: std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
 }
 
 /// Keep a finished card at its usual height, even above a terminal in a split pane.
-/// The count in its footer opens the same list as the progress row did.
+/// Its count opens the same platform lanes as the active card.
 pub(super) fn finished(ix: usize, card: &Card, fold: &Fold, ink: &Ink, cx: &App) -> AnyElement {
     let tally = Tally::of(&card.checks);
     let count = t!(
@@ -206,13 +204,12 @@ pub(super) fn finished(ix: usize, card: &Card, fold: &Fold, ink: &Ink, cx: &App)
     );
     let toggle = fold.toggle.clone();
     h_flex()
-        .id(("pr-checks", ix))
+        .id(("pr-finished", ix))
         .keyboard_reachable(cx)
         .aria_label(count.clone())
         .aria_expanded(fold.open)
         .cursor_pointer()
-        .rounded_control()
-        .hover(|s| s.bg(ink.pill))
+        .hover(|s| s.text_color(ink.fg))
         .gap(px(4.))
         .flex_none()
         .child(count)
@@ -229,16 +226,358 @@ pub(super) fn finished(ix: usize, card: &Card, fold: &Fold, ink: &Ink, cx: &App)
         .into_any_element()
 }
 
-/// While checks run: how many passed of those that count, a line for it, and what still runs.
-/// What failed comes first, by name. A click unfolds the list of them all.
+/// Horizontal tracks share the branch graph's merge point. Positions belong to
+/// the layout so the painted rails and accessible text always move together.
+#[derive(Default)]
+pub(super) struct Tracks {
+    lanes: Vec<Lane>,
+    pub height: f32,
+}
+
+struct Lane {
+    name: String,
+    y: f32,
+    checks: Vec<usize>,
+    names: Vec<(usize, f32)>,
+}
+
+fn platform(name: &str) -> usize {
+    let lower = name.to_lowercase();
+    let words = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .collect::<Vec<_>>();
+    for (i, aliases) in [
+        &["ios", "iphone", "ipad", "android"][..],
+        &["macos", "mac", "darwin", "osx"],
+        &["windows", "win", "win32", "win64"],
+        &["linux", "ubuntu", "debian", "fedora"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        if aliases.iter().any(|a| words.contains(a)) {
+            return [3, 0, 1, 2][i];
+        }
+    }
+    4
+}
+
+impl Tracks {
+    pub(super) fn new(card: &Card, fold: Option<&Fold>) -> Self {
+        let mut tracks = Self::default();
+        let open = fold.is_some_and(|f| f.open);
+        let finished = matches!(card.phase, Phase::Ready | Phase::Merging | Phase::Merged);
+        if card.kind != Kind::Pr
+            || !(matches!(card.phase, Phase::Checking | Phase::Open) || finished && open)
+            || Tally::of(&card.checks).total() == 0
+        {
+            return tracks;
+        }
+        let show_done = open
+            && (finished || fold.is_some_and(|f| f.passed) || Tally::of(&card.checks).left() == 0);
+        let mut groups: [Vec<usize>; 5] = Default::default();
+        for (i, c) in card.checks.iter().enumerate() {
+            groups[platform(&c.name)].push(i);
+        }
+        // First track below the branch label. Reserve a separate line for
+        // each named check, including when the transcript remeasures a fold.
+        let mut y = 126.;
+        for (index, mut checks) in groups.into_iter().enumerate() {
+            if checks.is_empty() {
+                continue;
+            }
+            let name = match index {
+                0 => "macOS".into(),
+                1 => "Windows".into(),
+                2 => "Linux".into(),
+                3 => {
+                    let android = checks
+                        .iter()
+                        .filter(|&&i| card.checks[i].name.to_lowercase().contains("android"))
+                        .count();
+                    if android == 0 {
+                        "iPhone"
+                    } else if android == checks.len() {
+                        "Android"
+                    } else {
+                        "Mobile"
+                    }
+                    .into()
+                }
+                _ => t!("viz-lane-other"),
+            };
+            let state = |i: &usize| Group::of(&card.checks[*i]);
+            checks.sort_by_key(|i| match state(i) {
+                Group::Skipped => 0,
+                Group::Passed => 1,
+                Group::Waiting => 2,
+                Group::Running => 3,
+                Group::Cancelled => 4,
+                Group::Failed => 5,
+            });
+            let top = y;
+            y += 18. * (checks.len().div_ceil(14) - 1) as f32;
+            let mut names = vec![];
+            for group in Group::ALL {
+                let show = match group {
+                    Group::Failed | Group::Cancelled => true,
+                    Group::Running | Group::Waiting => open || card.checks.len() == 1,
+                    Group::Passed | Group::Skipped => show_done,
+                };
+                if show {
+                    for &i in checks.iter().filter(|i| state(i) == group) {
+                        y += 21.;
+                        names.push((i, y));
+                    }
+                }
+            }
+            tracks.lanes.push(Lane {
+                name,
+                y: top,
+                checks,
+                names,
+            });
+            y += 27.;
+        }
+        tracks.height = y - 6.;
+        tracks
+    }
+
+    pub(super) fn draw(
+        &self,
+        card: &Card,
+        w: f32,
+        hue: &Hues,
+        ink: &Ink,
+        dark: bool,
+    ) -> Vec<super::Prim> {
+        use super::{Align, Glyph, LabelKind, Prim, Stroke, label, styled};
+        let mut p = vec![];
+        let end = (w - 42., 42.);
+        // Keep the live end aligned across platforms, leaving room for the
+        // curves even in the narrowest pane.
+        let right = (w - 110.).max(w * 0.69);
+        let start = 100_f32.min(right - 12.);
+        for lane in &self.lanes {
+            let done = lane
+                .checks
+                .iter()
+                .all(|&i| matches!(Group::of(&card.checks[i]), Group::Passed | Group::Skipped));
+            let color = if done {
+                ink.merge_in
+            } else if dark {
+                hue.blue.mark.opacity(0.56)
+            } else {
+                hue.blue.lane()
+            };
+            p.push(styled(
+                label(&lane.name, 25., lane.y - 7.5, Align::Left, LabelKind::Lane),
+                ink.mono,
+                ink.lane_pill,
+                None,
+            ));
+            for (row, part) in lane.checks.chunks(14).enumerate() {
+                let y = lane.y + 18. * row as f32;
+                p.push(Prim::Line {
+                    a: (start, y),
+                    b: (right, y),
+                    stroke: Stroke::Solid,
+                    color,
+                    width: 1.5,
+                    t: 1.,
+                });
+                p.push(Prim::Curve {
+                    a: (right, y),
+                    b: end,
+                    stroke: Stroke::Solid,
+                    color,
+                    width: 1.5,
+                    t: 1.,
+                });
+                let pitch = ((right - start - 12.) / (part.len().saturating_sub(1).max(1) as f32))
+                    .clamp(2., 22.);
+                let r = (pitch * 0.34).clamp(1., 5.);
+                for (offset, &i) in part.iter().rev().enumerate() {
+                    let at = (right - 12. - pitch * offset as f32, y);
+                    let group = Group::of(&card.checks[i]);
+                    match group {
+                        Group::Passed => p.push(Prim::Dot {
+                            at,
+                            r: r.min(3.4),
+                            color: ink.muted,
+                        }),
+                        Group::Running => {
+                            p.push(Prim::Dot {
+                                at,
+                                r,
+                                color: ink.surface,
+                            });
+                            p.push(Prim::Spinner {
+                                at,
+                                r,
+                                color: hue.blue.mark,
+                            });
+                        }
+                        Group::Failed => {
+                            p.push(Prim::Ring {
+                                at,
+                                r: r + 1.,
+                                color: hue.red.mark,
+                                dashed: false,
+                            });
+                            p.push(Prim::Dot {
+                                at,
+                                r: 1.5,
+                                color: hue.red.mark,
+                            });
+                        }
+                        Group::Skipped => {
+                            p.push(Prim::Dot {
+                                at,
+                                r,
+                                color: ink.surface,
+                            });
+                            let half = r * 0.75;
+                            p.push(Prim::Line {
+                                a: (at.0 - half, y),
+                                b: (at.0 + half, y),
+                                stroke: Stroke::Solid,
+                                color: ink.muted,
+                                width: 2.,
+                                t: 1.,
+                            });
+                        }
+                        _ => p.push(Prim::Ring {
+                            at,
+                            r: r.min(3.8),
+                            color: ink.muted,
+                            dashed: group != Group::Waiting,
+                        }),
+                    }
+                }
+                if done && row == 0 {
+                    p.push(Prim::Node {
+                        at: (right + 4., y),
+                        r: 6.,
+                        color: hue.green.mark,
+                        glyph: Some(Glyph::Check),
+                    });
+                }
+            }
+        }
+        p
+    }
+
+    pub(super) fn overlay(
+        &self,
+        ix: usize,
+        card: &Card,
+        fold: Option<&Fold>,
+        hue: &Hues,
+        ink: &Ink,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        if self.lanes.is_empty() {
+            return None;
+        }
+        let tally = Tally::of(&card.checks);
+        let count = t!(
+            "pr-checks-passed-of",
+            passed = tally.passed,
+            count = tally.total()
+        );
+        let spoken = card
+            .checks
+            .iter()
+            .map(|c| format!("{}, {}", c.name, Group::of(c).label()))
+            .collect::<Vec<_>>()
+            .join(". ");
+        let remaining = if tally.left() > 0 {
+            t!("pr-checks-left", count = tally.left())
+        } else {
+            String::new()
+        };
+        let mut layer = div()
+            .id(("pr-checks", ix))
+            .absolute()
+            .inset_0()
+            .aria_label(format!("{remaining} {count}. {spoken}"))
+            .when_some(fold, |el, f| {
+                let toggle = f.toggle.clone();
+                el.keyboard_reachable(cx)
+                    .aria_expanded(f.open)
+                    .cursor_pointer()
+                    .on_click(move |e, w, cx| toggle(e, w, cx))
+            });
+        if card.phase == Phase::Checking && tally.left() > 0 {
+            layer = layer.child(
+                div()
+                    .absolute()
+                    .right(px(31.))
+                    .top(px(9.))
+                    .text_size(px(text::DISPLAY_S))
+                    .line_height(px(24.))
+                    .font_semibold()
+                    .text_color(ink.fg)
+                    .child(remaining),
+            );
+        }
+        for lane in &self.lanes {
+            for &(i, y) in &lane.names {
+                let c = &card.checks[i];
+                let group = Group::of(c);
+                let name = match group {
+                    Group::Failed => t!("ci-check-failed", check = c.name.clone(), more = 0),
+                    Group::Skipped | Group::Cancelled | Group::Waiting => {
+                        format!("{} · {}", c.name, group.label())
+                    }
+                    _ => c.name.clone(),
+                };
+                layer = layer.child(
+                    h_flex()
+                        .absolute()
+                        .left(px(32.))
+                        .right(px(94.))
+                        .top(px(y - 10.))
+                        .h(px(20.))
+                        .gap(px(7.))
+                        .text_size(px(text::BODY))
+                        .text_color(match group {
+                            Group::Failed => hue.red.text,
+                            Group::Running => ink.fg,
+                            _ => ink.muted,
+                        })
+                        .child(
+                            h_flex()
+                                .w(px(12.))
+                                .flex_none()
+                                .justify_center()
+                                .child(group.mark(hue, ink, cx)),
+                        )
+                        .child(
+                            crate::ui::cut_text(
+                                SharedString::from(format!("pr-check-{ix}-{i}")),
+                                name,
+                            )
+                            .test_support()
+                            .aria_label(format!("{}, {}", c.name, group.label()))
+                            .flex_1(),
+                        ),
+                );
+            }
+        }
+        Some(layer.test_support().into_any_element())
+    }
+}
+
 pub(super) fn section(
     ix: usize,
     card: &Card,
     fold: Option<&Fold>,
-    hue: &Hues,
     ink: &Ink,
     cx: &App,
 ) -> Option<AnyElement> {
+    let f = fold?;
     let tally = Tally::of(&card.checks);
     if card.kind != Kind::Pr
         || !matches!(card.phase, Phase::Checking | Phase::Open)
@@ -251,138 +590,76 @@ pub(super) fn section(
         passed = tally.passed,
         count = tally.total()
     );
-    // A finished failure already has a footer with its name and actions.
-    let failure = (card.phase == Phase::Checking)
-        .then(|| failure(card))
-        .flatten();
-    let still_line = still(card, NAMED);
-    let open = fold.is_some_and(|f| f.open);
-    let spoken = [failure.clone(), Some(count.clone()), still_line.clone()]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(". ");
-    let (lead, title, aside) = match failure {
-        Some(failed) => (
-            tile(
-                Icon::new(IconName::TriangleAlert),
-                hue.red.fill(),
-                hue.red.text,
-            ),
-            failed,
-            Some(count),
-        ),
-        None => (
-            tile(
-                Icon::new(crate::assets::Lucide::ListChecks),
-                ink.pill,
-                ink.muted,
-            ),
-            count,
-            None,
-        ),
+    let mut counts = vec![count];
+    if !f.open && card.checks.len() > 1 {
+        if tally.running > 0 {
+            counts.push(t!("pr-checks-running-count", count = tally.running));
+        }
+        if tally.waiting > 0 {
+            counts.push(t!("pr-checks-waiting-count", count = tally.waiting));
+        }
+    }
+    if tally.skipped > 0 {
+        counts.push(t!("pr-checks-skipped-count", count = tally.skipped));
+    }
+    let count = counts.join(" · ");
+    let more = f.open && tally.left() > 0 && tally.passed + tally.skipped > 0;
+    let toggle = if more {
+        f.toggle_passed.clone()
+    } else {
+        f.toggle.clone()
     };
-    let head = h_flex()
-        .id(("pr-checks", ix))
-        .aria_label(spoken)
-        .mx(px(-8.))
-        .px(px(8.))
-        .py(px(6.))
-        .gap(px(12.))
-        .items_start()
-        .rounded_control()
-        .child(div().mt(px(2.)).child(lead))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    h_flex()
-                        .min_w_0()
-                        .gap(px(12.))
-                        .child(
-                            div()
-                                .id(("pr-checks-title", ix))
-                                .test_support()
-                                .flex_1()
-                                .min_w_0()
-                                .whitespace_normal()
-                                .text_size(px(text::TITLE))
-                                .line_height(px(18.))
-                                .font_semibold()
-                                .text_color(ink.fg)
-                                .child(title),
-                        )
-                        .children(aside.map(|count| {
-                            div()
-                                .id(("pr-checks-count", ix))
-                                .test_support()
-                                .flex_none()
-                                .text_size(px(text::BODY))
-                                .text_color(ink.muted)
-                                .child(count)
-                        }))
-                        .when(fold.is_some(), |el| {
-                            el.child(
-                                Icon::new(if open {
-                                    IconName::ChevronUp
-                                } else {
-                                    IconName::ChevronDown
-                                })
-                                .xsmall()
-                                .text_color(ink.muted),
-                            )
-                        }),
-                )
-                .child(progress(&tally, hue, ink, cx))
-                .children(still_line.map(|line| {
-                    div()
-                        .id(("pr-checks-still", ix))
-                        .test_support()
-                        .min_w_0()
-                        .whitespace_normal()
-                        .text_size(px(text::BODY))
-                        .line_height(px(17.))
-                        .text_color(ink.muted)
-                        .child(line)
-                })),
-        )
-        .when_some(fold.map(|f| f.toggle.clone()), |el, toggle| {
-            el.keyboard_reachable(cx)
-                .aria_expanded(open)
-                .cursor_pointer()
-                .hover(|s| s.bg(ink.pill))
-                .on_click(move |event, window, cx| toggle(event, window, cx))
-        })
-        .test_support();
+    let fg = ink.fg;
+    let expanded = if more { f.passed } else { f.open };
     Some(
-        v_flex()
-            .px(px(16.))
-            .pt(px(12.))
-            .pb(px(if open { 12. } else { 6. }))
-            .child(head)
-            .when(open, |el| el.child(every(ix, card, hue, ink, cx)))
+        h_flex()
+            .px(px(25.))
+            .pb(px(10.))
+            .justify_between()
+            .flex_wrap()
+            .gap(px(6.))
+            .child(
+                h_flex()
+                    .id(("pr-passed", ix))
+                    .keyboard_reachable(cx)
+                    .aria_label(count.clone())
+                    .aria_expanded(expanded)
+                    .cursor_pointer()
+                    .gap(px(5.))
+                    .text_size(px(text::BODY))
+                    .text_color(ink.muted)
+                    .hover(move |el| el.text_color(fg))
+                    .child(
+                        Icon::new(if expanded {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .xsmall(),
+                    )
+                    .child(count)
+                    .on_click(move |e, w, cx| toggle(e, w, cx))
+                    .test_support(),
+            )
+            .when(more, |row| {
+                let toggle = f.toggle.clone();
+                row.child(
+                    h_flex()
+                        .id(("pr-fold", ix))
+                        .keyboard_reachable(cx)
+                        .aria_label(t!("artifact-hide-details"))
+                        .aria_expanded(true)
+                        .cursor_pointer()
+                        .text_color(ink.muted)
+                        .text_size(px(text::BODY))
+                        .child(t!("artifact-hide-details"))
+                        .on_click(move |e, w, cx| toggle(e, w, cx))
+                        .test_support(),
+                )
+            })
             .into_any_element(),
     )
 }
-
-/// The thin line under the count: what passed in the working blue, what failed in red.
-fn progress(tally: &Tally, hue: &Hues, ink: &Ink, cx: &App) -> AnyElement {
-    let share = |n: usize| relative(n as f32 / tally.total().max(1) as f32);
-    let part =
-        |n: usize, color: Hsla| (n > 0).then(|| div().h_full().flex_none().w(share(n)).bg(color));
-    h_flex()
-        .w_full()
-        .h(px(3.))
-        .my(px(6.))
-        .rounded_full()
-        .overflow_hidden()
-        .bg(ink.line)
-        .children(part(tally.failed, hue.red.mark))
-        .children(part(tally.passed, crate::palette::working(cx)))
-        .into_any_element()
-}
-
 /// Where a check in the unfolded list stands. What went wrong first, what's done last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Group {
@@ -451,78 +728,28 @@ impl Group {
     }
 }
 
-/// Every check by name, under where it stands, in two columns where there's room.
-pub(super) fn every(ix: usize, card: &Card, hue: &Hues, ink: &Ink, cx: &App) -> AnyElement {
-    const LINE: f32 = 20.;
-    let groups = Group::ALL.into_iter().filter_map(|group| {
-        let of: Vec<(usize, &Check)> = (card.checks.iter().enumerate())
-            .filter(|(_, c)| Group::of(c) == group)
-            .collect();
-        if of.is_empty() {
-            return None;
-        }
-        let label = group.label();
-        let names = of.into_iter().map(|(n, c)| {
-            crate::ui::cut_text(
-                SharedString::from(format!("pr-check-{ix}-{n}")),
-                c.name.clone(),
-            )
-            .test_support()
-            .aria_label(format!("{}, {label}", c.name))
-            .flex_grow(1.)
-            .flex_basis(px(170.))
-            .h(px(LINE))
-            .line_height(px(LINE))
-            .pr(px(8.))
-        });
-        Some(
-            h_flex()
-                .items_start()
-                .gap(px(space::S))
-                .text_size(px(text::BODY))
-                .child(
-                    h_flex()
-                        .flex_none()
-                        .w(px(84.))
-                        .h(px(LINE))
-                        .gap(px(6.))
-                        .text_color(ink.muted)
-                        .child(
-                            h_flex()
-                                .flex_none()
-                                .size(px(12.))
-                                .justify_center()
-                                .child(group.mark(hue, ink, cx)),
-                        )
-                        .child(label.clone()),
-                )
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .flex_wrap()
-                        .text_color(match group {
-                            Group::Failed => hue.red.text,
-                            Group::Skipped | Group::Cancelled => ink.muted,
-                            _ => ink.fg,
-                        })
-                        .children(names),
-                ),
-        )
-    });
-    v_flex()
-        .id(("pr-checks-all", ix))
-        .test_support()
-        .pt(px(8.))
-        .gap(px(8.))
-        .children(groups)
-        .into_any_element()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::demo;
     use super::{Card, Check, CheckState, Kind, Phase, Tally, grouped, list, still, tip};
+
+    #[test]
+    fn platforms_keep_each_job_once_and_open_failures_first() {
+        let c = demo("checks-failed");
+        let tracks = super::Tracks::new(&c, None);
+        assert_eq!(tracks.lanes.len(), 5);
+        let mut indices: Vec<_> = tracks
+            .lanes
+            .iter()
+            .flat_map(|l| l.checks.iter().copied())
+            .collect();
+        indices.sort_unstable();
+        assert_eq!(indices, (0..40).collect::<Vec<_>>());
+        assert_eq!(tracks.lanes[1].names.len(), 1);
+        assert_eq!(c.checks[tracks.lanes[1].names[0].0].state, CheckState::Fail);
+        assert_eq!(super::platform("iPhone app (macOS)"), 3);
+        assert_eq!(super::platform("Darwin"), 0);
+    }
 
     fn check(name: &str, state: CheckState) -> Check {
         Check {
@@ -540,6 +767,30 @@ mod tests {
             checks,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn expanded_tracks_name_the_active_jobs_before_the_quiet_ones() {
+        let card = demo("checks-running");
+        let mut fold = super::Fold {
+            open: true,
+            passed: false,
+            toggle: std::rc::Rc::new(|_, _, _| {}),
+            toggle_passed: std::rc::Rc::new(|_, _, _| {}),
+        };
+        let active = super::Tracks::new(&card, Some(&fold));
+        assert_eq!(active.lanes.iter().map(|l| l.names.len()).sum::<usize>(), 9);
+        fold.passed = true;
+        let all = super::Tracks::new(&card, Some(&fold));
+        assert_eq!(all.lanes.iter().map(|l| l.names.len()).sum::<usize>(), 40);
+        for lane in all.lanes {
+            assert!(lane.names.windows(2).all(|w| w[0].1 < w[1].1));
+        }
+        assert_eq!(
+            super::Tracks::new(&demo("checks-five"), None).lanes.len(),
+            5
+        );
+        assert_eq!(super::Tracks::new(&demo("checks-one"), None).lanes.len(), 1);
     }
 
     #[test]
@@ -652,7 +903,7 @@ mod tests {
         assert_eq!(checking(vec![check("a", pass)]).chip(), "#596 Checking");
         // A failure shows at once, though others still run.
         let red = checking(vec![check("clippy", CheckState::Fail), check("b", run)]);
-        assert_eq!(red.chip(), "#596 1 check failing");
+        assert_eq!(red.chip(), "#596 1 left");
         assert_eq!(tip(&red).unwrap(), "clippy failed\nStill running: b");
     }
 }

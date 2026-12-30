@@ -4559,7 +4559,12 @@ impl ThreadView {
                     at.redraw_every(every);
                 }
                 let fold = SharedString::from(format!("checks:{row}"));
+                let passed = SharedString::from(format!("passed:{row}"));
                 let checks = Some(crate::pr_card::checks::Fold {
+                    passed: view
+                        .upgrade()
+                        .is_some_and(|v| v.read(cx).expanded.contains(passed.as_ref())),
+                    toggle_passed: std::rc::Rc::new(toggle_row(view.clone(), passed, row_ix)),
                     open: view
                         .upgrade()
                         .is_some_and(|v| v.read(cx).expanded.contains(fold.as_ref())),

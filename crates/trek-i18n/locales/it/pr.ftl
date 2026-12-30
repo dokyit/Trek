@@ -61,6 +61,9 @@ pr-job-skipped-mark = { $job } · saltato
 pr-job-publish = Pubblicazione
 
 pr-checks-passed-of = Controlli riusciti: { $passed } su { $count }
+pr-checks-running-count = { $count } in corso
+pr-checks-waiting-count = { $count } in attesa
+pr-checks-skipped-count = { $count } saltati
 pr-still-running = In corso: { $checks }
 pr-still-waiting = In attesa: { $checks }
 pr-still-running-and-waiting = In corso: { $checks } · { $count } in attesa
