@@ -40,6 +40,7 @@ pr-checks-failing = { $count ->
     [one] 1 controllo non riuscito
    *[other] { $count } controlli non riusciti
 }
+pr-checks-left = { $count } da finire
 pr-checks-cancelled = Controlli annullati
 pr-checks-cancelled-mark = Annullati
 
@@ -58,6 +59,12 @@ pr-open-on-github = Apri su GitHub
 pr-job-failed-mark = { $job } · non riuscito
 pr-job-skipped-mark = { $job } · saltato
 pr-job-publish = Pubblicazione
+
+pr-checks-passed-of = Controlli riusciti: { $passed } su { $count }
+pr-still-running = In corso: { $checks }
+pr-still-waiting = In attesa: { $checks }
+pr-still-running-and-waiting = In corso: { $checks } · { $count } in attesa
+pr-check-skipped = Saltati
 
 ## The card's foot: how it went, and what to do next
 
