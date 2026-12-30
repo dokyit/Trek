@@ -13,6 +13,7 @@
 
 use crate::paths;
 use crate::types::AgentId;
+use crate::worktree;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -243,8 +244,57 @@ fn folder_servers_in(
     v: &serde_json::Value,
     cwd: &Path,
 ) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let servers = v["projects"][cwd.display().to_string().as_str()]["mcpServers"].as_object()?;
+    let servers = v["projects"][claude_folder_key(cwd).as_str()]["mcpServers"].as_object()?;
     (!servers.is_empty()).then(|| servers.clone())
+}
+
+/// What Claude Code files `cwd`'s own settings under in `.claude.json`: the repository's main
+/// checkout, for its subfolders and linked worktrees too, or the folder itself outside one; links
+/// resolved, and with `/` on Windows as well.
+fn claude_folder_key(cwd: &Path) -> String {
+    let checkout = worktree::checkout_root(&paths::resolved(cwd));
+    let main = registered_checkout(&checkout).unwrap_or(checkout);
+    main.display()
+        .to_string()
+        .replace(std::path::MAIN_SEPARATOR, "/")
+}
+
+/// A linked worktree is matched to its repository through Git's own record of it.
+/// Git can write both directions as relative paths, each based at the containing directory.
+fn registered_checkout(checkout: &Path) -> Option<PathBuf> {
+    fn line(path: &Path) -> Option<String> {
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file() || meta.len() > 64 * 1024 {
+            return None;
+        }
+        let text = std::fs::read_to_string(path).ok()?;
+        let value = text.trim_end_matches(['\r', '\n']);
+        (!value.is_empty() && !value.contains(['\r', '\n'])).then(|| value.to_owned())
+    }
+
+    let marker = checkout.join(".git");
+    let link = line(&marker)?;
+    let record = checkout
+        .join(link.strip_prefix("gitdir: ")?)
+        .canonicalize()
+        .ok()?;
+    let records = record.parent()?;
+    let common = records.parent()?;
+    if records.file_name()? != "worktrees"
+        || common.file_name()? != ".git"
+        || paths::plain(common).starts_with(checkout)
+    {
+        return None;
+    }
+    let shared = record
+        .join(line(&record.join("commondir"))?)
+        .canonicalize()
+        .ok()?;
+    let back = record
+        .join(line(&record.join("gitdir"))?)
+        .canonicalize()
+        .ok()?;
+    (shared == common && paths::plain(&back) == marker).then_some(paths::plain(common.parent()?))
 }
 
 /// What's in Claude Code's own `.claude.json`, for the user's normal login.
@@ -685,6 +735,113 @@ mod tests {
         assert!(!servers.to_string().contains("me@example.com"));
         assert_eq!(mcp_servers_in("{}", Path::new("/work")), None);
         assert_eq!(mcp_servers_in("not json", Path::new("/work")), None);
+    }
+
+    /// Claude Code keeps one list for a repository, under its main checkout, whichever of its
+    /// folders the servers were added from.
+    #[test]
+    fn a_folders_mcp_servers_are_found_where_claude_code_files_them() {
+        let tmp = crate::import::Scratch::new();
+        let dir = paths::resolved(&tmp.0);
+        let (plain, repo, tree) = (dir.join("plain"), dir.join("repo"), dir.join("tree"));
+        // A linked worktree as git lays it out, and a submodule, which is a repository of its own.
+        let (linked, module) = (repo.join(".git/worktrees/tree"), repo.join("module"));
+        let modules = repo.join(".git/modules/module");
+        for d in [
+            &plain,
+            &repo.join("src"),
+            &tree.join("src"),
+            &linked,
+            &module,
+            &modules,
+        ] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(linked.join("commondir"), "../..\n").unwrap();
+        for (checkout, git) in [(&tree, &linked), (&module, &modules)] {
+            let git = format!("gitdir: {}\n", git.display());
+            std::fs::write(checkout.join(".git"), git).unwrap();
+        }
+
+        std::fs::write(
+            linked.join("gitdir"),
+            format!("{}\n", tree.join(".git").display()),
+        )
+        .unwrap();
+        let key = |d: &Path| d.display().to_string().replace('\\', "/");
+        let own = |name: &str| serde_json::json!({ "mcpServers": { name: { "command": "x" } } });
+        let config = serde_json::json!({ "projects": {
+            key(&plain): own("plain"),
+            key(&repo): own("repo"),
+            key(&module): own("module"),
+        }});
+        for (cwd, server) in [
+            (plain.clone(), "plain"),
+            (repo.clone(), "repo"),
+            (repo.join("src"), "repo"),
+            (tree.clone(), "repo"),
+            (tree.join("src"), "repo"),
+            (module.clone(), "module"),
+        ] {
+            let found = folder_servers_in(&config, &cwd).unwrap_or_default();
+            let names: Vec<&String> = found.keys().collect();
+            assert_eq!(names, [server], "{}", cwd.display());
+        }
+        assert_eq!(folder_servers_in(&config, &dir), None);
+    }
+
+    #[test]
+    fn claude_folder_keys_follow_gits_worktree_records() {
+        let tmp = crate::import::Scratch::new();
+        let root = paths::resolved(&tmp.0);
+        let repo = root.join("repo");
+        let record = repo.join(".git/worktrees/tree");
+        let tree = root.join("tree");
+        let marker = tree.join(".git");
+        let key = |p: &Path| p.display().to_string().replace('\\', "/");
+        let write = |p: &Path, text: &str| std::fs::write(p, text).unwrap();
+        std::fs::create_dir_all(&record).unwrap();
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        write(&marker, "gitdir: ../repo/.git/worktrees/tree\n");
+        write(&record.join("commondir"), "../..\n");
+        assert_eq!(claude_folder_key(&tree), key(&tree));
+        std::fs::create_dir(root.join("other")).unwrap();
+        write(
+            &root.join("other/.git"),
+            "gitdir: ../repo/.git/worktrees/tree",
+        );
+        write(&record.join("gitdir"), "../../../../other/.git");
+        assert_eq!(claude_folder_key(&tree), key(&tree));
+        write(&record.join("gitdir"), "../../../../tree/.git\n");
+        assert_eq!(claude_folder_key(&tree.join("src")), key(&repo));
+
+        let local = tree.join("meta");
+        std::fs::create_dir(&local).unwrap();
+        write(&local.join("commondir"), "../../repo/.git");
+        write(&local.join("gitdir"), "../.git");
+        write(&marker, "gitdir: meta");
+        assert_eq!(claude_folder_key(&tree), key(&tree));
+        let nested = local.join(".git/worktrees/tree");
+        std::fs::create_dir_all(&nested).unwrap();
+        write(&nested.join("commondir"), "../..");
+        write(&nested.join("gitdir"), "../../../../.git");
+        write(&marker, "gitdir: meta/.git/worktrees/tree");
+        assert_eq!(claude_folder_key(&tree), key(&tree));
+        write(&marker, "gitdir: ../repo/.git/worktrees/tree");
+        write(&record.join("commondir"), "../../../../tree");
+        assert_eq!(claude_folder_key(&tree), key(&tree));
+        write(&record.join("commondir"), "../..");
+        let original = tree.join("link");
+        std::fs::rename(&marker, &original).unwrap();
+        link(&original, &marker).unwrap();
+        // On Windows without Developer Mode, link makes a regular file instead.
+        let expected = if marker.is_symlink() { &tree } else { &repo };
+        assert_eq!(claude_folder_key(&tree), key(expected));
+        std::fs::remove_file(&marker).unwrap();
+        std::fs::create_dir(&marker).unwrap();
+        write(&marker.join("commondir"), "../../repo/.git");
+        write(&marker.join("config"), "[core]\n worktree = ../../repo\n");
+        assert_eq!(claude_folder_key(&tree.join("src")), key(&tree));
     }
 
     #[test]
