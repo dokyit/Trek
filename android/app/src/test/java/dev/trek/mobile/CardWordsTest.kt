@@ -226,6 +226,8 @@ class CardWordsTest {
             CardCheck("a", CheckState.PASS), CardCheck("b", CheckState.RUNNING), CardCheck("c", CheckState.QUEUED),
             CardCheck("d", CheckState.SKIPPED), CardCheck("e", CheckState.SKIPPED, cancelled = true),
         ))
+        assertFalse(c.copy(checks = listOf(c.checks[0], c.checks[3])).showsChecks)
+        assertTrue(c.copy(checks = listOf(c.checks[0], c.checks[4])).showsChecks)
         assertEquals(4, c.checksCounted)
         assertEquals("1 of 4 passed", c.checksState)
         assertFalse(c.copy(checks = listOf(CardCheck("d", CheckState.SKIPPED))).showsChecks)

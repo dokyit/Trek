@@ -96,6 +96,11 @@ struct CardWordsTests {
         #expect(c.checksState == "1 failed")
         c.checks = [CardCheck(name: "d", state: .skipped)]
         #expect(c.checksCounted == 0)
+        c.phase = .checking
+        c.checks.append(CardCheck(name: "a", state: .pass))
+        #expect(!c.showsChecks)
+        c.checks[0].cancelled = true
+        #expect(c.showsChecks)
     }
 
     @Test func aPullRequestSaysWhereItStands() {

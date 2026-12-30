@@ -221,7 +221,7 @@ val RemoteCard.mergeMessage: String get() = "It merges on GitHub and deletes ${h
  * have passed they're said in a line under Ready to merge, and the commits show instead.
  */
 val RemoteCard.showsChecks: Boolean
-    get() = checksCounted > 0 && (phase == CardPhase.CHECKING || phase == CardPhase.OPEN) && checks.any { it.state != CheckState.PASS }
+    get() = (phase == CardPhase.CHECKING || phase == CardPhase.OPEN) && checks.any { it.counts && it.state != CheckState.PASS }
 
 /** How many of its checks count, as on the computer: the skipped ones don't. */
 val RemoteCard.checksCounted: Int get() = checks.count { it.counts }

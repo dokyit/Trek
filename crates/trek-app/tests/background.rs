@@ -451,6 +451,8 @@ fn pull_request_chip_clears_the_background_timer_in_each_window() {
         });
         let id = trek.send(cx, "mock:server");
         trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.send(cx, "mock:watch 30s");
+        trek.wait_done(cx, &id, RunState::Idle).await;
         trek.update(cx, |ws, cx| {
             let live = ws.live.get_mut(&id).unwrap();
             let card = Card {
@@ -481,10 +483,16 @@ fn pull_request_chip_clears_the_background_timer_in_each_window() {
                 let chips = window.try_find("composer-chips").unwrap().bounds();
                 let strip = window.try_find("background-strip").unwrap().bounds();
                 assert!(chips.bottom() <= strip.top(), "{chips:?} over {strip:?}");
+                let stop = window.try_find(("bg-stop", 0usize)).unwrap().bounds();
+                assert!(chips.bottom() <= stop.top(), "{chips:?} over {stop:?}");
             })
             .unwrap();
         };
         check(cx, trek.window, 760.);
+        trek.click(cx, "bg-toggle");
+        check(cx, trek.window, 760.);
+        assert!(trek.visible(cx, ("bg-stop", 1usize)));
+        trek.click(cx, "bg-toggle");
         cx.simulate_window_resize(trek.window, size(px(1040.), px(780.)));
         trek.render(cx);
         trek.update(cx, |ws, cx| {

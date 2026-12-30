@@ -172,6 +172,11 @@ nonisolated extension RemoteCard {
     /// How many of its checks count (`pr_card::Tally`).
     var checksCounted: Int { checks.filter(\.counts).count }
 
+    /// Skipped checks alone don't displace the commit list.
+    var showsChecks: Bool {
+        (phase == .checking || phase == .open) && checks.contains { $0.counts && $0.state != .pass }
+    }
+
     /// Beside "Checks": "26 of 36 passed", or how many failed.
     var checksState: String {
         let failed = checks.filter { $0.state == .fail }.count

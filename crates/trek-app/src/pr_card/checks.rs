@@ -241,6 +241,15 @@ struct Lane {
     names: Vec<(usize, f32)>,
 }
 
+impl Lane {
+    // An entirely skipped lane is quiet, but has earned no success tick.
+    fn has_pass(&self, card: &Card) -> bool {
+        self.checks
+            .iter()
+            .any(|&i| card.checks[i].state == CheckState::Pass)
+    }
+}
+
 fn platform(name: &str) -> usize {
     let lower = name.to_lowercase();
     let words = lower
@@ -455,7 +464,7 @@ impl Tracks {
                         }),
                     }
                 }
-                if done && row == 0 {
+                if done && row == 0 && lane.has_pass(card) {
                     p.push(Prim::Node {
                         at: (right + 4., y),
                         r: 6.,
@@ -749,6 +758,19 @@ mod tests {
         assert_eq!(c.checks[tracks.lanes[1].names[0].0].state, CheckState::Fail);
         assert_eq!(super::platform("iPhone app (macOS)"), 3);
         assert_eq!(super::platform("Darwin"), 0);
+    }
+
+    #[test]
+    fn a_skipped_platform_has_no_success_tick() {
+        let mut card = checking(vec![
+            check("Android", CheckState::Skipped),
+            check("Linux", CheckState::Running),
+        ]);
+        let tracks = super::Tracks::new(&card, None);
+        let mobile = &tracks.lanes[1];
+        assert!(!mobile.has_pass(&card));
+        card.checks[0].state = CheckState::Pass;
+        assert!(mobile.has_pass(&card));
     }
 
     fn check(name: &str, state: CheckState) -> Check {
