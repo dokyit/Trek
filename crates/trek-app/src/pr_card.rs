@@ -400,18 +400,16 @@ fn step_line(card: &Card) -> Said {
     if let Some(why) = step.strip_prefix(said!("pr-rerun-failed", why = "").as_str()) {
         return said!("pr-rerun-failed", why = line(why));
     }
-    // A card an earlier Trek saved counted the skipped ones too.
-    let failing = |count| failing_of(card, count);
+    let reason = |prefix: &Said| step.strip_prefix(prefix.as_str())?.strip_prefix(": ");
+    let merge = said!("pr-merge-failed");
+    if let Some(why) = reason(&merge) {
+        return merge.and(": ", line(why));
+    }
+    // Recognise older cards that included skipped checks, but show today's total.
     let counted = checks::Tally::of(&card.checks).total();
-    for what in [
-        said!("pr-merge-failed"),
-        failing(counted),
-        failing(card.checks.len()),
-    ] {
-        let why = step.strip_prefix(what.as_str());
-        if let Some(why) = why.and_then(|rest| rest.strip_prefix(": ")) {
-            return what.and(": ", line(why));
-        }
+    let current = failing_of(card, counted);
+    if let Some(why) = reason(&current).or_else(|| reason(&failing_of(card, card.checks.len()))) {
+        return current.and(": ", line(why));
     }
     line(step)
 }
@@ -7452,6 +7450,17 @@ mod tests {
         let c = pr_from_view(&card, view("MERGEABLE", &red));
         assert_eq!(c.phase, Phase::Open, "{c:?}");
         assert_eq!(c.step, "1 of 3 checks failing: test");
+        let mut saved = c.clone();
+        saved
+            .checks
+            .iter_mut()
+            .find(|c| c.name == "lint")
+            .unwrap()
+            .state = CheckState::Skipped;
+        assert_eq!(
+            super::step_line(&saved).as_str(),
+            "1 of 2 checks failing: test"
+        );
         // All green is ready; still running is still checking; red outranks nothing but a conflict.
         let green = format!(
             "[{}, {}]",

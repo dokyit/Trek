@@ -63,11 +63,14 @@ pr-job-publish = Pubblicazione
 pr-checks-passed-of = Controlli riusciti: { $passed } su { $count }
 pr-checks-running-count = { $count } in corso
 pr-checks-waiting-count = { $count } in attesa
-pr-checks-skipped-count = { $count } saltati
+pr-checks-skipped-count = { $count ->
+    [one] 1 saltato
+   *[other] { $count } saltati
+}
 pr-still-running = In corso: { $checks }
 pr-still-waiting = In attesa: { $checks }
 pr-still-running-and-waiting = In corso: { $checks } · { $count } in attesa
-pr-check-skipped = Saltati
+pr-check-skipped = Saltato
 
 ## The card's foot: how it went, and what to do next
 
